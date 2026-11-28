@@ -24,6 +24,7 @@
     "bench:grid-export": "npm run grid-export -w herceg-benchmarks --",
     "bench:first-hover": "npm run first-hover -w herceg-benchmarks --",
     "bench:interaction": "npm run interaction -w herceg-benchmarks --",
+    "bench:networks": "npm run networks -w herceg-benchmarks --",
     "bench:device": "npm run device -w herceg-benchmarks --",
     "bench:express": "cd python && uv run --extra dev python ../benchmarks/python/express.py",
     "build:python": "node python/js/build.mjs",

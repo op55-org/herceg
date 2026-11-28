@@ -13,6 +13,7 @@
     "grid-export": "node --experimental-strip-types src/grid/export/run.ts",
     "first-hover": "node --experimental-strip-types src/first-hover/run.ts",
     "interaction": "node --experimental-strip-types src/interaction/run.ts",
+    "networks": "node --experimental-strip-types src/networks/run.ts",
     "device": "node --experimental-strip-types src/device/run.ts"
   },
   "devDependencies": {

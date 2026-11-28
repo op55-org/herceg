@@ -295,3 +295,151 @@ export function hovered(drawn: Drawn, target: HoverTarget): string | undefined {
   if (under.some((i) => readsItem(readout, target, i))) return undefined;
   return `the readout "${readout.text}" writes none of the items under the pointer`;
 }
+
+/**
+ * A network's nodes as a library last drew them (networks/page.ts): their
+ * centers in client pixels, by node index, and its own hit rule for them.
+ * Nodes later in the index are drawn above earlier ones (both libraries
+ * measured draw nodes of one size in their order).
+ */
+export interface DrawnNodes {
+  count: number;
+  x(node: number): number;
+  y(node: number): number;
+  /** The node's circle as the library tests it. */
+  radius(node: number): number;
+  /**
+   * Pixels beyond its circle within which a node is still picked when the
+   * pointer is in none (Herceg's 4; 0 for a library that picks shapes
+   * only), the nearest edge winning.
+   */
+  reach: number;
+}
+
+/**
+ * The node a pointer at `pointer` is on by the library's rule: the topmost
+ * node whose circle holds it, else the node whose edge is nearest within
+ * `reach` (the later of two as near), else -1.
+ */
+export function nodeUnder(nodes: DrawnNodes, pointer: Point): number {
+  let top = -1;
+  let nearest = -1;
+  let gapOf = nodes.reach;
+  for (let node = 0; node < nodes.count; node++) {
+    const gap =
+      Math.hypot(pointer.x - nodes.x(node), pointer.y - nodes.y(node)) - nodes.radius(node);
+    if (gap <= 0) top = node;
+    else if (gap < gapOf || (gap === gapOf && node > nearest)) {
+      nearest = node;
+      gapOf = gap;
+    }
+  }
+  return top >= 0 ? top : nearest;
+}
+
+/** What a network's readout names: a node by its index (`n<i>`), a link, or nothing. */
+export type NetworkReading = { kind: "node"; node: number } | { kind: "link" } | { kind: "none" };
+
+/**
+ * Reads a network's readout: a link's names two nodes joined by "—", "→",
+ * or ">" (Herceg's and ECharts' links); a node's names one.
+ */
+export function networkReading(text: string): NetworkReading {
+  const names = [...text.matchAll(/(?<![\w])n(\d+)(?![\w])/g)];
+  if (names.length === 0) return { kind: "none" };
+  if (names.length > 1 && /[—→>]/.test(text)) return { kind: "link" };
+  return { kind: "node", node: Number(names[0]![1]) };
+}
+
+/**
+ * Whether a readout shows the node under the pointer at the nodes' drawn
+ * places (see `nodeUnder`); when no node is under it, what is wrong is
+ * prefixed "no node", which a caller may count as a target lost rather
+ * than a wrong frame.
+ */
+export function nodeHovered(nodes: DrawnNodes, text: string, pointer: Point): string | undefined {
+  const under = nodeUnder(nodes, pointer);
+  const reading = networkReading(text);
+  if (under < 0)
+    return reading.kind === "node"
+      ? `no node is under the pointer, but the readout names n${reading.node}`
+      : "no node is under the pointer";
+  if (reading.kind !== "node")
+    return `the readout ${reading.kind === "link" ? "names a link" : "names no node"}, not n${under}`;
+  return reading.node === under ? undefined : `the readout names n${reading.node}, not n${under}`;
+}
+
+/**
+ * A plane's view as drawn (a network's, or a map's): its middle in plane
+ * units, the units a CSS pixel spans along each axis, and where the middle
+ * is drawn, in client pixels. y runs down in both.
+ */
+export interface DrawnView {
+  cx: number;
+  cy: number;
+  ux: number;
+  uy: number;
+  px: number;
+  py: number;
+}
+
+/**
+ * The view as `before` moved by a drag of (dx, dy) pixels: drawn about the
+ * same pixel, its scale unchanged (within 0.1%), and its middle, in the
+ * plane units `before` drew, moved against the drag, each axis within half
+ * a pixel. With `refits` (a layout running, whose refits may change one
+ * axis of a view that keeps the binding one), one axis's scale may change.
+ */
+export function planeMoved(
+  drawn: DrawnView,
+  before: DrawnView,
+  dx: number,
+  dy: number,
+  refits = false,
+): string | undefined {
+  if (!near(drawn.px, before.px, 0.5) || !near(drawn.py, before.py, 0.5))
+    return `the view's middle is drawn at (${drawn.px}, ${drawn.py}), not (${before.px}, ${before.py})`;
+  const keptX = near(drawn.ux, before.ux, 0.001 * before.ux);
+  const keptY = near(drawn.uy, before.uy, 0.001 * before.uy);
+  if (refits ? !keptX && !keptY : !keptX || !keptY)
+    return `the view's scale is ${drawn.ux} x ${drawn.uy} a pixel, not ${before.ux} x ${before.uy}`;
+  const x = before.cx - dx * before.ux;
+  const y = before.cy - dy * before.uy;
+  if (!near(drawn.cx, x, 0.5 * before.ux) || !near(drawn.cy, y, 0.5 * before.uy))
+    return `the view's middle is (${drawn.cx}, ${drawn.cy}), not (${x}, ${y})`;
+  return undefined;
+}
+
+/**
+ * The view as `before` zoomed at `pointer`, `inward` or out: the plane
+ * point under the pointer stays there within half a pixel, both axes
+ * scale alike (within 1%) and by at least 2% the way asked, so a second
+ * point (the old middle) moves toward or away from the pointer by that
+ * factor.
+ */
+export function planeZoomed(
+  drawn: DrawnView,
+  before: DrawnView,
+  pointer: Point,
+  inward: boolean,
+): string | undefined {
+  const fx = before.ux / drawn.ux;
+  const fy = before.uy / drawn.uy;
+  if (!(Math.abs(fx / fy - 1) <= 0.01)) return `the axes zoomed by ${fx} and ${fy}`;
+  if (inward ? !(fx >= 1.02) : !(fx <= 1 / 1.02))
+    return `zoomed by ${fx}, not ${inward ? "in" : "out"}`;
+  // The plane point under the pointer before, drawn where now.
+  const ax = before.cx + (pointer.x - before.px) * before.ux;
+  const ay = before.cy + (pointer.y - before.py) * before.uy;
+  const x = drawn.px + (ax - drawn.cx) / drawn.ux;
+  const y = drawn.py + (ay - drawn.cy) / drawn.uy;
+  if (!near(x, pointer.x, 0.5) || !near(y, pointer.y, 0.5))
+    return `the point under the pointer moved to (${x}, ${y}), not (${pointer.x}, ${pointer.y})`;
+  const mx = drawn.px + (before.cx - drawn.cx) / drawn.ux;
+  const my = drawn.py + (before.cy - drawn.cy) / drawn.uy;
+  const wantX = pointer.x + (before.px - pointer.x) * fx;
+  const wantY = pointer.y + (before.py - pointer.y) * fy;
+  if (!near(mx, wantX, 0.5) || !near(my, wantY, 0.5))
+    return `the old middle is drawn at (${mx}, ${my}), not (${wantX}, ${wantY})`;
+  return undefined;
+}

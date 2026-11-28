@@ -40,7 +40,7 @@ export default defineConfig({
   test: {
     projects: [
       {
-        // The harness's own logic, in Node: seeded order, memory ratios, rows' results, the page server, the WebDriver client.
+        // The harness's own logic, in Node: seeded order, memory ratios, rows' results, the page server, the WebDriver client, the benchmark networks.
         extends: true,
         test: {
           name: "unit",
@@ -50,6 +50,7 @@ export default defineConfig({
             "src/runner/results.test.ts",
             "src/runner/server.test.ts",
             "src/device/webdriver.test.ts",
+            "src/networks/graphs.test.ts",
           ],
           environment: "node",
         },

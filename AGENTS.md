@@ -55,6 +55,7 @@ npm run bench:grid-sparklines # sparkline cells over a million series rows: herc
 npm run bench:grid-export # grid CSV export (herceg/grid vs AG Grid Community) and copy of a 100k-row selection (Chrome)
 npm run bench:first-hover # first-hover latency while the interaction controller loads (Chrome)
 npm run bench:interaction # per-move latency and work of pointer interactions, against another tree with --baseline DIR (Chrome)
+npm run bench:networks   # network force layouts: settling, hover and pan while laying out, pan and zoom once settled, memory; herceg vs ECharts' graph (Chrome)
 npm run bench:device     # the chart suite in Safari through safaridriver: --udid UDID on an iPhone, --desktop on this Mac
 npm run bench:report     # regenerate result tables in docs/comparison.md
 npm run bench:express    # herceg.express timings in Python (-- --out results/express.json)
