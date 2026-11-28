@@ -50,6 +50,7 @@ import type {
 } from "./model.ts";
 import type { LayoutConfig, LayoutOptions, PanelItem, PanelSplit } from "./panel-layout.ts";
 import type { SelectionOwner } from "./selected-rows.ts";
+import { STATE_SCOPES } from "./state-scopes.ts";
 
 /**
  * Changes of layout items, reported by mounted charts through their matching
@@ -70,6 +71,19 @@ export interface ItemChanges {
 
 /** A change of a plane's view, as the model reports one (`ViewReport`) but for its count. */
 export type PlaneViewChange = Omit<ViewReport, "viewRevision">;
+
+/**
+ * The instances of planes' axes item views make, for writes and reports
+ * alike: planes' as they were made, which the axes' instances, whose names
+ * theirs may be, are not (see `ItemViews.planeScope`).
+ */
+const PLANE_AXES = new WeakSet<object>();
+
+/** `axis`, kept as a plane's (see `PLANE_AXES`). */
+function planeAxis<T extends ScaleInstance>(axis: T): T {
+  PLANE_AXES.add(axis);
+  return axis;
+}
 
 /** Optional navigation attached to layout items by an interactive runtime. */
 export interface Controls {
@@ -369,6 +383,8 @@ export class ItemViews {
 
   /** The chart whose layout marks these are. */
   readonly #model: ChartModel;
+  /** Planes', trees', networks', and cameras' states come and go with their panels. */
+  readonly stateScopes = STATE_SCOPES;
   #views: ItemView[] = [];
   /**
    * Each layout mark's layouts this frame, and last frame's, by the mark's
@@ -533,6 +549,13 @@ export class ItemViews {
     );
   }
 
+  /** The camera `setCamera` sets in `panel`, with its state's key; throws for none. */
+  #written(panel: string | undefined): [string, NonNullable<ItemState["camera"]>] {
+    const owner = this.#cameraOwner(panel, "setCamera");
+    if (!owner) throw new Error("setCamera: no 3D camera; add a 3D mark");
+    return owner;
+  }
+
   camera(panel?: string): Camera | undefined {
     const owner = this.#cameraOwner(panel, "getCamera");
     return owner && { ...owner[1].current };
@@ -543,9 +566,7 @@ export class ItemViews {
    * goes with its report however many changes follow before it.
    */
   setCamera(spec: CameraSpec | null, panel?: string, revision?: number): boolean {
-    const owner = this.#cameraOwner(panel, "setCamera");
-    if (!owner) throw new Error("setCamera: no 3D camera; add a 3D mark");
-    const camera = owner[1];
+    const camera = this.#written(panel)[1];
     const next = spec === null ? camera.configured : camera.mark.camera!(spec, camera.current);
     if (JSON.stringify(next) === JSON.stringify(camera.current)) return false;
     camera.current = next;
@@ -798,7 +819,7 @@ export class ItemViews {
       const panels = this.#shown.get(key) ?? [];
       for (const scale of ["x", "y"] as const)
         if (state.view[scale])
-          retired.push({ scale, instance: key, type: "linear", panels, view: null });
+          retired.push(planeAxis({ scale, instance: key, type: "linear", panels, view: null }));
       state.view = { x: null, y: null };
     }
     this.#shown = new Map([...used].map((key) => [key, this.#plane(key)[0].panels]));
@@ -1209,12 +1230,91 @@ export class ItemViews {
   /**
    * The subplot whose own tree (`drill`), network (`moves`), or 3D camera a
    * write naming `panel`, or none, changes, as its reports name it; "" for
-   * the chart's. Throws as the write would for a panel of none.
+   * the chart's. Throws as the write would for a panel of none, or a chart
+   * of no camera.
    */
   scopeOf(has: "drill" | "moves" | "camera", panel: string | undefined): string {
-    if (has === "camera") return this.#cameraOwner(panel, "setCamera")?.[0] ?? "";
+    if (has === "camera") return this.#written(panel)[0];
     const method = has === "drill" ? "setDrillRoot" : "setItemPosition";
     return this.#scope(this.#owner(has, panel, method)).panels?.[0] ?? "";
+  }
+
+  /**
+   * The scopes of the state the last scene has, as the chart's state names
+   * them (dom/chart-state.ts): each plane's x and y, apart from the axes'
+   * instances (see `viewKey`), each tree's root and network's moves by
+   * state, and each camera.
+   */
+  owners(): string[] {
+    const scopes = [...this.#states].flatMap(([key, { camera }]) =>
+      camera ? [`camera ${key}`] : [],
+    );
+    for (const view of this.#views) {
+      const { result, state } = view;
+      if (planar(view)) scopes.push(`plane x ${state}`, `plane y ${state}`);
+      if (result.drill) scopes.push(`drill ${state}`);
+      if (result.moves) scopes.push(`itemMove ${state}`);
+    }
+    return scopes;
+  }
+
+  /**
+   * The root of the tree a write to `panel` drills, its camera, or where
+   * node `key` of its network is moved to (null for where the layout puts
+   * it), as their reports say: what a write refused for a basis older than
+   * the state reports.
+   */
+  now(
+    type: "drill" | "camera" | "itemMove",
+    panel: string | undefined,
+    key: string,
+  ): ItemChanges["drill" | "camera" | "itemMove"] {
+    if (type === "camera") {
+      const [state, { current }] = this.#written(panel);
+      return { camera: { ...current }, ...(state && { panels: [state] }) };
+    }
+    const view =
+      type === "drill"
+        ? this.#owner("drill", panel, "setDrillRoot")
+        : this.#owner("moves", panel, "setItemPosition");
+    const { root, moved } = this.#state(view.state);
+    const scope = this.#scope(view);
+    if (type === "drill") return { ...root, ...scope };
+    const [x, y] = moved.get(key) ?? [];
+    return { key, position: x === undefined ? null : { x, y: y! }, phase: "commit", ...scope };
+  }
+
+  /**
+   * The scope of the chart's state (see `owners`) of instance `of` when
+   * item views made it, a plane's axis, in a write or a report; undefined
+   * for an axis' instance, whose name a plane's may be.
+   */
+  planeScope(of: { scale: string; instance: string }): string | undefined {
+    return PLANE_AXES.has(of) ? `plane ${of.scale} ${of.instance}` : undefined;
+  }
+
+  /**
+   * The planes' axes among scopes `keys` (see `owners`) as they are, as a
+   * change of view reports them: what a write refused for a basis older
+   * than them reports; undefined for none.
+   */
+  planesNow(keys: readonly string[]): PlaneViewChange | undefined {
+    const scales = this.planes.filter(({ scale, instance }) =>
+      keys.includes(`plane ${scale} ${instance}`),
+    );
+    if (!scales.length) return undefined;
+    const panels = new Set(scales.flatMap(({ panels }) => panels));
+    return this.current({
+      cause: "api",
+      scales: scales.map((scale) => ({ ...scale, view: null })),
+      views: [...panels].map((panel) => ({
+        panel,
+        x: null,
+        y: null,
+        yRight: null,
+        types: { x: "linear", y: "linear" },
+      })),
+    });
   }
 
   /**
@@ -1493,12 +1593,8 @@ export class ItemViews {
     const panels = this.#views.flatMap((view) =>
       view.state === state && planar(view) ? [view.key] : [],
     );
-    const of = (scale: "x" | "y"): ScaleInstance => ({
-      scale,
-      instance: state,
-      type: "linear",
-      panels,
-    });
+    const of = (scale: "x" | "y") =>
+      planeAxis<ScaleInstance>({ scale, instance: state, type: "linear", panels });
     return [of("x"), of("y")];
   }
 
@@ -1557,8 +1653,8 @@ export class ItemViews {
       if (same(next.x, was.x) && same(next.y, was.y)) continue;
       state.view = next;
       const [x, y] = this.#plane(owner.state);
-      if (!same(next.x, was.x)) xs.push({ ...x, view: next.x });
-      if (!same(next.y, was.y)) ys.push({ ...y, view: next.y });
+      if (!same(next.x, was.x)) xs.push(planeAxis({ ...x, view: next.x }));
+      if (!same(next.y, was.y)) ys.push(planeAxis({ ...y, view: next.y }));
       for (const key of x.panels)
         views.push({ panel: key, ...next, yRight: null, types: { x: "linear", y: "linear" } });
     }
@@ -1575,10 +1671,9 @@ export class ItemViews {
       this.#state(this.#owner("plane", panel, "setViewport").state).view;
     return {
       ...change,
-      scales: change.scales.map((scale) => ({
-        ...scale,
-        view: now(scale.panels[0]!)[scale.scale as "x" | "y"],
-      })),
+      scales: change.scales.map((scale) =>
+        planeAxis({ ...scale, view: now(scale.panels[0]!)[scale.scale as "x" | "y"] }),
+      ),
       views: change.views.map((view) => ({ ...view, ...now(view.panel) })),
     };
   }

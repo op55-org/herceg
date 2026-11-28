@@ -76,6 +76,15 @@ it.each(["plain", "facets", "breaks"])(
     ].flatMap((path) => modulesOf(outputs, path));
     expect(included.some((path) => path.endsWith("/lod/point-view.ts"))).toBe(provider !== "plain");
     expect(included.some((path) => path.endsWith("/marks/swarm.ts"))).toBe(false);
+    // Chart state keeps scopes that come and go only for facets (and
+    // subplots and layout marks), whose code brings it; a chart of one panel
+    // loads it in no chunk at all.
+    const anywhere = Object.keys(outputs).flatMap((path) => modulesOf(outputs, path));
+    expect(included.some((path) => path.endsWith("/model/state-scopes.ts"))).toBe(
+      provider === "facets",
+    );
+    if (provider !== "facets")
+      expect(anywhere.some((path) => path.endsWith("/model/state-scopes.ts"))).toBe(false);
   },
 );
 

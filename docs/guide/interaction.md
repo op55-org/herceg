@@ -1230,7 +1230,13 @@ sets, the selection, what is hidden), has not changed since, whether that
 change has been reported yet or not (before the first frame, inside a
 listener); otherwise it changes nothing and the chart reports that state
 again, with cause `"api"` (or the change's own report, still to come,
-does). An answer that took time, a server's or a Python kernel's, never
+does). A panel's state counts as changed when it appears: a facet or
+subplot, or a tree, network, or 3D camera, that a change of data or
+options adds, or adds back, after the chart's first frame, is newer than
+every basis before that change, so a write on a basis from before it
+appeared, or from an earlier time the chart drew it, is refused and
+reports its state as it is now. What the first frame draws is the
+chart's from its start. An answer that took time, a server's or a Python kernel's, never
 undoes what the user did in the meantime:
 
 ```ts

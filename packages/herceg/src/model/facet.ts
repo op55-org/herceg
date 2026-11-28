@@ -46,6 +46,7 @@ import {
   yAxesOf,
 } from "./panel-layout.ts";
 import { listedCategories, type ScaledConfig, type Scopes, scopesOf } from "./scales.ts";
+import { STATE_SCOPES } from "./state-scopes.ts";
 import { HEADER_GAP, uniformPlacement } from "./uniform-grid.ts";
 
 export interface FacetOptions extends FacetLayoutSpec {
@@ -85,6 +86,8 @@ export function facet(by: string | FacetGrid, options: FacetOptions = {}): Facet
 const ROWS = new Set(["rule", "region", "text"]);
 
 export class Facet implements PanelLayout {
+  /** Facets' own axes come and go with their values. */
+  readonly stateScopes = STATE_SCOPES;
   /** The field whose values wrap into rows of `columns` panels. */
   readonly field: string | undefined;
   readonly columns: number | undefined;

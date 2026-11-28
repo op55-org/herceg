@@ -45,6 +45,7 @@ import {
   type Scopes,
   unsuitedDomain,
 } from "./scales.ts";
+import type { StateScopes } from "./state-scopes.ts";
 import type { ChartStyles } from "./styles.ts";
 
 /**
@@ -718,6 +719,8 @@ export function instanceIn(
 }
 
 export interface PanelLayout {
+  /** What the chart's state does with the scopes panels make (see `ChartModel.stateScopes`). */
+  readonly stateScopes: StateScopes;
   /** The scale instance a panel draws with (see `instanceIn`, which the layouts' code holds). */
   instanceOf(...args: Parameters<typeof instanceIn>): string | undefined;
   /** Where the panels of a scene go (a facet's uniform grid, or subplots' layout of cells). */

@@ -44,6 +44,7 @@ import type { RowLink, RowSelectionChange } from "../model/row-selection.ts";
 import type { ScaleName } from "../model/scales.ts";
 import type { SelectionOwner } from "../model/selected-rows.ts";
 import { titleText } from "../model/titles.ts";
+import { viewReport } from "../model/view-report.ts";
 import { canvasRasterUrl, paintCanvas } from "../render/canvas.ts";
 import { EXPORT_FONTS, EXPORT_SCENE, type ExportsScene } from "../render/export-scene.ts";
 import { checkSizing, renderSvg, type SvgSizing } from "../render/svg.ts";
@@ -84,7 +85,6 @@ import {
   type Conditional,
   Emitter,
   type PanelTarget,
-  type PanelViewport,
   type PanelVisibility,
   type ScaleView,
   type Unextended,
@@ -469,6 +469,11 @@ export class MountedChart implements Chart, ExportsScene {
    * chart has facets or a category axis.
    */
   #shapeChanged = false;
+  /**
+   * The revision a conditional write was checked at, against the panels as
+   * drawn, while it makes its change: until then, its setter draws nothing first.
+   */
+  #checked: number | undefined;
   #destroyed = false;
   #describedAt = -Infinity;
   /** What the current summary was written from; zooming and hovering do not change it. */
@@ -589,6 +594,18 @@ export class MountedChart implements Chart, ExportsScene {
       selection: () => this.#selection,
       set: (name, value, panel) => this.#setState(name, value, panel),
       invalidate: () => this.#invalidate(false),
+      prepare: (panel, then) => {
+        this.#plane();
+        this.#reshape(panel);
+        // What listeners of that drawing change is drawn after the write.
+        this.#checked = this.#revision;
+        try {
+          return then();
+        } finally {
+          this.#checked = undefined;
+        }
+      },
+      viewRevision: () => this.#viewRevision,
     });
     this.#id = adopted?.id ?? `herceg-${++nextId}`;
     this.#snapshotMeasure = adopted?.measure;
@@ -950,12 +967,22 @@ export class MountedChart implements Chart, ExportsScene {
    * call naming a panel, or in a chart of several, draws them first.
    */
   #current(panel: string | undefined, where: string, x = false): DrawnPanel | undefined {
-    const { facet, panels } = this.#options;
-    if (this.#shapeChanged && (panel !== undefined || facet || panels)) this.#flush();
+    this.#reshape(panel);
     if (panel === undefined) return undefined;
     const found = this.#model.panels().find(({ key }) => key === panel);
     if (!found) this.#model.instanceOf("x", panel, where, x);
     return found;
+  }
+
+  /** Draws pending changes of the panels and how they share scales, for a call naming `panel` (see `#current`). */
+  #reshape(panel: string | undefined): void {
+    const { facet, panels } = this.#options;
+    if (
+      this.#shapeChanged &&
+      this.#checked !== this.#revision &&
+      (panel !== undefined || facet || panels)
+    )
+      this.#flush();
   }
 
   on<K extends keyof ChartEvents>(type: K, listener: ChartListener<K>): () => void {
@@ -1329,7 +1356,7 @@ export class MountedChart implements Chart, ExportsScene {
     position: { x: number; y: number } | null,
     target: PanelTarget & Conditional = {},
   ): void {
-    this.#state.write("setItemPosition", target, undefined, () =>
+    this.#state.write("setItemPosition", target, key, () =>
       this.#items().setItemPosition(key, position, target.panel),
     );
   }
@@ -1346,7 +1373,7 @@ export class MountedChart implements Chart, ExportsScene {
 
   /** As `#items`, or undefined for charts without layout marks, whose views are all the axes'. */
   #plane() {
-    if (this.#model.items && this.#panelsChanged) this.#flush();
+    if (this.#model.items && this.#panelsChanged && this.#checked !== this.#revision) this.#flush();
     return this.#model.items;
   }
 
@@ -1978,9 +2005,8 @@ export class MountedChart implements Chart, ExportsScene {
   /**
    * Reports a change of view: the instances `changed` (by `viewKey`) as
    * they are now, or the `retired` ones, and every panel still drawing one
-   * of them, with a `plane`'s change made with them; `again`, the view of
-   * a write refused, which changed nothing. Delivered once the change
-   * before it reached every listener.
+   * of them, with a `plane`'s change made with them (see `viewReport`).
+   * Delivered once the change before it reached every listener.
    */
   #reportViews(
     changed: readonly string[],
@@ -1991,34 +2017,13 @@ export class MountedChart implements Chart, ExportsScene {
     revision = this.#revision,
   ): void {
     if (changed.length === 0 && retired.length === 0 && !plane) return;
-    const viewRevision = ++this.#viewRevision;
-    const model = this.#model;
-    // In reading order, maps' and networks' panels among the others.
-    const keys = model.allPanels().map(({ key }) => key);
-    const rank = ({ scale, panels: [first] }: ScaleView) =>
-      SCALES.indexOf(scale) * (keys.length + 1) + keys.indexOf(first!) + 1;
-    const views = model.views();
-    // By scale, then first panel; retired instances, drawn in none, first.
-    const scales = [
-      ...retired,
-      ...changed.map((key) => ({ ...model.instance(key), view: views.get(key) ?? null })),
-      ...(plane?.scales ?? []),
-    ].sort((a, b) => rank(a) - rank(b));
-    const event: Unextended<ChartEvents["viewport"]> = {
-      viewRevision,
+    this.#deliver({
+      viewRevision: ++this.#viewRevision,
       revision,
       cause,
       ...(panel !== undefined && { panel }),
-      scales,
-      views: [
-        ...model
-          .panels()
-          .filter(({ key }) => scales.some((scale) => scale.panels.includes(key)))
-          .map((drawn) => panelViewport(drawn, model.getViewport(drawn.key))),
-        ...(plane?.views ?? []),
-      ].sort((a, b) => keys.indexOf(a.panel) - keys.indexOf(b.panel)),
-    };
-    this.#deliver(event);
+      ...viewReport(this.#model, changed, retired, plane),
+    });
   }
 
   /**
@@ -2424,6 +2429,9 @@ export class MountedChart implements Chart, ExportsScene {
     // scene in SVG, where everything paints in its order: points too, on the CPU.
     const svg = scene.panels.some((panel) => panel.marks.some((mark) => !mark.draw.canvas));
     if (svg && cloudsIn(scene)) scene = this.#sceneOf(measure, false);
+    // Its scopes are the state's from now, before listeners write against
+    // them: those of the first scene are the chart's from its start.
+    this.#state.own();
     this.#scene = scene;
     // What the scene read of the page may change with it.
     if (!this.#unwatchPage) this.#followPage();
@@ -2915,12 +2923,6 @@ function scaleIn(
 /** The scale a sync channel's `scale` names in panel `at`: y the right one where it draws no left y. */
 function verticalIn(at: DrawnPanel, scale: ChannelOf["scale"]): ScaleName {
   return scale !== "y" ? "x" : at.drawsY ? "y" : "yRight";
-}
-
-function panelViewport(panel: DrawnPanel, view: Viewport): PanelViewport {
-  const { key, x, y, yRight, drawsY } = panel;
-  const types = { x: x.type, ...(drawsY && { y: y.type }), ...(yRight && { yRight: yRight.type }) };
-  return { panel: key, ...view, types };
 }
 
 /** Whether two selections belong to the same instances and panels. */
