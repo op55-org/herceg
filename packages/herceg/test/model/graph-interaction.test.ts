@@ -859,5 +859,6 @@ describe("picking prepared ahead of need", () => {
     }
     // The nodes' lookup, then the links' grid, in two passes, and those reaching beyond it.
     expect(steps).toBeGreaterThan(3);
-  });
+    // It builds the network once per stopping point: about 2.5 s here, 6 s on CI.
+  }, 30_000);
 });
