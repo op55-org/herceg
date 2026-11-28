@@ -5,9 +5,11 @@ import { KAPPA, markupOf, type PathSink, SvgPath } from "./markup.ts";
 /**
  * Adds a geometry's rectangles to `sink`. Rectangles with a rounded end
  * (bars, at their value's end) get corners of up to `rounded.radius` there,
- * no more than half their width or their whole length.
+ * no more than half their width or their whole length; closed, or left
+ * open for a fill (`open`), which closes them itself (see `RINGS` in
+ * draw/polygons.ts).
  */
-export function traceRects(sink: PathSink, mark: RectGeometry): void {
+export function traceRects(sink: PathSink, mark: RectGeometry, open = false): void {
   const r = mark.rects;
   const ends = mark.rounded?.ends;
   const radius = mark.rounded?.radius ?? 0;
@@ -39,7 +41,7 @@ export function traceRects(sink: PathSink, mark: RectGeometry): void {
     if (br) sink.bezierCurveTo(x + w, y + h - k, x + w - k, y + h, x + w - c, y + h);
     sink.lineTo(bl ? x + c : x, y + h);
     if (bl) sink.bezierCurveTo(x + k, y + h, x, y + h - k, x, y + h - c);
-    sink.closePath();
+    if (!open) sink.closePath();
   }
 }
 
@@ -139,12 +141,13 @@ export const rectDrawing: Drawing<RectGeometry> = {
   elements: rectElements,
   svg: (mark) => markupOf(rectElements(mark)),
   canvas(context, mark) {
+    const edge = mark.edge;
     context.beginPath();
-    traceRects(context, mark);
+    // Open unless the outline strokes this path.
+    traceRects(context, mark, !edge || edge.sides !== undefined);
     context.globalAlpha = mark.fillOpacity;
     context.fillStyle = mark.fill;
     context.fill();
-    const edge = mark.edge;
     if (edge) {
       if (edge.sides !== undefined) {
         context.beginPath();

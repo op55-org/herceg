@@ -1,4 +1,4 @@
-// Pointer moves, zoom, and resize.
+// Pointer moves, zoom, and resize; contours of a large field zoomed in and out.
 
 import type { Scenario } from "./types.ts";
 
@@ -88,5 +88,69 @@ export const INTERACTION_SCENARIOS: Scenario[] = [
     samples: 20,
     warmup: 4,
     description: "resize 800x400 <-> 600x300",
+  },
+  {
+    id: "zoom-contour-lines",
+    chart: "contour",
+    operation: "zoom",
+    series: 1,
+    points: 4_000_000,
+    large: true,
+    tooltip: true,
+    contour: { variant: "lines", levels: 12 },
+    zoomSteps: 8,
+    samples: 32,
+    warmup: 16,
+    timeout: 900,
+    description:
+      "contour lines of a noisy field on a 2,000 x 2,000 grid at 12 levels, 8 zoom steps in and out",
+  },
+  {
+    id: "zoom-contour-lines-uneven",
+    chart: "contour",
+    operation: "zoom",
+    series: 1,
+    points: 4_000_000,
+    large: true,
+    tooltip: true,
+    contour: { variant: "lines", levels: 12, uneven: true },
+    zoomSteps: 8,
+    samples: 32,
+    warmup: 16,
+    timeout: 900,
+    description:
+      "contour lines of a noisy field on unevenly spaced positions at 12 levels, 8 zoom steps in and out",
+  },
+  {
+    id: "zoom-contour-bands",
+    chart: "contour",
+    operation: "zoom",
+    series: 1,
+    points: 4_000_000,
+    large: true,
+    tooltip: true,
+    contour: { variant: "bands", levels: 12 },
+    zoomSteps: 8,
+    samples: 32,
+    warmup: 16,
+    timeout: 900,
+    description:
+      "contour bands of a noisy field on a 2,000 x 2,000 grid at 12 levels, 8 zoom steps in and out",
+  },
+  {
+    id: "zoom-contour-bands-uneven",
+    chart: "contour",
+    operation: "zoom",
+    series: 1,
+    points: 4_000_000,
+    large: true,
+    tooltip: true,
+    contour: { variant: "bands", levels: 12, uneven: true },
+    zoomSteps: 8,
+    samples: 32,
+    warmup: 16,
+    timeout: 900,
+    description:
+      "contour bands of a noisy field on unevenly spaced positions at 12 levels, 8 zoom steps in and out",
   },
 ];

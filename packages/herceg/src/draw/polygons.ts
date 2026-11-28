@@ -103,21 +103,55 @@ export function roomPolygonPath(
   return d;
 }
 
-/** Traces a shape's rings onto a canvas, or any path sink, moved and scaled by `t` if given. */
+/**
+ * Traces a shape's rings `from` to `to` (all by default) onto a canvas, or
+ * any path sink, moved and scaled by `t` if given; each closed, or left
+ * open for a fill (`open`), which closes them itself.
+ */
 export function tracePolygon(
   context: Pick<CanvasPath, "moveTo" | "lineTo" | "closePath">,
   shape: PolygonShape,
   t?: ShapeTransform,
+  open = false,
+  from = 0,
+  to = shape.rings.length - 1,
 ): void {
   const { coords, rings } = shape;
   const [k, dx, dy] = t ? [t.k, t.x, t.y] : [1, 0, 0];
-  for (let r = 0; r + 1 < rings.length; r++) {
+  for (let r = from; r < to; r++) {
     const start = rings[r]!;
     context.moveTo(dx + k * coords[start * 2]!, dy + k * coords[start * 2 + 1]!);
     for (let i = start + 1; i < rings[r + 1]!; i++)
       context.lineTo(dx + k * coords[i * 2]!, dy + k * coords[i * 2 + 1]!);
-    context.closePath();
+    if (!open) context.closePath();
   }
+}
+
+/**
+ * Rings a canvas path closes at most. Chrome closes a subpath in time that
+ * grows with the path, so a path of 40,000 closed rings takes seconds (the
+ * bands of a noisy field, minutes); joined paths of 25 rings drew a noisy
+ * field's 1.6 million in 0.4 s (100: 0.8 s), and Firefox and WebKit draw
+ * them alike at any size from 16.
+ */
+const RINGS = 25;
+
+/**
+ * A shape's path: its rings left open, for a fill alone, which closes them
+ * itself; or closed in paths of `RINGS` rings joined into one, the path one
+ * trace of them all makes, which fills and strokes alike.
+ */
+function shapePath(shape: PolygonShape, t: ShapeTransform | undefined, open: boolean): Path2D {
+  const path = new Path2D();
+  const count = shape.rings.length - 1;
+  const size = open ? count : RINGS;
+  for (let r = 0; r < count; r += size) {
+    // The first rings go in the joined path itself, so a small shape is one path.
+    const part = r ? new Path2D() : path;
+    tracePolygon(part, shape, t, open, r, Math.min(count, r + size));
+    if (r) path.addPath(part);
+  }
+  return path;
 }
 
 /**
@@ -173,13 +207,12 @@ export const polygonsDrawing: Drawing<PolygonGeometry> = {
     context.strokeStyle = mark.stroke;
     context.lineWidth = mark.strokeWidth;
     mark.shapes.forEach((shape, i) => {
-      context.beginPath();
-      tracePolygon(context, shape, mark.transform);
+      const path = shapePath(shape, mark.transform, mark.strokeWidth === 0);
       context.globalAlpha = mark.fillOpacity;
       context.fillStyle = mark.colors[mark.colorIndex[i]!]!;
-      context.fill("evenodd");
+      context.fill(path, "evenodd");
       context.globalAlpha = 1;
-      if (mark.strokeWidth > 0) context.stroke();
+      if (mark.strokeWidth > 0) context.stroke(path);
     });
     context.restore();
   },

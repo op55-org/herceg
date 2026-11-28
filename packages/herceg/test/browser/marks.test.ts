@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { fromMatrix } from "../../src/data/matrix.ts";
 import { table } from "../../src/data/table.ts";
 import { createChart } from "../../src/dom/chart.ts";
+import type { ItemTarget } from "../../src/dom/events.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
@@ -25,6 +26,7 @@ import { cloudPainter } from "../../src/render/webgl.ts";
 import type { RasterGeometry, RectGeometry } from "../../src/scene/scene.ts";
 import { positionOf, stopsOf } from "../helpers/keyboard.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
+import { click } from "./contracts/pointer.ts";
 import { labelsOf, MOUSE, modelOf, panelGroups } from "./helpers.ts";
 import { hasWebGL2 } from "./webgl.ts";
 
@@ -405,6 +407,44 @@ describe("new marks in the browser", () => {
       chart.root.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
       await frame();
       expect(chart.root.querySelector("[aria-live]")!.textContent).toMatch(/^z, 2 of 2: 5 – 8 /);
+      chart.destroy();
+    }
+  });
+
+  it("reports the band or line a click is on by its thresholds, either side of a boundary", async () => {
+    const n = 41;
+    const xs = Float64Array.from({ length: n }, (_, i) => (i / (n - 1)) * 2 - 1);
+    // A cone falling from 10 at the middle: the level 5 runs at radius 0.5.
+    const z = Float64Array.from({ length: n * n }, (_, k) => {
+      const [u, v] = [xs[k % n]!, xs[Math.floor(k / n)]!];
+      return 10 * (1 - Math.min(1, Math.hypot(u, v)));
+    });
+    const field = fromMatrix({ x: xs, y: xs, z }, { x: "x", y: "y" });
+    for (const variant of ["bands", "lines"] as const) {
+      const chart = createChart(host, {
+        renderer: "canvas",
+        interaction: { select: "series" },
+        marks: [contour(field, { x: "x", y: "y", color: "z", thresholds: [2, 5, 8], variant })],
+      });
+      await frame();
+      const targets: ItemTarget[] = [];
+      chart.on("click", ({ target }) => {
+        if (target?.kind === "item") targets.push(target);
+      });
+      const [x, y] = [xScale(modelOf(chart))!, yScale(modelOf(chart))!];
+      const middle = y.map(0);
+      // Two pixels inside and outside the circle where z is 5.
+      for (const px of [x.map(0.5) - 2, x.map(0.5) + 2]) {
+        click(chart, [px, middle]);
+        const series = targets.at(-1)!.series!;
+        expect(chart.selection).toEqual({ kind: "series", series: [series] });
+        click(chart, [px, middle]);
+      }
+      const named = targets.map((t) => JSON.parse(t.series!).at(-1));
+      // Bands by their lower and upper thresholds; lines by their level.
+      expect(named).toEqual(
+        variant === "bands" ? ["5|8", "5|8", "2|5", "2|5"] : ["5", "5", "5", "5"],
+      );
       chart.destroy();
     }
   });

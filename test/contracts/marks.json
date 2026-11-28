@@ -1956,16 +1956,13 @@
         "integration.vue",
         "integration.svelte",
         "integration.widget",
-        "integration.streamlit"
-      ],
-      "unproved": [
-        "integration.web",
+        "integration.streamlit",
         "events.click",
         "events.pin",
-        "events.drill",
         "selection.items",
         "selection.series"
       ],
+      "unproved": ["integration.web"],
       "refused": {
         "placement.facet-in-cell": {
           "error": {
@@ -2052,7 +2049,8 @@
       "na": {
         "legend.categorical": "Contours color their bands by value, on a continuous scale: a colorbar shows it.",
         "legend.toggle": "Contours color their bands by value, on a continuous scale: their colorbar hides nothing.",
-        "legend.panel-toggle": "Contours color their bands by value, on a continuous scale: their colorbar hides nothing."
+        "legend.panel-toggle": "Contours color their bands by value, on a continuous scale: their colorbar hides nothing.",
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
       }
     },
     "dendrogram": {

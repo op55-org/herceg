@@ -10,7 +10,8 @@ export type ChartType =
   | "histogram"
   | "bubble"
   | "scatter3d"
-  | "surface";
+  | "surface"
+  | "contour";
 
 export type Operation =
   /** Create the chart and wait for the first frame. */
@@ -38,6 +39,13 @@ export type Operation =
   /** Move the pointer over the chart on a fixed schedule for `durationMs`, with vsync on. */
   | "trace";
 
+export interface ContourSettings {
+  variant: "lines" | "bands";
+  levels: number;
+  /** Grid positions spaced unevenly, so they map to pixels piece by piece. */
+  uneven?: boolean;
+}
+
 export interface Scenario {
   id: string;
   chart: ChartType;
@@ -51,6 +59,13 @@ export interface Scenario {
   tooltip: boolean;
   /** Number of charts mounted at once. */
   charts?: number;
+  /** Contours: lines or bands at `levels` thresholds, over evenly or unevenly spaced positions. */
+  contour?: ContourSettings;
+  /**
+   * Zoom: this many steps in, each halving the x range about its middle,
+   * then as many back out, repeated (instead of the 50%, 10%, 1% windows).
+   */
+  zoomSteps?: number;
   /** Streaming: points appended per series per tick. */
   append?: number;
   /** Paced ingestion rate and duration; a trace's duration. */

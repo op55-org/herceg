@@ -14,7 +14,7 @@ between TypeScript, Python, and the adapters, and why.
 - ✗1 refused: asking for it fails with note 1's message, which names an alternative tested to work.
 - ·2 not applicable, for note 2's reason.
 
-Of 2182 cells: 1600 proved to work, 44 supported but not yet proved, 356 refused, and 182 not applicable.
+Of 2182 cells: 1604 proved to work, 39 supported but not yet proved, 356 refused, and 183 not applicable.
 
 [By mark](#by-mark) · [Placement](#placement) · [Selection](#selection) · [Events](#events) · [Legends](#legends) · [Reading](#reading) · [Rendering](#rendering) · [Lifecycle](#lifecycle) · [Export](#export) · [Integration](#integration) · [Express recipes](#express-recipes) · [Interaction in panels](#interaction-in-panels) · [GPU paths](#gpu-paths)
 
@@ -39,7 +39,7 @@ Of 2182 cells: 1600 proved to work, 44 supported but not yet proved, 356 refused
 | candlestick | 46 | 1 | 2 | 3 |
 | heatmap | 45 | 1 | 2 | 4 |
 | calendar heatmap | 45 | 1 | 2 | 4 |
-| contour | 36 | 6 | 7 | 3 |
+| contour | 40 | 1 | 7 | 4 |
 | dendrogram | 28 | 1 | 11 | 12 |
 | rule (constant) | 32 | 1 | 1 | 18 |
 | rules of a table | 32 | 1 | 9 | 10 |
@@ -154,7 +154,7 @@ Of 2182 cells: 1600 proved to work, 44 supported but not yet proved, 356 refused
 | candlestick | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | heatmap | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | calendar heatmap | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| contour | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗7 | ✗9 | ○ | ○ | ✓ | ✗10 |
+| contour | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗7 | ✗9 | ✓ | ✓ | ✓ | ✗10 |
 | dendrogram | ✓ | ✓ | ✓ | ✓ | ✗11 | ✗11 | ✗11 | ✗11 | ✗11 | ✓ | ·12 | ✗11 | ✗11 |
 | rule (constant) | ✓ | ✓ | ✓ | ✓ | ·13 | ·13 | ·13 | ·13 | ·13 | ✓ | ·14 | ·13 | ·13 |
 | rules of a table | ✓ | ✓ | ✓ | ✓ | ✗15 | ✗15 | ✗15 | ✗15 | ✗15 | ✓ | ·14 | ✗15 | ✗15 |
@@ -226,7 +226,7 @@ Of 2182 cells: 1600 proved to work, 44 supported but not yet proved, 356 refused
 | candlestick | ✓ | ✓ | ·25 | ✗26 |
 | heatmap | ✓ | ✓ | ·25 | ✗26 |
 | calendar heatmap | ✓ | ✓ | ·25 | ✗26 |
-| contour | ○ | ○ | ○ | ✗26 |
+| contour | ✓ | ✓ | ·25 | ✗26 |
 | dendrogram | ✓ | ·27 | ·25 | ✗26 |
 | rule (constant) | ✓ | ·28 | ·25 | ✓ |
 | rules of a table | ✓ | ·28 | ·25 | ✗29 |

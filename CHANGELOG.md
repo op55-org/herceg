@@ -800,3 +800,14 @@ styles](docs/guide/styling.md#role-styles) and
   naming a panel that pending data or options add is checked once those
   are drawn, and a dragged rule's `itemMove` no longer counts as a
   network's move. See [Chart state](docs/guide/interaction.md#chart-state).
+- **Canvas paints shapes of many rings in Chrome without stalling.**
+  Chrome closes a canvas subpath in time that grows with the whole path,
+  so a contour band of a noisy field (a 1000² noise field at 10 levels has
+  1.6 million rings) took minutes to paint. What is only filled is now
+  traced open, as fills close subpaths themselves, and a bordered shape is
+  traced in closed paths of 25 rings joined into one: the same pixels in
+  Chrome, Firefox, and WebKit. Those bands paint in 0.4 s in Chrome; maps'
+  regions of many islands, opaque point symbols, line markers (40,000
+  ringed ones in 7 ms rather than 1.6 s), rounded bars without an
+  outline, and the sectors of pies and sunbursts take the same paths. See
+  [Renderers](docs/architecture/rendering.md#renderers).

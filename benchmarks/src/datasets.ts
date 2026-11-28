@@ -49,7 +49,7 @@ export interface Point3Data {
   z: Float64Array;
 }
 
-/** A height field: `z` row-major over `x` (columns) by `y` (rows), for surfaces. */
+/** A height field: `z` row-major over `x` (columns) by `y` (rows), for surfaces and contours. */
 export interface SurfaceData {
   x: Float64Array;
   y: Float64Array;
@@ -263,6 +263,17 @@ export function points3d(count: number, seed = 1): Point3Data {
     z[i] = center[2] + gaussian(next) * 8;
   }
   return { x, y, z };
+}
+
+/**
+ * `grid`'s waves and noise as a field over `side` by `side` positions: 0,
+ * 1, 2, ... or, `uneven`, positions a step apart give or take 0.45.
+ */
+export function field(side: number, seed = 1, uneven = false): SurfaceData {
+  const positions = Float64Array.from({ length: side }, (_, i) =>
+    uneven ? i + 0.45 * Math.sin(i * 0.7) : i,
+  );
+  return { x: positions, y: positions.slice(), z: grid(side, side, seed).values };
 }
 
 /** A side by side grid of hills and valleys with a little noise. */

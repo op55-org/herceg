@@ -64,6 +64,7 @@ export function seriesOf(kind: ChartType, data: ChartData): SeriesShown {
       return of(d.x, d.z);
     }
     case "surface":
+    case "contour":
       return of(undefined, (data as SurfaceData).z);
   }
 }

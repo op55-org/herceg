@@ -2328,7 +2328,7 @@
         "vue": "Contour",
         "svelte": "Contour"
       },
-      "emits": ["hover", "rowSelection", "select", "viewport"],
+      "emits": ["click", "hover", "pin", "rowSelection", "select", "viewport"],
       "consumes": [
         "interaction.sync.cursor",
         "interaction.sync.selection",
@@ -2376,8 +2376,8 @@
           },
           "alternative": "Brush a range of the grid's x or y."
         },
-        "selection.items": { "state": "unproved" },
-        "selection.series": { "state": "unproved" },
+        "selection.items": { "state": "works" },
+        "selection.series": { "state": "works" },
         "selection.receive": { "state": "works" },
         "selection.highlight": {
           "state": "refused",
@@ -2388,9 +2388,12 @@
           },
           "alternative": "Bind the store with effect: \"none\": brushes still write the rows they cover."
         },
-        "events.click": { "state": "unproved" },
-        "events.pin": { "state": "unproved" },
-        "events.drill": { "state": "unproved" },
+        "events.click": { "state": "works" },
+        "events.pin": { "state": "works" },
+        "events.drill": {
+          "state": "na",
+          "reason": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
+        },
         "events.item-move": {
           "state": "refused",
           "error": {

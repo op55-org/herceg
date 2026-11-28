@@ -3,6 +3,7 @@ import {
   bar,
   type Chart,
   candlestick,
+  contour,
   createChart,
   fromMatrix,
   heatmap,
@@ -462,7 +463,50 @@ export const adapter: Adapter = {
       };
     },
   },
+  contour: {
+    prepare: surfaceTable,
+    create(container, data, options) {
+      const source = surfaceTable(data);
+      const { variant = "lines", levels = 10 } = options.contour ?? {};
+      const chart = watched(
+        createChart(container, {
+          ...REFUSALS,
+          width: options.width,
+          height: options.height,
+          tooltip: options.tooltip,
+          // The heatmaps' ramp, and no color legend.
+          legend: false,
+          marks: [
+            contour(source, {
+              x: "x",
+              y: "y",
+              color: "z",
+              thresholds: evenLevels(data.z, levels),
+              variant,
+              colors: ["#f7fbff", "#08306b"],
+            }),
+          ],
+        }),
+      );
+      return {
+        ...common(chart, () => seriesIn(source, undefined, "z")),
+        setData: (next: SurfaceData) => source.reset(surfaceColumns(next)),
+        setViewport: (x0, x1) => chart.setViewport([x0, x1]),
+      };
+    },
+  },
 };
+
+/** `count` thresholds evenly across the values' range, each in the middle of its step. */
+function evenLevels(values: Float64Array, count: number): number[] {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of values) {
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return Array.from({ length: count }, (_, k) => lo + ((k + 0.5) / count) * (hi - lo));
+}
 
 function bubbleColumns(data: BubbleData) {
   return { x: data.x, y: data.y, s: data.size, v: data.value };

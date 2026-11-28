@@ -471,6 +471,24 @@ massive scenario gives a library 240 seconds (`--timeout` overrides every
 scenario's limit). After an error the runner starts a fresh browser, since a
 crashed tab can leave the old one unable to open pages.
 
+### Contours zoomed
+
+`zoom-contour-lines` and `zoom-contour-bands` draw contours of a 2000 x
+2000 noisy field (`field` in `src/datasets.ts`: the heatmaps' `grid`, sine
+waves of amplitude 50 plus seeded uniform noise of 0 to 10) at 12 evenly
+spaced levels, on grid positions 0, 1, 2, ...; their `-uneven`
+variants place the positions at i + 0.45 sin(0.7 i), so they map to
+pixels piece by piece. Instead of the usual windows they step through
+`zoomSteps` (8) ranges in, each half the last about the data's middle,
+then back out to the whole field, repeated, each step verified as any
+zoom. Besides `viewportToFrame` over all steps, `depthKToFrame` (in the
+WebGL-done pass, `depthKToWebglDone`) keeps the steps showing range / 2^K,
+and an untimed round of the same steps after the samples counts the
+vertices the page gives its canvases (`moveTo` and `lineTo` on contexts
+and `Path2D`s) as `depthKVertices`.
+Only Herceg has an adapter: Plotly's `contour` takes `z` as nested arrays
+and draws SVG, and is left until contours are compared across libraries.
+
 ### Fairness notes
 
 - Libraries without a built-in chart type are reported as `n/a` (Chart.js

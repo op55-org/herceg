@@ -9,6 +9,7 @@ import type {
   SeriesData,
   SurfaceData,
 } from "../datasets.ts";
+import type { ContourSettings } from "../scenarios/index.ts";
 
 export interface ChartOptions {
   width: number;
@@ -22,6 +23,8 @@ export interface ChartOptions {
   large: boolean;
   /** Configure the library's zoom interaction (zoom scenarios only). */
   zoom: boolean;
+  /** Contours: lines or bands at how many thresholds. */
+  contour?: ContourSettings;
 }
 
 export interface Point {
@@ -160,6 +163,7 @@ export interface Adapter {
   bubble?: ChartKind<BubbleData>;
   scatter3d?: ChartKind<Point3Data>;
   surface?: ChartKind<SurfaceData>;
+  contour?: ChartKind<SurfaceData>;
 }
 
 /** Candlestick colors: rising (hollow) and falling (filled) candles. */

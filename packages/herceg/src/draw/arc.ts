@@ -94,7 +94,8 @@ export function sectorGap(gap: number, sweep: number, r1: number): number {
  * neighboring sectors are evenly apart; a pie slice's point moves out to
  * where its sides meet. Thin sectors keep a smaller gap (see `sectorGap`),
  * resolved at `rim`, the sector's outer radius unless it is part of a
- * larger one (see `ArcGeometry.rims`).
+ * larger one (see `ArcGeometry.rims`). Closed, or left open for a fill
+ * (`open`), which closes it itself (see `RINGS` in draw/polygons.ts).
  */
 export function traceSector(
   sink: ArcSink,
@@ -106,6 +107,7 @@ export function traceSector(
   a1: number,
   gap: number,
   rim = r1,
+  open = false,
 ): void {
   const sweep = a1 - a0;
   if (!(sweep > 0 && r1 > r0)) return;
@@ -113,11 +115,11 @@ export function traceSector(
     // A whole ring: the outer circle one way round, the hole the other.
     sink.moveTo(cx + r1, cy);
     sink.arc(cx, cy, r1, 0, TAU, false);
-    sink.closePath();
+    if (!open) sink.closePath();
     if (r0 > 0) {
       sink.moveTo(cx + r0, cy);
       sink.arc(cx, cy, r0, TAU, 0, true);
-      sink.closePath();
+      if (!open) sink.closePath();
     }
     return;
   }
@@ -133,7 +135,7 @@ export function traceSector(
   } else {
     sink.lineTo(cx, cy);
   }
-  sink.closePath();
+  if (!open) sink.closePath();
 }
 
 /** How far out a sector's sides, moved `half` a gap inward, cross: closer in, it is not drawn. */
@@ -194,8 +196,13 @@ export function sectorsByColor(mark: ArcGeometry): number[][] {
   return groups;
 }
 
-/** Adds the sectors `sectors` of `mark`. */
-export function traceArcs(sink: ArcSink, mark: ArcGeometry, sectors: readonly number[]): void {
+/** Adds the sectors `sectors` of `mark`, closed or left open for a fill (`open`). */
+export function traceArcs(
+  sink: ArcSink,
+  mark: ArcGeometry,
+  sectors: readonly number[],
+  open = false,
+): void {
   const a = mark.arcs;
   for (const i of sectors) {
     const at = i * 6;
@@ -210,6 +217,7 @@ export function traceArcs(sink: ArcSink, mark: ArcGeometry, sectors: readonly nu
       a[at + 5]!,
       mark.gap,
       rim,
+      open,
     );
   }
 }
@@ -239,7 +247,8 @@ export const arcDrawing: Drawing<ArcGeometry> = {
     const groups = sectorsByColor(mark);
     mark.colors.forEach((fill, color) => {
       context.beginPath();
-      traceArcs(context, mark, groups[color]!);
+      // Only filled: left open, which the fill closes.
+      traceArcs(context, mark, groups[color]!, true);
       context.fillStyle = fill;
       context.fill();
     });
