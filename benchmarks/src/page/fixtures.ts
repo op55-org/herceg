@@ -112,7 +112,10 @@ export async function create(
     async () => {
       handle = await kind.create(box(options.width, options.height), data, options);
     },
-    () => (handle ? mounted(handle.drawn(), s.chart, data, options) : "not created yet"),
+    {
+      read: () => handle?.drawn(),
+      judge: (drawn) => (drawn ? mounted(drawn, s.chart, data, options) : "not created yet"),
+    },
     () => handle?.rendered?.(),
   );
   return handle!;

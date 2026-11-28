@@ -1,18 +1,26 @@
 // Frame timing shared by the chart and grid harnesses.
 //
 // A timed operation ends with the first frame that shows the correct result.
-// The harness reads what a grid shows just before a frame paints: a
+// The harness reads what a chart or grid shows just before a frame paints: a
 // ResizeObserver callback runs after the frame's animation callbacks and
-// layout, and the harness resizes a hidden probe every frame it checks to get
-// one. Reading after the frame instead would also see work done in tasks
-// queued before the read, which the frame did not show (a React update that a
-// scroll event scheduled, for one). It is the state observed at that point,
-// not proof of what the compositor presented: a library's own ResizeObserver
-// running later in the same frame could still change it.
+// layout, and the harness observes a hidden probe afresh every frame it
+// checks to get one. A fresh observation is reported in that frame whatever
+// the probe's size, so nothing changes size: resizing the probe instead cost
+// frames 0.04-0.26 ms, more for libraries whose pages paint more, through the
+// style, layout, and paint invalidation a geometry change brings. Reading
+// after the frame instead would also see work done in tasks queued before
+// the read, which the frame did not show (a React update that a scroll event
+// scheduled, for one). It is the state observed at that point, not proof of
+// what the compositor presented: a library's own ResizeObserver running
+// later in the same frame could still change it.
 //
-// Frame times are taken when the frame has been produced (a MessageChannel
-// message posted during it, as in page/harness.ts) and include the check's
-// own cost, which is recorded separately.
+// A frame's time is taken when it has been produced: in a MessageChannel
+// message posted from its requestAnimationFrame callback (as in
+// page/harness.ts), which runs once the frame's whole update, observer
+// callbacks included, is done. One message ends each frame: a second one
+// posted from the observer callback ran after the first and after whatever
+// else had queued meanwhile (in hover, the runner's DevTools call arriving
+// mid-frame), 0.1-0.2 ms late.
 
 /**
  * Runs `callback` after the current frame is produced; call it from
@@ -36,6 +44,7 @@ export function nextFrame(): Promise<number> {
 }
 
 let probe: HTMLElement | undefined;
+let observer: ResizeObserver | undefined;
 let prePaint: (() => void) | null = null;
 
 function runPrePaint(): void {
@@ -45,57 +54,80 @@ function runPrePaint(): void {
 }
 
 /**
- * The hidden element whose resizing makes the observer run. Made outside
- * `beforePaint` so the observer's callback closes over nothing a caller
- * passed in: it lives as long as the page.
+ * The hidden element observed afresh each frame. Made outside `watchFrame`
+ * so the observer's callback closes over nothing a caller passed in: it
+ * lives as long as the page.
  */
-function resizeProbe(): HTMLElement {
-  if (probe) return probe;
+function observedProbe(): { probe: HTMLElement; observer: ResizeObserver } {
+  if (probe && observer) return { probe, observer };
   probe = document.createElement("div");
   probe.style.cssText =
     "position:fixed;left:0;top:0;width:1px;height:1px;visibility:hidden;pointer-events:none";
   document.body.append(probe);
-  new ResizeObserver(runPrePaint).observe(probe);
-  return probe;
+  observer = new ResizeObserver(runPrePaint);
+  return { probe, observer };
 }
 
 /**
- * Runs `callback` in this frame just before it paints (see above); call it
- * from requestAnimationFrame. Should the observer not run, `missed` runs
- * once the frame has been produced instead: the frame was not observed, and
- * reading it then would credit work done after it.
+ * Watches the current frame; call it from requestAnimationFrame.
+ * `beforePaint` runs in the frame just before it paints (see above), and
+ * `produced` once the frame has been produced, with the time then and
+ * whether `beforePaint` ran: should the observer not run (the frame was not
+ * observed), what `beforePaint` would have read is gone, and reading it
+ * after the frame would credit work done after it.
  */
-export function beforePaint(callback: () => void, missed: () => void = () => {}): void {
-  const probe = resizeProbe();
-  prePaint = callback;
-  probe.style.width = probe.style.width === "1px" ? "2px" : "1px";
+export function watchFrame(
+  beforePaint: () => void,
+  produced: (time: number, observed: boolean) => void,
+): void {
+  const { probe, observer } = observedProbe();
+  let observed = false;
+  const run = () => {
+    observed = true;
+    beforePaint();
+  };
+  prePaint = run;
+  observer.unobserve(probe);
+  observer.observe(probe);
   afterFrame(() => {
-    if (prePaint !== callback) return;
-    prePaint = null;
-    missed();
+    const time = performance.now();
+    if (prePaint === run) prePaint = null;
+    produced(time, observed);
   });
 }
 
 /**
- * The next frame: `check`'s result just before it painted (or `observed:
+ * Runs `callback` in this frame just before it paints; call it from
+ * requestAnimationFrame. Should the observer not run, `missed` runs once
+ * the frame has been produced instead (see `watchFrame`).
+ */
+export function beforePaint(callback: () => void, missed: () => void = () => {}): void {
+  watchFrame(callback, (_time, observed) => {
+    if (!observed) missed();
+  });
+}
+
+/**
+ * The next frame: what `read` found just before it painted (or `observed:
  * false` if the frame could not be observed), the time it was produced, and
- * the check's cost.
+ * the reading's cost.
  */
 export function checkedFrame<T>(
-  check: () => T,
+  read: () => T,
 ): Promise<{ observed: boolean; value: T | undefined; time: number; spent: number }> {
   return new Promise((resolve) => {
-    requestAnimationFrame(() =>
-      beforePaint(
+    requestAnimationFrame(() => {
+      let value: T | undefined;
+      let spent = 0;
+      watchFrame(
         () => {
           const t0 = performance.now();
-          const value = check();
-          const spent = performance.now() - t0;
-          afterFrame(() => resolve({ observed: true, value, time: performance.now(), spent }));
+          value = read();
+          spent = performance.now() - t0;
         },
-        () => resolve({ observed: false, value: undefined, time: performance.now(), spent: 0 }),
-      ),
-    );
+        (time, observed) => resolve({ observed, value, time, spent }),
+      );
+    });
   });
 }
 

@@ -29,7 +29,7 @@ function lineKind(fill: boolean): ChartKind<SeriesData> {
         );
       render(options.width, options.height);
       const chart = () => ref.current!;
-      const drawn = observe(chart(), () => seriesIn(source, "t", fields[0]!), fields[0]);
+      const drawn = observe(chart(), () => seriesIn(source, "t", fields[0]!));
       const handle: ChartHandle<SeriesData> = {
         setData: (next) => source.reset(columnsOf(next)),
         append: (x, ys, keep) => appendTo(source, x, ys, keep, data.names),

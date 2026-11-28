@@ -60,6 +60,8 @@ export type { PageResult, RunOptions } from "./timed.ts";
 
 /** How long a hovered point may take to show: more than any library's hover throttle. */
 const HOVER_WITHIN_MS = 2000;
+/** How long an armed move may take to reach the page before the driver counts as failed. */
+const ARRIVAL_WITHIN_MS = 10_000;
 
 /**
  * Runs `run` (a scenario, from mounting to cleanup), failing it when a chart
@@ -142,8 +144,18 @@ export interface Mounted {
   reason?: string;
 }
 
+/**
+ * How a pointer move is timed: with `webgl`, until WebGL drawing finished
+ * too; with `bare`, only to the end of the first frame after its arrival,
+ * nothing read or checked, which is what the harness's overhead is
+ * measured against (runner/overhead.ts).
+ */
+export interface PointerOptions extends RunOptions {
+  bare?: boolean;
+}
+
 export type PointerResult =
-  | { latency: number; rejected: number; checkTime: number; queued: number }
+  | { latency: number; rejected: number; unobserved: number; checkTime: number; queued: number }
   | { reason: string };
 
 export interface Bench {
@@ -163,10 +175,9 @@ export interface Bench {
   /**
    * Times the next trusted pointer move to `target` (or with `event`
    * "pointerdown", a tap there, on touch screens), from its arrival to the
-   * first frame whose readout shows the item there, or with `webgl` until
-   * WebGL drawing finished too.
+   * first frame whose readout shows the item there (see `PointerOptions`).
    */
-  armPointer(target: Point, options?: RunOptions, event?: "pointermove" | "pointerdown"): void;
+  armPointer(target: Point, options?: PointerOptions, event?: "pointermove" | "pointerdown"): void;
   pointerLatency(): Promise<PointerResult>;
   /** Starts watching a sustained trace of moves over the mounted chart; `traceStop` reports it. */
   traceStart(s: Scenario): Promise<void>;
@@ -294,12 +305,15 @@ async function operateOnce(s: Scenario): Promise<void> {
       const counts = active.map((h) => h.drawn().draws);
       await verifiedOperation(
         () => Promise.all(active.map((h, c) => h.setData(next[c]!))),
-        () => {
-          for (const [c, h] of active.entries()) {
-            const wrong = redrawn(h.drawn(), counts[c]!, seriesOf(s.chart, next[c]!));
-            if (wrong) return `chart ${c + 1}: ${wrong}`;
-          }
-          return undefined;
+        {
+          read: () => active.map((h) => h.drawn()),
+          judge: (drawn) => {
+            for (const [c, d] of drawn.entries()) {
+              const wrong = redrawn(d, counts[c]!, seriesOf(s.chart, next[c]!));
+              if (wrong) return `chart ${c + 1}: ${wrong}`;
+            }
+            return undefined;
+          },
         },
         pending,
       );
@@ -316,12 +330,15 @@ async function operateOnce(s: Scenario): Promise<void> {
       const counts = active.map((h) => h.drawn().draws);
       await verifiedOperation(
         () => Promise.all(active.map((h, c) => h.append!(batches[c]!.x, batches[c]!.ys, s.points))),
-        () => {
-          for (const [c, h] of active.entries()) {
-            const wrong = redrawn(h.drawn(), counts[c]!, expected[c]!);
-            if (wrong) return `chart ${c + 1}: ${wrong}`;
-          }
-          return undefined;
+        {
+          read: () => active.map((h) => h.drawn()),
+          judge: (drawn) => {
+            for (const [c, d] of drawn.entries()) {
+              const wrong = redrawn(d, counts[c]!, expected[c]!);
+              if (wrong) return `chart ${c + 1}: ${wrong}`;
+            }
+            return undefined;
+          },
         },
         pending,
       );
@@ -345,7 +362,7 @@ async function operateOnce(s: Scenario): Promise<void> {
       const [from, to] = [x0 + (x1 - x0) * 0.3, x0 + (x1 - x0) * 0.4];
       await verifiedOperation(
         () => handle.setViewport!(from, to),
-        () => zoomed(handle.drawn(), before, from, to),
+        { read: () => handle.drawn(), judge: (drawn) => zoomed(drawn, before, from, to) },
         pending,
       );
       return;
@@ -357,7 +374,7 @@ async function operateOnce(s: Scenario): Promise<void> {
       container.style.height = `${height}px`;
       await verifiedOperation(
         () => handle.resize(width, height),
-        () => resized(handle.drawn(), before, width, height),
+        { read: () => handle.drawn(), judge: (drawn) => resized(drawn, before, width, height) },
         pending,
       );
       return;
@@ -368,7 +385,7 @@ async function operateOnce(s: Scenario): Promise<void> {
       const [azimuth, elevation] = cameraAngles(3)[2]!;
       await verifiedOperation(
         () => handle.setCamera!(azimuth, elevation),
-        () => turned(handle.drawn(), before, azimuth, elevation),
+        { read: () => handle.drawn(), judge: (drawn) => turned(drawn, before, azimuth, elevation) },
         pending,
       );
       return;
@@ -419,17 +436,42 @@ export function installHarness(adapter: Adapter): void {
       const handle = active[0]!;
       const data = retainedData[0] as SeriesData | PointData;
       const kind = mountedScenario!.chart;
-      pointerDone = nextArrival(
+      // Read before the move, untimed: a readout that names no item and has
+      // not changed since is the last move's (expect.ts, `hovered`).
+      const before = handle.drawn().readout?.text;
+      let timer = 0;
+      const arrived = nextArrival(
         (arrival) =>
           arrival.type === event &&
           Math.abs(arrival.x - target.x) <= 1 &&
           Math.abs(arrival.y - target.y) <= 1,
-      ).then(async (arrival) => {
-        const at = { pointer: { x: arrival.x, y: arrival.y }, kind, data };
+      );
+      const lost = new Promise<never>((_, reject) => {
+        timer = window.setTimeout(
+          () =>
+            reject(
+              new Error(`input: no ${event} reached the page within ${ARRIVAL_WITHIN_MS / 1000} s`),
+            ),
+          ARRIVAL_WITHIN_MS,
+        );
+      });
+      pointerDone = Promise.race([arrived, lost]).then(async (arrival) => {
+        window.clearTimeout(timer);
+        const queued = arrival.at - arrival.timeStamp;
+        if (options?.bare) {
+          const end = await nextFrame();
+          return { latency: end - arrival.at, rejected: 0, unobserved: 0, checkTime: 0, queued };
+        }
+        const at = {
+          pointer: { x: arrival.x, y: arrival.y },
+          kind,
+          data,
+          ...(before !== undefined && { before }),
+        };
         try {
           const verified = await watchFrames(
             arrival.at,
-            () => hovered(handle.drawn(), at),
+            { read: () => handle.drawn(), judge: (drawn) => hovered(drawn, at) },
             () => true,
             HOVER_WITHIN_MS,
           ).shown;
@@ -441,8 +483,9 @@ export function installHarness(adapter: Adapter): void {
           return {
             latency,
             rejected: verified.rejected,
+            unobserved: verified.unobserved,
             checkTime: verified.checkTime,
-            queued: arrival.at - arrival.timeStamp,
+            queued,
           };
         } catch (error) {
           if (error instanceof Incorrect) return { reason: `incorrect: ${error.message}` };

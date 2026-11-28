@@ -21,11 +21,33 @@ describe("verified frames", () => {
           shown = "new";
         });
       },
-      () => (shown === "new" ? undefined : `showed ${shown}`),
+      { read: () => shown, judge: (seen) => (seen === "new" ? undefined : `showed ${seen}`) },
     );
-    expect(verified.rejected).toBeGreaterThanOrEqual(2);
+    // Frames 1 and 2 refused; frame 3, whose animation callbacks drew it, shown.
+    expect(verified.rejected).toBe(2);
     expect(verified.time).toBeGreaterThan(verified.first);
     expect(verified.checkTime).toBeGreaterThanOrEqual(0);
+  });
+
+  it("judges the frame that shows the result after taking its time", async () => {
+    let shown = "old";
+    let judged = 0;
+    const verified = await verifiedOperation(
+      () => {
+        requestAnimationFrame(() => {
+          shown = "new";
+        });
+      },
+      {
+        read: () => shown,
+        judge: (seen) => {
+          judged = performance.now();
+          return seen === "new" ? undefined : `showed ${seen}`;
+        },
+      },
+    );
+    expect(verified.rejected).toBe(0);
+    expect(verified.start + verified.time).toBeLessThanOrEqual(judged);
   });
 
   it("checks the frame the operation draws in first, since it watches before the call", async () => {
@@ -36,7 +58,7 @@ describe("verified frames", () => {
           shown = "new";
         });
       },
-      () => (shown === "new" ? undefined : `showed ${shown}`),
+      { read: () => shown, judge: (seen) => (seen === "new" ? undefined : `showed ${seen}`) },
     );
     expect(verified.rejected).toBe(0);
     expect(verified.time).toBe(verified.first);
@@ -47,9 +69,11 @@ describe("verified frames", () => {
     const start = performance.now();
     const verified = await verifiedOperation(
       () => {},
-      () => {
-        checked++;
-        return undefined;
+      {
+        read: () => {
+          checked++;
+        },
+        judge: () => undefined,
       },
       () => new Promise((resolve) => setTimeout(resolve, 100)),
     );
@@ -60,10 +84,10 @@ describe("verified frames", () => {
 
   it("is incorrect when no frame shows the result after the operation finished", async () => {
     limits.settled = 200;
-    const failed = verifiedOperation(
-      () => {},
-      () => "showed the old data",
-    );
+    const failed = verifiedOperation(() => {}, {
+      read: () => "old",
+      judge: () => "showed the old data",
+    });
     await expect(failed).rejects.toBeInstanceOf(Incorrect);
     await expect(failed).rejects.toThrow(/showed the old data/);
   });
@@ -71,7 +95,7 @@ describe("verified frames", () => {
   it("fails with the library's progressive rendering when it fails", async () => {
     const failed = verifiedOperation(
       () => {},
-      () => undefined,
+      { read: () => undefined, judge: () => undefined },
       () => Promise.reject(new Error("the renderer failed")),
     );
     await expect(failed).rejects.toThrow("the renderer failed");
@@ -82,7 +106,7 @@ describe("verified frames", () => {
       () => {
         throw new Error("the library threw");
       },
-      () => undefined,
+      { read: () => undefined, judge: () => undefined },
     );
     await expect(failed).rejects.toThrow("the library threw");
     await expect(failed).rejects.not.toBeInstanceOf(Incorrect);

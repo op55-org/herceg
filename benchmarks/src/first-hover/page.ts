@@ -102,13 +102,17 @@ window.firstHover = {
     const atX = x0 + (target.x - rect.left - panel.plot.x) * perPixel;
     const near: number[] = [];
     for (let i = 0; i < N; i++) if (Math.abs(xs[i]! - atX) <= 1.5 * perPixel) near.push(as[i]!);
-    const check = () => {
-      const tooltip = tooltipOf(chart.root);
-      if (tooltip?.style.display !== "block") return "no tooltip shown";
-      const text = readoutText(tooltip);
-      return near.some((value) => writesFor({ text }, "a", value))
-        ? undefined
-        : `the tooltip "${text}" writes no value of series a under the pointer`;
+    const check = {
+      read: () => {
+        const tooltip = tooltipOf(chart.root);
+        return tooltip?.style.display === "block" ? readoutText(tooltip) : undefined;
+      },
+      judge: (text: string | undefined) => {
+        if (text === undefined) return "no tooltip shown";
+        return near.some((value) => writesFor({ text }, "a", value))
+          ? undefined
+          : `the tooltip "${text}" writes no value of series a under the pointer`;
+      },
     };
     pending = (async () => {
       const arrival = await nextArrival(

@@ -56,11 +56,13 @@ export default defineConfig({
         },
       },
       {
-        // The driver's input in Chrome, Firefox, and WebKit, each launched as the runners launch them.
+        // The driver's input and the frame watch in Chrome, Firefox, and
+        // WebKit, each launched as the runners launch them (or those
+        // HERCEG_BROWSERS names).
         extends: true,
         test: {
           name: "driver",
-          include: ["src/runner/input.test.ts"],
+          include: ["src/runner/input.test.ts", "src/runner/frames.test.ts"],
           environment: "node",
           testTimeout: 60_000,
         },

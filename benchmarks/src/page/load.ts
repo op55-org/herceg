@@ -46,7 +46,10 @@ export async function runLoad(
     async () => {
       handle = await kind.create(container, data, options);
     },
-    () => (handle ? mounted(handle.drawn(), s.chart, data, options) : "not created yet"),
+    {
+      read: () => handle?.drawn(),
+      judge: (drawn) => (drawn ? mounted(drawn, s.chart, data, options) : "not created yet"),
+    },
     () => handle?.rendered?.(),
   );
   const entries = [

@@ -44,14 +44,11 @@ Chart.register(
 
 type XY = { x: number; y: number };
 
-/** What each chart drew, kept by the observer plugin below. */
+/** What a chart drew, as `observe` keeps it. */
 interface Observed {
   draws: number;
   drawn: Omit<Drawn, "draws">;
-  /** Whether the draw under way has drawn its tooltip. */
-  tooltipDrawn: boolean;
 }
-const observed = new WeakMap<Chart, Observed>();
 
 /** Series 0's items: the points a draw read (Chart.js keeps them in `_data` when it decimates). */
 function itemsOf(chart: Chart): unknown[] {
@@ -64,52 +61,38 @@ function itemOf(item: unknown): [number | undefined, number] {
   return typeof item === "number" ? [undefined, item] : [(item as XY).x, (item as XY).y];
 }
 
-// Reads what each chart drew at its own draw hooks: after the whole draw
-// (size, chart area, scales, series 0's items), and after the tooltip is
-// drawn on the canvas (its text and series 0's point).
-Chart.register({
-  id: "benchmarkObserver",
-  beforeDraw(chart: Chart) {
-    const state = observed.get(chart);
-    if (state) state.tooltipDrawn = false;
-  },
-  afterTooltipDraw(chart: Chart, args: { tooltip: Chart["tooltip"] }) {
-    const state = observed.get(chart);
-    const tooltip = args.tooltip;
-    if (!state || !tooltip || tooltip.opacity === 0) return;
-    state.tooltipDrawn = true;
-    const lines = [
-      ...tooltip.title,
-      ...tooltip.body.flatMap((part) => [...part.before, ...part.lines, ...part.after]),
-      ...tooltip.footer,
-    ];
-    const point = tooltip.dataPoints.find((p) => p.datasetIndex === 0);
-    let index: number | undefined;
-    if (point) {
-      const items = itemsOf(chart);
-      if (items[point.dataIndex] === point.raw) index = point.dataIndex;
-      else {
-        // A decimated line's point: find its x among the items drawn from.
-        const x = (point.raw as XY).x;
-        let lo = 0;
-        let hi = items.length - 1;
-        while (lo < hi) {
-          const mid = (lo + hi) >>> 1;
-          if ((items[mid] as XY).x < x) lo = mid + 1;
-          else hi = mid;
-        }
-        index = lo;
-      }
-    }
-    state.drawn.readout = { text: lines.join(" "), ...(index !== undefined && { index }) };
-  },
-  afterDraw(chart: Chart) {
-    const state = observed.get(chart) ?? {
-      draws: 0,
-      drawn: { width: 0, height: 0 },
-      tooltipDrawn: false,
-    };
-    observed.set(chart, state);
+/** The tooltip as the draw just made drew it on the canvas (Chart.js draws it when enabled and not faded out), or undefined. */
+function tooltipDrawn(chart: Chart): Drawn["readout"] {
+  const tooltip = chart.tooltip;
+  if (!tooltip || tooltip.opacity === 0 || tooltip.options.enabled === false) return undefined;
+  const lines = [
+    ...tooltip.title,
+    ...tooltip.body.flatMap((part) => [...part.before, ...part.lines, ...part.after]),
+    ...tooltip.footer,
+  ];
+  if (lines.length === 0) return undefined;
+  const point = tooltip.dataPoints.find((p) => p.datasetIndex === 0);
+  // The item the tooltip reads, where its point is one of the items
+  // given. A decimated line's points are a column's first and last items
+  // and copies of its lowest and highest at the column's mean x, which
+  // name no item: the readout is then held to the items under the pointer
+  // by value.
+  const index =
+    point && itemsOf(chart)[point.dataIndex] === point.raw ? point.dataIndex : undefined;
+  return { text: lines.join(" "), ...(index !== undefined && { index }) };
+}
+
+/**
+ * What `chart` draws, read after each of its draws (Chart.js calls the
+ * chart's `draw` for every frame it renders): size, chart area, scales,
+ * series 0's items, and the tooltip as drawn on the canvas. The chart's own
+ * method is wrapped rather than a plugin registered: with a plugin, every
+ * chart resolves options for it, about 3 KB a chart Chart.js would not keep
+ * otherwise.
+ */
+function observe(chart: Chart): Observed {
+  const state: Observed = { draws: 0, drawn: { width: 0, height: 0 } };
+  const record = () => {
     state.draws++;
     const items = itemsOf(chart);
     const n = items.length;
@@ -117,6 +100,7 @@ Chart.register({
     const [lastX, last] = itemOf(items[n - 1]);
     const area = chart.chartArea;
     const { x, y } = chart.scales;
+    const readout = tooltipDrawn(chart);
     state.drawn = {
       width: chart.width,
       height: chart.height,
@@ -124,15 +108,21 @@ Chart.register({
       ...(x && { x: [x.min, x.max] as const }),
       ...(y && { y: [y.min, y.max] as const }),
       series: { count: n, firstX: firstX ?? 0, lastX: lastX ?? n - 1, first, last },
-      ...(state.tooltipDrawn && state.drawn.readout && { readout: state.drawn.readout }),
+      ...(readout && { readout }),
     };
-  },
-});
+  };
+  const draw = chart.draw.bind(chart);
+  chart.draw = () => {
+    draw();
+    record();
+  };
+  // With animations off, a chart attached to the page drew once already, in its constructor.
+  if (chart.chartArea) record();
+  return state;
+}
 
-/** What `chart` drew, its plot placed in client px before the frame paints. */
-function drawnBy(chart: Chart): Drawn {
-  const state = observed.get(chart);
-  if (!state) return { draws: 0, width: 0, height: 0 };
+/** What a chart drew (`state`), its plot placed in client px before the frame paints. */
+function drawnBy(chart: Chart, state: Observed): Drawn {
   const box = chart.canvas.getBoundingClientRect();
   const plot = state.drawn.plot;
   return {
@@ -171,6 +161,7 @@ function common(options: ChartOptions) {
 }
 
 function handle<T>(chart: Chart, setData: (data: T) => void): ChartHandle<T> {
+  const state = observe(chart);
   return {
     setData,
     pixelOf(_series, _index, x, y) {
@@ -186,7 +177,7 @@ function handle<T>(chart: Chart, setData: (data: T) => void): ChartHandle<T> {
       box.style.height = `${height}px`;
       chart.resize(width, height);
     },
-    drawn: () => drawnBy(chart),
+    drawn: () => drawnBy(chart, state),
     destroy() {
       const box = chart.canvas.parentElement!;
       chart.destroy();
@@ -297,7 +288,7 @@ function bubblePoints(data: BubbleData): {
 export const adapter: Adapter = {
   id: "chartjs",
   verification:
-    "a plugin's draw hooks: afterDraw (size, chart area, scales, series 0's items) and afterTooltipDraw (the tooltip's text and series 0's point, as drawn on the canvas)",
+    "after each of the chart's draws (its draw method, wrapped): size, chart area, scales, series 0's items, and the tooltip's text and series 0's point as drawn on the canvas",
   renderer: { normal: "canvas", large: "canvas (parsing: false, min-max decimation)" },
   line: lineKind(false),
   area: lineKind(true),

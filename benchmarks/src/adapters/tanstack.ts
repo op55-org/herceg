@@ -138,6 +138,9 @@ function observe(container: HTMLElement, host: ReturnType<typeof mount>, by: Ite
   let draws = 0;
   let seen: Scene | undefined;
   let last: Omit<Drawn, "draws" | "readout"> = { width: 0, height: 0 };
+  // Found again only once it left the page: finding it walks the chart's
+  // elements before it, 10,000 points in an SVG scatter (0.3 ms a read).
+  let found: HTMLElement | null = null;
   return () => {
     const scene = host.scene();
     if (scene !== seen) {
@@ -161,25 +164,26 @@ function observe(container: HTMLElement, host: ReturnType<typeof mount>, by: Ite
       };
     }
     const box = container.getBoundingClientRect();
-    const tooltip = container.querySelector<HTMLElement>(".ts-chart-tooltip");
+    if (!found?.isConnected) found = container.querySelector<HTMLElement>(".ts-chart-tooltip");
+    const tooltip = found;
     const visible =
       tooltip &&
       !tooltip.hidden &&
       tooltip.style.display !== "none" &&
       tooltip.style.opacity !== "0";
+    const text = visible ? readoutText(tooltip) : "";
     return {
       ...last,
       draws,
       ...(last.plot && {
         plot: { ...last.plot, left: box.left + last.plot.left, top: box.top + last.plot.top },
       }),
-      ...(visible &&
-        readoutText(tooltip) && {
-          readout: {
-            text: readoutText(tooltip),
-            ...valueOfSeriesZero(tooltip, host.focusedMark() === scene.points[0]?.markId),
-          },
-        }),
+      ...(text && {
+        readout: {
+          text,
+          ...valueOfSeriesZero(tooltip!, host.focusedMark() === scene.points[0]?.markId),
+        },
+      }),
     };
   };
 }

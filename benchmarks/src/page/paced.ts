@@ -20,14 +20,14 @@ import {
   metric,
   optionsFor,
 } from "./fixtures.ts";
-import { afterFrame, beforePaint, droppedFrames, nextFrame, refreshInterval } from "./frames.ts";
+import { droppedFrames, nextFrame, refreshInterval, watchFrame } from "./frames.ts";
 import { type Arrival, recordArrivals, stopRecording } from "./input.ts";
 import type { PageResult } from "./timed.ts";
 import { cameraAngles } from "./timed.ts";
-import { limits, watchFrames } from "./verify.ts";
+import { type Check, limits, watchFrames } from "./verify.ts";
 
 /** Waits, untimed, for a frame in which `check` passes; the run is `Incorrect` when none does within `limits.settled`. */
-async function finalFrame(check: () => string | undefined): Promise<void> {
+async function finalFrame<T>(check: Check<T>): Promise<void> {
   await watchFrames(performance.now(), check, () => true, limits.settled).shown;
 }
 
@@ -74,13 +74,16 @@ function watchEveryFrame(observe: () => ((time: number) => void) | undefined) {
     const end = () => {
       if (last) finished();
     };
-    beforePaint(() => {
-      const commit = observe();
-      afterFrame(() => {
-        commit?.(performance.now());
+    let commit: ((time: number) => void) | undefined;
+    watchFrame(
+      () => {
+        commit = observe();
+      },
+      (time) => {
+        commit?.(time);
         end();
-      });
-    }, end);
+      },
+    );
     if (!last) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
@@ -270,13 +273,15 @@ async function ingestTrial(
     // The ledger's watch first: one pre-paint observer at a time (frames.ts).
     await frames.stop();
     if (delivered > 0)
-      await finalFrame(() => {
-        const drawn = seen();
-        for (const [c, series] of drawn.entries()) {
-          const wrong = seriesWrong(series, windows[c]![delivered - 1]!);
-          if (wrong) return `chart ${c} does not show the last tick (${delivered}): ${wrong}`;
-        }
-        return undefined;
+      await finalFrame({
+        read: seen,
+        judge: (drawn) => {
+          for (const [c, series] of drawn.entries()) {
+            const wrong = seriesWrong(series, windows[c]![delivered - 1]!);
+            if (wrong) return `chart ${c} does not show the last tick (${delivered}): ${wrong}`;
+          }
+          return undefined;
+        },
       });
     // Long-animation-frame entries arrive after their frame; give the last one time to land.
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -407,7 +412,10 @@ export async function runOrbit(kind: ChartKind<ChartData>, s: Scenario): Promise
     }
     // Frames along the way are not checked; the last camera must show.
     const [azimuth, elevation] = angles[angles.length - 1]!;
-    await finalFrame(() => turned(handle.drawn(), before, azimuth, elevation));
+    await finalFrame({
+      read: () => handle.drawn(),
+      judge: (drawn) => turned(drawn, before, azimuth, elevation),
+    });
     // A frame later than half a refresh past its time missed it.
     const missed = intervals.filter((interval) => interval > refresh * 1.5).length;
     return {
@@ -483,7 +491,7 @@ export async function startTrace(handle: AnyHandle, s: Scenario, data: SeriesDat
       const final = moves.at(-1);
       if (final) {
         const target: HoverTarget = { pointer: { x: final.x, y: final.y }, kind: s.chart, data };
-        await finalFrame(() => hovered(handle.drawn(), target));
+        await finalFrame({ read: () => handle.drawn(), judge: (drawn) => hovered(drawn, target) });
       }
       const intervals = frames.intervals.slice(0, counted);
       offeredIntervals = intervals;

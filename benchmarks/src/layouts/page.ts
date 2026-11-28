@@ -192,13 +192,17 @@ async function armShown(i: number, target: Point): Promise<void> {
   const values: number[] = [];
   for (let t = Math.ceil(at - 1.5 * perPixel); t <= at + 1.5 * perPixel; t++)
     if (t >= 0 && t < POINTS) for (const table of tables) values.push(valueAt(table, t));
-  const check = () => {
-    const tooltip = tooltipOf(chart!.root);
-    if (!tooltip || tooltip.style.display === "none") return "no tooltip shown";
-    const text = readoutText(tooltip);
-    return values.some((value) => writesFor({ text }, "s0", value))
-      ? undefined
-      : `the tooltip "${text}" writes no value of series s0 under the pointer`;
+  const check = {
+    read: () => {
+      const tooltip = tooltipOf(chart!.root);
+      return tooltip && tooltip.style.display !== "none" ? readoutText(tooltip) : undefined;
+    },
+    judge: (text: string | undefined) => {
+      if (text === undefined) return "no tooltip shown";
+      return values.some((value) => writesFor({ text }, "s0", value))
+        ? undefined
+        : `the tooltip "${text}" writes no value of series s0 under the pointer`;
+    },
   };
   shownMove = nextArrival(
     (a) =>

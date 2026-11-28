@@ -35,6 +35,7 @@ import {
   scaleFactorArg,
 } from "./chrome.ts";
 import { COMPARED, commit, machine, PACKAGES, packageVersion, RUNTIMES } from "./environment.ts";
+import { DEVICE_SCALE_FACTOR, HOVER_SPACING_MS, hoverOnce, VIEWPORT } from "./hover.ts";
 import { type Driver, driverFor, type Engine } from "./input.ts";
 import { orderSeed, schedule } from "./order.ts";
 import { CHART_RATIOS, ratios } from "./ratios.ts";
@@ -67,10 +68,7 @@ const browserName = args.browser as BrowserName;
 /** Heap sizes come from Chrome's DevTools protocol; other browsers skip memory scenarios. */
 const measuresMemory = browserName === "chrome";
 
-const VIEWPORT = { width: 1280, height: 1400 };
-const DEVICE_SCALE_FACTOR = 2;
 const contextOptions = { viewport: VIEWPORT, deviceScaleFactor: DEVICE_SCALE_FACTOR };
-const HOVER_SPACING_MS = 70;
 /**
  * The pause after the check's page has closed, before the timed page opens:
  * that page decoded a screenshot, and the timed run's first samples would
@@ -233,21 +231,6 @@ async function runFirstMount(
   };
 }
 
-/** One trusted move to `target`, timed in the page from its arrival to the first frame showing the item there. */
-async function hoverOnce(
-  page: Page,
-  driver: Driver,
-  target: { x: number; y: number },
-  options: RunOptions,
-) {
-  await page.evaluate(([target, options]) => window.bench.armPointer(target, options), [
-    target,
-    options,
-  ] as const);
-  await driver.step({ type: "move", x: target.x, y: target.y });
-  return page.evaluate(() => window.bench.pointerLatency());
-}
-
 async function runHover(
   page: Page,
   driver: Driver,
@@ -263,11 +246,10 @@ async function runHover(
   );
   const latency: Metric = { unit: "ms", samples: [] };
   const rejected: Metric = { unit: "count", samples: [] };
+  const unobserved: Metric = { unit: "count", samples: [] };
   const checkTime: Metric = { unit: "ms", samples: [] };
   const queued: Metric = { unit: "ms", samples: [] };
   for (const [i, target] of targets.entries()) {
-    // Space moves out so throttled hover handlers (Plotly: 50 ms) run for
-    // every event instead of being skipped.
     await page.waitForTimeout(HOVER_SPACING_MS);
     const result = await hoverOnce(page, driver, target, options);
     if ("reason" in result)
@@ -275,6 +257,7 @@ async function runHover(
     if (i < s.warmup) continue;
     latency.samples.push(result.latency);
     rejected.samples.push(result.rejected);
+    unobserved.samples.push(result.unobserved);
     checkTime.samples.push(result.checkTime);
     queued.samples.push(result.queued);
   }
@@ -284,6 +267,7 @@ async function runHover(
     metrics: {
       [options.webgl ? "pointerToWebglDone" : "pointerToFrame"]: latency,
       rejectedFrames: rejected,
+      unobservedFrames: unobserved,
       checkTime,
       // From the event's own time stamp to its arrival in the first listener.
       inputQueued: queued,

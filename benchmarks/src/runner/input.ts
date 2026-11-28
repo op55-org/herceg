@@ -8,10 +8,11 @@
 // it: Chrome's protocol answers after the page handled the event, while
 // Firefox's (and WebKit's on Linux) can answer before, so there the driver
 // waits until the page's count of that event type moves (page/input.ts).
-// `send` hands a move or a wheel turn to the driver without waiting, for
-// sustained traces sent on a fixed schedule: a page busy drawing then
+// `send` hands a move or a wheel turn to the driver without waiting: for
+// sustained traces sent on a fixed schedule, so a page busy drawing
 // receives coalesced events, as with a real pointer, rather than slowing
-// the schedule down.
+// the schedule down; and for timed hover moves, whose page says itself
+// when the move arrived, so no poll reaches the page while it draws.
 
 import type { CDPSession, Page } from "playwright";
 

@@ -186,33 +186,35 @@ export function writes(text: string, value: number): boolean {
 }
 
 /**
- * Whether a readout writes `value` for the series named `name`: the part
- * the adapter told apart as that series' value, where it did, being that
- * number; otherwise the number right after the name, with nothing but
- * spaces or a colon between (not "series 1" in "series 10", nor a number
- * further on; every library writes a series' name before its value). A
- * readout that neither names the series nor tells its value apart does not
- * write it, whatever numbers it shows.
+ * The numbers a readout writes for the series named `name`: the part the
+ * adapter told apart as that series' value, where it did, when it is one
+ * number and nothing else; otherwise each number right after the name,
+ * with nothing but spaces or a colon between (not "series 1" in "series
+ * 10", nor a number further on; every library writes a series' name before
+ * its value). A readout that neither names the series nor tells its value
+ * apart writes none, whatever numbers it shows.
  */
+export function writtenFor(
+  readout: Pick<Readout, "text" | "value">,
+  name: string,
+): { value: number; decimals: number }[] {
+  if (readout.value !== undefined) {
+    const written = numbersIn(readout.value);
+    const whole = readout.value.trim() === readout.value.trim().match(NUMBER)?.[0];
+    return written.length === 1 && whole ? written : [];
+  }
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const named = new RegExp(`(?<![\\w])${escaped}(?![\\w])[ \\t:]*(${NUMBER.source})`, "g");
+  return [...readout.text.matchAll(named)].flatMap((match) => numbersIn(match[1]!).slice(0, 1));
+}
+
+/** Whether a readout writes `value` for the series named `name` (see `writtenFor`). */
 export function writesFor(
   readout: Pick<Readout, "text" | "value">,
   name: string,
   value: number,
 ): boolean {
-  if (readout.value !== undefined) {
-    const written = numbersIn(readout.value);
-    return (
-      written.length === 1 &&
-      readout.value.trim() === readout.value.trim().match(NUMBER)?.[0] &&
-      isWritten(written[0]!, value)
-    );
-  }
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const named = new RegExp(`(?<![\\w])${escaped}(?![\\w])[ \\t:]*(${NUMBER.source})`, "g");
-  return [...readout.text.matchAll(named)].some((match) => {
-    const written = numbersIn(match[1]!)[0];
-    return written !== undefined && isWritten(written, value);
-  });
+  return writtenFor(readout, name).some((written) => isWritten(written, value));
 }
 
 /** Where a hover went, and the data under it. */
@@ -221,6 +223,8 @@ export interface HoverTarget {
   pointer: Point;
   kind: ChartType;
   data: SeriesData | PointData;
+  /** The readout's text before the move, if one was shown. */
+  before?: string;
 }
 
 /**
@@ -262,38 +266,59 @@ export function eligible(drawn: Drawn, target: HoverTarget): number[] {
 }
 
 /**
- * Whether the readout writes item `i`: for lines, series 0's value for
- * series 0's name (`writesFor`); for points, the point's y as the
+ * Which items the readout writes, the readout read once: for lines, series
+ * 0's value for series 0's name (`writtenFor`), and where the readout
+ * names no item and tells no value apart, every other series' value it
+ * writes by name, all of the same item (a readout left from another item
+ * writes that item's values, which the item under the pointer matches in
+ * every series only by chance); for points, the point's y as the
  * readout's last number (every library's point readout ends with it:
  * ECharts' writes the value alone, the others x then y).
  */
-function readsItem(readout: Readout, target: HoverTarget, i: number): boolean {
+function itemsRead(readout: Readout, target: HoverTarget): (i: number) => boolean {
   if (target.kind === "line" || target.kind === "area") {
     const data = target.data as SeriesData;
-    return writesFor(readout, data.names[0]!, data.ys[0]![i]!);
+    const series = (name: string, ys: ArrayLike<number>) => ({
+      written: writtenFor(readout, name),
+      ys,
+    });
+    const read = [series(data.names[0]!, data.ys[0]!)];
+    if (readout.index === undefined && readout.value === undefined)
+      for (let s = 1; s < data.names.length; s++) {
+        const other = series(data.names[s]!, data.ys[s]!);
+        if (other.written.length > 0) read.push(other);
+      }
+    return (i) =>
+      read.every(({ written, ys }) => written.some((number) => isWritten(number, ys[i]!)));
   }
   const last = numbersIn(readout.text).at(-1);
-  return last !== undefined && isWritten(last, (target.data as PointData).y[i]!);
+  const ys = (target.data as PointData).y;
+  return (i) => last !== undefined && isWritten(last, ys[i]!);
 }
 
 /**
  * The readout shows the hovered item: one of the items `eligible` names
  * (the one the library says it reads, where it says), written in the
- * readout as `readsItem` says.
+ * readout as `itemsRead` says. Where the library names no item, a readout
+ * that has not changed since before the move (`HoverTarget.before`) is
+ * the last move's, whatever it writes.
  */
 export function hovered(drawn: Drawn, target: HoverTarget): string | undefined {
   const readout = drawn.readout;
   if (!readout || readout.text.trim() === "") return "no readout shown";
   const under = eligible(drawn, target);
   if (under.length === 0) return "no item of series 0 under the pointer by the drawn domains";
+  const reads = itemsRead(readout, target);
   if (readout.index !== undefined) {
     if (!under.includes(readout.index))
       return `the readout names item ${readout.index}, not one under the pointer (${under[0]} to ${under[under.length - 1]})`;
-    if (!readsItem(readout, target, readout.index))
+    if (!reads(readout.index))
       return `the readout "${readout.text}" does not write item ${readout.index}`;
     return undefined;
   }
-  if (under.some((i) => readsItem(readout, target, i))) return undefined;
+  if (target.before !== undefined && readout.text === target.before)
+    return `the readout "${readout.text}" has not changed since before the move`;
+  if (under.some(reads)) return undefined;
   return `the readout "${readout.text}" writes none of the items under the pointer`;
 }
 
