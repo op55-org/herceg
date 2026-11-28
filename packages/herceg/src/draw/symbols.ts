@@ -24,13 +24,19 @@ export function symbolPath(symbol: SymbolName, x: number, y: number, r: number):
   return `${d}Z`;
 }
 
-/** Adds a symbol of radius `r` centered at (x, y) to the canvas' current path. */
+/**
+ * Adds a symbol of radius `r` centered at (x, y) to the canvas' current
+ * path: closed, or left open for a fill (`open`), which closes it itself
+ * (see `RINGS` in draw/polygons.ts: Chrome closes a subpath in time that
+ * grows with the path).
+ */
 export function traceSymbol(
   context: CanvasRenderingContext2D,
   symbol: SymbolName,
   x: number,
   y: number,
   r: number,
+  open = false,
 ): void {
   if (symbol === "circle") {
     context.moveTo(x + r, y);
@@ -40,5 +46,5 @@ export function traceSymbol(
   const v = vertices(symbol);
   context.moveTo(x + v[0]! * r, y + v[1]! * r);
   for (let i = 2; i < v.length; i += 2) context.lineTo(x + v[i]! * r, y + v[i + 1]! * r);
-  context.closePath();
+  if (!open) context.closePath();
 }

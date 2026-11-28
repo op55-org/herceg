@@ -12,7 +12,7 @@ import { THREE_D_SCENARIOS } from "./three-d.ts";
 import type { Scenario } from "./types.ts";
 import { UPDATE_SCENARIOS } from "./update.ts";
 
-export type { ChartType, Operation, Scenario } from "./types.ts";
+export type { ChartType, ContourSettings, Operation, Scenario } from "./types.ts";
 
 export const SCENARIOS: Scenario[] = [
   ...INIT_SCENARIOS,

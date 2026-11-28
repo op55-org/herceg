@@ -60,31 +60,40 @@ export function markerDrawing(kit: GuideKit): Drawing<PointGeometry> {
     canvas(context, mark) {
       const c = mark.coords;
       const r = mark.radius;
-      context.beginPath();
-      for (let i = 0; i < mark.count; i++) {
-        const x = c[i * 2]!;
-        const y = c[i * 2 + 1]!;
-        if (mark.symbol === "circle") {
-          context.moveTo(x + r, y);
-          context.arc(x, y, r, 0, Math.PI * 2);
-          continue;
+      const ring = mark.ring;
+      // Markers only filled are left open, which the fill closes; ringed
+      // ones closed, in paths of 25 joined into one, as polygons' rings are
+      // (see `RINGS` in draw/polygons.ts). Circles are arcs, never closed,
+      // and one path: WebKit strokes arcs joined from parts a little apart.
+      const path = new Path2D();
+      const size = ring && mark.symbol !== "circle" ? 25 : mark.count;
+      for (let at = 0; at < mark.count; at += size) {
+        const part = at ? new Path2D() : path;
+        for (let i = at; i < Math.min(mark.count, at + size); i++) {
+          const x = c[i * 2]!;
+          const y = c[i * 2 + 1]!;
+          if (mark.symbol === "circle") {
+            part.moveTo(x + r, y);
+            part.arc(x, y, r, 0, Math.PI * 2);
+            continue;
+          }
+          const v = vertices(mark.symbol);
+          part.moveTo(x + v[0]! * r, y + v[1]! * r);
+          for (let j = 2; j < v.length; j += 2) part.lineTo(x + v[j]! * r, y + v[j + 1]! * r);
+          if (ring) part.closePath();
         }
-        const v = vertices(mark.symbol);
-        context.moveTo(x + v[0]! * r, y + v[1]! * r);
-        for (let j = 2; j < v.length; j += 2) context.lineTo(x + v[j]! * r, y + v[j + 1]! * r);
-        context.closePath();
+        if (at) path.addPath(part);
       }
       const alpha = context.globalAlpha;
       context.globalAlpha = alpha * mark.fillOpacity;
       context.fillStyle = mark.fill;
-      context.fill();
-      const ring = mark.ring;
+      context.fill(path);
       if (ring) {
         context.globalAlpha = alpha * (ring.opacity ?? 1);
         context.strokeStyle = ring.color;
         context.lineWidth = ring.width;
         context.lineJoin = "round";
-        context.stroke();
+        context.stroke(path);
       }
       context.globalAlpha = alpha;
     },

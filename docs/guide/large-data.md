@@ -81,7 +81,7 @@ How the reduction and indexes work is in
 | Mark | Bounded by |
 | --- | --- |
 | Heatmaps, 2D histograms | One image of at most the plot's device pixels, whatever the number of cells. Cells smaller than a pixel are averaged (`sampling: { reduce: "max" }` or `"min"` keeps extremes). |
-| Contours | Traced once per grid and projected again as the view moves. |
+| Contours | Traced once per grid and projected again as the view moves; every traced vertex in view is drawn, so a noisy field draws millions at an overview. |
 | Histograms | At most a thousand bars; bins are counted, values not kept. |
 | Candlesticks, OHLC | With more candles than pixel columns, one candle per column: first open, last close, highest high, lowest low. |
 

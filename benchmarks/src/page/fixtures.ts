@@ -5,6 +5,7 @@ import {
   bubbles,
   candles,
   categories,
+  field,
   grid,
   points3d,
   samples,
@@ -54,6 +55,8 @@ export function makeData(s: Scenario, seed: number): ChartData {
       return points3d(s.points, seed);
     case "surface":
       return surfaceGrid(Math.round(Math.sqrt(s.points)), seed);
+    case "contour":
+      return field(Math.round(Math.sqrt(s.points)), seed, s.contour?.uneven);
   }
 }
 
@@ -80,7 +83,13 @@ function chartSize(s: Scenario): { width: number; height: number } {
 }
 
 export function optionsFor(s: Scenario): ChartOptions {
-  return { ...chartSize(s), tooltip: s.tooltip, large: s.large, zoom: s.operation === "zoom" };
+  return {
+    ...chartSize(s),
+    tooltip: s.tooltip,
+    large: s.large,
+    zoom: s.operation === "zoom",
+    ...(s.contour && { contour: s.contour }),
+  };
 }
 
 export function clearStage(): void {

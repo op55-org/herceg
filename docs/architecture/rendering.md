@@ -59,6 +59,26 @@ Browser-specific choices in the SVG layer and canvas:
   streamed tick of 15 lines of 3,000 points about four times slower. Since
   Firefox counts a solid fill as an ordinary draw, each frame ends with two
   transparent 1-pixel fills per path painted.
+- Chrome closes a canvas subpath in time that grows with the whole path:
+  one path of 40,000 closed rings takes 5 s to build, of open ones 4 ms.
+  Fills close subpaths themselves, so what is only filled is traced open:
+  polygons without a border, opaque point symbols, line markers without a
+  ring, rounded bars whose path no outline strokes, and the sectors of
+  pies, donuts, and sunbursts (10,000 of a color in 2 ms rather than
+  0.2 s). Bordered polygon
+  shapes and ringed line markers (circles aside, which are arcs and never
+  closed) are traced in closed paths of 25 joined by `addPath`, which fill
+  and stroke as one path would (`draw/polygons.ts`). Both paint the same
+  pixels as before in Chrome, Firefox, and WebKit
+  (`test/browser/polygon-paths.test.ts`). The bands of a 1000² noise field
+  at 10 levels (1.6 million rings) paint in 0.4 s in Chrome bordered, 0.16 s
+  filled only, and 40,000 ringed triangle markers in 7 ms rather than
+  1.6 s. Firefox and WebKit close subpaths at no such cost, and there
+  bordered shapes' joined paths cost more than one path would: 2.8 s rather
+  than 2.6 in Firefox, 2.5 rather than 1.9 in WebKit. Rounded bars with an
+  outline still close each bar in one path, so 40,000 of them take 3.5 s in
+  Chrome (10,000: 0.23 s). SVG path data and PDF content streams have no
+  such cost.
 
 ## Choosing a renderer
 

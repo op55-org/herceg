@@ -33,8 +33,10 @@ in the [guides](README.md).
 
 ## Performance and benchmarks
 
-- **Heavy marks updating in place.** Heatmaps repainting only changed
-  cells, and contours with simplification and level of detail when zoomed.
+- **Contours of noisy fields at overview zooms**, which draw every traced
+  vertex (millions): bands drawn as an image at the device's resolution,
+  or simplification computed after the first frame, once the contour zoom
+  benchmark has been measured against Plotly.
 - **Large networks** off the main thread or on the GPU, if measurements
   show the need.
 - **Renderer thresholds** tuned with benchmarks (today they are fixed

@@ -122,10 +122,11 @@ function paintEncoded(context: CanvasRenderingContext2D, mark: PointGeometry): v
     for (const { fill, start, end } of groups) {
       context.fillStyle = fill;
       context.beginPath();
+      // Filled only: the symbols are left open, which the fill closes.
       for (let k = start; k < end; k++) {
         const i = order ? order[k]! : k;
         const { r, symbol } = styleOf(mark, i);
-        traceSymbol(context, symbol, c[i * 2]!, c[i * 2 + 1]!, r);
+        traceSymbol(context, symbol, c[i * 2]!, c[i * 2 + 1]!, r, true);
       }
       context.fill();
     }

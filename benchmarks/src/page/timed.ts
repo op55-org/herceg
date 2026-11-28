@@ -273,6 +273,52 @@ function zoomWindows(x0: number, x1: number, count: number): [number, number][] 
   });
 }
 
+/**
+ * `steps` steps in, each halving the x range about its middle, then as
+ * many back out to the whole range, repeated to `count` windows: each
+ * window and its depth (0 the whole range, `steps` the narrowest).
+ */
+function zoomSteps(x0: number, x1: number, steps: number, count: number) {
+  const middle = (x0 + x1) / 2;
+  return Array.from({ length: count }, (_, i) => {
+    const at = i % (2 * steps);
+    const depth = at < steps ? at + 1 : 2 * steps - at - 1;
+    const half = (x1 - x0) / 2 ** (depth + 1);
+    return { window: [middle - half, middle + half] as [number, number], depth };
+  });
+}
+
+/**
+ * Counts the vertices handed to 2D canvases (`moveTo` and `lineTo` on
+ * contexts and `Path2D`s) while `run` goes on; the counting costs, so it
+ * runs apart from timed passes.
+ */
+async function countingVertices(run: () => Promise<void>): Promise<number> {
+  let count = 0;
+  const restore: (() => void)[] = [];
+  for (const proto of [
+    CanvasRenderingContext2D.prototype,
+    OffscreenCanvasRenderingContext2D.prototype,
+    Path2D.prototype,
+  ] as CanvasPath[])
+    for (const name of ["moveTo", "lineTo"] as const) {
+      const original = proto[name];
+      proto[name] = function (this: CanvasPath, x: number, y: number) {
+        count++;
+        original.call(this, x, y);
+      };
+      restore.push(() => {
+        proto[name] = original;
+      });
+    }
+  try {
+    await run();
+  } finally {
+    for (const undo of restore) undo();
+  }
+  return count;
+}
+
 export async function runZoom(
   kind: ChartKind<ChartData>,
   s: Scenario,
@@ -292,22 +338,51 @@ export async function runZoom(
     if (x < x0) x0 = x;
     if (x > x1) x1 = x;
   }
-  const windows = zoomWindows(x0, x1, s.warmup + s.samples);
-  const measured: Timing[] = [];
-  for (let i = 0; i < windows.length; i++) {
-    const [from, to] = windows[i]!;
+  const count = s.warmup + s.samples;
+  const windows = s.zoomSteps
+    ? zoomSteps(x0, x1, s.zoomSteps, count)
+    : zoomWindows(x0, x1, count).map((window) => ({ window, depth: undefined }));
+  const show = ([from, to]: [number, number]) => {
     const before = handle.drawn().draws;
-    const elapsed = await timed(
+    return timed(
       options,
       () => handle.setViewport!(from, to),
       () => zoomed(handle.drawn(), before, from, to),
       () => handle.rendered?.(),
     );
-    if (i >= s.warmup) measured.push(elapsed);
+  };
+  const measured: Timing[] = [];
+  const atDepth = new Map<number, Timing[]>();
+  for (let i = 0; i < windows.length; i++) {
+    const { window, depth } = windows[i]!;
+    const elapsed = await show(window);
+    if (i < s.warmup) continue;
+    measured.push(elapsed);
+    if (depth !== undefined) atDepth.set(depth, [...(atDepth.get(depth) ?? []), elapsed]);
+  }
+  const metrics = timings("viewport", measured, options);
+  // Named as `timings` names the pass's own: to the frame, or to the GPU's end.
+  for (const [depth, timing] of [...atDepth].sort(([a], [b]) => a - b))
+    metrics[options.webgl ? `depth${depth}ToWebglDone` : `depth${depth}ToFrame`] = metric(
+      "ms",
+      timing.map((t) => (options.webgl ? t.webgl! : t.time)),
+    );
+  // In a pass of its own, one round of steps: the vertices each depth painted.
+  if (s.zoomSteps && !options.webgl) {
+    let shown = windows[windows.length - 1]!.window;
+    for (const { window, depth } of zoomSteps(x0, x1, s.zoomSteps, 2 * s.zoomSteps)) {
+      if (window[0] === shown[0] && window[1] === shown[1]) continue;
+      metrics[`depth${depth}Vertices`] = metric("count", [
+        await countingVertices(async () => {
+          await show(window);
+        }),
+      ]);
+      shown = window;
+    }
   }
   handle.destroy();
   clearStage();
-  return { supported: true, metrics: timings("viewport", measured, options) };
+  return { supported: true, metrics };
 }
 
 /**

@@ -539,7 +539,15 @@ comes later.
 - **Picking.** Regions are anchored on a crossed cell edge; an index of
   16 × 16 blocks lists the rings and lines crossing each, for even-odd tests
   and nearest-line search. Opaque bands are outlined half a pixel in their
-  own color to hide antialiasing seams.
+  own color to hide antialiasing seams. A click, a pin, or a selection of
+  items or series names the band by its two thresholds or the line by its
+  level.
+- **Drawing.** Every renderer and export draws the traced geometry as it
+  is, every vertex in view at every zoom: a noisy field keeps millions (a
+  1000² noise field at 10 levels, 7.5 million). A band is one polygon shape
+  of all its rings, one path on canvas: its rings left open when only
+  filled, closed in joined paths of 25 when bordered (see
+  [Rendering](rendering.md#renderers)).
 
 ## 2D histograms
 

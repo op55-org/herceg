@@ -1,12 +1,15 @@
-// Contours of 1000 x 1000 grids, and a 2D histogram of a million points.
+// Contours of 1000 x 1000 grids, a 2D histogram of a million points, and
+// contour bands painted into a canvas that records what it is given.
 
 import { fromMatrix } from "../../src/data/matrix.ts";
 import { table } from "../../src/data/table.ts";
+import { polygonsDrawing } from "../../src/draw/polygons.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { contour } from "../../src/marks/contour.ts";
 import { GridTracer } from "../../src/marks/contour-trace.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import { ChartModel } from "../../src/model/model.ts";
+import type { PolygonGeometry } from "../../src/scene/scene.ts";
 import { measure, N, seeded } from "./shared.ts";
 
 export async function run(): Promise<void> {
@@ -105,4 +108,97 @@ export async function run(): Promise<void> {
     },
     { warmup: 1, samples: 5 },
   );
+
+  // Bands painted into a canvas that records the calls (Node has none): the
+  // drawing's own work, and the most rings it closes in one path, which
+  // Chrome closes in time growing with the path (draw/polygons.ts). What
+  // browsers spend painting is in the contour zoom benchmarks.
+  const noise300 = Float64Array.from({ length: 300 * 300 }, () => random());
+  const painted = [
+    ["noise 300 x 300", 300, noise300],
+    ["noise 1000 x 1000", side, fields.noise],
+    ["smooth 1000 x 1000", side, fields.smooth],
+  ] as const;
+  for (const [name, n, values] of painted) {
+    const xs = Float64Array.from({ length: n }, (_, i) => i);
+    let [lo, hi] = [Infinity, -Infinity];
+    for (const v of values) [lo, hi] = [Math.min(lo, v), Math.max(hi, v)];
+    const chart = new ChartModel({
+      marks: [
+        contour(fromMatrix({ x: xs, y: xs, v: values }, { x: "x", y: "y" }), {
+          x: "x",
+          y: "y",
+          color: "v",
+          thresholds: Array.from({ length: 10 }, (_, k) => lo + ((k + 0.5) / 10) * (hi - lo)),
+          variant: "bands",
+        }),
+      ],
+    });
+    chart.setSize(800, 600, 1);
+    const bands = chart
+      .scene(estimateText)
+      .panels[0]!.marks.filter((m): m is PolygonGeometry => m.kind === "polygons");
+    const paint = polygonsDrawing.canvas as Exclude<
+      typeof polygonsDrawing.canvas,
+      false | undefined
+    >;
+    const tally = recording();
+    measure(
+      `contour: paint ${name} bands, recorded`,
+      () => {
+        for (const band of bands) paint(tally.context, band, undefined as never);
+      },
+      { warmup: 1, samples: 5 },
+    );
+    tally.points = 0;
+    for (const band of bands) paint(tally.context, band, undefined as never);
+    console.log(
+      `${"  rings closed in one path at most; points".padEnd(48)} ${tally.most.toLocaleString("en-US")}; ${tally.points.toLocaleString("en-US")}`,
+    );
+    tally.done();
+  }
+}
+
+/**
+ * A canvas context, and a `Path2D` for the run (Node has none), that only
+ * count what they are given: points, and the most rings closed in one path.
+ */
+function recording() {
+  const global = globalThis as { Path2D?: unknown };
+  const before = global.Path2D;
+  const tally = {
+    points: 0,
+    most: 0,
+    context: undefined as never as CanvasRenderingContext2D,
+    /** Puts back the global `Path2D` there was. */
+    done: () => {
+      global.Path2D = before;
+    },
+  };
+  class Path {
+    closes = 0;
+    moveTo() {
+      tally.points++;
+    }
+    lineTo() {
+      tally.points++;
+    }
+    closePath() {
+      this.closes++;
+      if (this.closes > tally.most) tally.most = this.closes;
+    }
+    addPath() {}
+  }
+  global.Path2D = Path;
+  const path = new Path();
+  tally.context = Object.assign(path, {
+    beginPath: () => {
+      path.closes = 0;
+    },
+    save() {},
+    restore() {},
+    fill() {},
+    stroke() {},
+  }) as never;
+  return tally;
 }

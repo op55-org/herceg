@@ -65,6 +65,7 @@ function near(color: RGB, pixel: RGB, faint = false, tolerance = 64): boolean {
 function markColors(kind: ChartType, series: number): RGB[] | "saturated" {
   switch (kind) {
     case "heatmap":
+    case "contour":
     case "bubble":
       return [rgb(BUBBLE.colors[1]), rgb("#5a8bbf"), rgb("#9ec3e0")];
     case "candlestick":
