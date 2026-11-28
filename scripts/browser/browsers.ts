@@ -59,3 +59,15 @@ for (const name of chosen ?? [])
 export const browserServer = { host: "127.0.0.1" };
 
 export const browsers = engines.filter(({ browser }) => !chosen || chosen.includes(browser));
+
+/**
+ * `browsers` with WebKit running one file at a time everywhere, for the
+ * adapters' suites. Their collection tests (a chart or grid let go after
+ * unmount) failed about one run in five while WebKit ran their files at
+ * once on a loaded machine, and passed every run one file at a time, which
+ * costs their small suites seconds. The engine's suite keeps WebKit's files
+ * at once locally: one at a time takes it from about 30 s to 180 s.
+ */
+export const browsersOneFileAtATime = browsers.map((engine) =>
+  engine.browser === "webkit" ? { ...engine, fileParallelism: false } : engine,
+);

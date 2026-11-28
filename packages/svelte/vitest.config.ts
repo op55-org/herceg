@@ -2,7 +2,7 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { createServer, type ViteDevServer } from "vite";
 import { defineConfig } from "vitest/config";
 import type { BrowserCommand } from "vitest/node";
-import { browserServer, browsers } from "../../scripts/browser/browsers.ts";
+import { browserServer, browsersOneFileAtATime } from "../../scripts/browser/browsers.ts";
 import { commands } from "../../scripts/browser/commands.ts";
 
 const engine = (file: string) => new URL(`../herceg/src/${file}`, import.meta.url).pathname;
@@ -61,7 +61,7 @@ export default defineConfig({
     browser: {
       enabled: true,
       headless: true,
-      instances: browsers,
+      instances: browsersOneFileAtATime,
       // Garbage collection, for what grids' cells leave behind; server rendering.
       commands: { ...commands, renderOnServer },
     },
