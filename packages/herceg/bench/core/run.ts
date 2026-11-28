@@ -36,6 +36,7 @@ const AREAS = [
   "totals",
   "transitions",
   "heatmap",
+  "networks",
 ];
 
 const { values } = parseArgs({ options: { area: { type: "string" } } });

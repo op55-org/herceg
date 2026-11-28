@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { type Drawn, readoutText } from "./adapter.ts";
-import { type HoverTarget, hovered, numbersIn, writes, writesFor } from "./expect.ts";
+import {
+  type DrawnNodes,
+  type DrawnView,
+  type HoverTarget,
+  hovered,
+  networkReading,
+  nodeHovered,
+  nodeUnder,
+  numbersIn,
+  planeMoved,
+  planeZoomed,
+  writes,
+  writesFor,
+} from "./expect.ts";
 import { dataBytes } from "./harness.ts";
 
 describe("readouts", () => {
@@ -94,5 +107,98 @@ describe("source data bytes", () => {
     const buffer = new Float64Array(10);
     expect(dataBytes([buffer.subarray(0), buffer.subarray(2, 6), buffer.subarray(8)])).toBe(80);
     expect(dataBytes([buffer.subarray(0, 4), buffer.subarray(6)])).toBe(64);
+  });
+});
+
+describe("networks", () => {
+  const nodesAt = (points: [number, number][], reach = 4): DrawnNodes => ({
+    count: points.length,
+    x: (node) => points[node]![0],
+    y: (node) => points[node]![1],
+    radius: () => 3,
+    reach,
+  });
+
+  it("takes the topmost node holding the pointer, else the nearest edge within reach", () => {
+    // Nodes 0 and 1 both hold (10, 10); 1 is drawn above.
+    const nodes = nodesAt([
+      [10, 10],
+      [11, 10],
+      [30, 10],
+    ]);
+    expect(nodeUnder(nodes, { x: 10, y: 10 })).toBe(1);
+    // 5 px from node 2's center is 2 px from its edge: within Herceg's reach, beyond ECharts' none.
+    expect(nodeUnder(nodes, { x: 35, y: 10 })).toBe(2);
+    expect(nodeUnder(nodesAt([[30, 10]], 0), { x: 35, y: 10 })).toBe(-1);
+    // Of two edges as near, the later node.
+    expect(
+      nodeUnder(
+        nodesAt([
+          [0, 0],
+          [10, 0],
+        ]),
+        { x: 5, y: 0 },
+      ),
+    ).toBe(1);
+    expect(nodeUnder(nodes, { x: 60, y: 60 })).toBe(-1);
+  });
+
+  it("reads a node, a link, or nothing from a readout", () => {
+    expect(networkReading("n42 3 links")).toEqual({ kind: "node", node: 42 });
+    expect(networkReading("n1 — n2 1")).toEqual({ kind: "link" });
+    expect(networkReading("n1 > n2")).toEqual({ kind: "link" });
+    expect(networkReading("")).toEqual({ kind: "none" });
+    // A name inside another word is not a node's.
+    expect(networkReading("an12 x")).toEqual({ kind: "none" });
+  });
+
+  it("says what a network's readout gets wrong, a target gone apart", () => {
+    const nodes = nodesAt([
+      [10, 10],
+      [40, 10],
+    ]);
+    expect(nodeHovered(nodes, "n1 2 links", { x: 40, y: 10 })).toBeUndefined();
+    expect(nodeHovered(nodes, "n0 2 links", { x: 40, y: 10 })).toBe("the readout names n0, not n1");
+    expect(nodeHovered(nodes, "", { x: 40, y: 10 })).toBe("the readout names no node, not n1");
+    expect(nodeHovered(nodes, "n0 — n1 1", { x: 40, y: 10 })).toBe(
+      "the readout names a link, not n1",
+    );
+    expect(nodeHovered(nodes, "", { x: 25, y: 30 })).toBe("no node is under the pointer");
+    expect(nodeHovered(nodes, "n1 2 links", { x: 25, y: 30 })).toBe(
+      "no node is under the pointer, but the readout names n1",
+    );
+  });
+
+  const view: DrawnView = { cx: 0, cy: 0, ux: 0.5, uy: 0.25, px: 600, py: 450 };
+
+  it("takes a pan as the view's middle moved against the drag, within half a pixel", () => {
+    // A drag of 20 px right and 8 down shows the plane 10 units left and 2 up of where it was.
+    expect(planeMoved({ ...view, cx: -10, cy: -2 }, view, 20, 8)).toBeUndefined();
+    expect(planeMoved({ ...view, cx: -10.2, cy: -2 }, view, 20, 8)).toBeUndefined();
+    expect(planeMoved({ ...view, cx: -10.3, cy: -2 }, view, 20, 8)).toMatch(/middle/);
+    expect(planeMoved(view, view, 20, 8)).toMatch(/middle/);
+  });
+
+  it("refuses a pan that changed the view's scale, or where it is drawn", () => {
+    const moved = { ...view, cx: -10, cy: -2 };
+    expect(planeMoved({ ...moved, ux: 5, uy: 2.5 }, view, 20, 8)).toMatch(/scale/);
+    expect(planeMoved({ ...moved, uy: 0.3 }, view, 20, 8)).toMatch(/scale/);
+    expect(planeMoved({ ...moved, px: 610 }, view, 20, 8)).toMatch(/drawn at/);
+    // A refit while laying out may change one axis of a view that keeps the other, not both.
+    expect(planeMoved({ ...moved, uy: 0.3 }, view, 20, 8, true)).toBeUndefined();
+    expect(planeMoved({ ...moved, ux: 5, uy: 2.5 }, view, 20, 8, true)).toMatch(/scale/);
+  });
+
+  it("takes a zoom as the point under the pointer kept, both axes scaled alike the way asked", () => {
+    const pointer = { x: 700, y: 400 };
+    // Zoomed in twice at the pointer: the plane point there, (50, -12.5), stays drawn there.
+    const [ax, ay] = [view.cx + 100 * view.ux, view.cy - 50 * view.uy];
+    const zoomed = { ...view, ux: 0.25, uy: 0.125, cx: ax - 100 * 0.25, cy: ay + 50 * 0.125 };
+    expect(planeZoomed(zoomed, view, pointer, true)).toBeUndefined();
+    expect(planeZoomed(zoomed, view, pointer, false)).toMatch(/not out/);
+    // Zoomed at the middle instead: the point under the pointer moved.
+    expect(planeZoomed({ ...view, ux: 0.25, uy: 0.125 }, view, pointer, true)).toMatch(/moved/);
+    // One axis alone.
+    expect(planeZoomed({ ...zoomed, uy: 0.25 }, view, pointer, true)).toMatch(/axes/);
   });
 });

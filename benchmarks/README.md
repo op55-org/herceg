@@ -18,6 +18,7 @@ npm run bench:grid-sparklines        # sparkline cells (see "Sparklines") -> tmp
 npm run bench:grid-export            # grid export and copy (see "Grid export") -> tmp/benchmarks/grid-export-<time>.json
 npm run bench:first-hover -- --out results/first-hover.json   # first hover (see "First hover")
 npm run bench:interaction -- --baseline "$PWD/../herceg-main/packages/herceg/src"   # pointer moves against another tree (see "Pointer interactions")
+npm run bench:networks               # network layouts, hovered and panned (see "Networks") -> tmp/benchmarks/networks-herceg-<time>.json
 npm run bench -- --order-seed 3310985814   # repeat a recorded run's order (see "Run order")
 npm run bench:device -- --udid UDID        # the suite on an attached iPhone (see "Device runner")
 npm run bench:report                 # regenerate the tables in docs/comparison.md
@@ -41,6 +42,7 @@ otherwise idle while it runs.
 | `src/size/` | Bundle size benchmark and its entry points. JavaScript and required CSS are reported separately. |
 | `src/grid/` | The grid suite: fixture, reference, scenarios, harness, runner, report, and one adapter per grid in `src/grid/adapters/`; the remote grid benchmark in `src/grid/remote/`, sparklines in `src/grid/sparklines/`, and export and copy in `src/grid/export/`. |
 | `src/first-hover/`, `src/interaction/` | Herceg-only benchmarks: the first hover while the interaction controller loads, and the cost of pointer moves (see "First hover" and "Pointer interactions"). |
+| `src/networks/` | The network benchmark (see "Networks"): seeded networks (`graphs.ts`), the page and its checks (`page.ts`), one adapter per library (`herceg.ts`, `echarts.ts`, the contract in `library.ts`), and the runner. |
 | `src/report.ts` | Writes Markdown tables into `docs/comparison.md`. |
 | `src/ease/` | The common-task samples of `docs/comparison.md` ("Common tasks"): a directory per task and a file per library, over the data in `data.ts` (and `data.py`). `samples.test.tsx` mounts each in Chrome (`npm run test:browser`; `vitest.config.ts` here), `python/tests/test_ease_samples.py` runs the Python ones, and `lines.ts` counts their lines. |
 | `python/express.py` | Timings of `herceg.express` (Python), with Seaborn's and statsmodels' computations beside them; run in the Python package's uv environment. |
@@ -126,7 +128,7 @@ one; results record it with the order planned and each attempt as it
 happened (`order.planned`, `order.attempts`: scenario, library, pass,
 status, seconds), and the same seed gives the same order. The grid
 runner does the same, attempts included. The remote grid, sparkline,
-export, first-hover, interaction, and layout runners shuffle their cases
+export, first-hover, interaction, network, and layout runners shuffle their cases
 and libraries (or builds, or shapes) the same way and record the seed and
 the order planned; they stop at their first failure, so what ran is the
 plan up to it. A scenario's extra passes (the WebGL-done run, first
@@ -1132,6 +1134,127 @@ CDP reports JavaScript heap and backing storage separately; canvas raster
 storage is estimated from panel device-pixel area. The JSON keeps every
 frame time and the environment. This is a Herceg workload measurement;
 competitor 3D subplot timings have not been measured.
+
+## Networks
+
+`npm run bench:networks` (`src/networks/`) measures force layouts of
+networks, and the pointer while they lay out and once they have: what
+decides whether a network's layout moves to a worker, and whether its
+drawing moves to the GPU. Herceg's `graph` and ECharts' `graph` series are
+the libraries measured. Chart.js and Plotly have no network layout;
+TanStack Charts' `forceLayout` runs a stopped d3-force simulation
+synchronously and returns rows for ordinary marks: no live layout and no
+network chart of its own, so it is recorded as not supported.
+
+```sh
+npm run bench:networks -- --phases layout,hover --graphs sparse-10000,dense-10000
+npm run bench:networks -- --lib echarts --phases hover,pan --graphs sparse-1000 --cap 40
+npm run bench:networks -- --lib echarts --fixed --phases settled,memory
+```
+
+**Networks** (`graphs.ts`), seeded, the same for both libraries, of 1,000,
+10,000, and 50,000 nodes named `n<i>`, with undirected links without
+repeats or self-links, and a hash of the links recorded with each result:
+
+- *sparse*: preferential attachment, each new node linking to one node and
+  to two in turn, chosen by degree: mean degree 3, one component, hubs of
+  up to 522 links at 50,000 nodes.
+- *dense*: communities of 50 to 200 nodes, node weights from a power law
+  (exponent 2.5, at most 50); each link's first end drawn by weight, its
+  second by weight within the first's community (80%) or anywhere: mean
+  degree 12, or at 50,000 nodes the 200,000 links Herceg draws at most
+  (mean degree 8), with the isolated nodes the model leaves.
+
+**Phases**, each run in a fresh page of Chrome (headless, the frame rate
+limit and vsync off, DPR 2), a 1200 x 900 CSS px chart:
+
+| Phase | Measures |
+| --- | --- |
+| `layout` | Mount to the layout's end, cold (the page's first chart) and warm (a second in the same page): time to the first frame with nodes, to the first frame after the layout's work ended, the frames taken and drawn, and each frame's main-thread time. |
+| `hover` | From mount until the layout ends, trusted moves 60 to 140 ms apart (seeded) onto nodes the page names from its latest frame, sent through a binding so aiming never waits for a busy page; each move to the first frame whose readout names the node under the pointer at that frame's places. |
+| `pan` | Drags from mount until the layout ends: a press in the room's middle, ten moves of 20 x 6 px at the same intervals, a release; each move to the first frame whose view moved by the drag. |
+| `settled` | Once laid out, forty drag moves and ten wheel turns (Ctrl with Herceg, plain with ECharts), each sent when the last was shown: its time, its frame's main-thread work, and the painting and scene parts of that work. |
+| `memory` | The heap (V8, Blink, array buffers) after collection: the data made, the chart mounted and laid out, after its first picks (on a node, and at a point checked to miss every node's circle, which builds Herceg's link grid), and after destroying. |
+
+**Checks.** Every frame is checked just before it paints, against what
+the library last drew (`library.ts`), by checks in `src/page/expect.ts`:
+
+- *hover* (`nodeHovered`): the readout names the node its library's own
+  rule puts under the pointer at that frame's places: the topmost node
+  whose circle holds the pointer, else (Herceg) the node whose edge is
+  nearest within 4 px. A move whose node moved away before any frame
+  showed it (no node under the pointer at a frame's places) is `lost`,
+  `stale` when the readout still named a node; a newer move `supersedes`
+  it; none shown within 2 s is a `timeout`. After a move was shown, the
+  frames until the next, while the layout runs, check that the readout
+  still names the node under the still pointer (`held`; wrong frames
+  counted).
+- *pan* (`planeMoved`): the drawn view's middle, in the units the view at
+  the press drew, moved against the drag's distance from the press,
+  within half a pixel, drawn at the same pixel, and its scale unchanged
+  (while the layout runs, on at least one axis: a refit may change the
+  other axis of a view that keeps the binding one).
+- *zoom* (`planeZoomed`): the plane point under the pointer stays there
+  within half a pixel, both axes scale alike by at least 2% the way the
+  wheel asked, and the old middle moves by that factor.
+
+What each library drew is read where it says it drew. Herceg gives no
+public read of a network's node places, so its adapter keeps the measured
+mark's last draw result (its packed point geometry and its plane's
+scales), taken as drawn at the chart's `render` event; it copies nothing.
+ECharts draws with hover emphasis off and nodes kept at their size when
+zoomed (`nodeScaleRatio: 0`), as Herceg draws them. Its adapter reads its
+view system's transform (`dataToPoint`) at its
+`rendered` event and the nodes' layout (`getItemLayout`), which only its
+timer tasks move; before timing it checks the transform against the view
+system's own mapping. Before the settled phase, a screenshot must show
+the fill at isolated nodes' centers (four in five of up to 60), and the
+first layout run checks the same.
+
+**Timing.** Times run from each event's time stamp, when the browser made
+it, so a move that waits behind layout work waits inside them
+(`fromArrival`, from its arrival in the page's first listener, is kept
+too), to just before the frame that shows it paints. A frame ends there in
+this suite, not at the after-frame message the other suites use: while a
+layout keeps every frame busy, Chrome runs the next frames before that
+message, which ran up to 100 ms late (`late` records it); a Canvas
+chart's paint and commit take well under a millisecond after the check.
+A frame's work runs from its time stamp (or the last frame's check, when
+later) to its check, plus the event's handling when it ran before the
+frame began. Herceg's painting is timed by wrapping its Canvas painters
+(points, segments, text, shapes) and its scene by the mark's `draw`; a
+frame's painting share is the first over its work. Summaries give p50
+and p95 of the moves shown, a p95 of every move sent (one no frame
+showed, or that never arrived because the browser coalesced it into a
+later move while the page was busy, counting as slower than any, and
+unmeasured where those reach it), 95% intervals of both resampled by run
+(adjacent moves are correlated), and the share of moves shown within 100
+ms. Rows while laying out count the moves made before the layout's end
+and the frames through it.
+
+**ECharts** is measured after Herceg, in two modes:
+
+- *live* (`hover`, `pan`): its force layout (`layoutAnimation`, a step
+  per timer task) from seeded random places, each run cut at `--cap`
+  seconds. Its steps are O(n²): about 200 ms each at 10,000 nodes, and
+  at 50,000 nodes 5 to 7 s each after a 9 s mount, so it settles within
+  the cap at neither, and its 50,000-node rows are unmeasured (no move is
+  shown). Its settle time is a different algorithm's and is not compared.
+- *fixed* (`--fixed`; `settled`, `memory`): `layout: "none"` at the places
+  Herceg drew (saved by Herceg's first `layout` run in `--places`), the
+  series' box their bounds so every node lands on the same pixel (checked
+  within a pixel), in Herceg's style: its node radius, ring, colors, link
+  width and opacity. This compares drawing and navigation of the same
+  picture; memory counts no layout's arrays.
+
+`bench:core`'s `networks` area runs the same networks in Node: the force
+layout one step at a time (total, steps, the longest step), the first
+pick of a network drawn (which builds its hit grids), and the bytes the
+layout, its positions, the drawn chart, and the hit grids keep.
+
+Results go to `tmp/benchmarks/` unless `--out` says otherwise; they are
+Herceg workload measurements with a competitor beside them, not yet part
+of the comparison's tables.
 
 ## Device runner
 
