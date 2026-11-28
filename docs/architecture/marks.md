@@ -814,21 +814,40 @@ Work is never thrown away by a data change, so streams cannot starve it.
 deadline per frame (`ItemViews`); model-only charts and page-less exports
 run to the end. Frames that do not draw do layout work only
 (`ItemViews.workLayouts`) and ask for a drawing frame every frame up to
-20,000 nodes and links, four times a second above. This is chunking on the
-main thread rather than a worker: a worker would need its own module URL in
-npm, a bundled one in the Python widget and Streamlit, CSP allowances in
+20,000 nodes and links, four times a second above. A frame has one budget:
+a scene drawn in the frame of a layout slice (a pan or hover while laying
+out), or a slice after a scene, works on nothing and shows how far the
+layout has come. The DOM runtime keeps that budget (`frameBudget` in
+`dom/layout-frames.ts`, which `ItemViews` asks for every clock), telling
+frames apart by the document timeline's time. The layout ends where an
+uninterrupted run would however frames slice it. Positions shown again
+keep their revision, so overlapping nodes are not set apart again for a
+scene that draws them unchanged. This is chunking on the main thread
+rather than a worker: a worker would need its own module URL in npm, a
+bundled one in the Python widget and Streamlit, CSP allowances in
 notebooks, and a synchronous path for Python's embedded V8 anyway.
 `chart.loading` waits for a frame with no layout work left.
 
 **Drawing and picking.** Nodes are a point geometry (largest first, ringed
 in the surface color); links a segments geometry per width and color, so a
 frame that moves a node writes typed arrays. Directed pairs bow as quadratic
-curves with chevrons at the target's ring. Pointer candidates come from
-packed 32-pixel grids built lazily for nodes and links separately
-(`layout/hit-grid.ts`), in the fitted layout's pixels before any zoom, so
-panning and zooming keep them; exact distances and drawing ranks decide.
+curves with chevrons at the target's ring. What is drawn whatever the view
+(a `Sketch` in `marks/graph.ts`: the nodes and links drawn after hidden
+groups, their degrees, links in parts of one width, color, and highlight,
+nodes in runs in stacking order) is kept per chart state or facet panel
+while the network, hidden groups, highlight, colors, and the room's
+crowding stay the same; a pan, a zoom, a layout step, or a move projects
+positions into it, writing fresh typed arrays. Ringed nodes are filled and
+stroked one at a time, so a later node's fill covers an earlier ring, with
+the ring's style set once a geometry. Pointer candidates come from packed
+32-pixel grids for nodes and links separately (`layout/hit-grid.ts`), in
+the fitted layout's pixels before any zoom, so panning and zooming keep
+them; exact distances and drawing ranks decide. Once a layout is done,
+idle time builds them in steps of 4,096 items (`LayoutResult.prepare`,
+called from `dom/layout-frames.ts`); a pick that comes first builds what it
+needs at once.
 Dragging a node in a network of 5,000 nodes and 20,000 links takes about
-1.1 ms a scene (Node).
+0.6 ms a scene (Node).
 
 **Plane navigation.** Networks expose `LayoutResult.plane` as maps do
 (`layout/graph-view.ts`): base pixels invert through the fit into layout

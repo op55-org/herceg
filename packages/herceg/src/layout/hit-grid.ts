@@ -6,44 +6,76 @@
 import type { Rect } from "../scene/scene.ts";
 
 const CELL = 32;
+/** Items placed between looks at the clock, building a grid in steps. */
+export const STEP = 4096;
+
+/** Adds an item to a cell: once while counting the cells' items, once while filling them. */
+type Add = (cell: number, item: number) => void;
+/** Places item `item` of those indexed, through `grid.box` or `grid.segment`. */
+export type Visit = (grid: HitGrid, item: number, add: Add) => void;
+
+/** What `steps` build, the steps left taken at once. */
+export function finish<T>(steps: Generator<void, T>): T {
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
 
 export class HitGrid {
   readonly #bounds: Rect;
   readonly #columns: number;
   readonly #rows: number;
   readonly #starts: Uint32Array;
-  readonly #items: Uint32Array;
+  #items = new Uint32Array(0);
   /** Reused in the two construction passes to insert an item only once per cell. */
   readonly #seen: Uint32Array;
 
-  constructor(
-    bounds: Rect,
-    visit: (grid: HitGrid, add: (cell: number, item: number) => void) => void,
-  ) {
+  /** Indexes `count` items over `bounds`, each placed by `visit`, at once. */
+  static of(bounds: Rect, count: number, visit: Visit): HitGrid {
+    return finish(HitGrid.steps(bounds, count, visit));
+  }
+
+  /**
+   * Indexes as `of` does, a few thousand items a step, so the work can
+   * spread over idle time; the grid is the same however it is stepped.
+   */
+  static *steps(bounds: Rect, count: number, visit: Visit): Generator<void, HitGrid> {
+    const grid = new HitGrid(bounds);
+    const starts = grid.#starts;
+    const cells = starts.length - 1;
+    const counting: Add = (cell) => {
+      starts[cell + 1]!++;
+    };
+    for (let item = 0; item < count; item++) {
+      visit(grid, item, counting);
+      if ((item + 1) % STEP === 0) yield;
+    }
+    for (let cell = 0; cell < cells; cell++) starts[cell + 1]! += starts[cell]!;
+    const next = starts.slice(0, cells);
+    const items = new Uint32Array(starts[cells]!);
+    grid.#items = items;
+    grid.#seen.fill(0);
+    const filling: Add = (cell, item) => {
+      items[next[cell]!++] = item;
+    };
+    for (let item = 0; item < count; item++) {
+      visit(grid, item, filling);
+      if ((item + 1) % STEP === 0) yield;
+    }
+    return grid;
+  }
+
+  private constructor(bounds: Rect) {
     this.#bounds = bounds;
     this.#columns = Math.max(1, Math.ceil(bounds.width / CELL));
     this.#rows = Math.max(1, Math.ceil(bounds.height / CELL));
     const cells = this.#columns * this.#rows;
     this.#seen = new Uint32Array(cells);
     this.#starts = new Uint32Array(cells + 1);
-    visit(this, (cell) => this.#starts[cell + 1]!++);
-    for (let cell = 0; cell < cells; cell++) this.#starts[cell + 1]! += this.#starts[cell]!;
-    const next = this.#starts.slice(0, cells);
-    this.#items = new Uint32Array(this.#starts[cells]!);
-    this.#seen.fill(0);
-    visit(this, (cell, item) => {
-      this.#items[next[cell]!++] = item;
-    });
   }
 
-  box(
-    item: number,
-    left: number,
-    top: number,
-    right: number,
-    bottom: number,
-    add: (cell: number, item: number) => void,
-  ): void {
+  box(item: number, left: number, top: number, right: number, bottom: number, add: Add): void {
     const b = this.#bounds;
     if (right < b.x || left > b.x + b.width || bottom < b.y || top > b.y + b.height) return;
     const column = (x: number) =>
@@ -56,13 +88,7 @@ export class HitGrid {
     for (let r = r0; r <= r1; r++) this.#insertRow(item, r, c0, c1, add);
   }
 
-  #insertRow(
-    item: number,
-    row: number,
-    first: number,
-    last: number,
-    add: (cell: number, item: number) => void,
-  ): void {
+  #insertRow(item: number, row: number, first: number, last: number, add: Add): void {
     for (let column = first; column <= last; column++) {
       const cell = row * this.#columns + column;
       if (this.#seen[cell] === item + 1) continue;
@@ -79,25 +105,31 @@ export class HitGrid {
     bx: number,
     by: number,
     reach: number,
-    add: (cell: number, item: number) => void,
+    add: Add,
   ): void {
     const b = this.#bounds;
     const dx = bx - ax,
       dy = by - ay;
     let start = 0,
       end = 1;
-    for (const [p, q] of [
-      [-dx, ax - b.x + reach],
-      [dx, b.x + b.width + reach - ax],
-      [-dy, ay - b.y + reach],
-      [dy, b.y + b.height + reach - ay],
-    ]) {
+    // The part within the bounds widened by `reach` (Liang–Barsky): past
+    // the left edge, the right, the top, then the bottom.
+    for (let edge = 0; edge < 4; edge++) {
+      const p = edge === 0 ? -dx : edge === 1 ? dx : edge === 2 ? -dy : dy;
+      const q =
+        edge === 0
+          ? ax - b.x + reach
+          : edge === 1
+            ? b.x + b.width + reach - ax
+            : edge === 2
+              ? ay - b.y + reach
+              : b.y + b.height + reach - ay;
       if (p === 0) {
-        if (q! < 0) return;
+        if (q < 0) return;
         continue;
       }
-      const t = q! / p!;
-      if (p! < 0) start = Math.max(start, t);
+      const t = q / p;
+      if (p < 0) start = Math.max(start, t);
       else end = Math.min(end, t);
       if (start > end) return;
     }

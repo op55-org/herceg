@@ -192,6 +192,13 @@ const NO_ROOT: DrillRoot = { key: null, path: [] };
 const LAYOUT_BUDGET = 12;
 
 /**
+ * A frame's one layout budget, however many scenes it draws besides its
+ * slice of layout work (`slice`): `clock`, made now, or a spent clock once
+ * the frame's budget has been had (see dom/layout-frames.ts).
+ */
+export type FrameBudget = (clock: LayoutClock, slice: boolean) => LayoutClock;
+
+/**
  * Whether a panel's view is of a map's or a network's plane, drawn or not
  * (a network too large to lay out keeps its view for when it is drawn).
  */
@@ -452,6 +459,12 @@ export class ItemViews {
   #controlsDisposed = false;
   /** How much layout work this scene allows: set once a chart mounts these, for every scene. */
   #clock: LayoutClock | undefined;
+  /**
+   * Shares a frame's layout budget among its scenes and its slice: given by
+   * the DOM runtime, which tells frames apart; without it, every clock has a
+   * budget of its own.
+   */
+  frameBudget: FrameBudget | undefined;
   #mounted = false;
   /** Scenes decorations drew (`Frame.scene`). */
   #scenes = 0;
@@ -747,12 +760,14 @@ export class ItemViews {
    * have come (see `NodePositions.due`).
    */
   workLayouts(): boolean {
-    const now = performance.now();
-    const clock = { deadline: now + LAYOUT_BUDGET, animate: !this.#reducedMotion?.matches, now };
+    let clock: LayoutClock | undefined;
     let due = false;
     for (const { positions } of this.#states.values()) {
       const current = positions.current;
       if (!current?.pending) continue;
+      // Spent where a scene drew this frame after working on its layouts.
+      clock ??= this.#clockNow(true);
+      if (clock.spent) return false;
       current.work(clock);
       due ||= current.due(performance.now(), clock.animate);
     }
@@ -850,11 +865,14 @@ export class ItemViews {
     this.#named = named;
     // A mounted chart's scenes share a frame's time with drawing; others
     // (exports without a DOM, where there may be no clock) lay out at once.
-    if (!this.#mounted) this.#clock = undefined;
-    else {
-      const now = performance.now();
-      this.#clock = { deadline: now + LAYOUT_BUDGET, animate: !this.#reducedMotion?.matches, now };
-    }
+    this.#clock = this.#mounted ? this.#clockNow() : undefined;
+  }
+
+  /** A clock for layout work now, for a scene or a frame's slice of it (`workLayouts`, `slice`). */
+  #clockNow(slice = false): LayoutClock {
+    const now = performance.now();
+    const clock = { deadline: now + LAYOUT_BUDGET, animate: !this.#reducedMotion?.matches, now };
+    return this.frameBudget?.(clock, slice) ?? clock;
   }
 
   /**

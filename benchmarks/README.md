@@ -1192,7 +1192,7 @@ limit and vsync off, DPR 2), a 1200 x 900 CSS px chart:
 | `hover` | From mount until the layout ends, trusted moves 60 to 140 ms apart (seeded) onto nodes the page names from its latest frame, sent through a binding so aiming never waits for a busy page; each move to the first frame whose readout names the node under the pointer at that frame's places. |
 | `pan` | Drags from mount until the layout ends: a press in the room's middle, ten moves of 20 x 6 px at the same intervals, a release; each move to the first frame whose view moved by the drag. |
 | `settled` | Once laid out, forty drag moves and ten wheel turns (Ctrl with Herceg, plain with ECharts), each sent when the last was shown: its time, its frame's main-thread work, and the painting and scene parts of that work. |
-| `memory` | The heap (V8, Blink, array buffers) after collection: the data made, the chart mounted and laid out, after its first picks (on a node, and at a point checked to miss every node's circle, which builds Herceg's link grid), and after destroying. |
+| `memory` | The heap (V8, Blink, array buffers) after collection: the data made, the chart mounted and laid out, after its first picks (on a node, and at a point checked to miss every node's circle, which needs Herceg's link grid: built in idle time once laid out, so counted in the laid-out heap), and after destroying. |
 
 **Checks.** Every frame is checked just before it paints, against what
 the library last drew (`library.ts`), by checks in `src/page/expect.ts`:

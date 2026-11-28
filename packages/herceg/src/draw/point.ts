@@ -105,13 +105,21 @@ function ringAttributes(mark: PointGeometry): Record<string, string> {
   };
 }
 
-/** Strokes a point's ring on a canvas, after its fill. */
-function strokeRing(context: CanvasRenderingContext2D, mark: PointGeometry): void {
+/**
+ * Sets the style of points' rings on a canvas, which every point shares and
+ * nothing else painting them changes: once, before the first is stroked.
+ */
+function ringStyle(context: CanvasRenderingContext2D, mark: PointGeometry): void {
   if (!mark.ring) return;
-  context.globalAlpha = mark.ring.opacity ?? 1;
   context.strokeStyle = mark.ring.color;
   context.lineWidth = mark.ring.width;
   context.lineJoin = "round";
+}
+
+/** Strokes a point's ring on a canvas, after its fill at opacity `alpha`. */
+function strokeRing(context: CanvasRenderingContext2D, mark: PointGeometry, alpha: number): void {
+  const opacity = mark.ring!.opacity ?? 1;
+  if (opacity !== alpha) context.globalAlpha = opacity;
   context.stroke();
 }
 
@@ -132,6 +140,7 @@ function paintEncoded(context: CanvasRenderingContext2D, mark: PointGeometry): v
     }
     return;
   }
+  ringStyle(context, mark);
   for (let i = 0; i < mark.count; i++) {
     const { r, symbol, fill, opacity } = styleOf(mark, i);
     context.globalAlpha = opacity;
@@ -139,7 +148,7 @@ function paintEncoded(context: CanvasRenderingContext2D, mark: PointGeometry): v
     context.beginPath();
     traceSymbol(context, symbol, c[i * 2]!, c[i * 2 + 1]!, r);
     context.fill();
-    strokeRing(context, mark);
+    if (mark.ring) strokeRing(context, mark, opacity);
   }
   context.globalAlpha = 1;
 }
@@ -181,11 +190,13 @@ function paintPoints(context: CanvasRenderingContext2D, mark: PointGeometry): vo
   context.fillStyle = mark.fill;
   if (!mark.opaque || mark.ring) {
     // One fill per point so overlapping translucent points darken, as in SVG.
+    ringStyle(context, mark);
     for (let i = 0; i < mark.count; i++) {
       context.beginPath();
       context.arc(c[i * 2]!, c[i * 2 + 1]!, r, 0, Math.PI * 2);
       context.fill();
-      strokeRing(context, mark);
+      if (!mark.ring) continue;
+      strokeRing(context, mark, mark.fillOpacity);
       context.globalAlpha = mark.fillOpacity;
     }
     context.globalAlpha = 1;

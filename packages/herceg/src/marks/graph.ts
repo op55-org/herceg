@@ -8,7 +8,7 @@ import { shapesDrawing } from "../draw/shapes.ts";
 import { formatNumber } from "../format/format.ts";
 import { fitLayout, type LayoutFit, layoutFit, separate } from "../layout/force.ts";
 import { graphView } from "../layout/graph-view.ts";
-import { HitGrid } from "../layout/hit-grid.ts";
+import { finish, HitGrid, STEP, type Visit } from "../layout/hit-grid.ts";
 import { labelFor } from "../layout/text.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry } from "../model/legend.ts";
@@ -183,6 +183,8 @@ interface Network extends LayoutNetwork {
   source: Int32Array;
   target: Int32Array;
   value: Float64Array;
+  /** The largest of `value`, which the widest links draw; 0 without links. */
+  heaviest: number;
   /**
    * In a facet panel, per undirected link, 1 where the panel's first row
    * of it names its ends the other way round, as the panel reads it; its
@@ -205,14 +207,20 @@ interface Network extends LayoutNetwork {
 }
 
 /**
- * Pointer lookups of a room: grids of nodes and links, built when first
- * needed, and those reaching beyond the grids' area, looked through one by one.
+ * Pointer lookups of a room, of nodes and of links: each made when first
+ * needed, or ahead of need a step at a time (`nodeSteps`, `linkSteps`).
  */
 interface Picking {
-  nodes?: HitGrid;
-  links?: HitGrid;
-  farNodes?: number[];
-  farLinks?: number[];
+  nodes?: Lookup | undefined;
+  links?: Lookup | undefined;
+  nodeSteps?: Generator<void, Lookup>;
+  linkSteps?: Generator<void, Lookup>;
+}
+
+/** Candidates near a point from a grid, and those reaching beyond its area, looked through one by one. */
+interface Lookup {
+  grid: HitGrid;
+  far: number[];
 }
 
 /** Where nodes are drawn in one room. */
@@ -226,6 +234,75 @@ interface Placement {
   crowding: number;
   /** Layout units to the room's pixels, before overlapping nodes were pushed apart. */
   fit: LayoutFit;
+}
+
+/** What a network's sketch is made from: when any of it changes, it is made again. */
+interface SketchKey {
+  /** The network drawn: the whole, or a facet panel's part. */
+  network: Network;
+  /** Per group, nodes of none first, 1 where it is hidden. */
+  hidden: Uint8Array;
+  /** How crowded the room is, which nodes' radii and links' widths follow. */
+  crowding: number;
+  /** Groups' colors, then nodes' of no group, then the theme's muted color. */
+  colors: readonly string[];
+  /** What the highlighted selection holds of the nodes table and of the links table. */
+  selected: readonly [Uint8Array | undefined, Uint8Array | undefined];
+}
+
+/** Nodes drawn as one geometry of points: of one highlight, and at most 256 colors. */
+interface NodeRun {
+  key: string;
+  dim: boolean;
+  /** Its nodes, in the order they are stacked. */
+  nodes: Int32Array;
+  sizes: Float32Array;
+  largest: number;
+  palette: string[];
+  colors: PointGeometry["colors"];
+}
+
+/**
+ * What a network draws whatever the view: the nodes and links drawn, links
+ * in parts (a geometry each) and nodes in runs, in the order they are drawn.
+ * It does not depend on where nodes are, so panning, zooming, a layout's
+ * progress, and nodes moved by hand keep it: a draw only projects it.
+ */
+interface Sketch {
+  key: SketchKey;
+  nodes: number[];
+  links: number[];
+  /** Per node, its drawn links and the sum of their values. */
+  degree: Int32Array;
+  weight: Float64Array;
+  /** In a facet panel, per node, 1 where one of its links has rows there. */
+  joined: Uint8Array | undefined;
+  /** Per node, its place in `nodes`, -1 for none; per link, in `links`, made when first needed. */
+  nodePlace: Int32Array;
+  linkPlace: Int32Array | undefined;
+  /** Per node, 1 where the highlighted selection holds it; undefined without one. */
+  litNodes: Uint8Array | undefined;
+  /** Links of one width, color, and highlight each, in the order they are drawn. */
+  parts: { width: number; color: string; dim: boolean; links: Int32Array }[];
+  /** Per drawn link, by its place in `links`, its part's place in `parts`. */
+  partOf: Int32Array;
+  runs: NodeRun[];
+  /** The width of nodes' rings. */
+  thinnest: number;
+}
+
+/** Whether two sketches' keys are the same. */
+function sameSketch(a: SketchKey, b: SketchKey): boolean {
+  return (
+    a.network === b.network &&
+    a.crowding === b.crowding &&
+    a.selected[0] === b.selected[0] &&
+    a.selected[1] === b.selected[1] &&
+    a.hidden.length === b.hidden.length &&
+    a.hidden.every((v, i) => v === b.hidden[i]) &&
+    a.colors.length === b.colors.length &&
+    a.colors.every((v, i) => v === b.colors[i])
+  );
 }
 
 /**
@@ -284,6 +361,8 @@ export class GraphMark implements LayoutMark {
   readonly #parts = new WeakMap<Uint32Array, Network>();
   /** Placements by the positions they place, then by the size of the room, at its top left corner (see `#place`). */
   readonly #placed = new WeakMap<NodePositions, Map<string, Placement>>();
+  /** What is drawn whatever the view, by the positions or facet panel's rows drawn (see `#sketch`). */
+  readonly #sketches = new WeakMap<object, Sketch>();
   /** Where nodes are when a frame keeps no state for them (a mark drawn on its own). */
   readonly #positions = { current: undefined as NodePositions | undefined };
   /**
@@ -478,6 +557,7 @@ export class GraphMark implements LayoutMark {
       source: Int32Array.from(kept, (link) => source[link]!),
       target: Int32Array.from(kept, (link) => target[link]!),
       value,
+      heaviest: largest,
       strength:
         spec.value === undefined
           ? undefined
@@ -644,7 +724,9 @@ export class GraphMark implements LayoutMark {
       const code = named!.codes[row]!;
       label[link] = label[link] === -3 || label[link] === code ? code : -2;
     }
-    const part = { ...network, value, label, turned };
+    let heaviest = 0;
+    for (const v of value) heaviest = Math.max(heaviest, v);
+    const part = { ...network, value, heaviest, label, turned };
     this.#parts.set(rows, part);
     return part;
   }
@@ -739,33 +821,50 @@ export class GraphMark implements LayoutMark {
     const groupColors = groups.map((name) => frame.color(groupKey(frame.id, name)));
     const plain = groups.length > 0 ? theme.muted : frame.color(groupKey(frame.id, undefined));
     const colorOf = (node: number) => (group[node]! >= 0 ? groupColors[group[node]!]! : plain);
-    // Nodes of no group go with the mark's own key (`{"mark":...}`), which hides it whole.
-    const shown = (node: number) =>
-      !hidden.has(groupKey(frame.id, group[node]! < 0 ? undefined : groups[group[node]!]));
-    const joined = rows && new Uint8Array(count);
-    for (let link = 0; joined && link < source.length; link++)
-      if (value[link]! > 0) joined[source[link]!] = joined[target[link]!] = 1;
-    const nodes: number[] = [];
-    for (let node = 0; node < count; node++)
-      if (shown(node) && (!joined || joined[node])) nodes.push(node);
-    const links: number[] = [];
-    for (let link = 0; link < source.length; link++)
-      if (shown(source[link]!) && shown(target[link]!) && value[link]! > 0) links.push(link);
-    // Each node's drawn links and the sum of their values: links into hidden groups do not count.
-    const degree = new Int32Array(count);
-    const weight = new Float64Array(count);
-    for (const link of links) {
-      degree[source[link]!]!++;
-      degree[target[link]!]!++;
-      weight[source[link]!]! += value[link]!;
-      weight[target[link]!]! += value[link]!;
-    }
+    // Whether each group is hidden, looked up once a draw: nodes of no group
+    // first, with the mark's own key (`{"mark":...}`), which hides it whole.
+    const hiddenGroups = Uint8Array.from([undefined, ...groups], (name) =>
+      hidden.has(groupKey(frame.id, name)) ? 1 : 0,
+    );
 
     const labeled = this.spec.labels ?? true;
     // Room for half a line of text above and below, so labels at the edges fit.
     const margin = labeled ? Math.round(theme.fontSize * 1.25) / 2 : 0;
     const placement = this.#place(whole, places, bounds, margin);
     const { radii, crowding, fit } = placement;
+
+    const { heaviest } = network;
+    // Links thin out in crowded rooms, as nodes shrink.
+    const thin = Math.max(0.6, crowding);
+    const widthOf = (link: number) =>
+      thin *
+      (this.spec.value === undefined
+        ? WIDTH_RANGE[0]
+        : WIDTH_RANGE[0] + (WIDTH_RANGE[1] - WIDTH_RANGE[0]) * (value[link]! / heaviest));
+    // Links within a group take its color; others are muted.
+    const linkColor = (link: number) => {
+      const g = group[source[link]!]!;
+      return g >= 0 && g === group[target[link]!] ? groupColors[g]! : theme.muted;
+    };
+    // A directed link whose pair runs the other way too bows to its own side;
+    // a layered layout's links curve through their bend points instead.
+    const routes = places.routes;
+    const bowed = (link: number) =>
+      !routes && directed && network.linkOf.has(this.#pair(network, target[link]!, source[link]!));
+    // What is drawn, whatever the view: kept while the view and the positions change.
+    const sketch = this.#sketch(
+      rows ?? places,
+      {
+        network,
+        hidden: hiddenGroups,
+        crowding,
+        colors: [...groupColors, plain, theme.muted],
+        selected: [this.nodes && frame.selected?.(this.nodes), frame.selected?.(this.table)],
+      },
+      { rows, radii, widthOf, linkColor, colorOf, muted: theme.muted },
+    );
+    const { nodes, links, degree, weight, joined, litNodes } = sketch;
+
     const plane = graphView(fit, bounds, frame.viewport);
     const navigating = !!(frame.viewport?.x || frame.viewport?.y);
     const at = navigating || (moved && moved.size > 0) ? placement.at.slice() : placement.at;
@@ -794,35 +893,6 @@ export class GraphMark implements LayoutMark {
     const x = (node: number) => at[node * 2]!;
     const y = (node: number) => at[node * 2 + 1]!;
 
-    // With a selection highlighted, what none of its rows' selection holds is dimmed.
-    const litNodes = this.#litNodes(network, frame.selected);
-    const litLinks = this.#litLinks(network, frame.selected, rows);
-    // A node selection leaves bright only links whose two ends it holds.
-    const highlightedLinks = litNodes
-      ? Uint8Array.from(source, (s, link) =>
-          litNodes[s] && litNodes[target[link]!] && (!litLinks || litLinks[link]) ? 1 : 0,
-        )
-      : litLinks;
-
-    let heaviest = 0;
-    for (const v of value) heaviest = Math.max(heaviest, v);
-    // Links thin out in crowded rooms, as nodes shrink.
-    const thin = Math.max(0.6, crowding);
-    const widthOf = (link: number) =>
-      thin *
-      (this.spec.value === undefined
-        ? WIDTH_RANGE[0]
-        : WIDTH_RANGE[0] + (WIDTH_RANGE[1] - WIDTH_RANGE[0]) * (value[link]! / heaviest));
-    // Links within a group take its color; others are muted.
-    const linkColor = (link: number) => {
-      const g = group[source[link]!]!;
-      return g >= 0 && g === group[target[link]!] ? groupColors[g]! : theme.muted;
-    };
-    // A directed link whose pair runs the other way too bows to its own side;
-    // a layered layout's links curve through their bend points instead.
-    const routes = places.routes;
-    const bowed = (link: number) =>
-      !routes && directed && network.linkOf.has(this.#pair(network, target[link]!, source[link]!));
     const across = this.#layout.type === "layered" ? this.#layout.direction : undefined;
     // Many links are drawn through their bend points straight, which costs a chord a span.
     const curved = source.length <= CURVED_LINKS;
@@ -852,100 +922,79 @@ export class GraphMark implements LayoutMark {
       (v) => plane.x.map(v),
       (v) => plane.y.map(v),
     );
-    const ringColor = surface(theme);
-    const opacity = LINK_OPACITY[isLightColor(ringColor) === false ? "dark" : "light"];
-    // Links of about the same width, color, and highlight share a geometry.
-    type Part = { width: number; color: string; dim: boolean; coords: number[]; d: string };
-    // Parts by color, then width, dimmed ones apart.
-    const byColor = [new Map<string, Map<number, Part>>(), new Map<string, Map<number, Part>>()];
-    const parts: Part[] = [];
-    // Each drawn link's part, by its place in `links`, for the order they are drawn in.
-    const partOf: Part[] = [];
-    for (const link of links) {
-      const width = Math.round(widthOf(link) * 4) / 4;
-      const color = linkColor(link);
-      const dim = highlightedLinks !== undefined && !highlightedLinks[link];
-      const byWidth = byColor[dim ? 1 : 0]!;
-      let widths = byWidth.get(color);
-      if (!widths) {
-        widths = new Map();
-        byWidth.set(color, widths);
-      }
-      let part = widths.get(width);
-      if (!part) {
-        part = { width, color, dim, coords: [], d: "" };
-        widths.set(width, part);
-        parts.push(part);
-      }
-      partOf.push(part);
-      // Undirected straight links, most of them in large networks, need no route.
+    /**
+     * Pushes x0, y0, x1, y1 of the segments link `link` is drawn with onto
+     * `coords`, and returns the path data of its bow, if it bows.
+     */
+    const trace = (link: number, width: number, coords: number[]): string => {
       const t = target[link]!;
-      if (!directed && !routes) {
-        part.coords.push(x(source[link]!), y(source[link]!), x(t), y(t));
-        continue;
-      }
-      // So do undirected layered links of large networks, straight between their bend points.
+      // Undirected layered links of large networks go straight between their bend points.
       if (!directed && routes && !curved) {
         let [ax, ay] = [x(source[link]!), y(source[link]!)];
         for (let k = routes.starts[link]!; k < routes.starts[link + 1]!; k++) {
           const bx = plane.x.map(routes.bends[k * 2]!);
           const by = plane.y.map(routes.bends[k * 2 + 1]!);
-          part.coords.push(ax, ay, bx, by);
+          coords.push(ax, ay, bx, by);
           [ax, ay] = [bx, by];
         }
-        part.coords.push(ax, ay, x(t), y(t));
-        continue;
+        coords.push(ax, ay, x(t), y(t));
+        return "";
       }
       const r = route(link);
       // Directed links end at the target's ring, an arrowhead's tip there.
       const end = directed ? radii[t]! + ringWidth(radii[t]!) + 0.5 : 0;
       const [ex, ey] = r.pointBack(end);
-      if (r.bow) part.d += `M${n(r.x0)} ${n(r.y0)}Q${n(r.cx)} ${n(r.cy)} ${n(ex)} ${n(ey)}`;
+      let d = "";
+      if (r.bow) d = `M${n(r.x0)} ${n(r.y0)}Q${n(r.cx)} ${n(r.cy)} ${n(ex)} ${n(ey)}`;
       else if (r.path) {
         // Chords of the curve, the last ending at the arrowhead's tip.
         const { path } = r;
         for (let i = 2; i < path.length; i += 2) {
           const last = i === path.length - 2;
-          part.coords.push(
-            path[i - 2]!,
-            path[i - 1]!,
-            last ? ex : path[i]!,
-            last ? ey : path[i + 1]!,
-          );
+          coords.push(path[i - 2]!, path[i - 1]!, last ? ex : path[i]!, last ? ey : path[i + 1]!);
         }
-      } else part.coords.push(r.x0, r.y0, ex, ey);
+      } else coords.push(r.x0, r.y0, ex, ey);
       if (directed) {
         const [ux, uy] = r.direction();
         const side = Math.max(ARROW * Math.max(0.6, crowding), width * 2.5);
         for (const turn of [ARROW_ANGLE, -ARROW_ANGLE]) {
           const cos = Math.cos(turn);
           const sin = Math.sin(turn);
-          part.coords.push(
-            ex,
-            ey,
-            ex - side * (ux * cos - uy * sin),
-            ey - side * (ux * sin + uy * cos),
-          );
+          coords.push(ex, ey, ex - side * (ux * cos - uy * sin), ey - side * (ux * sin + uy * cos));
         }
       }
-    }
-    // Dimmed links below the others, muted below colored, thin below thick.
-    const ordered = [...parts].sort(
-      (a, b) =>
-        Number(b.dim) - Number(a.dim) ||
-        Number(b.color === theme.muted) - Number(a.color === theme.muted) ||
-        a.width - b.width,
-    );
+      return d;
+    };
+    const ringColor = surface(theme);
+    const opacity = LINK_OPACITY[isLightColor(ringColor) === false ? "dark" : "light"];
     // Links are drawn part by part, each part's straight links before its
     // bowed ones, and in order within those.
-    const layerOf = new Map(ordered.map((part, i) => [part, i]));
-    const layer = (i: number) => layerOf.get(partOf[i]!)! * 2 + (bowed(links[i]!) ? 1 : 0);
+    const layer = (i: number) => sketch.partOf[i]! * 2 + (bowed(links[i]!) ? 1 : 0);
     const linkAbove = (i: number, j: number) =>
       layer(i) !== layer(j) ? layer(i) > layer(j) : i > j;
     const font = `${theme.fontSize}px ${theme.font}`;
     const geometry: Geometry[] = [];
-    ordered.forEach(({ width, color, dim, coords, d }, i) => {
+    // Each draw projects the parts and runs into packed coordinates.
+    sketch.parts.forEach(({ width, color, dim, links: members }, i) => {
       const shown = dim ? opacity * DIM : opacity;
+      let coords: Float32Array;
+      let d = "";
+      if (!directed && !routes) {
+        // Undirected straight links, most of them in large networks, need no route.
+        coords = new Float32Array(members.length * 4);
+        for (let k = 0; k < members.length; k++) {
+          const s = source[members[k]!]! * 2;
+          const t = target[members[k]!]! * 2;
+          coords[k * 4] = at[s]!;
+          coords[k * 4 + 1] = at[s + 1]!;
+          coords[k * 4 + 2] = at[t]!;
+          coords[k * 4 + 3] = at[t + 1]!;
+        }
+      } else {
+        const traced: number[] = [];
+        for (const link of members) d += trace(link, width, traced);
+        coords = Float32Array.from(traced);
+      }
       if (coords.length > 0)
         geometry.push({
           kind: "segments",
@@ -954,7 +1003,7 @@ export class GraphMark implements LayoutMark {
           stroke: color,
           strokeWidth: width,
           opacity: shown,
-          coords: Float32Array.from(coords),
+          coords,
           count: coords.length / 4,
         } as SegmentGeometry);
       if (d)
@@ -976,7 +1025,29 @@ export class GraphMark implements LayoutMark {
           fontSize: theme.fontSize,
         } as ShapesGeometry);
     });
-    geometry.push(...this.#nodeGeometry(nodes, at, radii, colorOf, ringColor, litNodes));
+    // Nodes, each filled and ringed in the surface color.
+    for (const run of sketch.runs) {
+      const coords = new Float32Array(run.nodes.length * 2);
+      for (let k = 0; k < run.nodes.length; k++) {
+        coords[k * 2] = at[run.nodes[k]! * 2]!;
+        coords[k * 2 + 1] = at[run.nodes[k]! * 2 + 1]!;
+      }
+      geometry.push({
+        kind: "point",
+        draw: pointDrawing,
+        key: run.key,
+        fill: run.palette[0] ?? ringColor,
+        fillOpacity: run.dim ? DIM : 1,
+        opaque: false,
+        ring: { color: ringColor, width: sketch.thinnest, ...(run.dim && { opacity: DIM }) },
+        radius: run.largest,
+        symbol: "circle",
+        coords,
+        count: run.nodes.length,
+        radii: run.sizes,
+        colors: run.colors,
+      } as PointGeometry);
+    }
     // Labels' boxes, x0, y0, x1, y1 each, which later labels keep clear of.
     const placed: number[] = [];
     // A circle's labels point outward: left of the nodes on its left half.
@@ -1035,20 +1106,17 @@ export class GraphMark implements LayoutMark {
         outline: routePath(r, widthOf(link) / 2 + 2),
       };
     };
-    const nodePlace = new Int32Array(count).fill(-1);
-    nodes.forEach((node, i) => {
-      nodePlace[node] = i;
-    });
+    const { nodePlace } = sketch;
     // Each link's place among those drawn, found once a link key is looked up.
-    let linkPlace: Int32Array | undefined;
     const placeOfLink = (link: number) => {
-      if (!linkPlace) {
-        linkPlace = new Int32Array(source.length).fill(-1);
+      if (!sketch.linkPlace) {
+        const place = new Int32Array(source.length).fill(-1);
         links.forEach((link, i) => {
-          linkPlace![link] = i;
+          place[link] = i;
         });
+        sketch.linkPlace = place;
       }
-      return link < 0 ? -1 : linkPlace[link]!;
+      return link < 0 ? -1 : sketch.linkPlace[link]!;
     };
     /** The link an item key names, -1 for none drawn. */
     const linkOfKey = (parts: unknown[]) => {
@@ -1066,7 +1134,7 @@ export class GraphMark implements LayoutMark {
       }
       return Array.isArray(parts) && parts[0] === frame.id && parts.length <= 3 ? parts : undefined;
     };
-    // Nodes are drawn as #nodeGeometry stacks them: those the selection
+    // Nodes are drawn as #nodeRuns stacks them: those the selection
     // leaves out first, then the largest first, then in order.
     const drawnAbove = (a: number, b: number) => {
       const la = litNodes?.[a] ?? 0;
@@ -1161,12 +1229,16 @@ export class GraphMark implements LayoutMark {
       this.#picking.set(owner, latest);
     }
     const picking = latest.picking;
-    const kept = picking;
-    const farNodes = () =>
-      (kept.farNodes ??= nodes.filter((node) => {
-        const far = radii[node]! + REACH;
-        return beyond(bx(node) - far, by(node) - far, bx(node) + far, by(node) + far);
-      }));
+    const placeNode: Visit = (grid, k, add) => {
+      const node = nodes[k]!;
+      const far = radii[node]! + REACH;
+      grid.box(node, bx(node) - far, by(node) - far, bx(node) + far, by(node) + far, add);
+    };
+    const nodeBeyond = (k: number) => {
+      const node = nodes[k]!;
+      const far = radii[node]! + REACH;
+      return beyond(bx(node) - far, by(node) - far, bx(node) + far, by(node) + far);
+    };
     // How far from its route's chords a link can be picked.
     const reachOf = (link: number, r: Route) => {
       const reach = widthOf(link) / 2 + REACH;
@@ -1178,18 +1250,60 @@ export class GraphMark implements LayoutMark {
         ? reach + Math.hypot(r.cx - (r.x0 + r.x1) / 2, r.cy - (r.y0 + r.y1) / 2) / 2
         : reach;
     };
-    const farLinks = () =>
-      (kept.farLinks ??= links.flatMap((link, i) => {
-        const r = baseRoute(link);
-        const reach = reachOf(link, r);
-        let [left, right] = [Math.min(r.x0, r.x1), Math.max(r.x0, r.x1)];
-        let [top, bottom] = [Math.min(r.y0, r.y1), Math.max(r.y0, r.y1)];
-        for (let k = 0; r.path && k < r.path.length; k += 2) {
-          [left, right] = [Math.min(left, r.path[k]!), Math.max(right, r.path[k]!)];
-          [top, bottom] = [Math.min(top, r.path[k + 1]!), Math.max(bottom, r.path[k + 1]!)];
-        }
-        return beyond(left - reach, top - reach, right + reach, bottom + reach) ? [i] : [];
-      }));
+    // Most links are straight between their ends, indexed without a route.
+    const straight = (link: number) => !routes && !bowed(link);
+    const placeLink: Visit = (grid, i, add) => {
+      const link = links[i]!;
+      if (straight(link)) {
+        const [s, t] = [source[link]!, target[link]!];
+        grid.segment(i, bx(s), by(s), bx(t), by(t), widthOf(link) / 2 + REACH, add);
+        return;
+      }
+      const r = baseRoute(link);
+      const reach = reachOf(link, r);
+      const path = r.path;
+      if (!path) grid.segment(i, r.x0, r.y0, r.x1, r.y1, reach, add);
+      for (let k = 2; path && k < path.length; k += 2)
+        grid.segment(i, path[k - 2]!, path[k - 1]!, path[k]!, path[k + 1]!, reach, add);
+    };
+    const linkBeyond = (i: number) => {
+      const link = links[i]!;
+      if (straight(link)) {
+        const [s, t] = [source[link]!, target[link]!];
+        const reach = widthOf(link) / 2 + REACH;
+        const [x0, x1] = [bx(s), bx(t)];
+        const [y0, y1] = [by(s), by(t)];
+        return beyond(
+          Math.min(x0, x1) - reach,
+          Math.min(y0, y1) - reach,
+          Math.max(x0, x1) + reach,
+          Math.max(y0, y1) + reach,
+        );
+      }
+      const r = baseRoute(link);
+      const reach = reachOf(link, r);
+      let [left, right] = [Math.min(r.x0, r.x1), Math.max(r.x0, r.x1)];
+      let [top, bottom] = [Math.min(r.y0, r.y1), Math.max(r.y0, r.y1)];
+      for (let k = 0; r.path && k < r.path.length; k += 2) {
+        [left, right] = [Math.min(left, r.path[k]!), Math.max(right, r.path[k]!)];
+        [top, bottom] = [Math.min(top, r.path[k + 1]!), Math.max(bottom, r.path[k + 1]!)];
+      }
+      return beyond(left - reach, top - reach, right + reach, bottom + reach);
+    };
+    // Node candidates by node, link candidates by place in `links`: started
+    // once, then taken a step at a time, or finished at a pick.
+    const nodeSteps = () =>
+      (picking.nodeSteps ??= lookupSteps(
+        indexed,
+        nodes.length,
+        placeNode,
+        nodeBeyond,
+        (k) => nodes[k]!,
+      ));
+    const linkSteps = () =>
+      (picking.linkSteps ??= lookupSteps(indexed, links.length, placeLink, linkBeyond, (i) => i));
+    const nodeLookup = () => (picking.nodes ??= finish(nodeSteps()));
+    const linkLookup = () => (picking.links ??= finish(linkSteps()));
     return {
       geometry,
       plane,
@@ -1203,12 +1317,6 @@ export class GraphMark implements LayoutMark {
           )
         )
           return undefined;
-        picking.nodes ??= new HitGrid(indexed, (grid, add) => {
-          for (const node of nodes) {
-            const far = radii[node]! + REACH;
-            grid.box(node, bx(node) - far, by(node) - far, bx(node) + far, by(node) + far, add);
-          }
-        });
         const [qx, qy] = toBase(px, py);
         // The node drawn on top of those under the pointer, else the one
         // whose edge is nearest, within reach.
@@ -1224,24 +1332,15 @@ export class GraphMark implements LayoutMark {
             bestGap = gap;
           }
         };
-        for (const node of picking.nodes.at(qx, qy)) nearNode(node);
-        for (const node of farNodes()) nearNode(node);
+        const near = nodeLookup();
+        for (const node of near.grid.at(qx, qy)) nearNode(node);
+        for (const node of near.far) nearNode(node);
         if (top >= 0) return nodeItem(top);
         if (best >= 0) return nodeItem(best);
         // Else the link nearest the pointer, within reach of its edge; of
         // links as near (those whose stroke it is on), the one drawn on top.
         let nearest = -1;
         let nearestGap = 0;
-        picking.links ??= new HitGrid(indexed, (grid, add) => {
-          links.forEach((link, i) => {
-            const r = baseRoute(link);
-            const reach = reachOf(link, r);
-            const path = r.path;
-            if (!path) grid.segment(i, r.x0, r.y0, r.x1, r.y1, reach, add);
-            for (let k = 2; path && k < path.length; k += 2)
-              grid.segment(i, path[k - 2]!, path[k - 1]!, path[k]!, path[k + 1]!, reach, add);
-          });
-        });
         const nearLink = (i: number) => {
           const link = links[i]!;
           const gap = Math.max(0, route(link).distance(px, py) - widthOf(link) / 2);
@@ -1251,9 +1350,16 @@ export class GraphMark implements LayoutMark {
             nearestGap = gap;
           }
         };
-        for (const i of picking.links.at(qx, qy)) nearLink(i);
-        for (const i of farLinks()) nearLink(i);
+        const along = linkLookup();
+        for (const i of along.grid.at(qx, qy)) nearLink(i);
+        for (const i of along.far) nearLink(i);
         return nearest >= 0 ? linkItem(nearest) : undefined;
+      },
+      // Nodes' lookup, then links', a step at a time.
+      prepare(more) {
+        picking.nodes ??= stepped(nodeSteps(), more);
+        if (picking.nodes) picking.links ??= stepped(linkSteps(), more);
+        return !picking.links;
       },
       count: nodes.length + links.length,
       item: (index) =>
@@ -1335,10 +1441,123 @@ export class GraphMark implements LayoutMark {
     return rows;
   }
 
-  /** Per node, whether any of its rows of the nodes table the highlighted selection holds. */
-  #litNodes(network: Network, selected: LayoutFrame["selected"]): Uint8Array | undefined {
-    const membership = this.nodes && selected?.(this.nodes);
-    if (!membership) return undefined;
+  /**
+   * What is drawn of `network` (see `Sketch`), for the chart's positions or
+   * a facet panel's rows (`owner`): kept while `key` is the same.
+   */
+  #sketch(
+    owner: object,
+    key: SketchKey,
+    look: {
+      rows: Uint32Array | undefined;
+      radii: Float64Array;
+      widthOf: (link: number) => number;
+      linkColor: (link: number) => string;
+      colorOf: (node: number) => string;
+      muted: string;
+    },
+  ): Sketch {
+    const kept = this.#sketches.get(owner);
+    if (kept && sameSketch(kept.key, key)) return kept;
+    const { network, hidden, selected } = key;
+    const { names, source, target, value, group } = network;
+    const count = names.length;
+    const shown = (node: number) => hidden[group[node]! + 1] === 0;
+    const joined = look.rows && new Uint8Array(count);
+    for (let link = 0; joined && link < source.length; link++)
+      if (value[link]! > 0) joined[source[link]!] = joined[target[link]!] = 1;
+    const nodes: number[] = [];
+    for (let node = 0; node < count; node++)
+      if (shown(node) && (!joined || joined[node])) nodes.push(node);
+    const links: number[] = [];
+    for (let link = 0; link < source.length; link++)
+      if (shown(source[link]!) && shown(target[link]!) && value[link]! > 0) links.push(link);
+    // Each node's drawn links and the sum of their values: links into hidden groups do not count.
+    const degree = new Int32Array(count);
+    const weight = new Float64Array(count);
+    for (const link of links) {
+      degree[source[link]!]!++;
+      degree[target[link]!]!++;
+      weight[source[link]!]! += value[link]!;
+      weight[target[link]!]! += value[link]!;
+    }
+    const nodePlace = new Int32Array(count).fill(-1);
+    nodes.forEach((node, i) => {
+      nodePlace[node] = i;
+    });
+
+    // With a selection highlighted, what none of its rows' selection holds is dimmed.
+    const litNodes = selected[0] && this.#litNodes(network, selected[0]);
+    const litLinks = selected[1] && this.#litLinks(network, selected[1], look.rows);
+    // A node selection leaves bright only links whose two ends it holds.
+    const highlightedLinks = litNodes
+      ? Uint8Array.from(source, (s, link) =>
+          litNodes[s] && litNodes[target[link]!] && (!litLinks || litLinks[link]) ? 1 : 0,
+        )
+      : litLinks;
+
+    // Links of about the same width, color, and highlight share a part, by
+    // color, then width, dimmed ones apart.
+    type Building = { width: number; color: string; dim: boolean; links: number[] };
+    const byColor = [
+      new Map<string, Map<number, Building>>(),
+      new Map<string, Map<number, Building>>(),
+    ];
+    const building: Building[] = [];
+    // Each drawn link's part, by its place in `links`.
+    const partOf: Building[] = [];
+    for (const link of links) {
+      const width = Math.round(look.widthOf(link) * 4) / 4;
+      const color = look.linkColor(link);
+      const dim = highlightedLinks !== undefined && !highlightedLinks[link];
+      const byWidth = byColor[dim ? 1 : 0]!;
+      let widths = byWidth.get(color);
+      if (!widths) {
+        widths = new Map();
+        byWidth.set(color, widths);
+      }
+      let part = widths.get(width);
+      if (!part) {
+        part = { width, color, dim, links: [] };
+        widths.set(width, part);
+        building.push(part);
+      }
+      part.links.push(link);
+      partOf.push(part);
+    }
+    // Dimmed links below the others, muted below colored, thin below thick.
+    const ordered = [...building].sort(
+      (a, b) =>
+        Number(b.dim) - Number(a.dim) ||
+        Number(b.color === look.muted) - Number(a.color === look.muted) ||
+        a.width - b.width,
+    );
+    const placeOf = new Map(ordered.map((part, i) => [part, i]));
+    const sketch: Sketch = {
+      key,
+      nodes,
+      links,
+      degree,
+      weight,
+      joined,
+      nodePlace,
+      linkPlace: undefined,
+      litNodes,
+      parts: ordered.map(({ width, color, dim, links }) => ({
+        width,
+        color,
+        dim,
+        links: Int32Array.from(links),
+      })),
+      partOf: Int32Array.from(partOf, (part) => placeOf.get(part)!),
+      ...this.#nodeRuns(nodes, look.radii, look.colorOf, litNodes),
+    };
+    this.#sketches.set(owner, sketch);
+    return sketch;
+  }
+
+  /** Per node, whether any of its rows of the nodes table the highlighted selection (`membership`) holds. */
+  #litNodes(network: Network, membership: Uint8Array): Uint8Array {
     const lit = new Uint8Array(network.names.length);
     const { codes, dictionary } = this.nodes!.categories(this.spec.node!);
     const nodeOfCode = Int32Array.from(dictionary, (name) => network.nodeOf.get(name) ?? -1);
@@ -1348,14 +1567,11 @@ export class GraphMark implements LayoutMark {
     return lit;
   }
 
-  /** Per link, whether any of its rows (of `rows`, in a facet panel) the highlighted selection holds. */
-  #litLinks(
-    network: Network,
-    selected: LayoutFrame["selected"],
-    rows: Uint32Array | undefined,
-  ): Uint8Array | undefined {
-    const membership = selected?.(this.table);
-    if (!membership) return undefined;
+  /**
+   * Per link, whether any of its rows (of `rows`, in a facet panel) the
+   * highlighted selection (`membership`) holds.
+   */
+  #litLinks(network: Network, membership: Uint8Array, rows: Uint32Array | undefined): Uint8Array {
     const lit = new Uint8Array(network.source.length);
     for (const row of rows ?? network.linkOfRow.keys()) {
       const link = network.linkOfRow[row]!;
@@ -1365,24 +1581,22 @@ export class GraphMark implements LayoutMark {
   }
 
   /**
-   * The nodes as points, largest first so smaller ones on top of them stay
-   * visible, each filled and ringed in the surface color; with `lit`, those
-   * it leaves out dimmed below the others.
+   * The nodes' runs of points, stacked largest first so smaller ones on top
+   * of them stay visible; with `lit`, those it leaves out dimmed below the
+   * others; and the width of their rings, the thinnest any node takes.
    */
-  #nodeGeometry(
+  #nodeRuns(
     nodes: readonly number[],
-    at: Float64Array,
     radii: Float64Array,
     colorOf: (node: number) => string,
-    ringColor: string,
     lit: Uint8Array | undefined,
-  ): PointGeometry[] {
+  ): Pick<Sketch, "runs" | "thinnest"> {
     const parts = lit
       ? [nodes.filter((node) => !lit[node]), nodes.filter((node) => lit[node])]
       : [nodes];
     let thinnest = RING;
     for (const node of nodes) thinnest = Math.min(thinnest, ringWidth(radii[node]!));
-    const geometry: PointGeometry[] = [];
+    const runs: NodeRun[] = [];
     parts.forEach((part, i) => {
       const dim = lit !== undefined && i === 0;
       // Nodes all alike stay in order.
@@ -1405,36 +1619,24 @@ export class GraphMark implements LayoutMark {
           }
           indices.push(c);
         }
-        const run = stacked.slice(start, end);
-        const index = Uint8ClampedArray.from(indices);
-        const coords = new Float32Array(run.length * 2);
-        const sizes = new Float32Array(run.length);
+        const run = Int32Array.from(stacked.slice(start, end));
+        const sizes = Float32Array.from(run, (node) => radii[node]!);
         let largest = 0;
-        run.forEach((node, k) => {
-          coords[k * 2] = at[node * 2]!;
-          coords[k * 2 + 1] = at[node * 2 + 1]!;
-          sizes[k] = radii[node]!;
-          largest = Math.max(largest, radii[node]!);
-        });
-        geometry.push({
-          kind: "point",
-          draw: pointDrawing,
+        for (const node of run) largest = Math.max(largest, radii[node]!);
+        runs.push({
           key: `graph-nodes${dim ? "-dimmed" : ""}${start > 0 ? `-${start}` : ""}`,
-          fill: palette[0] ?? ringColor,
-          fillOpacity: dim ? DIM : 1,
-          opaque: false,
-          ring: { color: ringColor, width: thinnest, ...(dim && { opacity: DIM }) },
-          radius: largest,
-          symbol: "circle",
-          coords,
-          count: run.length,
-          radii: sizes,
-          colors: palette.length > 1 ? { index, palette } : undefined,
-        } as PointGeometry);
+          dim,
+          nodes: run,
+          sizes,
+          largest,
+          palette,
+          colors:
+            palette.length > 1 ? { index: Uint8ClampedArray.from(indices), palette } : undefined,
+        });
         start = end;
       }
     });
-    return geometry;
+    return { runs, thinnest };
   }
 
   /** Per node, its radius in pixels: `size` by area, or one radius for all. */
@@ -1674,6 +1876,36 @@ export class GraphMark implements LayoutMark {
 function endsOf(network: Network, link: number): [source: number, target: number] {
   const ends: [number, number] = [network.source[link]!, network.target[link]!];
   return network.turned?.[link] ? [ends[1], ends[0]] : ends;
+}
+
+/**
+ * A lookup of `count` items over `bounds` (`place` adding each to its
+ * grid), then the items `reaches` says reach beyond the grid's area, by
+ * `id`: a few thousand items a step.
+ */
+function* lookupSteps(
+  bounds: Rect,
+  count: number,
+  place: Visit,
+  reaches: (item: number) => boolean,
+  id: (item: number) => number,
+): Generator<void, Lookup> {
+  const grid = yield* HitGrid.steps(bounds, count, place);
+  const far: number[] = [];
+  for (let item = 0; item < count; item++) {
+    if (reaches(item)) far.push(id(item));
+    if ((item + 1) % STEP === 0) yield;
+  }
+  return { grid, far };
+}
+
+/** Takes `steps` while `more` says there is time: what they build, once done. */
+function stepped<T>(steps: Generator<void, T>, more: () => boolean): T | undefined {
+  while (more()) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+  return undefined;
 }
 
 /** The node a node's item key names, -1 for none. */
