@@ -1,15 +1,16 @@
 // The driver's input reaches pages as the browser's own events in every
 // engine the suites run in, and the page's arrival record ignores events a
-// script made. Launches Chrome, Firefox, and WebKit itself, as the runners do.
+// script made. Launches Chrome, Firefox, and WebKit itself, as the runners
+// do, or those HERCEG_BROWSERS names.
 
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { build } from "esbuild";
-import { type Browser, chromium, firefox, webkit } from "playwright";
+import type { Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createFirefoxAppData } from "../../../scripts/browser/firefox.ts";
 import type { Arrival } from "../page/input.ts";
-import { driverFor, type Engine } from "./input.ts";
+import { launchHeadless, testedEngines } from "./engines.ts";
+import { driverFor } from "./input.ts";
 
 declare global {
   interface Window {
@@ -57,16 +58,10 @@ beforeAll(async () => {
 });
 afterAll(() => server?.close());
 
-const LAUNCH: Record<Engine, () => Promise<Browser>> = {
-  chrome: () => chromium.launch({ channel: "chrome", headless: true }),
-  firefox: () => firefox.launch({ headless: true, env: createFirefoxAppData().env }),
-  webkit: () => webkit.launch({ headless: true }),
-};
-
-describe.each(["chrome", "firefox", "webkit"] as const)("trusted input in %s", (engine) => {
+describe.each(testedEngines())("trusted input in %s", (engine) => {
   let browser: Browser;
   beforeAll(async () => {
-    browser = await LAUNCH[engine]();
+    browser = await launchHeadless[engine]();
   }, 60_000);
   afterAll(() => browser?.close());
 

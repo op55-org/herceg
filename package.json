@@ -16,6 +16,7 @@
     "bench": "npm run bench -w herceg-benchmarks --",
     "bench:core": "npm run bench -w herceg --",
     "bench:size": "npm run size -w herceg-benchmarks --",
+    "bench:overhead": "npm run overhead -w herceg-benchmarks --",
     "bench:react": "npm run react -w herceg-benchmarks",
     "bench:report": "npm run report -w herceg-benchmarks",
     "bench:grid": "npm run grid -w herceg-benchmarks --",

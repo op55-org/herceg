@@ -86,6 +86,62 @@ describe("readouts", () => {
     );
   });
 
+  it("takes a readout unchanged since before the move as the last move's, where no item is named", () => {
+    // Series 1's items 0-2, 1 ms apart, all within reach of the pointer at x = 1.
+    const data = {
+      x: Float64Array.of(0, 1, 2),
+      ys: [Float64Array.of(10.5, 11.5, 12.5)],
+      names: ["series 1"],
+    };
+    const drawn: Drawn = {
+      draws: 1,
+      width: 100,
+      height: 100,
+      plot: { left: 0, top: 0, width: 2, height: 100 },
+      x: [0, 2],
+      y: [0, 20],
+      readout: { text: "series 1 11.5" },
+    };
+    const target: HoverTarget = { pointer: { x: 1, y: 50 }, kind: "line", data };
+    expect(hovered(drawn, target)).toBeUndefined();
+    expect(hovered(drawn, { ...target, before: "series 1 11.5" })).toMatch(/not changed/);
+    expect(hovered(drawn, { ...target, before: "series 1 10.5" })).toBeUndefined();
+    // A library that names the item is held to it instead.
+    const named = { ...drawn, readout: { text: "series 1 11.5", index: 1 } };
+    expect(hovered(named, { ...target, before: "series 1 11.5" })).toBeUndefined();
+  });
+
+  it("holds a readout that names no item to one item in every series it writes", () => {
+    // Items 0 and 1 share series 1's value; series 2 tells them apart.
+    const data = {
+      x: Float64Array.of(0, 1, 2),
+      ys: [Float64Array.of(11.5, 11.5, 12.5), Float64Array.of(20.25, 30.75, 40.5)],
+      names: ["series 1", "series 2"],
+    };
+    const drawn: Drawn = {
+      draws: 1,
+      width: 100,
+      height: 100,
+      plot: { left: 0, top: 0, width: 2, height: 100 },
+      x: [0, 2],
+      y: [0, 50],
+    };
+    // The pointer at x = 1.6 reaches items 1 and 2 (1.5 px), not item 0.
+    const target: HoverTarget = { pointer: { x: 1.6, y: 50 }, kind: "line", data };
+    const reading = (text: string, more: Partial<Drawn["readout"]> = {}) =>
+      hovered({ ...drawn, readout: { text, ...more } }, target);
+    expect(reading("series 1 11.5 series 2 30.75")).toBeUndefined();
+    // Item 0's readout, left from an earlier move: series 1 matches item 1, series 2 none.
+    expect(reading("series 1 11.5 series 2 20.25")).toMatch(/writes none/);
+    // Each series from another item is no item at all.
+    expect(reading("series 1 12.5 series 2 30.75")).toMatch(/writes none/);
+    // A readout writing series 1 alone is held to series 1 alone.
+    expect(reading("series 1 11.5")).toBeUndefined();
+    // A library naming the item, or telling series 1's value apart, is held to series 1.
+    expect(reading("series 1 11.5 series 2 20.25", { index: 1 })).toBeUndefined();
+    expect(reading("x 1 11.5 series 2 20.25", { value: "11.5" })).toBeUndefined();
+  });
+
   it("keeps a readout's text nodes apart, so a name does not run into its value", () => {
     const tooltip = document.createElement("div");
     tooltip.innerHTML = "<b>series 1</b><span>108.44</span>";

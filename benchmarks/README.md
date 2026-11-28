@@ -144,10 +144,14 @@ Playwright's mouse and keyboard, which wait until the page received each
 one (`src/runner/input.ts`). The page records each event's arrival in a
 capture listener on the window, before any library's listener, and timings
 of input start there (`src/page/input.ts`); an event a script made
-(`isTrusted` false) never starts one. Sustained traces send moves on a
-fixed schedule without waiting, at most four unanswered, so a page busy
-drawing receives coalesced moves as with a real pointer; moves skipped
-because four were unanswered are counted.
+(`isTrusted` false) never starts one. A timed hover move is handed to the
+driver without that wait, its timing asked of the page before it is sent
+(`src/runner/hover.ts`): the page's answer says the move arrived, and no
+call from the runner reaches the page while it draws the move (one sent
+after the move ran mid-frame, before the frame's end was timed).
+Sustained traces send moves on a fixed schedule without waiting, at most
+four unanswered, so a page busy drawing receives coalesced moves as with a
+real pointer; moves skipped because four were unanswered are counted.
 
 ### Timing
 
@@ -156,18 +160,27 @@ arrived in the page) and ends with the first frame that shows its result:
 the end of that frame, timed with a `MessageChannel` message posted from
 inside `requestAnimationFrame`, after the frame's style, layout, and paint,
 so work deferred to `requestAnimationFrame` or `ResizeObserver` counts.
+One message ends each frame, its time taken first thing in its handler.
 
 #### Verified frames
 
-Each frame after the start is checked just before it paints (a
-`ResizeObserver` callback on a probe the harness resizes every frame,
-after the frame's animation callbacks and layout; `src/page/frames.ts`).
-The check compares what the library last drew with what the operation
-asked (`src/page/expect.ts`), the same comparison for every library; a
-frame that does not show it is refused (`rejectedFrames`), and the timing
-runs on to the next. The watch is armed before the library is called, so
-a frame the library draws in at once is the first one checked. What each
-operation asks:
+Each frame after the start is checked just before it paints: a
+`ResizeObserver` callback, after the frame's animation callbacks and
+layout, on a hidden probe the harness observes afresh every frame
+(`src/page/frames.ts`). A fresh observation is reported whatever the
+probe's size, so nothing changes size; resizing the probe instead cost
+frames 0.04-0.26 ms, more for libraries whose pages paint more. The
+check reads what the library last drew there and, once the frame's time
+is taken, compares it with what the operation asked
+(`src/page/expect.ts`), the same comparison for every library: the
+reading is inside the frame that ends a timing, the comparison is not. A
+frame that does not show the result is refused (`rejectedFrames`) and
+the timing runs on to the next, which is watched once the refused frame
+is judged (a comparison of a few numbers, microseconds, inside a timing
+that spans several frames). The watch is armed
+before the library is called, so a frame the library draws in at once is
+the first one checked. The tests in `src/runner/frames.test.ts` hold the
+probe to this in Chrome, Firefox, and WebKit. What each operation asks:
 
 | Operation | A frame shows the result when |
 | --- | --- |
@@ -176,7 +189,7 @@ operation asks:
 | `zoom` | the library drew after the call, its x domain the range asked within a CSS pixel |
 | `resize` | the library drew after the call, at the new size |
 | `rotate` | the library drew after the call, its camera at the angles asked within 0.5° |
-| `hover` | the readout (tooltip, or uPlot's live legend) writes an item under the pointer, to the decimals it shows: for lines, series 0's value for series 0 (the number right after its name, with only spaces or a colon between, as every library writes them, or the part the adapter tells apart as series 0's value, which must be that number alone: uPlot's legend cell, TanStack's row in series 0's color or its single point's y where that point is series 0's, Plotly's label of series 0's trace; a readout with neither writes nothing for it), of an item within 1.5 px along x; for points, the y of an item within 4 px both ways as the readout's last number (every library's point readout ends with its y); where a library says which item it reads, that item |
+| `hover` | the readout (tooltip, or uPlot's live legend) writes an item under the pointer, to the decimals it shows: for lines, series 0's value for series 0 (the number right after its name, with only spaces or a colon between, as every library writes them, or the part the adapter tells apart as series 0's value, which must be that number alone: uPlot's legend cell, TanStack's row in series 0's color or its single point's y where that point is series 0's, Plotly's label of series 0's trace; a readout with neither writes nothing for it), of an item within 1.5 px along x; for points, the y of an item within 4 px both ways as the readout's last number (every library's point readout ends with its y); where a library says which item it reads, that item, and where it does not, a readout that has changed since before the move, and for lines that writes every other series it names with the same item's value |
 
 What a library drew is read where it says it has drawn: a snapshot of its
 model's state (data, domains, size, camera) taken at that draw boundary,
@@ -188,9 +201,9 @@ series 0's value by its row's color or the mark its tooltip's point is in:
 
 | Library | Read at |
 | --- | --- |
-| Herceg | the chart's `render` event after each frame's draw: the size it drew at (its root's style, which each draw sets), the first panel's plot and axis domains, series 0's rows, the camera; the tooltip element's text before paint, and the row from the `hover` event |
+| Herceg | the chart's `render` event after each frame's draw: the size it drew at (its root's style, which each draw sets), the first panel's plot and axis domains, series 0's rows, the camera; the tooltip element's text before paint (no row: the row would come from a `hover` listener, and a chart with one picks what the pointer is on and reports it, which a tooltip alone does not ask for) |
 | ECharts | the `rendered` event after each frame zrender draws: the grid's rectangle, the axes' extents, series 0's raw data; the tooltip element's text before paint, and the item from `updateAxisPointer` and `mouseover` |
-| Chart.js | a plugin's draw hooks: `afterDraw` (size, chart area, scales, series 0's items) and `afterTooltipDraw` (the tooltip's text and series 0's point, as drawn on the canvas) |
+| Chart.js | after each of the chart's draws (its `draw` method, wrapped, which Chart.js calls for every frame it renders): size, chart area, scales, series 0's items, and the tooltip's text and series 0's point as drawn on the canvas (a decimated line's point names an item only where it is one of the items given) |
 | Plotly | at `plotly_afterplot`, or after a call's promise (Plotly has drawn) where that event did not fire during it: the layout's size, plot area, axis ranges, series 0's trace, the 3D camera; the hover layer's text before paint, with series 0's label and the point from `plotly_hover` |
 | TanStack Charts | the host's scene (its renderer's output, new on each render) before paint, a new scene counting as a draw: size, plot bounds, scale domains, the first mark's points and their count; the tooltip element's text, and series 0's row by its swatch's color, or a single point's y where `onFocusChange` says the point is in series 0's mark (TanStack names no point index, so any of series 0's items under the pointer counts) |
 | uPlot | the `draw` hook after each redraw: size, scales, series 0's data; the plot's place and the live legend's value for series 0 before paint, with the cursor's index |
@@ -201,10 +214,10 @@ checked once it has completed, so timings cover the complete render. A
 frame that shows the result within 120 s of the start (2 s for a hover)
 ends the operation; otherwise, or when 15 s after the call returned (and
 progressive rendering finished) frames still show something else, the
-operation is incorrect. The checks' cost is inside the timing and recorded
-as `checkTime`, their total over an operation's frames; frames in which
-the pre-paint observer did not run are never credited and are counted as
-`unobservedFrames`. What each adapter reads at its library's draw boundary
+operation is incorrect. The checks' reading is inside the timing and
+recorded as `checkTime`, its total over an operation's frames; frames in
+which the pre-paint observer did not run are never credited and are
+counted as `unobservedFrames`. What each adapter reads at its library's draw boundary
 (a few values: sizes, domain ends, two items of series 0, a tooltip's
 text, a binary search for the hovered item; for TanStack, a walk of the
 first mark's points in its scene, which has no count to read) is inside
@@ -215,6 +228,77 @@ drew: its model's data, domains, size, and camera. They do not read back
 pixels in every frame, which would change the timings, nor walk each
 library's geometry, which would cost libraries unequally; the screenshot
 before timing (below) is where pixels are checked.
+
+#### What the harness costs
+
+What a timing includes that no user pays is the harness's own work:
+reading each frame before it paints, the observer that gets that
+callback, the page's input listener, the frame's ending message, and each
+adapter's observers. It is kept small and the same for every library:
+
+- Only the reading is inside the frame that ends a timing; judging it
+  comes after that frame's time is taken (above). Adapters read what is cheap to read: a
+  library's own state at its draw boundary, an element's text, the
+  tooltip element found once (ECharts', TanStack's), never a walk of the
+  chart's elements (finding TanStack's tooltip by a selector walked an
+  SVG scatter's 10,000 points, 0.3 ms a frame).
+- An adapter's observers record what the library computes anyway; none
+  makes the library do or keep what the scenario's own configuration
+  would not. So Herceg's adapter listens to no `hover` event: given a
+  listener, a chart picks what the pointer is on and reports it, work a
+  tooltip alone does not ask for (0.1-0.35 ms a move, and about 1 KB a
+  chart). Its readout, like TanStack's, is checked by value: changed since
+  before the move, writing series 0's value of an item under the pointer,
+  and for Herceg, which names every series, each other series' value of
+  that same item, which a readout left from another item matches only by
+  chance. And Chart.js's adapter wraps each chart's `draw` rather
+  than registering a plugin, with which every chart resolves options for
+  it (3 KB a chart).
+- The frame's observer is the probe observed afresh, which changes no
+  size (above); one message ends a frame; and nothing from the runner
+  reaches the page while a timed move draws (see "Input").
+
+`npm run bench:overhead` measures what is left, per library and hover
+row (`src/runner/overhead.ts`): in one page, moves alternate between the
+suite's verified timing and a bare one, the end of the first frame after
+the move arrived with nothing read or checked, in a shuffled order within
+each pair of neighbouring targets. The verified minus the bare time of
+each pair is the harness's overhead per move. The median over 40 pairs,
+in ms, from two runs with different orders (Apple M6, Chrome 158, load
+1.7-4.8; `overhead` in the runner's JSON); an asterisk marks a run whose
+pairs' interquartile range is wider than 0.5 ms, too wide to resolve
+0.1 ms:
+
+| Library | `hover-line-medium` | `hover-line-large` | `hover-scatter-medium` |
+| --- | --- | --- | --- |
+| Herceg | 0.015, 0.027 | 0.087, 0.078 | 0.027, 0.015 |
+| ECharts | 0.025, -0.57\* | 0.13\*, -0.010 | -0.18\*, -0.007 |
+| Chart.js | 0.037, 0.025 | 0.135, 0.005 | 0.018\*, 0.035\* |
+| Plotly | -0.13\*, -0.005\* | -3.1\*, -2.1\* | 0.22\*, -0.017 |
+| TanStack Charts | incorrect | 0.39\*, -0.28\* | 0.20\*, -0.047 |
+| uPlot | 0.070, -0.013 | -0.005, 0.067 | — |
+
+Where the pairs resolve it, the harness adds 0.14 ms a move or less for
+every library, the libraries within a run's spread of each other. Where a
+library's own moves vary by milliseconds (Plotly, TanStack, at times
+ECharts) they do not, and Chrome's traces measure the harness's part
+directly instead: the one main-thread slice a verified move has and a
+bare one lacks is the pre-paint observer's (`NotifyResizeObservers`: the
+probe's delivery, with the reading inside it). Its median over 40 moves
+is 0.008-0.067 ms in traces of every library and row (single moves up to
+0.1 ms), the medians within about 0.02 ms between libraries traced at
+the same CPU speed (the higher figures are the slow stretches described
+under "Notes"); the reading's median alone is 0.005-0.04 ms.
+TanStack's medium line fails its check: its tooltip shows a single point
+of another series than series 0.
+
+The adapters' observers run inside the library's own work, so they are
+in both timings and not in the difference; timed apart, they take 0.04 ms
+a move or less: none for Herceg's `render` listener and uPlot's `draw`
+hook (neither runs when a hover redraws no data), 0.005 ms for Plotly's
+events, 0.03-0.04 ms for ECharts' events, and 0.03 ms for Chart.js's draw
+wrapper (one call a move). TanStack's is the walk of its scene, part of
+the reading.
 
 #### Checked before timing
 
@@ -274,8 +358,13 @@ and SVG, compositing) is not in them.
   clocks, and on machines that do, the operation can take several times
   longer than in a continuous stream of input. Herceg's hover rows here measured
   1.9-2.7 ms on an idle machine and 0.2-0.3 ms with a busy loop running
-  beside the browser (Apple M6, Chrome 157). Compare such figures only
-  within one session; see "Pointer interactions".
+  beside the browser (Apple M6, Chrome 157). On a machine others share,
+  the state changes in stretches of moves: a trace shows every part of a
+  move (dispatch, animation callbacks, style, paint, commit) about three
+  times slower in the slow stretches, the same work at another speed.
+  Compare such figures only within one session, and a change to the
+  harness only with both versions alternating in one page or in pages
+  close together; see "Pointer interactions".
 
 #### WebGL drawing finished
 
@@ -377,6 +466,22 @@ measure, destroy charts and data, measure.
 | `canvasBytes` | Estimated canvas backing stores (width × height × 4); not in the heap |
 | `domNodes` | Elements under the chart containers |
 | `leakedBytes` | Heap after destroying everything, against the baseline |
+
+The readings include what the harness keeps for each chart: its adapter's
+observers and the snapshot of the chart's last draw (a few numbers, two of
+series 0's items, the readout's text), the same for every library, none
+making a library keep what its configuration would not (see "What the
+harness costs"). A first mount also includes the page compiling its
+checks, 20-30 KB once per page. Blink's part of the heap holds the
+accessibility tree wherever the browser builds one (on macOS, whenever an
+application on the machine reads other applications' accessibility,
+which the harness neither sets nor records), and its pending updates are
+applied or not when a reading is taken: snapshots of the same 100 charts
+differed by 0.2-0.5 MB with them, most for SVG and DOM-heavy libraries.
+A difference of that size in those rows can be that state rather than
+the charts, and needs the state known and settled before it is put down
+to a chart; with an accessibility client active, that memory is the
+page's own.
 
 The median of repeated mounts leaves out what a library pays only once
 (compiled code, caches kept after destroying: Plotly's first 1001 x 1001

@@ -1,9 +1,11 @@
 // `npm run test:browser`: the engine's, the adapters', and python/js's
 // browser suites in the engines HERCEG_BROWSERS names (every engine when
 // unset), each leaving its report for the contract check, then the
-// ease-of-use samples, which run in Chrome only, when Chrome is named. Each
-// suite runs whether or not the ones before it passed, so a failure hides no
-// other suite's results; the run fails if any suite did.
+// benchmark harness's browser tests: its page checks and the ease-of-use
+// samples, which run in Chrome only, when Chrome is named, and its trusted
+// input and frame watch in each engine named. (The harness's unit tests run in Node, in
+// `npm test`.) Each suite runs whether or not the ones before it passed, so
+// a failure hides no other suite's results; the run fails if any suite did.
 
 import { spawnSync } from "node:child_process";
 import { root } from "../contracts/source.mjs";
@@ -20,8 +22,18 @@ const suites = [
     "node scripts/contracts/run.mjs python-js -- vitest run --config python/js/vitest.config.ts",
   ],
 ];
-if (chosenEngines(process.env.HERCEG_BROWSERS).includes("chromium"))
-  suites.push(["ease-of-use samples", "vitest run --config benchmarks/vitest.config.ts"]);
+const engines = chosenEngines(process.env.HERCEG_BROWSERS);
+const benchmarks = "vitest run --config benchmarks/vitest.config.ts";
+if (engines.includes("chromium"))
+  suites.push([
+    "benchmark page checks and ease-of-use samples (chromium)",
+    `${benchmarks} --project browser`,
+  ]);
+// The driver tests read HERCEG_BROWSERS themselves, as they launch each engine.
+suites.push([
+  `benchmark trusted input and frame watch (${engines.join(", ")})`,
+  `${benchmarks} --project driver`,
+]);
 
 const failed = [];
 for (const [name, line] of suites) {

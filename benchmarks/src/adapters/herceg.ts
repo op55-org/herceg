@@ -70,17 +70,17 @@ export function seriesIn(rows: Rows, x: string | undefined, value: string): Seri
 /**
  * What a Herceg chart drew, read at its `render` event (after the frame's
  * draw): the size it drew at (the root's style, which each draw sets), the
- * first panel's plot and axes, series 0's rows, and the camera; the
- * tooltip's text from its element, and the row it reads from the `hover`
- * event, reported before that frame draws.
+ * first panel's plot and axes, series 0's rows, and the camera; and the
+ * tooltip's text from its element. It names no row: the row would come from
+ * a `hover` listener, and a chart with one picks and reports what the
+ * pointer is on for it, work a tooltip alone does not ask for.
  */
-export function observe(chart: Chart, series: () => SeriesShown, name = "s0"): () => Drawn {
+export function observe(chart: Chart, series: () => SeriesShown): () => Drawn {
   let draws = 0;
   let last: Omit<Drawn, "draws" | "readout" | "plot"> & { plot?: Drawn["plot"] } = {
     width: 0,
     height: 0,
   };
-  let row: number | undefined;
   const capture = () => {
     draws++;
     const panel = chart.getPanels()[0];
@@ -106,10 +106,6 @@ export function observe(chart: Chart, series: () => SeriesShown, name = "s0"): (
   chart.on("render", capture);
   // A chart draws its first frame before `createChart` returns.
   if (chart.drawnRevision !== undefined) capture();
-  chart.on("hover", ({ inspection }) => {
-    const points = inspection?.points ?? [];
-    row = (points.find((point) => point.label === name) ?? points[0])?.row;
-  });
   return () => {
     const tooltip = [...chart.root.children].find(
       (element): element is HTMLElement =>
@@ -124,7 +120,7 @@ export function observe(chart: Chart, series: () => SeriesShown, name = "s0"): (
       ...(last.plot && {
         plot: { ...last.plot, left: box.left + last.plot.left, top: box.top + last.plot.top },
       }),
-      ...(shown && { readout: { text: shown, ...(row !== undefined && { index: row }) } }),
+      ...(shown && { readout: { text: shown } }),
     };
   };
 }
@@ -192,7 +188,7 @@ function lineKind(fill: boolean): ChartKind<SeriesData> {
         resize: (width, height) => {
           chart.update({ width, height });
         },
-        drawn: observe(chart, () => seriesIn(source, "t", fields[0]!), fields[0]),
+        drawn: observe(chart, () => seriesIn(source, "t", fields[0]!)),
         destroy: () => chart.destroy(),
       };
     },
@@ -284,7 +280,7 @@ function gridColumns(data: GridData) {
 export const adapter: Adapter = {
   id: "herceg",
   verification:
-    "the chart's render event (after each frame's draw): the first panel's plot and axis domains, series 0's rows, the camera; the tooltip element's text before paint, and the row from the hover event",
+    "the chart's render event (after each frame's draw): the first panel's plot and axis domains, series 0's rows, the camera; the tooltip element's text before paint (no row: a hover listener would make the chart pick for it)",
   renderer: {
     normal:
       "auto (svg below 4,000 drawn points, canvas above; 3D charts on WebGL from 20,000 points or 10,000 surface cells)",

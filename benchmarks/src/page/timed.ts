@@ -21,7 +21,7 @@ import {
   stage,
 } from "./fixtures.ts";
 import { nextFrame } from "./frames.ts";
-import { type Verified, verifiedOperation } from "./verify.ts";
+import { type Check, type Verified, verifiedOperation } from "./verify.ts";
 import { finishWebgl } from "./webgl.ts";
 
 export interface RunOptions {
@@ -43,10 +43,10 @@ export interface PageResult {
 type Timing = Verified & { webgl?: number };
 
 /** Times `operation` to its verified frame, and then to WebGL drawing finished where asked. */
-export async function timed(
+export async function timed<T>(
   options: RunOptions,
   operation: () => unknown,
-  check: () => string | undefined,
+  check: Check<T>,
   pending?: () => Promise<unknown> | undefined,
 ): Promise<Timing> {
   const verified = await verifiedOperation(operation, check, pending);
@@ -129,7 +129,10 @@ export async function runInit(kind: ChartKind<ChartData>, s: Scenario): Promise<
       async () => {
         handle = await kind.create(container, data, options);
       },
-      () => (handle ? mounted(handle.drawn(), s.chart, data, options) : "not created yet"),
+      {
+        read: () => handle?.drawn(),
+        judge: (drawn) => (drawn ? mounted(drawn, s.chart, data, options) : "not created yet"),
+      },
       () => handle?.rendered?.(),
     );
     handle!.destroy();
@@ -166,7 +169,7 @@ export async function runUpdate(kind: ChartKind<ChartData>, s: Scenario): Promis
     const elapsed = await timed(
       {},
       () => handle.setData(datasets[next]!),
-      () => redrawn(handle.drawn(), before, expected[next]!),
+      { read: () => handle.drawn(), judge: (drawn) => redrawn(drawn, before, expected[next]!) },
       () => handle.rendered?.(),
     );
     if (i >= s.warmup) measured.push(elapsed);
@@ -249,7 +252,7 @@ export async function runStream(
     const elapsed = await timed(
       options,
       () => handle.append!(batch.x, batch.ys, s.points),
-      () => redrawn(handle.drawn(), before, expected[i]!),
+      { read: () => handle.drawn(), judge: (drawn) => redrawn(drawn, before, expected[i]!) },
       () => handle.rendered?.(),
     );
     if (i >= s.warmup) measured.push(elapsed);
@@ -347,7 +350,7 @@ export async function runZoom(
     return timed(
       options,
       () => handle.setViewport!(from, to),
-      () => zoomed(handle.drawn(), before, from, to),
+      { read: () => handle.drawn(), judge: (drawn) => zoomed(drawn, before, from, to) },
       () => handle.rendered?.(),
     );
   };
@@ -412,7 +415,7 @@ export async function runRotate(
     const elapsed = await timed(
       options,
       () => handle.setCamera!(azimuth, elevation),
-      () => turned(handle.drawn(), before, azimuth, elevation),
+      { read: () => handle.drawn(), judge: (drawn) => turned(drawn, before, azimuth, elevation) },
       () => handle.rendered?.(),
     );
     if (i >= s.warmup) measured.push(elapsed);
@@ -440,7 +443,7 @@ export async function runResize(
     const elapsed = await timed(
       options,
       () => handle.resize(width, height),
-      () => resized(handle.drawn(), before, width, height),
+      { read: () => handle.drawn(), judge: (drawn) => resized(drawn, before, width, height) },
       () => handle.rendered?.(),
     );
     if (i >= s.warmup) measured.push(elapsed);
@@ -477,10 +480,13 @@ export async function runDashboard(kind: ChartKind<ChartData>, s: Scenario): Pro
         for (const data of first)
           handles.push(await kind.create(box(options.width, options.height), data, options));
       },
-      () =>
-        handles.length < count
-          ? "not every chart created yet"
-          : every(handles.map((h, c) => mounted(h.drawn(), s.chart, first[c]!, options))),
+      {
+        read: () => (handles.length < count ? undefined : handles.map((h) => h.drawn())),
+        judge: (drawn) =>
+          drawn
+            ? every(drawn.map((d, c) => mounted(d, s.chart, first[c]!, options)))
+            : "not every chart created yet",
+      },
       () => {
         const pending = handles.map((handle) => handle.rendered?.()).filter(Boolean);
         return pending.length ? Promise.all(pending) : undefined;
@@ -491,7 +497,10 @@ export async function runDashboard(kind: ChartKind<ChartData>, s: Scenario): Pro
     const updateElapsed = await timed(
       {},
       () => Promise.all(handles.map((handle, c) => handle.setData(second[c]!))),
-      () => every(handles.map((h, c) => redrawn(h.drawn(), before[c]!, expected[c]!))),
+      {
+        read: () => handles.map((h) => h.drawn()),
+        judge: (drawn) => every(drawn.map((d, c) => redrawn(d, before[c]!, expected[c]!))),
+      },
       () => {
         const pending = handles.map((handle) => handle.rendered?.()).filter(Boolean);
         return pending.length ? Promise.all(pending) : undefined;
