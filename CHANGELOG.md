@@ -811,3 +811,16 @@ styles](docs/guide/styling.md#role-styles) and
   ringed ones in 7 ms rather than 1.6 s), rounded bars without an
   outline, and the sectors of pies and sunbursts take the same paths. See
   [Renderers](docs/architecture/rendering.md#renderers).
+- **Networks pan, zoom, and lay out with less work a frame.** What a
+  network draws whatever the view (its nodes and links after hidden
+  groups, in parts and stacking order) is kept while only the view, a
+  layout step, or a move changes, and each frame projects positions into
+  it; ringed nodes set their ring's style once; a frame laying out does
+  one layout slice however many scenes it draws, and sets overlapping
+  nodes apart once for positions drawn again; hit grids are built in idle
+  time once laid out, so the first pointer move or zoom off the nodes
+  finds them. The same pixels. In Chrome at 50,000 nodes and 200,000
+  links, a settled pan shows in 35 ms at p95 (58 ms before) and a zoom
+  in 55 ms (154 ms); panning while 10,000 nodes lay out, in 51 ms
+  (73 ms); a chart laid out keeps 36 MB rather than 54 MB with its
+  grids. See [Networks](docs/architecture/marks.md#networks).

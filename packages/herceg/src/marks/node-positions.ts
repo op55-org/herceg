@@ -72,6 +72,11 @@ export interface LayoutClock {
   animate: boolean;
   /** When the frame started, by `performance.now()`. */
   now: number;
+  /**
+   * True in a frame whose layout work is done (a frame has one budget,
+   * however many scenes it draws): what it draws shows how far work has come.
+   */
+  spent?: boolean | undefined;
 }
 
 /** Simulation ticks of a settle, and how long nodes take to get there on screen. */
@@ -251,10 +256,11 @@ export class NodePositions {
     if (network !== this.#network || !sameLayout(layout, this.#layout))
       this.#arrange(network, layout, clock);
     // The layout's own first; once they are there, the nodes settle around those held.
-    if (!again) this.#work(clock);
+    const works = !again && !clock?.spent;
+    if (works) this.#work(clock);
     if (!this.#job && this.#own && !sameHeld(network, held, this.#held)) {
       this.#settle(network, layout, held);
-      if (!again) this.#work(clock);
+      if (works) this.#work(clock);
     }
     if (!again) this.#show(clock);
   }
@@ -566,6 +572,9 @@ export class NodePositions {
     positions: Float64Array | undefined,
     fitTo = this.#routes ? this.#withBends : this.#own,
   ): void {
+    // What is shown already (work moving it bumps the revision itself):
+    // drawings of it stand, overlapping nodes set apart as they were.
+    if (positions === this.#shown && fitTo === this.#fitTo) return;
     this.#shown = positions;
     this.#fitTo = fitTo;
     this.#revision++;

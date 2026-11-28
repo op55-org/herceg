@@ -3,13 +3,14 @@
 // drilling into treemaps and sunbursts, and moving a network's nodes.
 
 import "./interactive.ts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cdp, server, userEvent } from "vitest/browser";
 import { type FeatureCollection, fromGeoJSON } from "../../src/data/geojson.ts";
 import { selectionStore } from "../../src/data/selection.ts";
 import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import type { ChartEvents } from "../../src/dom/events.ts";
+import { frameBudget } from "../../src/dom/layout-frames.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { inset, panel } from "../../src/layout.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
@@ -1729,5 +1730,170 @@ describe("networks", () => {
     await drag(chart, [ax, ay], [ax + 40, ay + 30]);
     expect(moves).toEqual([]);
     expect(where(chart, "a")).toEqual([ax, ay]);
+  });
+});
+
+describe("a network's picking, prepared in idle time", () => {
+  const square = () => table({ from: ["a", "b", "c", "d"], to: ["b", "c", "d", "a"] });
+  /**
+   * Idle callbacks the test runs, with `remaining` milliseconds each: the
+   * browser's own come only when it chooses (none for a while after some
+   * input), so the test gives them.
+   */
+  const idleTime = () => {
+    const queued = new Map<number, IdleRequestCallback>();
+    let id = 0;
+    vi.stubGlobal("requestIdleCallback", (callback: IdleRequestCallback) => {
+      queued.set(++id, callback);
+      return id;
+    });
+    vi.stubGlobal("cancelIdleCallback", (handle: number) => queued.delete(handle));
+    return {
+      queued,
+      /** Runs the callbacks queued now, each given `remaining` milliseconds. */
+      run(remaining: number) {
+        const due = [...queued.values()];
+        queued.clear();
+        for (const callback of due)
+          callback({ didTimeout: false, timeRemaining: () => remaining } as IdleDeadline);
+      },
+    };
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  /** Whether what the chart's drawn network picks with is still to be built. */
+  const unprepared = (chart: Chart) =>
+    modelOf(chart)
+      .items!.records.flatMap(({ layout }) => (layout?.prepare ? [layout] : []))
+      .map((layout) => layout.prepare!(() => false));
+
+  for (const interaction of [undefined, { zoom: "xy", drag: true }] as const)
+    it(`builds once the layout is done, ${interaction ? "with" : "without"} controls`, async () => {
+      const idle = idleTime();
+      const chart = await mount({
+        marks: [graph(square(), { source: "from", target: "to" })],
+        ...(interaction && { interaction }),
+      });
+      await frame();
+      expect(unprepared(chart)).toEqual([true]);
+      // No time to spare builds nothing, and asks again.
+      idle.run(0);
+      expect(unprepared(chart)).toEqual([true]);
+      expect(idle.queued.size).toBe(1);
+      idle.run(50);
+      expect(unprepared(chart)).toEqual([false]);
+      expect(idle.queued.size).toBe(0);
+      if (!interaction) return;
+      // A view of a zoom of 1 or more picks with what the fitted layout's did.
+      const plane = modelOf(chart).items!.result()!.plane!;
+      const shift = (r: readonly [number, number]) => [r[0] + 1, r[1] + 1] as const;
+      chart.setViewport({ x: shift(plane.x.domain), y: shift(plane.y.domain) });
+      await frame();
+      expect(unprepared(chart)).toEqual([false]);
+      // A destroyed chart asks for no more.
+      chart.setViewport({ x: [plane.x.domain[0] - 50, plane.x.domain[1] + 50], y: null });
+      await frame();
+      expect(idle.queued.size).toBe(1);
+      chart.destroy();
+      expect(idle.queued.size).toBe(0);
+    });
+
+  it("builds at the first pick where browsers have no idle callbacks", async () => {
+    vi.stubGlobal("requestIdleCallback", undefined);
+    const chart = await mount({ marks: [graph(square(), { source: "from", target: "to" })] });
+    await frame();
+    expect(unprepared(chart)).toEqual([true]);
+    const [x, y] = [200, 150];
+    modelOf(chart).inspect(x, y);
+    expect(unprepared(chart)).toEqual([false]);
+  });
+
+  it("gives each frame one layout budget, through all of its callbacks", async () => {
+    // The document timeline's time stays the same through a frame, in every engine.
+    const budget = frameBudget();
+    const clock = () => {
+      const now = performance.now();
+      return { deadline: now + 12, animate: true, now };
+    };
+    for (let k = 0; k < 3; k++) {
+      const spent: (boolean | undefined)[] = [];
+      // A scene, then a slice and a scene in a later callback of the frame,
+      // after work between them.
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => spent.push(budget(clock(), false).spent));
+        requestAnimationFrame(() => {
+          for (const end = performance.now() + 5; performance.now() < end; );
+          spent.push(budget(clock(), true).spent, budget(clock(), false).spent);
+          resolve();
+        });
+      });
+      expect(spent).toEqual([undefined, true, true]);
+    }
+  });
+});
+
+describe("a network on a canvas", () => {
+  const make = () =>
+    mount({
+      renderer: "canvas",
+      marks: [
+        graph(
+          table({
+            from: ["a", "a", "b", "c", "d", "d", "e", "f", "g", "c", "h", "b"],
+            to: ["b", "c", "c", "d", "e", "f", "f", "g", "h", "e", "a", "g"],
+          }),
+          {
+            source: "from",
+            target: "to",
+            nodes: table({
+              name: ["a", "b", "c", "d", "e", "f", "g", "h"],
+              team: ["x", "x", "x", "y", "y", "y", "z", "z"],
+              size: [40, 1, 9, 25, 2, 30, 4, 12],
+            }),
+            node: "name",
+            color: "team",
+            size: "size",
+          },
+        ),
+      ],
+      interaction: { zoom: "xy" },
+    });
+  const pixels = (chart: Chart) => chart.root.querySelector("canvas")!.toDataURL();
+  const press = (chart: Chart, label: string) =>
+    [...chart.root.querySelectorAll("button")]
+      .find((button) => button.textContent === label)!
+      .dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+
+  it("draws what it drew after groups hide and show, by the legend or the API, and a pan back", async () => {
+    const chart = await make();
+    await frame();
+    const first = pixels(chart);
+    press(chart, "y");
+    await frame();
+    const hidden = pixels(chart);
+    expect(hidden).not.toBe(first);
+    // The same group hidden through the API, in a chart of its own.
+    const other = await make();
+    other.setHiddenKeys(chart.getHiddenKeys());
+    await frame();
+    expect(pixels(other)).toBe(hidden);
+    chart.setHiddenKeys([]);
+    await frame();
+    expect(pixels(chart)).toBe(first);
+    press(chart, "z");
+    await frame();
+    press(chart, "z");
+    await frame();
+    expect(pixels(chart)).toBe(first);
+    const plane = modelOf(chart).items!.result()!.plane!;
+    const shift = (r: readonly [number, number]) =>
+      [r[0] + (r[1] - r[0]) / 5, r[1] + (r[1] - r[0]) / 5] as const;
+    chart.setViewport({ x: shift(plane.x.domain), y: shift(plane.y.domain) });
+    await frame();
+    expect(pixels(chart)).not.toBe(first);
+    chart.setViewport(null);
+    await frame();
+    expect(pixels(chart)).toBe(first);
   });
 });

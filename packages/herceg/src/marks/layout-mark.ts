@@ -340,6 +340,13 @@ export interface LayoutResult {
   moves?: NodeMoves | undefined;
   /** Whether layout work remains, which later frames do (see `LayoutFrame.clock`). */
   pending?: boolean | undefined;
+  /**
+   * Builds what picking needs ahead of the first pick (a network's hit
+   * grids), a step at a time while `more` says there is time: what a
+   * chart does in idle time once its layout is done. Whether work is left;
+   * a pick that needs what is not built yet builds it at once.
+   */
+  prepare?(more: () => boolean): boolean;
 }
 
 /** A mark that lays out its own geometry in a panel; internal, as `Mark` is. */

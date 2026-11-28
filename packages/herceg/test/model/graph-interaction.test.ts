@@ -696,3 +696,168 @@ describe("network navigation and lassos", () => {
     }
   });
 });
+
+describe("what a network draws, kept while only the view changes", () => {
+  const half = (range: readonly [number, number]) =>
+    [range[0] + (range[1] - range[0]) / 4, range[1] - (range[1] - range[0]) / 4] as const;
+  const names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  const people = () =>
+    table({
+      name: names,
+      team: ["x", "x", "x", "y", "y", "y", "z", "z"],
+      size: [8, 1, 3, 5, 2, 9, 4, 6],
+    });
+  const friends = () =>
+    table({
+      from: ["a", "a", "b", "c", "d", "d", "e", "f", "g", "c", "h"],
+      to: ["b", "c", "c", "d", "e", "f", "f", "g", "h", "e", "a"],
+      w: [1, 3, 2, 5, 1, 4, 2, 6, 3, 1, 2],
+    });
+  const options = {
+    source: "from",
+    target: "to",
+    value: "w",
+    node: "name",
+    color: "team",
+  } as const;
+
+  it("projects the same parts and runs after a pan or zoom", () => {
+    const { model, scene } = build({
+      marks: [graph(friends(), { ...options, nodes: people(), size: "size" })],
+      interaction: { zoom: "xy", drag: true },
+    });
+    const nodes = (s: Scene) => marksOf<PointGeometry>(s, "point", "graph-nodes")[0]!;
+    const links = (s: Scene) => marksOf<SegmentGeometry>(s, "segments", "graph-links");
+    const plane = model.items!.result()!.plane!;
+    model.items!.setView({ x: half(plane.x.domain), y: half(plane.y.domain) }, undefined);
+    const zoomed = model.scene(estimateText);
+    // Sizes and colors as they were, at other places.
+    expect(nodes(zoomed).radii).toBe(nodes(scene).radii);
+    expect(nodes(zoomed).colors).toBe(nodes(scene).colors);
+    expect(nodes(zoomed).coords).not.toEqual(nodes(scene).coords);
+    expect(links(zoomed).map((g) => [g.key, g.count, g.stroke, g.strokeWidth])).toEqual(
+      links(scene).map((g) => [g.key, g.count, g.stroke, g.strokeWidth]),
+    );
+  });
+
+  it("draw after each change what a mark made afresh draws, keeping nothing", () => {
+    const [links, nodes] = [friends(), people()];
+    const [store, linkStore] = [selectionStore(nodes), selectionStore(links)];
+    let make = () => graph(links, { ...options, nodes, size: "size" });
+    let config: ChartConfig = { marks: [make()], interaction: { zoom: "xy", drag: true } };
+    const model = bound(config, linkStore, store);
+    const legend = legendOf(model.scene(estimateText));
+    const plane = model.items!.result()!.plane!;
+    const changes: [string, () => void][] = [
+      ["a pan", () => model.items!.setView({ x: half(plane.x.domain), y: null }, undefined)],
+      ["a hidden group", () => model.hidden.add(legend[0]!.key)],
+      ["a second hidden group", () => model.hidden.add(legend[2]!.key)],
+      ["the groups shown again", () => model.hidden.clear()],
+      ["a node moved", () => model.items!.setItemPosition('[0,"c"]', { x: 4, y: -3 })],
+      ["a highlight", () => store.set("c", selectRows(new RowSet(nodes).addAll([0, 1, 3])))],
+      ["the highlight cleared", () => store.set("c", null)],
+      ["links highlighted", () => linkStore.set("c", selectRows(new RowSet(links).addAll([0, 4])))],
+      ["the links' highlight cleared", () => linkStore.set("c", null)],
+      ["a room crowded with nodes", () => model.setSize(180, 150, 1)],
+      ["a dark theme", () => (config = { ...config, theme: "dark" })],
+      ["another value", () => links.set("w", 0, 40)],
+      ["a new link", () => links.append({ from: ["b"], to: ["h"], w: [7] })],
+      [
+        "sizes dropped",
+        () => {
+          make = () => graph(links, { ...options, nodes });
+          config = { ...config, marks: [make()] };
+        },
+      ],
+    ];
+    for (const [change, apply] of changes) {
+      apply();
+      model.update(config);
+      const kept = model.scene(estimateText).panels[0]!.marks;
+      // The same chart drawn by its mark made again, over the same tables.
+      model.update({ ...config, marks: [make()] });
+      const fresh = model.scene(estimateText).panels[0]!.marks;
+      expect(kept, change).toEqual(fresh);
+      model.update(config);
+    }
+  });
+});
+
+describe("picking prepared ahead of need", () => {
+  /** A ring of `n` nodes with chords across it, some of them both ways. */
+  const chords = (n: number) => {
+    const from: string[] = [];
+    const to: string[] = [];
+    for (let i = 0; i < n; i++) {
+      from.push(`n${i}`, `n${i}`);
+      to.push(`n${(i + 1) % n}`, `n${(i * 7 + 3) % n}`);
+      if (i % 5 !== 0) continue;
+      from.push(`n${(i * 7 + 3) % n}`);
+      to.push(`n${i}`);
+    }
+    return table({ from, to });
+  };
+  /** What is picked across the room: a key, or nothing, per point. */
+  const picks = (model: ChartModel) => {
+    const out: (string | undefined)[] = [];
+    for (let y = 0; y < 400; y += 6)
+      for (let x = 0; x < 600; x += 6) {
+        const found = model.inspect(x, y) as ItemInspection | undefined;
+        out.push(found?.key);
+      }
+    return out;
+  };
+  const cases: [string, { directed?: boolean; layout?: "layered" }][] = [
+    ["straight links", {}],
+    ["bowed links", { directed: true }],
+    ["routed links", { directed: true, layout: "layered" }],
+  ];
+  for (const [name, options] of cases)
+    it(`picks the same, prepared in steps or at once: ${name}`, () => {
+      const make = () =>
+        build({
+          marks: [graph(chords(60), { source: "from", target: "to", ...options })],
+          interaction: { zoom: "xy" },
+        });
+      const { model: plain } = make();
+      const expected = picks(plain);
+      expect(expected.some((key) => key?.split(",").length === 3)).toBe(true);
+      for (const steps of [1, 2, 3, 1000]) {
+        const { model } = make();
+        let left = steps;
+        const more = () => left-- > 0;
+        const result = model.items!.result()!;
+        while (left > 0 && result.prepare!(more)) {}
+        expect(picks(model), `${steps} steps`).toEqual(expected);
+        expect(result.prepare!(() => false)).toBe(false);
+      }
+      // Zoomed out, picking is indexed as drawn: prepared again for the view.
+      const wider = (r: readonly [number, number]) =>
+        [r[0] - (r[1] - r[0]) / 2, r[1] + (r[1] - r[0]) / 2] as const;
+      const zoomedOut = (model: ChartModel) => {
+        const plane = model.items!.result()!.plane!;
+        model.items!.setView({ x: wider(plane.x.domain), y: wider(plane.y.domain) }, undefined);
+        model.scene(estimateText);
+        return model;
+      };
+      const prepared = zoomedOut(make().model);
+      expect(prepared.items!.result()!.prepare!(() => true)).toBe(false);
+      expect(picks(prepared)).toEqual(picks(zoomedOut(plain)));
+    });
+
+  it("prepares in steps of a few thousand items, a pick finishing what is prepared in part", () => {
+    // Links enough for lookups of several steps.
+    const make = () => build({ marks: [graph(chords(2200), { source: "from", target: "to" })] });
+    const expected = picks(make().model);
+    let steps = 0;
+    for (let allowed = 1; allowed < 20 && !steps; allowed++) {
+      const { model } = make();
+      let left = allowed;
+      const done = !model.items!.result()!.prepare!(() => left-- > 0);
+      expect(picks(model), `${allowed} steps`).toEqual(expected);
+      if (done) steps = allowed;
+    }
+    // The nodes' lookup, then the links' grid, in two passes, and those reaching beyond it.
+    expect(steps).toBeGreaterThan(3);
+  });
+});

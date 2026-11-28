@@ -5,6 +5,7 @@ import { legendOf } from "../helpers/guides.ts";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { table } from "../../src/data/table.ts";
+import { frameBudget } from "../../src/dom/layout-frames.ts";
 import { LINK_DISTANCE } from "../../src/layout/force.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { type GraphOptions, graph } from "../../src/marks/graph.ts";
@@ -15,6 +16,20 @@ import { checkSpec, validateSpec } from "../../src/spec/validate.ts";
 // Several tests lay out networks of thousands of nodes so that the work spans
 // frames; that takes a few seconds on CI runners, past the default 5 s.
 vi.setConfig({ testTimeout: 30_000 });
+
+// Counts how often overlapping nodes are set apart, which costs about as
+// much as a frame's slice of layout work in large networks.
+const separations = vi.hoisted(() => ({ count: 0 }));
+vi.mock("../../src/layout/force.ts", async (load) => {
+  const force = await load<typeof import("../../src/layout/force.ts")>();
+  return {
+    ...force,
+    separate: (...args: Parameters<typeof force.separate>) => {
+      separations.count++;
+      return force.separate(...args);
+    },
+  };
+});
 
 function build(config: ChartConfig) {
   const model = new ChartModel({ locale: "en-US", ...config });
@@ -268,9 +283,19 @@ describe("settling and data changes, from review", () => {
    * Lays out a and b, then a new component of 6,000 nodes, reaching neither:
    * at once, unmounted, or mounted, over frames of the chart's time, or with
    * `steps`, of one step of work each. `interrupted` adds the component after
-   * the first layout's first step, before it ends.
+   * the first layout's first step, before it ends. With `frames`, each frame
+   * gives the layouts its slice of time (`workLayouts`) and draws a scene,
+   * the slice first or the scene: of one budget, the second works on nothing.
+   * Frames are told apart by their time, as the DOM runtime tells them;
+   * `coarse` times are all the same, as timers made coarse give frames in a row.
    */
-  const component = ({ mounted = true, steps = false, interrupted = false } = {}) => {
+  const component = ({
+    mounted = true,
+    steps = false,
+    interrupted = false,
+    frames = undefined as "slice first" | "scene first" | undefined,
+    coarse = false,
+  } = {}) => {
     const links = table({ from: ["a"], to: ["b"] });
     const model = new ChartModel({
       locale: "en-US",
@@ -278,27 +303,33 @@ describe("settling and data changes, from review", () => {
     });
     model.setSize(600, 400, 1);
     if (mounted) mount(model);
+    const timeline = { currentTime: 0 };
+    if (frames) model.items!.frameBudget = frameBudget(() => timeline.currentTime);
+    const frame = () => {
+      if (!coarse) timeline.currentTime += 16;
+      if (frames === "slice first") model.items!.workLayouts();
+      model.scene(estimateText);
+      if (frames === "scene first") model.items!.workLayouts();
+    };
     // A clock every look at is past the frame's deadline: one step a frame.
     let now = 0;
     const late = () => vi.spyOn(performance, "now").mockImplementation(() => (now += 1000));
     let clock = steps || interrupted ? late() : undefined;
     try {
-      model.scene(estimateText);
+      frame();
       if (!steps) {
         clock?.mockRestore();
         clock = undefined;
       }
       // The first layout ends before the data changes, however long its first frame took.
-      for (let frame = 0; frame < 10_000 && !interrupted && model.items!.pending; frame++)
-        model.scene(estimateText);
+      for (let n = 0; n < 10_000 && !interrupted && model.items!.pending; n++) frame();
       const from = Array.from({ length: 6000 }, (_, i) => `c${i + 1}`);
       links.append({ from, to: from.map((_, i) => `c${Math.floor(i / 2)}`) });
-      model.scene(estimateText);
+      frame();
       const pending = model.items!.pending;
       // New nodes have places at once, on their way to where they go.
       for (const v of placeOf(model, "c3000")) expect(Number.isFinite(v)).toBe(true);
-      for (let frame = 0; frame < 100_000 && model.items!.pending; frame++)
-        model.scene(estimateText);
+      for (let n = 0; n < 100_000 && model.items!.pending; n++) frame();
       return { pending, places: ["a", "c1", "c3000"].map((name) => placeOf(model, name)) };
     } finally {
       clock?.mockRestore();
@@ -307,7 +338,14 @@ describe("settling and data changes, from review", () => {
 
   it("lay a large new component out over frames, ending as a whole layout does, however frames slice the work", () => {
     const whole = component({ mounted: false });
-    for (const sliced of [component(), component({ steps: true })]) {
+    for (const sliced of [
+      component(),
+      component({ steps: true }),
+      component({ frames: "slice first" }),
+      component({ frames: "scene first", steps: true }),
+      component({ frames: "slice first", steps: true, coarse: true }),
+      component({ frames: "scene first", coarse: true }),
+    ]) {
       expect(sliced.pending).toBe(true);
       expect(sliced.places).toEqual(whole.places);
     }
@@ -319,6 +357,71 @@ describe("settling and data changes, from review", () => {
     const sliced = component({ interrupted: true });
     expect(sliced.places).toEqual(component({ interrupted: true, steps: true }).places);
     expect(sliced.places).not.toEqual(component().places);
+  });
+
+  it("set overlapping nodes apart once for positions drawn again", () => {
+    const timeline = { currentTime: 0 };
+    const model = new ChartModel({
+      locale: "en-US",
+      marks: [graph(communities(), { source: "from", target: "to" })],
+    });
+    model.setSize(600, 400, 1);
+    mount(model);
+    model.items!.frameBudget = frameBudget(() => timeline.currentTime);
+    let now = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => (now += 1000));
+    try {
+      for (let frame = 0; frame < 100 && !model.items!.result()?.plane; frame++) {
+        timeline.currentTime += 16;
+        model.scene(estimateText);
+      }
+      timeline.currentTime += 16;
+      model.items!.workLayouts();
+      const before = separations.count;
+      // The slice moved nodes: the scene sets them apart; one more in the
+      // frame draws them as they were set apart.
+      model.scene(estimateText);
+      expect(separations.count).toBe(before + 1);
+      model.scene(estimateText);
+      expect(separations.count).toBe(before + 1);
+      expect(model.items!.pending).toBe(true);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("give a frame one budget of layout work, however many scenes it draws", () => {
+    /** Places after frames of a slice of layout work each, and scenes drawn `where`. */
+    const run = (where: "in the slices' frames" | "in frames of their own" | "at the end") => {
+      const timeline = { currentTime: 0 };
+      const model = new ChartModel({
+        locale: "en-US",
+        marks: [graph(communities(), { source: "from", target: "to" })],
+      });
+      model.setSize(600, 400, 1);
+      mount(model);
+      model.items!.frameBudget = frameBudget(() => timeline.currentTime);
+      // A clock every look at is past the frame's deadline: one step a budget.
+      let now = 0;
+      const clock = vi.spyOn(performance, "now").mockImplementation(() => (now += 1000));
+      try {
+        model.scene(estimateText);
+        for (let frame = 1; frame <= 40; frame++) {
+          timeline.currentTime += 16;
+          model.items!.workLayouts();
+          if (where === "in frames of their own") timeline.currentTime += 8;
+          if (where !== "at the end" || frame === 40) model.scene(estimateText);
+        }
+        expect(model.items!.pending).toBe(true);
+        return places(model, 30);
+      } finally {
+        clock.mockRestore();
+      }
+    };
+    // Scenes in the slices' frames show the work and do none of their own.
+    const sharing = run("in the slices' frames");
+    expect(sharing).toEqual(run("at the end"));
+    expect(sharing).not.toEqual(run("in frames of their own"));
   });
 
   it("show every node of a layered network the data grew while its layout ran, with reduced motion", () => {
