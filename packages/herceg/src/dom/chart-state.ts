@@ -14,6 +14,7 @@ import { GUIDE_KIT } from "../model/guides.ts";
 import type { HighlightKit } from "../model/highlight.ts";
 import { type ChartModel, type ViewChange, viewKey } from "../model/model.ts";
 import type { SelectionOwner } from "../model/selected-rows.ts";
+import type { Life, StateScopes } from "../model/state-scopes.ts";
 import { CLOUD_POINTS } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
 import {
@@ -55,6 +56,16 @@ export interface StateHost {
   set(name: keyof StateSpec, value: unknown, panel: string | undefined): void;
   /** Draws the scene again on the next frame. */
   invalidate(): void;
+  /**
+   * Draws the pending changes a setter writing in `panel` would draw first
+   * (of the panels, and of what layout marks draw in them), then calls
+   * `then`, where the setter draws nothing more first, and gives back what
+   * it gives: a conditional write is checked against the scopes it writes,
+   * as they are drawn.
+   */
+  prepare<T>(panel: string | undefined, then: () => T): T;
+  /** The view revision reported last (see `ViewportEvent.viewRevision`). */
+  viewRevision(): number;
 }
 
 /** The methods that take `expected`. */
@@ -104,6 +115,15 @@ const REPORTS = [
 /** The reports of states conditional writes write, whose changes are recorded. */
 const RECORDED = new Set<string>(REPORTS.slice(0, -1));
 
+/**
+ * The scopes every chart's state has, for the chart's life: the selection,
+ * what is hidden, the pin, and the chart's own axes' views (by `viewKey`),
+ * a chart of one panel's, and those every panel shares. Others come and go
+ * with the facets, subplots, and layout marks that make them (see
+ * `ChartModel.stateScopes`).
+ */
+const FIXED = ["selection", "hidden", "pin", "x ", "y ", "yRight "];
+
 /** The state each setter writes, as the event reporting it is named. */
 const WRITES: Record<Setter, (typeof REPORTS)[number]> = {
   select: "select",
@@ -121,17 +141,17 @@ export class ChartState {
   /** Names this chart in the bases it reports, so another chart's are told apart. */
   readonly #token = Math.random().toString(36).slice(2, 10);
   /**
-   * The last report of a change of each state, by its scope ("selection",
-   * "hidden", a view's instance, a layout state and its subplot), which a
-   * refused conditional write reports again.
+   * Each scope of the chart's state with its lifetime: `FIXED` ones for the
+   * chart's life; facets' and subplots' own axes' views, and layout marks'
+   * planes', trees', networks', and cameras' states while the last scene
+   * has them (see `own`). One that goes takes its record with it, so one
+   * that comes back is born again, newer than every earlier basis.
    */
-  readonly #changed = new Map<string, readonly [type: string, event: StateChange]>();
-  /**
-   * The revision of the newest change of each state, by scope, which
-   * conditional writes compare with: a setter's when it makes it, before
-   * its report (which may wait for a frame, or for listeners).
-   */
-  readonly #mutated = new Map<string, number>();
+  readonly #lives = new Map<string, Life>(FIXED.map((scope) => [scope, { born: 0, mutated: 0 }]));
+  /** What makes the scopes that come and go, once the chart has any: kept, to let go of theirs. */
+  #owners: StateScopes | undefined;
+  /** Whether a scene was built: scopes from then on are born when drawn. */
+  #built = false;
   /**
    * The states written by calls waiting for the first frame (which draws
    * the panels they name): until it draws them, every basis is older.
@@ -163,31 +183,63 @@ export class ChartState {
   }
 
   /**
-   * Makes setter `where`'s change, `change`, unless `target.expected` is a
-   * basis the state it writes (in the scope it writes: of `view`, for a
-   * viewport) changed since; then the report of the change that did is
-   * given again, as the state is now, with cause "api". A change made is
-   * newer than every earlier basis. Throws for a basis this chart did not
-   * report.
+   * Makes setter `where`'s change, `change`, of `what` (a viewport's view,
+   * a move's node) unless `target.expected` is a basis the state it writes
+   * (in the scope it writes: of `what`, for a viewport) changed since; then
+   * the report of the change that did is given again, as the state is now,
+   * with cause "api", or for a scope born since and not changed, a report
+   * of it as it is. A change made, and a scope born, is newer than every
+   * earlier basis. Throws for a basis this chart did not report.
    */
   write(
     where: Setter,
     target: PanelTarget & Conditional,
-    view: ViewChange | undefined,
+    what: ViewChange | string | undefined,
     change: () => void,
   ): void {
-    if (target.expected !== undefined && this.#refused(where, target, view)) return;
+    // Checked against the panels it writes in, their pending changes drawn
+    // first, which the setter then changes as they are drawn.
+    if (target.expected !== undefined) {
+      const refused = this.#host.prepare(
+        target.panel,
+        () =>
+          this.#refused(where, target, what) ||
+          this.write(where, { ...target, expected: undefined }, what, change),
+      );
+      // A refusal's report, once the check is done: its listeners draw as they would.
+      if (typeof refused === "function") refused();
+      return;
+    }
     const type = WRITES[where];
     const host = this.#host;
-    // What it changes, found before it does: a reset's, what it resets.
-    const scopes = this.#scopesOf(type, target, view);
+    // What it changes, found before it does (a reset's, what it resets), in
+    // the lifetimes they have now: one a listener ends meanwhile is not the next.
+    const lives = (this.#scopesOf(type, target, what) ?? []).map((scope) => this.#lives.get(scope));
     const made = host.revision() + 1;
     change();
     // A change waiting for the first frame is newer once that frame makes it.
-    if (host.revision() >= made)
-      for (const scope of scopes ?? [])
-        this.#mutated.set(scope, Math.max(this.#mutated.get(scope) ?? 0, made));
-    else if (host.drawnRevision() === undefined) this.#waiting.add(type);
+    if (host.revision() < made) {
+      if (host.drawnRevision() === undefined) this.#waiting.add(type);
+    } else for (const life of lives) if (life) life.mutated = Math.max(life.mutated, made);
+  }
+
+  /**
+   * Takes the scopes of the scene just built as the chart's, before any
+   * listener can write against them, through what makes the scopes that
+   * come and go (see `StateScopes.reconcile`), once the chart has any: the
+   * first scene's are the chart's from its start.
+   */
+  own(): void {
+    this.#hook()?.reconcile(this.#host.model, this.#lives, FIXED, !this.#built);
+    this.#built = true;
+  }
+
+  /** What makes the scopes that come and go (see `#owners`). */
+  #hook(): StateScopes | undefined {
+    const { model } = this.#host;
+    const { facet, panels } = model.config;
+    this.#owners ??= (facet ?? panels ?? model.items)?.stateScopes;
+    return this.#owners;
   }
 
   /**
@@ -208,13 +260,18 @@ export class ChartState {
       : (event as never);
   }
 
-  /** Records a report of a change (previews are none) as the newest of its scopes, unless a newer one is. */
+  /**
+   * Records a report of a change (previews are none) as the newest of its
+   * scopes, unless a newer one is: of the lifetimes they have, not of
+   * scopes gone, nor of a lifetime before (a report waiting since).
+   */
   #record(type: string, event: StateChange): void {
     if ((event as { phase?: string }).phase === "preview") return;
     for (const scope of this.#scopes(type, event)) {
-      if ((this.#changed.get(scope)?.[1].revision ?? -1) <= event.revision)
-        this.#changed.set(scope, [type, event]);
-      this.#mutated.set(scope, Math.max(this.#mutated.get(scope) ?? 0, event.revision));
+      const life = this.#lives.get(scope);
+      if (!life || event.revision < life.born) continue;
+      if ((life.report?.[1].revision ?? -1) <= event.revision) life.report = [type, event];
+      life.mutated = Math.max(life.mutated, event.revision);
     }
     if (type !== "select") return;
     // Items' and series' looks are drawn with the marks, once their drawing loads.
@@ -290,9 +347,14 @@ export class ChartState {
 
   /**
    * Whether method `where`'s write, with `target.expected`, is refused (see
-   * `write`), reporting the state as it is if so.
+   * `write`): if so, and its report says how the state is, the delivery of
+   * that report.
    */
-  #refused(where: Setter, target: PanelTarget & Conditional, view?: ViewChange): boolean {
+  #refused(
+    where: Setter,
+    target: PanelTarget & Conditional,
+    what: ViewChange | string | undefined,
+  ): boolean | (() => void) {
     const expected = target.expected!;
     const at = String(expected).lastIndexOf(":");
     const revision = Number(expected.slice(at + 1));
@@ -303,36 +365,49 @@ export class ChartState {
         message: `${where} expected: the basis is another chart's; give one this chart reported`,
       });
     const type = WRITES[where];
-    const { model } = this.#host;
+    const host = this.#host;
+    const { model } = host;
     // A write of the state waits for the first frame: none checks against it before that.
-    if (this.#waiting.has(type) && this.#host.drawnRevision() === undefined) return true;
+    if (this.#waiting.has(type) && host.drawnRevision() === undefined) return true;
     // Nor against a pin asked for and not made yet, which no report has said.
     if (type === "pin" && (model.pins ? model.pins.waiting : model.pinning !== undefined))
       return true;
     // A camera a gesture turned, not reported yet: its report, at the next frame, says how it is.
     if (where === "setCamera" && (model.items?.pendingCamera(target.panel) ?? -1) > revision)
       return true;
-    const scope = (this.#scopesOf(type, target, view) ?? []).find(
-      (scope) => (this.#mutated.get(scope) ?? -1) > revision,
-    );
-    if (scope === undefined) return false;
+    const scopes = this.#scopesOf(type, target, what) ?? [];
+    // A scope no scene drew yet (a camera a change waiting for code makes)
+    // is born now, for the life the scene drawing it keeps; before the
+    // first scene, it is the chart's from its start.
+    const now = host.revision();
+    const lives = this.#lives;
+    const life = scopes
+      .map((scope) => {
+        if (this.#built && !lives.has(scope)) lives.set(scope, { born: now, mutated: now });
+        return lives.get(scope);
+      })
+      .find((life) => life && life.mutated > revision);
+    if (!life) return false;
     // A refused write changes nothing and reports the state as it is: as
-    // the newest change's report says, or as its report, still to come, will.
-    // Delivered without recording it: it is no change.
-    const newest = this.#changed.get(scope);
-    if (newest && newest[1].revision >= this.#mutated.get(scope)!) {
-      const type = newest[0] as keyof ChartEvents;
-      const again = { ...newest[1], cause: "api", revision: this.#host.revision() };
-      this.#host.events.deliver(type, this.#heard(type, again as never));
-    }
-    return true;
+    // the newest change's report says, or as its report, still to come,
+    // will; a scope born since, and not changed, as it is now. Delivered
+    // without recording it: it is no change.
+    const { report } = life;
+    if (!(report ? report[1].revision >= life.mutated : life.mutated === life.born)) return true;
+    // Only scopes that come and go are born after a basis.
+    const [named, event] = report ?? [
+      type,
+      this.#hook()!.current(host, type, target, scopes, what),
+    ];
+    const again = this.#heard(named as never, { ...event, cause: "api", revision: now } as never);
+    return () => host.events.deliver(named as keyof ChartEvents, again);
   }
 
   /**
    * The scopes of the state of event `type` that a report of it (`of`)
    * changed, or a write to `of`'s panel (of `view`, a viewport) changes.
    */
-  #scopes(type: string, of: object, view?: ViewChange): string[] {
+  #scopes(type: string, of: object, view?: ViewChange | string): string[] {
     const { model } = this.#host;
     const panel = (of as PanelTarget).panel;
     if (type === "select") return ["selection"];
@@ -363,21 +438,25 @@ export class ChartState {
                         ? scale === "x"
                         : (view as Record<string, unknown>)[scale] !== undefined),
                   )
-              : model.viewChanges(view!, panel).map(([scale, instance]) => ({ scale, instance }));
-      return scales.map(({ scale, instance }) => viewKey(scale, instance));
+              : model
+                  .viewChanges(view as ViewChange, panel)
+                  .map(([scale, instance]) => ({ scale, instance }));
+      return scales.map((of) => items?.planeScope(of) ?? viewKey(of.scale, of.instance));
     }
     // A layout mark's state, the chart's or a subplot's own: as a report
     // names it, or as the setter finds a write's, its panel named or not.
     if ("revision" in of) return [`${type} ${(of as { panels?: string[] }).panels?.[0] ?? ""}`];
     const has = type === "drill" ? "drill" : type === "camera" ? "camera" : "moves";
-    return [`${type} ${model.items?.scopeOf(has, panel) ?? ""}`];
+    // A chart without layout marks has none: the write throws.
+    return [`${type} ${model.items!.scopeOf(has, panel)}`];
   }
 
   /**
    * `#scopes` of a write; undefined for one naming a panel the first frame
-   * has not drawn yet (the write waits for that frame, or is refused).
+   * has not drawn yet (the write waits for that frame, or is refused), or
+   * a state the chart does not have (the write throws).
    */
-  #scopesOf(type: string, of: object, view?: ViewChange): string[] | undefined {
+  #scopesOf(type: string, of: object, view?: ViewChange | string): string[] | undefined {
     try {
       return this.#scopes(type, of, view);
     } catch {

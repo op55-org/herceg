@@ -788,3 +788,15 @@ styles](docs/guide/styling.md#role-styles) and
 - **A spec naming panels without panels says how to correct it**, as the
   chart does: `marks[0].panel: the chart has no panels; drop it`, and so
   for `layout`.
+- **A chart's state keeps only what the chart draws.** Facets, subplots,
+  and layout marks' trees, networks, and cameras that come and go
+  (streaming categories, a dashboard swapping panels) no longer grow a
+  long-lived chart's state: what conditional writes are checked against
+  goes with its panel. A panel's state counts as changed when it
+  appears after the chart's first frame, so a write on a basis from
+  before a facet or subplot was added, or added back, is refused and
+  reports its state as it is now (for a view, at the view revision
+  reported last). A conditional write
+  naming a panel that pending data or options add is checked once those
+  are drawn, and a dragged rule's `itemMove` no longer counts as a
+  network's move. See [Chart state](docs/guide/interaction.md#chart-state).

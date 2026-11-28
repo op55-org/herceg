@@ -54,6 +54,7 @@ import {
   type Scopes,
   scopesOf,
 } from "./scales.ts";
+import { STATE_SCOPES } from "./state-scopes.ts";
 import { titleText } from "./titles.ts";
 
 /** The `panel` that draws a mark in every panel. */
@@ -108,6 +109,8 @@ export function panels(
 }
 
 export class Panels implements PanelLayout {
+  /** Subplots' own axes come and go with them. */
+  readonly stateScopes = STATE_SCOPES;
   /** The panels, in the order the layout draws and reads them. */
   readonly list: readonly PanelOptions[];
   /** The panels in the order the configuration lists them, which paths name (`panels[1]`). */

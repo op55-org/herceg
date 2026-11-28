@@ -431,23 +431,62 @@ the bookkeeping; the chart keeps the state itself and its mutations:
   a preview back does not end the gesture), changes nothing: write-back
   from adapters' and applications' state never loops. Drill roots wait
   for the first frame's trees.
-- **Bases** are the chart's token and a revision. The state records the
-  revision of the last change of each scope (the selection, each view's
-  scale instance, what is hidden, each tree's root, each camera and moved
-  node): a setter's as it makes it (`#mutated`, of the scopes found before
-  it writes, so a reset's are those it resets), and every report's as it
-  is emitted, before any listener hears it (and may change the state
-  again), a newer one never replaced by an older; views' reports, which
-  the chart makes only for listeners, always have one. A state a call
-  waiting for the first frame writes refuses every conditional write
-  until that frame (`#waiting`). Cameras a gesture turned and not
-  reported yet are read from the item views (`pendingCamera`).
-  A write naming no panel is checked in the scope its setter resolves
-  (`ItemViews.scopeOf`). A conditional write is refused if its scopes
+- **Bases** are the chart's token and a revision. The state keeps one
+  record per live scope (`#lives`), holding the revision its scope
+  appeared at (`born`), that of its newest change (`mutated`), and the
+  last report of one. The selection, what is hidden, the pin, and the
+  chart's own axes' views (a chart of one panel's, and the instances
+  every panel shares) are the chart's for its life. The scopes that come
+  and go are kept by what makes them: facets' and subplots' own scale
+  instances, and layout marks' planes (whose axes' scopes are named apart
+  from the axes' instances, which may share their names: an instance is a
+  plane's if the item views made it, `ItemViews.planeScope`), trees' roots,
+  networks' moves, and cameras, through `StateScopes` (`model/state-scopes.ts`), which the
+  chart's facet or subplots (`PanelLayout.stateScopes`) or its item views
+  lend it, so a chart of one panel carries none of it. Once a scene is
+  built, before any listener can write against it, `ChartState.own` has
+  it reconcile the records with the model (`ChartModel.instances`,
+  `ItemViews.owners`): a scope the scene no longer has goes with its
+  record; one it has for the first time is born at the revision the scene
+  draws, so creation counts as a change, and a scope that comes back
+  under an earlier name is newer than every basis of its earlier
+  lifetime or of its absence. The first scene's scopes are the chart's
+  from its start, so a basis read before a hydrated or waiting chart's
+  first frame writes them.
+  A setter records its change as it makes it, in the lifetimes of the
+  scopes found before it writes (so a reset's are those it resets, and a
+  scope a listener ends and draws again meanwhile is not the next one's);
+  every report is recorded as it is emitted, before any listener hears
+  it (and may change the state again), a newer one never replaced by an
+  older, and only in the lifetime it is of: a report of a scope gone, or
+  one of an earlier lifetime that waited (`revision < born`), changes no
+  record. Views' reports, which the chart makes only for listeners,
+  always have one. A dragged rule's `itemMove` reports a value the
+  application keeps, which no write replays: no scope a rule's report
+  names is a network's, so it changes no record. A state a call waiting
+  for the first frame writes refuses every conditional write until that
+  frame (`#waiting`). Cameras a gesture turned and not reported yet are
+  read from the item views (`pendingCamera`). A write naming no panel is
+  checked in the scope its setter resolves (`ItemViews.scopeOf`), against
+  the panels its setter would draw first: pending changes of them draw
+  before the check (`StateHost.prepare`), and the setter then changes
+  those panels as drawn, drawing nothing more first, so changes listeners
+  of that drawing make draw after the write. A scope the check names and
+  the records lack is one no scene drew yet: before the first scene, the
+  chart's from its start; after it (a camera a change waiting for code
+  makes), born at the chart's revision then, a record the scene drawing
+  it keeps. A conditional
+  write is refused if its scopes
   changed after its basis, and reports the state again with cause
-  `"api"` through the emitter's `deliver`, unrecorded: that report is no
-  change; a change not reported yet reports itself. A basis of another
-  chart is refused outright.
+  `"api"` through the emitter's `deliver`, unrecorded, once the check is
+  done (its listeners draw pending changes as they would): that report is
+  no change. It is the last report's; a change not reported yet reports
+  itself; a scope born since and not changed reports itself as it is now
+  (`StateScopes.current`): views as a change of view reports them
+  (`viewReport`, `model/view-report.ts`, planes' through
+  `ItemViews.planesNow`) at the view revision reported last, and a tree's
+  root, a camera, or the written node's place from the item views
+  (`ItemViews.now`). A basis of another chart is refused outright.
 - **Looks** of items and series load on first use, a chunk of their own
   (`selectionLooks` in `model/highlight.ts`, through `LOOKS_KIT`): the
   highlighter replaces marks' geometry with what a selection holds of
