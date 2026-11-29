@@ -32,6 +32,9 @@ npm install @herceg/react     # or @herceg/vue, @herceg/svelte
 pip install herceg            # extras: pandas, polars, pyarrow, export, notebook, streamlit, flask, stats
 ```
 
+The Python package needs Python 3.11 or newer. Server rendering and static
+export in Node need Node.js 20 or newer.
+
 ## A first chart
 
 **TypeScript**

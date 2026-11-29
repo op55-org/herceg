@@ -59,11 +59,11 @@ const latency = table({
   p99: [310, 290, 335],
 });
 
-const chart = createChart(document.querySelector("#chart")!, {
+createChart(document.querySelector("#chart")!, {
   title: "Request latency",
   marks: [line(latency, { x: "time", y: ["p50", "p99"] }), rule({ y: 300, label: "SLO" })],
   y: { title: "ms" },
-  interaction: { zoom: "x" },
+  interaction: { zoom: "x" }, // drag pans; Ctrl/⌘ + wheel or a pinch zooms
 });
 
 latency.appendRow({ time: Date.parse("2026-01-04"), p50: 131, p99: 302 }); // draws on the next frame

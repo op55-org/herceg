@@ -63,7 +63,7 @@
     "vue": "3.5.43"
   },
   "engines": {
-    "node": ">=22.12"
+    "node": ">=20"
   },
   "keywords": [
     "charts",

@@ -130,6 +130,11 @@ await withTempProject("test:package", async (consumer, step) => {
       const manifest = JSON.parse(run("tar", ["-xOf", tarball, "package/package.json"]));
       const files = new Set(pack.files.map(({ path }) => path));
       assert(files.size > 0, `${manifest.name}: empty tarball`);
+      // What the packages run in Node (imports, server rendering, static SVG and
+      // PDF) runs in Node 20; Node 18 lacks Intl's signDisplay "negative". The
+      // workspace's own tools need 22.12, which must not make installs of
+      // browser apps on Node 20 warn (npm) or fail (Yarn 1).
+      assert.deepEqual(manifest.engines, { node: ">=20" }, `${manifest.name}: engines`);
       for (const file of files) {
         assert(!unwanted.test(file), `${manifest.name}: unwanted file ${file}`);
       }

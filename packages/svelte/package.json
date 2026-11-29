@@ -62,7 +62,7 @@
     "typescript": "6.0.3"
   },
   "engines": {
-    "node": ">=22.12"
+    "node": ">=20"
   },
   "keywords": [
     "charts",

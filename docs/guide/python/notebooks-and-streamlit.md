@@ -267,6 +267,7 @@ install 'herceg[streamlit]'`) and returns what the user did.
 ```python
 import herceg as hg
 import herceg.streamlit as hst
+import streamlit as st
 
 chart = hg.Chart(df, brush="x").line(x="time", y="latency")
 state = hst.chart(chart, key="latency", on_select="rerun", on_click="rerun")

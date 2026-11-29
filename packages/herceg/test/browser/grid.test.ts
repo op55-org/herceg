@@ -137,6 +137,19 @@ describe("grids", () => {
     expect(visibleRows(grid)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
   });
 
+  it("start text at the cell's start in a page that centers text", () => {
+    // As app templates do (Vite's React and Vue templates center their root).
+    const page = host();
+    page.style.textAlign = "center";
+    const grid = createGrid(page, { model: model(requests(10), COLUMNS), ariaLabel: "Requests" });
+    grids.push(grid);
+    const cell = rowAt(grid, 0)!.querySelector("[aria-colindex='4']")!;
+    for (const element of [cell, header(grid, "host")])
+      expect(getComputedStyle(element).textAlign).toBe("start");
+    const latency = rowAt(grid, 0)!.querySelector("[aria-colindex='2']")!;
+    expect(getComputedStyle(latency).textAlign).toBe("end");
+  });
+
   it("show missing values, and an empty grid as its header", () => {
     const t = table({ v: [1, Number.NaN], tag: ["a", null] });
     const grid = mount(
