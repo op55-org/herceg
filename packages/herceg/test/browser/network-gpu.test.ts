@@ -18,20 +18,23 @@
 // arrowheads, bows, routes, dimmed links or nodes, or rings, moving nodes a
 // device pixel (all one way, or every other one half a pixel each way), or
 // changing their colors or stacking exceeds one of those bounds (the checks
-// below). Over a whole network, where dozens of nodes composite in each
-// pixel along its circle and bundles of links cross, the bounds are those
-// the engines' own Canvas drawings of it keep from each other: its links
-// alone within 32 levels, 25% of ink, and 0.12 pixels (the engines' differ
-// by up to 24%), everything within 64 levels, 90%, and 1.25 pixels (theirs
-// by up to 76 levels, 90%, and 2 pixels). Other pixels, at edges, differ as
-// the engines' antialiasing does (Chrome's accelerated Canvas covers paths
-// with four samples, the GPU analytically): not bounded.
+// below). Chrome's Canvas drawings are made with its software rasterizer
+// (see `paintBoth`). Over a whole network, where dozens of nodes composite
+// in each pixel along its circle and bundles of links cross, nodes a pixel
+// or two across are covered differently by each rasterizer (Chrome's two
+// differ by up to 92 levels a block): there its links alone keep within 32
+// levels, 25% of ink, and 0.12 pixels, and everything within 88 levels,
+// 90%, and 1.25 pixels, which only gross faults exceed (nodes stacked the
+// other way, rings or links left out); finer ones are told apart zoomed in.
+// Other pixels, at edges, differ as the engines' antialiasing does: not
+// bounded.
 // Fixtures are networks of the threshold's work, most zoomed into, so nodes
 // and links keep their sizes in pixels. Zoomed in, links stay within Skia's
 // fixed-point range: Firefox's software Canvas strokes paths reaching tens
 // of thousands of pixels off the canvas inexactly, where the GPU does not.
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { server } from "vitest/browser";
 import { table } from "../../src/data/table.ts";
 import { createChart } from "../../src/dom/chart.ts";
 import { networkDrawing } from "../../src/draw/network.ts";
@@ -212,6 +215,15 @@ function paintBoth(model: ChartModel, changes: Changes = {}) {
   const { painter, calls, stop } = watchPainter(changes.gpu);
   const pixels = (withPainter: boolean) => {
     const canvas = document.createElement("canvas");
+    // Chrome picks each canvas's rasterizer itself: the GPU's, covering
+    // paths with four samples, where it has a GPU and the page has not used
+    // up its canvases' share, else its software one, covering them exactly
+    // (on CI, and in some canvases after other files'). Over a whole network
+    // the two differ by up to 92 levels a block. Pinned to the software one,
+    // which every machine has, both drawings are made alike every run.
+    // Firefox draws alike either way; WebKit keeps a canvas's rasterizer
+    // (and its software one takes seconds over a whole network).
+    if (server.browser === "chromium") canvas.getContext("2d", { willReadFrequently: true });
     paintCanvas(canvas, scene, withPainter ? { painter, owner: model } : {});
     return canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
   };
@@ -343,7 +355,7 @@ function highlight(model: ChartModel, nodes: ReturnType<typeof network>["nodes"]
  */
 const ZOOMED = { block: 32, ink: 0.15, shift: 0.12 };
 const LINKS = { block: 32, ink: 0.25, shift: 0.12 };
-const WHOLE = { block: 64, ink: 0.9, shift: 1.25 };
+const WHOLE = { block: 88, ink: 0.9, shift: 1.25 };
 type Bounds = typeof ZOOMED;
 
 const within = (found: ReturnType<typeof differences>, bounds: Bounds) =>

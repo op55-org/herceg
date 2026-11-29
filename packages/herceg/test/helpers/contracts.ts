@@ -23,18 +23,25 @@ export const CONTRACT_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+
 
 const seen = new Set<string>();
 
-/** A test proving contract `id`, named `[contract:id]` and then `name` when given. */
-export function contractTest(id: string, fn: TestFunction, name?: string): void {
+/**
+ * A test proving contract `id`, named `[contract:id]` and then `name` when
+ * given, failing after `timeout` ms when given, else Vitest's default.
+ */
+export function contractTest(id: string, fn: TestFunction, name?: string, timeout?: number): void {
   if (!CONTRACT_ID.test(id))
     throw new Error(`contractTest: "${id}" is not a contract ID; write words.joined.by-dots`);
   if (seen.has(id)) throw new Error(`contractTest: "${id}" is proved twice in this file`);
   seen.add(id);
-  it(name === undefined ? `[contract:${id}]` : `[contract:${id}] ${name}`, (context) => {
-    // Recorded before the test runs, so a failure reports them too. A
-    // browser project is named for its engine ("browser (webkit)").
-    const project = context.task.file.projectName ?? "";
-    context.task.meta.contract = id;
-    context.task.meta.engine = /chromium|firefox|webkit/.exec(project)?.[0] ?? "node";
-    return fn(context);
-  });
+  it(
+    name === undefined ? `[contract:${id}]` : `[contract:${id}] ${name}`,
+    (context) => {
+      // Recorded before the test runs, so a failure reports them too. A
+      // browser project is named for its engine ("browser (webkit)").
+      const project = context.task.file.projectName ?? "";
+      context.task.meta.contract = id;
+      context.task.meta.engine = /chromium|firefox|webkit/.exec(project)?.[0] ?? "node";
+      return fn(context);
+    },
+    timeout,
+  );
 }

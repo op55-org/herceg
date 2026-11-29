@@ -315,25 +315,30 @@ that path draws.
   (29 measured, in bundles of links and stacks of nodes); each color
   channel's ink over 16 × 16 device pixels (its pixels' distance from the
   background) within 15% of the larger's plus 0.3% of the block's full ink
-  (12% measured); and the distance between the ink's centers in the two, in
+  (11% measured); and the distance between the ink's centers in the two, in
   such blocks where both drew at least 2% of the block's full ink, within
-  0.12 device pixels on average, weighted by the lesser ink (0.08
-  measured). Leaving out the thinnest
-  links, a link one device pixel wide, arrowheads, bows, routes, dimmed
-  links, dimmed nodes, or rings, moving nodes by a device pixel (all one
-  way, or every other one half a pixel each way), or changing their colors
-  or stacking order exceeds one of those bounds. Over a whole network, where
-  dozens of nodes composite in each pixel along its circle and bundles of
-  links cross, the bounds are those the engines' own Canvas drawings of it
-  keep from each other: its links alone within 32 levels, 25% of ink, and
-  0.12 pixels (29, 20%, and 0.08 measured, in facet panels; the engines'
-  within 36, 24%, and 0.09), everything within 64 levels, 90%, and 1.25
-  pixels (48, 82%, and 1.10 measured; the engines' within 76, 90%, and 2.0);
-  the GPU draws it the same in all three on one machine. Edges otherwise
-  differ as antialiasing does (Chrome's accelerated Canvas covers paths with
-  four samples, the GPU analytically), nearly coincident links as the limits
-  below say, and a curve trimmed to end at its control point is stroked by
-  Skia as two lines.
+  0.12 device pixels on average, weighted by the lesser ink (0.06
+  measured). Leaving out the thinnest links, a link one device pixel wide,
+  arrowheads, bows, routes, dimmed links, dimmed nodes, or rings, moving
+  nodes by a device pixel (all one way, or every other one half a pixel
+  each way), or changing their colors or stacking order exceeds one of
+  those bounds. Chrome's Canvas is drawn with its software rasterizer,
+  which every machine has: Chrome otherwise picks a canvas's rasterizer
+  itself, the GPU's (covering paths with four samples) where it has a GPU
+  and the page has not used up its canvases' share, and the two differ by
+  up to 92 levels a block over a whole network. There, where dozens of
+  nodes composite in each pixel along its circle and bundles of links
+  cross, nodes a pixel or two across are covered three ways (the GPU
+  exactly; Chrome's software Canvas darker; its GPU Canvas, with four
+  samples, hardly at all): its links alone within 32 levels, 25% of ink,
+  and 0.12 pixels (29, 15%, and 0.07 measured), everything within 88
+  levels, 90%, and 1.25 pixels (78, 82%, and 1.12 measured, in Chrome).
+  Only gross faults exceed those (nodes stacked the other way, 162 levels;
+  rings or links left out, over 220); finer ones are told apart zoomed in.
+  The GPU draws the same in all three engines on one machine. Edges
+  otherwise differ as antialiasing does, nearly coincident links as the
+  limits below say, and a curve trimmed to end at its control point is
+  stroked by Skia as two lines.
 - **CPU fallback.** The Canvas path draws the network without WebGL2, after
   a lost context until the painter is loaded again, while the painter
   loads (a network is drawn on the CPU rather than left out), with
