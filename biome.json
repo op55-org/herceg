@@ -9,6 +9,7 @@
       "!tmp",
       "!benchmarks/results",
       "!docs/capabilities.json",
+      "!docs/gallery/data/world.json",
       "!benchmarks/.build",
       "!python/.venv",
       "!python/src/herceg/static"

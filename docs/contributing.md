@@ -216,6 +216,13 @@ in every engine.
   between `<!-- results:NAME -->` markers are written by
   `npm run bench:report` from `benchmarks/results/*.json`; edit the text
   around them, not the tables.
+- **The gallery.** `docs/gallery/README.md`, its images, and the image
+  strip in the README between `<!-- gallery:start -->` and
+  `<!-- gallery:end -->` are written by `npm run gallery` from the
+  examples in `docs/gallery/examples/` (TypeScript, checked by
+  `npm run typecheck`) and `docs/gallery/python/` (Python), listed in
+  `scripts/generate-gallery.mjs`; CI fails when they are stale
+  (`-- --check`). Each image is at most 150 KB.
 - **Present tense.** Documentation describes the repository as it is; what
   is planned goes in the [roadmap](roadmap.md).
 
