@@ -1,7 +1,8 @@
 # Herceg documentation
 
 Herceg is a charting library for TypeScript, React, Vue, Svelte, and
-Python. Start with [Getting started](guide/getting-started.md).
+Python. Start with [Getting started](guide/getting-started.md), or see
+what it draws in the [gallery](gallery/README.md).
 
 ## Guides
 
@@ -42,6 +43,7 @@ The topic guides above show Python beside TypeScript.
 
 | Page | Covers |
 | --- | --- |
+| [Gallery](gallery/README.md) | A selection of rendered charts, each with the code that made it |
 | [Capability matrix](capabilities.md) | Every mark's capabilities on every surface, generated from tested declarations |
 | [Comparison](comparison.md) | Herceg against ECharts, TanStack Charts, Chart.js, Plotly, and others, with benchmark results |
 | [Compatibility](compatibility.md) | What versions promise: stability labels, the spec format's versions, other formats, mixing releases, supported environments |

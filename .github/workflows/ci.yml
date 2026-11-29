@@ -173,3 +173,6 @@ jobs:
           merge-multiple: true
       - run: npm run contracts
       - run: npm run contracts:docs -- --check
+      # The gallery's page and images, drawn again from its TypeScript and
+      # Python examples (Python's through uv, with the bundle built above).
+      - run: npm run gallery -- --check

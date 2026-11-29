@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "build": "npm run build -w herceg && npm run build -w @herceg/react && npm run build -w @herceg/vue && npm run build -w @herceg/svelte",
-    "typecheck": "tsc -p benchmarks && tsc -p packages/herceg && tsc -p packages/react && tsc -p packages/vue && npm run typecheck -w @herceg/svelte && tsc -p python/js && tsc -p python/web-test",
+    "typecheck": "tsc -p benchmarks && tsc -p packages/herceg && tsc -p packages/react && tsc -p packages/vue && npm run typecheck -w @herceg/svelte && tsc -p python/js && tsc -p python/web-test && tsc -p docs/gallery",
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "npm test -w herceg && vitest run --config benchmarks/vitest.config.ts --project unit",
@@ -30,7 +30,7 @@
     "bench:express": "cd python && uv run --group dev python ../benchmarks/python/express.py",
     "build:python": "node python/js/build.mjs",
     "test:python": "npm run build:python && cd python && node ../scripts/contracts/run.mjs python -- uv run --group dev pytest",
-    "lint:python": "cd python && uv run --group dev ruff check src tests examples web-test && uv run --group dev ruff format --check src tests examples web-test && uv run --group dev mypy",
+    "lint:python": "cd python && uv run --group dev ruff check src tests examples web-test ../docs/gallery/python ../scripts/gallery_python.py && uv run --group dev ruff format --check src tests examples web-test ../docs/gallery/python ../scripts/gallery_python.py && uv run --group dev mypy",
     "test:package": "node scripts/test-package.mjs",
     "test:python-package": "node scripts/test-python-package.mjs",
     "test:python-web": "npm run build:python && node scripts/contracts/run.mjs python-web -- vitest run --config python/web-test/vitest.config.ts",
@@ -39,6 +39,7 @@
     "contracts": "node scripts/check-contracts.mjs",
     "contracts:docs": "node scripts/generate-capabilities.mjs",
     "spec:schema": "node scripts/generate-spec-schema.mjs",
+    "gallery": "npm run build:python && node scripts/generate-gallery.mjs",
     "version:set": "node scripts/set-version.mjs"
   },
   "engines": {

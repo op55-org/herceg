@@ -247,6 +247,9 @@ function does not take is a `TypeError` naming the likely one. See
 
 ## More examples
 
+The [gallery](../gallery/README.md) shows a selection of charts, light and
+dark, each beside the code that made it.
+
 Twelve common tasks (a basic line, several series, a custom tooltip,
 annotations, synced charts, streaming, 100,000 points, a custom mark, a
 theme, export, a Python notebook chart, bars with a target line) are in

@@ -82,7 +82,7 @@ filterwarnings = ["ignore::DeprecationWarning:py_mini_racer"]
 
 [tool.mypy]
 python_version = "3.11"
-files = ["src/herceg", "tests/typing"]
+files = ["src/herceg", "tests/typing", "../docs/gallery/python", "../scripts/gallery_python.py"]
 # Optional dataframe and export libraries are typed or not; herceg's annotations are checked.
 ignore_missing_imports = true
 warn_unused_ignores = true

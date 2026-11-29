@@ -4,6 +4,17 @@ Herceg is an open source charting library for analytics applications: one
 engine for TypeScript, React, Vue, Svelte, and Python, built for charts
 whose data is large or changes often.
 
+<!-- gallery:start -->
+<p>
+<a href="docs/gallery/README.md#lines-with-an-annotation"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/gallery/images/lines-dark.svg"><img alt="Line chart of p50 and p99 request latency over 90 days; p99 crosses a dashed SLO rule at 300 ms during a shaded incident window." src="docs/gallery/images/lines-light.svg" width="300" height="150"></picture></a>
+<a href="docs/gallery/README.md#split-violins"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/gallery/images/violins-dark.svg"><img alt="Split violin plots of response times for releases v1 and v2 in four regions." src="docs/gallery/images/violins-light.svg" width="300" height="150"></picture></a>
+<a href="docs/gallery/README.md#sunburst"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/gallery/images/sunburst-dark.svg"><img alt="Sunburst of storage by team, project, and kind of data." src="docs/gallery/images/sunburst-light.svg" width="225" height="150"></picture></a>
+<a href="docs/gallery/README.md#network"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/gallery/images/network-dark.svg"><img alt="Network of 60 people in four colored teams, linked by messages, clustered by team." src="docs/gallery/images/network-light.svg" width="300" height="150"></picture></a>
+<a href="docs/gallery/README.md#map"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/gallery/images/map-dark.svg"><img alt="World map with the 30 largest cities as circles sized by population and colored by continent." src="docs/gallery/images/map-light.svg" width="270" height="150"></picture></a>
+<a href="docs/gallery/README.md#dashboard"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/gallery/images/dashboard-dark.svg"><img alt="Dashboard of hourly requests by region as lines, daily errors as grouped bars, a donut of requests by region, and an availability gauge." src="docs/gallery/images/dashboard-light.svg" width="267" height="150"></picture></a>
+</p>
+<!-- gallery:end -->
+
 - **Charts.** Line, area, bar, scatter, heatmap, contour, histogram, box
   plot, violin, error bar, segment, candlestick, pie, treemap, sunburst,
   gauge, funnel, radar, Sankey, network, map, and 3D charts, with
@@ -119,6 +130,7 @@ of use are compared, wins and losses alike, in
 
 - [Documentation index](docs/README.md): every guide and reference page
 - [Getting started](docs/guide/getting-started.md)
+- [Gallery](docs/gallery/README.md): a selection of charts, each with its code
 - [Herceg for Python](docs/guide/python/README.md)
 - [What each mark supports](docs/guide/support.md) and the generated
   [capability matrix](docs/capabilities.md)
