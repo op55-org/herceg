@@ -103,6 +103,8 @@ class Generator {
     const { unsaid, stricter } = JSON.parse(readFileSync(FIXTURE, "utf8"));
     return {
       $schema: "https://json-schema.org/draft/2020-12/schema",
+      // The spec's version 1, by a URN until the project has a domain.
+      $id: "urn:herceg:spec:1",
       title: "Herceg chart spec",
       description: [
         "A chart as herceg's portable spec writes it (version 1): what Python's Chart.to_spec() writes, and loadSpec and validateSpec read. Generated from the spec's TypeScript types by scripts/generate-spec-schema.mjs.",

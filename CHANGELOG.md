@@ -1,9 +1,14 @@
 # Changelog
 
 All published packages share one version: `herceg`, `@herceg/react`,
-`@herceg/vue`, `@herceg/svelte`, and the Python package `herceg`. Before 1.0,
-a minor version may change APIs; each such change is listed here with what
-to do about it.
+`@herceg/vue`, `@herceg/svelte`, and the Python package `herceg` (`VERSION`
+in TypeScript, `herceg.__version__` in Python). A patch fixes bugs only; a
+fix of a refusal or an acceptance that contradicts the schema or the
+documentation is listed here. Before 1.0, a minor may change stable APIs,
+each change listed here with what to do about it, and experimental ones
+without a deprecation period. A spec or payload any release wrote loads in
+every later release. [Compatibility](docs/compatibility.md) says what each
+release may change.
 
 ## Unreleased
 
@@ -26,6 +31,26 @@ and the [capability matrix](docs/capabilities.md), which the package also
 publishes as `herceg/capabilities.json` beside the spec's JSON Schema,
 `herceg/spec.schema.json` (`hg.spec_schema()` in Python), for chart
 editors; what is planned, in the [roadmap](docs/roadmap.md).
+
+- **Versions say what loads.** Specs carry `version: 1`, what a spec
+  without one means. A later version is refused in every handling of
+  unknown properties, naming the version the spec needs and the release
+  reading it (`version: the spec is version 2, written by herceg 0.4.0
+  (python), and herceg 0.1.0 reads version 1; upgrade herceg to a release
+  that reads version 2`). A spec may name what wrote it (`generator`, which
+  Python's `to_spec()` writes) and the JSON Schema an editor checks it
+  with (`$schema`); neither changes the chart. `VERSION` gives the release
+  in TypeScript; server-rendered snapshots carry it (`release`) and
+  hydrate only in that release; `herceg/capabilities.json` carries its
+  structure's `formatVersion`, and `spec.schema.json` an `$id` naming
+  version 1. Experimental names say so (`@experimental` in TypeScript, a
+  first docstring line in Python), as
+  [Compatibility](docs/compatibility.md#stability) lists them.
+- **Budgets never refuse a chart.** A row selection past its `budget` when
+  the chart is made, by default or by one given, draws without
+  highlighting through lineage and says so once (through `onError`, or the
+  console where nothing listens, as static exports do), as when its tables
+  grow past it later; a grid past it shows no rows selected and reports it.
 
 Formats write numbers (Intl options, d3-like patterns with text around
 them, durations, SI and binary prefixes) and times (Intl options, strftime
@@ -716,8 +741,8 @@ styles](docs/guide/styling.md#role-styles) and
   source's store with `lineage`, their model typed by its schema
   (`GridModel<S, R>`). A binding's `budget` caps the indexes this keeps
   (by default 16 bytes a row of its table or 64 KiB, whichever is more):
-  past it a
-  chart is refused when made, or stops highlighting and says so. Marks that
+  past it, when made or as tables grow, a chart or grid draws without this
+  highlighting and says so once. Marks that
   draw a selection's shapes of their own (histograms, box plots, boxen,
   violins, candlesticks, heatmaps) follow through lineage only a derived
   table each of whose rows is one of the source's (a filter's, a sort's, a

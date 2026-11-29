@@ -14,10 +14,16 @@ import { ChartError } from "../spec/errors.ts";
 import type { SpecBuffer } from "../spec/load-with.ts";
 import type { ChartSpec } from "../spec/spec.ts";
 
-/** The payload format version this herceg writes and reads. */
+/**
+ * The payload format version this herceg writes and reads.
+ * @experimental
+ */
 export const PAYLOAD_PROTOCOL = 1;
 
-/** A payload's header: the chart's spec and where its buffers are. */
+/**
+ * A payload's header: the chart's spec and where its buffers are.
+ * @experimental
+ */
 export interface PayloadHeader {
   readonly protocol: typeof PAYLOAD_PROTOCOL;
   readonly kind: "chart";
@@ -28,7 +34,10 @@ export interface PayloadHeader {
   readonly [extra: string]: unknown;
 }
 
-/** A payload read: its header, and its buffers viewing `bytes`. */
+/**
+ * A payload read: its header, and its buffers viewing `bytes`.
+ * @experimental
+ */
 export interface DecodedPayload {
   readonly header: PayloadHeader;
   readonly buffers: Uint8Array[];
@@ -42,6 +51,7 @@ const aligned = (size: number) => Math.ceil(size / ALIGN) * ALIGN;
 /**
  * The payload of a spec and its buffers, with `extra` header fields (which
  * may not replace the envelope's).
+ * @experimental
  */
 export function encodePayload(
   spec: ChartSpec,
@@ -70,7 +80,10 @@ export function encodePayload(
   return out;
 }
 
-/** Reads a payload, refusing bytes that are not one with a ChartError. */
+/**
+ * Reads a payload, refusing bytes that are not one with a ChartError.
+ * @experimental
+ */
 export function decodePayload(data: ArrayBuffer | ArrayBufferView): DecodedPayload {
   let bytes = ArrayBuffer.isView(data)
     ? new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength)

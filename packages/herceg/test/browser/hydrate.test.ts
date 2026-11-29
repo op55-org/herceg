@@ -14,7 +14,9 @@ import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToSnapshot } from "../../src/render/snapshot.ts";
+import type { ChartSnapshot } from "../../src/render/snapshot-format.ts";
 import { ChartError, errorInfo } from "../../src/spec/errors.ts";
+import { VERSION } from "../../src/version.ts";
 import { MOUSE } from "./helpers.ts";
 import { hasWebGL2 } from "./webgl.ts";
 
@@ -169,26 +171,33 @@ describe("hydrateChart", () => {
     const initial = renderToSnapshot(options(), { width: 640, height: 320, idPrefix: "release" });
     host.innerHTML = initial.html;
     const html = host.innerHTML;
-    let thrown: unknown;
-    try {
-      hydrateChart(host, options(), { ...initial, version: 2 as 1 });
-    } catch (error) {
-      thrown = error;
-    }
-    expect(thrown).toBeInstanceOf(ChartError);
-    expect(errorInfo(thrown as ChartError)).toEqual({
+    const refusal = (snapshot: unknown) => {
+      try {
+        hydrateChart(host, options(), snapshot as ChartSnapshot);
+      } catch (error) {
+        expect(error).toBeInstanceOf(ChartError);
+        return errorInfo(error as ChartError);
+      }
+      throw new Error("not refused");
+    };
+    expect(initial.release).toBe(VERSION);
+    // Markup changes between releases, so another release's snapshot is refused, even of this format.
+    expect(refusal({ ...initial, release: "0.0.1" })).toEqual({
       code: "load-failed",
       phase: "load",
       path: "initial",
-      message:
-        "hydrateChart initial: a snapshot of another herceg (version 2); render it again with this one",
+      message: `hydrateChart initial: a snapshot of herceg 0.0.1, and this is herceg ${VERSION}; render it again with this one`,
     });
+    const { release: _, ...unstamped } = initial;
+    expect(refusal({ ...unstamped, version: 2 }).message).toBe(
+      `hydrateChart initial: a snapshot of another herceg release, and this is herceg ${VERSION}; render it again with this one`,
+    );
     expect(host.innerHTML).toBe(html);
   });
 
   it("mounts afresh for the adapters when hydration refuses, or throws with errorMode throw", () => {
     const initial = renderToSnapshot(options(), { width: 640, height: 320, idPrefix: "afresh" });
-    const refused = hydration({ ...initial, version: 2 as 1 });
+    const refused = hydration({ ...initial, release: "0.0.1" });
     host.innerHTML = initial.html;
     expect(() => refused.hydrate(host, { ...options(), errorMode: "throw" })).toThrow(ChartError);
     const errors: ChartError[] = [];
@@ -215,7 +224,7 @@ describe("hydrateChart", () => {
 
   it("tells the console of a refused hydration without onError, as of the chart's own errors", async () => {
     const initial = renderToSnapshot(options(), { width: 640, height: 320, idPrefix: "unheard" });
-    const refused = hydration({ ...initial, version: 2 as 1 });
+    const refused = hydration({ ...initial, release: "0.0.1" });
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       host.innerHTML = initial.html;

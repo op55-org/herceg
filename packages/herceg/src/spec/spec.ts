@@ -72,10 +72,24 @@ export type * from "./place.ts";
 export type * from "./style.ts";
 
 /**
- * The spec format version this herceg writes and reads. Readers refuse
- * specs of later versions.
+ * The spec format version this herceg reads, and every version before it.
+ * Readers refuse specs of later versions, naming the version a spec needs.
  */
 export const SPEC_VERSION = 1;
+
+/**
+ * What wrote a spec, which readers name in their messages and otherwise
+ * ignore: Python's `to_spec()` writes `{ name: "herceg", version: "0.1.0",
+ * language: "python" }`.
+ */
+export interface GeneratorSpec {
+  /** The writer's name. */
+  name: string;
+  /** Its release. */
+  version?: string;
+  /** The language it ran in, such as "python". */
+  language?: string;
+}
 
 /** Column name in a table. */
 export type Field = string;
@@ -97,8 +111,15 @@ export type Frozen<T> = T extends Expression
  * static exports draw.
  */
 export interface ChartSpec extends StateSpec {
-  /** Spec format version; 1, the only one so far, when omitted. */
+  /** The JSON Schema an editor checks the spec with, such as herceg's `spec.schema.json`: any string, which readers ignore. */
+  $schema?: string;
+  /**
+   * Spec format version: 1, the only one so far, and what a spec without
+   * one is. A later version is refused, asking for a herceg that reads it.
+   */
   version?: 1;
+  /** What wrote the spec, which readers name in their messages and otherwise ignore. */
+  generator?: GeneratorSpec;
   /**
    * The chart's title, also its accessible name: its text, or its text with
    * where it goes (above the chart, the default, or below) and how it looks.
@@ -1296,12 +1317,16 @@ export interface RowSelectionSpec {
    */
   live?: boolean;
   /**
-   * Bytes the indexes highlighting through lineage may take, for marks of
-   * tables that come from the bound one (derived tables): coverage of each
-   * of their rows, what derivations keep of their rows. 16 a row of the
-   * bound table by default, at least 64 KiB. Past it, the chart is refused,
-   * or, when tables grow past it later, stops highlighting them and reports
-   * it.
+   * A resource limit: bytes the indexes highlighting through lineage may
+   * keep, for marks of tables that come from the bound one (derived
+   * tables): coverage of each of their rows, what derivations keep of
+   * their rows; summaries following the channel keep theirs in what is
+   * left. 16 a row of the bound table by default, at least 64 KiB. Past it,
+   * when the chart is made or as tables grow, the chart draws without
+   * highlighting through lineage and reports it once, and summaries count
+   * the selected rows by a pass. Every later release takes the option; a
+   * release may change how it counts against it, its default, and what it
+   * stops doing past it, and a chart that drew draws.
    * @exclusiveMinimum 0
    */
   budget?: number;

@@ -31,6 +31,10 @@ for (const folder of packageFolders) {
     );
   }
 }
+equal(
+  read("packages/herceg/src/version.ts").match(/^export const VERSION = "([^"]+)";$/m)?.[1],
+  "herceg VERSION (packages/herceg/src/version.ts)",
+);
 const project = read("python/pyproject.toml")
   .split(/^\[project\]\s*$/m)[1]
   ?.split(/^\[/m)[0];

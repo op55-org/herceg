@@ -571,8 +571,8 @@ describe("summaries' indexes within a binding's budget", () => {
       ],
     ]);
     expect(
-      [...selection.resolution(model.config).values()].map((r) => r.through?.stopped ?? null),
-    ).toEqual([null, null]);
+      [...selection.resolution(model.config).values()].map((r) => r.through?.stopped ?? false),
+    ).toEqual([false, false]);
     // The box plot counts anew: nothing moved.
     expect(followWork.moved).toBe(moved);
     means.dispose();

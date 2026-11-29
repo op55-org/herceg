@@ -12,11 +12,13 @@ import { auditsOf, checkApi } from "./contracts/api.mjs";
 import { checkDeclarations, isSpecOption } from "./contracts/declarations.mjs";
 import { junitExecutions, readEvidence, vitestExecutions } from "./contracts/evidence.mjs";
 import { checkInventory, settingsOfType } from "./contracts/inventory.mjs";
+import { checkLabels, componentsOf } from "./contracts/labels.mjs";
 import { exportedComponents, uncheckedComponents } from "./contracts/props.mjs";
 import { root } from "./contracts/source.mjs";
 import { ENGINES, SUITES } from "./contracts/suites.mjs";
 import { checkEvidence } from "./contracts/verify.mjs";
 import {
+  CAPABILITIES_FORMAT,
   capabilityJson,
   capabilityMarkdown,
   capabilityRecords,
@@ -964,6 +966,56 @@ test("the package's capabilities are docs/capabilities.json's marks", () => {
   );
 });
 
+/**
+ * Where `value` differs from the structure `format` (capabilities-format.json)
+ * promises: an object whose place it does not list, a field it does not
+ * list there or a required one left out, or a choice it does not list. An
+ * object whose place's "*" it lists is a map, its entries at that place.
+ */
+function formatErrors(value, { objects, choices }, place = "", errors = []) {
+  const at = (key) => (place === "" ? key : `${place}.${key}`);
+  if (Array.isArray(value)) {
+    for (const item of value) formatErrors(item, { objects, choices }, `${place}[]`, errors);
+    return errors;
+  }
+  if (value === null || typeof value !== "object") return errors;
+  const map = Object.hasOwn(objects, at("*"));
+  const fields = objects[place];
+  if (!map && !fields) errors.push(`${place}: an object the format does not have`);
+  for (const [key, held] of Object.entries(value)) {
+    const child = map ? at("*") : at(key);
+    if (!map && fields && ![...(fields.required ?? []), ...(fields.optional ?? [])].includes(key))
+      errors.push(`${child}: a field the format does not have`);
+    if (Object.hasOwn(choices, child) && !choices[child].includes(held))
+      errors.push(`${child}: ${JSON.stringify(held)} is not one of its choices`);
+    formatErrors(held, { objects, choices }, child, errors);
+  }
+  for (const key of map ? [] : (fields?.required ?? []))
+    if (!Object.hasOwn(value, key)) errors.push(`${at(key)}: required, and missing`);
+  return errors;
+}
+
+test("the package's capabilities hold the structure their formatVersion promises", () => {
+  const read = (path) => JSON.parse(readFileSync(join(root, path), "utf8"));
+  const format = read("test/contracts/fixtures/capabilities-format.json");
+  const published = read("packages/herceg/capabilities.json");
+  assert.equal(CAPABILITIES_FORMAT, format.formatVersion);
+  assert.equal(published.formatVersion, format.formatVersion);
+  assert.deepEqual(formatErrors(published, format), []);
+  // A field added, one left out, or a new choice is found, and changes the format.
+  const [row] = Object.keys(published.marks);
+  const [cell] = Object.keys(published.marks[row].cells);
+  const changed = structuredClone(published);
+  changed.marks[row].proofs = [];
+  delete changed.marks[row].emits;
+  changed.marks[row].cells[cell].state = "partly";
+  assert.deepEqual(formatErrors(changed, format), [
+    `marks.*.cells.*.state: "partly" is not one of its choices`,
+    "marks.*.proofs: a field the format does not have",
+    "marks.*.emits: required, and missing",
+  ]);
+});
+
 test("the API audit spells the spec's names as each surface's convention does", () => {
   assert.deepEqual(audited(SPREAD), []);
   // The interaction settings are Python's keywords only where api.json spreads them.
@@ -1416,4 +1468,97 @@ test("the check reports what the runs do not prove beside what it cannot read of
   const lacking = checkEvidence({ ...checked, engines });
   assert.ok(lacking.some((error) => / no test proves it /.test(error)));
   for (const error of lacking) assert.ok(checked.errors.includes(error), error);
+});
+
+test("the experimental labels hold the code to experimental.json, on every surface", () => {
+  const line = "Experimental: may change.";
+  const declared = {
+    typescript: { entries: ["pkg/remote"], names: { pkg: ["custom"] }, internal: ["pkg/internal"] },
+    python: { line, modules: ["pkg.web"], names: { pkg: ["Coverage"] } },
+  };
+  // An experimental entry's own names are tagged; one it shares with a stable entry keeps that label.
+  const labels = {
+    typescript: {
+      pkg: {
+        custom: { declaration: "custom", tagged: true },
+        line: { declaration: "line", tagged: false },
+        barCell: { declaration: "barCell", tagged: false },
+      },
+      "pkg/remote": {
+        RemoteGrid: { declaration: "RemoteGrid", tagged: true },
+        barCell: { declaration: "barCell", tagged: false },
+      },
+      "pkg/internal": { chartError: { declaration: "chartError", tagged: false } },
+    },
+    python: {
+      pkg: {
+        first: "pkg: charts.",
+        names: {
+          Coverage: { owner: "pkg._events", first: line },
+          line: { owner: "pkg._marks", first: "A line." },
+          VERSION: { owner: "pkg", first: null },
+        },
+      },
+      "pkg.web": {
+        first: line,
+        names: {
+          fragment: { owner: "pkg.web", first: line },
+          Chart: { owner: "pkg._chart", first: "A chart." },
+        },
+      },
+    },
+  };
+  assert.deepEqual(checkLabels(declared, labels), []);
+  // A tag the list does not hold, in either language, fails.
+  const tagged = structuredClone(labels);
+  tagged.typescript.pkg.line.tagged = true;
+  tagged.typescript.pkg.barCell.tagged = tagged.typescript["pkg/remote"].barCell.tagged = true;
+  tagged.python.pkg.names.line.first = line;
+  tagged.python["pkg.web"].names.Chart.first = line;
+  assert.deepEqual(checkLabels(declared, tagged), [
+    'pkg line: tagged @experimental, but experimental.json does not list it; list it in typescript.names["pkg"], or drop the tag',
+    'pkg barCell: tagged @experimental, but experimental.json does not list it; list it in typescript.names["pkg"], or drop the tag',
+    "pkg/remote barCell: tagged @experimental, but pkg exports it too, where experimental.json does not list it; drop the tag, or list it there",
+    `pkg.line: its docstring starts with "${line}", but experimental.json does not list it; list it in python.names["pkg"], or drop the line`,
+    `pkg.web.Chart: its docstring starts with "${line}", but experimental.json does not list it; list it in python.names["pkg.web"], or drop the line`,
+  ]);
+  // A listed name, or an experimental entry's or module's own, without its tag fails.
+  const untagged = structuredClone(labels);
+  untagged.typescript.pkg.custom.tagged = false;
+  untagged.typescript["pkg/remote"].RemoteGrid.tagged = false;
+  untagged.python.pkg.names.Coverage.first = "Coverage.";
+  untagged.python["pkg.web"].first = "Web pages.";
+  untagged.python["pkg.web"].names.fragment.first = "A fragment.";
+  assert.deepEqual(checkLabels(declared, untagged), [
+    "pkg custom: experimental.json lists it, but its declaration has no @experimental; tag it, or drop it from the list",
+    "pkg/remote RemoteGrid: exported by an experimental entry without @experimental; tag its declaration",
+    `pkg.Coverage: experimental, but its docstring does not start with "${line}"; start it so`,
+    `pkg.web: an experimental module whose docstring does not start with "${line}"; start it so`,
+    `pkg.web.fragment: experimental, but its docstring does not start with "${line}"; start it so`,
+  ]);
+  // What the list names must exist.
+  const gone = structuredClone(labels);
+  delete gone.typescript.pkg.custom;
+  delete gone.python["pkg.web"];
+  assert.deepEqual(checkLabels(declared, gone), [
+    "pkg custom: experimental.json lists it, but pkg does not export it; drop it",
+    "experimental.json pkg.web: no such public module; drop it",
+  ]);
+});
+
+test("Svelte components are found by their files, however an entry exports them", () => {
+  const text = `export { default as Custom } from "./Custom.svelte";
+import Grid from "./grid/Grid.svelte";
+import Remote from './grid/RemoteGrid.svelte';
+export { Grid, Remote as RemoteGrid };
+export type { GridProps } from "./grid/props.js";`;
+  assert.deepEqual(Object.fromEntries(componentsOf("/pkg/src/index.ts", text)), {
+    Custom: "/pkg/src/Custom.svelte",
+    Grid: "/pkg/src/grid/Grid.svelte",
+    RemoteGrid: "/pkg/src/grid/RemoteGrid.svelte",
+  });
+});
+
+test("the tree's declarations, inventory, and labels pass the check", () => {
+  assert.deepEqual(checkContracts({ declarationsOnly: true }).errors, []);
 });

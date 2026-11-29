@@ -15,8 +15,10 @@ import { surface } from "../../src/marks/surface.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { viridis } from "../../src/scale/schemes.ts";
+import { type ChartError, errorInfo } from "../../src/spec/errors.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import { checkSpec } from "../../src/spec/validate.ts";
+import { VERSION } from "../../src/version.ts";
 
 const start = Date.UTC(2026, 0, 1);
 
@@ -483,8 +485,67 @@ describe("loadSpec", () => {
       /marks\[0\]: rule: needs exactly one of x and y/,
     );
     expect(SPEC_VERSION).toBe(1);
-    // Later versions are refused: their properties may mean what this herceg cannot draw.
-    expect(() => validateSpec({ version: 2, marks: [] })).toThrow(/version/);
+  });
+
+  it("refuses a later version with what to upgrade, in every handling of unknown properties", () => {
+    // Its properties may mean what this herceg cannot draw.
+    const refusal = (spec: unknown, unknown?: "warn" | "ignore") => {
+      try {
+        if (unknown) loadSpec(spec as ChartSpec, [], { unknown });
+        else validateSpec(spec);
+      } catch (error) {
+        return errorInfo(error as ChartError);
+      }
+      throw new Error("not refused");
+    };
+    expect(refusal({ version: 2, marks: [] })).toEqual({
+      code: "unsupported",
+      phase: "validate",
+      path: "version",
+      message: `version: the spec is version 2 and herceg ${VERSION} reads version 1; upgrade herceg to a release that reads version 2`,
+    });
+    const written = {
+      version: 3,
+      generator: { name: "herceg", version: "0.4.0", language: "python" },
+      marks: [{ type: "line", x: "t", y: "v", strokeWidht: 2 }],
+    };
+    for (const unknown of [undefined, "warn", "ignore"] as const)
+      expect(refusal(written, unknown)?.message).toBe(
+        `version: the spec is version 3, written by herceg 0.4.0 (python), and herceg ${VERSION} reads version 1; upgrade herceg to a release that reads version 3`,
+      );
+    // What is not a version at all is refused as invalid.
+    for (const version of [0, 1.5, "2"])
+      expect(refusal({ version, marks: [] })).toMatchObject({
+        code: "invalid-option",
+        message: expect.stringMatching(/^version: expected 1, the version this herceg reads/),
+      });
+  });
+
+  it("loads the editor's $schema and the writer's generator, which change nothing drawn", () => {
+    const spec = {
+      $schema: "https://example.com/spec.schema.json",
+      version: 1,
+      generator: { name: "dashboards", version: "2.1", language: "typescript" },
+      data: { t: { columns: { x: [0, 1], y: [1, 2] } } },
+      marks: [{ type: "line", x: "x", y: "y" }],
+    } as const;
+    validateSpec(spec);
+    const { $schema: _schema, generator: _generator, ...plain } = spec;
+    const loaded = loadSpec(spec as ChartSpec);
+    expect(loaded.unknown).toEqual([]);
+    expect(Object.keys(loaded.config)).toEqual(Object.keys(loadSpec(plain as ChartSpec).config));
+    const svg = (given: object) =>
+      specToSVG(given as ChartSpec).replace(/herceg-svg-\d+/g, "chart");
+    expect(svg(spec)).toBe(svg(plain));
+    // A writer has a name; its version and language are optional, and other properties unknown.
+    validateSpec({ generator: { name: "notebook" }, marks: [] });
+    expect(() => validateSpec({ generator: { version: "1" }, marks: [] })).toThrow(
+      /generator\.name/,
+    );
+    expect(checkSpec({ generator: { name: "a", url: "b" }, marks: [] } as never)).toEqual([
+      "generator.url",
+    ]);
+    expect(() => validateSpec({ $schema: 1, marks: [] })).toThrow(/\$schema: expected a string/);
   });
 
   it("knows only the keys of each break's kind", () => {
@@ -653,7 +714,9 @@ describe("loadSpec", () => {
         marks: [{ type: "line", x: "x", y: "y" }],
       }),
     ).toThrow(/data: missing; the spec has several tables, so name one of "a", "b"/);
-    expect(() => loadSpec({ version: 12 as 1, marks: [] })).toThrow(/version.* 12$/);
+    expect(() => loadSpec({ version: 12 as 1, marks: [] })).toThrow(
+      /^version: the spec is version 12 /,
+    );
     expect(() => table({ c: encodedCategory(new Int32Array([2]), ["a"]) })).toThrow(
       /Column "c": Category code 2 at row 0 is outside the dictionary/,
     );

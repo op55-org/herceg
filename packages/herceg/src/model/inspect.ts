@@ -81,7 +81,10 @@ export interface InspectedPoint {
   coverage?: InspectedCoverage;
 }
 
-/** What a channel holds of the rows behind an inspected point (see `InspectedPoint.coverage`). */
+/**
+ * What a channel holds of the rows behind an inspected point (see `InspectedPoint.coverage`).
+ * @experimental
+ */
 export interface InspectedCoverage {
   readonly selected: number;
   readonly total: number;

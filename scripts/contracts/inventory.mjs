@@ -16,6 +16,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { API, SignatureKind, SymbolFlags, TypeFlags } from "typescript/unstable/sync";
 import { SURFACES } from "./declarations.mjs";
+import { exportLabels } from "./labels.mjs";
 import { exportedComponents } from "./props.mjs";
 
 /**
@@ -397,7 +398,10 @@ function vueInstanceProps({ checker }, type) {
   return optionsOf(checker, checker.getTypeOfSymbol(checker.getPropertyOfType(instance, "$props")));
 }
 
-/** The engine's mark types, mark functions, and options, and the adapters' chart props and events. */
+/**
+ * The engine's mark types, mark functions, and options, the adapters'
+ * chart props and events, and every entry's exports with their labels.
+ */
 function engineInventory(root) {
   const api = new API({ cwd: root });
   try {
@@ -478,6 +482,7 @@ function engineInventory(root) {
     return {
       spec: Object.keys(marks).sort(),
       typescript: Object.keys(factories).sort(),
+      labels: exportLabels(root, { herceg: engine, react, vue, svelte }),
       options: {
         marks,
         factories,
@@ -553,6 +558,7 @@ export function discoverInventory(root) {
     vue: componentsOf(root, "vue"),
     svelte: componentsOf(root, "svelte"),
     express: python.express,
+    labels: { typescript: engine.labels, python: python.labels },
     options: { ...engine.options, python: python.options },
   };
 }

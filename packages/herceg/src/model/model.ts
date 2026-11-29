@@ -156,7 +156,10 @@ import {
 import { type ChartStyles, chartStyles } from "./styles.ts";
 import { titleText } from "./titles.ts";
 
-/** Chart options with marks bound to their data. */
+/**
+ * Chart options with marks bound to their data. Options given in code are
+ * no spec, so they carry no version, `$schema`, or `generator`.
+ */
 export type ChartConfig = Omit<
   ChartSpec,
   | "marks"
@@ -164,7 +167,9 @@ export type ChartConfig = Omit<
   | "fields"
   | "width"
   | "height"
+  | "$schema"
   | "version"
+  | "generator"
   | "facet"
   | "panels"
   | "layout"

@@ -106,7 +106,7 @@ describe("server rendering", () => {
       { ...options, marks },
       { width: 600, height: 320, idPrefix: "release" },
     );
-    const initial = hydration({ ...snapshot, version: 2 as 1 });
+    const initial = hydration({ ...snapshot, release: "0.0.1" });
     const errors: ChartError[] = [];
     let chart: HercegChart | null = null;
     const app = (
@@ -127,7 +127,7 @@ describe("server rendering", () => {
     expect(errors.map((error) => [error instanceof ChartError, error.code, error.path])).toEqual([
       [true, "load-failed", "initial"],
     ]);
-    expect(errors[0]!.message).toContain("a snapshot of another herceg (version 2)");
+    expect(errors[0]!.message).toContain("a snapshot of herceg 0.0.1");
     // The server's markup went; the chart drew in its place.
     expect(host.querySelectorAll("[role=figure]")).toHaveLength(1);
     expect(chart!.root.isConnected).toBe(true);
@@ -161,7 +161,7 @@ describe("server rendering", () => {
             {...options}
             marks={marks}
             errorMode="throw"
-            initial={hydration({ ...snapshot, version: 2 as 1 })}
+            initial={hydration({ ...snapshot, release: "0.0.1" })}
           />
         </Boundary>,
       ),

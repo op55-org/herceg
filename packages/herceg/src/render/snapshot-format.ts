@@ -11,10 +11,12 @@ export const SNAPSHOT_VERSION = 1;
 /**
  * A chart rendered on a server, to show before its scripts run and to
  * hydrate (`hydrateChart`, or the adapters' `initial`). Plain JSON: it
- * travels with the page.
+ * travels with the page. Only the release that wrote it reads it.
  */
 export interface ChartSnapshot {
   version: typeof SNAPSHOT_VERSION;
+  /** The herceg release that wrote it (`VERSION`), the one that hydrates it: its markup is that release's. */
+  release: string;
   /** The chart's element, as the browser runtime builds it: what the page shows first. */
   html: string;
   width: number;

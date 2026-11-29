@@ -603,7 +603,7 @@ const initial = renderToSnapshot({ title: "Request latency", marks }, { width: 6
 ```
 
 `initial` is read when the chart mounts; later values are not. A snapshot of
-another format version, or markup or fonts it does not match, is a chart
+another release, or markup or fonts it does not match, is a chart
 error (`load-failed`, at `initial` or `fonts`) reported as the chart's
 others are (`onError` in React, `@error` in Vue, `onerror` in Svelte), and
 the chart mounts afresh in its place; with `errorMode: "throw"` it is

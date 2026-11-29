@@ -710,20 +710,24 @@ What gestures write through lineage is in
 **Budgets.** Following a selection through lineage keeps indexes beside the
 tables: the rows behind each group, the channel's rows as bytes, and each
 group's counts, sums, and statistics. A binding may keep `budget` bytes of
-them, by default 16 a row of its table or 64 KiB, whichever is more; past
-it, the chart is refused when made (`"unsupported"`, at
-`rowSelection.budget`, saying how much it needs), and a chart whose tables
-grow past it later stops highlighting them, reports it through `onError`
-(phase `"render"`), and says so in its text alternative. Summaries following
-the channel's changes keep theirs in what the routes leave of the budget,
-and never refuse the chart: past it they count by a pass and report it once
+them, by default 16 a row of its table or 64 KiB, whichever is more. Past
+it, when the chart is made or as its tables grow, the chart draws without
+highlighting them, reports it once through `onError` (`"unsupported"`, at
+`rowSelection.budget`, phase `"render"`, saying how much it needs; the
+console where nothing listens, as for static exports), and says so in its
+text alternative. It is never refused for its budget. Summaries following
+the channel's changes keep theirs in what the routes leave of the budget:
+past it they count by a pass and report it once
 ([How marks highlight](interaction.md#how-marks-highlight)). A binding that
-draws nothing (`effect: "none"`) is checked as the tables its gestures
-walked grow, and lets go of what they keep once past it. Grids keep the
-default budget: past it `createGridModel` throws, and a grid whose tables
-grow past it later shows no rows selected and reports it through
-`reportError` (or `console.error`). Clicks still write the rows behind what
-they select once highlighting stops, keeping nothing they find. Destroying
+draws nothing (`effect: "none"`) is checked when made and as the tables its
+gestures walked grow, and lets go of what they keep once past it. Grids
+keep the default budget: past it, when made or as their tables grow, a grid
+shows no rows selected and reports it through `reportError` (or
+`console.error`). Clicks still write the rows behind what they select once
+highlighting stops, keeping nothing they find. The budget is a resource
+limit: every later release takes it, and a release may change how it
+counts against it, its default, and what stops past it
+([Compatibility](../compatibility.md#resource-limits)). Destroying
 the chart or grid, or giving the chart another binding, lets go of the
 indexes at once.
 

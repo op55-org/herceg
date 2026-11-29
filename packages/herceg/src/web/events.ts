@@ -27,7 +27,10 @@ import type { ItemReference, Phase, PinTarget, SeriesReference } from "../spec/s
 type Ends = [number, number] | [string, string];
 type Range = readonly [number, number];
 
-/** A viewport: each axis' range, or null where it is not zoomed. */
+/**
+ * A viewport: each axis' range, or null where it is not zoomed.
+ * @experimental
+ */
 export interface ViewportPayload {
   x: Ends | null;
   y: Ends | null;
@@ -36,7 +39,10 @@ export interface ViewportPayload {
   time?: Axis[];
 }
 
-/** A brush's selection (`BrushSelection`): x and y ranges and a lasso's outline. */
+/**
+ * A brush's selection (`BrushSelection`): x and y ranges and a lasso's outline.
+ * @experimental
+ */
 export interface SelectionPayload {
   kind: "brush";
   /** The panels it belongs to (`SelectionOwner.panels`), whose axes read its ranges. */
@@ -56,7 +62,10 @@ export interface SelectionPayload {
 /** The categories of a selection's x and y axes; null for an axis of other values. */
 type Categories = [string[] | null, string[] | null];
 
-/** A scale instance (`ScaleInstance`), with whether its values are times rather than its type. */
+/**
+ * A scale instance (`ScaleInstance`), with whether its values are times rather than its type.
+ * @experimental
+ */
 export interface ScaleInstancePayload {
   scale: Axis;
   instance: string;
@@ -65,17 +74,26 @@ export interface ScaleInstancePayload {
   panels: string[];
 }
 
-/** A scale instance's view (`ScaleView`), null where it is fitted. */
+/**
+ * A scale instance's view (`ScaleView`), null where it is fitted.
+ * @experimental
+ */
 export interface ScaleViewPayload extends ScaleInstancePayload {
   view: Ends | null;
 }
 
-/** A panel's whole view (`PanelViewport`). */
+/**
+ * A panel's whole view (`PanelViewport`).
+ * @experimental
+ */
 export interface PanelViewportPayload extends ViewportPayload {
   panel: string;
 }
 
-/** A change of view (`ViewportEvent`), with the chart's revision once it applied. */
+/**
+ * A change of view (`ViewportEvent`), with the chart's revision once it applied.
+ * @experimental
+ */
 export interface ViewportEventPayload {
   viewRevision: number;
   revision: number;
@@ -85,7 +103,10 @@ export interface ViewportEventPayload {
   views: PanelViewportPayload[];
 }
 
-/** A scale instance's view in a chart's state (`viewportStatePayload`). */
+/**
+ * A scale instance's view in a chart's state (`viewportStatePayload`).
+ * @experimental
+ */
 export interface ScaleStatePayload extends ScaleViewPayload {
   /**
    * The instance as another mount of the chart finds it again
@@ -98,6 +119,7 @@ export interface ScaleStatePayload extends ScaleViewPayload {
 /**
  * Every view a chart's axes show now (`viewportStatePayload`): each
  * instance, as a change of view lists them, and each panel with axes.
+ * @experimental
  */
 export interface ViewportStatePayload {
   viewRevision: number;
@@ -111,13 +133,19 @@ export interface ViewportStatePayload {
   view?: ViewportPayload;
 }
 
-/** What a selection belongs to (`SelectionOwner`). */
+/**
+ * What a selection belongs to (`SelectionOwner`).
+ * @experimental
+ */
 export interface SelectionOwnerPayload {
   scales: ScaleInstancePayload[];
   panels: string[];
 }
 
-/** Items or series selected, by their keys (see `ItemSelection`, `SeriesSelection`). */
+/**
+ * Items or series selected, by their keys (see `ItemSelection`, `SeriesSelection`).
+ * @experimental
+ */
 export type ChosenPayload =
   | { kind: "items"; items: string[] }
   | { kind: "series"; series: string[] };
@@ -126,6 +154,7 @@ export type ChosenPayload =
  * A `select` event: the selection (a brush's, or items or series), null
  * once cleared, what it belongs to (or, cleared, belonged to), the
  * gesture's phase, what made it, the chart's revision then, and its basis.
+ * @experimental
  */
 export interface SelectEventPayload {
   owner: SelectionOwnerPayload;
@@ -136,7 +165,10 @@ export interface SelectEventPayload {
   basis?: string;
 }
 
-/** An `edge` event: the scale instance, the end its view came near, and what moved it there. */
+/**
+ * An `edge` event: the scale instance, the end its view came near, and what moved it there.
+ * @experimental
+ */
 export interface EdgePayload extends ScaleInstancePayload {
   side: "start" | "end";
   domain: [number, number];
@@ -149,6 +181,7 @@ export interface EdgePayload extends ScaleInstancePayload {
  * name in the spec's `data`, and what it holds: a condition, or rows by
  * identity in the table's generation `generation` (`Table.identity`, so
  * they stay the rows' across drops), or null for none.
+ * @experimental
  */
 export interface RowSelectionPayload {
   data: string;
@@ -163,6 +196,7 @@ export interface RowSelectionPayload {
  * An input event (`hover`, `click`, `contextMenu`): where the pointer is,
  * what it is on, what the inspection read there, what made it, and the
  * revision on screen.
+ * @experimental
  */
 export interface InputEventPayload {
   pointer: PointerPayload | null;
@@ -172,7 +206,10 @@ export interface InputEventPayload {
   revision: number;
 }
 
-/** The pointer: its values on the panel's axes, times named in `time`. */
+/**
+ * The pointer: its values on the panel's axes, times named in `time`.
+ * @experimental
+ */
 export interface PointerPayload {
   x: number;
   y: number;
@@ -183,7 +220,10 @@ export interface PointerPayload {
   time: ("x" | "y" | "yRight")[];
 }
 
-/** What input is on; an axis label's value is a time where `time` says. */
+/**
+ * What input is on; an axis label's value is a time where `time` says.
+ * @experimental
+ */
 export type TargetPayload =
   | {
       kind: "item";
@@ -229,9 +269,13 @@ export interface ProvenancePayload {
   source: { table: string | null; condition: Expression | null } | null;
 }
 
-/** A `visibility` event, which is JSON as it is. */
+/**
+ * A `visibility` event, which is JSON as it is.
+ * @experimental
+ */
 export type VisibilityPayload = ChartEvents["visibility"];
 
+/** @experimental */
 export interface InspectionPayload {
   /** "item" for a pie slice, whose value is the slice's. */
   axis: "x" | "y" | "item";
@@ -351,6 +395,7 @@ const identityOf = (scale: Axis, type: AxisInfo["type"], instance: string) =>
  * Every view the chart's axes show now, as a change of view lists them:
  * for mounting a chart, and restoring one, whatever happened before. Maps'
  * and networks' planes are read with `getViewport` and their panel.
+ * @experimental
  */
 export function viewportStatePayload(chart: Chart): ViewportStatePayload {
   // Reading a panel's view draws the changes to the panels pending first.
@@ -431,6 +476,7 @@ export function viewportStatePayload(chart: Chart): ViewportStatePayload {
  * with two views of one instance, is refused whole; a restore another
  * started while this one waited gives way to it. Resolves to the chart's
  * state then.
+ * @experimental
  */
 export async function restoreViewportState(
   chart: Chart,

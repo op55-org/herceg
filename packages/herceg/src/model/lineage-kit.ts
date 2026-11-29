@@ -23,7 +23,8 @@
 //   rows as the bound table's, each being one of them; over other tables
 //   they are refused.
 // - Budgets: what a binding's routes build is counted before it is made,
-//   and again as tables grow; past it, the binding stops highlighting.
+//   when a chart first uses its configuration and again as tables grow;
+//   past it, the binding stops highlighting, and the chart says so once.
 
 import {
   type ContributorRecord,
@@ -107,9 +108,13 @@ export interface RowsCoverage {
 /** What the lineage kit makes of a table the chart draws and the bound table it comes from. */
 export interface LineageRoute {
   readonly relation: ContributorRelation;
-  /** The refusal that stopped it, past its budget as tables grew; null while it highlights. */
-  readonly stopped: ChartError | null;
-  /** Checks what it holds against its binding's budget as tables grew: the refusal once it passes, else null. */
+  /** Whether it stopped past its budget, when first checked or as tables grew; false while it highlights. */
+  readonly stopped: boolean;
+  /**
+   * Checks what it would hold against its binding's budget, before it
+   * builds its coverage and again as tables grow: the refusal the first
+   * time its binding's routes pass it, which stops them, else null.
+   */
   check(): ChartError | null;
   /**
    * The bytes its binding's routes keep (see `lineageCost`), the membership
@@ -122,6 +127,8 @@ export interface LineageRoute {
    * chart's `onError` once a chart's gestures walk it; `reportError` by default.
    */
   report: (error: ChartError) => void;
+  /** The binding it reaches. */
+  readonly bound: RouteBinding;
   /** The bound table's rows behind `targets` (positions of the table drawn), for `field`'s value where given. */
   rows(targets: ArrayLike<number>, field?: string): RowSet;
   /**
@@ -186,12 +193,22 @@ export interface LineageHighlight {
 /** The kit, as `lineage` is at run time. */
 export interface LineageKit {
   route(target: Table, bound: RouteBinding, readers: readonly Reader[]): LineageRoute;
-  /** Refuses `routes` of one binding past its budget, which they share. */
+  /** Gives `routes` of one binding the budget they share, which their checks count against. */
   admit(routes: readonly LineageRoute[], bound: RouteBinding): void;
   /** Refuses `reader`'s table, which reaches bindings of `nearest` and of `further`. */
   ambiguous(reader: Reader, nearest: Table, further: Table): never;
-  /** Draws `model`'s marks of tables reached through lineage, as of the routes its configuration has now. */
-  highlight(model: ChartModel, routes: () => Resolution): LineageHighlight;
+  /**
+   * Draws `model`'s marks of tables reached through lineage, as of the
+   * routes its configuration has now, telling `tell` of a route that
+   * stops past its budget as it checks it.
+   */
+  highlight(
+    model: ChartModel,
+    routes: () => Resolution,
+    tell: (route: LineageRoute, refusal: ChartError) => void,
+  ): LineageHighlight;
+  /** Reports an error without stopping the code that ran into it, where nothing listens for the chart's. */
+  report(error: unknown): void;
   /** Selections of one table as one: a condition where each is one, else the rows they hold together. */
   join(found: readonly DataSelection[], table: Table): DataSelection;
   /**
@@ -339,7 +356,11 @@ function statistic(table: Table, field: string, bound: Table): boolean {
 class Budget {
   readonly routes: Route[] = [];
   readonly bound: RouteBinding;
-  stopped: ChartError | null = null;
+  /**
+   * Whether its routes stopped. Not the refusal: an error keeps what was on
+   * the stack when made (V8 does until its stack is read), the chart among it.
+   */
+  stopped = false;
   /** The tables' versions the last count was of. */
   #seen = "";
 
@@ -389,7 +410,7 @@ class Budget {
     this.#seen = seen;
     const refusal = this.refusal("render");
     if (!refusal) return null;
-    this.stopped = refusal;
+    this.stopped = true;
     for (const route of this.routes) route.release();
     return refusal;
   }
@@ -443,8 +464,8 @@ class Route implements LineageRoute {
     }
   }
 
-  get stopped(): ChartError | null {
-    return this.budget?.stopped ?? null;
+  get stopped(): boolean {
+    return !!this.budget?.stopped;
   }
 
   check(): ChartError | null {
@@ -497,8 +518,10 @@ class Route implements LineageRoute {
     if (!once && !this.#walking) {
       const hold = this.relation.hold();
       const checked = () => {
+        // Read first: a stop releases the route, and its reporter with it.
+        const { report } = this;
         const refusal = this.check();
-        if (refusal) this.report(refusal);
+        if (refusal) report(refusal);
       };
       const stops = [this.bound.table.subscribe(checked), this.target.subscribe(checked)];
       this.#walking = () => {
@@ -672,14 +695,17 @@ class Route implements LineageRoute {
   /**
    * Grids': follows the bound table, whose changes change what the channel
    * holds of each row though the grid's own rows stay the same, checking
-   * the budget (a refusal is reported) and calling `changed`; returns what
-   * stops it and lets go of what the route holds.
+   * the budget now and as the tables change (a refusal is reported once)
+   * and calling `changed`; returns what stops it and lets go of what the
+   * route holds.
    */
   follow(changed: () => void): () => void {
     const checked = () => {
       const refusal = this.check();
       if (refusal) report(refusal);
     };
+    // Past its budget now, the grid shows no rows selected from the start.
+    checked();
     // The view's table grows as its view's rows return, the bound table staying the same.
     const stops = [
       this.bound.table.subscribe(() => {
@@ -1030,6 +1056,8 @@ class Route implements LineageRoute {
     this.#bytes.clear();
     this.#walking?.();
     this.#walking = null;
+    // The chart that walked it goes too: options kept after it was destroyed hold no chart.
+    this.report = report;
   }
 }
 
@@ -1132,7 +1160,7 @@ function joined(found: readonly DataSelection[], table: Table): DataSelection {
   return selectRows(rows);
 }
 
-/** Reports an error without stopping the code that ran into it: a grid's budget passed, which no `onError` hears. */
+/** Reports an error without stopping the code that ran into it: a grid's or a static export's budget passed, which no `onError` hears. */
 function report(error: unknown): void {
   if (typeof reportError === "function") reportError(error);
   else console.error(error);
@@ -1204,18 +1232,18 @@ function release(resolution: Resolution | undefined) {
  * marks come from rather than one they draw: `rowSelection({ store:
  * selectionStore(sales), channel, lineage })` on a chart of a groups' table
  * of `sales`. Bindings of the tables a chart draws need none.
+ * @experimental
  */
 export const lineage: SelectionLineage = /* @__PURE__ */ Object.freeze({
   route: (target: Table, bound: RouteBinding, readers: readonly Reader[]) =>
     new Route(target, bound, readers),
   admit(routes: readonly LineageRoute[], bound: RouteBinding) {
+    // Nothing is refused: the first check, before the routes build anything, stops them past it.
     const budget = new Budget(bound);
     for (const route of routes as Route[]) {
       route.budget = budget;
       budget.routes.push(route);
     }
-    const refusal = budget.refusal();
-    if (refusal) throw refusal;
   },
   ambiguous(reader: Reader, nearest: Table, further: Table): never {
     const target = reader.table;
@@ -1225,7 +1253,7 @@ export const lineage: SelectionLineage = /* @__PURE__ */ Object.freeze({
       message: `rowSelection: ${reader.name} reads ${named(target)}, which comes from ${named(further)}, whose store is bound, and binds a store of ${named(nearest)} too; bind one of them`,
     });
   },
-  highlight(model: ChartModel, routes: () => Resolution): LineageHighlight {
+  highlight(model: ChartModel, routes: () => Resolution, tell): LineageHighlight {
     // The routes of the configuration drawn: those of one it replaced let go of what they hold.
     let last: Resolution | undefined;
     /** The route through lineage of a table's rows to a highlighted binding, checked against its budget. */
@@ -1238,7 +1266,7 @@ export const lineage: SelectionLineage = /* @__PURE__ */ Object.freeze({
         ? route!.through
         : undefined;
       const refusal = lineage?.check();
-      if (refusal) model.report?.(refusal);
+      if (refusal) tell(lineage!, refusal);
       return lineage?.stopped ? undefined : lineage;
     };
     const covered: NonNullable<ChartModel["layoutCoverage"]> = (table) =>
@@ -1290,4 +1318,5 @@ export const lineage: SelectionLineage = /* @__PURE__ */ Object.freeze({
     return route.follow(changed);
   },
   join: joined,
+  report,
 } satisfies LineageKit) as unknown as SelectionLineage;

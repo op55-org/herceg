@@ -159,7 +159,8 @@ supports:
 | `express.json` | Express recipes and utilities |
 | `interaction.json`, `behaviors.json` | Interaction in panels, facets, and insets; other contracts |
 | `api.json` | Known differences between surfaces' APIs, each with its reason |
-| `fixtures/` | Each row's chart and the documented defaults |
+| `experimental.json` | What is experimental ([Compatibility](compatibility.md#stability)): TypeScript entries and names, Python modules and names |
+| `fixtures/` | Each row's chart, the documented defaults, and the fields `herceg/capabilities.json`'s `formatVersion` promises |
 
 A cell is proved by the test with ID `<row>.<capability>`
 (`bar-stack.legend.toggle`), which reads its row's declared state to choose
@@ -183,6 +184,14 @@ events, the notebook widget's members, and Express against Seaborn. Each
 surface's naming convention spells a spec name (`strokeWidth`,
 `stroke_width`; `onSelect`, `@select`, `on_select`); every other difference
 must be listed in `api.json` with its reason.
+
+**The labels** (`scripts/contracts/labels.mjs`) hold the code to
+`experimental.json`: every name an experimental entry or module owns and
+every name it lists carries `@experimental` in its declaration's doc
+comment (a Svelte component in its `<!-- @component -->` comment) or, in
+Python, starts its docstring with the list's line, and nothing else does.
+A name an experimental entry shares with a stable one keeps the stable
+label.
 
 **Acceptance fixtures** are whole workloads from users' reports, such as
 the React dashboard (`packages/react/test/fixtures/Dashboard.tsx`), tested

@@ -32,6 +32,11 @@ chart.widget()  # a live notebook chart
   [`herceg.web`](#web-pages), which loads the engine once.
 - `save` picks the format by extension (`.html`, `.svg`, `.png`, `.jpg`,
   `.jpeg`, `.webp`, `.pdf`).
+- `to_spec()` writes `version: 1` and the writer, `generator: {"name":
+  "herceg", "version": hg.__version__, "language": "python"}`, which an
+  older engine names when it refuses a spec of a later version. Specs load in
+  every later release; a snapshot hydrates only in the release that wrote
+  it ([Compatibility](../../compatibility.md#mixing-releases)).
 - Live notebook charts and Streamlit: see
   [Notebooks and Streamlit](notebooks-and-streamlit.md).
 

@@ -382,6 +382,7 @@ export const heldCustoms = /* @__PURE__ */ new WeakMap<ChartMark, HeldCustom>();
  * `data` or over the fields of `data`. The chart keeps one mark while the
  * other props are the same, calling the `draw` and `pointText` of the last
  * render committed, which may close over new props or state.
+ * @experimental
  */
 export const Custom = /* @__PURE__ */ markElement(
   "Custom",

@@ -117,6 +117,7 @@ function fixture(t) {
     "python/pyproject.toml",
     "python/uv.lock",
     "python/src/herceg/__init__.py",
+    "packages/herceg/src/version.ts",
     ...packageFolders.map((folder) => `packages/${folder}/package.json`),
   ]) {
     mkdirSync(dirname(join(directory, path)), { recursive: true });
@@ -139,10 +140,15 @@ test("stable versions update every release location and engine dependencies, wit
   assert.equal(set.status, 0, set.stderr);
   const check = invoke(directory, "check-release.mjs", "v1.2.3");
   assert.equal(check.status, 0, check.stderr);
+  assert.match(
+    readFileSync(join(directory, "packages/herceg/src/version.ts"), "utf8"),
+    /^export const VERSION = "1\.2\.3";$/m,
+  );
   const versionPaths = [
     "python/pyproject.toml",
     "python/src/herceg/__init__.py",
     "python/uv.lock",
+    "packages/herceg/src/version.ts",
     ...packageFolders.map((folder) => `packages/${folder}/package.json`),
   ];
   for (const path of versionPaths) {

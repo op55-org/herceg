@@ -123,6 +123,7 @@ of use are compared, wins and losses alike, in
 - [What each mark supports](docs/guide/support.md) and the generated
   [capability matrix](docs/capabilities.md)
 - [Comparison](docs/comparison.md) and [benchmarks](benchmarks/README.md)
+- [Compatibility](docs/compatibility.md): what each version promises
 - [Roadmap](docs/roadmap.md)
 - [Architecture](docs/architecture.md) and
   [contributing](docs/contributing.md)

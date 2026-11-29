@@ -1,4 +1,6 @@
-"""Herceg charts in Flask apps: ``herceg.flask.init_app(app)``.
+"""Experimental: may change in a minor release without a deprecation period.
+
+Herceg charts in Flask apps: ``herceg.flask.init_app(app)``.
 
 It serves herceg's script (``herceg.web.manifest()``) under ``url_prefix``,
 each file cached for good since its name changes with its content, and
@@ -35,7 +37,9 @@ _IMMUTABLE = "public, max-age=31536000, immutable"
 
 
 def init_app(app: Flask, *, url_prefix: str = "/_herceg") -> None:
-    """Serves herceg's web assets under ``url_prefix`` (a blueprint named
+    """Experimental: may change in a minor release without a deprecation period.
+
+    Serves herceg's web assets under ``url_prefix`` (a blueprint named
     ``"herceg"``) and adds the template globals ``herceg_assets`` and
     ``herceg_chart``."""
     if not isinstance(app, Flask):

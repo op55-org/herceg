@@ -281,14 +281,15 @@ snapshot = chart.to_snapshot(id_prefix="latency")
 | `locale`, `timeZone` | Used where options set none: `"en-US"` and `"UTC"` by default. `"local"` is refused. |
 
 - The snapshot is plain JSON: `html`, its size, ids, locale, time zone, how
-  it measured text, and `state`. Send it as other page data (frameworks
+  it measured text, `state`, and the herceg `release` that wrote it, the
+  only one that hydrates it. Send it as other page data (frameworks
   serialize it safely); written into a `<script>` by hand, escape every `<`
   as `\u003c` (`JSON.stringify(snapshot).replaceAll("<", "\\u003c")`), or
   a category named `</script>` ends the script.
 - The same options and environment give the same markup. Hydration keeps
   nodes that would be drawn the same and redraws only what differs.
   Markup the snapshot does not describe, fonts other than those it measured
-  with, and a snapshot of another format version are refused with a
+  with, and a snapshot of another release are refused with a
   `ChartError` (`load-failed`, at `initial` or `fonts`): `hydrateChart`
   throws it and leaves the markup as it is. `hydration(snapshot)`, as the
   adapters take it, reports it as the chart's other errors (its
@@ -348,7 +349,14 @@ spec, buffers = chart.to_spec()
   received "quart"`). Unknown properties are refused with the closest
   name; `{ unknown: "warn" }` or `"ignore"` loads the rest.
 - **Version.** Specs carry `version: 1` (`SPEC_VERSION`), the default when
-  left out; later versions are refused.
+  left out. A later version is refused in every mode (`unsupported`, at
+  `version`), naming the version the spec needs and the release reading it:
+  `version: the spec is version 2, written by herceg 0.4.0 (python), and
+  herceg 0.1.0 reads version 1; upgrade herceg to a release that reads
+  version 2`. `generator` (`{ name, version, language }`, which Python
+  writes) names the writer there, and `$schema` names an editor's schema;
+  neither changes the chart. Specs stay readable by every later release:
+  see [Compatibility](../compatibility.md#specs).
 - `carryNodePositions(old, new)` keeps a network's node positions when a
   changed spec replaces a chart
   ([Networks](hierarchy-and-flow.md#networks)).

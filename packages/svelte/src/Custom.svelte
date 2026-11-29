@@ -1,4 +1,9 @@
-<!-- A custom mark: `draw` places shapes with the chart's scales, without `data` or over the fields of `data`. -->
+<!--
+@component
+A custom mark: `draw` places shapes with the chart's scales, without `data` or over the fields of `data`.
+
+@experimental
+-->
 <script lang="ts" generics="T = undefined">
   import {
     type ChartMark,

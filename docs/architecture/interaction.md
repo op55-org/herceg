@@ -1163,8 +1163,19 @@ marks' tables come from ([Contributors](data.md#contributors)): a bar of
   coverage from `RowsCoverage` (`heldCoverage`);
   `web/events.ts` copies it to payloads and Python decodes `hg.Coverage`.
 - **Budgets.** A binding's routes share one budget (`lineageCost`, the
-  membership counted once, `model/budgets.ts`): over it at creation, the
-  binding is refused. Summaries of the bound table never refuse it: what
+  membership counted once, `model/budgets.ts`), which nothing refuses a
+  chart for: `Budget.check()` is the one place that stops them. A chart's
+  configuration is checked when first used, before its routes build their
+  coverage or relations' indexes (`RowSelection.highlight` for mounts and
+  static exports, `RowLink`'s resolution as configurations change); the
+  channel's membership, which the count includes and the store's other
+  readers share, is read as it is. A stop is told once a chart and binding
+  (`tellerOf`, through `onError`, or the console for a static export),
+  however often the chart configures again or the binding is given again.
+  Routes outlive charts in the options that keep them, so they hold none:
+  a stop is a flag, not the error (which keeps the stack it was made on),
+  and a gesture's reporter goes when its chart releases the route.
+  Summaries of the bound table never refuse it either: what
   they would keep to follow the channel (`Mark.selectionIndexes`, a
   histogram's bins as it bins them, a violin's grids as it summarizes) is
   checked by the followers before they keep anything, and again as the
@@ -1175,11 +1186,11 @@ marks' tables come from ([Contributors](data.md#contributors)): a bar of
   within it again they follow. The routes are
   checked again per draw and per gesture (`RowLink.#checked`, for
   bindings that draw nothing) as tables' versions or the coverages' sums
-  change, past it the routes stop, let go of what they hold, report a
+  change; past it the routes stop, let go of what they hold, report a
   `"render"`-phase error once, and the description says so. A grid's
-  route checks as its bound table changes and reports through
-  `reportError`. Gestures of a stopped route hold what they walk only
-  while walking.
+  route checks when made and as its bound table changes, and reports
+  through `reportError`. Gestures of a stopped route hold what they walk
+  only while walking.
 - **Release.** Routes hold their coverages. Highlighting lets go of a
   resolution when the configuration changes and when it stops (the chart
   destroyed, the binding replaced), and a grid's route when the model is

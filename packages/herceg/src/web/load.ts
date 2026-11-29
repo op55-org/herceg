@@ -6,7 +6,10 @@ import type { LoadedSpec } from "../spec/load-with.ts";
 import { loadSpecWithFamilies } from "./families.ts";
 import { decodePayload } from "./payload.ts";
 
-/** Where a payload comes from: a URL to fetch, or its bytes. */
+/**
+ * Where a payload comes from: a URL to fetch, or its bytes.
+ * @experimental
+ */
 export type PayloadSource = string | URL | ArrayBuffer | ArrayBufferView;
 
 /**
@@ -16,6 +19,7 @@ export type PayloadSource = string | URL | ArrayBuffer | ArrayBufferView;
  * it draws has loaded. Rejects with a `ChartError` for a response that is
  * not a payload, a spec the engine refuses, or code that could not load,
  * and with the `signal`'s reason when it aborts.
+ * @experimental
  */
 export async function loadPayload(
   source: PayloadSource,

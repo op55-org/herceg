@@ -13,10 +13,16 @@ import type { GroupOp } from "../data/groups.ts";
 import type { SortKey } from "../data/order.ts";
 import type { PositionField, Schema } from "../data/table.ts";
 
-/** What a remote source's rows hold: numbers, times (epoch milliseconds), and categories. */
+/**
+ * What a remote source's rows hold: numbers, times (epoch milliseconds), and categories.
+ * @experimental
+ */
 export type GridFieldKind = "number" | "time" | "category";
 
-/** A record's key: a string, or a number that is a safe integer. */
+/**
+ * A record's key: a string, or a number that is a safe integer.
+ * @experimental
+ */
 export type RowKey = string | number;
 
 /**
@@ -24,6 +30,7 @@ export type RowKey = string | number;
  * is each record's own, unique and unchanging across queries; without one,
  * rows can be read and selected by condition, not one by one. `version`
  * changes when the fields do.
+ * @experimental
  */
 export interface GridSchema<S extends Schema = Schema> {
   readonly source: string;
@@ -37,6 +44,7 @@ export interface GridSchema<S extends Schema = Schema> {
  * field, its finite values); the others read a number or time field's
  * finite values: their sum (0 without any), mean, minimum, or maximum
  * (missing without any). Means, minimums, and maximums of times are times.
+ * @experimental
  */
 export type GridAggregate<F extends string = string> =
   | { readonly op: "count"; readonly field?: F; readonly as: string }
@@ -49,6 +57,7 @@ export type GridAggregate<F extends string = string> =
  * their siblings, by the keys that level has: aggregates order every level,
  * and a grouping field its own level and those below. Ties, and groups
  * without keys, go by their own grouping value, ascending, missing last.
+ * @experimental
  */
 export interface GridGrouping<F extends string = string> {
   readonly by: readonly F[];
@@ -64,6 +73,7 @@ export interface GridGrouping<F extends string = string> {
  * group when grouped), missing values last in either direction, categories
  * by their labels in UTF-16 code unit order, and ties by the source's key,
  * ascending (or an order the source keeps fixed, without one).
+ * @experimental
  */
 export interface GridQuery<F extends string = string> {
   readonly version: 1;
@@ -73,7 +83,10 @@ export interface GridQuery<F extends string = string> {
   readonly group?: GridGrouping<F>;
 }
 
-/** A query of a source with this schema, its fields checked by TypeScript. */
+/**
+ * A query of a source with this schema, its fields checked by TypeScript.
+ * @experimental
+ */
 export type GridQueryOf<S extends Schema> = GridQuery<PositionField<S>>;
 
 const QUERY_KEYS = new Set(["version", "source", "filter", "sort", "group"]);
@@ -87,6 +100,7 @@ const OPS = new Set<string>(["count", "sum", "mean", "min", "max"]);
  * unknown property, a field the schema lacks or an aggregate cannot read,
  * a filter that is not a true-or-false expression, and repeated names are
  * refused, so a server never ignores what it does not understand.
+ * @experimental
  */
 export function validateGridQuery<S extends Schema>(
   query: unknown,
@@ -183,7 +197,10 @@ export function checkJson(expression: Expression): void {
   if (Array.isArray(expression)) for (const operand of expression.slice(1)) checkJson(operand);
 }
 
-/** The fields a query reads: its filter's, sort keys', grouping fields, and aggregates'. */
+/**
+ * The fields a query reads: its filter's, sort keys', grouping fields, and aggregates'.
+ * @experimental
+ */
 export function queryFields(query: GridQuery): string[] {
   const fields = new Set<string>(expressionFields(query.filter));
   for (const { field } of query.sort ?? []) fields.add(field);

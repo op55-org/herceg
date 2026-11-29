@@ -60,6 +60,7 @@ export interface GridProps<S extends Schema = Schema, R extends Schema = S>
   grid?: HercegGrid<S, GridModel<S, R>> | null;
 }
 
+/** @experimental */
 export interface RemoteGridProps<S extends Schema = Schema>
   extends GridComponentProps<RemoteGridModel<S>> {
   /**

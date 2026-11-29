@@ -22,9 +22,13 @@ import {
   type WindowColumn,
 } from "./source.ts";
 
-/** A fixture value: a label, a finite number, null for missing, or an infinity spelled out. */
+/**
+ * A fixture value: a label, a finite number, null for missing, or an infinity spelled out.
+ * @experimental
+ */
 export type FixtureValue = string | number | null | { readonly number: "+infinity" | "-infinity" };
 
+/** @experimental */
 export interface FixtureColumn {
   readonly kind: GridFieldKind;
   readonly values: readonly FixtureValue[];
@@ -38,6 +42,7 @@ export interface FixtureColumn {
  * report on a window that ends the list and may leave null before; or the
  * errors any of which may refuse it. Requests of one query in a fixture
  * share a snapshot, the first starting it.
+ * @experimental
  */
 export interface FixtureRequest {
   readonly query: Omit<GridQuery, "version" | "source">;
@@ -54,6 +59,7 @@ export interface FixtureRequest {
  * Rows appended to the fixture's data between requests (where the driver
  * can): a later request naming the snapshot must answer as before or be
  * refused as "snapshot-expired".
+ * @experimental
  */
 export interface FixtureInsert {
   readonly insert: Readonly<Record<string, readonly FixtureValue[]>>;
@@ -71,6 +77,7 @@ export interface FixtureTotals {
   readonly expect: readonly FixtureValue[];
 }
 
+/** @experimental */
 export interface SourceFixture {
   readonly name: string;
   readonly topic: "missing" | "strings" | "time" | "groups" | "pagination";
@@ -81,7 +88,10 @@ export interface SourceFixture {
   readonly steps: readonly (FixtureRequest | FixtureInsert | FixtureTotals)[];
 }
 
-/** Where a server's tests install a fixture's rows, as a source named as they like. */
+/**
+ * Where a server's tests install a fixture's rows, as a source named as they like.
+ * @experimental
+ */
 export interface ConformanceDriver {
   install(fixture: SourceFixture): GridSource | Promise<GridSource>;
   /** Appends rows to an installed fixture's data; without it, insert steps are skipped. */
@@ -90,6 +100,7 @@ export interface ConformanceDriver {
   remove?(source: GridSource): void | Promise<void>;
 }
 
+/** @experimental */
 export interface ConformanceReport {
   readonly checked: number;
   readonly skipped: number;
@@ -687,7 +698,10 @@ const pagination: SourceFixture = {
   ],
 };
 
-/** Every fixture, by topic. */
+/**
+ * Every fixture, by topic.
+ * @experimental
+ */
 export const GRID_SOURCE_FIXTURES: readonly SourceFixture[] = [
   missing,
   strings,
@@ -701,6 +715,7 @@ export const GRID_SOURCE_FIXTURES: readonly SourceFixture[] = [
  * requests in order (those of one query from one snapshot), and compares
  * the windows' values (not their category codes or dictionaries) with the
  * fixture's.
+ * @experimental
  */
 export async function checkGridSource(
   driver: ConformanceDriver,

@@ -261,6 +261,13 @@ class _RowPlaces:
 _SPEC_VERSION = 1
 
 
+def _generator() -> dict[str, str]:
+    """What wrote a spec (its ``generator``), which readers name in their messages."""
+    from . import __version__  # set by the time a chart writes a spec
+
+    return {"name": "herceg", "version": __version__, "language": "python"}
+
+
 @refuses
 @dataclass(frozen=True)
 class Break:
@@ -4107,7 +4114,7 @@ def assemble_spec(
     tables others are made from (`origin`), and ordered tables' `orderBy`
     and `maxRows`, by name."""
     buffers: list[bytes] = []
-    spec: dict[str, Any] = {"version": _SPEC_VERSION, **options}
+    spec: dict[str, Any] = {"version": _SPEC_VERSION, "generator": _generator(), **options}
     for key, value in layout.items():
         spec[key] = (
             {k: v for k, v in value.items() if v is not None} if isinstance(value, dict) else value

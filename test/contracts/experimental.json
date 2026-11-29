@@ -1,0 +1,42 @@
+{
+  "about": "What is experimental at this release (docs/compatibility.md, Stability labels), which npm run contracts holds to the code: in TypeScript, every name of an entry in entries that the entry owns (not one of a stable entry's declarations it exports too, which keeps that entry's label) and every name in names carry @experimental in their declaration's doc comment (a Svelte component in its <!-- @component --> comment), and no other export does; in Python, the modules of modules and every function and class they own, and the names in names, start their docstrings with line, and no other public module or name does. internal lists entries outside the promise, whose names count as neither.",
+  "typescript": {
+    "entries": [
+      "herceg/grid/remote",
+      "herceg/grid/memory",
+      "herceg/grid/conformance",
+      "herceg/web",
+      "@herceg/react/grid/remote",
+      "@herceg/vue/grid/remote",
+      "@herceg/svelte/grid/remote"
+    ],
+    "names": {
+      "herceg": [
+        "custom",
+        "CustomDataOptions",
+        "CustomMark",
+        "CustomOptions",
+        "CustomSeries",
+        "CustomSpec",
+        "DataDrawContext",
+        "DrawContext",
+        "ShapeStyle",
+        "TextShapeStyle",
+        "lineage",
+        "SelectionLineage",
+        "InspectedCoverage"
+      ],
+      "herceg/spec": ["carryNodePositions"],
+      "herceg/pivot": ["PIVOT_LIMITS"],
+      "@herceg/react": ["Custom"],
+      "@herceg/vue": ["Custom"],
+      "@herceg/svelte": ["Custom"]
+    },
+    "internal": ["herceg/internal"]
+  },
+  "python": {
+    "line": "Experimental: may change in a minor release without a deprecation period.",
+    "modules": ["herceg.express", "herceg.web", "herceg.flask"],
+    "names": { "herceg": ["Coverage", "CoverageMeasure"] }
+  }
+}

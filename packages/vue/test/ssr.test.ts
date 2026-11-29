@@ -73,7 +73,7 @@ describe("server rendering", () => {
       { title: "Units", marks },
       { width: 600, height: 320, idPrefix: "release" },
     );
-    const initial = hydration({ ...snapshot, version: 2 as 1 });
+    const initial = hydration({ ...snapshot, release: "0.0.1" });
     const errors: ChartError[] = [];
     const App = defineComponent({
       setup: () => () =>
@@ -102,7 +102,7 @@ describe("server rendering", () => {
       { title: "Units", marks },
       { width: 600, height: 320, idPrefix: "thrown" },
     );
-    const initial = hydration({ ...snapshot, version: 2 as 1 });
+    const initial = hydration({ ...snapshot, release: "0.0.1" });
     const App = defineComponent({
       setup: () => () => h(Chart, { title: "Units", marks, initial, errorMode: "throw" }),
     });

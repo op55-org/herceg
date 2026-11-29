@@ -1,4 +1,6 @@
-"""Herceg charts in web pages served by Flask, Django, FastAPI, or anything else.
+"""Experimental: may change in a minor release without a deprecation period.
+
+Herceg charts in web pages served by Flask, Django, FastAPI, or anything else.
 
 Put the engine on the page once, then a fragment per chart::
 
@@ -97,7 +99,9 @@ class _Html(str):
 
 @dataclass(frozen=True)
 class AssetManifest:
-    """The files of herceg's script for web pages, in ``directory``: serve them
+    """Experimental: may change in a minor release without a deprecation period.
+
+    The files of herceg's script for web pages, in ``directory``: serve them
     all from one URL (``assets(base_url=...)``), with long-lived caching, as
     each file's name changes with its content."""
 
@@ -132,7 +136,9 @@ def manifest() -> AssetManifest:
 
 
 def asset_path(name: str) -> Path:
-    """The file of a web asset, by the name ``manifest()`` lists: for a route that
+    """Experimental: may change in a minor release without a deprecation period.
+
+    The file of a web asset, by the name ``manifest()`` lists: for a route that
     serves them. Other names raise ``FileNotFoundError``, so a route can answer 404."""
     if not isinstance(name, str):
         raise ChartError(
@@ -149,7 +155,9 @@ def asset_path(name: str) -> Path:
 
 
 def assets(base_url: str, *, nonce: str | None = None) -> str:
-    """The tags that load herceg's script, once per page (in its head, say):
+    """Experimental: may change in a minor release without a deprecation period.
+
+    The tags that load herceg's script, once per page (in its head, say):
     ``base_url`` is where the application serves the files of ``manifest()``,
     and ``nonce`` the page's Content Security Policy nonce."""
     if not isinstance(base_url, str) or not base_url.strip():
@@ -176,7 +184,9 @@ def fragment(
     nonce: str | None = None,
     data_url: str | None = None,
 ) -> str:
-    """The chart for a page that has ``assets()``: an element holding the
+    """Experimental: may change in a minor release without a deprecation period.
+
+    The chart for a page that has ``assets()``: an element holding the
     chart's spec and data, which herceg's script mounts. With ``data_url``, the
     data stays on the server: the script fetches the chart from that URL, a
     route returning ``payload(chart)``, and the fragment holds only the size
@@ -238,7 +248,9 @@ def fragment(
 
 
 def payload(chart: Chart) -> bytes:
-    """The chart as one binary payload, for a route a fragment's ``data_url``
+    """Experimental: may change in a minor release without a deprecation period.
+
+    The chart as one binary payload, for a route a fragment's ``data_url``
     names (``application/octet-stream``): the spec and its columns, which the
     browser views without parsing or copying."""
     _check_chart(chart, "web.payload")
@@ -255,51 +267,67 @@ def _check_chart(chart: Any, location: str) -> None:
 
 
 def selection(value: str | Mapping[str, Any] | None) -> ChartSelection | None:
-    """A selection a page posts back: a ``herceg:select`` event's
+    """Experimental: may change in a minor release without a deprecation period.
+
+    A selection a page posts back: a ``herceg:select`` event's
     ``detail.selection``, as JSON text or parsed; None for none."""
     return _read("web.selection", lambda value: decode_selection(checked("select", value)), value)
 
 
 def input_event(value: str | Mapping[str, Any]) -> InputEvent:
-    """A click as a page posts it back: a ``herceg:click`` event's ``detail``
+    """Experimental: may change in a minor release without a deprecation period.
+
+    A click as a page posts it back: a ``herceg:click`` event's ``detail``
     (where the pointer was, what it was on, and the data there), as JSON text
     or parsed."""
     return _read("web.input_event", decode_input_event, value)
 
 
 def inspection(value: str | Mapping[str, Any] | None) -> Inspection | None:
-    """The data clicked, as a page posts it back: a ``herceg:click`` event's
+    """Experimental: may change in a minor release without a deprecation period.
+
+    The data clicked, as a page posts it back: a ``herceg:click`` event's
     ``detail.inspection``, as JSON text or parsed; None off the data."""
     return _read("web.inspection", lambda value: decode_inspection(checked("click", value)), value)
 
 
 def viewport(value: str | Mapping[str, Any] | None) -> Viewport:
-    """A view a page posts back: a panel's, an entry of a ``herceg:viewport``
+    """Experimental: may change in a minor release without a deprecation period.
+
+    A view a page posts back: a panel's, an entry of a ``herceg:viewport``
     event's ``detail.views``, as JSON text or parsed."""
     return _read("web.viewport", lambda value: decode_viewport(checked("viewport", value)), value)
 
 
 def select_event(value: str | Mapping[str, Any]) -> SelectEvent:
-    """A ``herceg:select`` event's ``detail`` as a page posts it back, JSON
+    """Experimental: may change in a minor release without a deprecation period.
+
+    A ``herceg:select`` event's ``detail`` as a page posts it back, JSON
     text or parsed: the selection, None once cleared, and what it belongs to."""
     return _read("web.select_event", decode_select_event, value)
 
 
 def viewport_event(value: str | Mapping[str, Any]) -> ViewportEvent:
-    """A ``herceg:viewport`` event's ``detail`` as a page posts it back, JSON
+    """Experimental: may change in a minor release without a deprecation period.
+
+    A ``herceg:viewport`` event's ``detail`` as a page posts it back, JSON
     text or parsed: one change of view, as ``widget.on_viewport`` hears it."""
     return _read("web.viewport_event", decode_viewport_event, value)
 
 
 def edge(value: str | Mapping[str, Any]) -> ViewEdge:
-    """A ``herceg:edge`` event's ``detail`` as a page posts it back, JSON text
+    """Experimental: may change in a minor release without a deprecation period.
+
+    A ``herceg:edge`` event's ``detail`` as a page posts it back, JSON text
     or parsed: the view came near an end of what the chart's limits let a
     scale show, as ``widget.on_edge`` hears it."""
     return _read("web.edge", decode_edge, value)
 
 
 def visibility(value: str | Mapping[str, Any]) -> VisibilityState:
-    """A ``herceg:visibility`` event's ``detail`` as a page posts it back, JSON
+    """Experimental: may change in a minor release without a deprecation period.
+
+    A ``herceg:visibility`` event's ``detail`` as a page posts it back, JSON
     text or parsed: what the chart's legends hide, as ``widget.visibility``
     holds it."""
     return _read("web.visibility", decode_visibility, value)

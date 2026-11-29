@@ -17,6 +17,8 @@ def test_snapshots_are_json_with_the_runtime_markup():
     snapshot = chart().to_snapshot(id_prefix="sales", width=480, height=240)
     assert json.loads(json.dumps(snapshot)) == snapshot
     assert snapshot["version"] == 1
+    # Only this release hydrates it: the engine bundled with this package.
+    assert snapshot["release"] == hg.__version__
     assert (snapshot["width"], snapshot["height"]) == (480, 240)
     assert (snapshot["locale"], snapshot["timeZone"], snapshot["measure"]) == (
         "en-US",

@@ -52,7 +52,9 @@ _LEVELS: dict[str, float] = {"ci": 95, "pi": 95, "se": 1, "sd": 1}
 
 
 class ExpressOptions(HelperOptions, total=False):
-    """The options of the express functions that draw one plot: the chart's,
+    """Experimental: may change in a minor release without a deprecation period.
+
+    The options of the express functions that draw one plot: the chart's,
     as a helper takes them, and ``panel``, a panel of another chart (from
     ``chart.columns()``, ``rows()``, ``grid()``, or ``mosaic()``) to draw the
     plot in, which returns that chart."""
@@ -62,7 +64,9 @@ class ExpressOptions(HelperOptions, total=False):
 
 @dataclass(frozen=True)
 class Statistics:
-    """What an express chart computed, from ``hx.statistics(chart)``.
+    """Experimental: may change in a minor release without a deprecation period.
+
+    What an express chart computed, from ``hx.statistics(chart)``.
 
     ``tables`` holds the computed tables by name (the chart's marks draw
     them), each a mapping of column names to NumPy arrays; category columns
@@ -87,7 +91,9 @@ _PANEL_RECORDS: weakref.WeakKeyDictionary[Chart, dict[str, Statistics]] = (
 
 
 def statistics(chart: Chart, panel: Panel | str | None = None) -> Statistics:
-    """The statistics an express function computed for ``chart``, or with
+    """Experimental: may change in a minor release without a deprecation period.
+
+    The statistics an express function computed for ``chart``, or with
     ``panel`` (a panel or its id), for the plot it drew in that panel."""
     _check_express_chart(chart, "hx.statistics")
     if panel is not None:
@@ -434,7 +440,9 @@ def call_of(chart: Chart) -> Call | None:
 
 
 def recompute(chart: Chart, data: Any) -> Chart:
-    """A new chart made as ``chart`` was, by the same express function with
+    """Experimental: may change in a minor release without a deprecation period.
+
+    A new chart made as ``chart`` was, by the same express function with
     the same arguments and seed, from ``data``: its estimates, fits, and
     densities are computed again, and marks added to ``chart`` after the
     function made it are added again, reading the new chart's table where

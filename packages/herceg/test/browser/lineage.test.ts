@@ -3,21 +3,23 @@
 // selects the rows behind the bar, and its keyboard text and description
 // say how many of them the channel holds.
 import "./interactive.ts";
-import { describe, expect } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { sum } from "../../src/data/aggregations.ts";
+import { col } from "../../src/data/expr.ts";
 import { groupRows } from "../../src/data/groups.ts";
 import { rowView } from "../../src/data/row-view.ts";
-import { type SelectionStore, selectionStore } from "../../src/data/selection.ts";
+import { type SelectionStore, selectionStore, selectWhere } from "../../src/data/selection.ts";
 import { type Schema, type Table, table } from "../../src/data/table.ts";
-import type { Chart } from "../../src/dom/chart.ts";
+import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { point } from "../../src/marks/point.ts";
 import { lineage } from "../../src/model/lineage-kit.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
+import type { ChartError } from "../../src/spec/errors.ts";
 import { contractTest } from "../helpers/contracts.ts";
-import { modelOf } from "./helpers.ts";
-import { frame, host, key, MOUSE, mount } from "./interaction/helpers.ts";
+import { collectUntilGone, modelOf, whatHolds } from "./helpers.ts";
+import { frame, host, key, MOUSE, mount, mountNow } from "./interaction/helpers.ts";
 
 /** Sales of three regions, North's revenue 10 + 20 + 30, South's 5 + 15, East's 40. */
 function sales() {
@@ -119,4 +121,93 @@ describe("a bar of groups bound to its source's store", () => {
     },
     "follows a brush of its source, and a click on it selects the rows behind it",
   );
+});
+
+describe("a binding past its budget when the chart is made", () => {
+  /** A bar of 100 groups of 20,000 rows, bound through lineage with `budget`, the source's channel holding some. */
+  const options = (budget?: number, effect: "highlight" | "none" = "highlight"): ChartOptions => {
+    const n = 20_000;
+    const source = table(
+      {
+        g: Array.from({ length: n }, (_, i) => `g${i % 100}`),
+        v: Float64Array.from({ length: n }, (_, i) => i % 7),
+      },
+      { name: "sales" },
+    );
+    const store = selectionStore(source);
+    store.set("days", selectWhere(col("v").lt(3)));
+    const groups = groupRows(rowView(source), { by: ["g"], ops: { v: sum("v") } });
+    return {
+      marks: [bar(groups.table as unknown as Table, { x: "g", y: "v" })],
+      rowSelection: rowSelection({ store, channel: "days", lineage, budget, effect }),
+    };
+  };
+
+  it("draws without highlighting through lineage, telling onError once whatever it draws again", async () => {
+    const errors: ChartError[] = [];
+    // Its tooltips' code loads after the first frame, which configures the chart again.
+    const chart = mountNow({ ...options(1000), onError: (error) => errors.push(error) });
+    await chart.ready;
+    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({
+      code: "unsupported",
+      path: "rowSelection.budget",
+      phase: "render",
+    });
+    expect(new Set(parts(chart))).toEqual(new Set([""]));
+    // Updated, hovered, and clicked, it says no more.
+    chart.update({ title: "Sales" });
+    chart.render();
+    const { plot } = chart.getPanels()[0]!;
+    pointer(chart, "pointermove", plot.x + 3, plot.y + plot.height - 2);
+    pointer(chart, "pointerdown", plot.x + 3, plot.y + plot.height - 2);
+    pointer(chart, "pointerup", plot.x + 3, plot.y + plot.height - 2);
+    await frame();
+    expect(new Set(parts(chart))).toEqual(new Set([""]));
+    expect(errors).toHaveLength(1);
+    // The default budget, 16 bytes a row, holds it: its bars draw their selected parts.
+    const lit = await mount({ ...options(), onError: (error) => errors.push(error) });
+    expect(parts(lit)).toContain("lower");
+    expect(errors).toHaveLength(1);
+  });
+
+  it.each(["highlight", "none"] as const)(
+    "lets go of a chart destroyed while its options are kept (effect %s)",
+    async (effect) => {
+      // The chart's configuration is these options, whose selection keeps its routes by it.
+      const kept: ChartOptions = { ...options(1000, effect), renderer: "svg", onError: () => {} };
+      // Made in a function of its own, so that nothing on the stack holds the chart.
+      const chart = await (async () => {
+        const made = createChart(host(), kept);
+        for (let loading = made.loading; loading; loading = made.loading) await loading;
+        // A click walks its routes too.
+        const { plot } = made.getPanels()[0]!;
+        pointer(made, "pointerdown", plot.x + 3, plot.y + plot.height - 2);
+        pointer(made, "pointerup", plot.x + 3, plot.y + plot.height - 2);
+        await frame();
+        made.destroy();
+        return new WeakRef(made);
+      })();
+      await collectUntilGone([chart]);
+      const holders = await whatHolds([chart]);
+      expect(chart.deref(), holders).toBeUndefined();
+      // The options, and the routes their selection keeps, outlive it.
+      expect(kept.rowSelection).toBeDefined();
+    },
+  );
+
+  it("tells the console once where nothing listens", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const chart = await mount(options(1000));
+      await chart.ready;
+      chart.update({ title: "Sales" });
+      chart.render();
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(logged.mock.calls[0]![0]).toMatchObject({ code: "unsupported", phase: "render" });
+    } finally {
+      logged.mockRestore();
+    }
+  });
 });

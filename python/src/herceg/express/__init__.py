@@ -1,4 +1,6 @@
-"""herceg.express: Seaborn's statistical charts in one call.
+"""Experimental: may change in a minor release without a deprecation period.
+
+herceg.express: Seaborn's statistical charts in one call.
 
 ::
 

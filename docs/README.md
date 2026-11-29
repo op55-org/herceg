@@ -44,6 +44,7 @@ The topic guides above show Python beside TypeScript.
 | --- | --- |
 | [Capability matrix](capabilities.md) | Every mark's capabilities on every surface, generated from tested declarations |
 | [Comparison](comparison.md) | Herceg against ECharts, TanStack Charts, Chart.js, Plotly, and others, with benchmark results |
+| [Compatibility](compatibility.md) | What versions promise: stability labels, the spec format's versions, other formats, mixing releases, supported environments |
 | [Roadmap](roadmap.md) | Planned work |
 | [Architecture](architecture.md) | Vocabulary, pipeline, and subsystem design |
 | [Contributing](contributing.md) | Building, testing, contracts, and documentation conventions |

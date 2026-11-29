@@ -75,7 +75,7 @@ One name per concept, used the same way in code and docs.
 | **Pointer overlay** | The live chart's `<svg>` over its marks and axes where pointer and keyboard feedback draws (crosshairs, the points read, the item outline, the keyboard's ring, brushes, controls' outlines), so a hover repaints it alone: made the first time something draws there, `aria-hidden`, and passing the pointer through. Exports and server snapshots have none. |
 | **Chart** | A mounted, interactive chart in the browser (`createChart`), and the handle applications hold to it (`Chart`). |
 | **Snapshot** | A chart rendered without a DOM (`renderToSnapshot`, `specToSnapshot`, Python's `to_snapshot`): its markup, and as JSON what hydration checks the markup against. |
-| **Hydration** | A browser chart taking a snapshot's markup over without drawing it again (`hydrateChart`, or `hydration(snapshot)` as the adapters' `initial`). A snapshot of another format version, or markup or fonts it does not match, is refused with a `ChartError` (`load-failed`). |
+| **Hydration** | A browser chart taking a snapshot's markup over without drawing it again (`hydrateChart`, or `hydration(snapshot)` as the adapters' `initial`). A snapshot of another release (its `release`), or markup or fonts it does not match, is refused with a `ChartError` (`load-failed`). |
 | **Revision** | The count of a chart's changes of options, data, and state (`chart.revision`), which state events carry with their **cause** (`ChangeCause`) and frames with what they drew. A view's `viewRevision` counts changes of view alone. |
 | **Ordered table** | A table kept in ascending order of a number or time field (`orderedTable`): rows that arrive late merge into place, keeping their identity. |
 | **Change journal** | A table's last 16 changes, kept from the first time a reader asks (`changesSince`, `data/changes.ts`): a reader that reads the table as it draws (a heatmap) adds them up from the version it last read, to patch what changed; a reader further behind, or a reset, builds again. |
@@ -89,7 +89,7 @@ One name per concept, used the same way in code and docs.
 | **Membership** | Which rows of a selection store's table its channel holds, a byte per row, with its selected count (`membershipOf`): shared by the readers of one store and channel. Its **membership history** gives a reader what changed since its cursor (`historyOf`): the rows that left and joined, or that it must count again. |
 | **Coverage** | What a channel holds of each target's contributors through a contributor relation (`coverageOf`): the selected and all of them, a state (`"none"`, `"partial"`, `"all"`), and where a target's field is one aggregate step over a field of the ancestor, its **measure**: the selected rows' own count, sum, mean, quantile, or other statistic, beside the target's value. A bar of a count, or of a sum without negative contributions, draws its selected part from its base, other statistics the selected rows' own over the dimmed whole, and the rest the partial look. |
 | **Partial look** | How a mark draws a target some of whose contributors a channel holds where no selected part or statistic can be drawn (`partial`; Python's `partial=`): by default its unselected look with an edge or ring in its color, 1.5 px. |
-| **Budget** | The bytes a row-selection binding may keep beside the tables to follow its channel (`budget`): routes through lineage, and summaries following the channel's changes; by default 16 a row of the bound table or 64 KiB, whichever is more. Past it, a binding through lineage is refused when made, or stops highlighting and says so as tables grow; summaries count by a pass and report it once. |
+| **Budget** | The bytes a row-selection binding may keep beside the tables to follow its channel (`budget`): routes through lineage, and summaries following the channel's changes; by default 16 a row of the bound table or 64 KiB, whichever is more. Past it, when the chart is made or as tables grow, a binding through lineage stops highlighting and says so once; summaries count by a pass and report it once. A resource limit ([Compatibility](compatibility.md#resource-limits)). |
 | **Grid** | A mounted grid in the browser (`createGrid`) showing a row view's rows, or its row groups as header rows each followed by its groups below (or its rows) when expanded, or a row pivot's rows (`createPivotGrid`), or a grid source's rows (`createRemoteGrid`), drawn from a grid model (`GridModel`, `RemoteGridModel`), which holds its columns, scroll position, expansion, focus, and selection without a DOM. |
 | **Grid query** | What a remote grid asks of a grid source, as portable JSON (`GridQuery`): a filter expression, sort keys, and optionally groups with aggregates; never layout or interaction. |
 | **Grid source** | Rows that live elsewhere (a server, a worker) behind `GridSource`: it answers a grid query in windows of typed columns, from a snapshot the query's first answer starts. |
@@ -169,9 +169,17 @@ formats, field displays, and expression trees; no functions or typed arrays.
   what a JSON Schema cannot say (field kinds, references, cross-option
   rules) stays the validator's and is listed in the schema's description
   ([Export](guide/export.md#schema-and-capabilities-for-editors)).
-- **Version.** Specs carry `version: 1` (`SPEC_VERSION`); the loader
-  refuses later versions. The format changes in place until the first
-  published release, from which its compatibility promise starts.
+- **Version.** Specs carry `version: 1` (`SPEC_VERSION`), what a spec
+  without one means; the validator checks it first, so every way in
+  (`validateSpec`, `loadSpec`, static exports, `herceg/web` before it picks
+  code) refuses a later version whatever `unknown` says, with code
+  `unsupported` and a message naming the version the spec needs and this
+  release (`VERSION`). A spec may name its writer (`generator`, which
+  Python's `to_spec()` writes) for that message, and its editor's schema
+  (`$schema`); the loader drops both, and options given in code have
+  neither. Snapshots carry the exact release (`release`), and
+  `capabilities.json` its structure's `formatVersion`. What each format
+  promises across releases is in [Compatibility](compatibility.md).
 - **Contracts** keep the spec, the mark functions, the adapters, and
   Python in step ([Contributing](contributing.md#contracts)).
 

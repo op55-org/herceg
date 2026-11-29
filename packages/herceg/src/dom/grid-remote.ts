@@ -12,13 +12,17 @@ import type { RemoteGridModel, RemoteGridRow, RemoteGridStatus } from "../grid/r
 import { Grid, type GridExtras, type GridOptions } from "./grid.ts";
 import { setAttribute } from "./grid-place.ts";
 
+/** @experimental */
 export interface RemoteGridOptions<S extends Schema = Schema>
   extends Omit<GridOptions<S, RemoteGridModel<S>>, "model"> {
   /** What the grid shows, made with `createRemoteGridModel`; the application owns it. */
   model: RemoteGridModel<S>;
 }
 
-/** A remote grid (`createRemoteGrid`): a `Grid` whose model is a remote grid model. */
+/**
+ * A remote grid (`createRemoteGrid`): a `Grid` whose model is a remote grid model.
+ * @experimental
+ */
 export type RemoteGrid<S extends Schema = Schema> = Grid<S, RemoteGridModel<S>>;
 
 const INSTRUCTIONS =
@@ -32,7 +36,10 @@ const CSS = `.herceg-grid [data-state] [aria-colindex]{color:var(--hg-muted)}
 .herceg-grid .hg-status[hidden]{display:none}
 .herceg-grid .hg-status button{font:inherit}`;
 
-/** A remote grid in `container`, which should have a height; see `Grid`. */
+/**
+ * A remote grid in `container`, which should have a height; see `Grid`.
+ * @experimental
+ */
 export function createRemoteGrid<S extends Schema>(
   container: HTMLElement,
   options: RemoteGridOptions<S>,
