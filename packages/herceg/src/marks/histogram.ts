@@ -66,7 +66,10 @@ import {
   seriesKey,
 } from "./mark.ts";
 import { isRowView, type MarkRows, rowAt, rowCount, rowsOf } from "./rows.ts";
+import type { CountedParts } from "./selected-counts.ts";
 import type { Series } from "./series.ts";
+import { countedBytes, SUMMARY_BUDGET } from "./summary-budget.ts";
+import { type Followed, Following } from "./summary-following.ts";
 
 interface HistogramStyle<S extends Schema> extends SelectionLooks {
   /** Approximate bin count, fixed width/start, or exact finite increasing edges (2–1001). */
@@ -248,6 +251,10 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
   readonly #bins = new WeakMap<NumericArray, Bins>();
   /** What each series drawn highlighted holds of the selection, for its tooltips. */
   readonly #selected = new WeakMap<Series, Picked>();
+  /** The bins of every series counted with a series' counts, by its counts (see `#collect`). */
+  readonly #sets = new WeakMap<Float64Array, CountedParts>();
+  /** Once a store's selection changes, its rows are counted by what changed. */
+  readonly #following = new Following();
   /** The bin each rectangle of a geometry drawn is (see `partOf`). */
   readonly #drawnBins = new WeakMap<Geometry, Uint32Array>();
   /** The edges series were last counted in, for what bins group by (see `groupsOf`). */
@@ -622,18 +629,16 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
    * and normalization stay the whole's, so the selected part is the bar
    * the selected rows would make, inside the bar of all of them.
    */
-  selectedGeometry(
-    series: readonly Series[],
-    _frame: Frame,
-    drawing: SelectionDrawing,
-  ): Geometry[] {
+  selectedGeometry(series: readonly Series[], frame: Frame, drawing: SelectionDrawing): Geometry[] {
     const horizontal = this.#horizontal;
     const bars = (this.spec.element ?? "bars") === "bars";
     const lit: Series[] = [];
     const dimmed: Series[] = [];
+    const { selected } = drawing;
+    const followed = this.#following.of(frame.owner, selected, drawing.membership);
     for (const s of series) {
       const bins = this.#binsOf(s);
-      const picked = this.#picked(bins, drawing.selected);
+      const picked = this.#picked(bins, selected, followed);
       this.#selected.set(s, picked);
       const values = s.values;
       const [tops, bases] = horizontal ? [s.x, s.x0] : [s.y, s.y0];
@@ -646,12 +651,16 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
       const top = Float64Array.from(tops);
       const none = new Uint8Array(s.length);
       const whole = new Uint8Array(s.length);
-      let selected = 0;
-      let all = 0;
+      const cumulative = this.spec.cumulative;
+      let [held, all, heldRows, allRows] = [0, 0, 0, 0];
       for (let b = 0; b < s.length; b++) {
-        selected = (this.spec.cumulative ? selected : 0) + picked.weights[b]!;
-        all = (this.spec.cumulative ? all : 0) + bins.counts[b]!;
-        const share = all > 0 ? selected / all : 0;
+        held = (cumulative ? held : 0) + picked.weights[b]!;
+        all = (cumulative ? all : 0) + bins.counts[b]!;
+        heldRows = (cumulative ? heldRows : 0) + picked.rows[b]!;
+        allRows = (cumulative ? allRows : 0) + picked.all[b]!;
+        // Every row selected is the whole bar, whatever order its weights were summed in.
+        const share =
+          heldRows === 0 ? 0 : heldRows >= allRows ? 1 : all > 0 ? Math.min(1, held / all) : 0;
         middle[b] = (bases ? bases[b]! : 0) + values[b]! * share;
         const empty = values[b] === 0;
         none[b] = share > 0 && !empty ? 0 : 1;
@@ -679,7 +688,7 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
    * counted, binning the selected ones, kept while the selection and the
    * counts are the same.
    */
-  #picked(bins: Bins, selected: Uint8Array): Picked {
+  #picked(bins: Bins, selected: Uint8Array, followed: Followed | undefined): Picked {
     let byCounts = picks.get(selected);
     if (!byCounts) {
       byCounts = new WeakMap();
@@ -695,9 +704,44 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
       all = this.#inBins(bins, undefined, weights).rows;
       this.#binnedRows.set(bins.counts, all);
     }
-    const picked = { ...this.#inBins(bins, selected, weights), all };
+    const set = followed && this.#sets.get(bins.counts);
+    const held = set
+      ? followed!.followers.partCounts(set, bins.counts, followed!.membership, selected)
+      : this.#inBins(bins, selected, weights);
+    const picked = { ...held, all };
     byCounts.set(bins.counts, picked);
     return picked;
+  }
+
+  readonly summaryBudget = SUMMARY_BUDGET;
+  /**
+   * Each row's bin and each bin's counts, kept once its selection changes:
+   * of the chart's bins in `zone`, binned now if not yet, as its first frame
+   * bins them.
+   */
+  selectionIndexes(zone: TimeZone): number {
+    let bins = 0;
+    for (const { counts } of this.#binsIn(zone).counted) bins += counts.length;
+    return countedBytes(this.table.length, bins);
+  }
+
+  /**
+   * Registers the bins of one chart's series, counted together, as parts of
+   * one set of items, which a store selection's rows are counted in once it
+   * changes (selected-counts.ts' `partCounts`).
+   */
+  #collect(entries: readonly { readonly counted: Counted; readonly edges: Float64Array }[]) {
+    const weights = this.#weights();
+    const set: CountedParts = {
+      parts: entries.map(({ counted, edges }) => ({
+        key: counted.counts,
+        items: counted.counts.length,
+        forEach: (visit) => this.#eachBinned({ ...counted, edges }, undefined, weights, visit),
+      })),
+      version: this.table.version,
+      ...(weights && { weight: (position: number) => weights[position]! }),
+    };
+    for (const { counted } of entries) this.#sets.set(counted.counts, set);
   }
 
   /**
@@ -705,13 +749,30 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
    * `selected` holds, or every row the series counted.
    */
   #inBins(
-    { edges, rows, code }: Bins,
+    bins: Bins,
     selected: Uint8Array | undefined,
     weights: NumericArray | undefined,
   ): { rows: Float64Array; weights: Float64Array } {
-    const count = Math.max(0, edges.length - 1);
+    const count = Math.max(0, bins.edges.length - 1);
     const [held, weighed] = [new Float64Array(count), new Float64Array(count)];
-    if (count === 0) return { rows: held, weights: weighed };
+    this.#eachBinned(bins, selected, weights, (at, _row, weight) => {
+      held[at]!++;
+      weighed[at]! += weight;
+    });
+    return { rows: held, weights: weighed };
+  }
+
+  /**
+   * Calls `visit` with each of a series' rows a bin counts (of those
+   * `selected` holds, with it), its bin, and its weight.
+   */
+  #eachBinned(
+    { edges, rows, code }: Bins,
+    selected: Uint8Array | undefined,
+    weights: NumericArray | undefined,
+    visit: (bin: number, row: number, weight: number) => void,
+  ): void {
+    if (edges.length < 2) return;
     const values = this.table.numbers(this.#field as never);
     const codes = code < 0 ? undefined : this.table.categories(this.spec.series as never).codes;
     const step = this.#explicit ? 0 : evenStep(edges);
@@ -724,11 +785,8 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
       if (!(weight >= 0 && weight < Infinity)) continue;
       const value = values[row]!;
       const at = step > 0 ? evenBinOf(edges, step, value) : binOf(edges, value);
-      if (at < 0) continue;
-      held[at]!++;
-      weighed[at]! += weight;
+      if (at >= 0) visit(at, row, weight);
     }
-    return { rows: held, weights: weighed };
   }
 
   /**
@@ -1131,6 +1189,7 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     const edges = this.#edges(finiteRange(values, rows.positions), zone);
     const binned = { edges, centers: centersOf(edges), counted: this.#countSources(edges) };
     this.#binned.set(zone, { ...binned, rows });
+    this.#collect(binned.counted.map((counted) => ({ counted, edges })));
     return binned;
   }
 
@@ -1177,6 +1236,8 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
       bins,
       counted: rows.map((panel, p) => this.#countRows(bins[groupOf[p]!]!.edges, panel, slots)),
     };
+    // Facet panels' bars count a selection by a pass, as other summaries'
+    // panels do: following it would keep a set of items a split.
     this.#panels.set(key, counts);
     return counts;
   }

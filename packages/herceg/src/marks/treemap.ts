@@ -31,6 +31,7 @@ import {
 import { definedFields } from "./line.ts";
 import { type ChartMark, DIM, frozen, type MARK } from "./mark.ts";
 import { refuseValues } from "./still.ts";
+import { SUMMARY_BUDGET } from "./summary-budget.ts";
 import { checkTooltip, type TreeTooltip } from "./tooltip-fields.ts";
 import { count, drillControls, TreeData, type TreeView, where } from "./tree-data.ts";
 import { TreeLabels } from "./tree-labels.ts";
@@ -113,6 +114,12 @@ export class TreemapMark implements LayoutMark {
   /** Clicks and Enter drill into nodes with `interaction.zoom`, and charts select their rows. */
   readonly interactions = ["zoom"] as const;
   readonly selects = true;
+
+  readonly summaryBudget = SUMMARY_BUDGET;
+  /** Each row's node and each node's counts, kept once a store selection changes. */
+  selectionIndexes(): number {
+    return this.#data.selectionIndexes();
+  }
   readonly #data: TreeData;
   readonly #paint: TreePaint;
   readonly #labels: TreeLabels;
@@ -280,6 +287,8 @@ export class TreemapMark implements LayoutMark {
         data.hiddenGroups(frame.id, hidden),
         shown,
         frame.covered?.(this.table),
+        frame.membership?.(this.table),
+        frame.owner,
       );
     const share = (node: number) => (counts && !container[node] ? data.shareOf(counts, node) : 1);
     // Parents first, so their children are drawn over them; then by color
@@ -434,6 +443,7 @@ export class TreemapMark implements LayoutMark {
         px: x! + w! / 2,
         py: y! + h! / 2,
         outline: `M${n(x!)} ${n(y!)}h${n(w!)}v${n(h!)}h${n(-w!)}Z`,
+        coverage: data.coverageOf(counts, node),
       };
     };
     const inside = (node: number, px: number, py: number) => {

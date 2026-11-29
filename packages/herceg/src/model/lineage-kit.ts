@@ -10,12 +10,18 @@
 //   along a position axis writes a condition there where every derivation
 //   between rewrites it (data/lineage.ts), its items' contributors
 //   otherwise; a brush along an axis of aggregates is refused.
-// - Bars draw a target's selected part from its base where its field is a
-//   count or sum of the bound table's rows none of whose contributions is
-//   below zero (the histogram's rule); a target some of whose contributors
-//   are selected draws in the partial look otherwise. Every other mark
-//   draws targets all of whose contributors are selected as selected, none
-//   as unselected, and the others in the partial look.
+// - Bars and areas draw a target's selected part from its base where its
+//   field is a count or sum of the bound table's rows none of whose
+//   contributions is below zero (the histogram's rule). Where it is another
+//   aggregate of a field of theirs (a mean, an extreme, a quantile, a
+//   deviation), its selected rows' own statistic draws over the dimmed
+//   whole: a bar 0.6 as wide, a second point, a second line with gaps
+//   where none is selected (lines draw counts and sums so too). A target
+//   some of whose contributors are selected draws in the partial look
+//   otherwise; all, as selected; none, as unselected.
+// - Summaries (histograms, box plots, heatmaps) draw a filter's or sort's
+//   rows as the bound table's, each being one of them; over other tables
+//   they are refused.
 // - Budgets: what a binding's routes build is counted before it is made,
 //   and again as tables grow; past it, the binding stops highlighting.
 
@@ -35,7 +41,7 @@ import {
   selectWhere,
 } from "../data/selection.ts";
 import type { Table } from "../data/table.ts";
-import { copiedFrom } from "../marks/drawn.ts";
+import { copiedFrom, tracing } from "../marks/drawn.ts";
 import { heldText, type LayoutMark } from "../marks/layout-mark.ts";
 import type { Frame, Mark, MarkKey } from "../marks/mark.ts";
 import { rowField } from "../marks/row-bindings.ts";
@@ -49,8 +55,8 @@ import type {
   SelectionLooks,
   SeriesSelection,
 } from "../spec/state.ts";
+import { budgetRefusal } from "./budgets.ts";
 import {
-  budgetRefusal,
   type Coverage,
   coverageOf,
   type LineageCost,
@@ -80,6 +86,8 @@ export interface InspectedCoverage extends TargetCoverage {
  */
 export interface RowsCoverage {
   readonly key: Uint8Array;
+  /** The bound channel. */
+  readonly channel: string;
   selected(row: number, field?: string): number;
   total(row: number, field?: string): number;
   /**
@@ -103,6 +111,12 @@ export interface LineageRoute {
   readonly stopped: ChartError | null;
   /** Checks what it holds against its binding's budget as tables grew: the refusal once it passes, else null. */
   check(): ChartError | null;
+  /**
+   * The bytes its binding's routes keep (see `lineageCost`), the membership
+   * with its transitions counted once: summaries of the bound table follow
+   * its channel within what the budget leaves them.
+   */
+  required(): number;
   /**
    * Where a refusal found as the tables a gesture walked change goes: the
    * chart's `onError` once a chart's gestures walk it; `reportError` by default.
@@ -172,7 +186,7 @@ export interface LineageHighlight {
 /** The kit, as `lineage` is at run time. */
 export interface LineageKit {
   route(target: Table, bound: RouteBinding, readers: readonly Reader[]): LineageRoute;
-  /** Refuses `routes` of one binding past its budget, which they then share. */
+  /** Refuses `routes` of one binding past its budget, which they share. */
   admit(routes: readonly LineageRoute[], bound: RouteBinding): void;
   /** Refuses `reader`'s table, which reaches bindings of `nearest` and of `further`. */
   ambiguous(reader: Reader, nearest: Table, further: Table): never;
@@ -223,7 +237,7 @@ type GridMode = "only" | "toggle" | "range" | "addRange";
  * some of whose contributors are selected (in the partial look), and split
  * bars' lit lower parts, dimmed upper parts, and labels.
  */
-type Part = "off" | "on" | "partial" | "lower" | "upper" | "labels";
+type Part = "off" | "on" | "partial" | "lower" | "upper" | "labels" | "under" | "statistic";
 
 /** The fields a mark places at `key` of its spec: one, a list, a coordinate's, or none (a value). */
 function fieldsAt(mark: Mark | LayoutMark, key: string): string[] {
@@ -347,16 +361,18 @@ class Budget {
   refusal(phase?: "render"): ChartError | null {
     const { bound } = this;
     const [first] = this.routes;
-    const source = bound.table;
+    const target = first
+      ? named(first.target, bound.fixed ? "the view's table" : "the chart's table")
+      : "";
+    const source = named(bound.table, "the bound table");
     return budgetRefusal(
       { required: this.required() },
       bound.budget,
       {
-        target: first
-          ? named(first.target, bound.fixed ? "the view's table" : "the chart's table")
-          : "",
-        source: named(source, "the bound table"),
-        rows: source.length,
+        what: `${target} through ${source}`,
+        source,
+        rows: bound.table.length,
+        instead: `${bound.fixed ? "" : "give a larger budget, or "}bind a store of ${target}`,
         at: bound.at,
         fixed: !!bound.fixed,
       },
@@ -408,10 +424,14 @@ class Route implements LineageRoute {
     for (const { mark, name } of readers) {
       const of = named(target);
       // Summaries draw statistics of positions that are not the table's rows
-      // (bins, groups), and merges of rows: what they draw selected is their own.
+      // (bins, groups), and merges of rows: what they draw selected is their
+      // own, so they read the table's rows as the bound table's only where
+      // each is one of its rows (a filter's, a sort's).
       const layout = "layout" in mark && mark.layout;
-      const series = mark as Mark;
-      const summary = !layout && !!(series.summarizes || series.selectedGeometry);
+      // Every field of the table, as summaries read more than their values (bins, colors, ends).
+      const gather =
+        relation.single && target.fields().every((f) => relation.classOf(f as string) === null);
+      const summary = summarizing(mark) && !gather;
       // Layout items add their rows' counts, which rows sharing contributors would count twice.
       const shared = layout && !relation.partition;
       if (summary || shared)
@@ -429,6 +449,10 @@ class Route implements LineageRoute {
 
   check(): ChartError | null {
     return this.budget?.check() ?? null;
+  }
+
+  required(): number {
+    return this.budget?.required() ?? this.cost().required;
   }
 
   cost(): LineageCost {
@@ -699,7 +723,9 @@ class Route implements LineageRoute {
     field: string | undefined,
     measure: Measure | undefined,
   ): number | undefined {
-    if (!measure || field === undefined) return undefined;
+    // Only counts and sums are parts of their whole; other statistics are drawn as their own.
+    if (!measure || field === undefined || (measure.op !== "count" && measure.op !== "sum"))
+      return undefined;
     // Measured first: the coverage keeps sums, and with them negatives, from then on.
     const measured = coverage.measure(target, field);
     if (measure.op === "sum" && coverage.negatives(target) > 0) return undefined;
@@ -710,7 +736,7 @@ class Route implements LineageRoute {
   /** Whether every target's selected part of `field` can be drawn: a count, or a sum with no contribution below zero. */
   #measured(field: string | undefined): boolean {
     const measure = this.#measure(field);
-    if (!measure) return false;
+    if (!measure || (measure.op !== "count" && measure.op !== "sum")) return false;
     if (measure.op === "count") return true;
     const coverage = this.#coverage(field);
     if (!coverage) return false;
@@ -729,23 +755,51 @@ class Route implements LineageRoute {
   ): ReturnType<Covered> {
     if (!this.#coverage(this.fields[0])?.membership.held) return undefined;
     const type = mark.spec.type;
-    // Lines and areas draw the targets with any contributor selected as their selected runs.
-    if (type === "line" || type === "area") {
-      // Each series by its own field's coverage: two sums' contributors may differ.
-      return (s) => {
-        const bytes = this.#bytesOf(s ? valueFieldOf(s) : this.fields[0])!;
-        return { selected: bytes, key: bytes, version: -1 };
-      };
-    }
+    // Each series by its own field's coverage: two sums' contributors may differ.
+    const runs = (s: Series | undefined) => {
+      const bytes = this.#bytesOf(s ? valueFieldOf(s) : this.fields[0])!;
+      return { selected: bytes, key: bytes, version: -1 };
+    };
+    // Summaries of a gather's rows read them as the bound table's (see the constructor).
+    if (summarizing(mark)) return runs;
     const [top, root] = mark.tooltip === "y" ? (["x", "x0"] as const) : (["y", "y0"] as const);
+    if (type === "line" || type === "area") {
+      const selected = series.map((s) => this.#selectedSeries(s, type === "area", top, root));
+      // Otherwise the targets with any contributor selected draw as their selected runs.
+      if (selected.some((s) => s === undefined)) return runs;
+      // The series first, as the mark draws them (their slots, their labels):
+      // as they are where every target is selected, else dimmed under their
+      // selected values. An area's selected part lies inside it, drawn so
+      // that over it it shows the mark's own; a line's leaves it where a
+      // statistic differs, drawn as the mark draws it.
+      const whole = new Set(series.filter((_, i) => selected[i] === WHOLE).map((s) => s.key));
+      const keys = new Set(series.map((s) => s.key));
+      const ownerOf = (g: Geometry) => ownerIn(keys, g);
+      const wholes = drawn(series, "").flatMap((g) =>
+        whole.has(ownerOf(g) ?? "") ? [paint.lit(g)] : paint.dim(g),
+      );
+      const parts = selected.filter((s): s is Series => s !== WHOLE);
+      if (parts.length === 0) return wholes;
+      const byKey = new Map(parts.map((s) => [s.key.slice(0, -ON.length), s]));
+      // Picking reads which rows a selected line draws from the values it traced.
+      const lit = drawn(parts, ON).flatMap((g) => {
+        const traced = byKey.get(ownerOf(g) ?? "");
+        const shown = type === "area" ? paint.over(g) : [paint.lit(g)];
+        return shown.map((part) => (traced ? tracing(part, traced) : part));
+      });
+      return [...wholes, ...lit];
+    }
     // Each series' rows in each part, every series in every part drawn, so
     // that grouped bars keep their slots.
     const split: { s: Series; rows: Record<Part, number[]>; middle?: Float64Array }[] = [];
+    const statistics: Float64Array[] = [];
+    // Bars stacked as shares of each position's total.
+    const normalized = (mark.spec as { stack?: unknown }).stack === "fill";
     for (const s of series) {
       const field = valueFieldOf(s);
       const coverage = this.#coverage(field);
       if (!coverage) return undefined;
-      const measure = type === "bar" ? this.#measure(field) : undefined;
+      const measure = type === "bar" || type === "point" ? this.#measure(field) : undefined;
       const rows: Record<Part, number[]> = {
         off: [],
         on: [],
@@ -753,9 +807,12 @@ class Route implements LineageRoute {
         lower: [],
         upper: [],
         labels: [],
+        under: [],
+        statistic: [],
       };
       const entry: (typeof split)[number] = { s, rows };
       split.push(entry);
+      let statistic: Float64Array | undefined;
       const counts = coverage.counts();
       for (let k = 0; k < s.length; k++) {
         const row = rowOf(s, k);
@@ -768,34 +825,53 @@ class Route implements LineageRoute {
           rows.on.push(row);
           continue;
         }
-        const share = this.#share(coverage, row, field, measure);
-        if (share === undefined) {
+        const base = s[root]?.[row];
+        const from = Number.isFinite(base) ? base! : 0;
+        const share = type === "bar" ? this.#share(coverage, row, field, measure) : undefined;
+        if (share !== undefined) {
+          // A split bar's selected part ends at its share of the bar, from
+          // where it starts (its stack's base): drawn from the base to there,
+          // and dimmed from there to its top, in data values.
+          rows.lower.push(row);
+          entry.middle ??= Float64Array.from(s[top]);
+          const middle = entry.middle;
+          middle[row] = from + (middle[row]! - from) * share;
+          continue;
+        }
+        const measured = measure && coverage.measure(row, field!);
+        const value = measured ? measured.selected : Number.NaN;
+        const end =
+          !measured || type === "point"
+            ? value
+            : endOf(from, s[top][row]!, measured.total, value, normalized);
+        if (!Number.isFinite(end)) {
           rows.partial.push(row);
           continue;
         }
-        // A split bar's selected part ends at its share of the bar, from
-        // where it starts (its stack's base): drawn from the base to there,
-        // and dimmed from there to its top, in data values.
-        rows.lower.push(row);
-        entry.middle ??= Float64Array.from(s[top]);
-        const middle = entry.middle;
-        const base = s[root]?.[row];
-        const from = Number.isFinite(base) ? base! : 0;
-        middle[row] = from + (middle[row]! - from) * share;
+        // Other statistics draw the selected contributors' own over the
+        // dimmed whole: a point there, or a narrower bar from the base.
+        rows.under.push(row);
+        rows.statistic.push(row);
+        statistic ??= Float64Array.from(s[top]);
+        statistic[row] = end;
       }
       rows.upper = rows.labels = rows.lower;
+      statistics.push(statistic ?? (s[top] as Float64Array));
     }
     const draw = (name: Part) => {
       if (!split.some(({ rows }) => rows[name].length > 0)) return [];
-      const parts = split.map(({ s, rows, middle }) => {
+      const parts = split.map(({ s, rows, middle }, i) => {
         const cut = part(s, `\u0001${name}`, Uint32Array.from(rows[name]));
+        if (name === "statistic") return { ...cut, [top]: statistics[i]! };
         // Split bars' parts end at their middles: the lit one's top, the dimmed one's base.
         if (!middle || (name !== "lower" && name !== "upper")) return cut;
         return name === "lower" ? { ...cut, [top]: middle } : { ...cut, [root]: middle };
       });
       return drawn(parts, `\u0001${name}`);
     };
-    const rects = (name: Part) => draw(name).filter((g) => g.kind === "rect");
+    // A mark's own shapes, apart from its labels.
+    const glyph = type === "bar" ? "rect" : type === "point" ? "point" : undefined;
+    const shapes = (name: Part) => draw(name).filter((g) => g.kind === glyph);
     // A split bar's selected part ends inside the bar: only its top rounds, as the bar does.
     const square = (g: Geometry) =>
       (g as RectGeometry).rounded ? copiedFrom({ ...g, rounded: undefined } as Geometry, g) : g;
@@ -803,14 +879,83 @@ class Route implements LineageRoute {
     const look = (mark.spec as SelectionLooks).partial;
     const partial = (g: Geometry) =>
       look ? [inLook(g, look, frame)] : paint.dim(g).map((dimmed) => outlined(dimmed, g));
+    const along = mark.tooltip === "y" ? "y" : "x";
+    const under = draw("under");
     return [
       ...draw("off").flatMap(paint.dim),
-      ...rects("upper").flatMap(paint.dim),
+      ...shapes("upper").flatMap(paint.dim),
+      ...under.filter((g) => g.kind === glyph).flatMap(paint.dim),
       ...draw("partial").flatMap(partial),
       ...draw("on").map(paint.lit),
-      ...rects("lower").map((g) => paint.lit(square(g))),
+      ...shapes("lower").map((g) => paint.lit(square(g))),
+      ...shapes("statistic").map((g) =>
+        paint.lit(g.kind === "rect" ? narrowed(g as RectGeometry, along) : g),
+      ),
       ...draw("labels").filter((g) => g.kind !== "rect"),
+      ...under.filter((g) => g.kind !== glyph),
     ];
+  }
+
+  /**
+   * `s` with its targets' selected values, as a second line or area draws
+   * them: for a line, the selected contributors' own statistic (missing
+   * where none is selected); for an area of a count or sum, its selected
+   * part from its base. Undefined where its field has no such value (no
+   * measure, an area's sum with contributions below zero, a stack's layer
+   * drawn through edges of its own).
+   */
+  #selectedSeries(
+    s: Series,
+    area: boolean,
+    top: "x" | "y",
+    root: "x0" | "y0",
+  ): Series | typeof WHOLE | undefined {
+    const field = valueFieldOf(s);
+    const measure = this.#measure(field);
+    const coverage = this.#coverage(field);
+    if (!measure || !coverage || s.edges) return undefined;
+    if (area && measure.op !== "count" && measure.op !== "sum") return undefined;
+    const whole = s[top];
+    const values = new Float64Array(whole.length).fill(Number.NaN);
+    const counts = coverage.counts();
+    let all = true;
+    /** An area's targets none of whose rows are selected, by index. */
+    const none = area ? new Uint8Array(s.length) : undefined;
+    for (let k = 0; k < s.length; k++) {
+      const row = rowOf(s, k);
+      const selected = counts.selected(row);
+      // A target of no contributors is none selected, not all.
+      if (selected > 0 && selected >= counts.total(row)) {
+        values[row] = whole[row]!;
+        continue;
+      }
+      all = false;
+      if (area) {
+        const share = selected === 0 ? 0 : this.#share(coverage, row, field, measure);
+        if (share === undefined) return undefined;
+        const base = s[root]?.[row];
+        const from = Number.isFinite(base) ? base! : 0;
+        values[row] = from + (whole[row]! - from) * share;
+        if (selected === 0) none![k] = 1;
+      } else if (selected > 0) values[row] = coverage.measure(row, field!)!.selected;
+    }
+    if (all) return WHOLE;
+    // An area's selected part comes down to its base beside a target with
+    // rows selected, and is left out between targets with none.
+    if (none)
+      for (let k = 0; k < s.length; k++)
+        if (none[k] && (k === 0 || none[k - 1]) && (k === s.length - 1 || none[k + 1]))
+          values[rowOf(s, k)] = Number.NaN;
+    return {
+      ...s,
+      key: s.key + ON,
+      [top]: values,
+      // Indexes and streams follow the columns, not these values.
+      field: undefined,
+      stream: undefined,
+      edges: undefined,
+      whole: s.whole ?? s,
+    };
   }
 
   bytes(field?: string): Uint8Array | undefined {
@@ -838,6 +983,7 @@ class Route implements LineageRoute {
     const of = (field: string | undefined) => this.#coverage(field)!;
     return {
       key,
+      channel: this.bound.channel,
       selected: (row, field) => of(field).selected(row),
       total: (row, field) => of(field).total(row),
       // Asked once a count of the mark's items, which marks keep while the selection is the same.
@@ -859,10 +1005,19 @@ class Route implements LineageRoute {
     const held = this.#coverage(field);
     if (!held?.membership.held || !(row >= 0 && row < this.target.length)) return undefined;
     const coverage = { ...held.of(row, field), channel: this.bound.channel };
-    const { measure } = coverage;
+    const { measure, selected, total } = coverage;
+    const op = measure && this.#measure(field)!.op;
+    // A statistic is not a part of the whole: its selected contributors' own beside the rows.
+    if (op && op !== "count" && op !== "sum" && Number.isFinite(measure.selected)) {
+      const rows = `${format(selected)} of ${format(total)} ${total === 1 ? "row" : "rows"}`;
+      return {
+        coverage,
+        text: `; selected ${STATISTICS[op]} ${format(measure.selected)}, ${rows}`,
+      };
+    }
     const text = heldText(
-      coverage.selected,
-      coverage.total,
+      selected,
+      total,
       measure && { field: measure.field, held: measure.selected, of: measure.total },
       format,
     );
@@ -876,6 +1031,69 @@ class Route implements LineageRoute {
     this.#walking?.();
     this.#walking = null;
   }
+}
+
+/** The key of a line's or area's selected values, after its series' (see `Part`). */
+const ON = "\u0001on";
+
+/** A series all of whose targets are selected, which draws as it is. */
+const WHOLE = Symbol("whole");
+
+/** The key of the series of `keys` that `g` draws (a piece of it, or a part keyed after it). */
+function ownerIn(keys: ReadonlySet<string>, g: Geometry): string | undefined {
+  const base = (g.of ?? g.key).split("\u0001")[0]!;
+  if (keys.has(base)) return base;
+  const cut = base.slice(0, base.lastIndexOf("|"));
+  return keys.has(cut) ? cut : undefined;
+}
+
+/** What inspection calls statistics other than counts and sums. */
+const STATISTICS: Record<Exclude<Measure["op"], "count" | "sum">, string> = {
+  mean: "mean",
+  median: "median",
+  min: "minimum",
+  max: "maximum",
+  q1: "first quartile",
+  q3: "third quartile",
+  stdev: "standard deviation",
+  variance: "variance",
+  distinct: "distinct count",
+  first: "first value",
+  last: "last value",
+};
+
+/** How wide a selected statistic's bar is drawn, as a part of its whole's: as box plots' are. */
+const PART = 0.6;
+
+/** Marks drawing a selection's own shapes (bins, groups' summaries, cells) from its rows. */
+function summarizing(mark: Mark | LayoutMark): boolean {
+  if ("layout" in mark && mark.layout) return false;
+  return !!((mark as Mark).summarizes || (mark as Mark).selectedGeometry);
+}
+
+/**
+ * Where a bar's selected statistic `value` ends, of a bar drawn from
+ * `from` to `to` for its target's value `whole`: from its base (its
+ * stack's), and in a normalized stack as far along it as the statistic is
+ * of the whole. NaN where a normalized bar's length says nothing of its
+ * scale (a zero whole): drawn in the partial look.
+ */
+function endOf(from: number, to: number, whole: number, value: number, normalized: boolean) {
+  if (!normalized) return from + value;
+  if (!(whole !== 0 && Number.isFinite(whole))) return Number.NaN;
+  return from + (to - from) * (value / whole);
+}
+
+/** Bars `PART` as wide as `g`'s about their centers, across their positions along `along`. */
+function narrowed(g: RectGeometry, along: "x" | "y"): RectGeometry {
+  const rects = g.rects.slice(0, g.count * 4);
+  const [at, size] = along === "x" ? [0, 2] : [1, 3];
+  for (let i = 0; i < g.count; i++) {
+    const width = rects[i * 4 + size]!;
+    rects[i * 4 + at]! += (width * (1 - PART)) / 2;
+    rects[i * 4 + size] = width * PART;
+  }
+  return copiedFrom({ ...g, rects }, g);
 }
 
 /**

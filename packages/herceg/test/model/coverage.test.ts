@@ -1,6 +1,6 @@
 import v8 from "node:v8";
 import vm from "node:vm";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { count, mean, sum } from "../../src/data/aggregations.ts";
 import { type ContributorRelation, relationTo } from "../../src/data/contributors.ts";
 import { deriveTable } from "../../src/data/derive.ts";
@@ -20,16 +20,14 @@ import {
 } from "../../src/data/selection.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import { rowTotals } from "../../src/data/totals.ts";
-import {
-  BUDGET_PER_ROW,
-  budgetRefusal,
-  type Coverage,
-  coverageOf,
-  coverageWork,
-  lineageCost,
-} from "../../src/model/coverage.ts";
+import { BUDGET_PER_ROW, budgetRefusal } from "../../src/model/budgets.ts";
+import { type Coverage, coverageOf, coverageWork, lineageCost } from "../../src/model/coverage.ts";
 import { historyBytes } from "../../src/model/membership-changes.ts";
+import { historiesLoaded } from "../../src/model/membership-history.ts";
 import { membershipOf } from "../../src/model/memberships.ts";
+
+// Coverage follows memberships' changes once their histories have loaded.
+beforeAll(() => historiesLoaded());
 
 /** A table read by field name at run time, as lineage reads it. */
 const untyped = (...args: Parameters<typeof table>) => table(...args) as unknown as Table;
@@ -185,7 +183,11 @@ describe("coverage", () => {
     const selection = held(source, store.get("c"));
     covers(byV, rows("v"), selection, { field: "sv", values: source.numbers("v") });
     covers(byW, rows("w"), selection, { field: "sw", values: source.numbers("w") });
-    expect(byV.measure(0, "mv")).toBeUndefined();
+    // A mean of the field is its selected values' own mean, from the sums kept for its class.
+    const picked = rows("v")(0).filter((p) => selection[p]);
+    const values = source.numbers("v");
+    const average = picked.reduce((total, p) => total + values[p]!, 0) / picked.length;
+    expect(byV.measure(0, "mv")!.selected).toBeCloseTo(average, 12);
     expect(byV.total(0)).not.toBe(byW.total(0));
   });
 
@@ -343,7 +345,7 @@ describe("coverage", () => {
     expect(coverageOf(relation, "s", store, "c")).toBe(byMean);
     expect(byMean.of(0)).not.toHaveProperty("measure");
     expect(byMean.of(0, "s").measure).toMatchObject({ selected: 1, total: 3 });
-    expect(byMean.of(0, "m").measure).toBeUndefined();
+    expect(byMean.of(0, "m").measure).toEqual({ field: "m", selected: 1, total: 1.5 });
   });
 
   it("keep a class of no rows apart from a field's finite values, whatever the field's name", () => {
@@ -681,14 +683,14 @@ describe("lineage budgets", () => {
     // What remains is room for transitions, kept as they happen.
     expect(built.required).toBe(cost.required);
     expect(built.additional).toBeLessThanOrEqual(4 * (n / 8));
-    expect(
-      budgetRefusal(cost, undefined, { target: '"byRegion"', source: '"sales"', rows: n }),
-    ).toBeNull();
-    const refused = budgetRefusal(cost, 2 ** 17, {
-      target: '"byRegion"',
+    const names = {
+      what: '"byRegion" through "sales"',
       source: '"sales"',
       rows: n,
-    });
+      instead: 'give a larger budget, or bind a store of "byRegion"',
+    };
+    expect(budgetRefusal(cost, undefined, names)).toBeNull();
+    const refused = budgetRefusal(cost, 2 ** 17, names);
     expect(refused?.code).toBe("unsupported");
     expect(refused?.message).toBe(
       `rowSelection budget: highlighting "byRegion" through "sales" needs ${(cost.required / 2 ** 20).toFixed(1)} MiB of indexes, past 0.1 MiB (its budget); give a larger budget, or bind a store of "byRegion"`,
@@ -718,13 +720,11 @@ describe("lineage budgets", () => {
     const kept = n / 2;
     const filteredCost = lineageCost(filtered, ["s"], store, "c");
     expect(filteredCost.required).toBe(membership + 5 * 36 + 4 * kept + 8 * kept + 4 * 6 + kept);
-    expect(
-      budgetRefusal(filteredCost, undefined, { target: "d", source: "s", rows: n }),
-    ).toBeNull();
+    expect(budgetRefusal(filteredCost, undefined, { what: "d", source: "s", rows: n })).toBeNull();
     const sortedCost = lineageCost(sorted, ["s"], store, "c");
     expect(sortedCost.required).toBe(membership + 10 * 36 + 8 * n + 8 * n + 4 * 11 + n);
     expect(
-      budgetRefusal(sortedCost, undefined, { target: "d", source: "s", rows: n }),
+      budgetRefusal(sortedCost, undefined, { what: "d", source: "s", rows: n }),
     ).not.toBeNull();
     // The traces once made and read: their arrays, at most what was estimated.
     for (const relation of [filtered, sorted]) {

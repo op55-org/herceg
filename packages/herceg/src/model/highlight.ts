@@ -143,14 +143,20 @@ export interface Paint {
   looked: boolean;
   dim(geometry: Geometry): Geometry[];
   lit(geometry: Geometry): Geometry;
+  /**
+   * Selected values drawn over their series dimmed: in the mark's look, or
+   * at the opacity that composites over the dimmed drawing to the mark's own.
+   */
+  over(geometry: Geometry): Geometry[];
 }
 
 /**
  * How a mark of a table reached through lineage draws (model/lineage-kit.ts),
  * with the mark's paints, its frame, and `draw`, which draws parts of its
- * series (see `part`) keyed `suffix`, hidden as their series are: its
- * geometry, what each series holds as byte views of its targets (drawn as
- * rows are), or undefined to draw as it is.
+ * series (see `part`) keyed `suffix`, hidden as their series are, or with
+ * suffix "" the series as the mark draws them: its geometry, what each
+ * series holds as byte views of its targets (drawn as rows are), or
+ * undefined to draw as it is.
  */
 export type Covered = (
   series: readonly Series[],
@@ -204,8 +210,9 @@ export class Highlighter {
     let chosen = table && this.#of(mark);
     const covered = table && !chosen && this.#covered?.(mark);
     if (covered) {
+      // The series themselves (suffix "") draw as the mark draws them, preparing its slots and labels.
       const drawn = covered(series, paint, frame, (parts, suffix) =>
-        mark.geometry(parts, own(suffix), key, rows),
+        mark.geometry(parts, suffix === "" ? frame : own(suffix), key, rows),
       );
       if (!drawn || Array.isArray(drawn)) return drawn;
       // Views of the targets as rows: drawn as a channel's rows are.
@@ -303,8 +310,7 @@ export class Highlighter {
         if (traced) tracing(g, traced);
         const parts = shown.get(litKey(g)) ?? shown.set(litKey(g), []).get(litKey(g))!;
         // A look replaces paint once; without, a translucent copy shows the mark's own over it dimmed.
-        const copies = paint.looked ? [paint.lit(g)] : over(kit, g);
-        parts.push(...copies.map((copy) => (copy === g ? g : copiedFrom(copy, g))));
+        parts.push(...paint.over(g));
       }
     }
     // A series drawn in pieces (sharing `of`: markers, style runs'): each
@@ -1499,10 +1505,15 @@ function filled(raster: RasterGeometry, color: string): Uint8ClampedArray<ArrayB
 /** How `mark` draws what a selection holds and what it does not: its looks, else dimmed and as drawn. */
 function paintOf(kit: HighlightKit, mark: Mark, frame: Frame): Paint & { looked: boolean } {
   const { selected, unselected } = mark.spec as SelectionLooks;
+  const lit = selected ? (g: Geometry) => inLook(g, selected, frame) : (g: Geometry) => g;
   return {
     looked: !!(selected || unselected),
     dim: unselected ? (g) => [inLook(g, unselected, frame)] : (g) => dimLayer(kit, g),
-    lit: selected ? (g) => inLook(g, selected, frame) : (g) => g,
+    lit,
+    over:
+      selected || unselected
+        ? (g) => [lit(g)]
+        : (g) => over(kit, g).map((copy) => (copy === g ? g : copiedFrom(copy, g))),
   };
 }
 

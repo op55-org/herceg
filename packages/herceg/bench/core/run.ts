@@ -9,6 +9,7 @@
 // before it, so new areas go at the end and the order stays.
 
 import { parseArgs } from "node:util";
+import { historiesLoaded } from "../../src/model/membership-history.ts";
 
 const AREAS = [
   "bars",
@@ -44,6 +45,9 @@ const chosen = values.area ? values.area.split(",") : AREAS;
 for (const area of chosen)
   if (!AREAS.includes(area))
     throw new Error(`bench:core: --area: no area ${area}; use some of ${AREAS.join(", ")}`);
+// Memberships' histories load apart, as a page loads them on its first
+// change: loaded first, so that every case follows changes from its first step.
+await historiesLoaded();
 for (const area of AREAS.filter((name) => chosen.includes(name))) {
   const { run } = (await import(`./${area}.ts`)) as { run: () => Promise<void> };
   await run();

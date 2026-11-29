@@ -19,6 +19,7 @@ import type {
 } from "../spec/spec.ts";
 import type { ContributorLink, Measure } from "./contributor-records.ts";
 import type { DerivedRecord, FanIn, Rows, Trace } from "./derive.ts";
+import { measured } from "./group-lineage.ts";
 
 /**
  * A derivation's links, top first: made once from its steps, they read the
@@ -397,10 +398,9 @@ function layerLink(
       passes: () => undefined,
       measureOf: (field): Measure | undefined => {
         const of = spec(field) as AggregateSpec | undefined;
-        if (of?.op === "count")
-          return of.field === undefined ? { op: "count" } : { op: "count", field: of.field };
-        if (of?.op === "sum") return { op: "sum", field: of.field! };
-        return undefined;
+        if (!of || !measured(of.op)) return undefined;
+        if (of.field === undefined) return of.op === "count" ? { op: "count" } : undefined;
+        return { op: of.op, field: of.field };
       },
       incidences: (visit, field) => {
         const data = layer();

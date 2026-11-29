@@ -3,7 +3,7 @@
 // are placed, picked, and described. The marks differ in what they draw.
 
 import { category, type NumericArray } from "../data/column.ts";
-import { type BoxStats, boxStats } from "../data/quantile.ts";
+import { type BoxStats, boxStats, type Sorted } from "../data/quantile.ts";
 import type { RowView } from "../data/row-view.ts";
 import {
   type CategoryField,
@@ -46,8 +46,11 @@ import {
   type SummaryContext,
   seriesKey,
 } from "./mark.ts";
+import type { Grid } from "./rank-trees.ts";
 import { type MarkRows, rowAt, rowCount, rowsOf } from "./rows.ts";
 import { placeAt, rowOf, type Series } from "./series.ts";
+import { SUMMARY_BUDGET } from "./summary-budget.ts";
+import { Following } from "./summary-following.ts";
 
 /** Options box plots and violins share. */
 export type DistributionOptions<S extends Schema> = (
@@ -133,6 +136,8 @@ const PART = 0.6;
 interface Order {
   rows: Uint32Array;
   starts: Int32Array;
+  /** The table version the rows' positions are of. */
+  version: number;
 }
 
 /** Where the shapes of one series are drawn across their categories' slots. */
@@ -201,6 +206,8 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
   readonly #orders = new WeakMap<Summary<G>, Order>();
   /** The summaries of selections' rows, by membership, then by the whole summary. */
   readonly #parts = new WeakMap<Uint8Array, WeakMap<Summary<G>, Summary<G>>>();
+  /** Once a store's selection changes, its rows are counted by what changed. */
+  readonly #following = new Following();
   /** The summary of the selection drawn with each series, for its tooltips. */
   readonly #selected = new WeakMap<Series, Summary<G>>();
 
@@ -290,7 +297,7 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
   }
 
   /** One chart's summary, of every row the mark reads. */
-  #wholeSummary(): Summary<G> {
+  protected wholeSummary(): Summary<G> {
     const rows = this.rows();
     if (this.#whole?.rows !== rows)
       this.#whole = { rows, summary: this.summarizeRows(rows.positions) };
@@ -345,7 +352,7 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
   }
 
   /** Raw statistics; box plots may choose a different whisker rule. */
-  protected groupStats(sorted: Float64Array): BoxStats {
+  protected groupStats(sorted: Sorted): BoxStats {
     return boxStats(sorted);
   }
 
@@ -395,14 +402,25 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
    * and over it the shape of the group's values the selection holds, in the
    * whole's place, narrower (violins: inside the whole's outline instead).
    */
-  selectedGeometry(
-    series: readonly Series[],
-    _frame: Frame,
-    drawing: SelectionDrawing,
-  ): Geometry[] {
+  selectedGeometry(series: readonly Series[], frame: Frame, drawing: SelectionDrawing): Geometry[] {
+    const { selected } = drawing;
+    const followed = this.#following.of(frame.owner, selected, drawing.membership);
     const parts = series.map((s) => {
       if (s.length === 0) return s;
-      const part = this.#partOf(this.summaryOf(s), drawing.selected);
+      const summary = this.summaryOf(s);
+      // Facet panels' summaries are summarized again: their ranks would be one more array a panel.
+      const part =
+        followed && summary === this.#whole?.summary
+          ? followed.followers.selectedSummary(
+              this.#orderOf(summary),
+              this.table.numbers(this.value as never),
+              followed.membership,
+              selected,
+              this.selectionGrids(summary),
+              (held, last: Summary<G> | undefined) =>
+                this.#summarized(summary, held.values, held.weights, last && held.changed, last),
+            )
+          : this.#partOf(summary, selected);
       this.#selected.set(s, part);
       return this.#partSeries(s, part);
     });
@@ -432,9 +450,37 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
       : { ...s, y: median, values: median, whole };
   }
 
-  /** What to keep of the selected values of a group, ascending, whose whole is `whole` of `n` values. */
-  protected describeSelected(sorted: Float64Array, stats: BoxStats, _whole: G, _n: number): G {
-    return this.describeGroup(sorted, stats);
+  /**
+   * What to keep of the selected values of a group, ascending, whose whole
+   * is `whole` of `n` values; `weights` are their weights on the whole's
+   * grid where `selectionGrids` gave one.
+   */
+  protected abstract describeSelected(
+    sorted: Sorted,
+    stats: BoxStats,
+    whole: G,
+    n: number,
+    weights?: Float64Array,
+  ): G;
+
+  readonly summaryBudget = SUMMARY_BUDGET;
+  /**
+   * Each row's rank (4 B a row of the table) and the rows in order (4 B a
+   * row with a value), and a channel's tree over them (4 B more), kept once
+   * a store selection changes; violins' grids add 12 B a point a group.
+   */
+  selectionIndexes(): number {
+    return 4 * this.table.length + 8 * rowCount(this.rows()) + 12 * this.gridPoints();
+  }
+
+  /** The grid each group's selected values are weighed on as they change (violins' densities); none by default. */
+  protected selectionGrids(_summary: Summary<G>): readonly (Grid | undefined)[] | undefined {
+    return undefined;
+  }
+
+  /** The points of every group's grid (`selectionGrids`) in the whole summary; none by default. */
+  protected gridPoints(): number {
+    return 0;
   }
 
   /** How wide a series' shapes are drawn, as a fraction of their room: narrower for a selection's. */
@@ -457,33 +503,57 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
     if (known) return known;
     const { rows, starts } = this.#orderOf(summary);
     const values = this.table.numbers(this.value as never);
-    const size = summary.first.length;
-    const columns = Object.fromEntries(STATS.map((stat) => [stat, new Float64Array(size)]));
-    const groups: G[] = [];
     let widest = 0;
-    for (let g = 0; g < size; g++) widest = Math.max(widest, starts[g + 1]! - starts[g]!);
+    for (let g = 0; g + 1 < starts.length; g++)
+      widest = Math.max(widest, starts[g + 1]! - starts[g]!);
     const buffer = new Float64Array(widest);
-    for (let g = 0; g < size; g++) {
+    const part = this.#summarized(summary, (g) => {
       let n = 0;
       for (let k = starts[g]!; k < starts[g + 1]!; k++) {
         const row = rows[k]!;
         if (selected[row] === 1) buffer[n++] = values[row]!;
       }
-      const sorted = buffer.slice(0, n);
+      return buffer.slice(0, n);
+    });
+    byWhole.set(summary, part);
+    return part;
+  }
+
+  /**
+   * A summary of the selected values of `summary`'s groups, group by group
+   * as the whole's: of group g's ascending values `valuesOf(g)`, with their
+   * weights on its grid (`weightsOf`, for violins following a selection).
+   * From `last` where given, only the groups `changed` holds are summarized
+   * again: a selection followed by rank trees (rank-trees.ts'
+   * `selectedSummary`), where k-th selected searches read each group's values.
+   */
+  #summarized(
+    summary: Summary<G>,
+    valuesOf: (g: number) => Sorted,
+    weightsOf?: (g: number) => Float64Array | undefined,
+    changed?: Uint8Array,
+    last?: Summary<G>,
+  ): Summary<G> {
+    const size = summary.first.length;
+    const columns = Object.fromEntries(
+      STATS.map((stat) => [stat, last ? last.stats[stat].slice() : new Float64Array(size)]),
+    ) as Record<Stat, Float64Array>;
+    const groups: G[] = last ? last.groups.slice() : [];
+    for (let g = 0; g < size; g++) {
+      if (changed && !changed[g]) continue;
+      const sorted = valuesOf(g);
       const stats = this.groupStats(sorted);
-      for (const stat of STATS) columns[stat]![g] = stats[stat];
-      groups.push(
-        this.describeSelected(sorted, stats, summary.groups[g]!, summary.stats.count[g]!),
+      for (const stat of STATS) columns[stat][g] = stats[stat];
+      groups[g] = this.describeSelected(
+        sorted,
+        stats,
+        summary.groups[g]!,
+        summary.stats.count[g]!,
+        weightsOf?.(g),
       );
     }
-    const part = this.buildSummary(
-      summary.first,
-      columns as Record<Stat, Float64Array>,
-      groups,
-      summary.rows,
-    );
+    const part = this.buildSummary(summary.first, columns, groups, summary.rows);
     part.whole = summary;
-    byWhole.set(summary, part);
     return part;
   }
 
@@ -530,7 +600,7 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
     }
     for (let g = 0; g < summary.first.length; g++)
       rows.subarray(starts[g]!, starts[g + 1]!).sort((a, b) => values[a]! - values[b]!);
-    const order = { rows, starts };
+    const order = { rows, starts, version: source.version };
     this.#orders.set(summary, order);
     return order;
   }
@@ -665,7 +735,7 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
         return this.#series(id, series, own ?? color, NO_ROWS, NO_ROWS, NO_ROWS, 0);
       });
     }
-    const summary = this.#wholeSummary();
+    const summary = this.wholeSummary();
     const positions = this.#placed(summary, this.#bands(bands, context));
     const series = buildSeries(
       summary.table,

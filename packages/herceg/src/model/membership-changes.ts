@@ -118,13 +118,17 @@ export class MembershipHistory implements TransitionLog {
   hold(): () => void {
     if (this.#holds++ === 0) this.membership.attach(this);
     let held = true;
+    // The release reaches the history weakly: kept by a collected reader's
+    // finalizer, it must not keep the membership (and what is kept by it) alive.
+    const history = new WeakRef(this);
     return () => {
-      if (!held) return;
+      const self = history.deref();
+      if (!held || !self) return;
       held = false;
-      if (--this.#holds > 0) return;
-      this.membership.attach(null);
-      this.#steps = [];
-      this.#listed = 0;
+      if (--self.#holds > 0) return;
+      self.membership.attach(null);
+      self.#steps = [];
+      self.#listed = 0;
     };
   }
 
@@ -254,9 +258,10 @@ export class MembershipHistory implements TransitionLog {
 /**
  * The rows whose bytes differ across a transition: positions before that
  * left (dropped selected ones too), and after that joined. False once they
- * pass `allowance`, listing no more. Rows kept are compared a word of four
+ * pass `allowance`, listing none. Rows kept are compared a word of four
  * at a time where both arrays place them alike, as the membership places
- * its new bytes.
+ * its new bytes: counted first (`differing`), so a change of most rows
+ * costs a pass over the words rather than a list of them.
  */
 function diff(t: Transition, left: number[], joined: number[], allowance: number): boolean {
   const { before, beforeStart: start, dropped, kept, after, afterStart: at, length } = t;
@@ -284,15 +289,45 @@ function diff(t: Transition, left: number[], joined: number[], allowance: number
     const words = (both - p) >> 2;
     const a = new Uint32Array(before!.buffer, a0 + p, words);
     const b = new Uint32Array(after!.buffer, b0 + p, words);
-    for (let w = 0; w < words; w++) {
-      if (a[w] === b[w]) continue;
-      const q = p + 4 * w;
-      if (!(row(q) && row(q + 1) && row(q + 2) && row(q + 3))) return false;
+    const differ = differing(a, b, allowance - left.length - joined.length);
+    if (!differ) return false;
+    for (let i = 0; i < differ.length; i++) {
+      for (let bits = differ[i]!; bits !== 0; bits &= bits - 1) {
+        const q = p + 4 * (32 * i + 31 - Math.clz32(bits & -bits));
+        if (!(row(q) && row(q + 1) && row(q + 2) && row(q + 3))) return false;
+      }
     }
     p += 4 * words;
   }
   for (; p < length; p++) if (!row(p)) return false;
   return true;
+}
+
+/**
+ * Which words of `a` differ from `b`'s, a bit each, or null once more than
+ * `allowance` of their bytes do. Without a branch a word: brushed rows'
+ * changes scatter, and a branch on them mispredicts.
+ */
+function differing(a: Uint32Array, b: Uint32Array, allowance: number): Uint32Array | null {
+  const bits = new Uint32Array((a.length + 31) >> 5);
+  let bytes = 0;
+  for (let w = 0; w < a.length; ) {
+    const end = Math.min(a.length, w + 32);
+    let mask = 0;
+    for (let k = 0; w < end; w++, k++) {
+      // Each byte's bits folded into its lowest: 1 for a byte that differs.
+      let d = a[w]! ^ b[w]!;
+      d |= d >>> 4;
+      d |= d >>> 2;
+      d |= d >>> 1;
+      d &= 0x01010101;
+      mask |= +(d !== 0) << k;
+      bytes += Math.imul(d, 0x01010101) >>> 24;
+    }
+    bits[(end - 1) >> 5] = mask;
+    if (bytes > allowance) return null;
+  }
+  return bits;
 }
 
 /** `a` without the members of `b`; both ascending. */

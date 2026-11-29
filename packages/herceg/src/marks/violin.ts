@@ -1,5 +1,5 @@
-import { type Density, kde, partDensity, silverman } from "../data/density.ts";
-import type { BoxStats } from "../data/quantile.ts";
+import { type Density, kde, partDensity, silverman, weighedDensity } from "../data/density.ts";
+import { type BoxStats, rankAt, type Sorted } from "../data/quantile.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { Schema, Table } from "../data/table.ts";
 import { areaDrawing } from "../draw/area.ts";
@@ -27,6 +27,7 @@ import {
 } from "./distribution.ts";
 import { definedFields } from "./line.ts";
 import type { AxisFormat, ChartMark, Frame } from "./mark.ts";
+import type { Grid } from "./rank-trees.ts";
 import { isRowView } from "./rows.ts";
 import { placeAt, rowOf, type Series } from "./series.ts";
 import { boxOf, distanceToCut, distanceToDisc, distanceToStroke } from "./shapes.ts";
@@ -318,20 +319,54 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
    * at its peak, so it lies inside the whole's violin.
    */
   protected override describeSelected(
-    sorted: Float64Array,
+    sorted: Sorted,
     stats: BoxStats,
     whole: Shape,
     n: number,
+    weights?: Float64Array,
   ): Shape {
     const count = stats.count;
     const { density } = whole;
+    // Weights followed on the grid are convolved; a pass bins the values again.
+    const part =
+      density &&
+      count > 0 &&
+      (weights
+        ? weighedDensity(density, n, weights)
+        : partDensity(density, n, sorted as ArrayLike<number>));
     return {
-      min: count > 0 ? sorted[0]! : Number.NaN,
-      max: count > 0 ? sorted[count - 1]! : Number.NaN,
-      density: density && count > 0 ? within(density, partDensity(density, n, sorted)) : undefined,
+      min: count > 0 ? rankAt(sorted, 0)! : Number.NaN,
+      max: count > 0 ? rankAt(sorted, count - 1)! : Number.NaN,
+      density: part ? within(density, part) : undefined,
       peak: whole.peak,
     };
   }
+
+  /** Each group's density grid, which a store selection's values are weighed on as they change. */
+  protected override selectionGrids(summary: Summary<Shape>): readonly (Grid | undefined)[] {
+    let grids = this.#grids.get(summary);
+    if (!grids) {
+      grids = summary.groups.map(({ density }) =>
+        density ? { lo: density.lo, step: density.step, points: density.values.length } : undefined,
+      );
+      this.#grids.set(summary, grids);
+    }
+    return grids;
+  }
+
+  /**
+   * The points of every group's density grid in the whole summary, made
+   * now if not yet: what a first frame summarizes, as admitting the mark
+   * to its binding's budget counts it.
+   */
+  protected override gridPoints(): number {
+    let points = 0;
+    for (const grid of this.selectionGrids(this.wholeSummary())) points += grid?.points ?? 0;
+    return points;
+  }
+
+  /** Grids by summary, one array each, which the rank trees keep their weights by. */
+  readonly #grids = new WeakMap<Summary<Shape>, readonly (Grid | undefined)[]>();
 
   #draws(shape: Shape): boolean {
     return !!shape.density || shape.min === shape.max || this.spec.inner !== "none";

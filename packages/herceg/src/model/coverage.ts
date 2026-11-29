@@ -14,19 +14,18 @@
 // relation that is no partition, or whose producers cannot say, counts
 // again after a drop.
 
-import type { Measure, Removed } from "../data/contributor-records.ts";
+import { addCompensated } from "../data/compensated.ts";
+import type { Measure, MeasureOp, Removed } from "../data/contributor-records.ts";
 import type { ContributorRelation } from "../data/contributors.ts";
-import { addCompensated } from "../data/group-levels.ts";
+import { quantile } from "../data/quantile.ts";
 import type { SelectionStore } from "../data/selection.ts";
 import type { Schema, Table } from "../data/table.ts";
-import { ChartError } from "../spec/errors.ts";
-import {
-  historyBytes,
-  historyOf,
-  type MembershipChanges,
-  type MembershipCursor,
-  type MembershipHistory,
+import type {
+  MembershipChanges,
+  MembershipCursor,
+  MembershipHistory,
 } from "./membership-changes.ts";
+import { membershipHistories } from "./membership-history.ts";
 import { type Membership, membershipOf } from "./memberships.ts";
 
 export type CoverageState = "none" | "partial" | "all";
@@ -105,6 +104,24 @@ export function coverageOf<S extends Schema>(
   return made;
 }
 
+/**
+ * A statistic of the selected contributors other than a count or sum (a
+ * mean reads the sums), kept per coverage group: an extreme moved by the
+ * rows that join and leave, worked out again from the group's selected
+ * contributors once its last copy leaves; the others worked out again for
+ * the groups a change touched, when read.
+ */
+interface Statistic {
+  readonly op: MeasureOp;
+  /** The source field it is of. */
+  readonly field: string;
+  values: Float64Array;
+  /** Of an extreme: how many selected contributors hold it. */
+  copies: Uint32Array;
+  /** Groups whose value is worked out again when read. */
+  stale: Uint8Array;
+}
+
 /** Sums of the selected contributors' values, compensated, with negative contributions among all. */
 interface Sums {
   /** The source field summed. */
@@ -134,16 +151,20 @@ export class Coverage {
   readonly membership: Membership;
   /** Each target stands for one source row: read straight from the membership, nothing kept. */
   readonly #direct: boolean;
-  /** The membership's changes, read where counts are kept. */
-  readonly #history: MembershipHistory | null;
+  /** The membership's changes, read where counts are kept, once histories have loaded. */
+  #history: MembershipHistory | null = null;
   #cursor: MembershipCursor | null = null;
+  /** The membership's revision counted last, read where no history says what changed. */
+  #counted = Number.NaN;
   #revision = Number.NaN;
   #layout = Number.NaN;
   #selected = new Uint32Array(0);
   #total = new Uint32Array(0);
   #sums: Sums | null = null;
-  /** The field sums were asked for, made at the next count from scratch. */
+  /** The field sums were asked for (sums and means), made at the next count from scratch. */
   #summing: string | undefined;
+  /** Statistics asked for, by operation and field. */
+  readonly #statistics = new Map<string, Statistic>();
   #changes = 0;
   readonly #removed: Removed = { target: -1, value: Number.NaN };
   /** Measures by field: what fields measure is fixed by the steps producing them. */
@@ -159,7 +180,6 @@ export class Coverage {
     this.field = field;
     this.membership = membership;
     this.#direct = relation.single && relation.classOf(field) === null;
-    this.#history = this.#direct ? null : historyOf(membership);
     released.register(this, this.#held);
   }
 
@@ -192,16 +212,31 @@ export class Coverage {
     this.#held.releases = releases;
   }
 
+  /** The membership's history, held while the coverage holds what it reads; null until histories load. */
+  #historyNow(): MembershipHistory | null {
+    if (this.#history || this.#direct) return this.#history;
+    const histories = membershipHistories(true);
+    if (!histories) return null;
+    this.#history = histories.historyOf(this.membership);
+    this.#held.releases?.push(this.#history.hold());
+    return this.#history;
+  }
+
   /** With no reader left, lets what it holds go, and its counts: a later read counts again. */
   #letGo() {
     const held = this.#held;
     if (this.#holds > 0 || this.#unheld || !held.releases) return;
     for (const release of held.releases) release();
     held.releases = null;
+    this.#history = null;
     this.#cursor = null;
     this.#selected = new Uint32Array(0);
     this.#total = new Uint32Array(0);
     this.#sums = null;
+    this.#statistics.clear();
+    // Taken again, everything is counted again.
+    this.#counted = Number.NaN;
+    this.#revision = Number.NaN;
   }
 
   /** Moves whenever a count may have changed: readers keep what they draw of them by it. */
@@ -277,7 +312,8 @@ export class Coverage {
 
   /**
    * The coverage of `target`, with the measure of `field` (one of this
-   * coverage's class: see `ContributorRelation.classOf`) where it has one.
+   * coverage's class: see `ContributorRelation.classOf`) where it has one
+   * with values (a mean of no selected rows has none).
    * Fields of a class share one coverage, so a measure is only of the
    * field named.
    */
@@ -286,13 +322,17 @@ export class Coverage {
     const total = this.total(target);
     const state = selected === 0 ? "none" : selected >= total ? "all" : "partial";
     const measured = field === undefined ? undefined : this.measure(target, field);
-    return measured ? { selected, total, state, measure: measured } : { selected, total, state };
+    // A statistic of no value (of no rows, a deviation of one) says nothing of the selection.
+    const said = measured && Number.isFinite(measured.selected) && Number.isFinite(measured.total);
+    return said ? { selected, total, state, measure: measured } : { selected, total, state };
   }
 
   /**
    * What the selected contributors of `target` measure of `field` and what
-   * all do, where `field` is a count or sum of the source's field (see
-   * `Measure`); undefined otherwise. The whole is the target's value as its
+   * all do, where `field` is an aggregate of the source's field (see
+   * `Measure`): a count or sum of them, or their own mean, extreme,
+   * quantile, deviation, distinct count, first or last value (NaN with none
+   * selected); undefined otherwise. The whole is the target's value as its
    * table holds it, so every row selected reads it exactly.
    */
   measure(
@@ -309,8 +349,9 @@ export class Coverage {
       measure = relation.measureOf(field);
       this.#measures.set(field, measure);
     }
-    if (measure?.op === "sum" && this.#summing !== measure.field) {
-      this.#summing = measure.field;
+    const op = measure?.op;
+    if ((op === "sum" || op === "mean") && this.#summing !== measure!.field) {
+      this.#summing = measure!.field;
       this.#revision = Number.NaN;
     }
     // Caught up: the target's value is read as of the rows counted.
@@ -320,16 +361,87 @@ export class Coverage {
     const whole = table.has(field)
       ? (table.numbers(field as never)[target] ?? Number.NaN)
       : Number.NaN;
-    if (measure.op === "count") return { field, selected: this.selected(target), total: whole };
-    const group = this.relation.groupOf(target);
     const selected = this.selected(target);
-    if (selected === 0) return { field, selected: 0, total: whole };
-    const sums = this.#sums!;
-    return {
-      field,
-      selected: selected >= this.total(target) ? whole : sums.high[group]! + sums.low[group]!,
-      total: whole,
-    };
+    if (op === "count") return { field, selected, total: whole };
+    // Of no values a sum and a distinct count are 0, every other statistic missing.
+    if (selected === 0)
+      return { field, selected: op === "sum" || op === "distinct" ? 0 : Number.NaN, total: whole };
+    if (selected >= this.total(target)) return { field, selected: whole, total: whole };
+    const group = relation.groupOf(target);
+    if (op === "sum" || op === "mean") {
+      const sums = this.#sums!;
+      const sum = sums.high[group]! + sums.low[group]!;
+      return { field, selected: op === "sum" ? sum : sum / selected, total: whole };
+    }
+    return { field, selected: this.#statistic(measure, group), total: whole };
+  }
+
+  /**
+   * A statistic's value of a group's selected contributors: kept where no
+   * change touched it since it was worked out, else worked out again from
+   * them, in the aggregate's order (as its producer reads its rows).
+   */
+  #statistic(measure: Measure, group: number): number {
+    const key = `${measure.op} ${measure.field}`;
+    let statistic = this.#statistics.get(key);
+    if (!statistic) {
+      const groups = this.#selected.length;
+      statistic = {
+        op: measure.op,
+        field: measure.field!,
+        values: new Float64Array(groups),
+        copies: new Uint32Array(groups),
+        stale: new Uint8Array(groups).fill(1),
+      };
+      this.#statistics.set(key, statistic);
+    }
+    if (!statistic.stale[group]) return statistic.values[group]!;
+    const relation = this.relation;
+    const bytes = this.membership.selected;
+    const values = relation.source.numbers(statistic.field as never);
+    const picked: number[] = [];
+    let read = 0;
+    relation.contributors(
+      relation.representative(group),
+      (position) => {
+        read++;
+        if (bytes[position]) picked.push(values[position]!);
+      },
+      this.field,
+    );
+    coverageWork.incidences += read;
+    const [value, copies] = statisticOf(statistic.op, picked);
+    statistic.values[group] = value;
+    statistic.copies[group] = copies;
+    statistic.stale[group] = 0;
+    return value;
+  }
+
+  /**
+   * Moves the statistics of a group a row joined or left (`sign`), of
+   * value `value` of the field the coverage counts: extremes by the row,
+   * the others worked out again when read.
+   */
+  #moved(group: number, sign: 1 | -1, value: (field: string) => number) {
+    for (const statistic of this.#statistics.values()) {
+      if (statistic.stale[group]) continue;
+      const { op, values, copies } = statistic;
+      if (op !== "min" && op !== "max") {
+        statistic.stale[group] = 1;
+        continue;
+      }
+      const v = value(statistic.field);
+      const extreme = values[group]!;
+      if (sign > 0) {
+        if (this.#selected[group] === 1 || (op === "min" ? v < extreme : v > extreme)) {
+          values[group] = v;
+          copies[group] = 1;
+        } else if (v === extreme) copies[group]!++;
+      } else if (this.#selected[group] === 0) {
+        values[group] = Number.NaN;
+        copies[group] = 0;
+      } else if (v === extreme && --copies[group]! === 0) statistic.stale[group] = 1;
+    }
   }
 
   /** Contributions below zero among `target`'s contributors, for its measured field; 0 without sums. */
@@ -363,7 +475,10 @@ export class Coverage {
     const revision = relation.revision;
     const layout = relation.layout;
     const cursor = this.#cursor;
-    if (!cursor || revision !== this.#revision || layout !== this.#layout) {
+    // Without a history, counted again only when the membership moved.
+    const same = revision === this.#revision && layout === this.#layout;
+    if (!cursor && same && this.membership.revision === this.#counted) return;
+    if (!cursor || !same) {
       this.#rebuild();
       return;
     }
@@ -416,7 +531,14 @@ export class Coverage {
     this.#selected = selected;
     this.#total = total;
     this.#sums = sums;
-    this.#cursor = this.#history!.cursor();
+    // Statistics are worked out again when read.
+    for (const statistic of this.#statistics.values()) {
+      statistic.values = new Float64Array(groups);
+      statistic.copies = new Uint32Array(groups);
+      statistic.stale = new Uint8Array(groups).fill(1);
+    }
+    this.#counted = this.membership.revision;
+    this.#cursor = this.#historyNow()?.cursor() ?? null;
     this.#revision = relation.revision;
     this.#layout = relation.layout;
     this.#changes++;
@@ -435,7 +557,9 @@ export class Coverage {
     if (dropped > 0 && !partition) return false;
     const operand = relation.operandOf(field);
     const reads = (fields: readonly string[]) =>
-      fields.includes(operand!) || (this.#sums !== null && fields.includes(this.#sums.field));
+      fields.includes(operand!) ||
+      (this.#sums !== null && fields.includes(this.#sums.field)) ||
+      [...this.#statistics.values()].some((statistic) => fields.includes(statistic.field));
     // What they remember of rows edited before they went is not what was counted.
     if (delta.droppedEdited && reads(delta.fields)) return false;
     const source = relation.source;
@@ -457,10 +581,19 @@ export class Coverage {
     const kept = from.length - dropped;
     /** Groups whose sums changed, to check their accuracy. */
     const summed = new Set<number>();
-    /** Changes a group's selected count and sum by a row of value `value`. */
-    const pick = (group: number, sign: 1 | -1, value: number) => {
+    const statistics = this.#statistics.size > 0;
+    /**
+     * Changes a group's selected count, sum, and statistics by a row of
+     * value `value` (the summed field's), at `position` (-1 for a row
+     * dropped, whose value of the field counted is `value`).
+     */
+    const pick = (group: number, sign: 1 | -1, value: number, position: number) => {
       read++;
       selected[group]! += sign;
+      if (statistics)
+        this.#moved(group, sign, (name) =>
+          position < 0 ? value : source.numbers(name as never)[position]!,
+        );
       if (!sums) return;
       addCompensated(sums.high, sums.low, sums.error, group, sign * value);
       summed.add(group);
@@ -469,16 +602,20 @@ export class Coverage {
       const at = left[i]!;
       if (at < dropped) {
         if (!relation.removed(from.rowOffset + at, field, out)) return false;
-        if (out.target >= 0) pick(out.target, -1, out.value);
+        if (out.target >= 0) pick(out.target, -1, out.value, -1);
         continue;
       }
       const position = at - dropped;
       const value = values ? values[position]! : 0;
       if (partition) {
         const group = relation.groupAt(position, field);
-        if (group >= 0) pick(group, -1, value);
+        if (group >= 0) pick(group, -1, value, position);
       } else
-        relation.targetsOf(position, (target) => pick(relation.groupOf(target), -1, value), field);
+        relation.targetsOf(
+          position,
+          (target) => pick(relation.groupOf(target), -1, value, position),
+          field,
+        );
     }
     // Rows appended join the totals, whether selected or not.
     for (let position = kept; position < to.length; position++) {
@@ -497,9 +634,13 @@ export class Coverage {
       const value = values ? values[position]! : 0;
       if (partition) {
         const group = relation.groupAt(position, field);
-        if (group >= 0) pick(group, 1, value);
+        if (group >= 0) pick(group, 1, value, position);
       } else
-        relation.targetsOf(position, (target) => pick(relation.groupOf(target), 1, value), field);
+        relation.targetsOf(
+          position,
+          (target) => pick(relation.groupOf(target), 1, value, position),
+          field,
+        );
     }
     coverageWork.incidences += read;
     // Values edited in place: their groups, wherever they belong now, are counted again.
@@ -540,6 +681,7 @@ export class Coverage {
     coverageWork.incidences += total;
     this.#selected[group] = selected;
     this.#total[group] = total;
+    for (const statistic of this.#statistics.values()) statistic.stale[group] = 1;
   }
 
   /** Room for `groups` coverage groups, the counts kept and new groups at zero. */
@@ -559,6 +701,14 @@ export class Coverage {
       sums.error = grown(sums.error);
       sums.negatives = grown(sums.negatives);
     }
+    for (const statistic of this.#statistics.values()) {
+      const size = statistic.stale.length;
+      statistic.values = grown(statistic.values);
+      statistic.copies = grown(statistic.copies);
+      const stale = new Uint8Array(room).fill(1);
+      stale.set(statistic.stale.subarray(0, size));
+      statistic.stale = stale;
+    }
   }
 
   /** Sums a group's selected values again where its compensated sum may be off by more than an ulp. */
@@ -569,6 +719,40 @@ export class Coverage {
     if (error === 0 || error <= 2 ** -52 * Math.abs(sum)) return;
     this.#recount(group);
   }
+}
+
+/**
+ * A statistic of `values` (a group's selected contributors' values, in the
+ * aggregate's order) as derived tables compute it (data/derive.ts): linear
+ * quantiles, sample deviations, distinct finite values, the first and last
+ * value; with, for extremes, how many values hold the extreme.
+ */
+function statisticOf(op: MeasureOp, values: number[]): [value: number, copies: number] {
+  const n = values.length;
+  if (op === "min" || op === "max") {
+    let [extreme, copies] = [Number.NaN, 0];
+    for (const v of values) {
+      if (copies === 0 || (op === "min" ? v < extreme : v > extreme)) [extreme, copies] = [v, 1];
+      else if (v === extreme) copies++;
+    }
+    return [extreme, copies];
+  }
+  if (op === "first" || op === "last")
+    return [n > 0 ? values[op === "first" ? 0 : n - 1]! : Number.NaN, 0];
+  if (op === "distinct") return [new Set(values).size, 0];
+  if (op === "stdev" || op === "variance") {
+    // Welford's running mean and squared deviations, as derived tables run them.
+    let [mean, squares] = [0, 0];
+    for (let i = 0; i < n; i++) {
+      const delta = values[i]! - mean;
+      mean += delta / (i + 1);
+      squares += delta * (values[i]! - mean);
+    }
+    const variance = n > 1 ? squares / (n - 1) : Number.NaN;
+    return [op === "stdev" ? Math.sqrt(variance) : variance, 0];
+  }
+  const p = op === "median" ? 0.5 : op === "q1" ? 0.25 : 0.75;
+  return [quantile(Float64Array.from(values).sort(), p), 0];
 }
 
 /** Whether a table drops rows from its front: it keeps at most `maxRows`, or has dropped some. */
@@ -587,12 +771,6 @@ export interface LineageCost {
   /** Of `required`, the membership's and its history's, which every relation of one channel shares. */
   readonly membership: number;
 }
-
-/** A binding's budget by default: bytes per row of the bound table. */
-export const BUDGET_PER_ROW = 16;
-
-/** The least a binding's budget is by default, which what any index keeps at least (64 B) fits. */
-export const BUDGET_FLOOR = 64 * 1024;
 
 /**
  * The bytes lineage keeps for highlighting `fields` of `relation`'s
@@ -617,7 +795,7 @@ export function lineageCost<S extends Schema>(
   void relation.revision;
   void membership.revision;
   const rows = source.length;
-  const history = historyBytes(membership);
+  const history = membershipHistories()?.historyBytes(membership) ?? 0;
   // Each part as it is where it is larger: the bytes, with a quarter more
   // room, and transitions up to an eighth of the rows.
   // Bytes past their room move, at the next read, to an array for twice the rows.
@@ -629,10 +807,14 @@ export function lineageCost<S extends Schema>(
   let built = membership.byteLength + history + relation.byteLength;
   let counts = 0;
   const classes = new Map<string | null, boolean>();
+  /** Statistics kept besides counts and sums: 13 B a group each (a value, its copies, a mark). */
+  let statistics = 0;
   for (const field of fields) {
     const key = relation.classOf(field);
     const measure = field === undefined ? undefined : relation.measureOf(field);
-    classes.set(key, (classes.get(key) ?? false) || measure?.op === "sum");
+    const summed = measure?.op === "sum" || measure?.op === "mean";
+    classes.set(key, (classes.get(key) ?? false) || summed);
+    if (measure && !summed && measure.op !== "count") statistics++;
   }
   const groups = relation.groups;
   const made = coverages.get(relation)?.get(store)?.get(channel);
@@ -648,6 +830,7 @@ export function lineageCost<S extends Schema>(
     counts += Math.max(bytes, held);
     built += held;
   }
+  counts += 13 * statistics * relation.groups;
   const required = membershipBytes + linkBytes + counts;
   return {
     required,
@@ -655,36 +838,4 @@ export function lineageCost<S extends Schema>(
     owned: relation.owned,
     membership: membershipBytes,
   };
-}
-
-/** MiB, to a tenth, as budgets are told. */
-function mebibytes(bytes: number): string {
-  return `${(bytes / 2 ** 20).toFixed(1)} MiB`;
-}
-
-/**
- * The refusal of a binding whose lineage needs more than its budget (bytes;
- * `BUDGET_PER_ROW` a row of the bound table by default, at least
- * `BUDGET_FLOOR`), or null within it.
- * `target` and `source` name the tables as messages do, quoted when named;
- * `at` is the binding's path, and `fixed` says no option gives it another
- * budget (a grid's). A refusal of growth after the chart was made is met in
- * `phase` "render".
- */
-export function budgetRefusal(
-  cost: Pick<LineageCost, "required">,
-  budget: number | undefined,
-  names: { target: string; source: string; rows: number; at?: string; fixed?: boolean },
-  phase?: "render",
-): ChartError | null {
-  const allowed = budget ?? Math.max(BUDGET_FLOOR, BUDGET_PER_ROW * names.rows);
-  if (cost.required <= allowed) return null;
-  const { target, source, fixed, at = "rowSelection" } = names;
-  const why = budget === undefined ? `${BUDGET_PER_ROW} bytes a row of ${source}` : "its budget";
-  return new ChartError({
-    code: "unsupported",
-    path: fixed ? at : `${at}.budget`,
-    message: `${fixed ? at : `${at} budget`}: highlighting ${target} through ${source} needs ${mebibytes(cost.required)} of indexes, past ${mebibytes(allowed)} (${why}); ${fixed ? "" : "give a larger budget, or "}bind a store of ${target}`,
-    ...(phase && { phase }),
-  });
 }

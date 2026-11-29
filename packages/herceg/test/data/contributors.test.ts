@@ -461,7 +461,7 @@ describe("contributor relations of groups, totals, and pivots", () => {
 describe("measures", () => {
   const source = sourceOf(30, 9);
 
-  it("are stated for one count or sum over the ancestor's field, reached row by row", () => {
+  it("are stated for one aggregate over the ancestor's field, reached row by row", () => {
     const derived = deriveTable(source, [
       { filter: ["<", ["field", "x"], 9] },
       { sort: "x" },
@@ -471,6 +471,8 @@ describe("measures", () => {
           { op: "count", as: "n" },
           { op: "count", field: "v", as: "nv" },
           { op: "mean", field: "v", as: "m" },
+          { op: "median", field: "v", as: "md" },
+          { op: "last", field: "v", as: "l" },
         ],
         by: ["g"],
       },
@@ -480,12 +482,14 @@ describe("measures", () => {
     expect(relation.measureOf("s")).toEqual({ op: "sum", field: "v" });
     expect(relation.measureOf("n")).toEqual({ op: "count" });
     expect(relation.measureOf("nv")).toEqual({ op: "count", field: "v" });
-    expect(relation.measureOf("m")).toBeUndefined();
+    expect(relation.measureOf("m")).toEqual({ op: "mean", field: "v" });
+    expect(relation.measureOf("md")).toEqual({ op: "median", field: "v" });
+    expect(relation.measureOf("l")).toEqual({ op: "last", field: "v" });
     expect(relation.measureOf("g")).toBeUndefined();
     const groups = groupRows(rowView(source), { by: ["g"], ops: { s: sum("v"), m: mean("v") } });
     const grouped = relationTo(groups.table, source)!;
     expect(grouped.measureOf("s")).toEqual({ op: "sum", field: "v" });
-    expect(grouped.measureOf("m")).toBeUndefined();
+    expect(grouped.measureOf("m")).toEqual({ op: "mean", field: "v" });
     const through = groupRows(
       rowView(deriveTable(source, [{ filter: ["<", ["field", "x"], 9] }])),
       {

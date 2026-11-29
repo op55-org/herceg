@@ -13,8 +13,9 @@
 
 import type { ColumnInput, NumericArray } from "./column.ts";
 import { time } from "./column.ts";
+import { addCompensated } from "./compensated.ts";
 import { setContributors, type TotalsRecord } from "./contributor-records.ts";
-import { addCompensated, checkAggregates, GroupLevel, GroupTable } from "./group-levels.ts";
+import { checkAggregates, GroupLevel, GroupTable } from "./group-levels.ts";
 import type { GroupAggregate, GroupSchema, NamedAggregate } from "./groups.ts";
 import type { RemovalLog } from "./removal-log.ts";
 import { fieldsOf, type RowSnapshot, type RowView } from "./row-view.ts";

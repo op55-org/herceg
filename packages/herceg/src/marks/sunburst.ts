@@ -45,6 +45,7 @@ import {
 } from "./layout-mark.ts";
 import { definedFields } from "./line.ts";
 import { type ChartMark, DIM, frozen, type MARK } from "./mark.ts";
+import { SUMMARY_BUDGET } from "./summary-budget.ts";
 import { checkTooltip, type TreeTooltip } from "./tooltip-fields.ts";
 import { count, drillControls, TreeData, type TreeView, where } from "./tree-data.ts";
 import { TreeLabels } from "./tree-labels.ts";
@@ -160,6 +161,12 @@ export class SunburstMark implements LayoutMark {
   /** Clicks and Enter drill into nodes with `interaction.zoom`, and charts select their rows. */
   readonly interactions = ["zoom"] as const;
   readonly selects = true;
+
+  readonly summaryBudget = SUMMARY_BUDGET;
+  /** Each row's node and each node's counts, kept once a store selection changes. */
+  selectionIndexes(): number {
+    return this.#data.selectionIndexes();
+  }
   readonly #data: TreeData;
   readonly #paint: TreePaint;
   readonly #labels: TreeLabels;
@@ -275,6 +282,8 @@ export class SunburstMark implements LayoutMark {
         data.hiddenGroups(frame.id, frame.hidden),
         shown,
         frame.covered?.(this.table),
+        frame.membership?.(this.table),
+        frame.owner,
       );
     const spans = new Float64Array(tree.size * 2);
     layoutPartition(tree, shown, data.byValue, spans);
@@ -556,6 +565,7 @@ export class SunburstMark implements LayoutMark {
         px: cx + ((r0 + r1) / 2) * Math.cos(mid),
         py: cy + ((r0 + r1) / 2) * Math.sin(mid),
         outline: outline.d,
+        coverage: data.coverageOf(counts, node),
       };
     };
     // An item's geometry: its ring's radii before gaps, angles from 12 o'clock.

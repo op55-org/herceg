@@ -919,8 +919,10 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     // Bands and stacks curve all their boundaries together, so layers share
     // edges and never overlap. When they cannot (log y, or too dense), every
     // layer is straight, so shared edges still match.
-    // A stack's layers curve together; bands of a series field each alone.
-    const groups = stacked ? [drawn] : drawn.map((s) => [s]);
+    // A stack's layers curve together; bands of a series field each alone,
+    // as do parts of a stack's layers (a selection's), which share no edges.
+    const together = stacked && !series.some((s) => s.whole);
+    const groups = together ? [drawn] : drawn.map((s) => [s]);
     const rows =
       spec.curve === "monotone" && layered && drawn[0] && !log
         ? groups.map((group) => curveRows(group[0]!, view))
@@ -938,7 +940,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
           layers,
           view,
           rows[g]!,
-          stacked,
+          together,
           runs?.ends(group[0]!),
           kept,
         );

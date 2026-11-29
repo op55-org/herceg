@@ -21,6 +21,7 @@ import { type LayoutMark, tablesOf } from "../marks/layout-mark.ts";
 import { DIM, type Mark } from "../marks/mark.ts";
 import { offAxis } from "../marks/row-bindings.ts";
 import { placeAt, rowOf } from "../marks/series.ts";
+import type { SummaryBudget } from "../marks/summary-budget.ts";
 import { CLOUD_POINTS } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { BrushSpec, SelectionGesture } from "../spec/spec.ts";
@@ -32,6 +33,7 @@ import { Highlighter, type HighlightKit, highlights } from "./highlight.ts";
 import { itemResolver } from "./items.ts";
 import {
   kitOf,
+  named,
   type Reader,
   type Resolution,
   type RouteBinding,
@@ -211,6 +213,8 @@ export class RowSelection {
   readonly #bound: readonly Bound[];
   /** How each chart configuration's marks reach the bindings (see `check`). */
   readonly #resolutions = new WeakMap<ChartConfig, Resolution<Bound>>();
+  /** Whether each configuration's summaries follow a channel, frame by frame (`SummaryBudget.admit`). */
+  readonly #follows = new WeakMap<ChartConfig, ReturnType<SummaryBudget["admit"]> | undefined>();
   /** The lineage reader, where a binding was given it. */
   readonly #kit;
 
@@ -315,6 +319,9 @@ export class RowSelection {
       ...layouts.flatMap((mark) => tablesOf(mark).map((table) => readerOf(table, mark))),
     ];
     const resolution = resolve(this.#bound, readers);
+    // Summaries keep indexes to follow a channel, within its binding's budget.
+    const summaries = readers.find((reader) => reader.mark.summaryBudget)?.mark.summaryBudget;
+    this.#follows.set(config, summaries?.admit(resolution, readers, named, config));
     for (const bound of this.#bound) {
       const routed = (table: Table | undefined) => resolution.get(table!)?.bound === bound;
       for (const mark of marks) {
@@ -353,9 +360,18 @@ export class RowSelection {
     if (highlighted.length === 0) return () => {};
     // Marks of tables reached through lineage draw as the kit says.
     const lineage = this.#kit?.highlight(model, () => this.resolution(model.config));
+    /** The membership of a table's channel, where it holds a selection. */
+    const held = (table: Table) => {
+      const bound =
+        channelSelection(highlighted, table) && highlighted.find((b) => b.table === table);
+      return bound ? membershipOfBound(bound) : undefined;
+    };
+    // Summaries follow it within their binding's budget, as the
+    // configuration drawn admitted them (`SummaryBudget.admit`).
+    const follows = (table: Table) => this.#follows.get(model.config)?.(model, table) ?? true;
     const highlighter = new Highlighter(
       HIGHLIGHT_KIT,
-      channelsChosen(highlighted),
+      channelsChosen(highlighted, (mark) => !mark.summaryBudget || follows(mark.table!)),
       lineage?.covered,
     );
     // What no bound channel highlights draws the chart's own selection in its looks.
@@ -363,17 +379,15 @@ export class RowSelection {
       highlighter.geometry(mark, series, frame, key, rows) ??
       model.looks?.(mark, series, frame, key, rows) ??
       mark.geometry(series, frame, key, rows);
-    const layout: NonNullable<ChartModel["layoutHighlight"]> = (table, mark, series) => {
-      const selection = channelSelection(highlighted, table);
-      const bound = selection && highlighted.find((b) => b.table === table);
-      if (bound) return membershipOfBound(bound).selected;
-      return lineage?.layout(table) ?? model.layoutLooks?.(table, mark, series);
-    };
+    const layout: NonNullable<ChartModel["layoutHighlight"]> = (table, mark, series) =>
+      held(table)?.selected ?? lineage?.layout(table) ?? model.layoutLooks?.(table, mark, series);
     model.highlight = draw;
     model.layoutHighlight = layout;
+    model.layoutMembership = (table) => (follows(table) ? held(table) : undefined);
     return () => {
       if (model.highlight === draw) model.highlight = undefined;
-      if (model.layoutHighlight === layout) model.layoutHighlight = undefined;
+      if (model.layoutHighlight === layout)
+        model.layoutHighlight = model.layoutMembership = undefined;
       lineage?.stop();
     };
   }

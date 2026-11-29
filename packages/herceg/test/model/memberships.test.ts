@@ -174,6 +174,30 @@ describe("memberships", () => {
     expect(lagging.read().kind).toBe("rebuild");
   });
 
+  it("list up to an eighth of the rows as changed, and rebuild past it", () => {
+    // 1,024 rows: an eighth is 128. Rows are selected by a code, so a change
+    // selects any rows at all, at every place in their words.
+    const code = Float64Array.from({ length: 1024 }, (_, i) => (i * 7919) % 1024);
+    const source = untyped({ code });
+    const store = selectionStore(source);
+    store.set("c", selectWhere(col("code").lt(0)));
+    const follower = reader(membershipOf(store, "c"));
+    follower.read();
+    // 128 rows joined: listed.
+    store.set("c", selectWhere(col("code").lt(128)));
+    const listed = follower.read();
+    expect(listed.kind).toBe("delta");
+    if (listed.kind === "delta") expect(listed.joined).toHaveLength(128);
+    // 64 left and 65 joined: past an eighth.
+    store.set("c", selectWhere(col("code").ge(64).and(col("code").lt(193))));
+    expect(follower.read().kind).toBe("rebuild");
+    // 64 left and 64 joined: an eighth.
+    store.set("c", selectWhere(col("code").ge(128).and(col("code").lt(257))));
+    const both = follower.read();
+    expect(both.kind).toBe("delta");
+    if (both.kind === "delta") expect([both.left.length, both.joined.length]).toEqual([64, 64]);
+  });
+
   it("give the rows that changed whatever the rows dropped do to their alignment", () => {
     // Drops of one to seven rows place the bytes kept at every offset within a word.
     const source = untyped(

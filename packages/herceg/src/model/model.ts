@@ -493,6 +493,8 @@ export class ChartModel {
    * model/lineage-kit.ts).
    */
   declare layoutCoverage: LayoutFrame["covered"];
+  /** The store channel's membership of a table layout marks draw highlighted: set as `highlight` is. */
+  declare layoutMembership: LayoutFrame["membership"];
   /**
    * A point's coverage, for a mark of a table a binding reaches through
    * lineage, and what its text adds: set as `highlight` is.

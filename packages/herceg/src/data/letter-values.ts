@@ -2,7 +2,7 @@
 // sample's quartiles, eighths, sixteenths, ... out from its median, as
 // Seaborn's `LetterValues` takes them, for boxen marks.
 
-import { quantile } from "./quantile.ts";
+import { quantile, rankAt, type Sorted } from "./quantile.ts";
 
 /** How many letter values each side a group has: a rule, or a number of levels. */
 export type LetterDepth = "tukey" | "proportion" | "trustworthy" | "full" | number;
@@ -40,7 +40,7 @@ export function letterDepth(
  * 2^-(k+1), ..., 1/8, 1/4, then 3/4, 7/8, ..., 1 - 2^-(k+1), interpolated
  * linearly (NumPy's percentiles); with `full`, the extremes themselves.
  */
-export function letterValues(sorted: ArrayLike<number>, k: number, full: boolean): Float64Array {
+export function letterValues(sorted: Sorted, k: number, full: boolean): Float64Array {
   const out = new Float64Array(2 * k);
   for (let level = 0; level < k; level++) {
     // Level 0 is the outermost: 2^-(k+1) from either end.
@@ -49,8 +49,8 @@ export function letterValues(sorted: ArrayLike<number>, k: number, full: boolean
     out[2 * k - 1 - level] = quantile(sorted, 1 - tail);
   }
   if (full && sorted.length) {
-    out[0] = sorted[0]!;
-    out[2 * k - 1] = sorted[sorted.length - 1]!;
+    out[0] = rankAt(sorted, 0)!;
+    out[2 * k - 1] = rankAt(sorted, sorted.length - 1)!;
   }
   return out;
 }
