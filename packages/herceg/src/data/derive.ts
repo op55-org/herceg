@@ -452,15 +452,25 @@ function aggregateOp(
     }
     case "sum":
     case "mean": {
+      // Compensated (Neumaier), as groups and totals sum: what a large value
+      // leaving a small one rounds away is kept, so the sums of a selection's
+      // rows that highlighting keeps (model/coverage.ts) agree with these.
       const counts = new Float64Array(groups);
+      const low = new Float64Array(groups);
       for (let i = 0; i < n; i++) {
         if (!finite(i)) continue;
-        out[group[i]!]! += values![i]!;
-        counts[group[i]!]!++;
+        const g = group[i]!;
+        const [sum, value] = [out[g]!, values![i]!];
+        const next = sum + value;
+        if (Number.isFinite(next))
+          low[g]! += Math.abs(sum) >= Math.abs(value) ? sum - next + value : value - next + sum;
+        out[g] = next;
+        counts[g]!++;
       }
-      if (op === "mean")
-        for (let g = 0; g < groups; g++)
-          out[g] = counts[g]! > 0 ? out[g]! / counts[g]! : Number.NaN;
+      for (let g = 0; g < groups; g++) {
+        const total = Number.isFinite(out[g]!) ? out[g]! + low[g]! : out[g]!;
+        out[g] = op === "sum" ? total : counts[g]! > 0 ? total / counts[g]! : Number.NaN;
+      }
       return out;
     }
     case "min":

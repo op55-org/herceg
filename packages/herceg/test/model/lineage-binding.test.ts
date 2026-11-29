@@ -28,7 +28,7 @@ import { point } from "../../src/marks/point.ts";
 import { type LineageKit, lineage } from "../../src/model/lineage-kit.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { rowSelection, type SelectionBinding } from "../../src/model/row-selection.ts";
-import type { Geometry, RectGeometry } from "../../src/scene/scene.ts";
+import type { Geometry, LineGeometry, RectGeometry } from "../../src/scene/scene.ts";
 import type { ChartError } from "../../src/spec/errors.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { withPicker } from "../helpers/picker.ts";
@@ -126,24 +126,57 @@ describe("a bar of groups bound to their source's store", () => {
     () => {
       const source = sales();
       const store = selectionStore(source);
-      const byRegion = groupRows(rowView(source), {
-        by: ["region"],
-        ops: { average: mean("revenue") },
-      });
+      // A sum of a calculated field measures nothing of its rows'.
+      const doubled = deriveTable(source, [
+        { calculate: ["*", ["field", "revenue"], 2], as: "doubled" },
+        { aggregate: [{ op: "sum", field: "doubled", as: "doubled" }], by: ["region"] },
+      ]);
       store.set("days", selectWhere(col("day").le(2)));
-      const { geometry } = drawn(
-        [bar(byRegion.table as unknown as Table, { x: "region", y: "average" })],
-        { store, channel: "days", lineage },
-      );
+      const { geometry } = drawn([bar(doubled, { x: "region", y: "doubled" })], {
+        store,
+        channel: "days",
+        lineage,
+      });
       const partial = geometry().find((g) => g.key.endsWith("\u0001partial")) as RectGeometry;
       expect(partial.count).toBe(1);
       expect(partial.edge).toMatchObject({ width: 1.5, opacity: 1 });
       expect(partial.fillOpacity).toBeCloseTo(DIM);
     },
-    "draws means some of whose rows are selected in the partial look",
+    "draws targets some of whose rows are selected, whose field measures none of them, in the partial look",
   );
 
-  it("draws in the partial look what no selected part measures", () => {
+  contractTest(
+    "selection.lineage.statistics",
+    () => {
+      const source = sales();
+      const store = selectionStore(source);
+      const byRegion = groupRows(rowView(source), {
+        by: ["region"],
+        ops: { average: mean("revenue") },
+      });
+      store.set("days", selectWhere(col("day").le(2)));
+      const { model, geometry } = drawn(
+        [bar(byRegion.table as unknown as Table, { x: "region", y: "average" })],
+        { store, channel: "days", lineage },
+      );
+      const parts = geometry().filter((g) => g.kind === "rect");
+      const of = (name: string) => parts.find((g) => g.key.endsWith(`\u0001${name}`))!;
+      // North's mean 20 dimmed whole, and its selected rows' (10 and 20) mean 15 over it.
+      const [under] = boxes(of("under"));
+      const [statistic] = boxes(of("statistic"));
+      expect((of("under") as RectGeometry).fillOpacity).toBeCloseTo(DIM);
+      expect((of("statistic") as RectGeometry).fillOpacity).toBe(1);
+      expect(statistic![2]).toBeCloseTo(under![2]! * 0.6, 4);
+      expect(statistic![0]! + statistic![2]! / 2).toBeCloseTo(under![0]! + under![2]! / 2, 4);
+      const y = model.panels()[0]!.y;
+      expect(statistic![1]).toBeCloseTo(y.map(15), 3);
+      expect(statistic![1]! + statistic![3]!).toBeCloseTo(y.map(0), 3);
+      expect(parts.some((g) => g.key.endsWith("\u0001partial"))).toBe(false);
+    },
+    "draws a mean some of whose rows are selected as its selected rows' mean, a bar 0.6 as wide over the dimmed whole",
+  );
+
+  it("draws in the partial look what no selected part or statistic measures", () => {
     const source = sales();
     const store = selectionStore(source);
     store.set("days", selectWhere(col("day").le(2)));
@@ -159,9 +192,14 @@ describe("a bar of groups bound to their source's store", () => {
         .map((g) => g.key.split("\u0001")[1])
         .sort();
     };
-    // A sum with a negative contribution: North's margins 1, -2, and 3.
+    // A sum with a negative contribution, North's margins 1, -2, and 3: its selected sum.
     const margins = groupRows(rowView(source), { by: ["region"], ops: { margin: sum("margin") } });
-    expect(partsOf(margins.table as unknown as Table, "margin")).toEqual(["off", "on", "partial"]);
+    expect(partsOf(margins.table as unknown as Table, "margin")).toEqual([
+      "off",
+      "on",
+      "statistic",
+      "under",
+    ]);
     // A sum of sums: nested aggregates.
     const nested = deriveTable(source, [
       { aggregate: [{ op: "sum", field: "revenue", as: "revenue" }], by: ["region", "kind"] },
@@ -988,10 +1026,13 @@ describe("bindings through lineage, from review, round 2", () => {
         lineage,
       },
     );
-    // b's contributors, none of a's.
+    // b's contributors, none of a's: b draws as it is, a dimmed, its selected sums
+    // missing, so its selected line draws nothing.
     store.set("c", selectRows(new RowSet(source).addAll([1, 3])));
-    const lit = geometry().filter((g) => g.key.includes("\u0001on"));
-    expect(lit.map((g) => g.key.slice(0, 7))).toEqual(['[0,"b"]']);
+    const lines = geometry().filter((g) => g.kind === "line") as LineGeometry[];
+    const shown = lines.filter((g) => g.path.count > 0 && (g.draw.opacity ?? 1) === 1);
+    expect(shown.map((g) => g.key.slice(0, 7))).toEqual(['[0,"b"]']);
+    expect(lines.filter((g) => g.key.startsWith('[0,"a"]') && g.path.count > 0)).toHaveLength(1);
   });
 
   it("write the rows behind the series of the mark chosen, and of the series a brush shows", () => {

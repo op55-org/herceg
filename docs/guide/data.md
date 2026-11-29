@@ -646,31 +646,50 @@ createChart(regionsElement, {
   Bindings of the tables a chart draws need none, and charts that bind
   only those load none of it. Specs, Python, notebook widgets, Streamlit,
   and `herceg/web` bring it themselves.
-- **Bars of counts and sums** draw each bar's selected part from its base
-  (in stacks, from its segment's base), lit, and the rest of it dimmed
-  above: a region whose rows the channel holds 30 of 60 of revenue is
-  lit to half its height.
-- **The partial look.** Where no selected part can be drawn, a bar some of
-  whose rows are selected is drawn in the mark's `partial` look: means,
-  minimums and maximums, sums with a contribution below zero, sums of a
-  calculated field, aggregates of aggregates, and rolling windows. By
-  default it is the unselected look outlined in the bar's color, 1.5 px.
-  Groups all of whose rows are selected are drawn selected, and those
-  none of whose rows are, unselected; points draw in the same three
-  looks, and lines and areas draw a group as selected while any of the
-  rows behind their value is.
+- **Bars and areas of counts and sums** draw each group's selected part
+  from its base (in stacks, from its segment's base), lit, and the rest of
+  it dimmed above: a region whose rows the channel holds 30 of 60 of
+  revenue is lit to half its height.
+- **Other statistics** of one aggregate step over a field of the bound
+  table (means, medians, quartiles, minimums and maximums, deviations,
+  variances, distinct counts, first and last values, and sums with a
+  contribution below zero) draw the selected rows' own statistic over the
+  dimmed whole: a bar 0.6 as wide from the base to it, as box plots draw
+  their selected shapes; a second point at it; a second line through each
+  group's selected value, with gaps where none of a group's rows is
+  selected (lines of counts and sums too). A region whose selected days'
+  mean revenue is 15 of a whole mean of 20 shows a narrower bar lit to 15
+  inside its dimmed bar. Selected lines draw in the line's own paint, so a
+  translucent line's selected values show a little more opaque where they
+  lie on the dimmed whole.
+- **The partial look.** Where no selected part or statistic can be drawn
+  (sums of a calculated field, aggregates of aggregates, rolling windows,
+  a statistic of no value such as the deviation of one row), a bar or
+  point some of whose rows are selected is drawn in the mark's `partial`
+  look. By default it is the unselected look outlined in the bar's color,
+  1.5 px. Groups all of whose rows are selected are drawn selected, and
+  those none of whose rows are, unselected. Lines and areas with no
+  statistic to draw show a group as selected while any of the rows
+  behind their value is.
+- **Summaries of a filter's rows** (histograms, box plots, boxen,
+  violins, candlesticks, heatmaps of a derived table that filters or
+  sorts the bound table, each of whose rows is one of its rows) highlight
+  as a store of the derived table would: the rows the channel holds are
+  its rows. Contours draw every row, as they do for any store.
 - **Layout marks** (pies, funnels, treemaps, sunbursts, Sankey links) draw
   an item's selected share of a count or sum, and dim the rest. Their
   items add their rows' counts, so they are refused a table whose rows
   share contributors (rolling aggregates).
 - **Text.** Tooltips and the keyboard say how many of a group's rows the
   channel holds, and for counts and sums what they measure ("60; 2 of 3
-  rows selected, revenue 30 of 60"); the text alternative counts the
-  source's rows ("4 of 6 rows of sales selected."). Bands and error bars
-  count the rows behind both their ends. An inspected point
-  carries the same as `coverage`: `selected`, `total`, `state`
-  (`"none"`, `"partial"`, `"all"`), `channel`, and for a count or sum its
-  `measure`.
+  rows selected, revenue 30 of 60"), for other statistics the selected
+  rows' own ("20; selected mean 15, 2 of 3 rows"); the text alternative
+  counts the source's rows ("4 of 6 rows of sales selected."). Bands and
+  error bars count the rows behind both their ends. An inspected point,
+  and a layout mark's inspected item, carries the same as `coverage`:
+  `selected`, `total`, `state` (`"none"`, `"partial"`, `"all"`),
+  `channel`, and for a measured field its `measure` (`field`, `selected`:
+  the selected rows' count, sum, or statistic, `total`: the group's).
 - **Grids** of a groups' table take the source's store as charts do:
   `createGridModel({ data: rowView(byRegion.table), columns,
   selectionStore: focus, channel: "focus", lineage })`. A click selects
@@ -688,12 +707,19 @@ What gestures write through lineage is in
 
 **Budgets.** Following a selection through lineage keeps indexes beside
 the tables: the rows behind each group, the channel's rows as bytes, and
-each group's counts and sums. A binding may keep `budget` bytes of them,
-16 a row of its table by default and at least 64 KiB; past it, the chart
-is refused when made (`"unsupported"`, at `rowSelection.budget`, saying
-how much it needs), and a chart whose tables grow past it later stops
-highlighting them, reports it through `onError` (phase `"render"`), and
-says so in its text alternative. A binding that draws nothing
+each group's counts, sums, and statistics. A binding may keep `budget`
+bytes of them, 16 a row of its table by default and at least 64 KiB;
+past it, the chart is refused when made (`"unsupported"`, at
+`rowSelection.budget`, saying how much it needs), and a chart whose
+tables grow past it later stops highlighting them, reports it through
+`onError` (phase `"render"`), and says so in its text alternative.
+Summaries of the bound table following its channel's changes (a
+histogram's or layout mark's item for each row, 4 bytes; a box plot's or
+boxen plot's ranks and trees, 12 bytes a row; a violin's as a box plot's
+and its groups' weights) keep theirs in what the routes leave of the
+budget, and never refuse the chart: past it they count the selected rows
+by a pass each change and report it once ([How marks
+highlight](interaction.md#how-marks-highlight)). A binding that draws nothing
 (`effect: "none"`) is checked as the tables its gestures walked grow, and
 lets go of what they keep once past it. Grids keep the default budget: past it
 `createGridModel` throws, and a grid whose tables grow past it later
@@ -707,9 +733,14 @@ once.
 whose table and its source both have bound stores is refused, as is a
 store of a table no mark's rows come from. Marks that draw shapes of
 their own for a selection (histograms, 2D histograms, contours, box
-plots, violins, boxen plots, candlesticks, and heatmaps) are refused a store
-through lineage yet; bind a store of the table they draw. Selected parts
-of means, minimums, maximums, and quantiles are not drawn yet.
+plots, violins, boxen plots, candlesticks, and heatmaps) of a table of
+groups or aggregates are refused a store through lineage yet; bind a store
+of the table they draw. A selection never changes a chart's scales: a
+selected statistic past the axis's domain (a selected mean below every
+group's whole mean, on an axis fitted to the whole) is cut at the plot's
+edge, and tooltips and inspection still report it. Set the axis's
+[`domain`](axes-and-legends.md#scale-options) to the values' range to
+keep it in view.
 
 In Python, a binding's `data` may be the data of a derived table the chart
 draws: `hg.Chart(hg.derive(df).aggregate(by="region", revenue=("revenue",

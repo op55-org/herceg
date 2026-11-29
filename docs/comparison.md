@@ -336,20 +336,25 @@ equivalent to measure against, so this is not a comparison.
 
 Bars of groups, totals, or a derived table's aggregates bound to the
 source's store with `lineage` follow the same selection: counts and sums
-draw their selected part from their bases, and means, minimums and
-maximums, and sums with negative contributions draw a group partly
-selected in an outlined "partial" look; their clicks select the groups'
-rows of the source. Two bars of 1,000 groups following a brush over
-1,000,000 rows take ~3 ms a step in Node, 1.5 ms of it the brush's
-condition, which the source's charts share. Vega-Lite's crossfilter
-aggregates again after filtering; the others leave it to the
-application.
+draw their selected part from their bases, and means, medians, extremes,
+deviations, and the other statistics of one aggregate the selected rows'
+own over the dimmed whole (a narrower bar, a second point or line); the
+rest draw a group partly selected in an outlined "partial" look; their
+clicks select the groups' rows of the source. A bar of 1,000 groups'
+means following a brush over 1,000,000 rows takes ~3 ms a step in Node,
+most of it the brush's condition, which the source's charts share; a
+bar of their medians ~14 ms. Vega-Lite's crossfilter aggregates again
+after filtering; the others leave it to the application.
+
+Summaries follow a brush's moves: histograms, box plots, boxen, violins,
+and layout marks move the rows that left and joined since their last
+frame, so a brush step over a million rows with a box plot following
+takes ~2.5 ms in Node where counting the selection again took ~3.5 ms.
 
 Herceg's own limits: lassos select none of a summary's rows, contours (a
-field sampled on a grid) do not show selections, means and other
-statistics of groups show no selected value (only the partial look), and
-summaries recount their selected parts with each change of the selection
-rather than following a brush's moves incrementally.
+field sampled on a grid) do not show selections, selected statistics
+past an axis fitted to the whole are cut at the plot's edge, and facet
+panels' summaries count their selected rows anew each frame.
 
 ## Dashboard
 

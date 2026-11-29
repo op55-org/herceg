@@ -33,6 +33,7 @@ import type { RowBindings } from "./row-bindings.ts";
 import { type MarkRows, rowAt, rowCount } from "./rows.ts";
 import { isSortedSubset, rowsByCode, type Series, type SeriesStream } from "./series.ts";
 import type { SplitRows } from "./split.ts";
+import type { SummaryBudget } from "./summary-budget.ts";
 
 /**
  * How opaque rows a chart's selection leaves out are drawn when it
@@ -712,6 +713,15 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
    * rows' own box), drawn through `drawing`. Tooltips read what it found.
    */
   selectedGeometry?(series: readonly Series[], frame: Frame, drawing: SelectionDrawing): Geometry[];
+  /**
+   * For marks following a store selection's changes once it changes
+   * (selected-counts.ts' items, rank-trees.ts' trees): the bytes they keep
+   * to follow one channel, as the mark's rows are now, in the chart's time
+   * zone (calendar bins depend on it), which a binding's budget counts.
+   */
+  selectionIndexes?(zone: TimeZone): number;
+  /** What counts those bytes against a binding's budget, which marks keeping some bring (summary-budget.ts). */
+  readonly summaryBudget?: SummaryBudget;
   /**
    * Pixel anchor for a row whose drawing uses only one data axis. Undefined
    * means the row cannot be drawn; the other coordinate comes from the plot.

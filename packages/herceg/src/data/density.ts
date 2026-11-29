@@ -97,9 +97,17 @@ export function partDensity(
   part: ArrayLike<number>,
   count = part.length,
 ): Float64Array {
-  const { lo, step, bandwidth, values } = whole;
-  const kernel = kernelOf(step, bandwidth, n, values.length);
-  return convolve(binned(part, count, lo, step, values.length), kernel);
+  const { lo, step, values } = whole;
+  return weighedDensity(whole, n, binned(part, count, lo, step, values.length));
+}
+
+/**
+ * What some of the `n` values a density was estimated from add to it, at
+ * its points, from their weights on its points (linear binning, as the
+ * whole's values were split): a selection's values followed as they change.
+ */
+export function weighedDensity(whole: Density, n: number, weights: Float64Array): Float64Array {
+  return convolve(weights, kernelOf(whole.step, whole.bandwidth, n, whole.values.length));
 }
 
 /** `count` values split between the two points around each, `step` apart from `lo` (linear binning). */

@@ -699,20 +699,41 @@ styles](docs/guide/styling.md#role-styles) and
   from "herceg"`; specs, the widget, Streamlit, and `herceg/web` need no
   import; `hg.SelectionBinding(channel, data=df)` on a chart of
   `hg.derive(df)` in Python): it highlights what each group holds of the
-  channel's rows, bars of counts and sums from their bases and the others
-  in the marks' new `partial` look (`partial=` in Python), and its clicks,
+  channel's rows, bars and areas of counts and sums from their bases,
+  other statistics of one aggregate (means, medians, quartiles, extremes,
+  deviations, distinct counts, first and last values) as the selected
+  rows' own over the dimmed whole (a bar 0.6 as wide, a second point, a
+  second line with gaps), and the rest in the marks' new `partial` look
+  (`partial=` in Python), and its clicks,
   lassos, items, and brushes along its groups write the source's rows, or
   a brush's condition on the source's fields. Tooltips, the keyboard, and
   the text alternative say how many of the rows are selected ("60; 2 of 3
-  rows selected, revenue 30 of 60"; "4 of 6 rows of sales selected."), and
-  inspected points carry `coverage` (`hg.Coverage` in Python). Grids of a
+  rows selected, revenue 30 of 60"; "20; selected mean 15, 2 of 3 rows";
+  "4 of 6 rows of sales selected."), and inspected points and layout items
+  carry `coverage` (`hg.Coverage` in Python). Grids of a
   groups' table take the source's store with `lineage`, their model typed
   by it (`GridModel<S, R>`). A binding's
   `budget` caps the indexes this keeps (16 bytes a row by default); past
   it a chart is refused, or stops highlighting and says so. Marks that
   draw a selection's shapes of their own (histograms, box plots,
-  candlesticks, heatmaps) are refused a store through lineage yet. See
+  candlesticks, heatmaps) highlight a filter's or sort's rows through
+  lineage, and are refused a store through groups and aggregates yet. See
   [Groups highlighting their rows](docs/guide/data.md#groups-highlighting-their-rows).
+- **Summaries follow a selection's changes.** Histograms, box plots,
+  boxen, violins, and layout marks highlighting a store's selection move
+  the rows that left and joined since their last frame instead of
+  counting the selection again: bins' and items' counts and weights, rank
+  trees for quartiles, whiskers, letter values, and outliers, and violins'
+  weights on their grid, estimated again once a frame per changed group.
+  A brush step over a million rows with a box plot following takes
+  2.5 ms where it took 3.5 ms, and one row toggled 1.6 ms where it took
+  4.6 ms (Node). The code that follows them loads the first time a
+  summary's selection changes; a mount, a static export, and server
+  rendering count by a pass, which draws the same. What they keep counts
+  against the binding's `budget`: past it they count the selected rows
+  by a pass each change, as before, and report it once through `onError`;
+  the chart is not refused. See
+  [How marks highlight](docs/guide/interaction.md#how-marks-highlight).
 - **Cross-filtering is declared.** Row views follow a selection store's
   channels: `rowView(sales, { selection: { store, excluding: "regions" }
   })` shows the rows every other channel holds (conditions joined, row

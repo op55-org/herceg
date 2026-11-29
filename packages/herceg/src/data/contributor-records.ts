@@ -15,20 +15,39 @@ import type { RowView } from "./row-view.ts";
 import type { Table } from "./table.ts";
 
 /**
- * What one of a target's fields is of its contributors, where the
- * selected contributors' part of it can be known: a count of them (of
- * their finite values of `field`, with one) or a sum of `field`. Stated
- * only for a field that is one count or sum step over a field of the
+ * What one of a target's fields is of its contributors, where the selected
+ * contributors' own value of it can be known: a count of them (of their
+ * finite values of `field`, with one), a sum of `field`, or another
+ * aggregate of it (a mean, an extreme, a quantile, a deviation, a count of
+ * distinct values, the first or last value in the aggregate's order).
+ * Stated only for a field that is one aggregate step over a field of the
  * ancestor, reached through steps that keep rows one for one. Nested
  * aggregates, rolling windows, calculations after an aggregate, and fields
- * of tables between have none. `weight` is for producers that weigh rows
- * (none yet).
+ * of tables between have none. Counts and sums are parts of their whole
+ * (drawn inside it); the others are statistics of their own. `weight` is
+ * for producers that weigh rows (none yet).
  */
 export interface Measure {
-  readonly op: "count" | "sum";
+  readonly op: MeasureOp;
   readonly field?: string;
   readonly weight?: string;
 }
+
+/** The aggregates a measure can be: those derived tables, groups, and totals compute. */
+export type MeasureOp =
+  | "count"
+  | "sum"
+  | "mean"
+  | "median"
+  | "min"
+  | "max"
+  | "q1"
+  | "q3"
+  | "stdev"
+  | "variance"
+  | "distinct"
+  | "first"
+  | "last";
 
 /**
  * One step from a table's rows (its targets) to the rows of what they were

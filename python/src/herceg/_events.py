@@ -261,13 +261,15 @@ class InspectedPoint:
 
 @dataclass(frozen=True)
 class CoverageMeasure:
-    """What the selected rows behind an aggregate measure of it, for a count or sum."""
+    """What the selected rows behind an aggregate measure of it: their own
+    count, sum, mean, median, quartile, extreme, deviation, variance,
+    distinct count, or first or last value, as the aggregate is."""
 
     #: The aggregate's column.
     field: str
-    #: The count or sum of the selected rows.
+    #: The aggregate of the selected rows.
     selected: float
-    #: The aggregate's value: the count or sum of all its rows.
+    #: The aggregate's value: of all its rows.
     total: float
 
 
@@ -285,7 +287,10 @@ class Coverage:
     state: Literal["none", "partial", "all"]
     #: The binding's channel.
     channel: str
-    #: For a count or sum, what the selected rows measure of it; None otherwise.
+    #: For one aggregate of a column of the bound data, what the selected
+    #: rows measure of it; None otherwise (a calculated column, an aggregate
+    #: of aggregates, a rolling window, a statistic of no value such as the
+    #: mean of no rows).
     measure: CoverageMeasure | None = None
 
 

@@ -1310,7 +1310,7 @@ notebook chart or Streamlit chart (see
 | `live` | The channel hears a brush's previews while it moves, and its cancel, which gives back what the channel held before the gesture; commits only by default. |
 | `selection` | (specs) The channel's starting selection. |
 | `lineage` | For a store of a table the marks' tables come from (`import { lineage } from "herceg"`): see [Selected rows through lineage](#selected-rows-through-lineage). |
-| `budget` | Bytes highlighting through lineage may keep; 16 a row of the store's table by default, at least 64 KiB. |
+| `budget` | Bytes highlighting through lineage, and summaries following the channel's changes, may keep; 16 a row of the store's table by default, at least 64 KiB. Past it, routes through lineage are refused and summaries count by a pass ([How marks highlight](#how-marks-highlight)). |
 
 A brush that writes rows selects rather than zooms (Ctrl/⌘+wheel, pinches,
 and Shift-drags still zoom and pan). Marks over tables without a binding
@@ -1393,9 +1393,34 @@ Exports draw the selection the stores hold when called.
   their own store, whose rows are its groups, or with `lineage` the
   source's (below).
 
-Charts showing one selection share a byte per row. Brushing a scatter of a
-million rows with a histogram and a box plot following takes about 10 ms a
-step (Node).
+Charts showing one selection share a byte per row. Summaries follow its
+changes rather than counting it again: histograms, pies, funnels,
+treemaps, sunbursts, and Sankey diagrams move the rows that left and
+joined between their items' counts and weights; box plots and boxen keep
+each group's selected values in a tree over the values' ranks, from
+which quartiles, whiskers, letter values, and outliers are read; violins
+move the rows' weights on their grid and estimate each changed group's
+density again once a frame. A change of more than an eighth of the rows,
+a mount, or rows appended to a box plot's groups count anew, as do facet
+panels' summaries each frame. What follows the changes loads the first
+time a summary's selection changes (a few KB); until it has, a mount, a
+static export, and server rendering count the selected rows by a pass,
+which draws the same. Brushing a
+scatter of a million rows with a histogram and a box plot following
+takes about 8 ms a step, under 1 ms of it the summaries' (Node, Apple
+M6).
+
+What summaries keep to follow the changes counts against the binding's
+`budget`: 4 bytes a row for a histogram or layout mark and 64 an item,
+12 a row for a box plot or boxen plot, and for a violin 12 more a point
+of each group's grid, beside the selection's own bytes (about 1.75 a
+row). Within it they follow; past it they count the selected rows by a
+pass each change, drawing what they would draw following them, and say
+so once through `onError` (`"unsupported"`, phase `"render"`, naming the
+mark that keeps the most and the bytes it would need). Give a larger
+`budget` to follow the changes, or accept the pass; a table that shrinks
+under the budget is followed again. The chart is never refused for its
+summaries.
 
 ### Selected rows through lineage
 
@@ -1415,11 +1440,14 @@ them:
 | A grid's row, range, or select-all | The rows behind the rows selected. |
 
 Charts of the source following the channel then highlight those rows, and
-the groups' chart highlights its groups: bars of counts and sums from
-their bases, the others in the `partial` look. Two bars of 1,000 groups
-(a sum and a mean) following a brush over a million rows draw in about
-3 ms a step, 1.5 ms of it the brush's membership, which charts of the
-source share; with the selection unchanged, 0.6 ms (Node, Apple M6).
+the groups' chart highlights its groups: bars and areas of counts and
+sums from their bases; other statistics (means, medians, extremes,
+deviations) as the selected rows' own, over the dimmed whole; the rest in
+the `partial` look ([what each draws](data.md#groups-highlighting-their-rows)).
+A bar of 1,000 groups' means following a brush over a million rows
+draws in about 3 ms a step, most of it the brush's membership, which
+charts of the source share; a bar of their medians takes about 14 ms,
+working out each changed group's median again (Node, Apple M6).
 
 ## Range navigator
 

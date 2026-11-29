@@ -985,6 +985,8 @@ export class ItemViews {
       ...frame,
       selected: model.layoutHighlight ?? model.layoutLooks,
       covered: model.layoutCoverage,
+      membership: model.layoutMembership,
+      owner: model,
       drillable: !!model.config.interaction?.zoom,
       id,
       bounds: plot,
@@ -1807,7 +1809,7 @@ export class ItemViews {
 
   #inspection(view: ItemView, item: LayoutItem | undefined): ItemInspection | undefined {
     if (!item) return undefined;
-    const { key, label, names, color, text, value, px, py, outline, values, row } = item;
+    const { key, label, names, color, text, value, px, py, outline, values, row, coverage } = item;
     // A map's or a 3D box's items name their layer among its layers.
     const mark = item.layer === undefined ? view.index : (view.indices?.[item.layer] ?? item.layer);
     const owner = view.marks[mark] as (ChartMark & { table?: Table }) | undefined;
@@ -1839,6 +1841,7 @@ export class ItemViews {
           // A copy: marks may keep their items.
           ...(names && { names: [...names] }),
           ...written,
+          ...(coverage && { coverage }),
         },
       ],
       outline,

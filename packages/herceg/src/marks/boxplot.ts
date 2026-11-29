@@ -1,4 +1,4 @@
-import { type BoxStats, boxStats } from "../data/quantile.ts";
+import { type BoxStats, boxStats, type Sorted } from "../data/quantile.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { CategoryField, NumberField, NumericField, Schema, Table } from "../data/table.ts";
 import { areaDrawing } from "../draw/area.ts";
@@ -144,7 +144,7 @@ export class BoxPlotMark extends DistributionMark<BoxPlotSpec, readonly number[]
     return super.channelKind(axis);
   }
 
-  protected override groupStats(sorted: Float64Array): BoxStats {
+  protected override groupStats(sorted: Sorted): BoxStats {
     return boxStats(sorted, this.spec.whiskers);
   }
 
@@ -269,7 +269,16 @@ export class BoxPlotMark extends DistributionMark<BoxPlotSpec, readonly number[]
     return [...drawing.dimmed(dimmed), ...drawing.lit(lit)];
   }
 
+  /** Precomputed boxes are rows, highlighted as rows: they keep nothing. */
+  override selectionIndexes(): number {
+    return this.spec.median === undefined ? super.selectionIndexes() : 0;
+  }
+
   protected describeGroup(_sorted: Float64Array, stats: BoxStats): number[] {
+    return stats.outliers;
+  }
+
+  protected describeSelected(_sorted: Sorted, stats: BoxStats): number[] {
     return stats.outliers;
   }
 

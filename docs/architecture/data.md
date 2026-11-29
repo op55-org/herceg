@@ -97,6 +97,7 @@ Over the source data, Herceg adds:
 | Rows of drawn bars and points | 4 bytes per drawn bar or point, in each frame's pooled buffers (see [Drawn marks](marks.md#drawn-marks)). |
 | Ordered tables' identities | 8 bytes per row, with the table's room: a 20-byte row (time, value, category) holds 28 bytes. |
 | Row sets over ordered tables | 12 bytes per 32-row word holding a member: a member in every 32 rows costs three times a dense set, one in every 100 about the same. |
+| Summaries following a selection | Histograms and layout marks, 4 bytes per row (each row's item); box plots and boxen, 12 (ranks, the sorted order, and a tree per membership, 4 more for each further one); violins as box plots, plus 12 per point of each group's grid (at most 512). Kept within the binding's budget; past it summaries count by a pass ([Selected rows](interaction.md#selected-rows)). |
 
 ## Marks' rows
 

@@ -1,5 +1,5 @@
 import { type LetterDepth, letterDepth, letterValues } from "../data/letter-values.ts";
-import { type BoxStats, quantile } from "../data/quantile.ts";
+import { type BoxStats, quantile, rankAt, type Sorted } from "../data/quantile.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { Schema, Table } from "../data/table.ts";
 import { pointDrawing } from "../draw/point.ts";
@@ -65,7 +65,7 @@ export class BoxenMark extends DistributionMark<BoxenSpec, Letters> {
     this.inset = this.horizontal ? { x: room, y: 0 } : { x: 0, y: room };
   }
 
-  protected override groupStats(sorted: Float64Array): LetterStats {
+  protected override groupStats(sorted: Sorted): LetterStats {
     const { depth = "tukey", outlierProportion = PROPORTION, trustAlpha = ALPHA } = this.spec;
     const n = sorted.length;
     const k = n > 0 ? letterDepth(n, depth as LetterDepth, outlierProportion, trustAlpha) : 1;
@@ -74,9 +74,16 @@ export class BoxenMark extends DistributionMark<BoxenSpec, Letters> {
       n > 0 ? letterValues(sorted, k, depth === "full") : new Float64Array(2 * k).fill(Number.NaN);
     const low = values[0]!;
     const high = values[2 * k - 1]!;
+    // Values past the outermost letter values: counted without reading the others where ranked.
+    let [under, over] = [0, 0];
+    if ("below" in sorted) [under, over] = [sorted.below(low), sorted.above(high)];
+    else {
+      while (under < n && sorted[under]! < low) under++;
+      while (over < n && sorted[n - 1 - over]! > high) over++;
+    }
     const outliers: number[] = [];
-    for (let i = 0; i < n && sorted[i]! < low; i++) outliers.push(sorted[i]!);
-    for (let i = n - 1; i >= 0 && sorted[i]! > high; i--) outliers.push(sorted[i]!);
+    for (let i = 0; i < under; i++) outliers.push(rankAt(sorted, i)!);
+    for (let i = n - over; i < n; i++) outliers.push(rankAt(sorted, i)!);
     outliers.sort((a, b) => a - b);
     return {
       count: n,
@@ -91,6 +98,10 @@ export class BoxenMark extends DistributionMark<BoxenSpec, Letters> {
   }
 
   protected describeGroup(_sorted: Float64Array, stats: BoxStats): Letters {
+    return (stats as LetterStats).letters;
+  }
+
+  protected describeSelected(_sorted: Sorted, stats: BoxStats): Letters {
     return (stats as LetterStats).letters;
   }
 

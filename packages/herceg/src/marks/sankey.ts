@@ -19,6 +19,7 @@ import { ItemViews } from "../model/item-views.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import type { RowsCoverage } from "../model/lineage-kit.ts";
+import type { Membership } from "../model/memberships.ts";
 import { isLightColor } from "../scale/color.ts";
 import type {
   Geometry,
@@ -34,6 +35,7 @@ import { surface } from "../theme.ts";
 import { refuseColor } from "./colored.ts";
 import {
   type HeldItems,
+  heldCoverage,
   heldItems,
   heldText,
   holdRow,
@@ -47,7 +49,10 @@ import {
   SoleRows,
 } from "./layout-mark.ts";
 import { CATEGORY, type ChartMark, DIM, frozen, type MARK, requireField } from "./mark.ts";
+import type { CountedRows } from "./selected-counts.ts";
 import { refuseValues } from "./still.ts";
+import { countedBytes, SUMMARY_BUDGET } from "./summary-budget.ts";
+import { type Followers, Following } from "./summary-following.ts";
 import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
 
 export interface SankeyOptions<S extends Schema> {
@@ -129,6 +134,14 @@ export class SankeyMark implements LayoutMark {
   readonly #flows = new RowsCache<Flows>();
   /** What highlighted selections hold of each flows' links and nodes. */
   readonly #held = new SelectionCache<HeldItems>();
+  /** Once a store's selection changes, its rows are counted by what changed. */
+  readonly #following = new Following();
+
+  readonly summaryBudget = SUMMARY_BUDGET;
+  /** Each row's link and each link's counts, kept once a store selection changes (see `countedBytes`). */
+  selectionIndexes(): number {
+    return countedBytes(this.table.length, this.#graph(undefined).graph.value.length);
+  }
   /** Each flows' last layout, and the bounds it is for. */
   readonly #placed = new WeakMap<Flows, { key: string; layout: SankeyLayout }>();
 
@@ -272,16 +285,49 @@ export class SankeyMark implements LayoutMark {
     return soles;
   }
 
+  /**
+   * The links of `flows`, made of every row, as counted items. Made apart
+   * from what holds a selection: the visitor is kept with the flows, and
+   * keeps what its scope holds.
+   */
+  #counted(flows: Flows, followers: Followers): CountedRows {
+    const table = this.table;
+    const values = this.spec.value === undefined ? undefined : table.numbers(this.spec.value);
+    return followers.countedRows(
+      flows,
+      table.version,
+      flows.graph.value.length,
+      (visit) => this.#eachFlow(flows, undefined, (row, link) => visit(link, row)),
+      values && ((position) => values[position]!),
+    );
+  }
+
   /** What `selected` holds of the links of `flows`, made of `rows` (all rows by default). */
   #heldOf(
     selected: Uint8Array,
     rows: Uint32Array | undefined,
     flows: Flows,
     covered: RowsCoverage | undefined,
+    membership: Membership | undefined,
+    owner: object | undefined,
   ): HeldItems {
+    // Of the whole table's links; facet panels' are counted by a pass (selected-counts.ts).
+    const followed = covered || rows ? undefined : this.#following.of(owner, selected, membership);
+    if (followed) {
+      const table = this.table;
+      const items = this.#counted(flows, followed.followers);
+      const counts = followed.followers.selectedCounts(items, followed.membership, selected);
+      return {
+        rows: counts.rows,
+        sums: counts.weights,
+        of: followed.followers.wholeOf(items, table.length).rows,
+        measured: true,
+        channel: followed.membership.channel,
+      };
+    }
     return this.#held.get(selected, rows, () => {
       const links = flows.graph.value.length;
-      const held: HeldItems = heldItems(links, covered, this.spec.value);
+      const held: HeldItems = heldItems(links, covered, this.spec.value, membership?.channel);
       this.#eachFlow(flows, rows, (row, link, value) =>
         holdRow(held, link, row, value, selected, covered, this.spec.value),
       );
@@ -390,7 +436,16 @@ export class SankeyMark implements LayoutMark {
     // that thickness along its middle, the rest of it dimmed either side;
     // nodes none of whose links' rows it holds are dimmed.
     const selected = frame.selected?.(this.table);
-    const held = selected && this.#heldOf(selected, frame.rows, flows, frame.covered?.(this.table));
+    const held =
+      selected &&
+      this.#heldOf(
+        selected,
+        frame.rows,
+        flows,
+        frame.covered?.(this.table),
+        frame.membership?.(this.table),
+        frame.owner,
+      );
     // Nodes count the rows of the links drawn: those closing cycles are left out.
     const nodes: HeldNodes | undefined = held && {
       rows: new Float64Array(graph.nodes),
@@ -475,6 +530,9 @@ export class SankeyMark implements LayoutMark {
         px: (x0! + x1!) / 2,
         py: (y0! + y1!) / 2,
         outline: outline.d,
+        ...(nodes && {
+          coverage: heldCoverage(held, nodes.rows[node]!, nodes.of[node]!, undefined),
+        }),
       };
     };
     const linkItem = (i: number): LayoutItem => {
@@ -504,6 +562,16 @@ export class SankeyMark implements LayoutMark {
         px: (x0 + x1) / 2,
         py: (sourceY[link]! + targetY[link]!) / 2 + thickness[link]! / 2,
         outline: bands[i]!,
+        ...(held && {
+          coverage: heldCoverage(
+            held,
+            held.rows[link]!,
+            held.of[link]!,
+            this.spec.value === undefined
+              ? undefined
+              : { field: this.spec.value, held: held.sums[link]!, of: value },
+          ),
+        }),
       };
     };
     const nodeCount = order.length;

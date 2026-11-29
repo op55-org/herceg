@@ -8,6 +8,7 @@
 // computed again exactly, as are minimums and maximums whose value left.
 
 import type { ColumnInput, NumericArray } from "./column.ts";
+import { addCompensated } from "./compensated.ts";
 import type { GroupAggregate, GroupKey, GroupOp, NamedAggregate } from "./groups.ts";
 import { Table, type TableChange } from "./table.ts";
 
@@ -649,37 +650,6 @@ export class GroupLevel {
 
 /** The unit roundoff: an addition's result is off by at most this much of it. */
 const ROUNDOFF = 2 ** -53;
-
-/**
- * Adds `value` to the sum of `group` in `high`, keeping in `low` what
- * rounding left out (Neumaier's compensated summation, whose correction is
- * exact), and adding to `error` what adding that to `low` rounded away
- * (exactly, by Knuth's two-sum): the sum is `high + low`, off from the
- * exact sum by at most `error` and one rounding. An overflow to an infinity
- * keeps no compensation, and its error is unknown (infinite).
- */
-export function addCompensated(
-  high: Float64Array,
-  low: Float64Array,
-  error: Float64Array,
-  group: number,
-  value: number,
-) {
-  const sum = high[group]!;
-  const next = sum + value;
-  high[group] = next;
-  if (!Number.isFinite(next)) {
-    error[group] = Number.POSITIVE_INFINITY;
-    return;
-  }
-  const lost = Math.abs(sum) >= Math.abs(value) ? sum - next + value : value - next + sum;
-  const before = low[group]!;
-  const kept = before + lost;
-  low[group] = kept;
-  const back = kept - before;
-  const dropped = before - (kept - back) + (lost - back);
-  if (dropped !== 0) error[group]! += Math.abs(dropped);
-}
 
 /**
  * Whether a compensated sum is still within an ulp of the exact sum. With

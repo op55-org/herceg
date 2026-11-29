@@ -514,6 +514,7 @@
     "selection.lineage.python": "python",
     "selection.lineage.release": "herceg-unit",
     "selection.lineage.spec": "herceg-unit",
+    "selection.lineage.statistics": "herceg-unit",
     "selection.lineage.unrelated": "herceg-unit",
     "spec.binding.live": "herceg-unit",
     "spec.data.groups": "herceg-unit",

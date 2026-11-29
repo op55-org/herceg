@@ -43,10 +43,13 @@ export function channelSelection(
 /**
  * What each mark's series hold of its table's channel's selection, for
  * `Highlighter`: the same rows in every series; undefined for marks of
- * tables whose channels hold none.
+ * tables whose channels hold none. Marks `follows` holds false of
+ * (summaries past their binding's budget) count the selected rows anew
+ * each change.
  */
 export function channelsChosen(
   channels: readonly HighlightedChannel[],
+  follows?: (mark: Mark) => boolean,
 ): (mark: Mark) => Chosen | undefined {
   // Held while the highlighter is, so the bytes follow appends in place.
   const held = channels.map(({ store, channel }) => membershipOf(store, channel));
@@ -59,7 +62,8 @@ export function channelsChosen(
       selected: membership.selected,
       key: selection,
       version: selection.kind === "rows" ? selection.rows.version : -1,
-      membership,
+      // Summaries follow its changes, unless past their binding's budget.
+      membership: follows && !follows(mark) ? undefined : membership,
     };
     return () => chosen;
   };

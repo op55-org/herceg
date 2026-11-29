@@ -20,9 +20,11 @@ import { textDrawing } from "../draw/labels.ts";
 import type { ItemText } from "../fields/chart.ts";
 import { formatNumber } from "../format/format.ts";
 import { fitText, oneLineText } from "../layout/text.ts";
+import type { InspectedCoverage } from "../model/inspect.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import type { RowsCoverage } from "../model/lineage-kit.ts";
+import type { Membership } from "../model/memberships.ts";
 import type { Rect, TextGeometry } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { InteractionSpec } from "../spec/spec.ts";
@@ -37,6 +39,8 @@ import {
   SoleRows,
 } from "./layout-mark.ts";
 import { CATEGORY, requireField } from "./mark.ts";
+import { countedBytes } from "./summary-budget.ts";
+import { type Followed, Following } from "./summary-following.ts";
 import { treeFormError } from "./tree-input.ts";
 
 /**
@@ -161,6 +165,8 @@ export interface Held {
   of: Float64Array;
   /** Whether `values` measure what the selection holds of the weights (see `HeldItems.measured`). */
   measured: boolean;
+  /** The store channel whose selection it is, which inspected items name. */
+  channel?: string | undefined;
 }
 
 export class TreeData {
@@ -175,6 +181,8 @@ export class TreeData {
   readonly #level: number;
   /** What highlighted selections hold of each view's nodes, by membership and view. */
   readonly #held = new SelectionCache<Held>();
+  /** Once a store's selection changes, its rows are counted by what changed. */
+  readonly #following = new Following();
   /** The one row each node of the whole tree stands for, of each view's rows. */
   readonly #soles = new WeakMap<TreeView, SoleRows>();
   /** The whole table's tree, its color groups' names, and the table version they are for. */
@@ -241,6 +249,11 @@ export class TreeData {
    * so each panel keeps only its own nodes. Nodes keep their names, and so
    * their keys, in every part.
    */
+  /** Each row's node and each node's counts, as following a selection keeps them (see `countedBytes`). */
+  selectionIndexes(): number {
+    return countedBytes(this.table.length, this.view().tree.size);
+  }
+
   view(rows?: Uint32Array): TreeView {
     const table = this.table;
     if (this.#whole?.version !== table.version) {
@@ -688,14 +701,83 @@ export class TreeData {
     off: Uint8Array | undefined,
     shown: Float64Array,
     covered?: RowsCoverage,
+    membership?: Membership,
+    owner?: object,
   ): Held {
+    const channel = covered?.channel ?? membership?.channel;
     // Views are kept while what they are of is the same; with colors hidden,
     // which leave out their rows, counted again.
-    if (off) return { ...this.#count(view, selected, off, covered), of: shown };
+    if (off) return { ...this.#count(view, selected, off, covered), of: shown, channel };
+    // Of the whole table's nodes; facet panels' are counted by a pass (selected-counts.ts).
+    const followed =
+      covered || view.rows ? undefined : this.#following.of(owner, selected, membership);
+    if (followed) return this.#followed(view, selected, followed);
     return this.#held.get(selected, view, () => ({
       ...this.#count(view, selected, undefined, covered),
       of: view.values,
+      channel,
     }));
+  }
+
+  /**
+   * `selectedOf` of a store's selection, its leaves' counts following its
+   * changes (selected-counts.ts) and passed up to their ancestors.
+   */
+  #followed(view: TreeView, selected: Uint8Array, { membership, followers }: Followed): Held {
+    const { tree } = this.view();
+    const { nodeOfRow } = tree;
+    const weights = this.#weights();
+    const items = followers.countedRows(
+      tree,
+      this.table.version,
+      tree.size,
+      (visit) =>
+        eachRow(view, nodeOfRow.length, (row) => {
+          const node = nodeOfRow[row]!;
+          if (node >= 0) visit(node, row);
+        }),
+      // As totals weigh rows: one without a weight adds nothing.
+      weights && ((position) => (Number.isNaN(weights[position]!) ? 0 : weights[position]!)),
+    );
+    const counts = followers.selectedCounts(items, membership, selected);
+    const hits = Int32Array.from(counts.rows);
+    const rows = Int32Array.from(followers.wholeOf(items, this.table.length).rows);
+    const values = counts.weights.slice();
+    for (let at = tree.size - 1; at > 0; at--) {
+      const node = tree.order[at]!;
+      const parent = tree.parent[node]!;
+      hits[parent]! += hits[node]!;
+      rows[parent]! += rows[node]!;
+      values[parent]! += values[node]!;
+    }
+    const nodes = view.nodes;
+    const of = (array: Int32Array) =>
+      nodes ? Int32Array.from(nodes, (node) => array[node]!) : array;
+    return {
+      hits: of(hits),
+      rows: of(rows),
+      values: nodes ? Float64Array.from(nodes, (node) => values[node]!) : values,
+      of: view.values,
+      measured: true,
+      channel: membership.channel,
+    };
+  }
+
+  /** What `held` says of node `node` for inspection (`LayoutItem.coverage`); undefined without a store channel's. */
+  coverageOf(held: Held | undefined, node: number): InspectedCoverage | undefined {
+    if (held?.channel === undefined) return undefined;
+    const [selected, total] = [held.hits[node]!, held.rows[node]!];
+    const value = this.#value;
+    return {
+      selected,
+      total,
+      state: selected === 0 ? "none" : selected >= total ? "all" : "partial",
+      ...(value !== undefined &&
+        held.measured && {
+          measure: { field: value, selected: held.values[node]!, total: held.of[node]! },
+        }),
+      channel: held.channel,
+    };
   }
 
   /** What `selected` holds of each node of `view`, the rows of the color groups `off` hides left out. */

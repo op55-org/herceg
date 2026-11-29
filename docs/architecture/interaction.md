@@ -936,9 +936,13 @@ showing one channel share it however often the channel is set.
   whose `fields` changed in place, which a selection may hold whether or
   not it changed. Insertions, resets, and sorts give `rebuild`.
 - **History.** A membership tells its history each transition once one
-  exists, and highlighting alone makes none. The history finds what
+  exists, and a first frame alone makes none. Histories load apart
+  (`model/membership-history.ts`, `historiesLoaded`), the first time a
+  summary or coverage follows changes; until then readers count anew. The history finds what
   changed by comparing the old and new bytes four rows at a time as the
-  membership writes them; a lagging reader gets the deltas it missed merged
+  membership writes them, counting the rows that differ without a branch
+  a word before listing any, so a change past its bound costs a pass over
+  the words rather than a list; a lagging reader gets the deltas it missed merged
   (a row that left and joined again changed nothing). History holds at
   most an eighth of the rows' positions (at least 16) and 64 transitions;
   past that, the oldest go, and their readers rebuild. Readers hold the
@@ -951,8 +955,8 @@ showing one channel share it however often the channel is set.
 each target's [contributors](data.md#contributors) through a relation:
 `selected` and `total` distinct source rows, a `state` (`"none"`,
 `"partial"`, `"all"`; no contributors is `"none"`), and for a field with a
-measure, the selected rows' count or sum beside the target's value (rows
-all selected read the target's value itself); `of(target, field)` gives
+measure, the selected rows' count, sum, or statistic beside the target's
+value (rows all selected read the target's value itself); `of(target, field)` gives
 them together, with a measure only of the field named. Each read catches
 the relation up first, so a target's value and its counts agree; readers
 of every target (a line's selected runs, a bar per group) read
@@ -980,6 +984,18 @@ without a hold keeps them until the coverage is collected.
   membership's `rebuild`, a drop through a relation that is no partition
   or past what its producer remembered, all count every incidence once.
   Coverage of an older layout is never remapped.
+- **Statistics.** A measure is one aggregate step over a field of the
+  bound table (`Measure.op`: count, sum, mean, median, min, max, q1, q3,
+  stdev, variance, distinct, first, last). Means divide the compensated
+  sum by the count. Each other statistic keeps a value per target (13
+  bytes with its bookkeeping): minimums and maximums follow joins and
+  leaves with a count of the extreme's copies, read the target's selected
+  contributors again only when the last copy leaves; the others are marked
+  stale by any change to the target and worked out again from its selected
+  contributors, in the producer's order, when read (once a frame), as the
+  aggregate works them out (sample deviations, quantiles by the
+  documented rule, distinct finite values, first and last in order). With
+  none selected a sum or distinct count is 0, any other statistic NaN.
 - **Targets of one row each** (a filter's output) read the membership
   directly and keep nothing.
 
@@ -1007,6 +1023,39 @@ its table's channel holds a selection.
   (`Summary.whole`, `partWidth`, `partDensity`), heatmaps and 2D histograms
   draw squares (`marks/cell-selection.ts`) or a second image when cells are
   tiny or many.
+- **Summaries following changes** (`marks/selection-changes.ts`). From
+  the second frame a chart draws with other bytes than its frame before
+  (`Following`, `marks/summary-following.ts`, by the frame's `owner`; a
+  mount or a static export counts once and keeps nothing, however often
+  its marks were drawn by other charts), a summary keeps, per membership, what
+  it counted and moves the rows a delta says left and joined
+  (`changesOf`, `counted`). What does so is one lazy chunk, the selection
+  followers (`marks/selection-followers.ts`): that frame starts loading
+  it, and until it arrives summaries count by a pass, which draws the
+  same. It takes what first chunks hold (compensated sums, the budget's
+  message) as a kit rather than importing it, and marks hand it their
+  internals as callbacks (a histogram's bins by series, `CountedParts`; a
+  distribution's summarizing of the groups a change touched,
+  `selectedSummary`):
+  - Histograms and layout marks (`marks/selected-counts.ts`) keep a slot
+    map of each row's item (4 bytes a row), and per item a selected count
+    and a compensated weight, counted again where cancellation lost
+    accuracy; an item all of whose rows are selected reads the whole's.
+  - Box plots, boxen, and violins (`marks/rank-trees.ts`) keep each row's
+    rank in its group's sorted order (4 bytes a row, shared by every
+    membership of the summary) and per membership a Fenwick tree over the
+    ranks (4 bytes a row): quartiles and letter values are k-th selected
+    values by binary lifting, fences' outliers counts below and above.
+    Violins also keep each group's linearly binned weights on the whole's
+    grid (at most 512 points), with a count of rows feeding each point so
+    an emptied point is exactly 0, and estimate a changed group's density
+    once a frame (one convolution).
+  - A change of more than an eighth of the rows, a dropped or reset table,
+    a new summary (rows appended into a box plot's groups make its order
+    again), or histories not loaded yet count from the bytes, about as a
+    pass would. Facet panels' summaries count anew each frame, keeping
+    nothing a panel. `followWork` counts rows
+    moved and counts made again, for tests and benchmarks.
 - Layout marks highlight through their frame (`LayoutFrame.selected`): maps
   and networks dim what is not selected; pies, funnels, trees, and Sankey
   links draw each item's selected share (`sectorShareRadius` in
@@ -1034,9 +1083,11 @@ marks' tables come from ([Contributors](data.md#contributors)): a bar of
   when a spec's binding can reach through lineage), so specs need no
   opt-in. A route holds the relation (`relationTo`) and a coverage per
   class of the fields its marks draw (their value axis's fields, a layout
-  mark's `value`). It refuses marks that draw a selection's shapes of
-  their own (`summarizes`, `selectedGeometry`: their positions are bins
-  and merges, not the table's rows), and layout marks of a table whose
+  mark's `value`). Marks that draw a selection's shapes of their own
+  (`summarizes`, `selectedGeometry`: their positions are bins and merges)
+  draw a gather's targets (`single`, every field of class null: a filter's
+  or sort's rows, each one row of the bound table) from their byte view as
+  rows; over other tables they are refused. It refuses layout marks of a table whose
   rows share contributors (`ContributorRelation.partition` false), whose
   items' counts would count rows twice.
 - **Drawing.** The highlighter (`model/highlight.ts`) asks the kit how a
@@ -1046,10 +1097,20 @@ marks' tables come from ([Contributors](data.md#contributors)): a bar of
   negative contributions (`Coverage.negatives`), split a partly selected
   bar at its share in data values, from its base (`y0`, a stack's), into
   `\u0001lower` (lit, unrounded) and `\u0001upper` (dimmed), with labels
-  from the whole. The partial look is the mark's `partial`, else its
-  dimmed geometry with an edge or ring in its color. Lines and areas take
-  a byte view per series of the targets with any contributor of its field
-  selected (`Covered` returns a `Chosen`), as rows are drawn. Layout marks read a `RowsCoverage` through their frame
+  from the whole. Bars and points of another measure draw a partly
+  selected target's whole dimmed (`\u0001under`) and its selected
+  statistic lit (`\u0001statistic`): a point there, or a bar from the
+  base to where the statistic is of the whole in the bar's own stack and
+  normalization (`endOf`), 0.6 as wide about its center (`narrowed`). The
+  partial look is the mark's `partial`, else its dimmed geometry with an
+  edge or ring in its color, for targets with no statistic to draw. Lines
+  of any measure, and areas of counts and sums, draw each series whole
+  and dimmed (`\u0001off`) and a series of its targets' selected values
+  lit (`\u0001on`: statistics with NaN where none is selected; areas'
+  parts from their bases), traced for picking (`tracing`); where a series
+  has no such values they take a byte view per series of the targets
+  with any contributor of its field selected (`Covered` returns a
+  `Chosen`), as rows are drawn. Layout marks read a `RowsCoverage` through their frame
   (`LayoutFrame.covered`): each row's counts and its value's selected part
   (`holdRow`), and whether parts measure every row (`measured`).
 - **Gestures** write the source's rows: a click's (and Space's) target rows
@@ -1069,10 +1130,22 @@ marks' tables come from ([Contributors](data.md#contributors)): a bar of
   summaries refuse. Several tables reaching one binding
   join their selections (the conditions' disjunction, else rows).
 - **Inspection** asks the model's `coverage` hook per point of a routed
-  mark: the target's `InspectedCoverage` and the text it adds;
+  mark: the target's `InspectedCoverage` and the text it adds ("; 2 of 3
+  rows selected, revenue 30 of 60" for counts and sums, "; selected mean
+  15, 2 of 3 rows" for other statistics); layout items copy their
+  coverage from `RowsCoverage` (`heldCoverage`);
   `web/events.ts` copies it to payloads and Python decodes `hg.Coverage`.
 - **Budgets.** A binding's routes share one budget (`lineageCost`, the
-  membership counted once): over it at creation, the binding is refused;
+  membership counted once, `model/budgets.ts`): over it at creation, the
+  binding is refused. Summaries of the bound table never refuse it: what
+  they would keep to follow the channel (`Mark.selectionIndexes`, a
+  histogram's bins as it bins them, a violin's grids as it summarizes) is
+  checked by the followers before they keep anything, and again as the
+  table's version or what they would keep changes (a view showing more
+  rows), for the configuration drawn (`follows`), beside the routes' bytes or the
+  membership and its history; past the budget they count by a pass and
+  report it once (phase `"render"`, naming the mark keeping most), and
+  within it again they follow. The routes are
   checked again per draw and per gesture (`RowLink.#checked`, for
   bindings that draw nothing) as tables' versions or the coverages' sums
   change, past it the routes stop, let go of what they hold, report a

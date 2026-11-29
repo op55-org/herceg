@@ -16,6 +16,7 @@ import { ItemViews } from "../model/item-views.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import type { RowsCoverage } from "../model/lineage-kit.ts";
+import type { Membership } from "../model/memberships.ts";
 import { contrastingText } from "../scale/color.ts";
 import type { Geometry, RectGeometry, ShapesGeometry, TextGeometry } from "../scene/scene.ts";
 import type { Frozen, FunnelSpec, MarkTooltipSpec } from "../spec/spec.ts";
@@ -23,6 +24,7 @@ import type { Halo } from "../spec/style.ts";
 import { refuseColor } from "./colored.ts";
 import {
   type HeldItems,
+  heldCoverage,
   heldItems,
   heldText,
   holdRow,
@@ -36,7 +38,10 @@ import {
   SoleRows,
 } from "./layout-mark.ts";
 import { CATEGORY, type ChartMark, DIM, frozen, type MARK, requireField } from "./mark.ts";
+import type { CountedRows } from "./selected-counts.ts";
 import { refuseValues } from "./still.ts";
+import { countedBytes, SUMMARY_BUDGET } from "./summary-budget.ts";
+import { type Followers, Following } from "./summary-following.ts";
 import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
 
 export interface FunnelOptions<S extends Schema> {
@@ -92,6 +97,15 @@ export class FunnelMark implements LayoutMark {
   readonly #totals = new RowsCache<{ sums: Float64Array; rows: Uint32Array }>();
   /** What highlighted selections hold of each stage. */
   readonly #held = new SelectionCache<HeldItems>();
+  /** Once a store's selection changes, its rows are counted by what changed. */
+  readonly #following = new Following();
+
+  readonly summaryBudget = SUMMARY_BUDGET;
+  /** Each row's item and each item's counts, kept once a store selection changes (see `countedBytes`). */
+  selectionIndexes(): number {
+    const items = this.table.categories(this.spec.category).dictionary.length;
+    return countedBytes(this.table.length, items);
+  }
   /** The one row each stage stands for, of all rows and of each facet panel's. */
   readonly #soles = new RowsCache<SoleRows>();
 
@@ -163,15 +177,52 @@ export class FunnelMark implements LayoutMark {
     });
   }
 
+  /**
+   * Each stage's rows as counted items, weighed by their usable values.
+   * Made apart from what holds a selection: the visitor is kept with the
+   * mark, and keeps what its scope holds.
+   */
+  #counted(followers: Followers): CountedRows {
+    const table = this.table;
+    const values = this.spec.value === undefined ? undefined : table.numbers(this.spec.value);
+    return followers.countedRows(
+      this,
+      table.version,
+      table.categories(this.spec.category).dictionary.length,
+      (visit) => this.#eachRow(undefined, (row, code) => visit(code, row)),
+      values &&
+        ((position) => {
+          const value = values[position]!;
+          return value > 0 && value < Number.POSITIVE_INFINITY ? value : 0;
+        }),
+    );
+  }
+
   /** What `selected` holds of each stage's rows among `of` (all rows by default). */
   #heldOf(
     selected: Uint8Array,
     of: Uint32Array | undefined,
     covered: RowsCoverage | undefined,
+    membership: Membership | undefined,
+    owner: object | undefined,
   ): HeldItems {
+    // Of the whole table's stages; facet panels' are counted by a pass (selected-counts.ts).
+    const followed = covered || of ? undefined : this.#following.of(owner, selected, membership);
+    if (followed) {
+      const table = this.table;
+      const items = this.#counted(followed.followers);
+      const counts = followed.followers.selectedCounts(items, followed.membership, selected);
+      return {
+        rows: counts.rows,
+        sums: counts.weights,
+        of: followed.followers.wholeOf(items, table.length).rows,
+        measured: true,
+        channel: followed.membership.channel,
+      };
+    }
     return this.#held.get(selected, of, () => {
       const size = this.table.categories(this.spec.category).dictionary.length;
-      const held = heldItems(size, covered, this.spec.value);
+      const held = heldItems(size, covered, this.spec.value, membership?.channel);
       this.#eachRow(of, (row, code, value) =>
         holdRow(held, code, row, value, selected, covered, this.spec.value),
       );
@@ -279,7 +330,15 @@ export class FunnelMark implements LayoutMark {
     // With a selection highlighted, each bar's selected share is a bar of
     // that width in its middle, the rest of it dimmed either side.
     const selected = frame.selected?.(this.table);
-    const held = selected && this.#heldOf(selected, frame.rows, frame.covered?.(this.table));
+    const held =
+      selected &&
+      this.#heldOf(
+        selected,
+        frame.rows,
+        frame.covered?.(this.table),
+        frame.membership?.(this.table),
+        frame.owner,
+      );
     let lit = rects;
     if (held) {
       lit = rects.slice();
@@ -344,6 +403,14 @@ export class FunnelMark implements LayoutMark {
         px: center,
         py: y! + h! / 2,
         outline: `M${n(x!)} ${n(y!)}h${n(w!)}v${n(h!)}h${n(-w!)}Z`,
+        ...(held && {
+          coverage: heldCoverage(
+            held,
+            held.rows[code]!,
+            held.of[code]!,
+            field === undefined ? undefined : { field, held: held.sums[code]!, of: value },
+          ),
+        }),
       };
     };
     let listed: ItemInfo[] | undefined;

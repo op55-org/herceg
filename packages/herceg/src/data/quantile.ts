@@ -1,12 +1,35 @@
 // Order statistics of sorted values: quantiles, and a box plot's summary.
 
+/**
+ * Ascending values read by rank, where reading them all would cost a pass
+ * (a selection's values of a group, marks/rank-trees.ts), which can count
+ * the values beyond a bound without reading them.
+ */
+export interface RankedValues {
+  readonly length: number;
+  /** The value of rank `rank` (0 the lowest); undefined past either end. */
+  at(rank: number): number | undefined;
+  /** How many values are below `bound`. */
+  below(bound: number): number;
+  /** How many values are above `bound`. */
+  above(bound: number): number;
+}
+
+/** Ascending values: an array of them, or values read by rank. */
+export type Sorted = ArrayLike<number> | RankedValues;
+
+/** The value of rank `i` of `sorted`; undefined past either end. */
+export function rankAt(sorted: Sorted, i: number): number | undefined {
+  return "below" in sorted ? sorted.at(i) : sorted[i];
+}
+
 /** The p-quantile of ascending values, interpolating linearly between ranks (as NumPy and pandas do). */
-export function quantile(sorted: ArrayLike<number>, p: number): number {
+export function quantile(sorted: Sorted, p: number): number {
   if (sorted.length === 0) return Number.NaN;
   const rank = (sorted.length - 1) * p;
   const below = Math.floor(rank);
   const above = Math.min(sorted.length - 1, below + 1);
-  const [a, b, t] = [sorted[below]!, sorted[above]!, rank - below];
+  const [a, b, t] = [rankAt(sorted, below)!, rankAt(sorted, above)!, rank - below];
   if (t === 0) return a;
   // Values of opposite signs near the largest double differ by more than it.
   const difference = b - a;
@@ -30,10 +53,7 @@ export interface BoxStats {
 }
 
 /** Box plot statistics of ascending, finite values. */
-export function boxStats(
-  sorted: ArrayLike<number>,
-  whiskers: "tukey" | "range" | number = "tukey",
-): BoxStats {
+export function boxStats(sorted: Sorted, whiskers: "tukey" | "range" | number = "tukey"): BoxStats {
   const n = sorted.length;
   const q1 = quantile(sorted, 0.25);
   const median = quantile(sorted, 0.5);
@@ -56,19 +76,28 @@ export function boxStats(
     upperFence = (q3 / 2 + halfReach) * 2;
   }
   let first = 0;
-  while (whiskers !== "range" && first < n && sorted[first]! < lowerFence) first++;
   let last = n - 1;
-  while (whiskers !== "range" && last >= 0 && sorted[last]! > upperFence) last--;
+  if (whiskers === "range") {
+    // The whiskers reach the extremes.
+  } else if ("below" in sorted) {
+    // Ranked values count those past the fences without reading them.
+    first = sorted.below(lowerFence);
+    last = n - 1 - sorted.above(upperFence);
+  } else {
+    while (first < n && sorted[first]! < lowerFence) first++;
+    while (last >= 0 && sorted[last]! > upperFence) last--;
+  }
   const outliers: number[] = [];
-  for (let i = 0; i < first; i++) outliers.push(sorted[i]!);
-  for (let i = last + 1; i < n; i++) outliers.push(sorted[i]!);
+  for (let i = 0; i < first; i++) outliers.push(rankAt(sorted, i)!);
+  for (let i = last + 1; i < n; i++) outliers.push(rankAt(sorted, i)!);
+  const [low, high] = [rankAt(sorted, first), rankAt(sorted, last)];
   return {
     count: n,
     q1,
     median,
     q3,
-    low: n > 0 ? (legacy ? sorted[first]! : Math.min(q1, sorted[first] ?? q1)) : Number.NaN,
-    high: n > 0 ? (legacy ? sorted[last]! : Math.max(q3, sorted[last] ?? q3)) : Number.NaN,
+    low: n > 0 ? (legacy ? low! : Math.min(q1, low ?? q1)) : Number.NaN,
+    high: n > 0 ? (legacy ? high! : Math.max(q3, high ?? q3)) : Number.NaN,
     outliers,
   };
 }

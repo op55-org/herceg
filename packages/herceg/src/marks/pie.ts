@@ -18,6 +18,7 @@ import { ItemViews } from "../model/item-views.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import type { RowsCoverage } from "../model/lineage-kit.ts";
+import type { Membership } from "../model/memberships.ts";
 import type {
   ArcGeometry,
   Geometry,
@@ -29,6 +30,7 @@ import type { Frozen, MarkTooltipSpec, PieSpec } from "../spec/spec.ts";
 import { refuseColor } from "./colored.ts";
 import {
   type HeldItems,
+  heldCoverage,
   heldItems,
   heldText,
   holdRow,
@@ -45,6 +47,9 @@ import {
   secondOf,
 } from "./layout-mark.ts";
 import { CATEGORY, type ChartMark, DIM, frozen, type MARK, requireField } from "./mark.ts";
+import type { CountedRows } from "./selected-counts.ts";
+import { countedBytes, SUMMARY_BUDGET } from "./summary-budget.ts";
+import { type Followers, Following } from "./summary-following.ts";
 import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
 
 export interface PieOptions<S extends Schema> {
@@ -92,6 +97,15 @@ export class PieMark implements LayoutMark {
   readonly #totals = new RowsCache<Float64Array>();
   /** What highlighted selections hold of each category. */
   readonly #held = new SelectionCache<HeldItems>();
+  /** Once a store's selection changes, its rows are counted by what changed. */
+  readonly #following = new Following();
+
+  readonly summaryBudget = SUMMARY_BUDGET;
+  /** Each row's item and each item's counts, kept once a store selection changes (see `countedBytes`). */
+  selectionIndexes(): number {
+    const items = this.table.categories(this.spec.category).dictionary.length;
+    return countedBytes(this.table.length, items);
+  }
   /** The one row each category's slice stands for, of all rows and of each facet panel's. */
   readonly #soles = new RowsCache<SoleRows>();
 
@@ -142,6 +156,24 @@ export class PieMark implements LayoutMark {
   }
 
   /**
+   * Each category's rows as counted items. Made apart from what holds a
+   * selection: the visitor is kept with the mark, and keeps what its scope
+   * holds.
+   */
+  #counted(followers: Followers): CountedRows {
+    const table = this.table;
+    const { codes, dictionary } = table.categories(this.spec.category);
+    const values = this.spec.value === undefined ? undefined : table.numbers(this.spec.value);
+    return followers.countedRows(
+      this,
+      table.version,
+      dictionary.length,
+      (visit) => this.#eachRow(undefined, (row, code) => visit(code, row), codes, values),
+      values && ((position) => values[position]!),
+    );
+  }
+
+  /**
    * What `selected` holds of each category's rows among `rows` (all rows by
    * default): how many of them, their sum, and how many rows the category
    * counts, those its sum counts.
@@ -150,12 +182,28 @@ export class PieMark implements LayoutMark {
     selected: Uint8Array,
     rows: Uint32Array | undefined,
     covered: RowsCoverage | undefined,
+    membership: Membership | undefined,
+    owner: object | undefined,
   ): HeldItems {
+    // Of the whole table's slices; facet panels' are counted by a pass (selected-counts.ts).
+    const followed = covered || rows ? undefined : this.#following.of(owner, selected, membership);
+    if (followed) {
+      const table = this.table;
+      const items = this.#counted(followed.followers);
+      const counts = followed.followers.selectedCounts(items, followed.membership, selected);
+      return {
+        rows: counts.rows,
+        sums: counts.weights,
+        of: followed.followers.wholeOf(items, table.length).rows,
+        measured: true,
+        channel: followed.membership.channel,
+      };
+    }
     return this.#held.get(selected, rows, () => {
       const { codes, dictionary } = this.table.categories(this.spec.category);
       const values =
         this.spec.value === undefined ? undefined : this.table.numbers(this.spec.value);
-      const held = heldItems(dictionary.length, covered, this.spec.value);
+      const held = heldItems(dictionary.length, covered, this.spec.value, membership?.channel);
       this.#eachRow(
         rows,
         (row, code, value) => holdRow(held, code, row, value, selected, covered, this.spec.value),
@@ -281,7 +329,15 @@ export class PieMark implements LayoutMark {
     // With a selection highlighted, each slice's selected share is drawn out
     // from its inner edge, covering that share of its area, the rest dimmed.
     const selected = frame.selected?.(this.table);
-    const held = selected && this.#heldOf(selected, frame.rows, frame.covered?.(this.table));
+    const held =
+      selected &&
+      this.#heldOf(
+        selected,
+        frame.rows,
+        frame.covered?.(this.table),
+        frame.membership?.(this.table),
+        frame.owner,
+      );
     const heldShare = (slice: Slice) => held!.sums[slice.code]! / slice.value;
     const geometry = draw(slices, ends, r, labeled);
     if (held) {
@@ -377,7 +433,18 @@ export class PieMark implements LayoutMark {
         py: cy + middle * Math.sin(mid),
         outline: outline.d,
       };
-      return items[i];
+      const coverage =
+        held &&
+        heldCoverage(
+          held,
+          held.rows[code]!,
+          held.of[code]!,
+          value === undefined
+            ? undefined
+            : { field: value, held: held.sums[code]!, of: slice.value },
+        );
+      if (coverage) items[i]!.coverage = coverage;
+      return items[i]!;
     };
     return {
       geometry,

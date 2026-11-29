@@ -11,10 +11,12 @@ import type { Table } from "../data/table.ts";
 import type { ChartFields } from "../fields/chart.ts";
 import type { MeasureText } from "../layout/text.ts";
 import type { CompiledFeatures } from "../model/features.ts";
+import type { InspectedCoverage } from "../model/inspect.ts";
 import type { ItemViews } from "../model/item-views.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import type { RowsCoverage } from "../model/lineage-kit.ts";
+import type { Membership } from "../model/memberships.ts";
 import type { ChartConfig } from "../model/model.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { Geometry, Rect } from "../scene/scene.ts";
@@ -25,6 +27,7 @@ import type { MovedNodes, NodeMoves } from "./graph.ts";
 import { markKey } from "./hidden.ts";
 import { type ChartMark, type LegendScale, type Mark, type MarkKey, seriesOf } from "./mark.ts";
 import type { LayoutClock, NodePositions } from "./node-positions.ts";
+import type { SummaryBudget } from "./summary-budget.ts";
 import type { Drill } from "./tree-data.ts";
 
 /** The part of a map's or network's plane to show: x and y ranges in its units, each null for the fitted layout's. */
@@ -160,6 +163,14 @@ export interface LayoutFrame {
    */
   covered?: ((table: Table) => RowsCoverage | undefined) | undefined;
   /**
+   * The store channel's membership `selected` gives the bytes of, for a
+   * table a binding highlights: items count its rows by what changed in it
+   * once it changes (selected-counts.ts), and say what it holds of them.
+   */
+  membership?: ((table: Table) => Membership | undefined) | undefined;
+  /** The chart drawing this frame: summaries follow a selection's changes chart by chart. */
+  owner?: object | undefined;
+  /**
    * The item key of the node a tree is drilled into (see
    * `Chart.setDrillRoot`), then its ancestors' nearest first, for a node the
    * data lost; the whole tree without any.
@@ -202,6 +213,8 @@ export interface LayoutItem {
   row?: number;
   /** In a chart of several layers (a map's, a 3D box's), the index of the item's layer among them. */
   layer?: number;
+  /** What a store channel's selection holds of the rows behind the item, while a binding highlights it. */
+  coverage?: InspectedCoverage | undefined;
 }
 
 /**
@@ -429,6 +442,10 @@ export interface LayoutMark extends ChartMark {
    * them highlighted (`LayoutFrame.selected`).
    */
   readonly selects?: boolean;
+  /** Bytes it keeps to follow a store selection's changes (see `Mark.selectionIndexes`). */
+  selectionIndexes?(): number;
+  /** What counts them against a binding's budget (see `Mark.summaryBudget`). */
+  readonly summaryBudget?: SummaryBudget;
   /**
    * What `interaction` may turn on in a chart of the mark alone, which
    * refuses the rest: "zoom" for `zoom: true`, "plane" for that or "xy"
@@ -627,6 +644,33 @@ export interface HeldItems {
    * whose field is a mean, say, of which no selected part can be drawn.
    */
   measured: boolean;
+  /** The store channel whose selection it is, which inspected items name. */
+  channel?: string | undefined;
+}
+
+/**
+ * What an item's held rows say for inspection (`LayoutItem.coverage`): its
+ * selected rows of all of them, and what the selected ones measure of the
+ * mark's field; undefined without a store channel's selection.
+ */
+export function heldCoverage(
+  held: Pick<HeldItems, "channel" | "measured"> | undefined,
+  rows: number,
+  of: number,
+  measure: { field: string; held: number; of: number } | undefined,
+): InspectedCoverage | undefined {
+  if (held?.channel === undefined) return undefined;
+  const state = rows === 0 ? "none" : rows >= of ? "all" : "partial";
+  return {
+    selected: rows,
+    total: of,
+    state,
+    ...(measure &&
+      held.measured && {
+        measure: { field: measure.field, selected: measure.held, total: measure.of },
+      }),
+    channel: held.channel,
+  };
 }
 
 /** Held counts of `size` items, none yet, of a mark summing `field` (see `HeldItems.measured`). */
@@ -634,12 +678,14 @@ export function heldItems(
   size: number,
   covered: RowsCoverage | undefined,
   field: string | undefined,
+  channel = covered?.channel,
 ): HeldItems {
   return {
     rows: new Float64Array(size),
     sums: new Float64Array(size),
     of: new Float64Array(size),
     measured: !covered || covered.measured(field),
+    channel,
   };
 }
 
