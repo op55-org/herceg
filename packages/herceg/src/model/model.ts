@@ -2836,6 +2836,7 @@ export class ChartModel {
           color: this.#itemColor,
           surface: plotSurface(paint?.fill),
           features: this.#featured,
+          clouds,
         };
         // The marks beside it are its decorations (model/decorations.ts).
         const drawn = this.#items.panel({ key, label, plot }, item, frame, split, i);

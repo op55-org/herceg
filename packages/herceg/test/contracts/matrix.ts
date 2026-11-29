@@ -503,6 +503,14 @@ export function paintsAt(g: Geometry): [paint: string, opacity: number][] {
     if (typeof shape.fill === "string" && shape.fill !== "none") paints.push([shape.fill, at]);
     if (typeof shape.stroke === "string") paints.push([shape.stroke, at]);
   }
+  // A network the GPU painter draws: its links' strokes and its nodes' palettes.
+  const network = g as Geometry & {
+    strokes?: readonly { color: string; opacity: number }[];
+    sketch?: { runs: readonly { palette: readonly string[]; opacity: number }[] };
+  };
+  for (const stroke of network.strokes ?? []) paints.push([stroke.color, stroke.opacity]);
+  for (const run of network.sketch?.runs ?? [])
+    for (const color of run.palette) paints.push([color, run.opacity]);
   const { styles, style } = drawn;
   const faces =
     styles && style && drawn.count !== undefined

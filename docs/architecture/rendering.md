@@ -251,6 +251,124 @@ references to its source columns, the axis mappings, and the table version.
   uses the CPU grid index. Until the painter loads, clouds are not drawn
   (`chart.loading` settles once they are).
 
+### GPU networks
+
+Networks on a canvas whose drawn nodes plus a twentieth of their drawn
+links number 50,000 or more (`GPU_WORK` in `marks/graph.ts`: 40,000 nodes
+with 200,000 links) are drawn by the GPU in the browser. Canvas spends
+about 0.2 µs painting a node and 0.01 µs a link in Chrome. The threshold is
+the first size at which the GPU path measured as fast as Canvas or faster
+in every row of `npm run bench:networks` in Chrome (settled pans and zooms,
+floods of moves, pans and hovers while laying out). Below it, on an
+otherwise idle machine, the GPU path's lighter frames lost zooms' slowest
+frames (the wheel turn that builds the picking index; at 30,000 nodes and
+45,000 links, p95 work 44 ms against 21) and floods' redraw rates (the GPU
+path redraws 75 to 110 times a second at every size, Canvas 170 at 10,000
+nodes and 60,000 links). The GPU painter's main-thread work grows with the
+links and nodes too, but slowly: about 0.6 ms a frame at 50,000 nodes and
+200,000 links in Chrome (settled pans profiled, with another process
+keeping a core busy), most of it the strokes' boxes and the positions'
+upload, where Canvas takes about 14 ms. Smaller networks draw exactly as
+before.
+
+The mark emits a **network geometry** instead of points and segments: the
+nodes' CSS-pixel positions (the array the Canvas path reads), a revision
+that changes when they move (a layout step, pan, zoom, or moved node), what
+its sketch draws whatever the view (the straight links' ends and where each
+stops before its target, nodes in stacking order with radii and color
+indexes, runs of one palette and opacity), the links' strokes (one per
+part: width, color, opacity, arrowheads, and segments and curves placed
+each frame), and `placed()`, the Canvas path's geometry, built only when
+that path draws.
+
+- The painter (`render/webgl-network.ts`) loads with a dynamic `import()`
+  beside the WebGL painter the first time a chart draws a large network,
+  as the 3D painter does for 3D charts (`painterFor` in `render/webgl.ts`),
+  so charts of large point series never download it. It draws through the
+  page's shared context, into the shared canvas over the network's device
+  pixels, copied unscaled into the chart's canvas.
+- **Links.** Each stroke is one composite, as a Canvas stroke is: its links
+  write coverage into an 8-bit mask, each covering what the others leave
+  there (as if independent, close to Canvas's union of them; the largest
+  alone draws dense bundles lighter), and the mask is composited once in
+  the stroke's color and opacity; the first stroke, with nothing under it,
+  writes its color directly, its coverage in alpha. Each stroke is
+  scissored to its links' box. Straight links come from the positions as
+  instanced pairs of node numbers, with arrowheads in the vertex shader;
+  routes' chords and bowed links' arrowheads come as segments; bowed links
+  are quadratic curves drawn in 32 pieces between the curve's normals,
+  spaced by both t and turning, with butt ends at the curve's own ends.
+  Coverage is a box filter of the distance to the link (to the piece, for
+  curves).
+- **Nodes** are instanced in stacking order, the ring over the fill in each
+  fragment, and blended in instance order, so a later node covers an
+  earlier ring as on Canvas. Labels, focus and hover rings, and highlight
+  overlays stay on the canvas and in SVG.
+- **Uploads.** Positions are a texture of float32 pairs, uploaded whole
+  when the revision changes; the sketch's data is uploaded once a sketch.
+  Uploads belong to the charts drawing them and are released when no
+  longer drawn (`painter.bytes` counts them and the mask).
+- **Parity.** Against the Canvas path, in Chrome, Firefox, and WebKit
+  (`test/browser/network-gpu.test.ts`), zoomed in, in facet panels, and over
+  whole networks: pixels flat in both drawings within 4 levels a channel (3
+  measured); each channel's mean over 4 × 4 device pixels within 32 levels
+  (29 measured, in bundles of links and stacks of nodes); each color
+  channel's ink over 16 × 16 device pixels (its pixels' distance from the
+  background) within 15% of the larger's plus 0.3% of the block's full ink
+  (12% measured); and the distance between the ink's centers in the two, in
+  such blocks where both drew at least 2% of the block's full ink, within
+  0.12 device pixels on average, weighted by the lesser ink (0.08
+  measured). Leaving out the thinnest
+  links, a link one device pixel wide, arrowheads, bows, routes, dimmed
+  links, dimmed nodes, or rings, moving nodes by a device pixel (all one
+  way, or every other one half a pixel each way), or changing their colors
+  or stacking order exceeds one of those bounds. Over a whole network, where
+  dozens of nodes composite in each pixel along its circle and bundles of
+  links cross, the bounds are those the engines' own Canvas drawings of it
+  keep from each other: its links alone within 32 levels, 25% of ink, and
+  0.12 pixels (29, 20%, and 0.08 measured, in facet panels; the engines'
+  within 36, 24%, and 0.09), everything within 64 levels, 90%, and 1.25
+  pixels (48, 82%, and 1.10 measured; the engines' within 76, 90%, and 2.0);
+  the GPU draws it the same in all three on one machine. Edges otherwise
+  differ as antialiasing does (Chrome's accelerated Canvas covers paths with
+  four samples, the GPU analytically), nearly coincident links as the limits
+  below say, and a curve trimmed to end at its control point is stroked by
+  Skia as two lines.
+- **CPU fallback.** The Canvas path draws the network without WebGL2, after
+  a lost context until the painter is loaded again, while the painter
+  loads (a network is drawn on the CPU rather than left out), with
+  `renderer: "svg"`, in exports (`toSVG()`, `renderToSVG`, PNG, PDF),
+  where a position is more than 2^21 device pixels from the network's
+  pixels (float32 holds those to an eighth of a pixel), and while two links
+  of one stroke run along each other: from nodes at exactly one place
+  (moved there, say), or straight on exactly one line and overlapping (a
+  link passing over a node on its line, linked along it, as on a grid).
+  The painter checks that before uploading anything, in the positions of
+  the view zoomed out (which a view projects apart where they are apart),
+  once a layout step or move: nodes by their places' bits, straight links
+  binned by slope and crossing and swept along their axis (about 6 ms at
+  50,000 nodes and 200,000 links). Picking always uses the CPU grids.
+- **Limits.**
+  - Links of a stroke that nearly coincide (from nodes all but at one
+    place, a route's chords at a bend, an arrowhead over its link's end)
+    cover more than Canvas's union of them: two of coverage c as much as
+    1 - (1 - c)^2, where Canvas covers c. Only links at exactly one place
+    or on exactly one line fall back to Canvas. The principled fix is a
+    union at sample resolution: a coverage mask of several samples a
+    pixel, as Chrome's Canvas has.
+  - At 50,000 nodes and 200,000 links the GPU spends about 17 ms a frame
+    at a pixel ratio of 2 (`--gpu-wait`), so such frames are bound by the
+    GPU, not the main thread.
+  - A chart's first frames on the GPU compile the painter's shaders and
+    upload whole networks: at the threshold, the first frame with nodes
+    comes within a few milliseconds of Canvas's (medians of 340 and 346 ms
+    after mounting against 345 and 340, in two runs of the benchmark), and
+    while a force layout runs, its first GPU frame takes 42 to 76 ms of
+    main-thread work, once, where Canvas's slowest takes 30 to 53.
+    Compiling with `KHR_parallel_shader_compile` would take the compile
+    off the frame.
+  - Performance has been measured in Chrome only.
+
 ## Heatmap rasters
 
 Heatmaps and 2D histograms rasterize into an RGBA image (colors from a

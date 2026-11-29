@@ -526,6 +526,11 @@
         "title": "Surfaces",
         "when": "3D charts of 20,000 faces or more (a surface's cell counts two)",
         "proofs": ["rendering.gpu.surface", "rendering.gpu.fallback.3d"]
+      },
+      "networks": {
+        "title": "Networks",
+        "when": "Networks drawing 50,000 nodes or more, each link counting a twentieth of a node (40,000 nodes and 200,000 links); labels and highlights stay on the canvas",
+        "proofs": ["rendering.gpu.networks", "rendering.gpu.fallback.networks"]
       }
     }
   }

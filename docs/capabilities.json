@@ -9255,6 +9255,11 @@
         "title": "Surfaces",
         "when": "3D charts of 20,000 faces or more (a surface's cell counts two)",
         "proofs": ["rendering.gpu.surface", "rendering.gpu.fallback.3d"]
+      },
+      "networks": {
+        "title": "Networks",
+        "when": "Networks drawing 50,000 nodes or more, each link counting a twentieth of a node (40,000 nodes and 200,000 links); labels and highlights stay on the canvas",
+        "proofs": ["rendering.gpu.networks", "rendering.gpu.fallback.networks"]
       }
     }
   },
@@ -9506,10 +9511,12 @@
     ],
     "../packages/herceg/test/browser/contracts/gpu-fallback.test.ts": [
       "rendering.gpu.fallback.3d",
+      "rendering.gpu.fallback.networks",
       "rendering.gpu.fallback.points"
     ],
     "../packages/herceg/test/browser/contracts/gpu.test.ts": [
       "rendering.gpu.line3d",
+      "rendering.gpu.networks",
       "rendering.gpu.point3d",
       "rendering.gpu.points",
       "rendering.gpu.surface"

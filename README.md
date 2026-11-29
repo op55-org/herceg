@@ -16,7 +16,8 @@ whose data is large or changes often.
   of groups and derived tables follow through their rows), row groups,
   totals, and pivots.
 - **Large data.** Level-of-detail reduction for lines and areas, Canvas for
-  dense marks, and WebGL for large point clouds and 3D, chosen per chart.
+  dense marks, and WebGL for large point clouds, networks, and 3D, chosen
+  per chart.
 - **Interaction.** Zoom, pan, brushes and lassos, items and series selected
   by click and drawn in looks of their own, chart state that React, Vue,
   Svelte, and Python bind and write back, gesture bindings, synced cursors

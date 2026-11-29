@@ -30,10 +30,18 @@ store). The count depends on width and device pixel ratio: a dense line at
 800 px stays in SVG at DPR 1 and moves to Canvas at DPR 2.
 
 `renderer` does not choose the GPU. In the browser, point series of 100,000
-points or more, and standalone 3D charts of 20,000 points, 10,000 surface
-cells, or 20,000 line segments, are drawn with WebGL2, loaded the first time
-a chart needs it. Without WebGL2, after a lost context, with
-`renderer: "svg"`, and in exports, the CPU draws them.
+points or more, networks of 50,000 nodes or more (each link counting a
+twentieth of a node: 40,000 nodes with 200,000 links), and standalone 3D
+charts of 20,000 points, 10,000 surface cells, or 20,000 line segments, are
+drawn with WebGL2, loaded the first time a chart needs it. Without WebGL2,
+after a lost context, with `renderer: "svg"`, and in exports, the CPU draws
+them.
+
+The network threshold is where the GPU measured as fast as Canvas or
+faster in every case of the network benchmark (pans, zooms, and floods of
+moves, settled and while laying out): below it Canvas paints a network in
+well under a frame, and smaller networks drawn on the GPU lost zooms'
+slowest frames and redrew less often under a flood of moves.
 
 ```ts
 const chart = createChart(element, { marks: [point(cloud, { x: "x", y: "y" })] });
@@ -136,7 +144,8 @@ the changed path; `renderer: "canvas"` avoids it (see
 
 - Lines whose x does not ascend are not reduced.
 - Points of a row view stay on the CPU.
-- The renderer thresholds have not been tuned with benchmarks.
+- The renderer thresholds, apart from networks' GPU threshold, have not
+  been tuned with benchmarks.
 - Areas stacked by series with little x overlap use more memory than their
   rows (above).
 - Geometry is stored as single-precision pixel coordinates: zoomed to a
@@ -148,7 +157,18 @@ the changed path; `renderer: "canvas"` avoids it (see
   noise field at 10 levels (7.5 million points in about 850,000 lines,
   2 px wide) take 5.6 s, 4.2 s of it stroking, against 0.74 s in Chrome
   and 1.2 s in WebKit. Lines 1 px wide or thinner stroke there in 0.3 s.
-- In 2D charts the GPU draws only large point series; lines, areas, bars,
+- Networks on the GPU are bound by the GPU at their largest: at 50,000
+  nodes and 200,000 links it spends about 17 ms a frame at a pixel ratio of
+  2, so the GPU finishes fewer than 60 frames a second there, though each
+  frame's main-thread work is 2 to 12 ms.
+- On an otherwise idle machine, a GPU-drawn network's light frames take
+  several times the main-thread work they take while another process
+  keeps a core busy (8 to 12 ms against 2 at 50,000 nodes). A lower CPU
+  clock for light frames would explain it, but that is not confirmed
+  ([benchmark methodology](../../benchmarks/README.md)).
+- Network performance, Canvas and GPU, has been measured in Chrome only.
+- In 2D charts the GPU draws only large point series and large networks
+  (their links and nodes; labels stay on the canvas); lines, areas, bars,
   heatmaps, and contours use Canvas or SVG. Standalone 3D charts of 20,000 faces or
   more draw their points, lines, and surfaces on the GPU
   ([3D charts](three-dimensional.md#rendering-gpu-and-cpu)).

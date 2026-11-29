@@ -560,9 +560,17 @@ hovers are `chart.inspect` at spread points (the first builds the index).
 - Layout work runs on the main thread in steps of a few milliseconds, in
   frames that do not draw; a large force layout draws its progress four
   times a second, which is the 50,000 / 200,000 row's p95 frame gap.
-- Nodes are drawn by Canvas: the WebGL point painter draws one radius and
-  color per cloud without rings, so it cannot draw sized, ringed, or
-  highlighted nodes, and links would stay on the CPU.
+- The table's runs predate GPU drawing: networks drawing 50,000 nodes or
+  more (a link counting a twentieth: 40,000 nodes with 200,000 links) are
+  now drawn with WebGL2, links and nodes alike. In `npm run bench:networks`
+  (Chrome headless, DPR 2, a 1200 × 900 chart), a settled pan of 50,000
+  nodes and 200,000 links takes 10.7 ms of main-thread work at the median
+  rather than 16.6 (11.7 rather than 20.0 at p95) on an otherwise idle
+  machine, and 2 ms rather than 15 while another process keeps a core busy
+  (see the benchmark README's "Light frames on an idle machine"), while the
+  GPU works about 17 ms a frame; panning while those nodes lay out shows in
+  40 ms at p95 rather than 46. Below the threshold, networks draw on Canvas
+  as before.
 - Picking uses a spatial index of nodes and links, built on the first
   lookup (about 35 ms at 5,000 / 20,000, 230 ms at 50,000 / 200,000) and
   kept while the view moves: about 0.02–0.03 ms a query at 5,000 / 20,000

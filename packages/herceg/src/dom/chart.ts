@@ -299,16 +299,24 @@ export function forgetWriters(load: () => Promise<NonNullable<(typeof compilers)
 const HELD_MOVES = 256;
 
 /**
- * What a scene leaves to the GPU painter: large point series ("points"), a
- * large 3D chart ("3d", which needs the 3D painter), or nothing.
+ * What a scene leaves to the GPU painter, as bits: 1 for large point
+ * series, 2 for a large 3D chart (which needs the painter's 3D part), and 4
+ * for large networks (its network part; drawn on the CPU until it loads).
+ * Numbers rather than named constants, which the minifier keeps as
+ * variables of the first chunk.
  */
-function cloudsIn(scene: Scene): "points" | "3d" | undefined {
-  let found: "points" | undefined;
+function cloudsIn(scene: Scene): number {
+  let found = 0;
   for (const panel of scene.panels)
-    for (const mark of panel.marks) {
-      if (mark.kind === "faces" && (mark as unknown as FaceGeometry).batches) return "3d";
-      if (mark.kind === "point" && (mark as unknown as PointGeometry).cloud) found = "points";
-    }
+    for (const mark of panel.marks)
+      found |=
+        mark.kind === "faces" && (mark as unknown as FaceGeometry).batches
+          ? 2
+          : mark.kind === "point" && (mark as unknown as PointGeometry).cloud
+            ? 1
+            : mark.kind === "network"
+              ? 4
+              : 0;
   return found;
 }
 
@@ -353,8 +361,8 @@ export class MountedChart implements Chart, ExportsScene {
   #onCanvas = false;
   /** GPU painter for large point series once loaded; null when unavailable. */
   #clouds: CloudPainter | null | undefined;
-  /** Whether `#clouds` draws 3D charts' clouds too (render/webgl3d.ts loaded). */
-  #clouds3d = false;
+  /** The parts `#clouds` was loaded with beyond 2D points (bits 2 and 4 of `cloudsIn`). */
+  #cloudsFor = 0;
   #cloudsLoading: Promise<void> | undefined;
   /** The compilers' loading while the configuration waits for them. */
   #compiling: Promise<void> | undefined;
@@ -1311,9 +1319,8 @@ export class MountedChart implements Chart, ExportsScene {
       this.#navigator?.loading,
       this.#anchors?.loading,
     ].filter((loading) => loading !== undefined);
-    return pending.length > 1
-      ? Promise.all(pending).then(() => {})
-      : (pending[0] as Promise<void> | undefined);
+    // A frame that ends this work may start loading a GPU painter's part: that too.
+    return pending.length > 0 ? Promise.all(pending).then(() => this.#cloudsLoading) : undefined;
   }
 
   getCamera(target?: PanelTarget): Camera | undefined {
@@ -2373,27 +2380,27 @@ export class MountedChart implements Chart, ExportsScene {
     // After a lost context, a fresh painter is loaded.
     if (this.#clouds && !this.#clouds.usable) {
       this.#clouds = undefined;
-      this.#clouds3d = false;
+      this.#cloudsFor = 0;
     }
     return true;
   }
 
-  /** Loads the GPU painter, with 3D clouds when `deep`; 2D charts never download that part. */
-  #loadClouds(deep: boolean): void {
+  /** Loads the GPU painter, with the `parts` it needs beyond 2D points (bits 2 and 4 of `cloudsIn`). */
+  #loadClouds(parts: number): void {
     if (this.#cloudsLoading) return;
     this.#cloudsLoading = import("../render/webgl.ts")
       .then((module) =>
-        // A 3D painter that fails to load leaves 3D points to the CPU, and
-        // 2D ones to the painter without it.
-        deep ? module.deepPainter().catch(() => module.cloudPainter()) : module.cloudPainter(),
+        // A part that fails to load leaves its marks to the CPU, and 2D
+        // points to the painter without it.
+        module.painterFor(!!(parts & 2), !!(parts & 4)).catch(() => module.cloudPainter()),
       )
       .catch(() => undefined)
       .then((painter): Promise<void> | undefined => {
         this.#clouds = painter ?? null;
-        this.#clouds3d = deep;
+        this.#cloudsFor |= parts;
         this.#cloudsLoading = undefined;
         // Draw at once, so `loading` settles with the points on screen; a
-        // scene that turned 3D meanwhile loads that painter, which `loading`
+        // scene that needs another part meanwhile loads it, which `loading`
         // waits for too.
         this.#dirty = true;
         this.#flush();
@@ -2436,14 +2443,16 @@ export class MountedChart implements Chart, ExportsScene {
     // What the scene read of the page may change with it.
     if (!this.#unwatchPage) this.#followPage();
     const clouds = cloudsIn(scene);
-    // A null painter means WebGL is unavailable; it is not loaded again.
-    const waiting =
-      clouds !== undefined &&
-      this.#clouds !== null &&
-      !(this.#clouds && (clouds === "points" || this.#clouds3d));
-    if (waiting) this.#loadClouds(clouds === "3d");
-    // Until its GPU painter draws, a hydrated chart shows its server markup.
-    if (waiting && this.#hydrating) return;
+    // The parts the scene needs that the painter was not loaded with. A
+    // null painter means WebGL is unavailable; it is not loaded again.
+    const parts = clouds & ~1 & ~this.#cloudsFor;
+    const waiting = clouds > 0 && this.#clouds !== null && (!this.#clouds || parts > 0);
+    if (waiting) this.#loadClouds(parts);
+    // Clouds without their painter, or 3D ones without its 3D part, are
+    // left out until it loads (networks are drawn on the CPU meanwhile),
+    // and a hydrated chart shows its server markup.
+    const deferred = waiting && (!this.#clouds || (parts & 2) > 0);
+    if (deferred && this.#hydrating) return;
     this.#hydrating = false;
 
     const renderer = this.#options.renderer ?? "auto";
@@ -2467,7 +2476,7 @@ export class MountedChart implements Chart, ExportsScene {
       paintCanvas(
         this.#canvas,
         scene,
-        { painter: this.#clouds ?? undefined, owner: this, defer: waiting },
+        { painter: this.#clouds ?? undefined, owner: this, defer: deferred },
         !this.#fonts,
       );
     } else if (this.#canvas) {
@@ -2504,7 +2513,8 @@ export class MountedChart implements Chart, ExportsScene {
       !config.interaction?.sync &&
       this.#scheduled.visible &&
       this.#scene &&
-      cloudsIn(this.#scene) === undefined;
+      // Point and 3D clouds stay put; networks move whichever painter draws them.
+      !(cloudsIn(this.#scene) & 3);
     // What is on screen: no scene is drawn until the next frame. A chart
     // without panels of axes may move its plane.
     const from = panels[0];
