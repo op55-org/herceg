@@ -9,7 +9,7 @@ import json
 import math
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from dataclasses import field as dataclass_field
 from os import PathLike
 from typing import (
@@ -32,12 +32,12 @@ from . import _marks, _render
 from ._colors import is_color
 from ._data import UNTYPED, Column, Matrix, Table, listlike
 from ._derive import (
-    Derived,
+    Derivation,
     Expr,
-    Ordered,
+    OrderedTable,
     RowGroups,
     RowTotals,
-    View,
+    RowView,
     _fields_of,
     _writes,
 )
@@ -145,8 +145,8 @@ from ._interaction import (
 )
 from ._layout import (
     Cell,
-    Grid,
-    GridCells,
+    GridLayout,
+    GridLayoutCells,
     InsetAnchor,
     InsetIndicator,
     Tracks,
@@ -229,7 +229,7 @@ class Seams(TypedDict, total=False):
     min_spacing: float
 
 
-#: Marks that draw a view's rows (``hg.view``); others take a table.
+#: Marks that draw a view's rows (``hg.row_view``); others take a table.
 _VIEW_MARKS = frozenset(
     (
         *("line", "area", "bar", "point", "heatmap", "rug", "errorbar", "candlestick"),
@@ -279,6 +279,7 @@ class Break:
     lines and areas join the points on either side.
     """
 
+    _: KW_ONLY
     weekdays: Sequence[str] | None = None
     hours: tuple[str | _dt.time, str | _dt.time] | None = None
     dates: Sequence[str | _dt.date] | None = None
@@ -472,6 +473,7 @@ class AxisOptions:
         hg.Chart(sales, x=hg.AxisOptions(place=hg.Place(side="top"), room=28))
     """
 
+    _: KW_ONLY
     type: Literal["linear", "log", "time"] | None = None
     domain: tuple[float | _dt.datetime, float | _dt.datetime] | Sequence[str] | None = None
     title: str | Sequence[str | LabelPart] | None = None
@@ -572,6 +574,7 @@ class Projection:
     of its east to cross the antimeridian.
     """
 
+    _: KW_ONLY
     type: ProjectionName = "equal-earth"
     central_meridian: float | None = None
     parallels: tuple[float, float] | None = None
@@ -658,6 +661,7 @@ class InspectionOptions:
     announces points.
     """
 
+    _: KW_ONLY
     mode: InspectionMode | None = None
     snap: Snap | None = None
     within: float | _dt.timedelta | np.timedelta64 | Duration | Pixels | None = None
@@ -721,6 +725,7 @@ class Animation:
     up, then settles. ``animation=True`` is ``Animation()``, and a number is
     a duration."""
 
+    _: KW_ONLY
     duration: float = 250
     values: bool = False
     easing: Easing = "cubic-out"
@@ -762,6 +767,7 @@ class Navigator:
     panel's x range, drawing the marks of the panels sharing it.
     """
 
+    _: KW_ONLY
     height: float | None = None
     marks: Sequence[str] | None = None
     halo: HaloOption | None = None
@@ -812,6 +818,7 @@ class Camera:
     Dragging, the wheel (with ``zoom=True``), and the keyboard turn it after.
     """
 
+    _: KW_ONLY
     azimuth: float = -60
     elevation: float = 25
     zoom: float = 1
@@ -929,7 +936,7 @@ class ChartUpdate(_SharedOptions, _DisplayOptions, total=False):
 class ChartOptions(ChartUpdate, _LayoutOptions, _BindingOptions, _StateOptions, total=False):
     """``Chart``'s keyword arguments. ``None`` takes an option's default."""
 
-    layout: Grid | Mapping[str, Any] | None
+    layout: GridLayout | Mapping[str, Any] | None
 
 
 class _HelperAxes(TypedDict, total=False):
@@ -1067,7 +1074,7 @@ class Chart:
         facet_header: bool | None = None,
         facet_gap: float | tuple[float, float] | None = None,
         panels: Sequence[Panel | str] | None = None,
-        layout: Grid | Mapping[str, Any] | None = None,
+        layout: GridLayout | Mapping[str, Any] | None = None,
         legend: bool | LegendOptions | dict[str, Any] | None = None,
         scales: Mapping[
             str, Scale | OrdinalScale | ChannelScale | IdentityScale | Mapping[str, Any]
@@ -1305,7 +1312,7 @@ class Chart:
         columns: Tracks,
         gap: float | tuple[float, float] | None = None,
         id: str | None = None,
-    ) -> GridCells:
+    ) -> GridLayoutCells:
         """Lays the chart's panels out in a grid of ``rows`` and
         ``columns`` (see ``columns`` for their sizes), whose cells span
         tracks::
@@ -2185,7 +2192,7 @@ class Chart:
 
     def _selected(self, table: int) -> int:
         """The table selections of a table's rows hold rows of: a view's data."""
-        return self._derived[table] if isinstance(self._tables[table][0], View) else table
+        return self._derived[table] if isinstance(self._tables[table][0], RowView) else table
 
     def _bound_index(self, binding: SelectionBinding) -> int:
         """The table a binding selects rows of: its ``data`` (a table the marks
@@ -2210,7 +2217,7 @@ class Chart:
             (index for index, (source, _) in enumerate(self._tables) if source is binding.data),
             None,
         )
-        if found is not None and isinstance(binding.data, View):
+        if found is not None and isinstance(binding.data, RowView):
             raise ChartError(
                 "SelectionBinding data: a view; selections hold rows of its data, so bind that",
                 path=self._binding_path(binding, "data"),
@@ -2350,7 +2357,7 @@ class Chart:
                 needs.add(_convertible(columns))
         # Ordered tables keep their rows in order of a column the browser needs.
         for table in used:
-            if isinstance(source := self._tables[table][0], Ordered):
+            if isinstance(source := self._tables[table][0], OrderedTable):
                 used[table].add(source.by)
         return used
 
@@ -2483,7 +2490,7 @@ class Chart:
         used = self._used_fields()
 
         def entry(data: Any) -> dict[str, Any]:
-            if isinstance(data, View):
+            if isinstance(data, RowView):
                 return {"view": data.query}
             if isinstance(data, (RowGroups, RowTotals)):
                 return data._spec()
@@ -2504,7 +2511,7 @@ class Chart:
                 **({"maxRows": source.max_rows} if source.max_rows is not None else {}),
             }
             for table, (source, _) in enumerate(self._tables)
-            if isinstance(source, Ordered)
+            if isinstance(source, OrderedTable)
         }
 
     def _mark_specs(self) -> list[dict[str, Any]]:
@@ -2560,16 +2567,16 @@ class Chart:
         for index, (source, _) in enumerate(self._tables):
             if source is data:
                 return index
-        if isinstance(data, (Derived, RowGroups, RowTotals)):
+        if isinstance(data, (Derivation, RowGroups, RowTotals)):
             source = self._table(data.source, data._table)
             self._tables.append((data, _DerivedColumns(data)))
             self._derived[len(self._tables) - 1] = source
-        elif isinstance(data, View):
+        elif isinstance(data, RowView):
             # A view's columns are its data's: marks check fields against them.
             source = self._table(data.source, data._table)
             self._tables.append((data, self._tables[source][1]))
             self._derived[len(self._tables) - 1] = source
-        elif isinstance(data, Ordered):
+        elif isinstance(data, OrderedTable):
             self._tables.append((data, data.table))
         elif isinstance(data, Matrix):
             self._tables.append((data, data))
@@ -3183,7 +3190,7 @@ class Chart:
                         self._require(table, part[key], _ANY, f"{method} label[{i}].{key}")
         if (
             table is not None
-            and isinstance(self._tables[table][0], View)
+            and isinstance(self._tables[table][0], RowView)
             and spec["type"] not in _VIEW_MARKS
         ):
             role = _method(spec["type"])
@@ -3516,6 +3523,7 @@ class Panel:
     """
 
     id: str
+    _: KW_ONLY
     title: str | Title | dict[str, Any] | None = None
     y: AxisOptions | dict[str, Any] | None = None
     x: AxisOptions | dict[str, Any] | None = None
@@ -3713,16 +3721,17 @@ class Panel:
 
 
 def _layout_option(layout: Any) -> dict[str, Any] | None:
-    """A chart's ``layout`` as the spec takes it: an ``hg.Grid``, or a dict of the spec's layout."""
+    """A chart's ``layout`` as the spec takes it: an ``hg.GridLayout``, or a
+    dict of the spec's layout."""
     if layout is None:
         return None
-    if isinstance(layout, Grid):
+    if isinstance(layout, GridLayout):
         return layout._spec()
     if isinstance(layout, Mapping):
         return dict(layout)
     raise ChartError(
-        "Chart layout: expected an hg.Grid or a dict of a layout; lay panels out cell by cell "
-        f"with chart.columns, rows, grid, or mosaic; received {shown(layout)}"
+        "Chart layout: expected an hg.GridLayout or a dict of a layout; lay panels out cell by "
+        f"cell with chart.columns, rows, grid, or mosaic; received {shown(layout)}"
     )
 
 
@@ -4153,7 +4162,7 @@ class _DerivedColumns:
     """A derived table's columns (or groups' or totals'), as charts check
     fields: names and kinds, no values."""
 
-    def __init__(self, derived: Derived | RowGroups | RowTotals) -> None:
+    def __init__(self, derived: Derivation | RowGroups | RowTotals) -> None:
         self.names = tuple(derived._kinds)
         self._kinds = derived._kinds
 
@@ -4305,7 +4314,7 @@ def _passes(data: Any, name: str) -> bool:
         return name in data.by
     if isinstance(data, RowTotals):
         return False
-    if not isinstance(data, Derived):
+    if not isinstance(data, Derivation):
         return True
     for step in data.steps:
         if "aggregate" in step:
@@ -4515,7 +4524,7 @@ def _projection(projection: Any) -> Any:
                 f"Chart projection: expected {listed(PROJECTIONS)}, or an hg.Projection; "
                 f"received {shown(projection)}"
             )
-        projection = Projection(projection)  # type: ignore[arg-type]
+        projection = Projection(type=projection)  # type: ignore[arg-type]
     elif isinstance(projection, Mapping):
         projection = _built(projection, Projection, "Chart projection")
     if not isinstance(projection, Projection):

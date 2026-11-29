@@ -4,7 +4,7 @@ lines and areas (``hg.SeriesLabels``), text following another mark's series
 (``hg.LabelPart``) on bars and annotations."""
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -161,7 +161,7 @@ def test_text_following_a_mark_reads_its_columns():
 
 def test_times_are_written_as_dates():
     # A line of times: following text reads a time column, a value part writes the time drawn.
-    day = datetime(2026, 10, 25, 23, tzinfo=timezone.utc)
+    day = datetime(2026, 10, 25, 23, tzinfo=UTC)
     rows = {"t": [0, 1], "when": [day - timedelta(days=1), day]}
     dates = {"year": "numeric", "month": "2-digit", "day": "2-digit"}
     chart = (

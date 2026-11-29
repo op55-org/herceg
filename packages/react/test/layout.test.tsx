@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Legend } from "../src/guides.tsx";
 import { Bar, Chart, Line, Pie, Rule } from "../src/index.ts";
-import { Cell, Columns, Grid, Inset, Panel, Rows } from "../src/layout.tsx";
+import { Cell, Columns, GridLayout, Inset, Panel, Rows } from "../src/layout.tsx";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -93,7 +93,7 @@ describe("layout elements", () => {
     act(() =>
       root.render(
         <Chart ref={ref} height={500}>
-          <Grid rows={[1, 1]} columns={[2, 1]}>
+          <GridLayout rows={[1, 1]} columns={[2, 1]}>
             <Cell row={0} column={0}>
               <Panel id="a">
                 <Line data={data} x="time" y="p99" />
@@ -109,7 +109,7 @@ describe("layout elements", () => {
                 <Line data={data} x="time" y="requests" />
               </Panel>
             </Cell>
-          </Grid>
+          </GridLayout>
         </Chart>,
       ),
     );
@@ -120,7 +120,7 @@ describe("layout elements", () => {
     act(() =>
       root.render(
         <Chart ref={ref}>
-          <Grid columns={2}>
+          <GridLayout columns={2}>
             <Panel id="a">
               <Line data={data} x="time" y="p99" />
             </Panel>
@@ -130,7 +130,7 @@ describe("layout elements", () => {
             <Panel id="c">
               <Line data={data} x="time" y="requests" />
             </Panel>
-          </Grid>
+          </GridLayout>
         </Chart>,
       ),
     );
@@ -242,7 +242,7 @@ describe("layout elements", () => {
         </Columns>,
       ),
     ).toMatch(/<Columns> weights: expected one per child, 1; received 3/);
-    expect(refused(<Cell row={0} column={0} />)).toMatch(/<Cell> goes in a <Grid>/);
+    expect(refused(<Cell row={0} column={0} />)).toMatch(/<Cell> goes in a <GridLayout>/);
     expect(refused(<Inset id="x" />)).toMatch(/<Inset> goes in a <Panel>/);
     expect(
       refused(
@@ -252,7 +252,7 @@ describe("layout elements", () => {
       ),
     ).toMatch(/<Line> panel: "b" is not the panel it is in, "a"/);
     expect(refused(<Columns>{line}</Columns>)).toMatch(
-      /<Columns> children must be <Panel>, <Columns>, <Rows>, or <Grid>; received <Line>/,
+      /<Columns> children must be <Panel>, <Columns>, <Rows>, or <GridLayout>; received <Line>/,
     );
     expect(
       refused(

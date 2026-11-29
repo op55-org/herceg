@@ -517,7 +517,7 @@ describe("<Chart>", () => {
         renders++;
         props.chart!.setHiddenKeys([props.chart!.getLegend()[0]!.key]);
       },
-      onvisibility: ({ hiddenKeys }: { hiddenKeys: readonly string[] }) => hidden.push(hiddenKeys),
+      onvisibility: ({ hidden: keys }: { hidden: readonly string[] }) => hidden.push(keys),
     };
     render(Lines, props);
     expect(renders).toBe(1);

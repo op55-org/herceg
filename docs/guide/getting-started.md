@@ -29,7 +29,7 @@ Once released, the packages install as:
 ```sh
 npm install herceg
 npm install @herceg/react     # or @herceg/vue, @herceg/svelte
-pip install herceg            # extras: pandas, polars, arrow, export, notebook, streamlit, flask, stats
+pip install herceg            # extras: pandas, polars, pyarrow, export, notebook, streamlit, flask, stats
 ```
 
 ## A first chart

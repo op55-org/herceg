@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import MISSING, dataclass, fields, is_dataclass
+from dataclasses import KW_ONLY, MISSING, dataclass, fields, is_dataclass
 from typing import Any, Literal, TypedDict
 
 from ._data import listlike
@@ -250,6 +250,7 @@ def insets(value: Any, role: Role) -> Any:
 class TextBox:
     """A box drawn behind text: its fill, outline, and corner radius in pixels."""
 
+    _: KW_ONLY
     fill: str
     stroke: str | None = None
     stroke_width: float | None = None
@@ -266,6 +267,7 @@ class Halo:
     """An outline drawn around text to keep it readable: its color, width in
     pixels (3 by default), and opacity."""
 
+    _: KW_ONLY
     color: str
     width: float | None = None
     opacity: float | None = None
@@ -312,6 +314,7 @@ class TextStyle:
     ``hg.TextBox`` (or ``False``) with ``padding`` around the text in pixels.
     """
 
+    _: KW_ONLY
     font: str | None = None
     font_size: float | None = None
     font_weight: int | None = None
@@ -368,6 +371,7 @@ class StrokeStyle:
     """How a line looks: its color, width in pixels, dash (a pixel pattern
     or ``"-"``, ``"--"``, ``":"``, ``"-."``), and opacity."""
 
+    _: KW_ONLY
     stroke: str | None = None
     stroke_width: float | None = None
     dash: Sequence[float] | Literal["-", "--", ":", "-."] | None = None
@@ -409,6 +413,7 @@ class PaintStyle:
         hg.Theme(style=hg.Style(brush=hg.PaintStyle(fill="#4c78a8", fill_opacity=0.2)))
     """
 
+    _: KW_ONLY
     fill: str | None = None
     fill_opacity: float | None = None
     stroke: str | None = None
@@ -446,6 +451,7 @@ class Look:
         chart.sunburst(path=["ring1", "ring2"], leaf=hg.Look(fill_opacity=0.4))
     """
 
+    _: KW_ONLY
     fill: str | None = None
     stroke: str | None = None
     stroke_width: float | None = None
@@ -477,6 +483,7 @@ def look_spec(value: Any, role: str) -> Any:
 class PlotStyle:
     """A plot's area: a background under its grid lines and a border around it."""
 
+    _: KW_ONLY
     fill: str | None = None
     stroke: str | None = None
     stroke_width: float | None = None
@@ -513,6 +520,7 @@ class BarStyle:
 class TooltipStyle:
     """The tooltip's box; its text is the theme's text color."""
 
+    _: KW_ONLY
     fill: str | None = None
     stroke: str | None = None
 
@@ -570,6 +578,7 @@ class Style:
         hg.Style(tick_label=hg.TextStyle(color="#555"), grid=hg.StrokeStyle(dash="--"))
     """
 
+    _: KW_ONLY
     text: TextStyle | Mapping[str, Any] | None = None
     title: TextStyle | Mapping[str, Any] | None = None
     panel_title: TextStyle | Mapping[str, Any] | None = None
@@ -620,6 +629,7 @@ class Tokens:
     changes every role using it (``muted`` the tick labels, ``axis`` the
     axis lines and ticks) unless the role sets its own color."""
 
+    _: KW_ONLY
     background: str | None = None
     text: str | None = None
     muted: str | None = None
@@ -669,6 +679,7 @@ class Theme:
     Colors and fonts may be CSS variables with a fallback for static output,
     ``"var(--ink, #1c2333)"``."""
 
+    _: KW_ONLY
     extends: ThemeName | None = None
     tokens: Tokens | Mapping[str, Any] | None = None
     style: Style | Mapping[str, Any] | None = None
@@ -709,6 +720,7 @@ class Place:
     ``"chart"`` on a side and ``"panel"`` inside. ``align`` and ``offset``
     apply only on a side; ``inset`` only inside."""
 
+    _: KW_ONLY
     side: Side | None = None
     align: Align | None = None
     offset: float | None = None
@@ -751,6 +763,7 @@ class Title:
     the chart (above by default)."""
 
     text: str
+    _: KW_ONLY
     place: Place | Mapping[str, Any] | None = None
     style: TextStyle | Mapping[str, Any] | None = None
 

@@ -153,12 +153,14 @@ def test_empty_columns_take_their_kind_from_their_type():
     # Nothing says what an empty list or object column holds: numbers, as in JavaScript.
     for untyped in ([], pd.Series([], dtype=object), np.array([], dtype=object), pl.Series([])):
         assert convert(untyped).kind == "number"
-    # A string type says text, even with no values or only missing ones.
+    # A string type says text, even with no values or only missing ones. Pandas
+    # 3 reads "str" as one; pandas 2 as object, which says nothing.
+    named = pd.Series([], dtype="str")
     for text in (
         np.array([], dtype=str),
         pd.Series([], dtype="string"),
         pd.Series([None, None], dtype="string"),
-        pd.Series([], dtype="str"),
+        *([named] if isinstance(named.dtype, pd.StringDtype) else []),
         pl.Series([], dtype=pl.String),
         pa.array([], pa.string()),
         pa.array([None], pa.large_string()),

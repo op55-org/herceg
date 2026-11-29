@@ -3,11 +3,11 @@
 // returns the document as base64.
 
 import { type FontSource, type Fonts, prepareFonts } from "herceg/fonts";
+import { chartError } from "herceg/internal";
 import type { PdfExportOptions } from "herceg/pdf";
 import {
   type ChartErrorInfo,
   type ChartSpec,
-  chartError,
   errorInfo,
   loadSpec,
   type PdfSpec,

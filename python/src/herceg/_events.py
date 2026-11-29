@@ -431,7 +431,7 @@ class Provenance:
     ``item_key``), and that condition through derived tables (``source``,
     None where the mark's data is not derived). Conditions are the same
     expressions the browser writes; forward ``condition.to_json()`` or use
-    them as ``hg.view`` filters."""
+    them as ``hg.row_view`` filters."""
 
     groups: tuple[ProvenanceGroup, ...]
     condition: Expr | None
@@ -949,10 +949,10 @@ class PanelVisibility:
 @dataclass(frozen=True)
 class VisibilityState:
     """What the chart's legends hide, as series, item, and identity keys:
-    ``hidden_keys`` in the whole chart, and by panel key, what a panel's
-    legend hid and showed there unlike in the rest (``panels``)."""
+    ``hidden`` in the whole chart, and by panel key, what a panel's legend
+    hid and showed there unlike in the rest (``panels``)."""
 
-    hidden_keys: tuple[str, ...]
+    hidden: tuple[str, ...]
     panels: Mapping[str, PanelVisibility]
 
 
@@ -1151,7 +1151,7 @@ def decode_visibility(payload: Any) -> VisibilityState:
         decoded[key] = PanelVisibility(
             _keys(own.get("hidden"), "keys"), _keys(own.get("shown"), "keys")
         )
-    return VisibilityState(_keys(payload.get("hiddenKeys"), "keys"), MappingProxyType(decoded))
+    return VisibilityState(_keys(payload.get("hidden"), "keys"), MappingProxyType(decoded))
 
 
 def decode_drill_root(payload: dict[str, Any] | None) -> DrillRoot | None:
@@ -1227,7 +1227,7 @@ def visibility_option(value: Any) -> dict[str, Any] | None:
             key: {"hidden": list(own.hidden), "shown": list(own.shown)}
             for key, own in value.panels.items()
         }
-        return {"hidden": list(value.hidden_keys), **({"panels": panels} if panels else {})}
+        return {"hidden": list(value.hidden), **({"panels": panels} if panels else {})}
     if isinstance(value, str) or not listlike(value) or not all(isinstance(k, str) for k in value):
         raise ChartError(
             "Chart visibility: expected an hg.VisibilityState or a list of series and item "

@@ -223,7 +223,7 @@ def test_express_helpers_and_rules_at_datetimes():
         "radius": 3,
         "data": "data",
     }
-    spec, _ = hg.Chart(DATA).rule(x=dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)).to_spec()
+    spec, _ = hg.Chart(DATA).rule(x=dt.datetime(2026, 1, 1, tzinfo=dt.UTC)).to_spec()
     assert spec["marks"][0]["x"] == 1_767_225_600_000
     for helper, args in [
         (hg.line, ("t", "p50")),
@@ -654,7 +654,7 @@ def test_panels_can_have_x_scales_of_their_own():
                 hg.Panel("a", x=hg.AxisOptions(title="Time")),
                 hg.Panel("b", x={"type": "log"}),
             ],
-            layout=hg.Grid(rows=[2, 1]),
+            layout=hg.GridLayout(rows=[2, 1]),
             x=hg.AxisOptions(scope="panel"),
         )
         .line(x="t", y="p50", panel="a")
@@ -686,7 +686,7 @@ def test_panels_can_have_categories_of_their_own():
     # Each panel labels its own categories: N's b and d, S's a and c, E's c.
     assert all(f">{label}</text>" in svg for label in "abcd")
     subplots = (
-        hg.Chart(panels=["fruit", "cars"], layout=hg.Grid(columns=2), width=500, height=250)
+        hg.Chart(panels=["fruit", "cars"], layout=hg.GridLayout(columns=2), width=500, height=250)
         .bar(x="v", y="name", data={"name": ["apple", "pear"], "v": [3, 4]}, panel="fruit")
         .bar(x="v", y="name", data={"name": ["vw", "audi"], "v": [5, 6]}, panel="cars")
     )
@@ -1943,7 +1943,7 @@ def test_panels_draw_the_marks_that_name_them():
     assert "layout" not in spec
     svg = chart.to_svg()
     assert ">Latency</text>" in svg and ">ms</text>" in svg
-    wide_chart = hg.Chart(DATA, panels=["a", "b"], layout=hg.Grid(columns=2))
+    wide_chart = hg.Chart(DATA, panels=["a", "b"], layout=hg.GridLayout(columns=2))
     wide, _ = wide_chart.line(x="t", y="p50", panel="a").to_spec()
     assert wide["layout"] == {"type": "grid", "columns": [1.0, 1.0]}
     with pytest.raises(
@@ -1971,31 +1971,33 @@ def test_panels_draw_the_marks_that_name_them():
     with pytest.raises(
         ValueError, match="Chart layout: places the chart's panels, and it has none"
     ):
-        hg.Chart(DATA, layout=hg.Grid(columns=2))
+        hg.Chart(DATA, layout=hg.GridLayout(columns=2))
     tall, _ = (
-        hg.Chart(DATA, panels=["a", "b"], layout=hg.Grid(rows=[3, 1]))
+        hg.Chart(DATA, panels=["a", "b"], layout=hg.GridLayout(rows=[3, 1]))
         .line(x="t", y="p50", panel="a")
         .to_spec()
     )
     assert tall["layout"] == {"type": "grid", "rows": [3.0, 1.0], "columns": [1.0]}
     # NumPy weights arrive as plain numbers JSON can carry.
-    weighted = hg.Chart(DATA, panels=["a", "b"], layout=hg.Grid(rows=np.array([3, 1])))
+    weighted = hg.Chart(DATA, panels=["a", "b"], layout=hg.GridLayout(rows=np.array([3, 1])))
     spec, _ = weighted.line(x="t", y="p50", panel="a").to_spec()
     assert json.loads(json.dumps(spec["layout"]))["rows"] == [3.0, 1.0]
     assert "layout" in weighted.to_html()
     # Too few rows for the panels fails as the layout is laid out.
     with pytest.raises(hg.ChartError, match="layout.rows: 2 panels fill 2 rows of 1"):
-        hg.Chart(DATA, panels=["a", "b"], layout=hg.Grid(rows=[1])).line(
+        hg.Chart(DATA, panels=["a", "b"], layout=hg.GridLayout(rows=[1])).line(
             x="t", y="p50", panel="a"
         ).to_svg()
     wide, _ = (
-        hg.Chart(DATA, panels=["a", "b", "c"], layout=hg.Grid(columns=[2, 1]))
+        hg.Chart(DATA, panels=["a", "b", "c"], layout=hg.GridLayout(columns=[2, 1]))
         .line(x="t", y="p50", panel="*")
         .to_spec()
     )
     assert wide["layout"] == {"type": "grid", "columns": [2.0, 1.0]}
-    with pytest.raises(ValueError, match=r"Grid columns\[1\]: expected a weight greater than 0"):
-        hg.Chart(DATA, panels=["a", "b"], layout=hg.Grid(columns=[1, 0]))
+    with pytest.raises(
+        ValueError, match=r"GridLayout columns\[1\]: expected a weight greater than 0"
+    ):
+        hg.Chart(DATA, panels=["a", "b"], layout=hg.GridLayout(columns=[1, 0]))
 
 
 SALES = {
@@ -2061,7 +2063,9 @@ def test_facets_of_layout_marks_refuse_what_the_browser_refuses():
 
 def test_a_layout_mark_fills_its_own_panel_beside_others():
     chart = (
-        hg.Chart(SALES, panels=["trend", "share"], layout=hg.Grid(columns=2), width=600, height=300)
+        hg.Chart(
+            SALES, panels=["trend", "share"], layout=hg.GridLayout(columns=2), width=600, height=300
+        )
         .line(x="week", y="revenue", panel="trend")
         .pie("product", "revenue", panel="share")
     )
@@ -2553,7 +2557,9 @@ def test_tooltip_content_belongs_to_marks():
     assert spec["tooltip"] == {"pin": "click"}
     assert spec["marks"][0]["tooltip"] == {"content": content, "fields": ["series"]}
     # Content comes last, so the options before it keep their places.
-    assert hg.Tooltip(False, ["series"], "click") == hg.Tooltip(fields=["series"], pin="click")
+    assert hg.Tooltip(axis_labels=False, fields=["series"], pin="click") == hg.Tooltip(
+        fields=["series"], pin="click"
+    )
     with pytest.raises(ValueError, match=r"^Chart tooltip content: belongs to the marks"):
         hg.Chart(data, tooltip=hg.Tooltip(content=row)).line("time", "value").to_spec()
     with pytest.raises(hg.ChartError, match=r"^line tooltip content\[0\] field: no column 'temp'"):
@@ -3503,7 +3509,7 @@ def test_nonnegative_stack_validation_and_gaps(stack):
     [
         (False, False),
         ("auto", "auto"),
-        (hg.Halo("#fafafa", width=4), {"color": "#fafafa", "width": 4}),
+        (hg.Halo(color="#fafafa", width=4), {"color": "#fafafa", "width": 4}),
         ({"color": "#000", "opacity": 0.5}, {"color": "#000", "opacity": 0.5}),
     ],
 )
@@ -3535,7 +3541,7 @@ def test_halo_rejects_other_values_with_python_option_names():
     with pytest.raises(hg.ChartError, match="Navigator halo: expected an hg.Halo"):
         hg.line(DATA, x="t", y="p50", navigator=hg.Navigator(halo=0))  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="Halo width: expected a number of at least 0"):
-        hg.Halo("#fff", width=-1)
+        hg.Halo(color="#fff", width=-1)
 
 
 def test_text_surface_halo_and_opt_out_in_static_exports():
@@ -3547,7 +3553,7 @@ def test_text_surface_halo_and_opt_out_in_static_exports():
         assert ('stroke="#ffffff" stroke-opacity="1"' in svg) is (halo == "auto")
         assert chart.to_pdf().startswith(b"%PDF")
     wide = hg.Chart(width=300, height=150).text(
-        x=1, y=1, label="note", halo=hg.Halo("#123456", width=5, opacity=0.5)
+        x=1, y=1, label="note", halo=hg.Halo(color="#123456", width=5, opacity=0.5)
     )
     assert 'stroke="#123456" stroke-opacity="0.5" stroke-width="5"' in wide.to_svg()
 
@@ -3562,7 +3568,7 @@ def test_static_isolated_rows_have_round_dots():
 def test_style_builders_check_their_values_in_python_names():
     cases = [
         (lambda: hg.TextStyle(opacity=2), "TextStyle opacity: expected a number from 0 to 1"),
-        (lambda: hg.Halo("#fff", opacity=2), "Halo opacity: expected a number from 0 to 1"),
+        (lambda: hg.Halo(color="#fff", opacity=2), "Halo opacity: expected a number from 0 to 1"),
         (lambda: hg.PlotStyle(stroke_width=-1), "PlotStyle stroke_width: expected a number"),
         (lambda: hg.LineStyle(stroke_width=0), "LineStyle stroke_width: expected a positive"),
         (lambda: hg.TextStyle(color=3), "TextStyle color: expected a CSS color"),

@@ -52,14 +52,15 @@ export class PivotLimitError extends RangeError {
   readonly budget: number;
 
   constructor(limit: keyof PivotLimits, observed: number, budget: number) {
-    const what =
+    const [n, most] = [observed, budget].map((value) => value.toLocaleString("en-US"));
+    const [problem, fix] =
       limit === "generatedColumns"
-        ? "generated columns"
+        ? [`generates ${n} columns`, "pivot by a field of fewer values or with fewer aggregates"]
         : limit === "observedCombinations"
-          ? "combinations of a row and a pivot value"
-          : "bytes (estimated)";
+          ? [`holds ${n} combinations of a row and a pivot value`, "filter the view's rows"]
+          : [`would own ${n} bytes (estimated)`, "pivot fewer rows, values, or aggregates"];
     super(
-      `A pivot of ${observed.toLocaleString("en-US")} ${what} passes its limit of ${budget.toLocaleString("en-US")} (limits.${limit})`,
+      `pivotRows limits.${limit}: the pivot ${problem}, past its limit of ${most}; ${fix}, or raise the limit`,
     );
     this.name = "PivotLimitError";
     this.limit = limit;
@@ -240,7 +241,10 @@ export class RowPivot<
       throw new TypeError(`Pivots fill counts ("count"), not "${options.zeroFill}"`);
     const limits = { ...PIVOT_LIMITS, ...options.limits };
     for (const [name, value] of Object.entries(limits))
-      if (!(value > 0)) throw new RangeError(`limits.${name} must be positive, not ${value}`);
+      if (!(value > 0))
+        throw new RangeError(
+          `pivotRows limits.${name}: expected a number greater than 0; received ${value}`,
+        );
     const totals = options.totals ?? false;
     if (typeof totals !== "boolean" && (typeof totals !== "object" || totals === null))
       throw new TypeError(

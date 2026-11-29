@@ -28,7 +28,7 @@ from ._chart import (
     table_name,
 )
 from ._data import UNTYPED, Column, Table
-from ._derive import Ordered
+from ._derive import OrderedTable
 from ._errors import ChartError, UnknownOption, key_path, located, shown
 from ._events import _milliseconds
 from ._guides import guides_spec
@@ -90,7 +90,7 @@ class LiveChart:
         self.ordinals: dict[str, np.ndarray] = {}
         self.next_ordinal: dict[str, int] = {}
         for source, name in chart._table_names():
-            if isinstance(source, Ordered) and name in self._ordered:
+            if isinstance(source, OrderedTable) and name in self._ordered:
                 self.ordinals[name] = source.order.astype(np.int64)
                 self.next_ordinal[name] = source.given
         self._derived = chart._derived_specs()

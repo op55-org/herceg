@@ -1,7 +1,7 @@
 """Layouts: where a chart's panels go.
 
 A layout is a grid of rows and columns whose cells hold panels, or grids of
-their own, and insets drawn over a panel's plot. ``layout=hg.Grid(columns=2)``
+their own, and insets drawn over a panel's plot. ``layout=hg.GridLayout(columns=2)``
 places a chart's ``panels`` in rows of columns, in order; the chart's
 ``columns``, ``rows``, ``grid``, and ``mosaic`` methods build a layout cell by
 cell, making panels where they go::
@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 import numpy as np
@@ -54,6 +54,7 @@ class Weight:
     weight, its plots at least ``min`` pixels long."""
 
     value: float
+    _: KW_ONLY
     min: float | None = None
 
     def __post_init__(self) -> None:
@@ -154,13 +155,14 @@ def _gap(gap: Any, role: Role, *, pairs: bool = True) -> Any:
 
 @refuses
 @dataclass
-class Grid:
+class GridLayout:
     """``layout=``: the chart's ``panels`` in rows of ``columns``, in order:
     ``columns`` as a count or each column's size (weights, ``hg.Weight``,
     ``hg.Pixels``), ``rows`` the same (as many as the panels need when left
     out), ``gap`` the pixels between tracks (12 by default; or ``(row,
     column)``), and ``id`` the grid's name for scale scopes."""
 
+    _: KW_ONLY
     columns: Tracks = 1
     rows: Tracks | None = None
     gap: float | tuple[float, float] | None = None
@@ -177,7 +179,7 @@ class Grid:
         return {key: value for key, value in spec.items() if value is not None}
 
 
-_GRID = Role("Grid")
+_GRID = Role("GridLayout")
 
 
 def _id(value: Any, role: Role) -> str | None:
@@ -469,7 +471,7 @@ class Cell:
         columns: Tracks,
         gap: float | tuple[float, float] | None = None,
         id: str | None = None,
-    ) -> GridCells:
+    ) -> GridLayoutCells:
         """Divides the cell into a grid of ``rows`` and ``columns``, whose
         cells span tracks as ``cell(row, column, row_span=, column_span=)`` says."""
         return self._grid(rows, columns, gap, id, "grid")
@@ -482,7 +484,7 @@ class Cell:
         id: Any,
         method: str,
         names: tuple[str, str] = ("rows", "columns"),
-    ) -> GridCells:
+    ) -> GridLayoutCells:
         """A grid of the cell, made by ``method`` from ``rows`` and
         ``columns``, which its caller `names` (``columns`` names its
         columns ``widths``)."""
@@ -501,13 +503,13 @@ class Cell:
             _id(id, at.field("id")),
         )
         self._content = node
-        return GridCells(node, self._make, role)
+        return GridLayoutCells(node, self._make, role)
 
     def _content_spec(self) -> dict[str, Any] | None:
         return None if self._content is None else self._content._spec()
 
 
-class GridCells:
+class GridLayoutCells:
     """A grid's cells, made with ``cell(row, column)``: each spans
     ``row_span`` rows and ``column_span`` columns (1 each by default), and
     may not overlap another."""
@@ -619,8 +621,8 @@ def mosaic_cells(
 
 __all__ = [
     "Cell",
-    "Grid",
-    "GridCells",
+    "GridLayout",
+    "GridLayoutCells",
     "Track",
     "Tracks",
     "Weight",

@@ -75,7 +75,7 @@ def test_clicks_select_items_or_series_in_their_looks():
 def test_brushes_are_edited_and_cleared_by_bindings_too():
     bindings = [
         hg.Binding(hg.DragGesture(button=2), hg.EditBrushAction()),
-        hg.Binding(hg.KeyGesture("Delete"), hg.ClearBrushAction()),
+        hg.Binding(hg.KeyGesture(key="Delete"), hg.ClearBrushAction()),
     ]
     out = spec(hg.Chart(DATA, brush="x", bindings=bindings).line(x="t", y="v"))
     assert [binding["action"] for binding in out["interaction"]["bindings"]] == [

@@ -54,15 +54,15 @@ import type {
   treemap,
   violin,
 } from "herceg";
-import type { GridOptions as DataGridOptions, GridEvents, GridModel } from "herceg/grid";
+import type { GridEvents, GridModel, GridOptions } from "herceg/grid";
 import type { PivotGridModel, PivotGridOptions } from "herceg/grid/pivot";
 import type { RemoteGridModel, RemoteGridOptions } from "herceg/grid/remote";
-import type { GridOptions, InsetOptions, PanelDefinition, Tracks } from "herceg/layout";
+import type { GridLayoutSettings, InsetOptions, PanelDefinition, Tracks } from "herceg/layout";
 import type { Snippet } from "svelte";
 import type { MarkProps, Mixed, Takes } from "../../herceg/test/helpers/props.ts";
 import type { PivotGrid } from "../src/grid/pivot.js";
 import type { RemoteGrid } from "../src/grid/remote.js";
-import type { Grid as DataGrid } from "../src/grid.js";
+import type { Grid } from "../src/grid.js";
 import type { Legend } from "../src/guides.ts";
 import type {
   Anchor,
@@ -100,7 +100,7 @@ import type {
   Treemap,
   Violin,
 } from "../src/index.ts";
-import type { Cell, Columns, Grid, Inset, Panel, Rows } from "../src/layout.ts";
+import type { Cell, Columns, GridLayout, Inset, Panel, Rows } from "../src/layout.ts";
 
 /** A component's props. */
 type PropsOf<C> = C extends (internals: never, props: infer P) => unknown ? P : never;
@@ -147,15 +147,15 @@ true satisfies Takes<PropsOf<typeof Violin<Mixed>>, MarkProps<typeof violin<Mixe
 
 true satisfies Takes<
   PropsOf<typeof Columns>,
-  GridOptions & { weights?: Tracks | undefined } & Children
+  GridLayoutSettings & { weights?: Tracks | undefined } & Children
 >;
 true satisfies Takes<
   PropsOf<typeof Rows>,
-  GridOptions & { weights?: Tracks | undefined } & Children
+  GridLayoutSettings & { weights?: Tracks | undefined } & Children
 >;
 true satisfies Takes<
-  PropsOf<typeof Grid>,
-  GridOptions & { rows?: Tracks | undefined; columns?: Tracks | undefined } & Children
+  PropsOf<typeof GridLayout>,
+  GridLayoutSettings & { rows?: Tracks | undefined; columns?: Tracks | undefined } & Children
 >;
 true satisfies Takes<
   PropsOf<typeof Cell>,
@@ -193,8 +193,8 @@ type GridListeners<M> = {
 type GridOwn = "model" | "class" | "style" | "grid";
 // Svelte's grids take Svelte cells in place of DOM renderers (`cells`); pivot grids take none.
 true satisfies Takes<
-  Omit<PropsOf<typeof DataGrid<Mixed>>, GridOwn | "cells">,
-  Omit<DataGridOptions<Mixed>, "model" | "cells"> & GridListeners<GridModel<Mixed>>
+  Omit<PropsOf<typeof Grid<Mixed>>, GridOwn | "cells">,
+  Omit<GridOptions<Mixed>, "model" | "cells"> & GridListeners<GridModel<Mixed>>
 >;
 true satisfies Takes<
   Omit<PropsOf<typeof RemoteGrid<Mixed>>, GridOwn | "cells">,

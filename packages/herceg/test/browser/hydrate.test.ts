@@ -1,11 +1,11 @@
 // Hydrating server markup: the runtime takes over the nodes
 // `renderToSnapshot` wrote and draws again only what differs.
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { type ChartOptions, createChart } from "../../src/dom/chart.ts";
-import { hydrateChart } from "../../src/dom/hydrate.ts";
+import { hydrateChart, hydration } from "../../src/dom/hydrate.ts";
 import { legend } from "../../src/guides/options.ts";
 import { columns, inset, panel } from "../../src/layout.ts";
 import { bar } from "../../src/marks/bar.ts";
@@ -14,6 +14,7 @@ import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToSnapshot } from "../../src/render/snapshot.ts";
+import { ChartError, errorInfo } from "../../src/spec/errors.ts";
 import { MOUSE } from "./helpers.ts";
 import { hasWebGL2 } from "./webgl.ts";
 
@@ -162,9 +163,54 @@ describe("hydrateChart", () => {
       'hydrateChart initial: the markup of "odd" in the host is not the snapshot\'s',
     );
     expect(host.innerHTML).toBe(html);
-    expect(() => hydrateChart(host, options(), { ...initial, version: 2 as 1 })).toThrow(
-      "a snapshot of another herceg (version 2)",
-    );
+  });
+
+  it("refuses another release's snapshot as a chart error, leaving the markup as it is", () => {
+    const initial = renderToSnapshot(options(), { width: 640, height: 320, idPrefix: "release" });
+    host.innerHTML = initial.html;
+    const html = host.innerHTML;
+    let thrown: unknown;
+    try {
+      hydrateChart(host, options(), { ...initial, version: 2 as 1 });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(ChartError);
+    expect(errorInfo(thrown as ChartError)).toEqual({
+      code: "load-failed",
+      phase: "load",
+      path: "initial",
+      message:
+        "hydrateChart initial: a snapshot of another herceg (version 2); render it again with this one",
+    });
+    expect(host.innerHTML).toBe(html);
+  });
+
+  it("mounts afresh for the adapters when hydration refuses, or throws with errorMode throw", () => {
+    const initial = renderToSnapshot(options(), { width: 640, height: 320, idPrefix: "afresh" });
+    const refused = hydration({ ...initial, version: 2 as 1 });
+    host.innerHTML = initial.html;
+    expect(() => refused.hydrate(host, { ...options(), errorMode: "throw" })).toThrow(ChartError);
+    const errors: ChartError[] = [];
+    const chart = refused.hydrate(host, { ...options(), onError: (error) => errors.push(error) });
+    expect(errors.map((error) => error.code)).toEqual(["load-failed"]);
+    expect(host.children).toHaveLength(1);
+    expect(host.firstElementChild).toBe(chart.root);
+    chart.destroy();
+    // A listener that throws is reported apart, and the chart still mounts.
+    host.innerHTML = initial.html;
+    const reported = vi.spyOn(globalThis, "reportError").mockImplementation(() => {});
+    const again = refused.hydrate(host, {
+      ...options(),
+      onError: () => {
+        throw new Error("listener");
+      },
+    });
+    expect(reported).toHaveBeenCalledWith(new Error("listener"));
+    reported.mockRestore();
+    expect(host.children).toHaveLength(1);
+    expect(host.firstElementChild).toBe(again.root);
+    again.destroy();
   });
 
   it("makes the pointer's overlay at its first hover, held while the controller loads", async () => {

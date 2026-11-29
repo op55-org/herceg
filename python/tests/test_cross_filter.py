@@ -66,7 +66,7 @@ def test_views_follow_channels_of_their_datas_store():
         (hg.Channels(excluding="regions"), {"excluding": "regions"}),
         (hg.Channels(excluding=["a", "b"]), {"excluding": ["a", "b"]}),
     ]:
-        view = hg.view(data, filter=hg.col("revenue") > 0, sort="time", selection=given)
+        view = hg.row_view(data, filter=hg.col("revenue") > 0, sort="time", selection=given)
         assert entries(hg.Chart(view).line(x="time", y="revenue")) == {
             "data2": {
                 "source": "data",
@@ -84,14 +84,14 @@ def test_views_follow_channels_of_their_datas_store():
         match="Channels excluding: expected a channel's name or a list of them; received 3",
     ):
         hg.Channels(excluding=3)  # type: ignore[arg-type]
-    with pytest.raises(hg.ChartError, match="view selection: expected"):
-        hg.view(data, selection="regions")  # type: ignore[arg-type]
+    with pytest.raises(hg.ChartError, match="row_view selection: expected"):
+        hg.row_view(data, selection="regions")  # type: ignore[arg-type]
 
 
 @pytest.mark.contract("data.groups.python")
 def test_groups_and_their_levels_write_one_groups_entry_each():
     data = sales()
-    shown = hg.view(data, selection=hg.Channels(excluding="months"))
+    shown = hg.row_view(data, selection=hg.Channels(excluding="months"))
     groups = hg.group_rows(
         shown, by=["region", "month"], n="count", revenue=("revenue", "sum"), top=("time", "max")
     )
@@ -143,7 +143,7 @@ def test_groups_and_their_levels_write_one_groups_entry_each():
 def test_totals_write_a_totals_entry():
     data = sales()
     totals = hg.row_totals(
-        hg.view(data, selection=hg.Channels()), n="count", avg=("revenue", "mean")
+        hg.row_view(data, selection=hg.Channels()), n="count", avg=("revenue", "mean")
     )
     assert totals.columns == {"n": "number", "avg": "number"}
     assert entries(hg.Chart(totals).point(x="n", y="avg")) == {
@@ -215,7 +215,7 @@ def test_static_output_draws_a_view_following_a_bindings_selection():
     data = sales()
     december = hg.col("month") == "2024-12"
     focus = hg.SelectionBinding("focus", data=data, selection=december, events=[], effect="none")
-    shown = hg.view(data, selection=hg.Channels())
+    shown = hg.row_view(data, selection=hg.Channels())
     following = hg.Chart(
         hg.group_rows(shown, by="region", revenue=("revenue", "sum")), row_selection=focus
     ).bar(x="region", y="revenue")

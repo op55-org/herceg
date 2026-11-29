@@ -68,6 +68,7 @@ __all__ = [
     "assets",
     "edge",
     "fragment",
+    "input_event",
     "inspection",
     "manifest",
     "payload",

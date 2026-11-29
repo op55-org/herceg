@@ -17,7 +17,10 @@ and the generated parts of the documentation.
 Node.js 22.12 or newer (TypeScript scripts run with
 `--experimental-strip-types`), Google Chrome for browser tests and
 benchmarks, Playwright's Firefox and WebKit (`npx playwright install
-firefox webkit`), and [uv](https://docs.astral.sh/uv/) for Python. On
+firefox webkit`), and [uv](https://docs.astral.sh/uv/) for Python, whose
+tools and test libraries are the `dev` dependency group of
+`python/pyproject.toml` (`uv run --group dev ...`, as the npm scripts
+run them), not an extra of the published package. On
 Linux, Firefox's WebGL needs a display and Mesa's GL: run browser tests
 under `xvfb-run` with `xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0`
 installed, as CI does. From the repository root:
@@ -75,6 +78,11 @@ sdist, and wheel, checks their JavaScript and licenses, then installs the
 wheel and renders HTML in a fresh virtual environment, trying uv offline
 first. Both remove their temporary projects; `-- --keep-on-failure` keeps
 a failed one.
+
+**Python versions.** CI runs the Python suite on the newest Python (3.15)
+with the locked dependencies, and on the oldest supported (3.11) with the
+oldest NumPy the package allows (1.24) and the newest test libraries that
+take it.
 
 Visual and behavior tests live beside the code they test. Leak tests
 collect garbage through each engine's protocol and fail when an

@@ -9,9 +9,8 @@ import {
   type Hydration,
   type Inspection,
   Table,
-  tablesOf,
-  viewOf,
 } from "herceg";
+import { tablesOf, viewOf } from "herceg/internal";
 import type { Snippet } from "svelte";
 import type { ClassValue } from "svelte/elements";
 import { heldCustom } from "./marks.js";
@@ -45,7 +44,9 @@ export interface ChartProps
    * `to_snapshot`) from the same options, as `hydration(snapshot)`: server
    * and first client renders show its markup, which the chart then takes
    * over without drawing it again. Read when the chart mounts; later values
-   * are not.
+   * are not. A snapshot of another release, or markup it does not
+   * describe, goes to `onerror` ("load-failed"), and the chart mounts
+   * afresh in its place; with errorMode "throw", it is thrown.
    */
   initial?: Hydration | undefined;
   /** The view changed (zoom, pan, reset, sync): x, y, and right y ranges, each null when not zoomed. */

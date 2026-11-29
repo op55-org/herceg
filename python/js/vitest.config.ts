@@ -13,6 +13,7 @@ export default defineConfig({
       { find: /^herceg$/, replacement: engine("index.ts") },
       { find: /^herceg\/spec$/, replacement: engine("from-spec.ts") },
       { find: /^herceg\/web$/, replacement: engine("web.ts") },
+      { find: /^herceg\/internal$/, replacement: engine("internal.ts") },
     ],
   },
   test: {

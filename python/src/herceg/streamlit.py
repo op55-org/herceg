@@ -366,17 +366,19 @@ def _rows(payload: Any, chart: Chart | None, epoch: str) -> RowSelection | None:
         return None
     selection = payload.get("selection")
     if selection is None:
-        return RowSelection(binding.channel, data)
+        return RowSelection(channel=binding.channel, data=data)
     if not isinstance(selection, dict):
         return None
     if selection.get("kind") == "predicate":
-        return RowSelection(binding.channel, data, condition=Expr(selection.get("expression")))
+        return RowSelection(
+            channel=binding.channel, data=data, condition=Expr(selection.get("expression"))
+        )
     rows = selection.get("rows")
     if selection.get("kind") != "rows" or not isinstance(rows, list):
         return None
     if not all(isinstance(row, int) and not isinstance(row, bool) for row in rows):
         return None
-    return RowSelection(binding.channel, data, rows=np.asarray(rows, dtype=np.int64))
+    return RowSelection(channel=binding.channel, data=data, rows=np.asarray(rows, dtype=np.int64))
 
 
 def _rerun() -> None:

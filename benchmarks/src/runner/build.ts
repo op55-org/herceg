@@ -18,6 +18,7 @@ export const HERCEG_ALIAS = {
   "herceg/spec": join(ROOT, "..", "packages", "herceg", "src", "from-spec.ts"),
   "herceg/grid": join(ROOT, "..", "packages", "herceg", "src", "grid.ts"),
   "herceg/layout": join(ROOT, "..", "packages", "herceg", "src", "layout.ts"),
+  "herceg/internal": join(ROOT, "..", "packages", "herceg", "src", "internal.ts"),
   "herceg/grid/pivot": join(ROOT, "..", "packages", "herceg", "src", "grid-pivot.ts"),
   "herceg/grid/remote": join(ROOT, "..", "packages", "herceg", "src", "grid-remote.ts"),
   "herceg/grid/memory": join(ROOT, "..", "packages", "herceg", "src", "grid-memory.ts"),

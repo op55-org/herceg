@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import math
-import sys
 import warnings
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, Literal, TypedDict, cast
+from typing import Any, Literal, TypedDict, Unpack, cast
 
 import numpy as np
 
@@ -48,11 +47,6 @@ from ._common import (
 )
 from ._forward import Outputs, carry, keys_of, mark_options
 from ._numerics import Normalize
-
-if sys.version_info >= (3, 11):
-    from typing import Unpack
-else:
-    from typing_extensions import Unpack
 
 Multiple = Literal["layer", "stack", "dodge", "fill"]
 Element = Literal["bars", "step", "poly"]

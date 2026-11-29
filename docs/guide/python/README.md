@@ -16,11 +16,11 @@ binary columns, never as per-point Python objects.
 ## Install
 
 Not yet on PyPI: build from a checkout ([Install](../getting-started.md#install)).
-Python 3.10 or newer, with NumPy. Extras:
+Python 3.11 or newer, with NumPy. Extras:
 
 | Extra | For |
 | --- | --- |
-| `pandas`, `polars`, `arrow` | Reading those tables (the package reads them without the extra if they are installed) |
+| `pandas`, `polars`, `pyarrow` | Reading those tables (the package reads them without the extra if they are installed) |
 | `export` | SVG, PNG, JPEG, WebP, and PDF (`mini-racer`, `resvg-py`, Pillow) |
 | `notebook` | Live notebook charts (`anywidget`) |
 | `streamlit` | `herceg.streamlit` (Streamlit 1.51 or newer) |
@@ -78,14 +78,16 @@ share.panel("share").pie("region", "revenue", inner_radius=0.6)
 - **Data** is pandas, Polars, PyArrow, a mapping of names to arrays or
   lists, or a list of records ([Data in Python](../data.md#data-in-python)).
   `hg.derive` filters, bins, aggregates, and rolls in the browser.
-  `hg.view(df, selection=hg.Channels(excluding="regions"))` shows the rows
+  `hg.row_view(df, selection=hg.Channels(excluding="regions"))` shows the rows
   the channels of the data's row selection hold, and `hg.group_rows(view,
   by="region", revenue=("revenue", "sum"))` and `hg.row_totals(view, ...)`
   keep groups and totals of a view as its rows change: a
   [cross-filtered dashboard](../data.md#cross-filtering)'s panels.
 - **Options** are dataclasses (`hg.AxisOptions`, `hg.InspectionOptions`,
   `hg.Tooltip`, `hg.Theme`, ...) or dicts of the same fields. Names have one spelling,
-  snake_case where TypeScript has camelCase.
+  snake_case where TypeScript has camelCase. Their fields are keywords,
+  but for a first one or two the guides pass by position, such as a panel's
+  id (`hg.Panel("trend", title=...)`) or a pixel count (`hg.Pixels(220)`).
 - **Errors** are `hg.ChartError`, raised as early as Python can check
   ([Errors](output.md#errors)).
 
@@ -163,12 +165,12 @@ text to a point, second x scale (`twiny`), formatter callbacks (write an
 - A point's `row` is its position when the browser reported it; with
   `max_rows`, rows dropped before the callback runs renumber the rest.
 - Express plots drawn in a panel of another chart do not compute again in
-  a live chart. They take tables, not `hg.ordered` or `hg.view`, which go
+  a live chart. They take tables, not `hg.ordered_table` or `hg.row_view`, which go
   to `hg.Chart`.
 - In Streamlit, a chart that changes between runs is sent whole, engine
   included (about 430 KiB gzipped); unchanged charts are not resent. Hover
   is not reported, nor pan and zoom without `on_viewport`.
-- Pivots and grids are TypeScript only. `hg.view`, `hg.group_rows`, and
+- Pivots and grids are TypeScript only. `hg.row_view`, `hg.group_rows`, and
   `hg.row_totals` send a question for the browser to answer; Python does
   not compute their rows. Each chart's views follow the channels of its
   own copy of the data, so separate charts filter each other only where a

@@ -161,7 +161,7 @@ def test_clustermap_panels():
             hg.Panel("left", x=hg.AxisOptions(show=False)),
             hg.Panel("matrix"),
         ],
-        layout=hg.Grid(rows=[1, 4], columns=[1, 4]),
+        layout=hg.GridLayout(rows=[1, 4], columns=[1, 4]),
         x=hg.AxisOptions(scope="column"),
         y=hg.AxisOptions(scope="row"),
         width=800,

@@ -287,7 +287,8 @@ snapshot = chart.to_snapshot(id_prefix="latency")
   a category named `</script>` ends the script.
 - The same options and environment give the same markup. Hydration keeps
   nodes that would be drawn the same and redraws only what differs; markup
-  the snapshot does not describe is refused and left as it is.
+  the snapshot does not describe, or another release's snapshot, is refused
+  with a `ChartError` (`load-failed`) and left as it is.
 - Canvas charts swap the server's SVG for their canvas in the same task;
   GPU charts keep the markup until they draw.
 - A legend entry clicked before the chart's first frame is reported as a
@@ -497,7 +498,7 @@ Fragments report through DOM events that bubble and cross shadow roots
 | `herceg:viewport` | `{ id, viewRevision, revision, cause, panel?, scales, views }` |
 | `herceg:edge` | `{ id, scale, instance, time, panels, side, domain, bound, cause }` |
 | `herceg:rowselection` | `{ id, data, channel, selection, cause, revision }` |
-| `herceg:visibility` | `{ id, hiddenKeys, cause, revision, panels? }` |
+| `herceg:visibility` | `{ id, hidden, cause, revision, panels? }` |
 
 Ranges are numbers (epoch ms on time scales) or labels on category axes;
 causes and revisions are as the chart's events give them

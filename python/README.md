@@ -6,7 +6,7 @@ tooltips, linked selections, and large data in notebooks, HTML, SVG, PNG,
 PDF, Streamlit, and web pages.
 
 > Not yet published to PyPI. Build it from a checkout
-> ([Install](https://github.com/op55-org/herceg/blob/main/docs/guide/getting-started.md#install)). Python 3.10 or
+> ([Install](https://github.com/op55-org/herceg/blob/main/docs/guide/getting-started.md#install)). Python 3.11 or
 > newer.
 
 ```python
@@ -86,8 +86,8 @@ state = hst.chart(chart, key="latency", on_select="rerun")
   subplots, and insets.
 - **Data** travels as binary columns beside the chart's portable spec, not
   as JSON lists or Python objects per value. `hg.derive` filters and
-  aggregates in the browser, `hg.view` filters and sorts rows for series
-  marks without a copy, and `hg.ordered` keeps rows in time order as late
+  aggregates in the browser, `hg.row_view` filters and sorts rows for series
+  marks without a copy, and `hg.ordered_table` keeps rows in time order as late
   ones stream in.
 - **Output**: notebooks (Jupyter, JupyterLab, VS Code), HTML, SVG, PNG,
   JPEG, WebP, and PDF; live widgets (anywidget); Streamlit; fragments for
@@ -106,7 +106,7 @@ state = hst.chart(chart, key="latency", on_select="rerun")
 | `streamlit` | `herceg.streamlit` |
 | `flask` | `herceg.flask` |
 | `stats` | SciPy clustering in `herceg.express` |
-| `pandas`, `polars`, `arrow` | Those table libraries |
+| `pandas`, `polars`, `pyarrow` | Those table libraries |
 
 ## Documentation
 

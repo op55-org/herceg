@@ -672,7 +672,7 @@ describe("layouts in the browser", () => {
     });
     expect(heard).toEqual([
       {
-        hiddenKeys: [],
+        hidden: [],
         cause: "options",
         revision: chart.revision,
         basis: chart.basis,

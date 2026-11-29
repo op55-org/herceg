@@ -118,14 +118,14 @@ SLOTS: dict[str, tuple[str, Any, dict[str, Any]]] = {
     "OrdinalScale": (
         "scales.c",
         lambda o: hg.Chart(DATA, scales={"c": o}).line(
-            x="t", y="v", encode=hg.Encodings(color=hg.Channel("s", scale="c"))
+            x="t", y="v", encode=hg.Encodings(color=hg.Channel(field="s", scale="c"))
         ),
         {},
     ),
     "ChannelScale": (
         "scales.w",
         lambda o: hg.Chart(DATA, scales={"w": o}).line(
-            x="t", y="v", encode=hg.Encodings(stroke_width=hg.Channel("w", scale="w"))
+            x="t", y="v", encode=hg.Encodings(stroke_width=hg.Channel(field="w", scale="w"))
         ),
         {"range": (1.0, 4.0)},
     ),
@@ -197,7 +197,7 @@ SLOTS: dict[str, tuple[str, Any, dict[str, Any]]] = {
     ),
     "Channels": (
         "selection",
-        lambda o: hg.Chart(hg.view(DATA, selection=o)).line(x="t", y="v"),
+        lambda o: hg.Chart(hg.row_view(DATA, selection=o)).line(x="t", y="v"),
         {},
     ),
     "BarStyle": ("theme.style.bar", _styled("bar"), {}),
@@ -212,7 +212,7 @@ SLOTS: dict[str, tuple[str, Any, dict[str, Any]]] = {
     "DragGesture": ("bindings[0].gesture", lambda o: _bound(o, hg.PanAction()), {}),
     "KeyGesture": ("bindings[0].gesture", lambda o: _bound(o, hg.ZoomAction()), {"key": "+"}),
     "DoubleClickGesture": ("bindings[0].gesture", lambda o: _bound(o, hg.ResetAction()), {}),
-    "PanAction": ("bindings[0].action", lambda o: _bound(hg.KeyGesture("a"), o), {}),
+    "PanAction": ("bindings[0].action", lambda o: _bound(hg.KeyGesture(key="a"), o), {}),
     "ZoomAction": ("bindings[0].action", lambda o: _bound(hg.WheelGesture(), o), {}),
     "BrushAction": ("bindings[0].action", lambda o: _bound(hg.DragGesture(), o), {}),
     "Break": (
@@ -265,10 +265,10 @@ SLOTS: dict[str, tuple[str, Any, dict[str, Any]]] = {
         ),
         {"start": 7},
     ),
-    "Grid": ("layout", lambda o: _panelled(layout=o), {}),
+    "GridLayout": ("layout", lambda o: _panelled(layout=o), {}),
     "Weight": (
         "layout.columns[0]",
-        lambda o: _panelled(layout=hg.Grid(columns=[o, 1])),
+        lambda o: _panelled(layout=hg.GridLayout(columns=[o, 1])),
         {"value": 2},
     ),
     "GridLines": (
@@ -329,13 +329,15 @@ SLOTS: dict[str, tuple[str, Any, dict[str, Any]]] = {
     "LegendTarget": (
         "legend.entries[0].targets[0]",
         lambda o: hg.Chart(
-            DATA, legend=hg.LegendOptions(entries=[hg.LegendEntry("k", "L", targets=[o])])
+            DATA, legend=hg.LegendOptions(entries=[hg.LegendEntry(key="k", label="L", targets=[o])])
         ).line(x="t", y="v", color="s", id="l"),
         {"values": ["a"], "mark": "l", "field": "s"},
     ),
     "Swatch": (
         "legend.entries[0].swatch",
-        lambda o: _chart(legend=hg.LegendOptions(entries=[hg.LegendEntry("k", "L", swatch=o)])),
+        lambda o: _chart(
+            legend=hg.LegendOptions(entries=[hg.LegendEntry(key="k", label="L", swatch=o)])
+        ),
         {"type": "line", "stroke": "red"},
     ),
     "MarkRef": (
@@ -374,7 +376,7 @@ SLOTS: dict[str, tuple[str, Any, dict[str, Any]]] = {
     ),
     "SeriesStyle": (
         "marks[0].style.by.map.a",
-        lambda o: _line(color="s", style=hg.MarkStyle(by=hg.StyleMap({"a": o}))),
+        lambda o: _line(color="s", style=hg.MarkStyle(by=hg.StyleMap(map={"a": o}))),
         {},
     ),
     "TooltipField": (
@@ -510,7 +512,7 @@ PAIR_FIELDS = {
     ("Break", "hours"): ("16:00", "09:30"),
     ("ViewLimits", "extent"): (0.0, 10.0),
     ("PanAction", "step"): (0.1, 0.2),
-    ("Grid", "gap"): (4.0, 8.0),
+    ("GridLayout", "gap"): (4.0, 8.0),
 }
 
 
@@ -532,9 +534,9 @@ LIST_FIELDS: dict[tuple[str, str], list[Any]] = {
     ("Tokens", "palette"): ["#d1495b", "#00798c"],
     ("StrokeStyle", "dash"): [4.0, 2.0],
     ("PaintStyle", "dash"): [4.0, 2.0],
-    ("Grid", "columns"): [1.0, 2.0],
+    ("GridLayout", "columns"): [1.0, 2.0],
     ("AxisOptions", "breaks"): [hg.Break(weekdays=["sat", "sun"])],
-    ("LegendOptions", "entries"): [hg.LegendEntry("k", "L")],
+    ("LegendOptions", "entries"): [hg.LegendEntry(key="k", label="L")],
 }
 
 
@@ -751,10 +753,10 @@ def test_refusals_within_lists_and_nested_options_are_at_their_whole_path():
         'marks[0].style.by.map["a: b"]': lambda: _line(style={"by": {"map": {"a: b": 5}}}),
         'scales["a/b"]': lambda: _chart(scales={"a/b": 5}),
         "marks[1].label.content[1].field": lambda: _line(id="l").text(
-            from_=hg.MarkAnchor("l", "last"),
+            from_=hg.MarkAnchor(mark="l", at="last"),
             label=hg.Label(content=["at ", hg.LabelPart(field="absent")]),
         ),
-        "marks[1].at.x": lambda: _line().text(label="L", at=hg.Position(object(), 0.5)),
+        "marks[1].at.x": lambda: _line().text(label="L", at=hg.Position(x=object(), y=0.5)),
         "fonts": lambda: hg.to_pdf([good], fonts={"Brand": b"no font"}),
         "fallback": lambda: hg.to_pdf([good], fonts={"Brand": FONT}, fallback=["Elsewhere"]),
         "row_selection.selection": lambda: hg.Chart(
@@ -777,7 +779,7 @@ def test_refusals_within_lists_and_nested_options_are_at_their_whole_path():
             x="t", y="v", label=hg.Label(field="absent")
         ),
         "scales": lambda: _chart(scales={5: {}}),
-        "bindings[0].action.step": lambda: _bound(hg.KeyGesture("a"), hg.PanAction(step=5)),
+        "bindings[0].action.step": lambda: _bound(hg.KeyGesture(key="a"), hg.PanAction(step=5)),
     }
     # Paths more than one case above reaches.
     again = [
@@ -799,7 +801,7 @@ def test_refusals_within_lists_and_nested_options_are_at_their_whole_path():
         "layers[0]": lambda: hg.axis("x", layers=[{"ticks": {"count": 4}}]),
         "layers": lambda: hg.axis("x", layers=5),  # type: ignore[arg-type]
         "parts[0].parts[1].size": lambda: hg.Swatch(
-            "composite",
+            type="composite",
             parts=[
                 {
                     "type": "composite",
@@ -810,7 +812,7 @@ def test_refusals_within_lists_and_nested_options_are_at_their_whole_path():
                 }
             ],
         ),
-        "parts[0].parts[0].symbol": lambda: hg.Swatch("composite", parts=[swatch]),
+        "parts[0].parts[0].symbol": lambda: hg.Swatch(type="composite", parts=[swatch]),
     }.items():
         with pytest.raises(hg.ChartError) as raised:
             make()
@@ -855,8 +857,9 @@ def test_options_take_subclasses_and_numpy_times_as_they_are():
         given = hg.Chart(DATA).rule(x=np.datetime64("2026-01-01", unit))
         assert spec(given) == spec(hg.Chart(DATA).rule(x=day))
 
-    # Text of a str enum, a float's subclass, and a fraction are what they stand for.
-    class Renderer(str, enum.Enum):
+    # Text of a str enum (as applications write them, not a StrEnum), a
+    # float's subclass, and a fraction are what they stand for.
+    class Renderer(str, enum.Enum):  # noqa: UP042
         SVG = "svg"
 
     class Width(float):

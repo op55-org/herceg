@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import functools
 import re
-import sys
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, Literal, ParamSpec, TypeVar, cast
+from typing import Any, Literal, ParamSpec, TypeVar, Unpack, cast
 
 import numpy as np
 
@@ -38,12 +37,6 @@ from ._marks.networks import GraphLayout
 from ._marks.series import AreaStack, BarStack, Curve, Jitter, Orient
 from ._marks.tooltips import Tooltip
 from ._style import HaloOption, Look, Side
-
-# Annotations read at runtime (typing.get_type_hints) need Unpack too.
-if sys.version_info >= (3, 11):
-    from typing import Unpack
-else:
-    from typing_extensions import Unpack
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")

@@ -311,7 +311,7 @@ describe("visibility", () => {
     expect(entries.map(({ label }) => label)).toEqual(["a", "b"]);
     expect(entries.every(({ color }) => /^#[0-9a-f]{6}$/i.test(color))).toBe(true);
     const events: (readonly string[])[] = [];
-    chart.on("visibility", ({ hiddenKeys }) => events.push(hiddenKeys));
+    chart.on("visibility", ({ hidden }) => events.push(hidden));
     const [a, b] = entries.map(({ key }) => key);
     const { plot } = chart.getPanels()[0]!;
     const at = [chart.toPixel(5, { axis: "x" })!, plot.y + 10] as const;
@@ -377,7 +377,7 @@ describe("visibility", () => {
   it("changes through the legend's buttons as through the methods", () => {
     const chart = mount({ marks: [line(metrics(), { x: "t", y: ["a", "b"] })] });
     const events: (readonly string[])[] = [];
-    chart.on("visibility", ({ hiddenKeys }) => events.push(hiddenKeys));
+    chart.on("visibility", ({ hidden }) => events.push(hidden));
     const [button] = chart.root.querySelectorAll("button");
     button!.click();
     const [a] = chart.getLegend();
@@ -405,7 +405,7 @@ describe("visibility", () => {
     chart.update({ marks: [limit, series()] });
     expect(chart.getHiddenKeys()).toEqual([y]);
     const events: (readonly string[])[] = [];
-    chart.on("visibility", ({ hiddenKeys }) => events.push(hiddenKeys));
+    chart.on("visibility", ({ hidden }) => events.push(hidden));
     chart.update({ marks: [limit] });
     expect(chart.getHiddenKeys()).toEqual([]);
     expect(events).toEqual([[]]);

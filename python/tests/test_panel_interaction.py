@@ -52,7 +52,9 @@ def test_maps_split_their_layers_in_facets_or_repeat_them():
 
 def test_maps_and_networks_fill_subplots_of_their_own():
     chart = (
-        hg.Chart(CITIES, panels=["map", "net"], layout=hg.Grid(columns=2), zoom=True, drag=True)
+        hg.Chart(
+            CITIES, panels=["map", "net"], layout=hg.GridLayout(columns=2), zoom=True, drag=True
+        )
         .geoshape(data=SQUARE, panel="map")
         .geopoint("lon", "lat", panel="map")
         .graph("source", "target", data=LINKS, panel="net")

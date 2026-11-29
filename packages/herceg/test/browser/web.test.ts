@@ -253,7 +253,7 @@ describe("fragments", () => {
       expect(of("visibility")).toEqual([
         {
           id: "g",
-          hiddenKeys: ["b"],
+          hidden: ["b"],
           cause: "api",
           revision: chart.revision,
           basis: expect.any(String),

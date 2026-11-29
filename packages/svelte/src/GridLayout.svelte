@@ -4,7 +4,7 @@
   rows as they need when `rows` is left out).
 -->
 <script lang="ts">
-  import type { GridOptions, Tracks } from "herceg/layout";
+  import type { GridLayoutSettings, Tracks } from "herceg/layout";
   import type { Snippet } from "svelte";
   import { providePanel } from "./marks.js";
   import { layoutAnchor } from "./place.js";
@@ -12,13 +12,13 @@
   let {
     children,
     ...props
-  }: GridOptions & {
+  }: GridLayoutSettings & {
     rows?: Tracks | undefined;
     columns?: Tracks | undefined;
     children?: Snippet;
   } = $props();
-  providePanel({ id: undefined, where: "<Grid>" });
-  const anchor = layoutAnchor("Grid", () => props);
+  providePanel({ id: undefined, where: "<GridLayout>" });
+  const anchor = layoutAnchor("GridLayout", () => props);
 </script>
 
 <div {@attach anchor}>{@render children?.()}</div>

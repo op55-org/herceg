@@ -54,7 +54,7 @@ it("hides what Python sends while charts wait for their panels, over what they r
   const waiting = listener.mock.instances.at(-1) as MountedChart;
   expect(waiting.getPanels()).toEqual([]);
   // Python shows everything meanwhile: that is newer.
-  model.receive({ type: "visibility", revision: 2, visibility: { hiddenKeys: [] } });
+  model.receive({ type: "visibility", revision: 2, visibility: { hidden: [] } });
   // Drawn again before the compiler is in: the newer state goes with it.
   const again = subplots(3, true);
   model.receive(
@@ -70,5 +70,5 @@ it("hides what Python sends while charts wait for their panels, over what they r
   expect(last.getHiddenKeys()).toEqual([]);
   // Python never hears of the state restoring would have brought back.
   const after = model.messages("visibility").filter(({ revision }) => (revision as number) >= 2);
-  for (const { visibility } of after) expect(visibility).toEqual({ hiddenKeys: [] });
+  for (const { visibility } of after) expect(visibility).toEqual({ hidden: [] });
 });

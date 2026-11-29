@@ -13,7 +13,7 @@ import functools
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import KW_ONLY, dataclass, fields
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypedDict, Union
 
 import numpy as np
@@ -200,6 +200,7 @@ class Fiscal:
                 format=hg.Format(time="FY%y Q%q", fiscal=fiscal))
     """
 
+    _: KW_ONLY
     start: int
     name: Literal["end", "start"] | None = None
 
@@ -232,6 +233,7 @@ class Ticks:
     ``hg.Fiscal``) in its year's first month.
     """
 
+    _: KW_ONLY
     count: int | None = None
     every: float | str | _dt.timedelta | np.timedelta64 | None = None
     anchor: float | _dt.datetime | None = None
@@ -393,6 +395,7 @@ class Format:
 
     Intl options are a dict of their own names, ``{"maximumFractionDigits": 1}``."""
 
+    _: KW_ONLY
     number: str | None = None
     time: str | None = None
     duration: DurationUnit | None = None
@@ -513,6 +516,7 @@ class Tick:
     in over it (``"in"``), or across the axis line (``"cross"``), and their
     ``length`` in pixels."""
 
+    _: KW_ONLY
     direction: Literal["out", "in", "cross"] | None = None
     length: float | None = None
 
@@ -551,6 +555,7 @@ class TickLabels:
     them, which suits axes whose domain moves. Colorbars take none of
     ``inside``, ``gap``, and ``ends``."""
 
+    _: KW_ONLY
     rotation: float | Sequence[float] | None = None
     overlap: TickOverlap | None = None
     row: int | None = None
@@ -629,6 +634,7 @@ class TickLayer:
                      format=hg.Format(time="%b %-d"), labels=hg.TickLabels(row=1))
     """
 
+    _: KW_ONLY
     id: str
     ticks: int | Ticks | Mapping[str, Any] | None = None
     format: Format | Mapping[str, Any] | None = None
@@ -733,6 +739,7 @@ class Scale:
     categories in their bands' order (see ``hg.AxisOptions``). Scales of
     categories are ``hg.OrdinalScale``."""
 
+    _: KW_ONLY
     type: Literal["linear", "log", "time"] | None = None
     domain: Sequence[Any] | None = None
     nice: bool | None = None
@@ -785,6 +792,7 @@ class OrdinalScale:
     columns' values, a categorical's own order first. With
     ``scope="panel"``, each panel maps its own values."""
 
+    _: KW_ONLY
     domain: Sequence[str] | None = None
     map: Mapping[str, Any] | None = None
     unknown: Any = None
@@ -852,6 +860,7 @@ class ChannelScale:
     Missing values, and values the type cannot take, have no output: the
     mark's own paint, or for points, no point."""
 
+    _: KW_ONLY
     range: Sequence[Any]
     type: Literal["linear", "log", "sqrt"] = "linear"
     domain: Sequence[float] | None = None
@@ -991,6 +1000,7 @@ class ScaleRef:
     name (``scale``), with every value any mark reads through it. Guides
     naming a mark show it whatever its ``legend`` setting."""
 
+    _: KW_ONLY
     mark: str | None = None
     channel: Channel | None = None
     scale: str | None = None
@@ -1049,6 +1059,7 @@ class LegendTarget:
     ``values``, or with ``scale`` (and no mark), the ``values`` of one of
     the chart's scales in every mark reading it."""
 
+    _: KW_ONLY
     values: Sequence[str]
     mark: str | None = None
     field: str | None = None
@@ -1093,6 +1104,7 @@ class Swatch:
     of ``parts``; ``opacity`` from 0 to 1. An entry shows a mark's look by
     its ``sample``, a mark that draws it."""
 
+    _: KW_ONLY
     type: Literal["line", "rect", "symbol", "composite"]
     stroke: str | None = None
     fill: str | None = None
@@ -1164,6 +1176,7 @@ class LegendEntry:
     and ``targets``, what clicking it hides and shows: marks by id, or
     ``hg.LegendTarget`` for rows by value."""
 
+    _: KW_ONLY
     key: str
     label: str
     swatch: Swatch | Mapping[str, Any] | None = None
@@ -1285,6 +1298,7 @@ class AxisGuide:
 
     _spelled: ClassVar = ("axis",)
 
+    _: KW_ONLY
     scale: str
     id: str | None = None
     place: Place | Mapping[str, Any] | None = None
@@ -1479,6 +1493,7 @@ class LegendOptions:
     the 8 px gap and ``place``'s offset come on top. A legend deeper than
     its room is drawn whole, toward the plots."""
 
+    _: KW_ONLY
     place: Place | Mapping[str, Any] | None = None
     columns: int | None = None
     rows: int | None = None
@@ -1509,6 +1524,7 @@ class LegendGuide:
 
     _spelled: ClassVar = ("legend",)
 
+    _: KW_ONLY
     include: Sequence[ScaleRef | MarkRef | Mapping[str, Any]] | None = None
     id: str | None = None
     place: Place | Mapping[str, Any] | None = None
@@ -1562,6 +1578,7 @@ class Colorbar:
 
     _spelled: ClassVar = ("colorbar",)
 
+    _: KW_ONLY
     scale: ScaleRef | Mapping[str, Any] | None = None
     id: str | None = None
     place: Place | Mapping[str, Any] | None = None

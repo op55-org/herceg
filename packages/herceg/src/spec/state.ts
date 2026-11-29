@@ -1,7 +1,9 @@
 // The chart state options set and events report, in the portable spec:
 // one selection at a time (of a brush, of items, or of series), the view,
 // what is hidden, and the drill root. Each type is the whole state, so the
-// value an event reports can be given back as the option unchanged.
+// value an event reports can be given back as the option unchanged. It holds
+// types only, which the entries re-export whole; what code reads of them is
+// in state-options.ts.
 
 import type { PaintStyle } from "./style.ts";
 
@@ -112,17 +114,6 @@ export interface VisibilityState {
 
 /** A tree's drill root: its item key or its names from the top; null for the whole tree. */
 export type DrillState = Scoped<string | readonly string[] | null>;
-
-/** The state options (see `StateSpec`). */
-export const STATE_OPTIONS = ["selection", "viewport", "visibility", "drillRoot"] as const;
-
-/** A state's value for the chart, or for each panel where they have their own (see `Scoped`). */
-export function eachPanel(state: unknown): [string | undefined, unknown][] {
-  if (state === undefined) return [];
-  return state && typeof state === "object" && "panels" in state
-    ? Object.entries(state.panels as Record<string, unknown>)
-    : [[undefined, state]];
-}
 
 /**
  * State the chart keeps that options may set, not hold (they are not

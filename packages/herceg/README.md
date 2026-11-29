@@ -101,6 +101,9 @@ Optional pieces are subpaths and the package has no side effects, so a
 line chart bundles none of PDF, grids, or specs, and code for interaction,
 WebGL, and other features loads when a chart needs it.
 
+`herceg/internal` is what the React, Vue, and Svelte adapters share with
+the engine. It is not public API: any release may change it.
+
 ## Documentation
 
 | Guide | Covers |

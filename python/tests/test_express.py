@@ -1228,7 +1228,9 @@ def test_jitter_is_the_point_marks_fraction_of_the_band():
     still = hx.stripplot(PENGUINS, x="species", y="flipper", jitter=0, seed=3)
     assert jitter_of(still) is None and hx.statistics(still).seed is None
     with pytest.raises(ValueError, match="stripplot seed: the Jitter given as jitter has its own"):
-        hx.stripplot(PENGUINS, x="species", y="flipper", jitter=hg.Jitter(0.2, 9), seed=1)
+        hx.stripplot(
+            PENGUINS, x="species", y="flipper", jitter=hg.Jitter(width=0.2, seed=9), seed=1
+        )
     for refused in (1.5, -0.1, math.nan, hg.Jitter(width=2)):
         with pytest.raises(ValueError, match="stripplot jitter: expected True, False, a width"):
             hx.stripplot(PENGUINS, x="species", y="flipper", jitter=refused)  # type: ignore[arg-type]

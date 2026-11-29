@@ -59,17 +59,17 @@ import {
 } from "../scene/scene.ts";
 import { ChartError, type ChartErrorPhase, chartError } from "../spec/errors.ts";
 import type { CameraSpec } from "../spec/spec.ts";
-import {
-  type BrushSelection,
-  type ChartSelection,
-  type ItemReference,
-  type Phase,
-  type PinTarget,
-  type SeriesReference,
-  STATE_OPTIONS,
-  type StateSpec,
-  type VisibilityState,
+import type {
+  BrushSelection,
+  ChartSelection,
+  ItemReference,
+  Phase,
+  PinTarget,
+  SeriesReference,
+  StateSpec,
+  VisibilityState,
 } from "../spec/state.ts";
+import { STATE_OPTIONS } from "../spec/state-options.ts";
 import { surface, themeReadsPage } from "../theme.ts";
 import type { Camera } from "../three/camera.ts";
 import type { AdoptedChart } from "./adopt.ts";
@@ -1567,7 +1567,7 @@ export class MountedChart implements Chart, ExportsScene {
     this.#settle();
     this.#invalidate();
     this.#events.emit("visibility", {
-      hiddenKeys: [...hidden],
+      hidden: [...hidden],
       ...this.#options.panels?.overrides(hidden.panels),
       cause,
       revision: this.#revision,

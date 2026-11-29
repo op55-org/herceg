@@ -1,4 +1,4 @@
-<!-- A cell of a <Grid>: at `row` and `column` (from 0), spanning `rowSpan` and `columnSpan` tracks; it holds one <Panel>, <Columns>, <Rows>, or <Grid>. -->
+<!-- A cell of a <GridLayout>: at `row` and `column` (from 0), spanning `rowSpan` and `columnSpan` tracks; it holds one <Panel>, <Columns>, <Rows>, or <GridLayout>. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { providePanel } from "./marks.js";

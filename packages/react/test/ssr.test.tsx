@@ -1,8 +1,16 @@
 // Server rendering: react-dom/server writes the chart's snapshot, and
 // hydrateRoot takes it over without a mismatch, the chart adopting its nodes.
 
-import { type Chart as HercegChart, hydration, line, renderToSnapshot, rule, table } from "herceg";
-import { act, StrictMode } from "react";
+import {
+  ChartError,
+  type Chart as HercegChart,
+  hydration,
+  line,
+  renderToSnapshot,
+  rule,
+  table,
+} from "herceg";
+import { act, Component, type ReactNode, StrictMode } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -91,6 +99,79 @@ describe("server rendering", () => {
     const figures = host.querySelectorAll("[role=figure]");
     expect(figures).toHaveLength(1);
     expect(figures[0]!.querySelectorAll("svg [data-kind]").length).toBeGreaterThan(2);
+  });
+
+  it("reports another release's snapshot through onError, and mounts afresh", () => {
+    const snapshot = renderToSnapshot(
+      { ...options, marks },
+      { width: 600, height: 320, idPrefix: "release" },
+    );
+    const initial = hydration({ ...snapshot, version: 2 as 1 });
+    const errors: ChartError[] = [];
+    let chart: HercegChart | null = null;
+    const app = (
+      <Chart
+        {...options}
+        marks={marks}
+        initial={initial}
+        onError={(error) => errors.push(error)}
+        ref={(value) => {
+          chart = value;
+        }}
+      />
+    );
+    host.innerHTML = renderToString(app);
+    act(() => {
+      root = hydrateRoot(host, app);
+    });
+    expect(errors.map((error) => [error instanceof ChartError, error.code, error.path])).toEqual([
+      [true, "load-failed", "initial"],
+    ]);
+    expect(errors[0]!.message).toContain("a snapshot of another herceg (version 2)");
+    // The server's markup went; the chart drew in its place.
+    expect(host.querySelectorAll("[role=figure]")).toHaveLength(1);
+    expect(chart!.root.isConnected).toBe(true);
+    expect(host.querySelectorAll("svg [data-kind]").length).toBeGreaterThan(2);
+  });
+
+  it("throws another release's snapshot to an error boundary with errorMode throw", () => {
+    const snapshot = renderToSnapshot(
+      { ...options, marks },
+      { width: 600, height: 320, idPrefix: "thrown" },
+    );
+    const caught: unknown[] = [];
+    class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+      override state = { failed: false };
+      static getDerivedStateFromError() {
+        return { failed: true };
+      }
+      override componentDidCatch(error: Error) {
+        caught.push(error);
+      }
+      override render() {
+        return this.state.failed ? <p>failed</p> : this.props.children;
+      }
+    }
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    root = createRoot(host);
+    act(() =>
+      root!.render(
+        <Boundary>
+          <Chart
+            {...options}
+            marks={marks}
+            errorMode="throw"
+            initial={hydration({ ...snapshot, version: 2 as 1 })}
+          />
+        </Boundary>,
+      ),
+    );
+    error.mockRestore();
+    expect(caught).toHaveLength(1);
+    expect(caught[0]).toBeInstanceOf(ChartError);
+    expect((caught[0] as ChartError).code).toBe("load-failed");
+    expect(host.querySelector("p")!.textContent).toBe("failed");
+    expect(host.querySelector("[role=figure]")).toBeNull();
   });
 
   it("refuses a snapshot not passed through hydration(), saying what to do", () => {

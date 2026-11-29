@@ -23,9 +23,11 @@ def test_pan_presets_and_bindings():
     assert interaction(zoom="x", pan=False) == {"zoom": "x", "pan": False}
     bound = interaction(
         bindings=[
-            hg.Binding(hg.WheelGesture(focused=True), hg.ZoomAction("x")),
+            hg.Binding(hg.WheelGesture(focused=True), hg.ZoomAction(axes="x")),
             hg.Binding(hg.DragGesture(pointer="touch"), hg.CursorAction()),
-            hg.Binding(hg.KeyGesture("ArrowLeft", modifiers=["alt"]), hg.PanAction(step=(-0.1, 0))),
+            hg.Binding(
+                hg.KeyGesture(key="ArrowLeft", modifiers=["alt"]), hg.PanAction(step=(-0.1, 0))
+            ),
             hg.Binding(hg.WheelGesture(axis="x"), hg.PageScrollAction()),
         ]
     )
@@ -51,9 +53,9 @@ def test_bindings_refuse_what_charts_refuse():
     with pytest.raises(ValueError, match=r"Chart bindings\[1\]: duplicates binding 0"):
         hg.Chart(DATA, bindings=[twice, again])
     with pytest.raises(ValueError, match="is a key the keyboard cursor takes"):
-        hg.Chart(DATA, bindings=[hg.Binding(hg.KeyGesture("Home"), hg.ResetAction())])
+        hg.Chart(DATA, bindings=[hg.Binding(hg.KeyGesture(key="Home"), hg.ResetAction())])
     with pytest.raises(ValueError, match="is a key the keyboard cursor takes"):
-        hg.Chart(DATA, bindings=[hg.Binding(hg.KeyGesture("i"), hg.ResetAction())])
+        hg.Chart(DATA, bindings=[hg.Binding(hg.KeyGesture(key="i"), hg.ResetAction())])
     with pytest.raises(hg.ChartError, match=r"Chart bindings\[0\] action: a WheelGesture performs"):
         hg.Chart(DATA, bindings=[hg.Binding(hg.WheelGesture(), hg.BrushAction())])
     # No keys held, said either way, is one gesture, as the browser reads it.
@@ -73,7 +75,7 @@ def test_bindings_refuse_what_charts_refuse():
     with pytest.raises(ValueError, match="brushes select rows for row_selection"):
         hg.Chart(
             DATA,
-            bindings=[hg.Binding(hg.DragGesture(), hg.BrushAction("x", zoom=True))],
+            bindings=[hg.Binding(hg.DragGesture(), hg.BrushAction(shape="x", zoom=True))],
             row_selection=rows,
         )
 

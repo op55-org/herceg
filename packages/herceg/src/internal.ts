@@ -1,0 +1,8 @@
+// herceg/internal: what the React, Vue, and Svelte adapters and the Python
+// package's bundles share with the engine. It is outside Herceg's public API:
+// any release may change it, and the adapters depend on the exact herceg
+// release they were built with.
+
+export { normalizeLayout } from "./layout/options.ts";
+export { tablesOf, viewOf } from "./marks/layout-mark.ts";
+export { chartError } from "./spec/errors.ts";

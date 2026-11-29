@@ -268,7 +268,7 @@ def _calls(tmp: Path) -> dict[str, Call]:
         paths={name: f"panels[1].{name}" for name in PANEL_SETTINGS},
         # An anchor places an inset at a position.
         alone={
-            "anchor": {"id": "detail", "place": hg.Position(hg.Fraction(0.5), hg.Fraction(0.5))}
+            "anchor": {"id": "detail", "place": hg.Position(x=hg.Fraction(0.5), y=hg.Fraction(0.5))}
         },
     )
     calls["Panel.legend"] = Call(_method(_panel, "legend"), {}, function=hg.Panel.legend)
@@ -308,12 +308,12 @@ def _calls(tmp: Path) -> dict[str, Call]:
         "hg.top": Call(hg.top, {"n": 2, "field": "v"}),
         "hg.bottom": Call(hg.bottom, {"n": 2, "field": "v"}),
         "hg.derive": Call(hg.derive, {"data": DATA}),
-        "hg.view": Call(hg.view, {"data": DATA, "filter": hg.col("v") > 1, "sort": "v"}),
-        "hg.ordered": Call(hg.ordered, {"data": DATA, "by": "v", "max_rows": 2}),
-        "View.source_columns": Call(
-            _method(lambda: hg.view(DATA), "source_columns"),
+        "hg.row_view": Call(hg.row_view, {"data": DATA, "filter": hg.col("v") > 1, "sort": "v"}),
+        "hg.ordered_table": Call(hg.ordered_table, {"data": DATA, "by": "v", "max_rows": 2}),
+        "RowView.source_columns": Call(
+            _method(lambda: hg.row_view(DATA), "source_columns"),
             {"used": ["v"]},
-            function=hg.View.source_columns,
+            function=hg.RowView.source_columns,
         ),
         "hg.group_rows": Call(hg.group_rows, {"data": DATA, "by": "s", "n": "count"}),
         "hg.row_totals": Call(hg.row_totals, {"data": DATA, "n": "count"}),
@@ -371,7 +371,7 @@ def _calls(tmp: Path) -> dict[str, Call]:
         "Cell.columns": (lambda: hg.Chart(DATA).columns(2)[0], {"widths": 2}),
         "Cell.rows": (lambda: hg.Chart(DATA).columns(2)[0], {"heights": 2}),
         "Cell.panel": (lambda: hg.Chart(DATA).columns(2)[0], {"id": "a"}),
-        "GridCells.cell": (
+        "GridLayoutCells.cell": (
             lambda: hg.Chart(DATA).grid(rows=2, columns=2),
             {"row": 0, "column": 0},
         ),
@@ -396,8 +396,8 @@ def _calls(tmp: Path) -> dict[str, Call]:
         "sort": {"column": "v"},
         "source_columns": {"used": ["v"]},
     }.items():
-        calls[f"Derived.{name}"] = Call(
-            _method(lambda: hg.derive(DATA), name), given, function=getattr(hg.Derived, name)
+        calls[f"Derivation.{name}"] = Call(
+            _method(lambda: hg.derive(DATA), name), given, function=getattr(hg.Derivation, name)
         )
     # Express: what each draws of the columns above.
     two = {"data": DATA, "x": "s", "y": "v"}
@@ -443,6 +443,18 @@ def _calls(tmp: Path) -> dict[str, Call]:
         "web.asset_path": Call(web.asset_path, {"name": web.manifest().entry}),
         "web.selection": Call(web.selection, {"value": None}),
         "web.inspection": Call(web.inspection, {"value": None}),
+        "web.input_event": Call(
+            web.input_event,
+            {
+                "value": {
+                    "pointer": None,
+                    "target": None,
+                    "inspection": None,
+                    "cause": "pointer",
+                    "revision": 1,
+                }
+            },
+        ),
         "web.viewport": Call(web.viewport, {"value": None}),
         "web.viewport_event": Call(
             web.viewport_event,
@@ -466,7 +478,7 @@ def _calls(tmp: Path) -> dict[str, Call]:
                 }
             },
         ),
-        "web.visibility": Call(web.visibility, {"value": {"hiddenKeys": []}}),
+        "web.visibility": Call(web.visibility, {"value": {"hidden": []}}),
     }
     # A widget's methods and what may be set of it.
     for name, given in {
@@ -517,12 +529,12 @@ def _calls(tmp: Path) -> dict[str, Call]:
 # Callables no corpus above calls, and why.
 EXCLUDED = {
     "hg.Cell": "made by a chart's or a cell's layout methods",
-    "hg.GridCells": "made by grid()",
-    "hg.Derived": "made by hg.derive",
-    "hg.View": "made by hg.view",
+    "hg.GridLayoutCells": "made by grid()",
+    "hg.Derivation": "made by hg.derive",
+    "hg.RowView": "made by hg.row_view",
     "hg.RowGroups": "made by hg.group_rows",
     "hg.RowTotals": "made by hg.row_totals",
-    "hg.Ordered": "made by hg.ordered",
+    "hg.OrderedTable": "made by hg.ordered_table",
     "hg.Expr": "made by hg.col and hg.when",
     "hg.Condition": "made by hg.when",
     "hg.Rank": "made by hg.top and hg.bottom",
@@ -739,7 +751,7 @@ def test_unknown_keywords_are_unknown_options(tmp_path):
         parameters = inspect.signature(call.function or call.make).parameters.values()
         if not any(parameter.kind is parameter.VAR_KEYWORD for parameter in parameters):
             continue
-        if label.startswith("Derived.") or label in ("hg.group_rows", "hg.row_totals"):
+        if label.startswith("Derivation.") or label in ("hg.group_rows", "hg.row_totals"):
             continue  # their keywords name output columns
         try:
             call.make(**call.arguments({**call.given, "colour": 1}))

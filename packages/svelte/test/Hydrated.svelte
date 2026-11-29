@@ -15,15 +15,31 @@
 </script>
 
 <script lang="ts">
-  import { type ChartSnapshot, type Chart as HercegChart, hydration } from "herceg";
+  import { type ChartError, type ChartSnapshot, type Chart as HercegChart, hydration } from "herceg";
   import { Chart, Line } from "../src/index.js";
 
   let {
     initial,
     chart = $bindable(null),
-  }: { initial: ChartSnapshot; chart?: HercegChart | null } = $props();
+    errorMode,
+    onerror,
+    caught,
+  }: {
+    initial: ChartSnapshot;
+    chart?: HercegChart | null;
+    errorMode?: "inline" | "throw";
+    /** The chart's errors. */
+    onerror?: (error: ChartError) => void;
+    /** What the boundary around it caught. */
+    caught?: (error: unknown) => void;
+  } = $props();
 </script>
 
-<Chart {...options} initial={hydration(initial)} bind:chart>
-  <Line {data} x="month" y="units" />
-</Chart>
+<svelte:boundary onerror={(error) => caught?.(error)}>
+  <Chart {...options} {errorMode} {onerror} initial={hydration(initial)} bind:chart>
+    <Line {data} x="month" y="units" />
+  </Chart>
+  {#snippet failed()}
+    <p>failed</p>
+  {/snippet}
+</svelte:boundary>

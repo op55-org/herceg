@@ -17,17 +17,16 @@ import type { SelectionOwner } from "../model/selected-rows.ts";
 import type { Life, StateScopes } from "../model/state-scopes.ts";
 import { CLOUD_POINTS } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
-import {
-  type ChartSelection,
-  type DrillState,
-  eachPanel,
-  type ItemReference,
-  type SeriesReference,
-  STATE_OPTIONS,
-  type StateSpec,
-  type ViewportState,
-  type ViewState,
+import type {
+  ChartSelection,
+  DrillState,
+  ItemReference,
+  SeriesReference,
+  StateSpec,
+  ViewportState,
+  ViewState,
 } from "../spec/state.ts";
+import { eachPanel, STATE_OPTIONS } from "../spec/state-options.ts";
 import type {
   Basis,
   ChartEvents,
@@ -482,8 +481,8 @@ export class ChartState {
     } else if (type === "viewport") extra.state = this.#viewState();
     else if (type === "drill") extra.state = this.#drillState();
     else if (type === "visibility") {
-      const { hiddenKeys, panels } = event as ChartEvents["visibility"];
-      extra.state = { hidden: hiddenKeys, ...(panels && { panels }) };
+      const { hidden, panels } = event as ChartEvents["visibility"];
+      extra.state = { hidden, ...(panels && { panels }) };
     }
     // A selection as the event shows it: a preview's, while a gesture makes it.
     const option = OPTIONS[type as keyof typeof OPTIONS];

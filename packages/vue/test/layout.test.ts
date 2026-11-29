@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type App, createApp, defineComponent, nextTick, shallowRef } from "vue";
 import { Legend } from "../src/guides.ts";
 import { Bar, Chart, Line, Pie, Rule } from "../src/index.ts";
-import { Cell, Columns, Grid, Inset, Panel, Rows } from "../src/layout.ts";
+import { Cell, Columns, GridLayout, Inset, Panel, Rows } from "../src/layout.ts";
 
 let host: HTMLDivElement;
 let app: App | undefined;
@@ -28,7 +28,20 @@ const data = table({
   region: ["eu", "eu", "eu", "us", "us", "us"],
 });
 
-const components = { Chart, Line, Bar, Pie, Rule, Legend, Columns, Rows, Grid, Cell, Panel, Inset };
+const components = {
+  Chart,
+  Line,
+  Bar,
+  Pie,
+  Rule,
+  Legend,
+  Columns,
+  Rows,
+  GridLayout,
+  Cell,
+  Panel,
+  Inset,
+};
 
 /** Mounts `template` with a template ref `view` to its <Chart>; returns the herceg chart. */
 async function mount(template: string, state: object = {}): Promise<HercegChart | undefined> {
@@ -85,14 +98,14 @@ describe("layout components", () => {
     const chart = await mount(
       `
       <Chart ref="view" :height="500">
-        <Grid :rows="[1, 1]" :columns="[2, 1]">
+        <GridLayout :rows="[1, 1]" :columns="[2, 1]">
           <Cell v-for="(id, k) in ['a', 'b']" :key="id" :row="k" :column="0">
             <Panel :id="id"><Line :data="data" x="time" y="p99" /></Panel>
           </Cell>
           <Cell :row="0" :column="1" :row-span="2">
             <Panel id="c"><Line :data="data" x="time" y="requests" /></Panel>
           </Cell>
-        </Grid>
+        </GridLayout>
       </Chart>`,
     );
     const { a, b, c } = plots(chart);
@@ -131,7 +144,7 @@ describe("layout components", () => {
       await refused(`<Columns :weights="[1, 2]"><Panel id="a">${line}</Panel></Columns>`),
     ).toMatch(/<Columns> weights: expected one per child, 1; received 2/);
     app?.unmount();
-    expect(await refused(`<Cell :row="0" :column="0" />`)).toMatch(/<Cell> goes in a <Grid>/);
+    expect(await refused(`<Cell :row="0" :column="0" />`)).toMatch(/<Cell> goes in a <GridLayout>/);
     app?.unmount();
     expect(
       await refused(`<Panel id="a"><Line :data="data" x="time" y="p99" panel="b" /></Panel>`),

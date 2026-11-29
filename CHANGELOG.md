@@ -847,3 +847,39 @@ styles](docs/guide/styling.md#role-styles) and
   in 55 ms (154 ms); panning while 10,000 nodes lay out, in 51 ms
   (73 ms); a chart laid out keeps 36 MB rather than 54 MB with its
   grids. See [Networks](docs/architecture/marks.md#networks).
+- **One name for each concept, on every surface.** The layout grid is
+  `GridLayout`, apart from the data grid's `Grid`: `<GridLayout>` and
+  `GridLayoutProps` in the adapters' `/layout`, `GridLayoutSettings` in
+  `herceg/layout`, `hg.GridLayout` and `hg.GridLayoutCells` in Python
+  (the spec's `type: "grid"`, `grid()`, and `chart.grid()` as they were).
+  Hidden keys are `hidden`, with one `VisibilityState`: the `visibility`
+  event's and `herceg:visibility`'s, as the spec's state and the option
+  have it, and Python's `hg.VisibilityState(hidden, panels)`; the handle's
+  `getHiddenKeys` and the widget's `hidden_keys` name what they return.
+  Python's data builders are `hg.row_view` and `hg.RowView`,
+  `hg.ordered_table` and `hg.OrderedTable`, and `hg.Derivation`, as the
+  vocabulary names them. Python's option classes take their fields by
+  keyword after the first ones the guides pass by position
+  (`hg.Panel("trend", title=...)`, `hg.Pixels(220)`), and `input_event` is
+  among `herceg.web`'s exports. The extras are `pandas`, `polars`,
+  `pyarrow`, `export`, `notebook`, `streamlit`, `flask`, and `stats`; the
+  contributors' tools are a dependency group, not an extra; Python 3.11 or
+  newer, tested on 3.11 with NumPy 1.24 and on 3.15.
+- **What the adapters share with the engine is `herceg/internal`**, outside
+  the public API and tied to the exact release: `tablesOf`, `viewOf`,
+  `normalizeLayout`, and `chartError` are in no public entry. Nor are
+  `herceg/web`'s event serializers (`selectionPayload`,
+  `selectEventPayload`, `inputEventPayload`, `inspectionPayload`,
+  `viewportPayload`, `viewportEventPayload`, `edgePayload`,
+  `rowSelectionPayload`), `herceg/spec`'s `visibilityState`,
+  `restoreVisibility`, and `VisibilityState`, the root's `geometryBytes`,
+  `eachPanel`, and `STATE_OPTIONS`, or `herceg.widget`'s re-exports of
+  `hg`'s event types (it exports `ChartWidget`).
+- **Hydration reports what it refuses as chart errors.** Another release's
+  snapshot, or markup or fonts it does not match, is a `ChartError`
+  (`load-failed`, at `initial` or `fonts`), thrown before the host
+  changes. React's, Vue's, and Svelte's `<Chart initial>` report it as the
+  chart's other errors and mount afresh in its place, or throw it with
+  `errorMode: "throw"`. A `PivotLimitError` says where and what to do:
+  `pivotRows limits.generatedColumns: the pivot generates 1,500 columns,
+  past its limit of 1,024; ...`.

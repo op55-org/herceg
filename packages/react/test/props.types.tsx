@@ -52,15 +52,15 @@ import type {
   treemap,
   violin,
 } from "herceg";
-import type { GridOptions as DataGridOptions, GridEvents, GridModel } from "herceg/grid";
+import type { GridEvents, GridModel, GridOptions } from "herceg/grid";
 import type { PivotGridModel, PivotGridOptions } from "herceg/grid/pivot";
 import type { RemoteGridModel, RemoteGridOptions } from "herceg/grid/remote";
-import type { GridOptions, InsetOptions, PanelDefinition, Tracks } from "herceg/layout";
+import type { GridLayoutSettings, InsetOptions, PanelDefinition, Tracks } from "herceg/layout";
 import type { ReactNode } from "react";
 import type { MarkProps, Mixed, Takes } from "../../herceg/test/helpers/props.ts";
 import type { PivotGrid } from "../src/grid/pivot.tsx";
 import type { RemoteGrid } from "../src/grid/remote.tsx";
-import type { Grid as DataGrid } from "../src/grid.tsx";
+import type { Grid } from "../src/grid.tsx";
 import type { Legend } from "../src/guides.tsx";
 import type {
   Anchor,
@@ -98,7 +98,7 @@ import type {
   Treemap,
   Violin,
 } from "../src/index.ts";
-import type { Cell, Columns, Grid, Inset, Panel, Rows } from "../src/layout.tsx";
+import type { Cell, Columns, GridLayout, Inset, Panel, Rows } from "../src/layout.tsx";
 
 /** A component's props: those of its last call signature, or with `First`, its first. */
 type PropsOf<C> = C extends (props: infer P) => unknown ? P : never;
@@ -145,15 +145,15 @@ true satisfies Takes<PropsOf<typeof Violin<Mixed>>, MarkProps<typeof violin<Mixe
 
 true satisfies Takes<
   PropsOf<typeof Columns>,
-  GridOptions & { weights?: Tracks | undefined } & Children
+  GridLayoutSettings & { weights?: Tracks | undefined } & Children
 >;
 true satisfies Takes<
   PropsOf<typeof Rows>,
-  GridOptions & { weights?: Tracks | undefined } & Children
+  GridLayoutSettings & { weights?: Tracks | undefined } & Children
 >;
 true satisfies Takes<
-  PropsOf<typeof Grid>,
-  GridOptions & { rows?: Tracks | undefined; columns?: Tracks | undefined } & Children
+  PropsOf<typeof GridLayout>,
+  GridLayoutSettings & { rows?: Tracks | undefined; columns?: Tracks | undefined } & Children
 >;
 true satisfies Takes<
   PropsOf<typeof Cell>,
@@ -213,8 +213,8 @@ type GridListeners<M> = {
 };
 // React's grids take React cells in place of DOM renderers (`cells`); pivot grids take none.
 true satisfies Takes<
-  Omit<PropsOf<typeof DataGrid<Mixed>>, "model" | "className" | "style" | "ref" | "cells">,
-  Omit<DataGridOptions<Mixed>, "model" | "cells"> & GridListeners<GridModel<Mixed>>
+  Omit<PropsOf<typeof Grid<Mixed>>, "model" | "className" | "style" | "ref" | "cells">,
+  Omit<GridOptions<Mixed>, "model" | "cells"> & GridListeners<GridModel<Mixed>>
 >;
 true satisfies Takes<
   Omit<PropsOf<typeof RemoteGrid<Mixed>>, "model" | "className" | "style" | "ref" | "cells">,

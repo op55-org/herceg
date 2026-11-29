@@ -950,10 +950,7 @@ describe("<Chart>", () => {
     const others = table({ t: [0, 1, 2, 3], b: [4, 3, 2, 1] });
     function App({ name, both }: { name: string; both: boolean }) {
       return (
-        <Chart
-          ref={ref}
-          onVisibility={({ hiddenKeys }) => seen.push(`${name}:${hiddenKeys.length}`)}
-        >
+        <Chart ref={ref} onVisibility={({ hidden }) => seen.push(`${name}:${hidden.length}`)}>
           <Line data={metrics} x="t" y="a" />
           {both && <Line data={others} x="t" y="b" />}
         </Chart>
@@ -1607,7 +1604,7 @@ describe("<Chart> that cannot draw", () => {
           legend
           onError={() => {}}
           onRender={() => rendered++}
-          onVisibility={({ hiddenKeys }) => heard.push([...hiddenKeys])}
+          onVisibility={({ hidden }) => heard.push([...hidden])}
         >
           <Line data={sites} x="t" y={y as "v"} />
         </Chart>

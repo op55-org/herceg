@@ -11,6 +11,7 @@ import {
   SNAPSHOT_VERSION,
   type SnapshotGeometry,
 } from "../render/snapshot-format.ts";
+import { ChartError } from "../spec/errors.ts";
 import type { Entry } from "./legend.ts";
 import type { LayerParts, PanelNodes, Retained } from "./svg-layer.ts";
 
@@ -31,14 +32,21 @@ export interface AdoptedChart {
 
 const SVG = "http://www.w3.org/2000/svg";
 
+/** A snapshot the chart cannot take over, refused at `path` (`initial` or `fonts`). */
+function refused(path: string, message: string): ChartError {
+  return new ChartError({ code: "load-failed", phase: "load", path, message });
+}
+
 /**
  * The parts of the chart `snapshot` describes, found in `host`: its
  * element, holding the markup `snapshot.html` wrote, and the nodes in it.
- * Throws, changing nothing, for markup or fonts the snapshot does not match.
+ * Throws a ChartError ("load-failed"), changing nothing, for another
+ * release's snapshot, or markup or fonts the snapshot does not match.
  */
 export function adopt(host: Element, snapshot: ChartSnapshot, fonts?: Fonts): AdoptedChart {
   if (snapshot?.version !== SNAPSHOT_VERSION)
-    throw new TypeError(
+    throw refused(
+      "initial",
       `hydrateChart initial: a snapshot of another herceg (version ${String(snapshot?.version)}); render it again with this one`,
     );
   const { idPrefix: id, state } = snapshot;
@@ -49,11 +57,13 @@ export function adopt(host: Element, snapshot: ChartSnapshot, fonts?: Fonts): Ad
         ? fonts.measure
         : undefined;
   if (!measure)
-    throw new TypeError(
+    throw refused(
+      "fonts",
       "hydrateChart fonts: the snapshot measured its text with other fonts; give the chart the fonts it was rendered with",
     );
   const unlike = () =>
-    new TypeError(
+    refused(
+      "initial",
       `hydrateChart initial: the markup of "${id}" in the host is not the snapshot's; put initial.html in the host as it is`,
     );
   const root = [...host.querySelectorAll<HTMLDivElement>("[data-herceg]")].find(

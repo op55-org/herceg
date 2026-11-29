@@ -15,6 +15,7 @@
       "herceg/spec": ["../packages/herceg/src/from-spec.ts"],
       "herceg/grid": ["../packages/herceg/src/grid.ts"],
       "herceg/layout": ["../packages/herceg/src/layout.ts"],
+      "herceg/internal": ["../packages/herceg/src/internal.ts"],
       "herceg/grid/pivot": ["../packages/herceg/src/grid-pivot.ts"],
       "herceg/grid/remote": ["../packages/herceg/src/grid-remote.ts"],
       "herceg/grid/memory": ["../packages/herceg/src/grid-memory.ts"],

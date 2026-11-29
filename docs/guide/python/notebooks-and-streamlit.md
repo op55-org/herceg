@@ -52,7 +52,7 @@ live.selection = (start, end)  # brush an x range; None clears it
 - [Express charts](express.md#new-data) compute again on `append` and
   `replace`.
 - Over [ordered data](../data.md#rows-that-arrive-late)
-  (`hg.ordered(df, by="time")`), `append` takes rows in any order and
+  (`hg.ordered_table(df, by="time")`), `append` takes rows in any order and
   merges late ones into place, in the browser and in Python's copy alike;
   `max_rows` keeps the last rows in time order. Rows keep their identity
   as late rows move them, so selections stay on their observations, and
@@ -67,7 +67,7 @@ live.hidden_keys  # what the legends hide
 
 live.on_select(lambda event: print(event.phase, event.selection))
 live.on_viewport(lambda event: print(event.cause, event.views[""].x))
-live.on_visibility(lambda state: print(state.hidden_keys))
+live.on_visibility(lambda state: print(state.hidden))
 live.on_hover(lambda event: print(event.target, event.inspection))
 live.on_context_menu(lambda event: add_annotation(event.pointer.values))
 
@@ -250,7 +250,7 @@ hg.Chart(trips, row_selection=picked).histogram(x="distance").to_svg()  # drawn 
   `hg.group_rows` and `hg.row_totals`, whose clicks on a bar and brushes
   along the groups' axis write the condition of the groups' keys
   (`region == "West"`).
-- A view following the channels (`hg.view(sales, selection=hg.Channels())`)
+- A view following the channels (`hg.row_view(sales, selection=hg.Channels())`)
   shows only the rows the chart's channel holds (a brush's, a click's, or
   a `selection` set from Python), filtering again as it changes, and groups
   of it sum only those rows; static output draws them filtered by the

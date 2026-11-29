@@ -474,9 +474,9 @@ def _time_ms(value: Any) -> float:
         return float(_datetime64_ms(np.array([value]))[0])
     if isinstance(value, _dt.datetime):
         if value.tzinfo is None:
-            value = value.replace(tzinfo=_dt.timezone.utc)
+            value = value.replace(tzinfo=_dt.UTC)
         # Exact arithmetic from the epoch; pandas Timestamps keep nanoseconds.
-        delta = value - _dt.datetime(1970, 1, 1, tzinfo=_dt.timezone.utc)
+        delta = value - _dt.datetime(1970, 1, 1, tzinfo=_dt.UTC)
         nanoseconds = getattr(value, "nanosecond", 0)
         return (
             delta.days * 86_400_000

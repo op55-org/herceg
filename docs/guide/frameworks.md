@@ -374,7 +374,7 @@ the table's methods.
 
 `@herceg/react/layout`, `@herceg/vue/layout`, and `@herceg/svelte/layout`
 write a chart's [subplots](layout.md#subplots) as the tree they make:
-`Columns` and `Rows` with relative `weights`, `Grid` of `rows` and
+`Columns` and `Rows` with relative `weights`, `GridLayout` of `rows` and
 `columns` holding `Cell`s, `Panel` (whose props are its settings and
 whose marks draw in it), and `Inset` inside a panel. `Legend` from the
 `/guides` entry inside a panel is that panel's own legend.
@@ -406,14 +406,12 @@ import { Columns, Inset, Panel, Rows } from "@herceg/react/layout";
 ```
 
 - Refused: a mark in a panel naming another panel, a second layout element
-  beside the first, `Cell` outside a `Grid`, `Inset` outside a panel, and
+  beside the first, `Cell` outside a `GridLayout`, `Inset` outside a panel, and
   layout elements together with the `panels` prop.
 - Marks beside the layout element name their panel (`panel="*"` draws in
   all).
 - 3D marks take `panel` to share a [3D subplot](three-dimensional.md)
   beside other panels; pass `panels(...)` with a `camera` per panel.
-- React's layout `Grid` and the data grid's `Grid` share a name; import one
-  under another name where a module uses both.
 
 ## Tooltips
 
@@ -604,7 +602,11 @@ const initial = renderToSnapshot({ title: "Request latency", marks }, { width: 6
 <Chart title="Request latency" marks={marks} width={640} height={320} initial={hydration(initial)} />;
 ```
 
-`initial` is read when the chart mounts; later values are not. Tested with
+`initial` is read when the chart mounts; later values are not. A snapshot
+of another release, or markup it does not describe, is a chart error
+(`load-failed`, at `initial`) reported as the chart's others are (`onError`
+in React, `@error` in Vue, `onerror` in Svelte), and the chart mounts afresh in its
+place; with `errorMode: "throw"` it is thrown, as its others are. Tested with
 React's `renderToString` and `hydrateRoot` (strict mode mounts afresh the
 second time), Vue's `renderToString` and `createSSRApp` (as Nuxt does),
 and Svelte's server render and `hydrate` (as SvelteKit does).

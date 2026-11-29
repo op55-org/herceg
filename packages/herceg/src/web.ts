@@ -23,18 +23,7 @@ export type {
   ViewportStatePayload,
   VisibilityPayload,
 } from "./web/events.ts";
-export {
-  edgePayload,
-  inputEventPayload,
-  inspectionPayload,
-  restoreViewportState,
-  rowSelectionPayload,
-  selectEventPayload,
-  selectionPayload,
-  viewportEventPayload,
-  viewportPayload,
-  viewportStatePayload,
-} from "./web/events.ts";
+export { restoreViewportState, viewportStatePayload } from "./web/events.ts";
 export { loadPayload, type PayloadSource } from "./web/load.ts";
 export { getChart, type HercegEventMap, mount, unmount } from "./web/mount.ts";
 export { observe } from "./web/observe.ts";

@@ -364,7 +364,7 @@ export interface ChartEvents {
    * a panel's legend hid or showed there unlike in the rest of the chart.
    */
   visibility: StateChange & {
-    hiddenKeys: readonly string[];
+    hidden: readonly string[];
     panels?: PanelVisibility;
     /** The whole state, as the `visibility` option takes it. */
     state: VisibilityState;

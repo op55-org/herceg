@@ -29,7 +29,7 @@ export function Latency() {
 | Import | Gives |
 | --- | --- |
 | `@herceg/react` | `Chart` and a component per mark (`Line`, `Area`, `Bar`, `Point`, `Heatmap`, `Pie`, `Graph`, `GeoShape`, `Surface`, `Rule`, `Custom`, ...) |
-| `@herceg/react/layout` | `Columns`, `Rows`, `Grid`, `Cell`, `Panel`, `Inset` for subplots |
+| `@herceg/react/layout` | `Columns`, `Rows`, `GridLayout`, `Cell`, `Panel`, `Inset` for subplots |
 | `@herceg/react/guides` | `Legend`, a panel's own legend |
 | `@herceg/react/grid` | `Grid`, the data grid over a `herceg/grid` model, with React cells |
 | `@herceg/react/grid/remote` | `RemoteGrid`, over a remote grid model, with React cells |

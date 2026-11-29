@@ -108,7 +108,7 @@ export interface GuideEntry {
 export interface LayoutEntry {
   readonly node: Element;
   /** Which component it is, and its props; reading them tracks the component's props. */
-  readonly kind: "Columns" | "Rows" | "Grid" | "Cell" | "Panel" | "Inset";
+  readonly kind: "Columns" | "Rows" | "GridLayout" | "Cell" | "Panel" | "Inset";
   readonly props: Readonly<Record<string, unknown>>;
   /** The chart's panels, of the layout components `entries` in template order, and its `panels` prop. */
   readonly place: (entries: readonly LayoutEntry[], prop: Panels | undefined) => Panels;

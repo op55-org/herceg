@@ -6410,8 +6410,8 @@
       "bottom": "a channel's rank test: the n smallest values of the mark's rows",
       "derive": "a table computed from another",
       "matrix": "a table of a matrix",
-      "ordered": "a table kept in order of a field",
-      "view": "rows of a table a filter and sort choose",
+      "ordered_table": "a table kept in order of a field",
+      "row_view": "rows of a table a filter and sort choose",
       "group_rows": "groups of a table's rows and their aggregates, kept as the rows change",
       "row_totals": "totals of a table's rows, kept as the rows change",
       "spec_schema": "the spec's JSON Schema, for editors"

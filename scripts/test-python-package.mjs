@@ -30,7 +30,7 @@ await withTempProject("test:python-package", async (consumer, step) => {
   });
   await step("Build the sdist and wheel (offline first, PyPI fallback)", () => {
     offlineFirst(
-      ["build", "--python", env.UV_PYTHON ?? ">=3.10", "--out-dir", consumer],
+      ["build", "--python", env.UV_PYTHON ?? ">=3.11", "--out-dir", consumer],
       join(root, "python"),
     );
   });
@@ -45,7 +45,7 @@ await withTempProject("test:python-package", async (consumer, step) => {
   const wheel = join(consumer, wheels[0]);
   const venv = join(consumer, "venv");
   await step("Create a fresh virtual environment without downloading Python", () => {
-    uv(["venv", "--no-project", "--python", env.UV_PYTHON ?? ">=3.10", venv]);
+    uv(["venv", "--no-project", "--python", env.UV_PYTHON ?? ">=3.11", venv]);
   });
   const python = join(venv, process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
   await step("Check bundled JavaScript and the license in both distributions", () => {

@@ -19,6 +19,7 @@ const common = {
     "herceg/fonts": join(engine, "fonts.ts"),
     "herceg/spec": join(engine, "from-spec.ts"),
     "herceg/web": join(engine, "web.ts"),
+    "herceg/internal": join(engine, "internal.ts"),
   },
   logLevel: "warning",
 };

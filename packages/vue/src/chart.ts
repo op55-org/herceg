@@ -7,7 +7,6 @@ import {
   type ChartOptions,
   type ChartSelection,
   type CustomMark,
-  chartError,
   createChart,
   type DrillState,
   type GuideOptions,
@@ -17,11 +16,10 @@ import {
   type Panels,
   type RenderTooltip,
   showFailure,
-  tablesOf,
   type ViewportState,
   type VisibilityState,
-  viewOf,
 } from "herceg";
+import { chartError, tablesOf, viewOf } from "herceg/internal";
 import {
   Comment,
   defineComponent,
@@ -388,7 +386,9 @@ export const Chart = defineComponent({
      * `to_snapshot`) from the same options, as `hydration(snapshot)`:
      * server and first client renders show its markup, which the chart then
      * takes over without drawing it again. Read when the chart mounts; later
-     * values are not.
+     * values are not. A snapshot of another release, or markup it does not
+     * describe, is an `error` ("load-failed"), and the chart mounts afresh
+     * in its place; with errorMode "throw", it is thrown.
      */
     initial: Object as PropType<Hydration>,
     /**

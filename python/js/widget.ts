@@ -21,20 +21,22 @@ import {
   showFailure,
   type Table,
   type Viewport,
+  type VisibilityState,
 } from "herceg";
+import { chartError } from "herceg/internal";
 import {
   type ChartErrorInfo,
   type ChartSpec,
   type ColumnSpec,
-  chartError,
   type Expression,
   errorInfo,
   loadSpec,
-  restoreVisibility,
   type SpecBuffer,
-  type VisibilityState,
-  visibilityState,
 } from "herceg/spec";
+import {
+  restoreVisibility,
+  visibilityState,
+} from "../../packages/herceg/src/dom/restore-visibility.ts";
 import { resolveCamera, sameCamera } from "../../packages/herceg/src/three/camera.ts";
 import {
   CAMERAS,
@@ -526,7 +528,7 @@ class Widget {
     // Read before the chart goes: what it hides, is still to restore, or
     // was sent to show once it has.
     const before =
-      previous && visibilityState(previous, view.newer && (view.newer.state ?? { hiddenKeys: [] }));
+      previous && visibilityState(previous, view.newer && (view.newer.state ?? { hidden: [] }));
     const carried = before && !snapshot ? before : undefined;
     const focused = again && view.element.contains(view.element.ownerDocument.activeElement);
     view.chart?.destroy();
@@ -637,8 +639,8 @@ class Widget {
       else this.#report("viewport", view, this.#viewsOf(chart), "", false, payload);
     });
     // The state the event reports, without what made it.
-    chart.on("visibility", ({ hiddenKeys, panels }) => {
-      if (!view.newer) this.#report("visibility", view, { hiddenKeys, ...(panels && { panels }) });
+    chart.on("visibility", ({ hidden, panels }) => {
+      if (!view.newer) this.#report("visibility", view, { hidden, ...(panels && { panels }) });
     });
     chart.on("drill", (root) => {
       if (!this.#applying) this.#report("drill", view, drillPayload(root), root.panels?.[0] ?? "");
@@ -1108,7 +1110,7 @@ class Widget {
    */
   #showVisibility(view: View, state: VisibilityState | null) {
     const chart = view.chart!;
-    const show = () => chart.setHiddenKeys(state?.hiddenKeys ?? [], { panels: state?.panels });
+    const show = () => chart.setHiddenKeys(state?.hidden ?? [], { panels: state?.panels });
     if (!view.visibility) {
       view.newer = undefined;
       return show();

@@ -12,7 +12,8 @@
       "herceg/grid/memory": ["../herceg/src/grid-memory.ts"],
       "herceg/pivot": ["../herceg/src/pivot.ts"],
       "herceg/fields": ["../herceg/src/fields.ts"],
-      "herceg/layout": ["../herceg/src/layout.ts"]
+      "herceg/layout": ["../herceg/src/layout.ts"],
+      "herceg/internal": ["../herceg/src/internal.ts"]
     }
   },
   "include": ["src", "test", "vitest.config.ts"]

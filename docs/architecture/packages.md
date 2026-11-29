@@ -28,6 +28,7 @@ do not load them either:
 | `herceg/grid`, `herceg/grid/model`, `herceg/grid/pivot`, `herceg/grid/remote`, `herceg/grid/memory`, `herceg/grid/conformance` | Grids |
 | `herceg/pivot` | Row pivots |
 | `herceg/web` | Payloads and page fragments |
+| `herceg/internal` | What the adapters and the Python package's bundles share with the engine (`tablesOf`, `viewOf`, `normalizeLayout`, `chartError`); not public API, and tied to the exact release |
 
 Framework adapters are separate packages because their dependencies
 differ; one engine package avoids version skew between its pieces. The

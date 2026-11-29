@@ -29,7 +29,7 @@ def test_expressions_build_portable_json():
         "hot",
         "warm",
     ]
-    moment = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
+    moment = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
     assert (hg.col("t") < moment).to_json() == ["<", ["field", "t"], 1767225600000]
     assert abs(-hg.col("temp")).sqrt().to_json() == ["sqrt", ["abs", ["-", ["field", "temp"]]]]
     with pytest.raises(
@@ -142,7 +142,7 @@ def test_review_fixes_hold():
         hg.derive(READINGS).bin("temp", end="temp")
 
 
-def _labelled(derived: hg.Derived, column: str) -> str:
+def _labelled(derived: hg.Derivation, column: str) -> str:
     """SVG labelling each row with ``column``, as the chart's JavaScript computes it."""
     return (
         hg.Chart(derived, width=200, height=100)

@@ -86,7 +86,7 @@ let server: ChildProcess;
 let origin = "";
 
 beforeAll(async () => {
-  server = spawn("uv", ["run", "--extra", "dev", "python", "web-test/app.py"], {
+  server = spawn("uv", ["run", "--group", "dev", "python", "web-test/app.py"], {
     cwd: PYTHON,
     stdio: ["ignore", "pipe", "inherit"],
   });

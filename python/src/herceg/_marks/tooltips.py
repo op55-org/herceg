@@ -4,7 +4,7 @@ the chart (its default) show."""
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from typing import Any, Literal
 
 from .._data import listlike
@@ -30,6 +30,7 @@ class TooltipField:
     as they are."""
 
     field: str
+    _: KW_ONLY
     label: str | None = None
     format: Format | dict[str, Any] | None = None
 
@@ -64,6 +65,7 @@ class TooltipTotal:
             total=hg.TooltipTotal(label="All regions", format=hg.Format(number=",.0f"))))
     """
 
+    _: KW_ONLY
     label: str | None = None
     format: Format | dict[str, Any] | None = None
 
@@ -163,6 +165,7 @@ class Tooltip:
     ``pin()`` pins from Python and ``on_pin`` hears of pins.
     """
 
+    _: KW_ONLY
     axis_labels: bool = False
     fields: Sequence[str | TooltipField] | None = None
     pin: Literal["click"] | None = None

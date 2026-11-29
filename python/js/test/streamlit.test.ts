@@ -1,9 +1,9 @@
 // The Streamlit component's front end, called the way Streamlit calls it:
 // once per script run, with the payload herceg.streamlit.payload builds.
 
-import { visibilityState } from "herceg/spec";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MountedChart } from "../../../packages/herceg/src/dom/chart.ts";
+import { visibilityState } from "../../../packages/herceg/src/dom/restore-visibility.ts";
 import { contractTest } from "../../../packages/herceg/test/helpers/contracts.ts";
 import { brushOf } from "../../../packages/herceg/test/helpers/selections.ts";
 import { MOUSE } from "../../../scripts/browser/mouse.ts";
@@ -1838,7 +1838,7 @@ contractTest(
       await expect.poll(() => pressed("a")).toBe("mixed");
       const state = visibilityState(chart);
       expect(state).toEqual({
-        hiddenKeys: [JSON.stringify({ field: "host", value: "a" }), '{"mark":"q"}'],
+        hidden: [JSON.stringify({ field: "host", value: "a" }), '{"mark":"q"}'],
         panels: { b: { hidden: [], shown: ['{"mark":"q"}'] } },
       });
       // A run that changes only the title draws a new chart, hiding what the old one hid.
