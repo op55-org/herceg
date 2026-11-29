@@ -1401,8 +1401,9 @@ each group's selected values in a tree over the values' ranks, from
 which quartiles, whiskers, letter values, and outliers are read; violins
 move the rows' weights on their grid and estimate each changed group's
 density again once a frame. A change of more than an eighth of the rows,
-a mount, or rows appended to a box plot's groups count anew, as do facet
-panels' summaries each frame. What follows the changes loads the first
+a mount, or rows appended to a box plot's groups count anew, for less
+than a pass over the selected rows costs, as do facet panels' summaries
+each frame. What follows the changes loads the first
 time a summary's selection changes (a few KB); until it has, a mount, a
 static export, and server rendering count the selected rows by a pass,
 which draws the same. Brushing a
@@ -1412,7 +1413,7 @@ M6).
 
 What summaries keep to follow the changes counts against the binding's
 `budget`: 4 bytes a row for a histogram or layout mark and 64 an item,
-12 a row for a box plot or boxen plot, and for a violin 12 more a point
+about 8 a row for a box plot or boxen plot, and for a violin 12 more a point
 of each group's grid, beside the selection's own bytes (about 1.75 a
 row). Within it they follow; past it they count the selected rows by a
 pass each change, drawing what they would draw following them, and say

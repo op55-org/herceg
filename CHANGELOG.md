@@ -729,7 +729,8 @@ styles](docs/guide/styling.md#role-styles) and
   weights on their grid, estimated again once a frame per changed group.
   A brush step over a million rows with a box plot following takes
   2.5 ms where it took 3.5 ms, and one row toggled 1.6 ms where it took
-  4.6 ms (Node). The code that follows them loads the first time a
+  4.6 ms (Node); a brush that jumps, changing more than an eighth of the
+  rows, counts them anew in 2.7 ms, under the pass's 3.5. The code that follows them loads the first time a
   summary's selection changes; a mount, a static export, and server
   rendering count by a pass, which draws the same. What they keep counts
   against the binding's `budget`: past it they count the selected rows

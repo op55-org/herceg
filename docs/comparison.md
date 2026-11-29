@@ -349,7 +349,8 @@ after filtering; the others leave it to the application.
 Summaries follow a brush's moves: histograms, box plots, boxen, violins,
 and layout marks move the rows that left and joined since their last
 frame, so a brush step over a million rows with a box plot following
-takes ~2.5 ms in Node where counting the selection again took ~3.5 ms.
+takes ~2.5 ms in Node where counting the selection again took ~3.5 ms; a
+jump changing more than an eighth of the rows counts anew in ~2.7 ms.
 
 Herceg's own limits: lassos select none of a summary's rows, contours (a
 field sampled on a grid) do not show selections, selected statistics

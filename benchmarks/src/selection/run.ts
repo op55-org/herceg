@@ -109,7 +109,7 @@ const browser = await chromium.launch({
   args: ["--disable-frame-rate-limit", "--disable-gpu-vsync"],
 });
 
-type Step = { ms: number; moved: number | null; rebuilds: number | null };
+type Step = { ms: number; jump: boolean; moved: number | null; rebuilds: number | null };
 /** A page's first brush step after mounting: summaries count by a pass, and start loading what follows changes. */
 type First = Step;
 type Shown = { ms: number; checks: number; rejected: number };
@@ -155,6 +155,9 @@ try {
         {
           first: stats(first.map((s) => s.ms)),
           step: stats(all.map((s) => s.ms)),
+          // Steps whose brush jumped back, which count anew, and the others, which move rows.
+          jumps: stats(all.filter((s) => s.jump).map((s) => s.ms)),
+          moves: stats(all.filter((s) => !s.jump).map((s) => s.ms)),
           // Each block's median, which pairs of blocks compare.
           blocks: steps.map((block) => stats(block.map((s) => s.ms)).p50),
           shown: stats(shown.flat().map((s) => s.ms)),
@@ -191,7 +194,7 @@ try {
       viewport: { width: 1100, height: 760 },
       dpr: 2,
     },
-    method: `Production esbuild bundles, Chrome headless with the frame rate limit and vsync off; four Canvas charts of 520x340 CSS px on one selection store: a scatter of ${ROWS} rows (x, y uniform in 0..100), a histogram of y, and a box plot and a violin of y by five groups; each brush step writes x in [a, a + 30] and y in [20, 60], a cycling through 20 places, as a store write (no pointer gesture); the charts mount with the brush held; first: a page's first brush step, in which summaries count by a pass and start loading what follows changes; step: the write plus the charts' part of the next frame (to a callback requested after the write, from the frame's timestamp or the write's end), ${STEPS} steps after the first and ${WARMUP} warmup a page; shown: ${CHECKED} further steps, each from the write to the end of the first frame whose histogram, box plot, and violin canvases equal, pixel for pixel, those of new charts of the same selection (the pass), read before paint and judged after (page/verify.ts), the reads' cost inside it and reported apart; work: rows the summaries moved by changes and counts made again a step, where the build has counters; ${BLOCKS} blocks of a fresh page per build, alternating AB/BA`,
+    method: `Production esbuild bundles, Chrome headless with the frame rate limit and vsync off; four Canvas charts of 520x340 CSS px on one selection store: a scatter of ${ROWS} rows (x, y uniform in 0..100), a histogram of y, and a box plot and a violin of y by five groups; each brush step writes x in [a, a + 30] and y in [20, 60], a cycling through 20 places, as a store write (no pointer gesture); jumps: the steps whose brush jumps back from a = 29 to 10, changing about 15% of the rows, past the eighth at which summaries count anew; moves: the other steps; the charts mount with the brush held; first: a page's first brush step, in which summaries count by a pass and start loading what follows changes; step: the write plus the charts' part of the next frame (to a callback requested after the write, from the frame's timestamp or the write's end), ${STEPS} steps after the first and ${WARMUP} warmup a page; shown: ${CHECKED} further steps, each from the write to the end of the first frame whose histogram, box plot, and violin canvases equal, pixel for pixel, those of new charts of the same selection (the pass), read before paint and judged after (page/verify.ts), the reads' cost inside it and reported apart; work: rows the summaries moved by changes and counts made again a step, where the build has counters; ${BLOCKS} blocks of a fresh page per build, alternating AB/BA`,
     timings: summaries,
     samples: Object.fromEntries(runs),
   };

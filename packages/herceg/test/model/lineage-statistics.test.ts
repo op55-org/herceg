@@ -12,6 +12,7 @@ import { deriveTable } from "../../src/data/derive.ts";
 import { col } from "../../src/data/expr.ts";
 import { compileExpression } from "../../src/data/expression.ts";
 import { groupRows } from "../../src/data/groups.ts";
+import { quantile } from "../../src/data/quantile.ts";
 import { RowSet } from "../../src/data/row-set.ts";
 import { rowView } from "../../src/data/row-view.ts";
 import {
@@ -34,7 +35,7 @@ import { type ChartMark, DIM } from "../../src/marks/mark.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
 import { violin } from "../../src/marks/violin.ts";
-import { coverageOf } from "../../src/model/coverage.ts";
+import { coverageOf, coverageWork } from "../../src/model/coverage.ts";
 import { lineage } from "../../src/model/lineage-kit.ts";
 import { historiesLoaded } from "../../src/model/membership-history.ts";
 import { ChartModel } from "../../src/model/model.ts";
@@ -190,6 +191,106 @@ describe("selected statistics of a derived aggregate", () => {
     for (const release of holds) release();
     // Every op was checked against something.
     expect([...worst.keys()].sort()).toEqual([...OPS].sort());
+  });
+
+  it("are exact quantiles of many groups, under steps touching few and many of them", () => {
+    const random = seeded(16_62);
+    const count = 3_000;
+    // Three hundred groups of values in halves from -5 to 5: ties, and zeros of both signs.
+    const g = Array.from({ length: count }, () => `g${Math.floor(random() * 300)}`);
+    const v = Float64Array.from({ length: count }, () => {
+      const value = Math.round(random() * 20) / 2 - 5;
+      return value === 0 && random() < 0.5 ? -0 : value;
+    });
+    const u = Float64Array.from({ length: count }, () => random() * 100);
+    const source = untyped({ g: category(g), v, u });
+    const quantiles = ["median", "q1", "q3"] as const;
+    const derived = deriveTable(source, [
+      { aggregate: quantiles.map((op) => ({ op, field: "v", as: op })), by: ["g"] },
+    ]);
+    const store = selectionStore(source);
+    const relation = relationTo(derived, source)!;
+    const coverage = coverageOf(relation, "median", store, "c");
+    const release = coverage.hold();
+    const groupOf = new Map<string, number[]>();
+    for (let p = 0; p < count; p++) groupOf.set(g[p]!, [...(groupOf.get(g[p]!) ?? []), p]);
+    let rows = new RowSet(source);
+    let at = 30;
+    let few = 0;
+    for (let step = 0; step < 60; step++) {
+      const touchesFew = random() < 0.5;
+      if (touchesFew) {
+        // One to three rows toggled: few groups worked out again.
+        rows = rows.copy();
+        for (let k = Math.floor(random() * 3); k >= 0; k--) {
+          const row = Math.floor(random() * count);
+          if (rows.has(row)) rows.delete(row);
+          else rows.add(row);
+        }
+        store.set("c", selectRows(rows));
+      } else {
+        // A brush step: rows of most groups leave and join.
+        at += random() < 0.5 ? -3 : 3;
+        store.set(
+          "c",
+          selectWhere(
+            col("u")
+              .ge(at)
+              .and(col("u").le(at + 40)),
+          ),
+        );
+        rows = new RowSet(source);
+        for (const p of heldBy(source, store.get("c"))) rows.add(p);
+      }
+      const held = new Set(heldBy(source, store.get("c")));
+      for (let target = 0; target < derived.length; target++) {
+        const members = groupOf.get(nameOf(derived, target))!;
+        // The oracle: the selected values sorted as a typed array sorts them, -0 before 0.
+        const sorted = Float64Array.from(
+          members.filter((p) => held.has(p)),
+          (p) => v[p]!,
+        ).sort();
+        for (const op of quantiles) {
+          const got = coverage.measure(target, op)!.selected;
+          const expected =
+            sorted.length === members.length
+              ? derived.numbers(op as never)[target]!
+              : quantile(sorted, op === "median" ? 0.5 : op === "q1" ? 0.25 : 0.75);
+          expect(Object.is(got, expected), `${op} of target ${target}, step ${step}`).toBe(true);
+        }
+      }
+      if (touchesFew) few++;
+    }
+    expect(few).toBeGreaterThan(10);
+    release();
+  });
+
+  it("work out again only the groups a change touches", () => {
+    const random = seeded(16_63);
+    const count = 3_000;
+    const g = Array.from({ length: count }, (_, p) => `g${p % 300}`);
+    const v = Float64Array.from({ length: count }, () => Math.round(random() * 100));
+    const source = untyped({ g: category(g), v });
+    const derived = deriveTable(source, [
+      { aggregate: [{ op: "median", field: "v", as: "median" }], by: ["g"] },
+    ]);
+    const store = selectionStore(source);
+    const coverage = coverageOf(relationTo(derived, source)!, "median", store, "c");
+    const release = coverage.hold();
+    const read = () => {
+      for (let target = 0; target < derived.length; target++) coverage.measure(target, "median");
+    };
+    let rows = new RowSet(source);
+    for (let p = 0; p < count; p += 2) rows.add(p);
+    store.set("c", selectRows(rows));
+    read();
+    // Two rows of two groups toggled: those groups' ten contributors each are read again.
+    rows = rows.copy().add(1).add(3);
+    store.set("c", selectRows(rows));
+    const before = coverageWork.incidences;
+    read();
+    expect(coverageWork.incidences - before).toBe(2 + 2 * 10);
+    release();
   });
 
   it("sum values that cancel as the aggregate sums them, compensated", () => {

@@ -3,18 +3,21 @@
 // costs the rows it changed, not a pass over every group's rows. The whole
 // summary orders each group's rows by value once (distribution.ts); each
 // row's rank in that order is kept once per order (4 B a row, which every
-// channel shares), and per channel a Fenwick tree over each group's ranks
-// counts the selected ones (4 B a row), so the k-th selected value of a
+// channel shares). Per channel a bit a rank says which ranks are selected,
+// and a Fenwick tree over the counts of each word of 32 ranks counts them
+// (a quarter of a byte a row in all), so the k-th selected value of a
 // group, how many selected values lie below a value, and with them the
 // quartiles, whiskers, letter values, and outliers of the selected values
-// take O(log n) each. Violins also keep the selected values' weights on
-// their whole's density grid (at most 512 points a group), moved by two
-// points per row. Followed by the membership's changes (selection-changes.ts);
-// part of the selection followers' chunk (selection-followers.ts).
+// take O(log n) each, and counting from the bytes again costs about what
+// a pass reading which rows are selected does. Violins also keep the
+// selected values' weights on their whole's density grid (at most 512
+// points a group), moved by two points per row. Followed by the
+// membership's changes (selection-changes.ts); part of the selection
+// followers' chunk (selection-followers.ts).
 
 import type { RankedValues } from "../data/quantile.ts";
 import type { Membership } from "../model/memberships.ts";
-import { changesOf, counted, type Follower, followWork } from "./selection-changes.ts";
+import { CHUNK, changesOf, counted, type Follower, followWork } from "./selection-changes.ts";
 
 /** A summary's rows ordered by value, group by group, as distribution.ts makes them once per summary. */
 export interface Ordered {
@@ -49,16 +52,19 @@ const kept = /* @__PURE__ */ new WeakMap<Ordered, WeakMap<Membership, Trees>>();
 
 /** One membership's trees over one order's groups. */
 interface Trees extends Follower {
-  /** Group g's Fenwick tree in `tree[starts[g]]` to `tree[starts[g + 1]]`, node i (from 1) at `starts[g] + i - 1`. */
+  /** Whether each rank is selected: rank r is bit `r & 31` of word `r >> 5`. */
+  readonly bits: Int32Array;
+  /** A Fenwick tree over the words' counts of selected ranks: node i (from 1) at `i - 1`. */
   readonly tree: Uint32Array;
+  /** Selected values by group. */
   readonly counts: Uint32Array;
   changed: Uint8Array;
   readonly grids: readonly (Grid | undefined)[] | undefined;
   /** Per group: the selected values' weights on its grid, and how many positive weights each point holds. */
   readonly weights: (Float64Array | undefined)[];
   readonly touching: (Uint32Array | undefined)[];
-  /** What `selectedSummary` made of them last. */
-  summary?: unknown;
+  /** What `selectedSummary` made of them last, undefined before; set in the literal, so every trees object has one shape. */
+  summary: unknown;
 }
 
 /** Each row's rank in `order`, made once per order. */
@@ -111,12 +117,14 @@ export function selectedOrder(
       counted: Number.NaN,
       history: null,
       cursor: null,
-      tree: new Uint32Array(rows.length),
+      bits: new Int32Array(wordsOf(rows.length)),
+      tree: new Uint32Array(wordsOf(rows.length)),
       counts: new Uint32Array(groups),
       changed: new Uint8Array(groups),
       grids,
       weights: [],
       touching: [],
+      summary: undefined,
     };
     byMembership.set(membership, trees);
   }
@@ -134,7 +142,7 @@ export function selectedOrder(
           const r = rank[positions[i]!]!;
           if (r < 0) continue;
           const g = groupOf(starts, r);
-          add(t, starts[g]!, starts[g + 1]! - starts[g]!, r - starts[g]!, sign);
+          add(t, r, sign);
           t.counts[g]! += sign;
           t.changed[g] = 1;
           const grid = grids?.[g];
@@ -174,10 +182,24 @@ export function selectedSummary<S>(
   return trees.summary as S;
 }
 
-/** Rows a rebuild gathers before weighing their values. */
-const GATHERED = 4096;
+/** Words of 32 ranks holding `ranks` ranks. */
+function wordsOf(ranks: number): number {
+  return (ranks + 31) >> 5;
+}
 
-/** Counts every group again from the bytes, building each tree in one pass. */
+/** Ranks set in a word. */
+function bitCount(word: number): number {
+  let v = word - ((word >>> 1) & 0x55555555);
+  v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
+  return Math.imul((v + (v >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24;
+}
+
+/**
+ * Counts every group again from the bytes: a bit a rank, read in rank
+ * order a chunk at a time (`CHUNK`), then each word's count and the tree
+ * over them, built in place in O(words). Violins weigh each chunk's
+ * selected values as it is read, in rank order.
+ */
 function rebuild(
   t: Trees,
   { rows, starts }: Ordered,
@@ -186,86 +208,126 @@ function rebuild(
   grids: readonly (Grid | undefined)[] | undefined,
 ) {
   followWork.rebuilds++;
-  const { tree, counts } = t;
-  // Selected rows, gathered a chunk at a time without a branch a row; only
-  // theirs of the values are read.
-  const gathered = grids && new Uint32Array(GATHERED);
+  const { bits, tree, counts } = t;
+  bits.fill(0);
+  const gathered = grids ? new Uint32Array(CHUNK) : null;
   for (let g = 0; g + 1 < starts.length; g++) {
-    const [start, n] = [starts[g]!, starts[g + 1]! - starts[g]!];
-    let count = 0;
+    const [start, end] = [starts[g]!, starts[g + 1]!];
     const grid = grids?.[g];
-    if (grid && gathered) {
-      const { lo, step, points } = grid;
-      const weights = new Float64Array(points);
-      const touching = new Uint32Array(points);
-      for (let from = 0; from < n; from += GATHERED) {
-        let m = 0;
-        for (let i = from, end = Math.min(n, from + GATHERED); i < end; i++) {
-          const row = rows[start + i]!;
-          const bit = selected[row]!;
-          tree[start + i] = bit;
-          gathered[m] = row;
-          m += bit;
-        }
-        count += m;
-        // Split as `weigh` splits each.
-        for (let i = 0; i < m; i++) {
-          const at = (values[gathered[i]!]! - lo) / step;
-          const below = Math.max(0, Math.min(points - 2, Math.floor(at)));
-          const part = at - below;
-          if (1 - part > 0) {
-            touching[below]!++;
-            weights[below]! += 1 - part;
-          }
-          if (part > 0) {
-            touching[below + 1]!++;
-            weights[below + 1]! += part;
-          }
-        }
-      }
+    const weights = grid && new Float64Array(grid.points);
+    const touching = grid && new Uint32Array(grid.points);
+    for (let from = start; from < end; from += CHUNK) {
+      const m = pack(
+        rows,
+        selected,
+        bits,
+        from,
+        Math.min(end, from + CHUNK),
+        grid ? gathered : null,
+      );
+      if (grid) weighRows(gathered!, m, values, grid, weights!, touching!);
+    }
+    if (grids) {
       t.weights[g] = weights;
       t.touching[g] = touching;
-    } else {
-      for (let i = 0; i < n; i++) {
-        const bit = selected[rows[start + i]!]!;
-        tree[start + i] = bit;
-        count += bit;
+    }
+  }
+  const words = tree.length;
+  for (let w = 0; w < words; w++) tree[w] = bitCount(bits[w]!);
+  // Each node takes its children's sums, which come before it.
+  for (let i = 1; i <= words; i++) {
+    const parent = i + (i & -i);
+    if (parent <= words) tree[parent - 1]! += tree[i - 1]!;
+  }
+  for (let g = 0; g + 1 < starts.length; g++)
+    counts[g] = prefix(t, starts[g + 1]!) - prefix(t, starts[g]!);
+}
+
+/**
+ * Sets the bits of the selected ranks from `from` to `to`; with
+ * `gathered`, lists their rows there, in rank order, saying how many.
+ */
+function pack(
+  rows: Uint32Array,
+  selected: Uint8Array,
+  bits: Int32Array,
+  from: number,
+  to: number,
+  gathered: Uint32Array | null,
+): number {
+  let m = 0;
+  for (let r = from; r < to; ) {
+    const w = r >> 5;
+    const end = Math.min(to, (w + 1) << 5);
+    let word = 0;
+    for (; r < end; r++) {
+      const row = rows[r]!;
+      const bit = selected[row]!;
+      word |= bit << (r & 31);
+      if (gathered) {
+        gathered[m] = row;
+        m += bit;
       }
     }
-    // Each node takes its children's sums, which come before it: O(n).
-    for (let i = 1; i <= n; i++) {
-      const parent = i + (i & -i);
-      if (parent <= n) tree[start + parent - 1]! += tree[start + i - 1]!;
+    bits[w]! |= word;
+  }
+  return m;
+}
+
+/** Weighs the values of the first `m` rows `gathered` on a grid, as `weigh` splits each. */
+function weighRows(
+  gathered: Uint32Array,
+  m: number,
+  values: ArrayLike<number>,
+  { lo, step, points }: Grid,
+  weights: Float64Array,
+  touching: Uint32Array,
+) {
+  for (let k = 0; k < m; k++) {
+    const at = (values[gathered[k]!]! - lo) / step;
+    const below = Math.max(0, Math.min(points - 2, Math.floor(at)));
+    const part = at - below;
+    if (1 - part > 0) {
+      touching[below]!++;
+      weights[below]! += 1 - part;
     }
-    counts[g] = count;
+    if (part > 0) {
+      touching[below + 1]!++;
+      weights[below + 1]! += part;
+    }
   }
 }
 
-/** Adds `sign` at local index `i` of the tree of `n` nodes from `start`. */
-function add(t: Trees, start: number, n: number, i: number, sign: 1 | -1) {
-  const tree = t.tree;
-  for (let node = i + 1; node <= n; node += node & -node) tree[start + node - 1]! += sign;
+/** Selects (`sign` 1) or leaves (-1) rank `r`. */
+function add(t: Trees, r: number, sign: 1 | -1) {
+  const { bits, tree } = t;
+  bits[r >> 5]! ^= 1 << (r & 31);
+  for (let node = (r >> 5) + 1; node <= tree.length; node += node & -node) tree[node - 1]! += sign;
 }
 
-/** How many of the first `i` of a group's ranks are selected. */
-function prefix(tree: Uint32Array, start: number, i: number): number {
-  let sum = 0;
-  for (let node = i; node > 0; node -= node & -node) sum += tree[start + node - 1]!;
+/** How many of the ranks below `r` are selected. */
+function prefix(t: Trees, r: number): number {
+  const { bits, tree } = t;
+  let sum = r & 31 ? bitCount(bits[r >> 5]! & ~(-1 << (r & 31))) : 0;
+  for (let node = r >> 5; node > 0; node -= node & -node) sum += tree[node - 1]!;
   return sum;
 }
 
-/** The local index of the k-th (from 0) selected rank of a group's tree of `n` nodes from `start`. */
-function kth(tree: Uint32Array, start: number, n: number, k: number): number {
-  let at = 0;
-  let left = k;
-  for (let step = 2 ** Math.floor(Math.log2(Math.max(1, n))); step > 0; step >>= 1) {
+/** The rank of the k-th (from 0) selected rank of all. */
+function kth(t: Trees, k: number): number {
+  const { bits, tree } = t;
+  let [at, left] = [0, k];
+  for (let step = 2 ** Math.floor(Math.log2(Math.max(1, tree.length))); step > 0; step >>= 1) {
     const next = at + step;
-    if (next <= n && tree[start + next - 1]! <= left) {
+    if (next <= tree.length && tree[next - 1]! <= left) {
       at = next;
-      left -= tree[start + next - 1]!;
+      left -= tree[next - 1]!;
     }
   }
-  return at;
+  // Word `at` holds it: its `left`-th set bit.
+  let word = bits[at]!;
+  for (; left > 0; left--) word &= word - 1;
+  return (at << 5) + 31 - Math.clz32(word & -word);
 }
 
 /**
@@ -292,34 +354,24 @@ function weigh(t: Trees, g: number, { lo, step, points }: Grid, value: number, s
 /** Group g's selected values by rank. */
 function ranked(t: Trees, { rows, starts }: Ordered, values: ArrayLike<number>, g: number) {
   const [start, n] = [starts[g]!, starts[g + 1]! - starts[g]!];
-  const { tree } = t;
   const length = t.counts[g]!;
+  /** Selected ranks before the group's. */
+  const before = prefix(t, start);
   const value = (i: number) => values[rows[start + i]!]!;
-  /** The local index of the first of the group's values `before` holds false of. */
-  const first = (before: (value: number) => boolean) => {
+  /** The local index of the first of the group's values `holds` is false of. */
+  const first = (holds: (value: number) => boolean) => {
     let [lo, hi] = [0, n];
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if (before(value(mid))) lo = mid + 1;
+      if (holds(value(mid))) lo = mid + 1;
       else hi = mid;
     }
     return lo;
   };
   return {
     length,
-    at: (k: number) => (k >= 0 && k < length ? value(kth(tree, start, n, k)) : undefined),
-    below: (bound: number) =>
-      prefix(
-        tree,
-        start,
-        first((v) => v < bound),
-      ),
-    above: (bound: number) =>
-      length -
-      prefix(
-        tree,
-        start,
-        first((v) => !(v > bound)),
-      ),
+    at: (k: number) => (k >= 0 && k < length ? values[rows[kth(t, before + k)]!]! : undefined),
+    below: (bound: number) => prefix(t, start + first((v) => v < bound)) - before,
+    above: (bound: number) => length - (prefix(t, start + first((v) => !(v > bound))) - before),
   };
 }

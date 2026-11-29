@@ -257,6 +257,52 @@ describe("memberships", () => {
     expect(membership.count).toBe(Array.from(membership.selected).filter((b) => b === 1).length);
   });
 
+  it("count their rows from the rows that left and joined as a pass counts them", () => {
+    let state = 16_63;
+    const random = () => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 4294967296;
+    };
+    const rows = (count: number) => ({
+      x: Float64Array.from({ length: count }, () => random() * 100),
+    });
+    // Past 2,000 rows, appends drop rows from the front.
+    const source = untyped(rows(1_500), { maxRows: 2_000 });
+    const store = selectionStore(source);
+    const membership = membershipOf(store, "c");
+    const follower = reader(membership);
+    let at = 20;
+    let held = new RowSet(source);
+    for (let step = 0; step < 200; step++) {
+      const r = random();
+      if (r < 0.5) {
+        // A brush moving a little, or past an eighth of the rows at once.
+        at = (at + (random() < 0.9 ? 1 : 37)) % 70;
+        store.set(
+          "c",
+          selectWhere(
+            col("x")
+              .ge(at)
+              .and(col("x").le(at + 20)),
+          ),
+        );
+      } else if (r < 0.7) {
+        held = held.copy();
+        const row = Math.floor(random() * source.length);
+        if (held.has(row)) held.delete(row);
+        else held.add(row);
+        store.set("c", selectRows(held));
+      } else if (r < 0.75) store.set("c", null);
+      else if (r < 0.9) source.append(rows(1 + Math.floor(random() * 40)) as never);
+      else store.set("c", selectWhere(true));
+      follower.read();
+      const bytes = membership.selected;
+      let counted = 0;
+      for (let p = 0; p < bytes.length; p++) counted += bytes[p]!;
+      expect(membership.count, `step ${step}`).toBe(counted);
+    }
+  });
+
   it("hold their changes only once a reader asked for them", () => {
     const source = untyped({ x: Float64Array.from({ length: 1000 }, (_, i) => i) });
     const store = selectionStore(source);

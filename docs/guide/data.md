@@ -715,7 +715,7 @@ tables grow past it later stops highlighting them, reports it through
 `onError` (phase `"render"`), and says so in its text alternative.
 Summaries of the bound table following its channel's changes (a
 histogram's or layout mark's item for each row, 4 bytes; a box plot's or
-boxen plot's ranks and trees, 12 bytes a row; a violin's as a box plot's
+boxen plot's ranks and trees, about 8 bytes a row; a violin's as a box plot's
 and its groups' weights) keep theirs in what the routes leave of the
 budget, and never refuse the chart: past it they count the selected rows
 by a pass each change and report it once ([How marks

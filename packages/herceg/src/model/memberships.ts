@@ -99,7 +99,8 @@ export interface Transition {
 
 /** What a membership tells of its transitions: membership-changes.ts's history. */
 export interface TransitionLog {
-  hear(transition: Transition): void;
+  /** Takes a transition; where it listed the rows that left and joined, says how many more rows joined than left. */
+  hear(transition: Transition): number | undefined;
 }
 
 /** Memberships by store and channel, while some consumer holds them. */
@@ -289,6 +290,7 @@ export class Membership {
       updated !== null &&
       fieldsOf(selection.expression).some((field) => fields.includes(field));
     const rewrite = rebuild || selection !== this.#held || reads;
+    const counted = this.#count;
     if (rewrite) {
       // Rows already there may change: a new array, left to readers of the old one.
       // Rows at the same place in a word of both arrays compare four at a time.
@@ -348,7 +350,7 @@ export class Membership {
     this.#rowOffset = table.rowOffset;
     this.#length = length;
     this.#modified = table.modifiedVersion;
-    this.#log?.hear({
+    const more = this.#log?.hear({
       from,
       to: this.#revision,
       rebuild,
@@ -365,6 +367,8 @@ export class Membership {
       updated,
       fields: updated ? fields : [],
     });
+    // Rows that left and joined, listed, count the rows selected without a pass.
+    if (rewrite && counted >= 0 && more !== undefined) this.#count = counted + more;
   }
 }
 
