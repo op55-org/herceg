@@ -115,7 +115,8 @@ framework's runtime out, as an application already ships it.
   controls), not what this chart downloads.
 - **Herceg-only entries.** `herceg-bar`, `herceg-area`, `herceg-scatter`,
   `herceg-heatmap`, `herceg-contour`, and `herceg-segment` track what each
-  mark adds.
+  mark adds, and `herceg-react-line-hydrated` what hydrating a server
+  snapshot adds to the React line chart.
   `herceg-grid`, `herceg-grid-pivot`, and `herceg-grid-remote` mount grids;
   `herceg-pivot` pivots without a DOM; `herceg-pdf`, `herceg-pdf-fonts`,
   `herceg-pdf-document` (a two-chart A4 report), `herceg-spec-pdf` (one

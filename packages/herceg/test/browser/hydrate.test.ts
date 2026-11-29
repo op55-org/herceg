@@ -213,6 +213,44 @@ describe("hydrateChart", () => {
     again.destroy();
   });
 
+  it("tells the console of a refused hydration without onError, as of the chart's own errors", async () => {
+    const initial = renderToSnapshot(options(), { width: 640, height: 320, idPrefix: "unheard" });
+    const refused = hydration({ ...initial, version: 2 as 1 });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      host.innerHTML = initial.html;
+      const chart = refused.hydrate(host, options());
+      expect(logged).toHaveBeenCalledTimes(1);
+      const [error] = logged.mock.calls[0]!;
+      expect(error).toBeInstanceOf(ChartError);
+      expect((error as ChartError).code).toBe("load-failed");
+      expect(host.firstElementChild).toBe(chart.root);
+      // The chart mounted afresh draws, and reports nothing more.
+      await chart.ready;
+      expect(logged).toHaveBeenCalledTimes(1);
+      chart.destroy();
+      // The chart's own errors, with no onError or "error" listener, go there too.
+      const twice = [0, 1].map(() =>
+        line(table({ t: [0, 1], v: [1, 2] }), { x: "t", y: "v", id: "a" }),
+      );
+      const broken = createChart(host, { marks: twice });
+      await expect(broken.ready).rejects.toBeInstanceOf(ChartError);
+      expect(logged).toHaveBeenCalledTimes(2);
+      expect(logged.mock.calls[1]![0]).toBeInstanceOf(ChartError);
+      broken.destroy();
+      // Heard by onError, the console is not told.
+      logged.mockClear();
+      host.innerHTML = initial.html;
+      const heard: ChartError[] = [];
+      const again = refused.hydrate(host, { ...options(), onError: (e) => heard.push(e) });
+      expect(heard).toHaveLength(1);
+      expect(logged).not.toHaveBeenCalled();
+      again.destroy();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   it("makes the pointer's overlay at its first hover, held while the controller loads", async () => {
     const initial = renderToSnapshot(options(), { width: 640, height: 320, idPrefix: "first" });
     host.innerHTML = initial.html;

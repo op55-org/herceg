@@ -47,6 +47,7 @@ const ENTRY_PACKAGES: Record<string, string> = {
   "herceg-contour": "herceg",
   "herceg-segment": "herceg",
   "herceg-react-line": "@herceg/react",
+  "herceg-react-line-hydrated": "@herceg/react",
   "herceg-react-grid": "@herceg/react",
   "herceg-react-grid-remote": "@herceg/react",
   "herceg-react-grid-pivot": "@herceg/react",
@@ -87,6 +88,7 @@ interface Bundle {
 /** Frameworks are shared by the whole application, so adapter entries leave them out. */
 const FRAMEWORKS: Record<string, string[]> = {
   "herceg-react-line": ["react", "react-dom", "react/jsx-runtime"],
+  "herceg-react-line-hydrated": ["react", "react-dom", "react/jsx-runtime"],
   "herceg-react-grid": ["react", "react-dom", "react/jsx-runtime"],
   "herceg-react-grid-remote": ["react", "react-dom", "react/jsx-runtime"],
   "herceg-react-grid-pivot": ["react", "react-dom", "react/jsx-runtime"],
