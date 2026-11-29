@@ -57,8 +57,9 @@ export class Tooltip {
     this.element = document.createElement("div");
     // The live region announces what the tooltip shows; read here too, it would repeat it.
     this.element.setAttribute("aria-hidden", "true");
+    // Rows start at the box's start whatever the page aligns (app templates center text).
     this.element.style.cssText =
-      "position:absolute;left:0;top:0;pointer-events:none;display:none;white-space:nowrap;padding:8px 10px;border-radius:8px;line-height:1.4;z-index:1;font-variant-numeric:tabular-nums";
+      "position:absolute;left:0;top:0;pointer-events:none;display:none;white-space:nowrap;padding:8px 10px;border-radius:8px;line-height:1.4;z-index:1;font-variant-numeric:tabular-nums;text-align:start";
   }
 
   /**

@@ -1,9 +1,9 @@
 # React, Vue, and Svelte
 
-`@herceg/react`, `@herceg/vue` (Vue 3), and `@herceg/svelte` (Svelte 5) are
-thin adapters over the same engine: a `<Chart>` component whose props are
-the chart's options and whose children are mark components. Data updates
-bypass the framework entirely.
+`@herceg/react` (React 19), `@herceg/vue` (Vue 3), and `@herceg/svelte`
+(Svelte 5) are thin adapters over the same engine: a `<Chart>` component
+whose props are the chart's options and whose children are mark
+components. Data updates bypass the framework entirely.
 
 - [A chart](#a-chart)
 - [Marks as components](#marks-as-components)
@@ -600,6 +600,31 @@ const initial = renderToSnapshot({ title: "Request latency", marks }, { width: 6
 
 // Component, rendered on the server and hydrated in the browser:
 <Chart title="Request latency" marks={marks} width={640} height={320} initial={hydration(initial)} />;
+```
+
+In Next.js's App Router, `<Chart>` is a client component: put it in a
+module marked `"use client"` (in a server component it fails where React's
+hooks do). The server component makes the snapshot and passes it as a
+prop, which it can since a snapshot is JSON; tables and marks cannot pass,
+so build them in a module both import. In SvelteKit, a `+page.server.ts`
+`load` returns the snapshot and the page passes
+`initial={hydration(data.initial)}`.
+
+```tsx
+// latency.ts, imported by both:
+export const marks = [line(metrics, { x: "time", y: ["p50", "p99"] })];
+
+// latency-chart.tsx:
+"use client";
+export function LatencyChart({ initial }: { initial: ChartSnapshot }) {
+  return <Chart title="Request latency" marks={marks} width={640} height={320} initial={hydration(initial)} />;
+}
+
+// page.tsx, a server component:
+export default function Page() {
+  const initial = renderToSnapshot({ title: "Request latency", marks }, { width: 640, height: 320, idPrefix: "latency" });
+  return <LatencyChart initial={initial} />;
+}
 ```
 
 `initial` is read when the chart mounts; later values are not. A snapshot of

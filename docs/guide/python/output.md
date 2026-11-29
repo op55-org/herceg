@@ -205,16 +205,27 @@ templates `herceg_assets(nonce=None)` and `herceg_chart(chart, id=None,
 nonce=None, data_url=None)`:
 
 ```python
+from flask import Flask, render_template
 from herceg.flask import init_app
 
 app = Flask(__name__)
 init_app(app)
+
+
+@app.get("/")
+def index():
+    return render_template("index.html", chart=hg.line(df, x="time", y="latency"))
 ```
 
 ```jinja
-<head>{{ herceg_assets(nonce=csp_nonce) }}</head>
-<body>{{ herceg_chart(chart, id="latency", nonce=csp_nonce) }}</body>
+{# templates/index.html #}
+<head>{{ herceg_assets() }}</head>
+<body>{{ herceg_chart(chart, id="latency") }}</body>
 ```
+
+Under a Content Security Policy, pass the page's nonce to both,
+`herceg_assets(nonce=g.nonce)` where the application keeps it in `g`; a
+nonce that is not base64 text is refused.
 
 Fragments and tags are safe for Jinja's and Django's templates (the
 `__html__` protocol), so they need no `|safe`.

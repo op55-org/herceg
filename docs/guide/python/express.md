@@ -18,6 +18,7 @@ Streamlit like any other chart.
 import numpy as np
 import herceg.express as hx
 
+# The data are Seaborn's examples: tips = seaborn.load_dataset("tips"), and so on.
 hx.barplot(tips, x="day", y="total_bill", series="sex", estimator=np.median)
 hx.lineplot(fmri, x="timepoint", y="signal", series="event", errorbar=("se", 1))
 hx.pointplot(fmri, x="timepoint", y="signal", units="subject")  # repeated measures

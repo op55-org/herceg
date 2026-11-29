@@ -113,7 +113,7 @@
     "axe-core": "^4.14.0"
   },
   "engines": {
-    "node": ">=22.12"
+    "node": ">=20"
   },
   "keywords": [
     "charts",

@@ -97,6 +97,20 @@ describe("the tooltip", () => {
     ).toBe("none");
   });
 
+  it("starts its rows' text at their start in a page that centers text", async () => {
+    // As app templates do (Vite's React and Vue templates center their root).
+    host.style.textAlign = "center";
+    const chart = await mount({
+      marks: [line(requests(), { x: "t", y: ["p99", "requests"] })],
+    });
+    hover(chart, 1);
+    const [, point] = box(chart)!.children as unknown as HTMLElement[];
+    const label = point!.children[1] as HTMLElement;
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    expect(range.getBoundingClientRect().left).toBeCloseTo(label.getBoundingClientRect().left, 0);
+  });
+
   it("shows content of the application's own in its box, as text or a node", async () => {
     const seen: Inspection[] = [];
     const chart = await mount({
