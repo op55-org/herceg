@@ -24,6 +24,14 @@ export interface Follower {
 /** Releases what followers hold of histories once they are collected. */
 const released = /* @__PURE__ */ new FinalizationRegistry<() => void>((release) => release());
 
+/**
+ * Rows a count from scratch reads a call, a multiple of 32: such counts
+ * run once in many frames, and engines optimize a function called often
+ * sooner than one long loop called rarely, much of which would run
+ * unoptimized each time.
+ */
+export const CHUNK = 4096;
+
 /** Work summaries' counts did, for tests and benchmarks: rows moved by changes, and counts from scratch. */
 export const followWork = { moved: 0, rebuilds: 0 };
 

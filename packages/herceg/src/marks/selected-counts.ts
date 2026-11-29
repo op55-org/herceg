@@ -13,7 +13,7 @@
 
 import type { addCompensated } from "../data/compensated.ts";
 import type { Membership } from "../model/memberships.ts";
-import { changesOf, counted, type Follower, followWork } from "./selection-changes.ts";
+import { CHUNK, changesOf, counted, type Follower, followWork } from "./selection-changes.ts";
 
 /** Compensated sums, handed over as the chunk loads (`use` in selection-followers.ts). */
 let compensated: typeof addCompensated;
@@ -189,10 +189,32 @@ export function selectedCounts(
 function recount(counts: Counts, items: CountedRows, slot: Int32Array, selected: Uint8Array) {
   for (const array of [counts.rows, counts.high, counts.low, counts.error]) array.fill(0);
   followWork.rebuilds++;
+  if (!items.weight) {
+    // Rows of no weight count 1 each, exactly as summed: counted without a
+    // branch a row, a chunk a call.
+    const counted = new Uint32Array(items.items + 1);
+    for (let from = 0; from < slot.length; from += CHUNK)
+      tally(slot, selected, counted, from, Math.min(slot.length, from + CHUNK));
+    counts.rows.set(counted.subarray(1));
+    counts.high.set(counted.subarray(1));
+    return;
+  }
   for (let position = 0; position < slot.length; position++) {
     const item = slot[position]!;
     if (item >= 0 && selected[position]) add(counts, items, item, position, 1);
   }
+}
+
+/** Adds the selected rows of positions `from` to `to` to their items' counts: item i's at `counted[i + 1]`, rows in no item at 0. */
+function tally(
+  slot: Int32Array,
+  selected: Uint8Array,
+  counted: Uint32Array,
+  from: number,
+  to: number,
+) {
+  for (let position = from; position < to; position++)
+    counted[slot[position]! + 1]! += selected[position]!;
 }
 
 /** Counts a row in or out of its item. */

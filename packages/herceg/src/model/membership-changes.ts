@@ -217,7 +217,7 @@ export class MembershipHistory implements TransitionLog {
     );
   }
 
-  hear(t: Transition): void {
+  hear(t: Transition): number | undefined {
     const left: number[] = [];
     const joined: number[] = [];
     const allowance = Math.max(16, t.length >> 3);
@@ -240,6 +240,7 @@ export class MembershipHistory implements TransitionLog {
       updated: t.updated,
       fields: t.fields,
     });
+    return listed ? joined.length - left.length : undefined;
   }
 
   /** Keeps a transition, letting the oldest go past an eighth of the rows' positions (and `STEPS` transitions). */
@@ -306,7 +307,9 @@ function diff(t: Transition, left: number[], joined: number[], allowance: number
 /**
  * Which words of `a` differ from `b`'s, a bit each, or null once more than
  * `allowance` of their bytes do. Without a branch a word: brushed rows'
- * changes scatter, and a branch on them mispredicts.
+ * changes scatter, and a branch on them mispredicts. A membership's bytes
+ * are 0 or 1, so the bytes of two words' exclusive or are 1 where they
+ * differ, and their sum (gathered in the top byte) counts them.
  */
 function differing(a: Uint32Array, b: Uint32Array, allowance: number): Uint32Array | null {
   const bits = new Uint32Array((a.length + 31) >> 5);
@@ -315,12 +318,7 @@ function differing(a: Uint32Array, b: Uint32Array, allowance: number): Uint32Arr
     const end = Math.min(a.length, w + 32);
     let mask = 0;
     for (let k = 0; w < end; w++, k++) {
-      // Each byte's bits folded into its lowest: 1 for a byte that differs.
-      let d = a[w]! ^ b[w]!;
-      d |= d >>> 4;
-      d |= d >>> 2;
-      d |= d >>> 1;
-      d &= 0x01010101;
+      const d = a[w]! ^ b[w]!;
       mask |= +(d !== 0) << k;
       bytes += Math.imul(d, 0x01010101) >>> 24;
     }

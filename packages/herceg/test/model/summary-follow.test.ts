@@ -275,6 +275,50 @@ describe.each(FAMILIES)("$name following a store's selection", (family) => {
   });
 });
 
+describe.each(FAMILIES)("$name at the bound of counting anew", (family) => {
+  it("draws as a pass does with an eighth of the rows changed, and one more", () => {
+    const random = seeded(family.name.length * 104729 + 3);
+    const columns = rowsOf(random, 4_000);
+    const source = table({
+      ...columns,
+      g: category(columns.g),
+      s: category(columns.s),
+    }) as unknown as Table;
+    const { store, check } = charts(source, family);
+    // The rows selected, oldest first: changes take from the front and add rows not selected yet.
+    const held: number[] = Array.from({ length: 1_000 }, (_, row) => row);
+    let next = held.length;
+    const select = () => {
+      const rows = new RowSet(source);
+      for (const row of held) rows.add(row);
+      store.set("focus", selectRows(rows));
+    };
+    const change = (rows: number) => {
+      held.splice(0, rows >> 1);
+      for (let k = rows >> 1; k < rows; k++) held.push(next++);
+      select();
+    };
+    select();
+    check("the first frame, a pass");
+    change(10);
+    check("the first change, counted anew");
+    // An eighth of 4,000 rows is 500: the history lists so many, and summaries move them.
+    for (const [rows, anew] of [
+      [500, false],
+      [501, true],
+      [499, false],
+    ] as const) {
+      const [moved, rebuilds] = [followWork.moved, followWork.rebuilds];
+      change(rows);
+      check(`${rows} rows changed`);
+      if (anew) {
+        expect(followWork.rebuilds, `${rows} rows changed`).toBeGreaterThan(rebuilds);
+        expect(followWork.moved, `${rows} rows changed`).toBe(moved);
+      } else expect(followWork.moved - moved, `${rows} rows changed`).toBeGreaterThanOrEqual(rows);
+    }
+  });
+});
+
 describe("faceted summaries following a store's selection", () => {
   const faceted = ["histogram", "weighted histogram", "box plot", "violin"];
   it.each(
@@ -359,8 +403,8 @@ describe("summaries' indexes within a binding's budget", () => {
       }
       return [followWork.moved - before[0]!, followWork.rebuilds - before[1]!];
     };
-    // Two box plots' ranks, orders, and trees, 12 B a row each, are past 16 B a row with the
-    // membership: the chart is made, and draws by a pass.
+    // Two box plots' ranks, orders, and trees, about 8.25 B a row each, are past 16 B a row
+    // with the membership: the chart is made, and draws by a pass.
     store.set("focus", selectWhere(col("y").lt(300)));
     const model = chart(undefined, true);
     draw(model);
@@ -368,7 +412,7 @@ describe("summaries' indexes within a binding's budget", () => {
     expect(errors.map((e) => [(e as { phase?: string }).phase, e.message])).toEqual([
       [
         "render",
-        'rowSelection budget: highlighting boxplot (mark 0) of "sales" as its selection changes needs 2.5 MiB of indexes, past 1.5 MiB (16 bytes a row of "sales"); it counts the selected rows by a pass instead; give a larger budget to follow the changes, or accept the pass',
+        'rowSelection budget: highlighting boxplot (mark 0) of "sales" as its selection changes needs 1.7 MiB of indexes, past 1.5 MiB (16 bytes a row of "sales"); it counts the selected rows by a pass instead; give a larger budget to follow the changes, or accept the pass',
       ],
     ]);
     // A larger budget follows the changes.
@@ -388,7 +432,7 @@ describe("summaries' indexes within a binding's budget", () => {
   it("check the budget of the configuration drawn, as it changes", () => {
     const source = rows(2_000);
     const store = selectionStore(source);
-    const selection = rowSelection({ store, channel: "focus", budget: 40_000 });
+    const selection = rowSelection({ store, channel: "focus", budget: 30_000 });
     const errors: Error[] = [];
     const config = (marks: ChartMark[]) => ({ marks, rowSelection: selection });
     const model = new ChartModel(config([boxplot(source, { x: "g", y: "x" })]));
@@ -401,7 +445,7 @@ describe("summaries' indexes within a binding's budget", () => {
     store.set("focus", selectWhere(col("y").lt(310)));
     draw();
     expect(errors).toEqual([]);
-    // Two box plots keep 48,000 bytes, past 40,000: they count by a pass.
+    // Two box plots keep 33,008 bytes, with the membership's 3,500 past 30,000: they count by a pass.
     model.update(
       config([boxplot(source, { x: "g", y: "x" }), boxplot(source, { x: "g", y: "y" })]),
     );
@@ -472,8 +516,8 @@ describe("summaries' indexes within a binding's budget", () => {
     }) as unknown as Table;
     const mark = violin(source, { x: "g", y: "y", series: "s" });
     const before = (mark as unknown as { selectionIndexes(): number }).selectionIndexes();
-    // Ten groups' grids of at least 100 points, 12 bytes each, besides the rows' 12 B.
-    expect(before).toBe(12 * 20 + 12 * 100 * 10);
+    // Ten groups' grids of at least 100 points, 12 bytes each, besides the rows' 8 B and a word's 8 B.
+    expect(before).toBe(8 * 20 + 8 + 12 * 100 * 10);
     expect(
       () =>
         new ChartModel({
@@ -486,9 +530,9 @@ describe("summaries' indexes within a binding's budget", () => {
   it("count by a pass past the budget they share with routes through lineage, which highlight on", () => {
     const source = rows(2_000);
     const store = selectionStore(source);
-    // At 4,000 rows the box plot alone keeps 55 KB with the membership, within 55,000 bytes; with the
-    // bar's lineage, about 1 KB more.
-    const selection = rowSelection({ store, channel: "focus", budget: 55_000, lineage });
+    // At 4,000 rows the box plot alone keeps 40,000 bytes with the membership, within 40,000; with
+    // the bar's lineage, about 1 KB more.
+    const selection = rowSelection({ store, channel: "focus", budget: 40_000, lineage });
     const means = groupRows(rowView(source), { by: ["g"], ops: { average: mean("x") } });
     const errors: Error[] = [];
     const model = new ChartModel({
@@ -537,7 +581,7 @@ describe("summaries' indexes within a binding's budget", () => {
   it("counts anew, saying so once, once rows appended pass the budget", () => {
     const source = rows(2_000);
     const store = selectionStore(source);
-    const selection = rowSelection({ store, channel: "focus", budget: 40_000 });
+    const selection = rowSelection({ store, channel: "focus", budget: 30_000 });
     const errors: Error[] = [];
     const model = new ChartModel({
       marks: [boxplot(source, { x: "g", y: "x" })],
@@ -565,7 +609,7 @@ describe("summaries' indexes within a binding's budget", () => {
     expect(errors.map((e) => [(e as { phase?: string }).phase, e.message])).toEqual([
       [
         "render",
-        "rowSelection budget: highlighting boxplot (mark 0) of the bound table as its selection changes needs 0.1 MiB of indexes, past 0.0 MiB (its budget); it counts the selected rows by a pass instead; give a larger budget to follow the changes, or accept the pass",
+        "rowSelection budget: highlighting boxplot (mark 0) of the bound table as its selection changes needs 0.0 MiB of indexes, past 0.0 MiB (its budget); it counts the selected rows by a pass instead; give a larger budget to follow the changes, or accept the pass",
       ],
     ]);
     // Past it, the box plot keeps no trees: its rows are counted anew, not moved.

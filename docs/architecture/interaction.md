@@ -949,8 +949,10 @@ showing one channel share it however often the channel is set.
   past that, the oldest go, and their readers rebuild. Readers hold the
   history (`hold()`); once the last lets go, it stops listening and
   readers of older cursors rebuild.
-- **Counts.** The membership keeps its selected count, counted again only
-  after a rewrite, so descriptions read it.
+- **Counts.** The membership keeps its selected count, so descriptions
+  read it each frame: across a rewrite its history listed, the count moves
+  by the rows that joined less those that left (`hear` says how many);
+  after any other rewrite it is counted again when next read.
 
 **Coverage** (`model/coverage.ts`, `coverageOf`) is what a channel holds of
 each target's [contributors](data.md#contributors) through a relation:
@@ -995,7 +997,21 @@ without a hold keeps them until the coverage is collected.
   stale by any change to the target and worked out again from its selected
   contributors, in the producer's order, when read (once a frame), as the
   aggregate works them out (sample deviations, quantiles by the
-  documented rule, distinct finite values, first and last in order). With
+  documented rule, distinct finite values, first and last in order).
+  Quantiles sort a touched group's selected values again, so a brush
+  step that touches every group reads every contributor (about 15 ms a
+  step for 1,000 groups of a million rows in Node). Where that is too
+  slow, an index per partition relation would make it O(log) a changed
+  row: each group's contributors sorted by value once (shared by channels
+  and by the median and quartiles of one field), with a bit a rank and a
+  Fenwick tree over 32-rank words per channel, as box plots keep
+  (`marks/rank-trees.ts`). A changed row's rank is found either by an
+  inverse (4 bytes a source row more, about 8.25 a row in all) or by a
+  binary search of its group for its value and position (about 4.25 a
+  row). Either is built on repeated reads of a stable order, invalidated
+  by appends, drops, edits of the field, new groups, and relation
+  revisions, loaded lazily, and counted against the binding's budget;
+  relations that are not partitions would keep sorting. With
   none selected a sum or distinct count is 0, any other statistic NaN.
 - **Targets of one row each** (a filter's output) read the membership
   directly and keep nothing.
@@ -1044,17 +1060,23 @@ its table's channel holds a selection.
     accuracy; an item all of whose rows are selected reads the whole's.
   - Box plots, boxen, and violins (`marks/rank-trees.ts`) keep each row's
     rank in its group's sorted order (4 bytes a row, shared by every
-    membership of the summary) and per membership a Fenwick tree over the
-    ranks (4 bytes a row): quartiles and letter values are k-th selected
-    values by binary lifting, fences' outliers counts below and above.
+    membership of the summary) and per membership a bit a rank with a
+    Fenwick tree over the counts of each word of 32 ranks (a quarter of a
+    byte a row): quartiles and letter values are k-th selected values by
+    binary lifting and a search within the word, fences' outliers counts
+    below and above.
     Violins also keep each group's linearly binned weights on the whole's
     grid (at most 512 points), with a count of rows feeding each point so
     an emptied point is exactly 0, and estimate a changed group's density
     once a frame (one convolution).
   - A change of more than an eighth of the rows, a dropped or reset table,
     a new summary (rows appended into a box plot's groups make its order
-    again), or histories not loaded yet count from the bytes, about as a
-    pass would. Facet panels' summaries count anew each frame, keeping
+    again), or histories not loaded yet count from the bytes, for less
+    than a pass costs: a histogram's rows by item without a branch a row,
+    rank trees' bits in rank order, a violin's weights in the same pass.
+    These counts read a chunk of rows a call (`CHUNK`), since they run
+    once in many frames and an engine optimizes a function called often
+    sooner than a long loop called rarely. Facet panels' summaries count anew each frame, keeping
     nothing a panel. `followWork` counts rows
     moved and counts made again, for tests and benchmarks.
 - Layout marks highlight through their frame (`LayoutFrame.selected`): maps

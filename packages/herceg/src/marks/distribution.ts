@@ -466,11 +466,13 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
   readonly summaryBudget = SUMMARY_BUDGET;
   /**
    * Each row's rank (4 B a row of the table) and the rows in order (4 B a
-   * row with a value), and a channel's tree over them (4 B more), kept once
-   * a store selection changes; violins' grids add 12 B a point a group.
+   * row with a value), and a channel's bits and tree over them (8 B a word
+   * of 32 ranks), kept once a store selection changes; violins' grids add
+   * 12 B a point a group.
    */
   selectionIndexes(): number {
-    return 4 * this.table.length + 8 * rowCount(this.rows()) + 12 * this.gridPoints();
+    const ranked = rowCount(this.rows());
+    return 4 * this.table.length + 4 * ranked + 8 * Math.ceil(ranked / 32) + 12 * this.gridPoints();
   }
 
   /** The grid each group's selected values are weighed on as they change (violins' densities); none by default. */

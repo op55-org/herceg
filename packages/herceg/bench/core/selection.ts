@@ -117,12 +117,45 @@ export async function run(): Promise<void> {
       chart.scene(estimateText, true);
     });
   }
+  // Brush jumps, as a brush moved far at once: each step changes more than
+  // an eighth of the rows (the cycle's jump back to its start), so that
+  // summaries count again from the bytes rather than move the rows.
+  let jumps = 0;
+  const jumpBrush = () => {
+    const a = jumps++ % 2 === 0 ? 10 : 29;
+    focus.set(
+      "brush",
+      selectWhere(
+        col("x")
+          .ge(a)
+          .and(col("x").le(a + 30))
+          .and(col("y").ge(20).and(col("y").le(60))),
+      ),
+    );
+  };
+  for (const [name, chart] of alone.slice(1)) {
+    jumpBrush();
+    chart.scene(estimateText, true);
+    measured(`row selection: brush jump past an eighth of 1M points, ${name} alone`, () => {
+      jumpBrush();
+      chart.scene(estimateText, true);
+    });
+  }
   const brushMembership = membershipOf(focus as never, "brush");
   measure(
     "row selection: brush 1M points, membership alone",
     () => {
       moveBrush();
       void brushMembership.selected;
+    },
+    STEPS,
+  );
+  // With its count, which a chart's text alternative reads each frame ("42 of 120 rows selected").
+  measure(
+    "row selection: brush 1M points, membership and its count",
+    () => {
+      moveBrush();
+      void brushMembership.count;
     },
     STEPS,
   );

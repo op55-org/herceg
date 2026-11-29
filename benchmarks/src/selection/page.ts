@@ -104,6 +104,8 @@ function brush(): void {
 interface Step {
   /** The brush's write, then the charts' part of the next frame, ms. */
   ms: number;
+  /** The brush jumped back to the start of its cycle, changing more than an eighth of the rows. */
+  jump: boolean;
   /** Rows summaries moved by changes, and counts they made again (null where the tree has no counters). */
   moved: number | null;
   rebuilds: number | null;
@@ -116,6 +118,7 @@ async function work(steps: number): Promise<Step[]> {
     await nextFrame();
     const counted = followWork();
     const before = counted && { ...counted };
+    const jump = place % 20 === 0;
     const start = performance.now();
     brush();
     const written = performance.now();
@@ -126,6 +129,7 @@ async function work(steps: number): Promise<Step[]> {
     const after = followWork();
     out.push({
       ms: written - start + drawn,
+      jump,
       moved: after && before ? after.moved - before.moved : null,
       rebuilds: after && before ? after.rebuilds - before.rebuilds : null,
     });
