@@ -104,6 +104,22 @@ let importPicking = (): Promise<PickModule> => import("../model/pick.ts");
 export const loadPicking = (): Promise<PickModule> =>
   importPicking().then((module) => (picking = module));
 
+/** Pickers by the kit they read with (see `pickerOf`). */
+const pickers = new WeakMap<PickKit, Picker>();
+
+/**
+ * The picker of `module` for `kit`, made once: it keeps nothing of a
+ * chart's, so a page's charts share it rather than keep about 1 KB each.
+ */
+function pickerOf(module: PickModule, kit: PickKit): Picker {
+  const made = pickers.get(kit);
+  // Picking loaded again (see `forgetPicking`) picks with its own.
+  if (made instanceof module.Picker) return made;
+  const picker = new module.Picker(kit);
+  pickers.set(kit, picker);
+  return picker;
+}
+
 /**
  * For this package's tests: charts made after this load picking again, as
  * the page's first, through `load`.
@@ -1509,7 +1525,7 @@ export class Interaction {
   }
 
   #usePicking(module: PickModule): void {
-    this.#picking = { module, picker: new module.Picker(this.#kit) };
+    this.#picking = { module, picker: pickerOf(module, this.#kit) };
     // Clicks that select rows pick as events do (model/selected-rows.ts).
     this.#host.model.picker = (x, y, accept) => this.#pick(x, y, accept);
   }
