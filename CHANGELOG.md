@@ -288,7 +288,9 @@ frame, so a listener that changes what it reads every time runs once a
 frame. Where data changed since the frame on screen, the pointer is read
 after its draw, as before. React's `onHover`, Vue's `@hover`, and Svelte's
 `onhover` are the same listeners: what they change in a table or through
-the chart's handle draws with the move.
+the chart's handle draws with the move. A chart listening to `hover` keeps
+about 0.2 KB for it, not 1.1 KB: a page's charts share what picks the
+pointer's target.
 
 `anchor(chart, element, { at, side, align, offset, panel, fit })` holds
 an element of the application (a button, a popover) at a place in the
