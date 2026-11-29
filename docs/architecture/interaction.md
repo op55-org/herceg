@@ -364,7 +364,8 @@ rerun, a widget drawn again) takes its state back:
 identity; `restoreViewportState` (`herceg/web`) gives a new chart the
 views of instances it draws again and fits the others, as one transaction
 of cause `"options"`. `visibilityState` and `restoreVisibility`
-(`herceg/spec`) do the same for hidden series.
+(`dom/restore-visibility.ts`, which Python's bundles import) do the same
+for hidden series.
 
 ## Brushes
 

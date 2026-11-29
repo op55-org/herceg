@@ -11,7 +11,7 @@ condition they meet, which rows appended later meet too.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 from typing import Any, Literal
 
 import numpy as np
@@ -47,7 +47,7 @@ class SelectionBinding:
     total the channel holds, through its lineage; ``budget`` caps the bytes
     of the indexes this takes (16 per row of the table by default), beyond
     which highlighting stops and the chart says so. Views of the data that
-    follow its channels (``hg.view(data, selection=hg.Channels(...))``)
+    follow its channels (``hg.row_view(data, selection=hg.Channels(...))``)
     show only the rows those hold.
     ``fields`` are more of its columns to send with the chart than its
     marks read, so that conditions set from Python (``widget.row_selection
@@ -59,6 +59,7 @@ class SelectionBinding:
     """
 
     channel: str
+    _: KW_ONLY
     events: Sequence[Gesture] = GESTURES
     effect: Literal["highlight", "none"] = "highlight"
     data: Any = field(default=None, repr=False)
@@ -136,11 +137,13 @@ class SelectionBinding:
         terms: rows by position among the data's `length` rows, when known."""
         selection, buffers = encode(self.selection, length, "SelectionBinding selection")
         if selection is None:
-            return RowSelection(self.channel, data)
+            return RowSelection(channel=self.channel, data=data)
         if selection["kind"] == "predicate":
-            return RowSelection(self.channel, data, condition=Expr(selection["expression"]))
+            return RowSelection(
+                channel=self.channel, data=data, condition=Expr(selection["expression"])
+            )
         rows = np.frombuffer(buffers[0], dtype="<u4").astype(np.int64)
-        return RowSelection(self.channel, data, rows=rows)
+        return RowSelection(channel=self.channel, data=data, rows=rows)
 
 
 def bindings(value: Any) -> tuple[SelectionBinding, ...]:
@@ -177,6 +180,7 @@ class RowSelection:
     object given to the chart or the mark.
     """
 
+    _: KW_ONLY
     channel: str
     data: Any = field(repr=False)
     rows: np.ndarray | None = None
@@ -214,20 +218,22 @@ def decode(
     if not isinstance(channel, str):
         raise ValueError(f"a channel's name, not {channel!r}")
     if selection is None:
-        return RowSelection(channel, data)
+        return RowSelection(channel=channel, data=data)
     if not isinstance(selection, dict):
         raise ValueError(f"a selection, not {selection!r}")
     if selection.get("kind") == "predicate":
-        return RowSelection(channel, data, condition=Expr(selection.get("expression")))
+        return RowSelection(channel=channel, data=data, condition=Expr(selection.get("expression")))
     if selection.get("kind") != "rows" or not buffers:
         raise ValueError(f"a selection of rows or a condition, not {selection!r}")
     identities = np.frombuffer(memoryview(buffers[0]).cast("B"), dtype="<f8")
     if selection.get("generation") != generation:
         raise ValueError("rows of data replaced since")
     if ordered is not None:
-        return RowSelection(channel, data, rows=ordered(identities.astype(np.int64)))
+        return RowSelection(channel=channel, data=data, rows=ordered(identities.astype(np.int64)))
     positions = identities.astype(np.int64) - base
-    return RowSelection(channel, data, rows=positions[(positions >= 0) & (positions < length)])
+    return RowSelection(
+        channel=channel, data=data, rows=positions[(positions >= 0) & (positions < length)]
+    )
 
 
 def encode(

@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import functools
 import math
-import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, Unpack
 
 import numpy as np
 
@@ -56,11 +55,6 @@ from ._common import (
 )
 from ._forward import Outputs, carry, keys_of, mark_options
 from ._numerics import Estimator
-
-if sys.version_info >= (3, 11):
-    from typing import Unpack
-else:
-    from typing_extensions import Unpack
 
 #: Seaborn's ``x_ci``: the ``ci`` level, a standard deviation, a level, or none.
 XInterval = Literal["ci", "sd"] | float | None

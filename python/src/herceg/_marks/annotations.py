@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
 from .._data import Matrix, Table
-from .._derive import Derived, RowGroups, RowTotals
+from .._derive import Derivation, RowGroups, RowTotals
 from .._encoding import (
     Coordinate,
     Encodings,
@@ -503,7 +503,7 @@ def _annotation_table(
         for k, field in enumerate(item_fields(value))
     ]
     if not fields and text is None and not parts and not names:
-        if data is not None and not isinstance(data, (Derived, RowGroups, RowTotals, Matrix)):
+        if data is not None and not isinstance(data, (Derivation, RowGroups, RowTotals, Matrix)):
             Table(data)  # data it reads nothing of is still a table
         return None
     table = self._mark_table(data)

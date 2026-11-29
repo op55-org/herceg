@@ -5,7 +5,7 @@ for the API audit (scripts/contracts/api.mjs), the keywords each of them
 takes, with the string choices their annotations allow, and the fields of
 the option classes (dataclasses, TypedDicts) a keyword takes, at any depth.
 
-Run from python/: ``uv run --extra dev python ../scripts/contracts/inventory.py``.
+Run from python/: ``uv run --group dev python ../scripts/contracts/inventory.py``.
 """
 
 import collections.abc

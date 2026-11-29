@@ -524,17 +524,28 @@ describe("row pivots", () => {
         budget: 7,
       });
       expect((error as Error).message).toBe(
-        "A pivot of 8 generated columns passes its limit of 7 (limits.generatedColumns)",
+        "pivotRows limits.generatedColumns: the pivot generates 8 columns, past its limit of 7; pivot by a field of fewer values or with fewer aggregates, or raise the limit",
       );
     }
     expect(() => make({ observedCombinations: 3 })).not.toThrow();
     expect(() => make({ observedCombinations: 2 })).toThrow(
-      expect.objectContaining({ limit: "observedCombinations", observed: 3, budget: 2 }),
+      expect.objectContaining({
+        limit: "observedCombinations",
+        observed: 3,
+        budget: 2,
+        message:
+          "pivotRows limits.observedCombinations: the pivot holds 3 combinations of a row and a pivot value, past its limit of 2; filter the view's rows, or raise the limit",
+      }),
     );
     expect(() => make({ ownedBytes: 1000 })).toThrow(
       expect.objectContaining({ limit: "ownedBytes", budget: 1000 }),
     );
-    expect(() => make({ generatedColumns: 0 })).toThrow(RangeError);
+    expect(() => make({ ownedBytes: 1000 })).toThrow(
+      /^pivotRows limits\.ownedBytes: the pivot would own [\d,]+ bytes \(estimated\), past its limit of 1,000; pivot fewer rows, values, or aggregates, or raise the limit$/,
+    );
+    expect(() => make({ generatedColumns: 0 })).toThrow(
+      "pivotRows limits.generatedColumns: expected a number greater than 0; received 0",
+    );
   });
 
   it("refuse as they are made the moment a limit is passed, adding no group past it", () => {

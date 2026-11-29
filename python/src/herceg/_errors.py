@@ -20,14 +20,9 @@ from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from collections.abc import Callable as CallableABC
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
-from typing import Any, Literal, TypeGuard, TypeVar
+from typing import Any, Literal, TypeGuard, TypeVar, Unpack
 
 import numpy as np
-
-if sys.version_info >= (3, 11):
-    from typing import Unpack
-else:
-    from typing_extensions import Unpack
 
 _T = TypeVar("_T")
 

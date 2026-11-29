@@ -246,7 +246,7 @@ def test_page_events_details_read_as_the_widget_hears_them():
     assert near.side == "end" and near.bound == t0 + dt.timedelta(seconds=1)
     key = json.dumps({"field": "host", "value": "a"})
     hidden = web.visibility(
-        {"id": "latency", "hiddenKeys": [key], "panels": {"b": {"hidden": [], "shown": [key]}}}
+        {"id": "latency", "hidden": [key], "panels": {"b": {"hidden": [], "shown": [key]}}}
     )
     assert hidden == hg.VisibilityState((key,), {"b": hg.PanelVisibility((), (key,))})
     with pytest.raises(

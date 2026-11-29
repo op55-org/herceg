@@ -44,21 +44,21 @@ from ._data import Matrix
 from ._derive import (
     Channels,
     Condition,
-    Derived,
+    Derivation,
     Expr,
-    Ordered,
+    OrderedTable,
     Rank,
     RowGroups,
     RowTotals,
-    View,
+    RowView,
     bottom,
     col,
     derive,
     group_rows,
-    ordered,
+    ordered_table,
     row_totals,
+    row_view,
     top,
-    view,
     when,
 )
 from ._encoding import (
@@ -214,7 +214,7 @@ from ._interaction import (
     WheelGesture,
     ZoomAction,
 )
-from ._layout import Cell, Grid, GridCells, Weight
+from ._layout import Cell, GridLayout, GridLayoutCells, Weight
 from ._marks.common import SCHEMES, Dash
 from ._marks.matrices import matrix
 from ._marks.series import Jitter
@@ -290,7 +290,7 @@ __all__ = [
     "Dash",
     "DataPosition",
     "derive",
-    "Derived",
+    "Derivation",
     "Dot",
     "DoubleClickGesture",
     "DragGesture",
@@ -307,8 +307,8 @@ __all__ = [
     "funnel",
     "gauge",
     "graph",
-    "Grid",
-    "GridCells",
+    "GridLayout",
+    "GridLayoutCells",
     "GridLines",
     "group_rows",
     "Halo",
@@ -359,8 +359,8 @@ __all__ = [
     "MoveItemAction",
     "Navigator",
     "OrbitAction",
-    "Ordered",
-    "ordered",
+    "OrderedTable",
+    "ordered_table",
     "OrdinalScale",
     "PageScrollAction",
     "PaintStyle",
@@ -441,8 +441,8 @@ __all__ = [
     "treemap",
     "TreemapLabels",
     "ValueGroup",
-    "view",
-    "View",
+    "row_view",
+    "RowView",
     "ViewEdge",
     "ViewLimits",
     "Viewport",

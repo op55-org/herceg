@@ -22,12 +22,12 @@
 // </Chart>
 // ```
 
+import { normalizeLayout } from "herceg/internal";
 import {
-  type GridOptions,
+  type GridLayoutSettings,
   type InsetOptions,
   type LayoutCellOptions,
   type LayoutOptions,
-  normalizeLayout,
   type PanelDefinition,
   panels,
   type Tracks,
@@ -42,17 +42,17 @@ import { Comment, cloneVNode, Fragment, isVNode, Text, type VNode } from "vue";
 import { collect, type PartComponent, type Parts, type Placing, pathKey } from "./chart.ts";
 import { optionsOf } from "./marks.ts";
 
-export interface ColumnsProps extends GridOptions {
+export interface ColumnsProps extends GridLayoutSettings {
   /** The columns' widths, left to right: weights, `{ weight, min }`, or `{ px }`; equal by default. */
   weights?: Tracks | undefined;
 }
 
-export interface RowsProps extends GridOptions {
+export interface RowsProps extends GridLayoutSettings {
   /** The rows' heights, top to bottom: weights, `{ weight, min }`, or `{ px }`; equal by default. */
   weights?: Tracks | undefined;
 }
 
-export interface GridProps extends GridOptions {
+export interface GridLayoutProps extends GridLayoutSettings {
   rows?: Tracks | undefined;
   columns?: Tracks | undefined;
 }
@@ -155,7 +155,7 @@ function nodeOf(vnode: VNode, drawn: Drawn[], parent: string): LayoutOptions {
   const component = vnode.type as Partial<LayoutComponent>;
   if (typeof component.nodeOf !== "function")
     throw new Error(
-      `${parent} children must be <Panel>, <Columns>, <Rows>, or <Grid>; received ${tagOf(vnode.type)}: put marks in a <Panel>`,
+      `${parent} children must be <Panel>, <Columns>, <Rows>, or <GridLayout>; received ${tagOf(vnode.type)}: put marks in a <Panel>`,
     );
   return component.nodeOf(vnode, drawn);
 }
@@ -221,7 +221,7 @@ function tracksFor(tag: string, weights: Tracks | undefined, children: readonly 
   return weights ?? children.length;
 }
 
-/** Cells side by side, as wide as `weights` say (equal by default): a <Panel>, <Columns>, <Rows>, or <Grid> each. */
+/** Cells side by side, as wide as `weights` say (equal by default): a <Panel>, <Columns>, <Rows>, or <GridLayout> each. */
 export const Columns = /* @__PURE__ */ layoutComponent(
   "Columns",
   ({ weights, id, gap }: ColumnsProps, children, drawn) => {
@@ -230,7 +230,7 @@ export const Columns = /* @__PURE__ */ layoutComponent(
   },
 );
 
-/** Cells from the top down, as tall as `weights` say (equal by default): a <Panel>, <Columns>, <Rows>, or <Grid> each. */
+/** Cells from the top down, as tall as `weights` say (equal by default): a <Panel>, <Columns>, <Rows>, or <GridLayout> each. */
 export const Rows = /* @__PURE__ */ layoutComponent(
   "Rows",
   ({ weights, id, gap }: RowsProps, children, drawn) => {
@@ -239,17 +239,17 @@ export const Rows = /* @__PURE__ */ layoutComponent(
   },
 );
 
-/** A cell of a <Grid>: at `row` and `column` (from 0), spanning `rowSpan` and `columnSpan` tracks. */
-export const Cell = /* @__PURE__ */ placedComponent<CellProps>("Cell", "a <Grid>");
+/** A cell of a <GridLayout>: at `row` and `column` (from 0), spanning `rowSpan` and `columnSpan` tracks. */
+export const Cell = /* @__PURE__ */ placedComponent<CellProps>("Cell", "a <GridLayout>");
 
 /**
  * Rows and columns of tracks holding <Cell> components, which may span
  * tracks; or holding panels and grids that fill it row by row (with as many
  * rows as they need when `rows` is left out).
  */
-export const Grid = /* @__PURE__ */ layoutComponent(
-  "Grid",
-  ({ rows, columns, id, gap }: GridProps, children, drawn) => {
+export const GridLayout = /* @__PURE__ */ layoutComponent(
+  "GridLayout",
+  ({ rows, columns, id, gap }: GridLayoutProps, children, drawn) => {
     const cells = children.filter((child) => child.type === Cell);
     let placed: LayoutCellOptions[];
     if (cells.length === children.length)
@@ -258,7 +258,7 @@ export const Grid = /* @__PURE__ */ layoutComponent(
         const [only, ...more] = vnodesOf(slotOf(child));
         if (!only || more.length > 0)
           throw new Error(
-            `<Cell>: expected one <Panel>, <Columns>, <Rows>, or <Grid>; received ${more.length + (only ? 1 : 0)}`,
+            `<Cell>: expected one <Panel>, <Columns>, <Rows>, or <GridLayout>; received ${more.length + (only ? 1 : 0)}`,
           );
         return toCell(given(place), nodeOf(only, drawn, "<Cell>"));
       });
@@ -266,12 +266,15 @@ export const Grid = /* @__PURE__ */ layoutComponent(
       // Filled row by row, `columns` across.
       const across = columns === undefined ? 1 : count(columns);
       placed = children.map((child, k) =>
-        toCell({ row: Math.floor(k / across), column: k % across }, nodeOf(child, drawn, "<Grid>")),
+        toCell(
+          { row: Math.floor(k / across), column: k % across },
+          nodeOf(child, drawn, "<GridLayout>"),
+        ),
       );
       rows ??= Math.max(1, Math.ceil(children.length / across));
     } else
       throw new Error(
-        "<Grid> children: expected <Cell> components, or panels and grids to fill it row by row; received both",
+        "<GridLayout> children: expected <Cell> components, or panels and grids to fill it row by row; received both",
       );
     return toGrid(given({ rows, columns, id, gap }), placed);
   },

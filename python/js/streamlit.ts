@@ -27,14 +27,13 @@ import {
   type ThemeName,
   type ThemeSpec,
   type Viewport,
-} from "herceg";
-import {
-  carryNodePositions,
-  loadSpec,
-  restoreVisibility,
   type VisibilityState,
+} from "herceg";
+import { carryNodePositions, loadSpec } from "herceg/spec";
+import {
+  restoreVisibility,
   visibilityState,
-} from "herceg/spec";
+} from "../../packages/herceg/src/dom/restore-visibility.ts";
 // From its module rather than herceg/web, whose families' imports would make
 // esbuild load every mark this single file holds lazily, wrapped.
 import { decodePayload, type PayloadHeader } from "../../packages/herceg/src/web/payload.ts";

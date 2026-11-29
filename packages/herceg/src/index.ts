@@ -36,7 +36,6 @@ export {
   type GeometryInput,
   type GeometrySet,
   geometry,
-  geometryBytes,
 } from "./data/geometry.ts";
 export {
   type GroupAggregate,
@@ -210,7 +209,7 @@ export { type GeoShapeOptions, geoshape } from "./marks/geoshape.ts";
 export { type GraphOptions, graph } from "./marks/graph.ts";
 export { type HeatmapOptions, heatmap } from "./marks/heatmap.ts";
 export { type HistogramOptions, histogram } from "./marks/histogram.ts";
-export { type ItemInfo, tablesOf, viewOf } from "./marks/layout-mark.ts";
+export type { ItemInfo } from "./marks/layout-mark.ts";
 export { type LineOptions, line } from "./marks/line.ts";
 export { type Line3DOptions, line3d } from "./marks/line3d.ts";
 export type { AxisFormat, ChartMark, MarkIdentity } from "./marks/mark.ts";
@@ -277,7 +276,6 @@ export {
   type ChartErrorCode,
   type ChartErrorInfo,
   type ChartErrorPhase,
-  chartError,
   errorInfo,
 } from "./spec/errors.ts";
 export type { ExportFormat, ExportSettings, LengthUnit } from "./spec/export.ts";

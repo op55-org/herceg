@@ -77,8 +77,11 @@ jobs:
           path: tmp/contracts/
       - run: npm run bench:size
 
+  # The newest Python, with the locked dependencies.
   python:
     runs-on: ubuntu-24.04
+    env:
+      UV_PYTHON: "3.15"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -118,6 +121,30 @@ jobs:
           uv venv /tmp/wheel
           uv pip install --python /tmp/wheel/bin/python "$(ls python/dist/*.whl)[export]"
           cd /tmp && /tmp/wheel/bin/python -c "import herceg as hg; c = hg.line({'x': [1, 2], 'y': [3, 4]}, x='x', y='y'); assert c.to_svg().startswith('<svg') and 'hercegPython' in c.to_html()"
+
+  # The oldest Python herceg supports, with the oldest NumPy it claims
+  # (python/pyproject.toml) and the newest of the other test dependencies
+  # that take that NumPy, which the lock cannot hold beside the newest.
+  python-oldest:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          cache-dependency-glob: python/uv.lock
+      - run: sudo apt-get update && sudo apt-get install -y qpdf mupdf-tools poppler-utils
+      - run: npm ci
+      # Installing the package needs its bundled JavaScript.
+      - run: npm run build:python
+      - working-directory: python
+        run: |
+          uv venv --python 3.11 /tmp/oldest
+          uv pip install --python /tmp/oldest/bin/python -e . --group dev "numpy==1.24.*"
+          /tmp/oldest/bin/python -m pytest
 
   # Every declared contract proved by the other jobs' runs of this commit
   # (scripts/check-contracts.mjs), and docs/capabilities.md and .json what

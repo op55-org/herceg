@@ -4,7 +4,8 @@
 import type { ChartConfig, ChartModel } from "../model/model.ts";
 import type { Scene } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
-import { eachPanel, type ViewState } from "../spec/state.ts";
+import type { ViewState } from "../spec/state.ts";
+import { eachPanel } from "../spec/state-options.ts";
 
 /**
  * The scene `draw` draws of `model`, the static export of `options`, with

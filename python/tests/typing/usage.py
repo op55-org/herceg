@@ -62,7 +62,7 @@ def live(widget: ChartWidget, state: ChartState) -> None:
     widget.get_viewport().x  # type: ignore[union-attr]  # noqa: B018
     widget.on_select(lambda event: event.phase == "commit" and event.selection)
     widget.on_viewport(lambda event: event.views[""].y_right)
-    widget.on_visibility(lambda state: state.hidden_keys)
+    widget.on_visibility(lambda state: state.hidden)
     widget.on_error(lambda error: error.path)
     widget.hidden_keys = ['["0","a"]']
     widget.drill_root = ('[0,"East"]',)

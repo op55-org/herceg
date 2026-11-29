@@ -269,7 +269,7 @@ def test_projections_take_names_parameters_and_boxes():
 
     assert projection("mercator") == {"type": "mercator"}
     assert projection(
-        hg.Projection("conic-equal-area", central_meridian=-96, parallels=(29.5, 45.5))
+        hg.Projection(type="conic-equal-area", central_meridian=-96, parallels=(29.5, 45.5))
     ) == {"type": "conic-equal-area", "centralMeridian": -96.0, "parallels": [29.5, 45.5]}
     assert projection({"type": "equirectangular", "fit": ((170, -20), (-170, 20))}) == {
         "type": "equirectangular",
@@ -287,7 +287,9 @@ def test_projections_take_names_parameters_and_boxes():
     ):
         hg.Chart(collection(), projection=hg.Projection(fit=((0, 10), (5, 5))))
     with pytest.raises(ValueError, match="Projection parallels: expected latitudes from -90 to 90"):
-        hg.Chart(collection(), projection=hg.Projection("conic-equal-area", parallels=(10, 100)))
+        hg.Chart(
+            collection(), projection=hg.Projection(type="conic-equal-area", parallels=(10, 100))
+        )
 
 
 def test_derived_tables_carry_shapes_but_cannot_read_them():

@@ -1095,9 +1095,9 @@
         }
       }
     },
-    "settings LayoutSpec hg.Grid": {
+    "settings LayoutSpec hg.GridLayout": {
       "without": {
-        "type": "Python's hg.Grid is a grid's tracks and gap (layout=hg.Grid(rows=..., columns=...)); the class is its type.",
+        "type": "Python's hg.GridLayout is a grid's tracks and gap (layout=hg.GridLayout(rows=..., columns=...)); the class is its type.",
         "cells": "Python places panels in a grid's cells with chart.grid(...).cell(...).panel(...).",
         "panel": "Python makes a panel's insets with panel.inset(...).",
         "insets": "As panel."
@@ -1674,14 +1674,6 @@
       },
       "without": {
         "panels": "Python's first view is the chart's; a widget sets each panel's with set_viewport(..., panel=)."
-      }
-    },
-    "settings VisibilityState hg.VisibilityState": {
-      "without": {
-        "hidden": "Python's hg.VisibilityState names the hidden keys hidden_keys, as on_visibility reports them."
-      },
-      "only": {
-        "hidden_keys": "As hidden."
       }
     },
     "settings ItemAnchor|MarkAnchorSpec hg.ItemAnchor|hg.MarkAnchor": {

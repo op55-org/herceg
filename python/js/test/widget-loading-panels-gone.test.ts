@@ -6,7 +6,7 @@
 
 import { afterEach, expect, it, vi } from "vitest";
 import { MountedChart } from "../../../packages/herceg/src/dom/chart.ts";
-import { visibilityState } from "../../../packages/herceg/src/from-spec.ts";
+import { visibilityState } from "../../../packages/herceg/src/dom/restore-visibility.ts";
 import widgetModule, { type Snapshot } from "../widget.ts";
 import { MockModel, snapshot } from "./widget-model.ts";
 
@@ -56,7 +56,7 @@ it("drops what Python sent for a subplot the waiting chart lacks when drawn agai
   model.receive({
     type: "visibility",
     revision: 2,
-    visibility: { hiddenKeys: [], panels: { a: { hidden: [key], shown: [] } } },
+    visibility: { hidden: [], panels: { a: { hidden: [key], shown: [] } } },
   });
   // Panel a again, drawn before the compiler is in.
   redraw(subplots(3, ["a", "b"], true));
@@ -65,5 +65,5 @@ it("drops what Python sent for a subplot the waiting chart lacks when drawn agai
   await last.loading;
   await vi.waitFor(() => expect(last.getPanels()).toHaveLength(2));
   await new Promise((resolve) => setTimeout(resolve, 150));
-  expect(visibilityState(last)).toEqual({ hiddenKeys: [] });
+  expect(visibilityState(last)).toEqual({ hidden: [] });
 });

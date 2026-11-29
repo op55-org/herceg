@@ -660,7 +660,7 @@ const [first] = chart.getLegend();
 chart.setVisibility(first!.key, false);
 const hidden: readonly string[] = chart.getHiddenKeys();
 chart.setHiddenKeys(hidden);
-chart.on("visibility", ({ hiddenKeys }) => hiddenKeys.length);
+chart.on("visibility", ({ hidden }) => hidden.length);
 
 // Tooltips
 declare const daily: Float64Array;

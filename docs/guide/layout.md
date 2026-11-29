@@ -183,7 +183,7 @@ right.panel("share", title="By region").pie("region", "requests")
 ```
 
 React, Vue, and Svelte write layouts as elements (`<Columns>`, `<Rows>`,
-`<Grid>`, `<Cell>`, `<Panel>`, `<Inset>`; see
+`<GridLayout>`, `<Cell>`, `<Panel>`, `<Inset>`; see
 [Frameworks](frameworks.md#layouts)).
 
 ## What lines up

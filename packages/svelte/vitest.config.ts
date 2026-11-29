@@ -10,6 +10,7 @@ const engine = (file: string) => new URL(`../herceg/src/${file}`, import.meta.ur
 const herceg = [
   { find: /^herceg$/, replacement: engine("index.ts") },
   { find: /^herceg\/layout$/, replacement: engine("layout.ts") },
+  { find: /^herceg\/internal$/, replacement: engine("internal.ts") },
   { find: /^herceg\/grid$/, replacement: engine("grid.ts") },
   { find: /^herceg\/grid\/remote$/, replacement: engine("grid-remote.ts") },
   { find: /^herceg\/grid\/pivot$/, replacement: engine("grid-pivot.ts") },

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import KW_ONLY, dataclass, fields
 from typing import Any, Literal, get_args
 
 from ._data import listlike
@@ -81,6 +81,7 @@ class Brush:
     double click ("double-click"), or neither (False); Escape always does."""
 
     shape: Literal["x", "y", "xy", "lasso"] = "x"
+    _: KW_ONLY
     edit: bool = False
     clear: Literal["click", "double-click", False] = "click"
 
@@ -169,6 +170,7 @@ class WheelGesture:
     default: the axis it moves most along. With ``focused``, only while the
     chart has the keyboard focus. ``modifiers`` are the keys held, exactly."""
 
+    _: KW_ONLY
     axis: Literal["x", "y"] | None = None
     modifiers: Sequence[Modifier] | None = None
     focused: bool = False
@@ -190,6 +192,7 @@ class DragGesture:
     """A press that moves: by a mouse ``button`` (0, the primary, by default), or
     only presses of one kind of ``pointer``."""
 
+    _: KW_ONLY
     button: Literal[0, 1, 2] = 0
     pointer: Literal["mouse", "touch", "pen"] | None = None
     modifiers: Sequence[Modifier] | None = None
@@ -222,6 +225,7 @@ class KeyGesture:
     the keyboard focus. Shift is not counted for single characters other
     than letters, which may need it."""
 
+    _: KW_ONLY
     key: str
     modifiers: Sequence[Modifier] | None = None
 
@@ -266,6 +270,7 @@ class PanAction:
     by a drag's or the wheel's movement, or for a key, by ``step``, fractions
     of the view across and up (``(0.1, 0)`` moves a tenth of the x range right)."""
 
+    _: KW_ONLY
     axes: Axes | None = None
     step: tuple[float, float] | None = None
 
@@ -295,6 +300,7 @@ class ZoomAction:
     click there by ``factor`` (2 by default), and a key about the plot's middle
     by ``factor`` (1.25 by default); a factor above 1 zooms in."""
 
+    _: KW_ONLY
     axes: Axes | None = None
     factor: float | None = None
 
@@ -320,6 +326,7 @@ class BrushAction:
     freehand region ("lasso"); with ``zoom``, zooms to its ranges instead (a
     lasso still selects)."""
 
+    _: KW_ONLY
     shape: Literal["x", "y", "xy", "lasso"] | None = None
     zoom: bool = False
 
@@ -434,7 +441,7 @@ _ACTIONS: dict[type[Any], tuple[type[Any], ...]] = {
 class Binding:
     """A ``gesture`` and the ``action`` it performs, as ``bindings=`` lists them::
 
-        hg.Binding(hg.WheelGesture(focused=True), hg.ZoomAction("x"))
+        hg.Binding(hg.WheelGesture(focused=True), hg.ZoomAction(axes="x"))
 
     Bindings are matched in order before those ``pan``, ``zoom``, and ``brush``
     stand for: the first whose gesture matches, and whose action applies where
@@ -510,6 +517,7 @@ class Edge:
     none), and again only once it moved ``hysteresis`` farther away, or the
     end moved. A scale fitted to its data, with no view set, reports none."""
 
+    _: KW_ONLY
     threshold: float = 0.1
     hysteresis: float = 0.05
 
@@ -537,6 +545,7 @@ class ViewLimits:
         limits={"x": hg.ViewLimits(extent=(first_loaded, None), edge=True)}
     """
 
+    _: KW_ONLY
     extent: tuple[Any, Any] | None = None
     edge: bool | Edge | Mapping[str, float] = False
 
@@ -625,6 +634,7 @@ class SyncChannel:
     across the chart's own panels."""
 
     group: str | None = None
+    _: KW_ONLY
     scale: Literal["x", "y", "xy"] | None = None
     tooltip: bool | None = None
     snap: Snap | None = None
@@ -657,6 +667,7 @@ class Sync:
     ``False`` turns it off.
     """
 
+    _: KW_ONLY
     cursor: str | SyncChannel | None = None
     viewport: str | SyncChannel | None = None
     selection: str | SyncChannel | None = None

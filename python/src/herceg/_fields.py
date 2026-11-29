@@ -20,7 +20,7 @@ import math
 import re
 from collections.abc import Callable, Sequence
 from collections.abc import Mapping as MappingABC
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from typing import Any, Literal
 
 import numpy as np
@@ -74,6 +74,7 @@ class Mapping:
     chart colors by the column without a scale: series and bars of a
     category column, and the column's values in tooltips."""
 
+    _: KW_ONLY
     value: str | float | _dt.datetime | None = None
     between: tuple[float | _dt.datetime | None, float | _dt.datetime | None] | None = None
     regex: str | None = None
@@ -143,6 +144,7 @@ class Thresholds:
     ramp of their own, gauges' bands, tooltips, and rules and regions at the
     column's thresholds (``hg.AtThresholds``) take these colors."""
 
+    _: KW_ONLY
     steps: Sequence[Step]
     base: str | None = None
     mode: Literal["absolute", "percent"] | None = None
@@ -213,6 +215,7 @@ class AtThresholds:
     marks draw, or a table's name."""
 
     field: str
+    _: KW_ONLY
     table: Any = None
 
     def __post_init__(self) -> None:
@@ -250,6 +253,7 @@ class Match:
     spec), and the same columns of tables derived from it that pass them
     through unchanged."""
 
+    _: KW_ONLY
     field: str | Sequence[str] | None = None
     regex: str | None = None
     kind: Kind | Sequence[Kind] | None = None
@@ -378,6 +382,7 @@ class Link:
     (``hg.Tooltip(pin="click")``) draw a tooltip field's link, opening in a
     new tab or window; ``InspectedField.link`` gives it to events."""
 
+    _: KW_ONLY
     url: str | Sequence[LinkPart]
     text: Sequence[LinkPart] | None = None
 
@@ -452,6 +457,7 @@ class FieldDisplay:
 
         hg.Chart(df, fields={"latency": hg.FieldDisplay(label="Latency")})"""
 
+    _: KW_ONLY
     match: str | Match | dict[str, Any] | None = None
     label: str | Reset | None = None
     description: str | Reset | None = None

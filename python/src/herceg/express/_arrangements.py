@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal
+from typing import Any, Literal, Unpack
 
 import numpy as np
 
 from .._chart import AxisOptions, Chart, HelperOptions, Panel
 from .._data import Column, Matrix
 from .._errors import ChartError, located
-from .._layout import Grid
+from .._layout import GridLayout
 from .._style import Look, look_spec
 from . import _numerics as numerics
 from . import _regression as regression
@@ -42,11 +41,6 @@ from ._common import (
 )
 from ._distributions import bivariate, densities
 from ._fits import BandFailures, check_ci, fit_band
-
-if sys.version_info >= (3, 11):
-    from typing import Unpack
-else:
-    from typing_extensions import Unpack
 
 #: Pixels per panel of a pairplot by default, and of a jointplot's whole.
 _PAIR_PANEL = 150
@@ -153,7 +147,7 @@ def pairplot(
     axis_defaults(settings, "x_axis", scope="column")
     axis_defaults(settings, "y_axis", scope="panel")
     settings["panels"] = panels
-    settings["layout"] = Grid(columns=k)
+    settings["layout"] = GridLayout(columns=k)
     drawn = {"hist": "histograms", "kde": "kernel densities", None: "nothing"}[diagonal]
     sentence = (
         f"Scatter plots pair {', '.join(names)}{by(series)}; the diagonal shows each variable's "
@@ -315,7 +309,7 @@ def jointplot(
             Panel("joint", x=AxisOptions(title=x), y=AxisOptions(title=y)),
             Panel("y", x=hidden, y=hidden),
         ],
-        layout=Grid(rows=[1, ratio], columns=[ratio, 1]),
+        layout=GridLayout(rows=[1, ratio], columns=[ratio, 1]),
     )
     axis_defaults(settings, "x_axis", scope="column")
     axis_defaults(settings, "y_axis", scope="row")
@@ -594,7 +588,7 @@ def clustermap(
             Panel("left", x=hidden, y=AxisOptions(show=False)),
             Panel("matrix"),
         ],
-        layout=Grid(rows=ratio, columns=ratio),
+        layout=GridLayout(rows=ratio, columns=ratio),
     )
     axis_defaults(settings, "x_axis", scope="column")
     axis_defaults(settings, "y_axis", scope="row")

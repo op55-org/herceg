@@ -231,7 +231,7 @@ readings.append({ time: [t2, t0, t1], pump: ["a", "b", "a"], value: [1, 2, 3] })
 In a spec, `orderBy` makes a columns entry an ordered table:
 `{ "columns": { ... }, "orderBy": "time", "maxRows": 180000 }` (`maxRows`
 alone keeps the newest rows of an ordinary table). In Python, pass
-`hg.ordered(df, by="time", max_rows=180_000)` as a chart's data.
+`hg.ordered_table(df, by="time", max_rows=180_000)` as a chart's data.
 
 ## Derived tables
 
@@ -435,7 +435,7 @@ with `sort` as `[{ "field": "latency", "order": "descending" }]` and
 `selection` as `{ "excluding": "services" }` (or `{ "channels": [...] }`,
 or `{}` for every channel): it follows the store `loadSpec` makes for its
 table, the one the spec's `rowSelection` binds, or the one given in
-`loadSpec`'s `stores`. In Python, `hg.view(requests, filter=hg.col("latency")
+`loadSpec`'s `stores`. In Python, `hg.row_view(requests, filter=hg.col("latency")
 > 250, sort="time", selection=hg.Channels(excluding="services"))`.
 
 ## Row sets and selection stores
@@ -873,7 +873,7 @@ name. Panels loaded from several specs filter each other through one table
 and one store given to each: `loadSpec(spec, buffers, { tables: { sales },
 stores: { sales: filters } })`.
 
-**In Python**, `hg.view(..., selection=hg.Channels(excluding=...))`,
+**In Python**, `hg.row_view(..., selection=hg.Channels(excluding=...))`,
 `hg.group_rows`, and a `hg.SelectionBinding` of the data make the same
 specs:
 
@@ -883,7 +883,7 @@ import herceg as hg
 
 def shown(panel):
     """The rows a panel shows: those every other panel's channel leaves."""
-    return hg.view(sales, selection=hg.Channels(excluding=panel))
+    return hg.row_view(sales, selection=hg.Channels(excluding=panel))
 
 
 def filtering(channel, events):
@@ -1105,8 +1105,8 @@ first time a mark uses it, without building Python objects per value:
   of shape `(len(y), len(x))` (or flattened in that order). Live widgets'
   `append` and `replace` refuse matrices.
 
-- `hg.ordered(data, by=, max_rows=)` is [an ordered table](#rows-that-arrive-late),
-  and `hg.view(data, filter=, sort=, descending=, selection=)` a
+- `hg.ordered_table(data, by=, max_rows=)` is [an ordered table](#rows-that-arrive-late),
+  and `hg.row_view(data, filter=, sort=, descending=, selection=)` a
   [row view](#row-views) for series marks, following the channels
   `hg.Channels(...)` names of the store the chart's bindings of the data
   write; both pass where a chart or mark takes data.

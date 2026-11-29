@@ -29,7 +29,7 @@ const metrics = table({ time: time(timestamps), p50, p99 });
 | Import | Gives |
 | --- | --- |
 | `@herceg/vue` | `Chart` and a component per mark (`Line`, `Area`, `Bar`, `Point`, `Heatmap`, `Pie`, `Graph`, `GeoShape`, `Surface`, `Rule`, `Custom`, ...) |
-| `@herceg/vue/layout` | `Columns`, `Rows`, `Grid`, `Cell`, `Panel`, `Inset` for subplots |
+| `@herceg/vue/layout` | `Columns`, `Rows`, `GridLayout`, `Cell`, `Panel`, `Inset` for subplots |
 | `@herceg/vue/guides` | `Legend`, a panel's own legend |
 | `@herceg/vue/grid` | `Grid`, the data grid over a `herceg/grid` model, with Vue cells |
 | `@herceg/vue/grid/remote` | `RemoteGrid`, over a remote grid model, with Vue cells |

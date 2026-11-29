@@ -26,6 +26,13 @@ T0 = dt.datetime(2026, 1, 1)
 MS0 = (T0 - dt.datetime(1970, 1, 1)).total_seconds() * 1000
 
 
+def test_the_module_exports_the_widget_alone():
+    # The event and state types it reports are hg's, imported from there.
+    import herceg.widget
+
+    assert herceg.widget.__all__ == ["ChartWidget"]
+
+
 def data():
     return {
         "t": np.array(["2026-01-01T00:00", "2026-01-01T00:01"], dtype="datetime64[ms]"),

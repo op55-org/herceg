@@ -83,6 +83,11 @@
       "import": "./dist/pivot.js",
       "default": "./dist/pivot.js"
     },
+    "./internal": {
+      "types": "./dist/internal.d.ts",
+      "import": "./dist/internal.js",
+      "default": "./dist/internal.js"
+    },
     "./web": {
       "types": "./dist/web.d.ts",
       "import": "./dist/web.js",

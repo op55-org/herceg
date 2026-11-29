@@ -21,6 +21,7 @@ export default defineConfig({
       { find: /^herceg\/pivot$/, replacement: engine("pivot.ts") },
       { find: /^herceg\/fields$/, replacement: engine("fields.ts") },
       { find: /^herceg\/layout$/, replacement: engine("layout.ts") },
+      { find: /^herceg\/internal$/, replacement: engine("internal.ts") },
     ],
   },
   test: {

@@ -11,16 +11,14 @@
     type ChartMark,
     type ChartOptions,
     type ChartUpdate,
-    chartError,
     createChart,
     type GuideOptions,
     type Chart as HercegChart,
     type Inspection,
     type RenderTooltip,
     showFailure,
-    tablesOf,
-    viewOf,
   } from "herceg";
+  import { chartError, tablesOf, viewOf } from "herceg/internal";
   import { untrack } from "svelte";
   import {
     type Basis,

@@ -5,8 +5,8 @@ description = "Fast, columnar charts for Python, rendered by the herceg engine."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.10"
-dependencies = ["numpy>=1.24", "typing_extensions>=4.7; python_version < '3.11'"]
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.24"]
 keywords = ["charts", "plotting", "visualization", "dataframe", "notebook", "streamlit", "flask"]
 classifiers = [
   "Development Status :: 3 - Alpha",
@@ -25,13 +25,17 @@ Issues = "https://github.com/op55-org/herceg/issues"
 [project.optional-dependencies]
 pandas = ["pandas>=2.0"]
 polars = ["polars>=1.0"]
-arrow = ["pyarrow>=14"]
+pyarrow = ["pyarrow>=14"]
 export = ["mini-racer>=0.12", "resvg-py>=0.1", "pillow>=10"]
 notebook = ["anywidget>=0.9"]
 streamlit = ["streamlit>=1.51"]
 flask = ["flask>=3.0"]
 # herceg.express uses SciPy's hierarchical clustering when it is installed.
 stats = ["scipy>=1.11"]
+
+# Contributors' tools and the libraries the tests read or compare against:
+# not published with the package (uv installs the group).
+[dependency-groups]
 dev = [
   "pytest>=8",
   "ruff>=0.6",
@@ -77,7 +81,7 @@ testpaths = ["tests"]
 filterwarnings = ["ignore::DeprecationWarning:py_mini_racer"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 files = ["src/herceg", "tests/typing"]
 # Optional dataframe and export libraries are typed or not; herceg's annotations are checked.
 ignore_missing_imports = true
@@ -85,7 +89,7 @@ warn_unused_ignores = true
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

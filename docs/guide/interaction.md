@@ -819,7 +819,7 @@ chart.on("contextMenu", ({ pointer }) => pointer.inPlot && addAnnotation(pointer
 | `contextMenu` | A secondary press (a right click, a long press): an input event with its `pointer`. While a listener listens, the browser's own menu stays off the plots and items (not off axes or legends). |
 | `edge` | A view near an end of its extent: `scale`, `instance`, `panels`, `side`, `domain`, `bound`, `cause`. |
 | `rowSelection` | A bound channel changed, by any writer: `table`, `channel`, `selection`, `phase` (the writing gesture's, another chart's live brush's too), `cause` (this chart's gesture, click, or key, or `"sync"` for another writer), and `revision`. |
-| `visibility` | Series hidden or shown: `hiddenKeys`, `cause`, `revision`, `panels` for panels' own legends, and the whole state (`state`). |
+| `visibility` | Series hidden or shown: `hidden`, `cause`, `revision`, `panels` for panels' own legends, and the whole state (`state`). |
 | `camera`, `drill`, `itemMove` | A 3D chart turned; a tree drilled (with its whole `state`); a network node moved, or a [rule dragged](#dragging-rules) (`markId`, `phase`), each with `cause` and `revision`. Subplots' carry `panels: [id]`. They also follow `setCamera`, `setDrillRoot`, `setItemPosition`. |
 | `pin` | The tooltip was [pinned](#pinned-tooltips) or let go: `at` (null when let go), its `inspection`, `cause`, `revision`. |
 | `render` | A frame of the data, or a selection over it, was drawn, for the application's own overlays that follow the panels: the `revision` on screen. |

@@ -256,7 +256,7 @@ describe("pivot grids", () => {
     expect(notice.hidden).toBe(false);
     expect(notice.getAttribute("role")).toBe("status");
     expect(notice.textContent).toBe(
-      "Not updating: A pivot of 6 generated columns passes its limit of 4 (limits.generatedColumns).",
+      "Not updating: pivotRows limits.generatedColumns: the pivot generates 6 columns, past its limit of 4; pivot by a field of fewer values or with fewer aggregates, or raise the limit.",
     );
     expect(grid.root.querySelector(".hg-body")!.textContent).toBe(before);
   });

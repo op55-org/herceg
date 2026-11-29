@@ -31,10 +31,10 @@ const publicAPIs = {
   "herceg/capabilities.json": ["about", "groups", "capabilities", "marks"],
   "@herceg/react": ["Chart", "Line"],
   "@herceg/react/grid": ["Grid"],
-  "@herceg/react/layout": ["Columns", "Rows", "Grid", "Cell", "Panel", "Inset"],
+  "@herceg/react/layout": ["Columns", "Rows", "GridLayout", "Cell", "Panel", "Inset"],
   "@herceg/react/guides": ["Legend"],
   "@herceg/vue": ["Chart", "Line"],
-  "@herceg/vue/layout": ["Columns", "Rows", "Grid", "Cell", "Panel", "Inset"],
+  "@herceg/vue/layout": ["Columns", "Rows", "GridLayout", "Cell", "Panel", "Inset"],
   "@herceg/vue/guides": ["Legend"],
   "@herceg/vue/grid": ["Grid"],
   "@herceg/vue/grid/remote": ["RemoteGrid"],
@@ -43,6 +43,25 @@ const publicAPIs = {
   "@herceg/svelte/grid": ["Grid"],
   "@herceg/svelte/grid/remote": ["RemoteGrid"],
   "@herceg/svelte/grid/pivot": ["PivotGrid"],
+};
+// What the adapters and Python's bundles share with the engine: in
+// herceg/internal, and in no public entry.
+const internalAPIs = ["chartError", "normalizeLayout", "tablesOf", "viewOf"];
+const withdrawn = {
+  herceg: [...internalAPIs, "geometryBytes"],
+  "herceg/spec": [...internalAPIs, "visibilityState", "restoreVisibility"],
+  "herceg/layout": internalAPIs,
+  "herceg/web": [
+    ...internalAPIs,
+    "edgePayload",
+    "inputEventPayload",
+    "inspectionPayload",
+    "rowSelectionPayload",
+    "selectEventPayload",
+    "selectionPayload",
+    "viewportEventPayload",
+    "viewportPayload",
+  ],
 };
 const readJSON = (path) => JSON.parse(readFileSync(path, "utf8"));
 /** Subpaths of JSON data rather than modules: imported with a JSON attribute, and without declarations. */
@@ -174,6 +193,8 @@ await withTempProject("test:package", async (consumer, step) => {
 import { createRequire } from "node:module";
 const resolve = createRequire(import.meta.url);
 const publicAPIs = ${JSON.stringify(publicAPIs)};
+const internalAPIs = ${JSON.stringify(internalAPIs)};
+const withdrawn = ${JSON.stringify(withdrawn)};
 for (const path of ${JSON.stringify(imports)}) {
   // require.resolve selects default when neither import nor types is active.
   resolve.resolve(path);
@@ -183,6 +204,12 @@ for (const path of ${JSON.stringify(imports)}) {
   for (const name of publicAPIs[path] ?? []) {
     assert(module[name] !== undefined, path + ": missing " + name);
   }
+}
+const internal = await import("herceg/internal");
+assert.deepEqual(Object.keys(internal).sort(), internalAPIs, "herceg/internal: exports");
+for (const [path, names] of Object.entries(withdrawn)) {
+  const module = await import(path);
+  for (const name of names) assert(!(name in module), path + ": exports internal " + name);
 }
 const { createChart, table, line, renderToSVG } = await import("herceg");
 assert.equal(typeof createChart, "function");

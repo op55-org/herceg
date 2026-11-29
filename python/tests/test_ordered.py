@@ -1,4 +1,4 @@
-"""Ordered tables (``hg.ordered``) and views (``hg.view``): what charts send,
+"""Ordered tables (``hg.ordered_table``) and views (``hg.row_view``): what charts send,
 what they refuse, and how live widgets number rows that arrive late."""
 
 from __future__ import annotations
@@ -25,38 +25,44 @@ def numbers(spec, buffers, name, field):
 
 def test_ordered_data_sends_its_rows_in_order_with_its_column():
     frame = pd.DataFrame({"t": [3.0, 1.0, 2.0, 1.0], "v": [30.0, 10.0, 20.0, 11.0]})
-    spec, buffers, entry = data_entry(hg.Chart(hg.ordered(frame, by="t")).point(x="v", y="v"))
+    spec, buffers, entry = data_entry(hg.Chart(hg.ordered_table(frame, by="t")).point(x="v", y="v"))
     assert entry["orderBy"] == "t" and "maxRows" not in entry
     # Ties keep the order given; the order column is sent though no mark reads it.
     assert numbers(spec, buffers, "data", "t") == [1.0, 1.0, 2.0, 3.0]
     assert numbers(spec, buffers, "data", "v") == [10.0, 11.0, 20.0, 30.0]
     spec, buffers, entry = data_entry(
-        hg.Chart(hg.ordered(frame, by="t", max_rows=2)).line(x="t", y="v")
+        hg.Chart(hg.ordered_table(frame, by="t", max_rows=2)).line(x="t", y="v")
     )
     assert entry["maxRows"] == 2
     assert numbers(spec, buffers, "data", "v") == [20.0, 30.0]
-    assert "<path" in hg.Chart(hg.ordered(frame, by="t")).line(x="t", y="v").to_svg()
+    assert "<path" in hg.Chart(hg.ordered_table(frame, by="t")).line(x="t", y="v").to_svg()
 
 
 def test_ordered_refuses_what_it_cannot_order():
     frame = pd.DataFrame({"t": [1.0, np.nan], "kind": ["a", "b"]})
-    with pytest.raises(ValueError, match="ordered by: no column 'time'; the data has 't', 'kind'"):
-        hg.ordered(frame, by="time")
-    with pytest.raises(ValueError, match="ordered by: column 'kind' holds category values"):
-        hg.ordered(frame, by="kind")
-    with pytest.raises(ValueError, match="ordered by: row 1 is missing; an ordered table needs"):
-        hg.ordered(frame, by="t")
-    with pytest.raises(ValueError, match="ordered max_rows: expected a whole number of at least 1"):
-        hg.ordered(frame.dropna(), by="t", max_rows=0)
-    with pytest.raises(ValueError, match="ordered data: give a data source"):
-        hg.ordered(hg.derive(frame), by="t")
+    with pytest.raises(
+        ValueError, match="ordered_table by: no column 'time'; the data has 't', 'kind'"
+    ):
+        hg.ordered_table(frame, by="time")
+    with pytest.raises(ValueError, match="ordered_table by: column 'kind' holds category values"):
+        hg.ordered_table(frame, by="kind")
+    with pytest.raises(
+        ValueError, match="ordered_table by: row 1 is missing; an ordered table needs"
+    ):
+        hg.ordered_table(frame, by="t")
+    with pytest.raises(
+        ValueError, match="ordered_table max_rows: expected a whole number of at least 1"
+    ):
+        hg.ordered_table(frame.dropna(), by="t", max_rows=0)
+    with pytest.raises(ValueError, match="ordered_table data: give a data source"):
+        hg.ordered_table(hg.derive(frame), by="t")
 
 
 def test_views_send_a_question_about_their_data():
     flights = pd.DataFrame(
         {"delay": [-30.0, 5.0, 40.0, 0.0], "distance": [100.0, 200.0, 300.0, 400.0]}
     )
-    near = hg.view(flights, filter=hg.col("delay") >= -20, sort="distance", descending=True)
+    near = hg.row_view(flights, filter=hg.col("delay") >= -20, sort="distance", descending=True)
     chart = hg.Chart(flights).histogram(x="distance", data=near)
     spec, _ = chart.to_spec()
     assert spec["data"]["data2"] == {
@@ -81,26 +87,26 @@ def test_views_send_a_question_about_their_data():
 
 def test_views_are_refused_where_they_mean_nothing():
     flights = pd.DataFrame({"delay": [1.0, 2.0], "distance": [1.0, 2.0]})
-    near = hg.view(flights, filter=hg.col("delay") > 1)
+    near = hg.row_view(flights, filter=hg.col("delay") > 1)
     with pytest.raises(ValueError, match="rule data: a view; rule marks take a table"):
         hg.Chart(flights).rule(y="delay", data=near)
     with pytest.raises(ValueError, match="SelectionBinding data: a view; selections hold rows"):
         hg.Chart(flights, row_selection=SelectionBinding("focus", data=near)).point(
             x="delay", y="distance", data=near
         ).to_spec()
-    with pytest.raises(ValueError, match="view data: already a view"):
-        hg.view(near)
+    with pytest.raises(ValueError, match="row_view data: already a view"):
+        hg.row_view(near)
     with pytest.raises(ValueError, match="no column 'speed'"):
-        hg.view(flights, sort="speed")
-    with pytest.raises(ValueError, match="view descending: one for each of the 2 sort columns"):
-        hg.view(flights, sort=["delay", "distance"], descending=[True])
+        hg.row_view(flights, sort="speed")
+    with pytest.raises(ValueError, match="row_view descending: one for each of the 2 sort columns"):
+        hg.row_view(flights, sort=["delay", "distance"], descending=[True])
     with pytest.raises(ValueError, match="no column 'speed'"):
-        hg.view(flights, filter=hg.col("speed") > 1)
+        hg.row_view(flights, filter=hg.col("speed") > 1)
 
 
 def test_selections_over_views_hold_rows_of_their_data():
     flights = pd.DataFrame({"delay": [1.0, 2.0, 3.0], "distance": [1.0, 2.0, 3.0]})
-    near = hg.view(flights, filter=hg.col("delay") > 1)
+    near = hg.row_view(flights, filter=hg.col("delay") > 1)
     for binding in (SelectionBinding("focus", data=flights), SelectionBinding("focus")):
         chart = hg.Chart(flights, row_selection=binding).point(x="delay", y="distance", data=near)
         spec, _ = chart.to_spec()
@@ -122,7 +128,7 @@ def test_selections_over_views_hold_rows_of_their_data():
 
 def test_views_of_ordered_data_send_both():
     frame = pd.DataFrame({"t": [2.0, 1.0], "pump": ["a", "b"], "v": [1.0, 2.0]})
-    pumps = hg.view(hg.ordered(frame, by="t"), filter=hg.col("pump") == "a")
+    pumps = hg.row_view(hg.ordered_table(frame, by="t"), filter=hg.col("pump") == "a")
     spec, _ = hg.Chart(pumps).area(x="t", y="v", series="pump", stack=True).to_spec()
     assert spec["data"]["data"]["orderBy"] == "t"
     assert spec["data"]["data2"]["source"] == "data"
@@ -154,7 +160,7 @@ class Browser:
 def ordered_widget(max_rows=None):
     frame = pd.DataFrame({"t": [5.0, 1.0, 3.0], "v": [50.0, 10.0, 30.0]})
     chart = hg.Chart(
-        hg.ordered(frame, by="t", max_rows=max_rows), row_selection=SelectionBinding("focus")
+        hg.ordered_table(frame, by="t", max_rows=max_rows), row_selection=SelectionBinding("focus")
     )
     widget = chart.point(x="t", y="v").widget()
     return widget, Browser(widget)
@@ -166,7 +172,7 @@ def held(widget, field="v"):
 
 def test_widgets_select_rows_of_the_data_their_views_read():
     flights = pd.DataFrame({"delay": [1.0, 2.0, 3.0], "distance": [1.0, 2.0, 3.0]})
-    near = hg.view(flights, filter=hg.col("delay") > 1)
+    near = hg.row_view(flights, filter=hg.col("delay") > 1)
     chart = hg.Chart(flights, row_selection=SelectionBinding("focus"))
     widget = chart.point(x="delay", y="distance", data=near).widget()
     selection = widget.row_selection
@@ -197,7 +203,7 @@ def test_widgets_merge_late_rows_into_place_as_the_browser_does():
 
 def test_widgets_take_in_no_row_their_window_drops_at_once():
     frame = pd.DataFrame({"t": [10.0], "s": ["a"], "v": [1.0]})
-    ordered = hg.ordered(frame, by="t", max_rows=1)
+    ordered = hg.ordered_table(frame, by="t", max_rows=1)
     widget = hg.Chart(ordered).point(x="t", y="v", color="s").widget()
     for i in range(5):
         widget.append({"t": [float(i)], "s": [f"late {i}"], "v": [0.0]})
@@ -212,7 +218,7 @@ def test_widgets_take_in_no_row_their_window_drops_at_once():
     assert widget._live.ordinals["data"].tolist() == [6]
     # `max_rows` of one call trims after the rows are in, as the browser's
     # widget does: their labels join both dictionaries.
-    widget = hg.Chart(hg.ordered(frame, by="t")).point(x="t", y="v", color="s").widget()
+    widget = hg.Chart(hg.ordered_table(frame, by="t")).point(x="t", y="v", color="s").widget()
     widget.append({"t": [0.0, 11.0], "s": ["never", "b"], "v": [0.0, 2.0]}, max_rows=1)
     assert widget._live._tables["data"]["s"].dictionary == ("a", "never", "b")
     assert widget._live.ordinals["data"].tolist() == [2]

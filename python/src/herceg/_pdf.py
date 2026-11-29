@@ -2,21 +2,15 @@
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Sequence
 from os import PathLike
 from pathlib import Path
-from typing import Any
+from typing import Any, Unpack
 
 from . import _render
 from ._chart import Chart, in_python
 from ._data import listlike
 from ._errors import ChartError, checks_hints, refusing, renamed, shown, unknown_option
-
-if sys.version_info >= (3, 11):
-    from typing import Unpack
-else:
-    from typing_extensions import Unpack
 
 
 @checks_hints("to_pdf")

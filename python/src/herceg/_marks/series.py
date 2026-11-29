@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from typing import TYPE_CHECKING, Any, Literal, cast, get_args
 
 import numpy as np
@@ -86,6 +86,7 @@ class Jitter:
     ``seed``, so the same rows land in the same places on every draw, also
     as a live chart streams. ``jitter=0.4`` is ``Jitter(width=0.4)``."""
 
+    _: KW_ONLY
     width: float = 0.5
     seed: int = 0
 

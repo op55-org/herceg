@@ -11,7 +11,7 @@ import datetime as _dt
 import functools
 import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import KW_ONLY, dataclass, fields
 from typing import Any, Literal, get_args
 
 import numpy as np
@@ -104,6 +104,7 @@ class Channel:
     each reads), or a constant ``value``. For a condition on each row, give
     ``hg.when(condition, then, otherwise)`` instead."""
 
+    _: KW_ONLY
     field: str | None = None
     scale: str | IdentityScale | Mapping[str, str] | None = None
     value: Any = None
@@ -282,6 +283,7 @@ class Encodings:
     (an area in square pixels), opacity (their fill's), and a constant
     stroke and stroke_width."""
 
+    _: KW_ONLY
     color: ChannelOption | None = None
     fill: ChannelOption | None = None
     stroke: ChannelOption | None = None
@@ -324,6 +326,7 @@ class MarkerStyle:
     ``radius`` in pixels (3 by default), and paint (the line's color by
     default)."""
 
+    _: KW_ONLY
     symbol: SymbolName | None = None
     radius: float | None = None
     fill: str | None = None
@@ -368,6 +371,7 @@ class Arrow:
     at the other end; two heads longer than the segment together each take
     half of it; a segment of no length draws no arrowhead."""
 
+    _: KW_ONLY
     length: float | None = None
     width: float | None = None
 
@@ -390,6 +394,7 @@ class Caps:
     ``from`` and ``to``): ``"dot"`` or ``"arrow"`` at their default sizes,
     an ``hg.Dot``, or an ``hg.Arrow``; nothing by default."""
 
+    _: KW_ONLY
     start: SegmentCap | None = None
     end: SegmentCap | None = None
 
@@ -446,6 +451,7 @@ class SegmentWidth:
     them tried in order). Where an end has an arrowhead, its width is the
     body's at the head's base."""
 
+    _: KW_ONLY
     start: SegmentWidthOption
     end: SegmentWidthOption
 
@@ -462,6 +468,7 @@ class SeriesStyle:
     """How one series looks (for bars, one row): its paint, and its markers
     (lines)."""
 
+    _: KW_ONLY
     stroke: str | None = None
     stroke_width: float | None = None
     dash: Dash | None = None
@@ -492,6 +499,7 @@ class StyleMap:
     column's value, or the value column of wide data (``y=["mean",
     "p95"]``). Bars read each row's value."""
 
+    _: KW_ONLY
     map: Mapping[str, SeriesStyle | Mapping[str, Any]]
     field: str | None = None
 
@@ -522,6 +530,7 @@ class MarkStyle:
     (lines). The mark's body takes its own options (``stroke``, ``fill``,
     ``stroke_width``, ...)."""
 
+    _: KW_ONLY
     by: StyleMap | Mapping[str, Any] | None = None
     marker: MarkerStyle | Mapping[str, Any] | None = None
 
@@ -550,6 +559,7 @@ class Duration:
     add up). A calendar unit, whose length changes with the calendar, is
     ``hg.Continuity(break_by=...)``'s instead."""
 
+    _: KW_ONLY
     milliseconds: float = 0
     seconds: float = 0
     minutes: float = 0
@@ -605,6 +615,7 @@ class Continuity:
     names: a calendar unit (``"day"``, in the chart's time zone) or
     ``hg.col(name)``, a change of a column's value."""
 
+    _: KW_ONLY
     defined: Expr | None = None
     max_gap: float | Duration | _dt.timedelta | np.timedelta64 | None = None
     break_by: CalendarBreak | Expr | None = None
@@ -693,6 +704,7 @@ class Fraction:
     y). With ``field``, each row's share is a number column's value."""
 
     value: float | None = None
+    _: KW_ONLY
     field: str | None = None
     frame: Frame | None = None
     offset: float | None = None
@@ -720,6 +732,7 @@ class Pixels:
     is 6 pixels."""
 
     value: float | None = None
+    _: KW_ONLY
     field: str | None = None
     frame: Frame | None = None
     offset: float | None = None
@@ -766,6 +779,7 @@ class DataPosition:
     axis' own by default)."""
 
     value: Any = None
+    _: KW_ONLY
     field: str | None = None
     scale: str | None = None
     offset: float | None = None
@@ -889,6 +903,7 @@ class ItemCoordinate:
 
     mark: str
     item: str | Expr | Sequence[str | Expr]
+    _: KW_ONLY
     at: ItemAt | None = None
     offset: float | None = None
 
@@ -919,6 +934,7 @@ class ItemAnchor:
 
     mark: str
     item: str | Expr | Sequence[str | Expr]
+    _: KW_ONLY
     at: BoxAnchor
     offset: tuple[float, float] | None = None
 
@@ -981,6 +997,7 @@ class Position:
     """A point: a place on each axis, which may mix kinds (``x`` a fraction
     of the plot's width, ``y`` a data value)."""
 
+    _: KW_ONLY
     x: Coordinate
     y: Coordinate
 
@@ -1023,6 +1040,7 @@ class LabelPlace:
         hg.SeriesLabels(at="visible-end", place=hg.LabelPlace(outside=True, offset=8, room=64))
     """
 
+    _: KW_ONLY
     attachment: Literal["start", "center", "end"] | None = None
     side: Literal["top", "right", "bottom", "left"] | None = None
     outside: bool | None = None
@@ -1099,6 +1117,7 @@ class LabelPart:
             content=["flare/", hg.LabelPart(path=True, separator="/")]))
     """
 
+    _: KW_ONLY
     field: str | None = None
     series: bool | None = None
     value: bool | None = None
@@ -1396,6 +1415,7 @@ class SeriesLabels:
     pixels from their places at their points back to them, in their series'
     colors unless the style gives a ``stroke``."""
 
+    _: KW_ONLY
     at: LabelAt
     content: Sequence[str | LabelPart | Mapping[str, Any]] | None = None
     edge: Literal["y1", "y2", "x1", "x2"] | None = None
@@ -1440,6 +1460,7 @@ class MarkAnchor:
     id, ``at`` along each series (as ``hg.SeriesLabels`` takes it), and a
     band's ``edge``; one label per series."""
 
+    _: KW_ONLY
     mark: str
     at: LabelAt
     edge: Literal["y1", "y2", "x1", "x2"] | None = None
@@ -1473,6 +1494,7 @@ class Label:
     they label, in its color (a rule's stroke, a text mark's color) unless
     the style gives a ``stroke``."""
 
+    _: KW_ONLY
     text: str | None = None
     field: str | None = None
     content: Sequence[str | LabelPart | Mapping[str, Any]] | None = None
@@ -1564,6 +1586,7 @@ class BarLabels:
     ``overlap="hide"`` leaves out those that would cover an earlier one's;
     ``"show"`` (the default) draws them all."""
 
+    _: KW_ONLY
     field: str | None = None
     content: Sequence[str | LabelPart | Mapping[str, Any]] | None = None
     format: Format | Mapping[str, Any] | None = None
@@ -1673,6 +1696,7 @@ class TreemapLabels:
         ))
     """
 
+    _: KW_ONLY
     at: Literal["top-left", "center"] | None = None
     parents: bool | None = None
     content: Sequence[str | LabelPart | Mapping[str, Any]] | None = None
@@ -1712,6 +1736,7 @@ class SunburstLabels:
         chart.sunburst(path=["ring1", "ring2"], labels=hg.SunburstLabels(min_angle=1.72))
     """
 
+    _: KW_ONLY
     rotation: Literal["horizontal", "radial"] | None = None
     min_angle: float | None = None
     content: Sequence[str | LabelPart | Mapping[str, Any]] | None = None
@@ -1756,6 +1781,7 @@ class Measure:
     """
 
     measure: ItemMeasure
+    _: KW_ONLY
     range: tuple[float, float]
 
     def __post_init__(self) -> None:
@@ -1798,6 +1824,7 @@ class Stack:
     (``"intersection"``). A series' run that its ``continuity`` breaks is a
     gap in the whole stack."""
 
+    _: KW_ONLY
     offset: Literal["zero", "fill", "center", "wiggle"] | None = None
     order: Literal["input", "inside-out"] | None = None
     gaps: Literal["zero", "interpolate"] | None = None

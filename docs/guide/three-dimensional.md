@@ -116,7 +116,7 @@ chart.on("camera", ({ camera, panels }) => console.log(camera, panels));
 ```python
 (
     hg.Chart(data, panels=["trend", hg.Panel("cloud", camera={"azimuth": 30})],
-             layout=hg.Grid(columns=2), zoom=True)
+             layout=hg.GridLayout(columns=2), zoom=True)
     .line("time", "value", panel="trend")
     .point_3d("x", "y", "z", panel="cloud")
 )

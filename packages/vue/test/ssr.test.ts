@@ -2,7 +2,15 @@
 // createSSRApp().mount takes it over without a mismatch, the chart adopting
 // its nodes.
 
-import { type Chart as HercegChart, hydration, line, renderToSnapshot, rule, table } from "herceg";
+import {
+  ChartError,
+  type Chart as HercegChart,
+  hydration,
+  line,
+  renderToSnapshot,
+  rule,
+  table,
+} from "herceg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSSRApp, defineComponent, h, nextTick, shallowRef } from "vue";
 import { renderToString } from "vue/server-renderer";
@@ -57,6 +65,58 @@ describe("server rendering", () => {
     await nextTick();
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     expect(figure.getAttribute("aria-label")).toBe("Units sold");
+    app.unmount();
+  });
+
+  it("reports another release's snapshot as an error event, and mounts afresh", async () => {
+    const snapshot = renderToSnapshot(
+      { title: "Units", marks },
+      { width: 600, height: 320, idPrefix: "release" },
+    );
+    const initial = hydration({ ...snapshot, version: 2 as 1 });
+    const errors: ChartError[] = [];
+    const App = defineComponent({
+      setup: () => () =>
+        h(Chart, {
+          title: "Units",
+          marks,
+          initial,
+          onError: (error: ChartError) => errors.push(error),
+        }),
+    });
+    host.innerHTML = await renderToString(createSSRApp(App));
+    const app = createSSRApp(App);
+    app.mount(host);
+    await nextTick();
+    expect(errors.map((error) => [error instanceof ChartError, error.code, error.path])).toEqual([
+      [true, "load-failed", "initial"],
+    ]);
+    // The server's markup went; the chart drew in its place.
+    expect(host.querySelectorAll("[role=figure]")).toHaveLength(1);
+    expect(host.querySelectorAll("svg [data-kind]").length).toBeGreaterThan(1);
+    app.unmount();
+  });
+
+  it("throws another release's snapshot with errorMode throw", async () => {
+    const snapshot = renderToSnapshot(
+      { title: "Units", marks },
+      { width: 600, height: 320, idPrefix: "thrown" },
+    );
+    const initial = hydration({ ...snapshot, version: 2 as 1 });
+    const App = defineComponent({
+      setup: () => () => h(Chart, { title: "Units", marks, initial, errorMode: "throw" }),
+    });
+    host.innerHTML = await renderToString(createSSRApp(App));
+    const caught: unknown[] = [];
+    const app = createSSRApp(App);
+    app.config.errorHandler = (error) => caught.push(error);
+    app.mount(host);
+    await nextTick();
+    expect(caught).toHaveLength(1);
+    expect(caught[0]).toBeInstanceOf(ChartError);
+    expect((caught[0] as ChartError).code).toBe("load-failed");
+    // Nothing took the markup over.
+    expect(host.querySelectorAll("[role=figure]")).toHaveLength(1);
     app.unmount();
   });
 });

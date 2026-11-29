@@ -2,9 +2,9 @@
 // the guide compiler. A test file of its own: each runs in a page of its
 // own, where the compiler has not loaded yet.
 
-import { visibilityState } from "herceg/spec";
 import { afterEach, expect, it, vi } from "vitest";
 import { MountedChart } from "../../../packages/herceg/src/dom/chart.ts";
+import { visibilityState } from "../../../packages/herceg/src/dom/restore-visibility.ts";
 import widgetModule, { type Snapshot } from "../widget.ts";
 import { MockModel, snapshot, views } from "./widget-model.ts";
 

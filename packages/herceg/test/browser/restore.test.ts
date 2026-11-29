@@ -7,7 +7,7 @@ import { category, time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import type { ChartEvents } from "../../src/dom/events.ts";
-import { restoreVisibility, visibilityState } from "../../src/from-spec.ts";
+import { restoreVisibility, visibilityState } from "../../src/dom/restore-visibility.ts";
 import { graph } from "../../src/marks/graph.ts";
 import { line } from "../../src/marks/line.ts";
 import { panels } from "../../src/model/panels.ts";
@@ -271,7 +271,7 @@ describe("restoreVisibility", () => {
     before.setVisibility([BY_ID, BY_INDEX, X], false);
     before.setVisibility(Y, false, { panel: "b" });
     const state = visibilityState(before);
-    expect(new Set(state.hiddenKeys)).toEqual(new Set([BY_ID, BY_INDEX, X]));
+    expect(new Set(state.hidden)).toEqual(new Set([BY_ID, BY_INDEX, X]));
     expect(state.panels).toEqual({ b: { hidden: [Y], shown: [] } });
     before.destroy();
 
@@ -280,7 +280,7 @@ describe("restoreVisibility", () => {
     chart.on("visibility", (event) => heard.push(event));
     const restored = await restoreVisibility(chart, state);
     // A table named by a mark's index goes: another mark may take the place.
-    expect(new Set(restored.hiddenKeys)).toEqual(new Set([BY_ID, X]));
+    expect(new Set(restored.hidden)).toEqual(new Set([BY_ID, X]));
     expect(restored.panels).toEqual({ b: { hidden: [Y], shown: [] } });
     expect(heard).toHaveLength(1);
     expect(visibilityState(chart)).toEqual(restored);
@@ -292,9 +292,9 @@ describe("restoreVisibility", () => {
     const heard: ChartEvents["visibility"][] = [];
     chart.on("visibility", (event) => heard.push(event));
     chart.setVisibility(Y, false, { panel: "b" });
-    const [{ hiddenKeys, panels }] = heard as [ChartEvents["visibility"]];
-    chart.setHiddenKeys(hiddenKeys, { panels });
-    chart.setHiddenKeys(hiddenKeys, { panels });
+    const [{ hidden, panels }] = heard as [ChartEvents["visibility"]];
+    chart.setHiddenKeys(hidden, { panels });
+    chart.setHiddenKeys(hidden, { panels });
     expect(heard).toHaveLength(1);
   });
 
@@ -305,7 +305,7 @@ describe("restoreVisibility", () => {
     const state = visibilityState(before);
     before.destroy();
     const restored = await restoreVisibility(mount(options(false, false)), state);
-    expect(restored).toEqual({ hiddenKeys: [BY_ID] });
+    expect(restored).toEqual({ hidden: [BY_ID] });
   });
 
   it("give the state it waits to restore of its own subplots, which a chart in its place takes", async () => {
@@ -318,9 +318,9 @@ describe("restoreVisibility", () => {
     between.select({ kind: "brush", x: [0.2, 0.5], y: null, lasso: null }, { panel: "a" });
     expect(between.loading).toBeDefined();
     const waiting = restoreVisibility(between, state);
-    expect(visibilityState(between)).toEqual({ hiddenKeys: [] });
+    expect(visibilityState(between)).toEqual({ hidden: [] });
     const after = mount(options());
-    expect(await restoreVisibility(after, visibilityState(between))).toEqual({ hiddenKeys: [] });
+    expect(await restoreVisibility(after, visibilityState(between))).toEqual({ hidden: [] });
     await waiting;
   });
 
@@ -329,7 +329,7 @@ describe("restoreVisibility", () => {
     // Showing a selection loads the brush that draws it.
     chart.select({ kind: "brush", x: [0.2, 0.5], y: null, lasso: null }, { panel: "a" });
     expect(chart.loading).toBeDefined();
-    const state = { hiddenKeys: [X] };
+    const state = { hidden: [X] };
     const restoring = restoreVisibility(chart, state);
     expect(visibilityState(chart)).toBe(state);
     expect(chart.getHiddenKeys()).toEqual([]);

@@ -32,15 +32,14 @@ import type {
 } from "./layout/options.ts";
 import type { InsetSpec, TrackSpec } from "./spec/spec.ts";
 
-export {
-  type GridLayoutOptions,
-  type InsetOptions,
-  type LayoutCellOptions,
-  type LayoutOptions,
-  normalizeLayout,
-  type PanelDefinition,
-  type PanelLayoutOptions,
-  type PanelRef,
+export type {
+  GridLayoutOptions,
+  InsetOptions,
+  LayoutCellOptions,
+  LayoutOptions,
+  PanelDefinition,
+  PanelLayoutOptions,
+  PanelRef,
 } from "./layout/options.ts";
 export { type Panels, panels } from "./model/panels.ts";
 
@@ -48,7 +47,7 @@ export { type Panels, panels } from "./model/panels.ts";
 export type Tracks = number | readonly TrackSpec[];
 
 /** A grid's settings besides its tracks and cells. */
-export interface GridOptions {
+export interface GridLayoutSettings {
   /** Names the grid for scale scopes (`{ layout: id, by: "row" }`). */
   id?: string;
   /** Pixels between tracks: 12 by default. */
@@ -70,7 +69,7 @@ function tracks(given: Tracks, what: string): TrackSpec[] {
 export function columns(
   widths: Tracks,
   children: readonly LayoutOptions[],
-  options: GridOptions = {},
+  options: GridLayoutSettings = {},
 ): GridLayoutOptions {
   const sizes = tracks(widths, "columns");
   if (sizes.length !== children.length)
@@ -90,7 +89,7 @@ export function columns(
 export function rows(
   heights: Tracks,
   children: readonly LayoutOptions[],
-  options: GridOptions = {},
+  options: GridLayoutSettings = {},
 ): GridLayoutOptions {
   const sizes = tracks(heights, "rows");
   if (sizes.length !== children.length)
@@ -112,7 +111,7 @@ export function rows(
  * `rows` is left out).
  */
 export function grid(
-  options: GridOptions & { rows?: Tracks; columns?: Tracks },
+  options: GridLayoutSettings & { rows?: Tracks; columns?: Tracks },
   cells?: readonly LayoutCellOptions[],
 ): GridLayoutOptions {
   const { rows: r, columns: c, ...rest } = options;
@@ -157,7 +156,7 @@ export function inset(
  */
 export function mosaic(
   layout: readonly (readonly (string | null)[])[],
-  options: GridOptions & {
+  options: GridLayoutSettings & {
     rows?: Tracks;
     columns?: Tracks;
     panels?: Readonly<Record<string, Omit<Exclude<PanelRef, string>, "id">>>;

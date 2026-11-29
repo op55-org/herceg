@@ -528,7 +528,7 @@ const componentsOf = (root, adapter) =>
 function pythonInventory(root) {
   const output = execFileSync(
     "uv",
-    ["run", "--extra", "dev", "python", "../scripts/contracts/inventory.py"],
+    ["run", "--group", "dev", "python", "../scripts/contracts/inventory.py"],
     // Its listing is over a megabyte, execFileSync's default buffer.
     {
       cwd: join(root, "python"),

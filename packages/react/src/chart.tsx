@@ -7,7 +7,6 @@ import {
   type ChartOptions,
   type ChartUpdate,
   type CustomMark,
-  chartError,
   createChart,
   type GuideOptions,
   type Chart as HercegChart,
@@ -16,9 +15,8 @@ import {
   type Panels,
   type RenderTooltip,
   showFailure,
-  tablesOf,
-  viewOf,
 } from "herceg";
+import { chartError, tablesOf, viewOf } from "herceg/internal";
 import {
   Children,
   type CSSProperties,
@@ -69,7 +67,9 @@ export interface ChartProps extends Omit<ChartUpdate, "marks" | "renderTooltip" 
    * `to_snapshot`) from the same options, as `hydration(snapshot)`: server
    * and first client renders show its markup, which the chart then takes
    * over without drawing it again. Read when the chart mounts; later values
-   * are not.
+   * are not. A snapshot of another release, or markup it does not
+   * describe, goes to `onError` ("load-failed"), and the chart mounts
+   * afresh in its place; with errorMode "throw", it is thrown.
    */
   initial?: Hydration | undefined;
   /** The view changed (zoom, pan, reset, sync): x, y, and right y ranges, each null when not zoomed. */

@@ -70,7 +70,7 @@ chart.toPixel(1, { axis: "yRight", panel: "a" }) satisfies number | undefined;
 chart.toPixel(1, { axis: "z" });
 chart.inspect(10, 10, { mode: "nearest" });
 chart.setVisibility(["a", "b"], false);
-chart.on("visibility", ({ hiddenKeys }) => hiddenKeys satisfies readonly string[]);
+chart.on("visibility", ({ hidden }) => hidden satisfies readonly string[]);
 
 // A custom mark's plot is the public, read-only rectangle.
 custom({

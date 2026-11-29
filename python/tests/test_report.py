@@ -93,7 +93,7 @@ def overview() -> hg.Chart:
         HOURLY,
         title="Weekly efficiency",
         panels=panels,
-        layout=hg.Grid(columns=2),
+        layout=hg.GridLayout(columns=2),
         legend=hg.LegendOptions(place=hg.Place(side="bottom"), columns=3),
         scales={"color": hg.OrdinalScale(map=COLORS)},
     )
@@ -169,7 +169,7 @@ def heat_and_line() -> hg.Chart:
             load,
             title="Load by hour",
             panels=[hg.Panel("heat", title="Hour by day"), hg.Panel("trend", title="Trend")],
-            layout=hg.Grid(columns=2),
+            layout=hg.GridLayout(columns=2),
             guides=[
                 hg.colorbar(title="kWh", place=hg.Place(side="right", scope="panel", panel="heat"))
             ],
@@ -301,7 +301,7 @@ def partial_statistics(selection: object = CHOSEN) -> hg.Chart:
             HOURLY.assign(hour=HOURLY["t"].dt.hour),
             title="Wednesday and Thursday daytime",
             panels=[hg.Panel("box", title="Efficiency"), hg.Panel("heat", title="By hour")],
-            layout=hg.Grid(columns=2),
+            layout=hg.GridLayout(columns=2),
             row_selection=binding,
             legend=False,
         )

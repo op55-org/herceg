@@ -4,7 +4,7 @@
 
 export { default as Cell } from "./Cell.svelte";
 export { default as Columns } from "./Columns.svelte";
-export { default as Grid } from "./Grid.svelte";
+export { default as GridLayout } from "./GridLayout.svelte";
 export { default as Inset } from "./Inset.svelte";
 export { default as Panel } from "./Panel.svelte";
 export { default as Rows } from "./Rows.svelte";

@@ -122,7 +122,7 @@ def test_insets_draw_over_a_panel_with_an_indicator():
 
 
 def test_layout_takes_a_grid_of_registered_panels():
-    chart = hg.Chart(DATA, panels=[hg.Panel("a"), hg.Panel("b")], layout=hg.Grid(columns=2))
+    chart = hg.Chart(DATA, panels=[hg.Panel("a"), hg.Panel("b")], layout=hg.GridLayout(columns=2))
     chart.line(x="time", y="p99", panel="a").line(x="time", y="errors", panel="b")
     spec, _ = chart.to_spec()
     assert spec["layout"] == {"type": "grid", "columns": [1.0, 1.0]}

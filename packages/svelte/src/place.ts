@@ -104,13 +104,15 @@ function place(entries: readonly LayoutEntry[], prop: Panels | undefined): Panel
       const make = kind === "Columns" ? toColumns : toRows;
       return make(tracksFor(`<${kind}>`, weights, nodes), nodes, given({ id, gap }));
     }
-    if (kind === "Grid") return gridOf(props, inner);
+    if (kind === "GridLayout") return gridOf(props, inner);
     if (kind === "Panel") {
       const definition = props as PanelDefinition;
       return toPanel(definition, insetsOf(entry, `panel "${definition.id}"`));
     }
     throw new Error(
-      kind === "Cell" ? "<Cell> goes in a <Grid>" : "<Inset> goes in a <Panel> or another <Inset>",
+      kind === "Cell"
+        ? "<Cell> goes in a <GridLayout>"
+        : "<Inset> goes in a <Panel> or another <Inset>",
     );
   };
 
@@ -149,7 +151,7 @@ function place(entries: readonly LayoutEntry[], prop: Panels | undefined): Panel
         const [only, ...more] = children.get(child)!;
         if (!only || more.length > 0)
           throw new Error(
-            `<Cell>: expected one <Panel>, <Columns>, <Rows>, or <Grid>; received ${more.length + (only ? 1 : 0)}`,
+            `<Cell>: expected one <Panel>, <Columns>, <Rows>, or <GridLayout>; received ${more.length + (only ? 1 : 0)}`,
           );
         const { row, column, rowSpan, columnSpan } = child.props as {
           row: number;
@@ -168,7 +170,7 @@ function place(entries: readonly LayoutEntry[], prop: Panels | undefined): Panel
       rows ??= Math.max(1, Math.ceil(inner.length / across));
     } else
       throw new Error(
-        "<Grid> children: expected <Cell> components, or panels and grids to fill it row by row; received both",
+        "<GridLayout> children: expected <Cell> components, or panels and grids to fill it row by row; received both",
       );
     return toGrid(given({ rows, columns, id, gap }), placed);
   };

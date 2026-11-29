@@ -108,7 +108,7 @@ describe("an entry of the chart's own naming a mark in a panel", () => {
     } as unknown as ChartSpec;
     const chart = chartFromSpec(host, spec);
     const events: unknown[] = [];
-    chart.on("visibility", (e) => events.push(e.hiddenKeys));
+    chart.on("visibility", (e) => events.push(e.hidden));
     await chart.loading;
     chart.render();
     const before = drawn(chart);

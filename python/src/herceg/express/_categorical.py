@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import math
-import sys
 import warnings
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal
+from typing import Any, Literal, Unpack
 
 import numpy as np
 
@@ -46,11 +45,6 @@ from ._common import (
     variables_of,
 )
 from ._forward import MarkOptions, Outputs, carry, mark_options
-
-if sys.version_info >= (3, 11):
-    from typing import Unpack
-else:
-    from typing_extensions import Unpack
 
 Orient = Literal["v", "h", "x", "y"]
 Whiskers = Literal["tukey", "range"] | float

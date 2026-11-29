@@ -11,10 +11,9 @@ from __future__ import annotations
 import functools
 import inspect
 import math
-import sys
 import threading
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Literal, overload
+from typing import TYPE_CHECKING, Any, Literal, Unpack, overload
 
 try:
     import anywidget
@@ -48,7 +47,6 @@ from ._events import (
     ChartSelection,
     DrillRoot,
     InputEvent,
-    Inspection,
     ItemMove,
     ItemPositions,
     ItemReference,
@@ -93,24 +91,10 @@ from ._live import ExpressData, LiveChart, Message
 from ._rows import RowSelection, decode, encode
 from .express._common import call_of
 
-# Annotations read at runtime (typing.get_type_hints) need Unpack too.
-if sys.version_info >= (3, 11):
-    from typing import Unpack
-else:
-    from typing_extensions import Unpack
-
 if TYPE_CHECKING:
     from ._chart import Chart
 
-__all__ = [
-    "ChartWidget",
-    "DrillRoot",
-    "Inspection",
-    "ItemPositions",
-    "RowSelection",
-    "BrushSelection",
-    "Viewport",
-]
+__all__ = ["ChartWidget"]
 
 #: The key of each event's state in messages and the snapshot.
 _STATE_KEYS = {
@@ -193,10 +177,7 @@ class ChartWidget(anywidget.AnyWidget):
         self._states[("select", "")] = encode_selection(chart._settings.get("selection"))
         hidden = chart._options.get("visibility")
         if hidden is not None:
-            self._states[("visibility", "")] = {
-                "hiddenKeys": hidden["hidden"],
-                **({"panels": hidden["panels"]} if "panels" in hidden else {}),
-            }
+            self._states[("visibility", "")] = dict(hidden)
         root = chart._options.get("drillRoot")
         trees = [key for key in keys if key[0] == "drill"]
         if isinstance(root, str) and len(trees) == 1:
@@ -354,7 +335,8 @@ class ChartWidget(anywidget.AnyWidget):
         self._visibility_carried = True
         self._state_changes[("viewport", "")] = (None, self._revision + 1)
         self._rows = {
-            (name, channel): RowSelection(channel, data) for name, channel, data in live.bound
+            (name, channel): RowSelection(channel=channel, data=data)
+            for name, channel, data in live.bound
         }
         self._row_changes = {key: (None, self._revision + 1) for key in self._rows}
         spec, buffers = live.to_spec()
@@ -434,10 +416,12 @@ class ChartWidget(anywidget.AnyWidget):
             if current.rows is None:
                 continue
             if generations is not None and generations[name] != self._live.generation[name]:
-                self._rows[(name, channel)] = RowSelection(channel, current.data)
+                self._rows[(name, channel)] = RowSelection(channel=channel, data=current.data)
                 continue
             rows = self._live.follow(name, current.rows, before[name])
-            self._rows[(name, channel)] = RowSelection(channel, current.data, rows=rows)
+            self._rows[(name, channel)] = RowSelection(
+                channel=channel, data=current.data, rows=rows
+            )
 
     def update(self, **options: Unpack[ChartUpdate]) -> None:
         """Changes chart options, as given to ``hg.Chart``: ``title``, ``x``, ``y``,
@@ -618,7 +602,7 @@ class ChartWidget(anywidget.AnyWidget):
         browser; what subplots' own legends hid or showed goes (set
         ``visibility`` to keep it)."""
         state = self._states[("visibility", "")]
-        return tuple(state["hiddenKeys"]) if state else ()
+        return tuple(state["hidden"]) if state else ()
 
     @hidden_keys.setter
     def hidden_keys(self, value: Sequence[str]) -> None:
@@ -626,15 +610,15 @@ class ChartWidget(anywidget.AnyWidget):
             raise ChartError(
                 f"widget.hidden_keys: expected a list of keys; received {shown(value)}"
             )
-        self._set(("visibility", ""), {"hiddenKeys": list(value)})
+        self._set(("visibility", ""), {"hidden": list(value)})
         self._visibility_carried = False
 
     @property
     def visibility(self) -> VisibilityState:
-        """What the legends hide: ``hidden_keys`` in every panel, and what each
+        """What the legends hide: ``hidden`` in every panel, and what each
         subplot's own legend hid and showed there (``panels``). Setting a
         state (one ``on_visibility`` reported, say) hides it in one change."""
-        return decode_visibility(self._states[("visibility", "")] or {"hiddenKeys": []})
+        return decode_visibility(self._states[("visibility", "")] or {"hidden": []})
 
     @visibility.setter
     def visibility(self, value: VisibilityState) -> None:
@@ -642,7 +626,7 @@ class ChartWidget(anywidget.AnyWidget):
             raise ChartError(
                 f"widget.visibility: expected an hg.VisibilityState; received {shown(value)}"
             )
-        keys = {"hidden_keys": value.hidden_keys}
+        keys = {"hidden": value.hidden}
         panels = {}
         for panel, own in value.panels.items():
             self._check_panel(panel, "widget.visibility panels")
@@ -658,7 +642,7 @@ class ChartWidget(anywidget.AnyWidget):
                 raise ChartError(
                     f"widget.visibility {name}: expected a list of keys; received {shown(given)}"
                 )
-        state = {"hiddenKeys": list(value.hidden_keys), **({"panels": panels} if panels else {})}
+        state = {"hidden": list(value.hidden), **({"panels": panels} if panels else {})}
         self._set(("visibility", ""), state)
         self._visibility_carried = False
 
@@ -1436,11 +1420,13 @@ def _held(
 ) -> RowSelection:
     """What a channel holds once Python set `selection` (encoded) on it."""
     if selection is None:
-        return RowSelection(current.channel, current.data)
+        return RowSelection(channel=current.channel, data=current.data)
     if selection["kind"] == "predicate":
-        return RowSelection(current.channel, current.data, condition=Expr(selection["expression"]))
+        return RowSelection(
+            channel=current.channel, data=current.data, condition=Expr(selection["expression"])
+        )
     rows = np.frombuffer(buffers[0], dtype="<u4").astype(np.int64)
-    return RowSelection(current.channel, current.data, rows=rows)
+    return RowSelection(channel=current.channel, data=current.data, rows=rows)
 
 
 def _decoded(
@@ -1456,7 +1442,7 @@ def _decoded(
     if event == "itemMove":
         return decode_item_positions(payload)
     if event == "visibility":
-        return decode_visibility(payload or {"hiddenKeys": []})
+        return decode_visibility(payload or {"hidden": []})
     return decode_selection(payload)
 
 

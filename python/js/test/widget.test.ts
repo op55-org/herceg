@@ -1447,7 +1447,7 @@ describe("notebook widget", () => {
     const key = JSON.stringify({ field: "host", value: "a" });
     chart.setHiddenKeys([key]);
     // A browser that missed an update gets the whole chart, Python's state with it.
-    const shown = { hiddenKeys: [] };
+    const shown = { hidden: [] };
     model.set("_chart", {
       ...base,
       spec,
@@ -2668,7 +2668,7 @@ describe("widget item interaction", () => {
     expect(toggle(first!, "Show North")).not.toBeNull();
     await vi.waitFor(() => expect(model.messages("visibility")).toHaveLength(1));
     expect(
-      (model.messages("visibility")[0]!.visibility as { hiddenKeys: string[] }).hiddenKeys,
+      (model.messages("visibility")[0]!.visibility as { hidden: string[] }).hidden,
     ).toHaveLength(1);
     // Python moves a hidden node; shown again, it is where Python put it in both.
     model.receive({ type: "itemMove", revision: 1, item_positions: { '[0,"East"]': [10, 20] } });
@@ -2688,7 +2688,7 @@ describe("widget item interaction", () => {
     const spec = { ...base.spec, marks: [{ ...marked!, color: "host", id: "lines" }] };
     // Series are hidden by what they stand for.
     const key = JSON.stringify({ field: "host", value: "a" });
-    const hidden = { hiddenKeys: [key] };
+    const hidden = { hidden: [key] };
     const model = new MockModel({
       _chart: { ...base, spec, visibility: { state: hidden, carried: false } },
       _listening: [],
@@ -2696,13 +2696,13 @@ describe("widget item interaction", () => {
     mount(model);
     const chart = listener.mock.instances[0] as MountedChart;
     expect(chart.getHiddenKeys()).toEqual([key]);
-    model.receive({ type: "visibility", revision: 1, visibility: { hiddenKeys: [] } });
+    model.receive({ type: "visibility", revision: 1, visibility: { hidden: [] } });
     expect(chart.getHiddenKeys()).toEqual([]);
     // Keys of a subplot the chart lacks are refused, and Python hears why.
     model.receive({
       type: "visibility",
       revision: 2,
-      visibility: { hiddenKeys: [], panels: { nowhere: { hidden: [key], shown: [] } } },
+      visibility: { hidden: [], panels: { nowhere: { hidden: [key], shown: [] } } },
     });
     expect(model.messages("error")).toMatchObject([{ error: { path: "panels" } }]);
   });

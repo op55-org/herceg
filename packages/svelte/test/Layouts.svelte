@@ -3,7 +3,7 @@
   import type { ChartError, Chart as HercegChart, Table } from "herceg";
   import { Legend } from "../src/guides.js";
   import { Bar, Chart, Line, Pie, Rule } from "../src/index.js";
-  import { Cell, Columns, Grid, Inset, Panel, Rows } from "../src/layout.js";
+  import { Cell, Columns, GridLayout, Inset, Panel, Rows } from "../src/layout.js";
 
   type Data = Table<{
     time: "number";
@@ -41,7 +41,7 @@
       </Panel>
     </Columns>
   {:else if shape === "grid"}
-    <Grid rows={[1, 1]} columns={[2, 1]}>
+    <GridLayout rows={[1, 1]} columns={[2, 1]}>
       {#each ["a", "b"] as id, k (id)}
         <Cell row={k} column={0}>
           <Panel {id}><Line {data} x="time" y="p99" /></Panel>
@@ -50,7 +50,7 @@
       <Cell row={0} column={1} rowSpan={2}>
         <Panel id="c"><Line {data} x="time" y="requests" /></Panel>
       </Cell>
-    </Grid>
+    </GridLayout>
   {:else if shape === "inset"}
     <Rows>
       <Panel id="latency">

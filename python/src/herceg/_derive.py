@@ -12,7 +12,7 @@ import functools
 import inspect
 import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass
 from typing import Any, TypedDict, TypeVar, overload
 
 import numpy as np
@@ -76,7 +76,7 @@ def _literal(value: Any) -> Any:
     if isinstance(value, np.datetime64):
         return float(value.astype("datetime64[ms]").astype(np.int64))
     if isinstance(value, _dt.datetime):
-        moment = value if value.tzinfo else value.replace(tzinfo=_dt.timezone.utc)
+        moment = value if value.tzinfo else value.replace(tzinfo=_dt.UTC)
         return moment.timestamp() * 1000
     if is_number(value) and not isinstance(value, bool):
         number = float(value)
@@ -579,7 +579,7 @@ def _step(method: _M) -> _M:
     signature = inspect.signature(method)
 
     @functools.wraps(method)
-    def step(self: Derived, *args: Any, **kwargs: Any) -> Derived:
+    def step(self: Derivation, *args: Any, **kwargs: Any) -> Derivation:
         bound = signature.bind_partial(self, *args, **kwargs)
         # Operations are named by keyword (aggregate's and rolling's).
         with refusing((name,), {*signature.parameters, *kwargs}):
@@ -594,7 +594,7 @@ def _step(method: _M) -> _M:
     return step  # type: ignore[return-value]
 
 
-class Derived:
+class Derivation:
     """Rows computed from a data source by transforms, in the chart's browser.
 
     Build one with ``hg.derive(data)`` and pass it as a chart's or mark's
@@ -621,8 +621,8 @@ class Derived:
         """The derived table's columns and their kinds."""
         return {name: self._kinds[name] for name in self._kinds}
 
-    def _then(self, step: dict[str, Any], kinds: _Kinds) -> Derived:
-        return Derived(self.source, [*self.steps, step], kinds, self._table)
+    def _then(self, step: dict[str, Any], kinds: _Kinds) -> Derivation:
+        return Derivation(self.source, [*self.steps, step], kinds, self._table)
 
     def _require(
         self,
@@ -663,7 +663,7 @@ class Derived:
                 )
 
     @_step
-    def filter(self, condition: Expr) -> Derived:
+    def filter(self, condition: Expr) -> Derivation:
         """Keeps rows where ``condition`` is true."""
         json = _operand(condition, "filter condition")
         self._require(sorted(_fields_of(json)), "filter", at="condition")
@@ -676,7 +676,7 @@ class Derived:
         return self._then({"filter": json}, self._kinds)
 
     @_step
-    def calculate(self, name: str, value: Any) -> Derived:
+    def calculate(self, name: str, value: Any) -> Derivation:
         """Adds (or replaces) the column ``name`` with the value of an expression."""
         _made(name, "calculate name")
         json = _operand(value, "calculate value")
@@ -693,7 +693,7 @@ class Derived:
         bins: BinSpec | None = None,
         name: str | None = None,
         end: str | None = None,
-    ) -> Derived:
+    ) -> Derivation:
         """Replaces a number or time column (or adds ``name``) with the start of
         its bin, and with ``end`` adds a column of the bin's end. ``bins`` takes
         bins as ``Chart.histogram`` does: about how many round bins (10 by
@@ -714,7 +714,7 @@ class Derived:
         return self._then({k: v for k, v in spec.items() if v is not None}, kinds)
 
     @_step
-    def aggregate(self, by: str | Sequence[str] | None = None, **operations: Any) -> Derived:
+    def aggregate(self, by: str | Sequence[str] | None = None, **operations: Any) -> Derivation:
         """One row per group of ``by`` columns, with each named operation, as in
         pandas' named aggregation: ``n="count"`` or ``mean=("temp", "mean")``."""
         self._require([] if by is None else by, "aggregate by", _VALUES, at="by", given=True)
@@ -765,7 +765,7 @@ class Derived:
     @_step
     def rolling(
         self, size: int, *, by: str | Sequence[str] | None = None, **operations: Any
-    ) -> Derived:
+    ) -> Derivation:
         """Adds each named operation over the trailing ``size`` rows, within each
         group of ``by`` columns: ``avg=("temp", "mean")``."""
         if not (isinstance(size, int) and not isinstance(size, bool) and size >= 1):
@@ -797,7 +797,7 @@ class Derived:
         return self._then(step, self._kinds.adding(kinds))
 
     @_step
-    def sort(self, column: str, *, descending: bool = False) -> Derived:
+    def sort(self, column: str, *, descending: bool = False) -> Derivation:
         """Orders rows by a column, stably, missing values last."""
         self._require(column, "sort", _VALUES, at="column", one=True)
         if not isinstance(descending, bool):
@@ -879,25 +879,27 @@ def _checked(json: Any, kinds: _Kinds, role: str) -> str:
         raise ChartError(f"{role}: {message}", code=code) from None
 
 
-def derive(data: Any) -> Derived:
+def derive(data: Any) -> Derivation:
     """Starts transforms of a data source (or of another derived table)."""
-    if isinstance(data, Derived):
-        return Derived(data, [], data._kinds)
-    if isinstance(data, View):
+    if isinstance(data, Derivation):
+        return Derivation(data, [], data._kinds)
+    if isinstance(data, RowView):
         raise ChartError(
             "derive data: a view; derive from its data, with its filter as a step", path="data"
         )
-    table = data.table if isinstance(data, Ordered) else located("data", lambda: Table(data))
-    return Derived(data, [], _Kinds(table.names, {}, lambda name: table.column(name).kind), table)
+    table = data.table if isinstance(data, OrderedTable) else located("data", lambda: Table(data))
+    return Derivation(
+        data, [], _Kinds(table.names, {}, lambda name: table.column(name).kind), table
+    )
 
 
-class View:
+class RowView:
     """The rows of a data source that ``filter`` keeps, in the order ``sort``
     gives (the data's own without), which series marks (lines, areas, bars,
     points, heatmaps, rugs, error bars, candlesticks, histograms, box plots,
     boxen, and violins) draw as they would a table of those rows.
 
-    Build one with ``hg.view(data, filter=..., sort=...)`` and pass it as a
+    Build one with ``hg.row_view(data, filter=..., sort=...)`` and pass it as a
     mark's data. The chart sends the data's columns once and the view as a
     question about them, answered in the browser as rows change: views of
     one table cost no copies. Colors, legends, and row selections stay the
@@ -931,7 +933,7 @@ class View:
 @refuses
 @dataclass(frozen=True)
 class Channels:
-    """The channels of a selection store a view follows (``hg.view(data,
+    """The channels of a selection store a view follows (``hg.row_view(data,
     selection=hg.Channels(...))``): the view shows the rows each of their
     conditions and row sets holds, and filters again as they change. Every
     channel by default, those made later too; ``channels`` names them (one
@@ -940,7 +942,8 @@ class Channels:
     "regions")``. Not both."""
 
     channels: str | Sequence[str] | None = None
-    excluding: str | Sequence[str] | None = field(default=None, kw_only=True)
+    _: KW_ONLY
+    excluding: str | Sequence[str] | None = None
 
     def __post_init__(self) -> None:
         if self.channels is not None and self.excluding is not None:
@@ -968,31 +971,31 @@ class Channels:
         }
 
 
-@checks_hints("view")
-def view(
+@checks_hints("row_view")
+def row_view(
     data: Any,
     *,
     filter: Expr | None = None,
     sort: str | Sequence[str] | None = None,
     descending: bool | Sequence[bool] = False,
     selection: Channels | None = None,
-) -> View:
+) -> RowView:
     """The rows of ``data`` (a data source or a derived table) where
     ``filter`` holds, ordered by the ``sort`` columns (each ``descending``
-    or not), for series marks to draw: ``hg.view(flights, filter=hg.col(
+    or not), for series marks to draw: ``hg.row_view(flights, filter=hg.col(
     "delay") >= -20)``. With ``selection``, only those the channels of the
-    data's selection store hold too: ``hg.view(sales, selection=
+    data's selection store hold too: ``hg.row_view(sales, selection=
     hg.Channels(excluding="regions"))``."""
-    if isinstance(data, View):
+    if isinstance(data, RowView):
         raise ChartError(
-            "view data: already a view; give its data, and join the filters with &", path="data"
+            "row_view data: already a view; give its data, and join the filters with &", path="data"
         )
     checked = derive(data)
     query: dict[str, Any] = {}
     if filter is not None:
         if not isinstance(filter, Expr):
             raise ChartError(
-                "view filter: expected an expression, such as hg.col(...) > 1; "
+                "row_view filter: expected an expression, such as hg.col(...) > 1; "
                 f"received {shown(filter)}",
                 path="filter",
             )
@@ -1001,19 +1004,20 @@ def view(
     keys = [] if sort is None else [sort] if isinstance(sort, str) else sort
     if not listlike(keys) or not all(isinstance(key, str) for key in keys):
         raise ChartError(
-            f"view sort: expected a column's name or a list of them; received {shown(sort)}",
+            f"row_view sort: expected a column's name or a list of them; received {shown(sort)}",
             path="sort",
         )
     if not isinstance(descending, bool) and not listlike(descending):
         raise ChartError(
-            "view descending: expected True or False, or one for each sort column; "
+            "row_view descending: expected True or False, or one for each sort column; "
             f"received {shown(descending)}",
             path="descending",
         )
     downs = [descending] * len(keys) if isinstance(descending, bool) else list(descending)
     if len(downs) != len(keys):
         raise ChartError(
-            f"view descending: one for each of the {len(keys)} sort columns; received {len(downs)}",
+            f"row_view descending: one for each of the {len(keys)} sort columns; "
+            f"received {len(downs)}",
             path="descending",
         )
     order = []
@@ -1025,12 +1029,12 @@ def view(
     if selection is not None:
         if not isinstance(selection, Channels):
             raise ChartError(
-                "view selection: expected the channels to follow, as "
+                "row_view selection: expected the channels to follow, as "
                 f'hg.Channels(excluding="regions"); received {shown(selection)}',
                 path="selection",
             )
         query["selection"] = selection._spec()
-    return View(data, query, checked._kinds, checked._table)
+    return RowView(data, query, checked._kinds, checked._table)
 
 
 #: The operations row groups and totals keep as their rows come and go.
@@ -1147,15 +1151,15 @@ class RowTotals:
         return {op["field"] for op in self._operations.values() if "field" in op}
 
 
-def _rows_of(data: Any, role: str) -> Derived:
+def _rows_of(data: Any, role: str) -> Derivation:
     """What groups and totals read (a view, or data), checked as derived rows."""
     if isinstance(data, (RowGroups, RowTotals)):
         raise ChartError(
             f"{role} data: groups or totals; group a view of their data, or derive from it",
             path="data",
         )
-    if isinstance(data, View):
-        return Derived(data, [], data._kinds, data._table)
+    if isinstance(data, RowView):
+        return Derivation(data, [], data._kinds, data._table)
     return derive(data)
 
 
@@ -1185,7 +1189,7 @@ def group_rows(data: Any, *, by: str | Sequence[str], **operations: Any) -> RowG
         name: kind for name, (_, kind) in named.items()
     }
     ops = {name: spec for name, (spec, _) in named.items()}
-    table = data._table if isinstance(data, View) else rows._table
+    table = data._table if isinstance(data, RowView) else rows._table
     return RowGroups(data, keys, ops, _Kinds(list(kinds), kinds), keys[-1], table)
 
 
@@ -1199,13 +1203,13 @@ def row_totals(data: Any, **operations: Any) -> RowTotals:
     named = rows._operations("row_totals", operations, GROUP_OPERATIONS)
     kinds = {name: kind for name, (_, kind) in named.items()}
     ops = {name: spec for name, (spec, _) in named.items()}
-    table = data._table if isinstance(data, View) else rows._table
+    table = data._table if isinstance(data, RowView) else rows._table
     return RowTotals(data, ops, _Kinds(list(kinds), kinds), table)
 
 
-class Ordered:
+class OrderedTable:
     """Rows kept in ascending order of a number or time column, ties in the
-    order they came: ``hg.ordered(df, by="time", max_rows=180_000)``.
+    order they came: ``hg.ordered_table(df, by="time", max_rows=180_000)``.
 
     Pass it as a chart's or mark's data. Live charts (``widget.append``)
     merge rows that arrive late into place, in the browser and in Python's
@@ -1217,16 +1221,16 @@ class Ordered:
     """
 
     def __init__(self, data: Any, by: str, max_rows: int | None) -> None:
-        if isinstance(data, (Derived, View, Ordered)):
+        if isinstance(data, (Derivation, RowView, OrderedTable)):
             raise ChartError(
-                "ordered data: give a data source; its rows are put in order as given",
+                "ordered_table data: give a data source; its rows are put in order as given",
                 path="data",
             )
         if max_rows is not None and (
             not isinstance(max_rows, int) or isinstance(max_rows, bool) or max_rows < 1
         ):
             raise ChartError(
-                "ordered max_rows: expected a whole number of at least 1; "
+                "ordered_table max_rows: expected a whole number of at least 1; "
                 f"received {shown(max_rows)}",
                 path="max_rows",
             )
@@ -1234,14 +1238,14 @@ class Ordered:
         if not isinstance(by, str) or by not in given.names:
             available = ", ".join(repr(name) for name in given.names)
             raise ChartError(
-                f"ordered by: no column {by!r}; the data has {available}",
+                f"ordered_table by: no column {by!r}; the data has {available}",
                 code="unknown-field",
                 path="by",
             )
         column = located("by", lambda: given.column(by))
         if column.kind not in ("number", "time"):
             raise ChartError(
-                f"ordered by: column {by!r} holds {column.kind} values; "
+                f"ordered_table by: column {by!r} holds {column.kind} values; "
                 "give a number or time column",
                 code="field-type",
                 path="by",
@@ -1249,7 +1253,7 @@ class Ordered:
         missing = np.flatnonzero(np.isnan(column.values))
         if missing.size:
             raise ChartError(
-                f"ordered by: row {int(missing[0])} is missing; an ordered table needs every "
+                f"ordered_table by: row {int(missing[0])} is missing; an ordered table needs every "
                 f"row's {by}",
                 path="by",
             )
@@ -1285,9 +1289,9 @@ class _InOrder:
         return column
 
 
-@checks_hints("ordered")
-def ordered(data: Any, *, by: str, max_rows: int | None = None) -> Ordered:
+@checks_hints("ordered_table")
+def ordered_table(data: Any, *, by: str, max_rows: int | None = None) -> OrderedTable:
     """``data``'s rows in ascending order of ``by``, a number or time column
     (ties in the order given), keeping the last ``max_rows`` in order: data
     whose late rows live charts merge into place."""
-    return Ordered(data, by, max_rows)
+    return OrderedTable(data, by, max_rows)

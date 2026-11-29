@@ -1,7 +1,7 @@
 // Server rendering: Svelte's server output, made in Node as SvelteKit makes
 // it, hydrated in the browser without a mismatch, the chart adopting its nodes.
 
-import type { ChartSnapshot, Chart as HercegChart } from "herceg";
+import { ChartError, type ChartSnapshot, type Chart as HercegChart } from "herceg";
 import { flushSync, hydrate, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands } from "vitest/browser";
@@ -45,6 +45,50 @@ describe("server rendering", () => {
     // The mark component was there when the chart took the markup over.
     expect([...host.querySelectorAll("svg [data-kind]")]).toEqual(nodes);
     expect(props.chart!.getLegend()).toHaveLength(1);
+    unmount(app);
+  });
+
+  it("reports another release's snapshot as its chart's errors, and mounts afresh", async () => {
+    const { body, initial } = await commands.renderOnServer("/test/Hydrated.svelte");
+    host.innerHTML = body;
+    const errors: ChartError[] = [];
+    const props = $state<{ initial: ChartSnapshot; chart: HercegChart | null }>({
+      initial: { ...initial, version: 2 as 1 },
+      chart: null,
+    });
+    const app = hydrate(Hydrated, {
+      target: host,
+      props: Object.assign(props, { onerror: (error: ChartError) => errors.push(error) }),
+      recover: false,
+    });
+    flushSync();
+    expect(errors.map((error) => [error instanceof ChartError, error.code, error.path])).toEqual([
+      [true, "load-failed", "initial"],
+    ]);
+    // The server's markup went; the chart drew in its place.
+    expect(host.querySelectorAll("[role=figure]")).toHaveLength(1);
+    expect(props.chart!.root.isConnected).toBe(true);
+    unmount(app);
+  });
+
+  it("throws another release's snapshot to a boundary with errorMode throw", async () => {
+    const { body, initial } = await commands.renderOnServer("/test/Hydrated.svelte");
+    host.innerHTML = body;
+    const caught: unknown[] = [];
+    const app = hydrate(Hydrated, {
+      target: host,
+      props: {
+        initial: { ...initial, version: 2 as 1 },
+        errorMode: "throw",
+        caught: (error: unknown) => caught.push(error),
+      },
+      recover: false,
+    });
+    flushSync();
+    await expect.poll(() => caught.length).toBe(1);
+    expect(caught[0]).toBeInstanceOf(ChartError);
+    expect((caught[0] as ChartError).code).toBe("load-failed");
+    expect(host.querySelector("p")?.textContent).toBe("failed");
     unmount(app);
   });
 });

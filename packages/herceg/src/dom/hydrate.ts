@@ -2,8 +2,10 @@
 // charts created in the browser carry none of it.
 
 import type { ChartSnapshot } from "../render/snapshot-format.ts";
+import { ChartError } from "../spec/errors.ts";
 import { adopt } from "./adopt.ts";
-import { type Chart, type ChartOptions, MountedChart } from "./chart.ts";
+import { type Chart, type ChartOptions, createChart, MountedChart } from "./chart.ts";
+import { report } from "./scheduler.ts";
 
 /**
  * Mounts a chart rendered on a server (`renderToSnapshot`) by taking over
@@ -36,7 +38,12 @@ export function hydrateChart(
  */
 export interface Hydration {
   readonly snapshot: ChartSnapshot;
-  /** `hydrateChart(host, options, snapshot)`. */
+  /**
+   * `hydrateChart(host, options, snapshot)`; a snapshot it refuses (another
+   * release's, or markup it does not describe) is thrown with errorMode
+   * "throw", and otherwise goes to `options.onError` as the chart mounts
+   * afresh in `host`, in the markup's place.
+   */
   hydrate(host: HTMLElement, options: ChartOptions): Chart;
 }
 
@@ -45,5 +52,22 @@ export interface Hydration {
  * `<Chart initial={hydration(snapshot)}>`, on the server and in the browser.
  */
 export function hydration(snapshot: ChartSnapshot): Hydration {
-  return { snapshot, hydrate: (host, options) => hydrateChart(host, options, snapshot) };
+  return {
+    snapshot,
+    hydrate(host, options) {
+      try {
+        return hydrateChart(host, options, snapshot);
+      } catch (error) {
+        if (!(error instanceof ChartError) || options.errorMode === "throw") throw error;
+        // As the chart's own errors: a listener that throws stops no mount.
+        try {
+          options.onError?.(error);
+        } catch (thrown) {
+          report(thrown);
+        }
+        host.replaceChildren();
+        return createChart(host, options);
+      }
+    },
+  };
 }
