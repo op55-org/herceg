@@ -1177,7 +1177,8 @@ describe("grids", () => {
     expect(menu).toContain('  menuitem "Pin to the left"');
     expect(menu).toContain('  group "Columns"');
     expect(menu).toContain('    menuitemcheckbox "host" checked=true');
-  });
+    // Three accessibility snapshots: 10–14 s in WebKit, past 15 s on a loaded machine.
+  }, 30_000);
 
   /**
    * Requests pivoted by host and tier (two aggregates, with totals), sorted
