@@ -52,9 +52,12 @@ function chains(n: number): ChartMark {
   }) as ChartMark;
 }
 
-/** Mounts a chart of `mark` without WebGL2: the canvas shows its colors, drawn on the CPU. */
-async function expectOnCpu(mark: ChartMark): Promise<void> {
-  const chart = await mount({ marks: [] }, { marks: [mark] });
+/**
+ * Mounts a chart of `mark` without WebGL2, its loading given `settle`
+ * seconds: the canvas shows its colors, drawn on the CPU.
+ */
+async function expectOnCpu(mark: ChartMark, settle?: number): Promise<void> {
+  const chart = await mount({ marks: [] }, { marks: [mark] }, { settle });
   expect(cloudPainter(), "no WebGL2 painter").toBeUndefined();
   const pixels = canvasPixels(chart)!;
   expect(pixels, "drawn on a canvas").toBeDefined();
@@ -71,4 +74,13 @@ contractTest("rendering.gpu.fallback.3d", () =>
   expectOnCpu(point3d(spiral(25_000), { x: "x", y: "y", z: "z" })),
 );
 
-contractTest("rendering.gpu.fallback.networks", () => expectOnCpu(chains(CHAINS)));
+// The threshold's network, the heaviest chart the contracts mount, loads
+// and draws in about a second on CI's runners, and has taken 8.5 s there
+// while other files' work loaded them (WebKit, its files one at a time
+// there, 3.7 s): past mount's 5 s, it has 30 s to settle and 40 to pass.
+contractTest(
+  "rendering.gpu.fallback.networks",
+  () => expectOnCpu(chains(CHAINS), 30),
+  undefined,
+  40_000,
+);

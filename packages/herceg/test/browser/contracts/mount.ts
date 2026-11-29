@@ -40,29 +40,38 @@ function place(spec: Spec, options: object) {
   return { chart, tables: loaded.tables, stores: loaded.stores };
 }
 
-/** Rejects after 5 s: a chart whose loading never settles fails, not the test's timeout. */
-async function settled<T>(promise: Promise<T> | undefined, what: string): Promise<T | undefined> {
+/** Rejects after `seconds`: a chart whose loading never settles fails, not the test's timeout. */
+async function settled<T>(
+  promise: Promise<T> | undefined,
+  what: string,
+  seconds = 5,
+): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stalled = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${what} did not settle in 5 s`)), 5000);
+    timer = setTimeout(
+      () => reject(new Error(`${what} did not settle in ${seconds} s`)),
+      seconds * 1000,
+    );
   });
   return Promise.race([promise, stalled]).finally(() => clearTimeout(timer));
 }
 
 /**
  * A chart of a spec (see `loadedOf`), once its code has loaded and it has
- * drawn, with the tables and selection stores the spec loaded.
+ * drawn, with the tables and selection stores the spec loaded. Its loading
+ * has `settle` seconds, 5 by default.
  */
 export async function mountLoaded(
   spec: Spec,
   options: object = {},
+  { settle }: { settle?: number | undefined } = {},
 ): Promise<{
   chart: Chart;
   tables: ReadonlyMap<string, Table>;
   stores: ReadonlyMap<string, SelectionStore>;
 }> {
   const placed = place(spec, options);
-  await settled(placed.chart.loading, "chart.loading");
+  await settled(placed.chart.loading, "chart.loading", settle);
   placed.chart.render();
   return placed;
 }
@@ -93,9 +102,13 @@ export async function mountPair(
   return { a: first, b: second, tables: loaded.tables };
 }
 
-/** A chart of a spec (see `loadedOf`), once its code has loaded and it has drawn. */
-export async function mount(spec: Spec, options: object = {}): Promise<Chart> {
-  return (await mountLoaded(spec, options)).chart;
+/** A chart of a spec, once its code has loaded and it has drawn (see `mountLoaded`). */
+export async function mount(
+  spec: Spec,
+  options: object = {},
+  within: { settle?: number | undefined } = {},
+): Promise<Chart> {
+  return (await mountLoaded(spec, options, within)).chart;
 }
 
 /**

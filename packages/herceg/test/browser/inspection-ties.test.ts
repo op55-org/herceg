@@ -212,7 +212,8 @@ describe("ties", () => {
         const before = shared.length;
         pointer(chart, "pointermove", px, y);
         chart.render();
-        await expect.poll(() => shared.length).toBeGreaterThan(before);
+        // The peer's frame draws its cursor; under load (CI) that can take seconds.
+        await expect.poll(() => shared.length, { timeout: 5000 }).toBeGreaterThan(before);
         const hover = hovers.at(-1);
         const got = [
           firstRow(hover?.inspection),
@@ -230,7 +231,7 @@ describe("ties", () => {
       ] as const) {
         const before = hovers.length;
         chart.showCursor({ x: T + ms });
-        await expect.poll(() => hovers.length).toBeGreaterThan(before);
+        await expect.poll(() => hovers.length, { timeout: 5000 }).toBeGreaterThan(before);
         expect(firstRow(hovers.at(-1)!.inspection), `shown ${ms} at ${domain}`).toBe(row);
       }
       for (const element of hosts) element.remove();
