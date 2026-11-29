@@ -1,5 +1,5 @@
 // Proofs of the GPU paths (test/contracts/capabilities.json, gpu): past
-// their sizes, points and 3D charts are drawn by the page's WebGL2 painter,
+// their sizes, points, 3D charts, and networks are drawn by the page's WebGL2 painter,
 // which holds their data, and the canvas shows them. A browser without
 // WebGL2 fails these proofs rather than skipping them; gpu-fallback.test.ts
 // proves the drawing without it.
@@ -7,6 +7,7 @@
 import { expect } from "vitest";
 import { type Table, table } from "../../../src/data/table.ts";
 import { estimateText } from "../../../src/layout/text.ts";
+import { GPU_WORK, graph } from "../../../src/marks/graph.ts";
 import { line3d } from "../../../src/marks/line3d.ts";
 import type { ChartMark } from "../../../src/marks/mark.ts";
 import { point } from "../../../src/marks/point.ts";
@@ -28,6 +29,26 @@ function spiral(n: number): Table {
   }) as unknown as Table;
 }
 
+/** Chains of the GPU painter's threshold: n² nodes and n(n - 1) links, each a twentieth. */
+const CHAINS = Math.ceil(Math.sqrt(GPU_WORK / 1.05));
+
+/** `n` chains of `n` nodes, in layers: a grid of nodes apart, so their color shows. */
+function chains(n: number): ChartMark {
+  const source: string[] = [];
+  const target: string[] = [];
+  for (let c = 0; c < n; c++)
+    for (let k = 0; k + 1 < n; k++) {
+      source.push(`n${c}-${k}`);
+      target.push(`n${c}-${k + 1}`);
+    }
+  return graph(table({ source, target }), {
+    source: "source",
+    target: "target",
+    layout: "layered",
+    labels: false,
+  }) as ChartMark;
+}
+
 /** A z field on an n by n grid. */
 function grid(n: number): Table {
   const k = Float64Array.from({ length: n * n }, (_, i) => i);
@@ -42,7 +63,7 @@ function grid(n: number): Table {
  * Mounts a chart of `mark`: the GPU painter holds data for it, the scene
  * hands it over (`kind`), and the canvas shows the mark's colors.
  */
-async function expectOnGpu(mark: ChartMark, kind: "points" | "3d"): Promise<void> {
+async function expectOnGpu(mark: ChartMark, kind: "points" | "3d" | "network"): Promise<void> {
   const painter = cloudPainter();
   expect(painter, "a WebGL2 painter").toBeDefined();
   const before = painter!.bytes;
@@ -54,6 +75,7 @@ async function expectOnGpu(mark: ChartMark, kind: "points" | "3d"): Promise<void
     .panels.flatMap((p) => p.marks);
   if (kind === "points")
     expect(geometry.some((g) => g.kind === "point" && "cloud" in g && g.cloud)).toBe(true);
+  else if (kind === "network") expect(geometry.some((g) => g.kind === "network")).toBe(true);
   else expect(geometry.some((g) => g.kind === "faces" && "batches" in g && g.batches)).toBe(true);
   const pixels = canvasPixels(chart)!;
   const colors = markColors(sceneOf(chart));
@@ -76,3 +98,5 @@ contractTest("rendering.gpu.line3d", () =>
 contractTest("rendering.gpu.surface", () =>
   expectOnGpu(surface(grid(120), { x: "x", y: "y", z: "z" }), "3d"),
 );
+
+contractTest("rendering.gpu.networks", () => expectOnGpu(chains(CHAINS), "network"));

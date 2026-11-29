@@ -15,7 +15,14 @@
 //   first frame whose view moved by the drag.
 // - settled: once laid out, forty drag moves and ten wheel turns, each
 //   sent when the last was shown: its time to its frame, that frame's
-//   main-thread work, and the work's painting and scene parts.
+//   main-thread work, and the work's painting and scene parts. Then a drag
+//   flooded with moves every 4 ms for two seconds (`flood`): how many times
+//   a second the chart redraws when input outpaces it. A redraw is handed
+//   to the browser, not waited on: the rate shows the GPU's work only as far
+//   as the browser holds frames back for it (`--gpu-wait` runs wait for the
+//   GPU to finish). Light frames settle into a cadence of about 18 ms part
+//   of the time in this headless setup, whatever draws them, so the flood
+//   compares only frames that take longer.
 // - memory: the heap (V8, Blink, array buffers) after collection, before
 //   and after mounting and laying out, after the first picks, and after
 //   destroying.
@@ -28,7 +35,12 @@
 // Run from the repository root:
 //   npm run bench:networks -- [--lib herceg|echarts] [--phases layout,hover,pan,settled,memory]
 //     [--graphs sparse-10000,dense-10000] [--runs N] [--fixed] [--cap 60]
-//     [--order-seed N] [--places DIR] [--out PATH]
+//     [--order-seed N] [--places DIR] [--gpu-wait] [--out PATH]
+//
+// With --gpu-wait, a frame that draws on the GPU (a network the GPU painter
+// draws) then waits until the GPU has finished its WebGL commands, which
+// the frame's `gpu` time records: what the main-thread figures leave out.
+// The waits change frame times, so such runs are kept apart from others.
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -77,6 +89,7 @@ const { values: args } = parseArgs({
     cap: { type: "string", default: "60" },
     "order-seed": { type: "string" },
     places: { type: "string", default: join(ROOT, "..", "tmp", "benchmarks", "networks-places") },
+    "gpu-wait": { type: "boolean", default: false },
     out: { type: "string" },
   },
 });
@@ -102,7 +115,7 @@ const output = resolve(
       "..",
       "tmp",
       "benchmarks",
-      `networks-${lib}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`,
+      `networks-${lib}${args["gpu-wait"] ? "-gpu-wait" : ""}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`,
     ),
 );
 mkdirSync(dirname(output), { recursive: true });
@@ -164,6 +177,10 @@ async function open() {
   const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));
+  if (args["gpu-wait"])
+    await page.addInitScript(() => {
+      window.networksGpuWait = true;
+    });
   const state = { aim: undefined as Aim | undefined, settledAt: undefined as number | undefined };
   await page.exposeBinding("networkAim", (_source, aim: Aim) => {
     state.aim = aim;
@@ -400,19 +417,52 @@ async function settledRun(name: string, run: number) {
       });
       outcomes.push(await p.page.evaluate(() => window.networks.outcome()));
     }
+    const flood = await floodRun(p);
     const trace = await p.page.evaluate(() => window.networks.stop());
     if (p.errors.length) throw new Error(`networks: page errors: ${p.errors.join("; ")}`);
+    const drawn = trace.frames.filter((f) => f.drew && f.shown > flood.from && f.shown <= flood.to);
+    const intervals = drawn.slice(1).map((f, i) => f.shown - drawn[i]!.shown);
     return {
       graph,
       pixels,
+      flood: {
+        seconds: (flood.to - flood.from) / 1000,
+        moves: flood.moves,
+        redraws: drawn.length,
+        perSecond: drawn.length / ((flood.to - flood.from) / 1000),
+        interval: summarize(intervals),
+      },
       ...(off !== undefined && { offFromHerceg: off }),
-      outcomes: trace.outcomes,
-      longTasks: trace.longTasks,
+      // The sequenced inputs only: the flood's count in `flood`.
+      outcomes: trace.outcomes.filter((o) => o.at < flood.from),
+      longTasks: trace.longTasks.filter((t) => t.at < flood.from),
       sequenced: outcomes.length,
+      renderer: trace.renderer,
     };
   } finally {
     await p.close();
   }
+}
+
+/** Drags with a move every 4 ms for two seconds, back and forth, not waiting for frames; the page's clock at its ends. */
+async function floodRun(p: Opened) {
+  const at = await p.page.evaluate(() => window.networks.emptyPoint());
+  if (!at) throw new Error("networks: no point clear of nodes to press");
+  await p.driver.step({ type: "press", x: at.x, y: at.y });
+  const from = await p.page.evaluate(() => window.networks.clock());
+  const end = Date.now() + 2000;
+  let moves = 0;
+  while (Date.now() < end) {
+    const k = moves % 80;
+    const offset = k < 40 ? k : 80 - k;
+    if (p.driver.send({ type: "move", x: at.x + offset * 5, y: at.y + offset * 2 }, 2)) moves++;
+    await pause(4);
+  }
+  await p.driver.drain();
+  const to = await p.page.evaluate(() => window.networks.clock());
+  await p.driver.step({ type: "release", x: at.x, y: at.y });
+  await p.page.evaluate(() => window.networks.drain());
+  return { from, to, moves };
 }
 
 async function memoryRun(name: string, run: number) {
@@ -427,9 +477,10 @@ async function memoryRun(name: string, run: number) {
       startOptions(name, run + 1, {}),
     );
     await p.page.evaluate(() => window.networks.settled());
-    await p.page.evaluate(() => window.networks.stop());
+    const { renderer } = await p.page.evaluate(() => window.networks.stop());
     await pause(500);
     const settled = await heapBytes(p.cdp);
+    const gpuBytes = await p.page.evaluate(() => window.networks.gpuBytes());
     // The first picks: on a node, and off every node (which builds the link grid too).
     const node = await p.page.evaluate(() => window.networks.nodeCenter(7));
     const at = await p.page.evaluate(() => window.networks.emptyPoint(6, true));
@@ -454,6 +505,8 @@ async function memoryRun(name: string, run: number) {
       settledBacking: settled.backing - data.backing,
       pickedBytes: picked.total - settled.total,
       leakedBytes: destroyed.total - data.total,
+      renderer,
+      ...(gpuBytes && { gpuBytes }),
       heaps: { base, data, settled, picked, destroyed },
     };
   } finally {
@@ -698,6 +751,8 @@ function write(done: boolean) {
           ...outcomeSummary(typed, type),
           paint: summarize(shown.map((o) => o.frame.paint)),
           scene: summarize(shown.map((o) => o.frame.scene)),
+          ...(args["gpu-wait"] && { gpu: summarize(shown.map((o) => o.frame.gpu ?? 0)) }),
+          renderers: [...new Set(typed.map((r) => (r as { renderer?: string }).renderer))],
           paintShare: summarize(shown.map((o, i) => o.frame.paint / work[i]!)),
           slowFrames: slow.length,
           paintShareOfSlow: summarize(slow.map((o) => o.frame.paint / (o.frame.work + o.handling))),
@@ -707,7 +762,13 @@ function write(done: boolean) {
           ),
         };
       };
-      summaries[key] = { runs: typed.length, pan: share("pan"), zoom: share("zoom") };
+      const floods = records as unknown as { flood: { perSecond: number } }[];
+      summaries[key] = {
+        runs: typed.length,
+        pan: share("pan"),
+        zoom: share("zoom"),
+        floodRedrawsPerSecond: summarize(floods.map((r) => r.flood.perSecond)),
+      };
     } else if (phase === "memory") {
       const typed = records as unknown as Record<string, number>[];
       summaries[key] = Object.fromEntries(
@@ -735,12 +796,14 @@ function write(done: boolean) {
               ? "fixed places (layout none)"
               : "live force layout"
             : "force layout",
+        // Frames the GPU painter draws wait for the GPU to finish (see the top of the file).
+        gpuWait: args["gpu-wait"],
         complete: done,
         date: new Date().toISOString(),
         commit: commit(),
         environment,
         method:
-          "Chrome headless, frame rate limit and vsync off, DPR 2, a 1200 x 900 CSS px chart, a fresh page per run. Input is trusted (the DevTools Protocol's Input domain); times run from the event's time stamp (set when the browser made the event, so a move that waits behind layout work waits inside them) to the end of the first frame whose pre-paint check passes; fromArrival from its arrival in the page's first listener. Hover: the readout names the node under the pointer by the library's own rule (the topmost circle holding it, else for Herceg the nearest edge within 4 px) at that frame's drawn places; lost: no node under the pointer at a frame's places before any frame showed one. Pan: the drawn view's middle moved by the drag, within half a pixel. Zoom: the point under the pointer stays within half a pixel, both axes scale alike by at least 2% the way asked. Frame work: from the frame's start (its time stamp, or the last frame's check) to its pre-paint check, plus the event's handling before the frame began. Outcomes are per arrival; latencyP95 counts every input sent, one no frame showed (superseded, lost, timed out) or that never arrived (coalesced by the browser into a later move) as slower than any, and is undefined where those reach it; the shown* summaries are of shown attempts only. Pan checks allow one axis's scale to change only while the layout runs. Hover and pan rows count the inputs made before the layout's end and the frames through it; layout rows the frames through it. Herceg's drawn nodes and view come from the measured mark's last draw, taken at its render event; painting is timed in its Canvas painters. ECharts' come from its view system and getItemLayout at its rendered event.",
+          "Chrome headless, frame rate limit and vsync off, DPR 2, a 1200 x 900 CSS px chart, a fresh page per run. Input is trusted (the DevTools Protocol's Input domain); times run from the event's time stamp (set when the browser made the event, so a move that waits behind layout work waits inside them) to the end of the first frame whose pre-paint check passes; fromArrival from its arrival in the page's first listener. Hover: the readout names the node under the pointer by the library's own rule (the topmost circle holding it, else for Herceg the nearest edge within 4 px) at that frame's drawn places; lost: no node under the pointer at a frame's places before any frame showed one. Pan: the drawn view's middle moved by the drag, within half a pixel. Zoom: the point under the pointer stays within half a pixel, both axes scale alike by at least 2% the way asked. Frame work: from the frame's start (its time stamp, or the last frame's check) to its pre-paint check, plus the event's handling before the frame began. Outcomes are per arrival; latencyP95 counts every input sent, one no frame showed (superseded, lost, timed out) or that never arrived (coalesced by the browser into a later move) as slower than any, and is undefined where those reach it; the shown* summaries are of shown attempts only. Pan checks allow one axis's scale to change only while the layout runs. Hover and pan rows count the inputs made before the layout's end and the frames through it; layout rows the frames through it. Herceg's drawn nodes and view come from the measured mark's last draw, taken at its render event; painting is timed in its Canvas painters. ECharts' come from its view system and getItemLayout at its rendered event. The flood counts redraws handed to the browser, not frames the GPU finished or the screen showed. With gpuWait, each frame the GPU painter draws then waits until the GPU has finished its commands (frame.gpu), which changes frame times.",
         order: {
           seed,
           planned: planned.map(({ block, member }) => [block.phase, block.graph, member]),

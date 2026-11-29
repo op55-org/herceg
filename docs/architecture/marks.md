@@ -839,7 +839,11 @@ while the network, hidden groups, highlight, colors, and the room's
 crowding stay the same; a pan, a zoom, a layout step, or a move projects
 positions into it, writing fresh typed arrays. Ringed nodes are filled and
 stroked one at a time, so a later node's fill covers an earlier ring, with
-the ring's style set once a geometry. Pointer candidates come from packed
+the ring's style set once a geometry. Networks of 50,000 or more (a drawn
+node counting one, a drawn link a twentieth) are one network geometry
+instead, which the GPU painter draws from the sketch and the positions,
+and the Canvas path from its `placed()` points and segments
+([rendering: GPU networks](rendering.md#gpu-networks)). Pointer candidates come from packed
 32-pixel grids for nodes and links separately (`layout/hit-grid.ts`), in
 the fitted layout's pixels before any zoom, so panning and zooming keep
 them; exact distances and drawing ranks decide. Once a layout is done,

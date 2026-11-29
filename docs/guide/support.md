@@ -37,8 +37,8 @@ the generated [capability matrix](../capabilities.md).
 ## Notes
 
 - **Every mark** draws in SVG, Canvas, static SVG, PDF, and server
-  snapshots, in insets, and in web page fragments; large point series and
-  3D charts also draw with WebGL. Every mark has a React, Vue, and Svelte
+  snapshots, in insets, and in web page fragments; large point series,
+  large networks, and 3D charts also draw with WebGL. Every mark has a React, Vue, and Svelte
   component, and every mark but `custom` (JavaScript only) a Python
   builder.
 - **Facets.** Custom marks without series repeat in every panel instead

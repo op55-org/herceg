@@ -112,7 +112,7 @@ Scene  ->  renderSvg()      standalone SVG (server, export, snapshots, tests)
        ->  renderPdf()      PDF pages (herceg/pdf)
        ->  SvgLayer         retained SVG DOM
        ->  paintCanvas()    Canvas 2D for dense marks
-       ->  WebGL2           large point clouds and 3D
+       ->  WebGL2           large point clouds, networks, and 3D
         |
         v
 Chart (browser runtime): scheduler, pointer and keyboard, tooltip,

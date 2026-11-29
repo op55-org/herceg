@@ -171,6 +171,18 @@ export interface CloudPainter {
   /** Releases everything `owner` uploaded that no other chart uses. */
   release(owner: object): void;
   /**
+   * Draws a network's links and nodes as `paint` draws a cloud; false when
+   * it cannot (its part not loaded, or positions beyond what float32 places
+   * within a pixel), and the caller then paints `mark.placed()`.
+   */
+  paintNetwork(
+    context: CanvasRenderingContext2D,
+    mark: NetworkGeometry,
+    plot: Rect,
+    pixelRatio: number,
+    owner: object,
+  ): boolean;
+  /**
    * Draws a 3D chart (a faces geometry with `batches`) with a depth test,
    * as `paint` draws 2D clouds; false when it cannot.
    */
@@ -537,6 +549,70 @@ export interface PointCloud {
    * instead of being uploaded again.
    */
   stream?: { key: object; offset: number; modified: number } | undefined;
+}
+
+/**
+ * A large network's links and nodes, left to a GPU painter as one geometry:
+ * where its nodes are now, and what it draws whatever the view. Each stroke
+ * of links and each node composites as the Canvas path draws them
+ * (`placed()`, which the drawing paints where the painter declines).
+ */
+export interface NetworkGeometry extends Geometry {
+  kind: "network";
+  draw: Drawing<NetworkGeometry>;
+  /** x, y per node in CSS pixels. */
+  at: Float64Array;
+  /** Changes whenever `at` does. */
+  revision: string;
+  /**
+   * Where nodes stand in the view zoomed out (x, y per node, made when
+   * asked), and what changes whenever that does, as nodes move rather than
+   * the view: the GPU painter checks there for links running along each
+   * other, as a view projects apart what stands apart.
+   */
+  unzoomed: { revision: string; at(): Float64Array };
+  sketch: NetworkSketch;
+  /** Strokes of links in paint order, each one Canvas stroke. */
+  strokes: readonly LinkStroke[];
+  /** Nodes' rings, in the surface color. */
+  ring: { color: string; width: number };
+  /** Nodes and links drawn. */
+  count: number;
+  /** What the Canvas path draws instead: the links' and nodes' geometry, in order. */
+  placed(): Geometry[];
+}
+
+/**
+ * What a GPU-drawn network draws whatever the view: the same object while
+ * it is, so the painter uploads it once.
+ */
+export interface NetworkSketch {
+  /** Source and target node of each link drawn straight, stroke after stroke. */
+  ends: Int32Array;
+  /** Per link of `ends`: how far before its target's center it stops, in pixels. */
+  tips: Float32Array;
+  /** Nodes in stacking order, their radii, and each one's color: an index into its run's palette. */
+  nodes: Int32Array;
+  radii: Float32Array;
+  colors: Uint8Array;
+  /** Consecutive nodes filled at one opacity, their rings too. */
+  runs: readonly { count: number; palette: readonly string[]; opacity: number }[];
+}
+
+/** Links one Canvas stroke draws: their union, composited once. */
+export interface LinkStroke {
+  /** Links of the sketch's `ends` drawn straight: `count` from `first`. */
+  first: number;
+  count: number;
+  width: number;
+  color: string;
+  opacity: number;
+  /** Arrowheads' sides at the end of each straight link: their length in pixels, and angle to it. */
+  arrow?: readonly [number, number] | undefined;
+  /** x0, y0, x1, y1 of segments drawn as given (routes' chords, bowed links' arrowheads). */
+  segments?: Float32Array | undefined;
+  /** x0, y0, cx, cy, x1, y1 of quadratic curves (bowed links). */
+  curves?: Float32Array | undefined;
 }
 
 /**

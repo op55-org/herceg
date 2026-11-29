@@ -2,6 +2,7 @@ import type { CategoryField, NumberField, Schema, Table } from "../data/table.ts
 import { labelHalo } from "../draw/label-halo.ts";
 import { textDrawing } from "../draw/labels.ts";
 import { n } from "../draw/markup.ts";
+import { networkDrawing } from "../draw/network.ts";
 import { pointDrawing } from "../draw/point.ts";
 import { segmentDrawing } from "../draw/segments.ts";
 import { shapesDrawing } from "../draw/shapes.ts";
@@ -15,6 +16,9 @@ import type { LegendEntry } from "../model/legend.ts";
 import { isLightColor } from "../scale/color.ts";
 import type {
   Geometry,
+  LinkStroke,
+  NetworkGeometry,
+  NetworkSketch,
   PathShape,
   PointGeometry,
   Rect,
@@ -154,6 +158,18 @@ const CURVED_LINKS = 20_000;
 const MAX_COLORS = 256;
 /** Links whose names are written, as nodes': all of 50, fewer in denser networks. */
 const LINK_LABELED = 50;
+/**
+ * Networks drawing this much work are drawn by the GPU painter, where a
+ * chart has one: a node counting one (a fill and a stroke on Canvas), a
+ * link a twentieth (a subpath of its part's stroke), as Canvas takes about
+ * 0.2 µs a node and 0.01 µs a link in Chrome. The first size at which the
+ * GPU path measured as fast as Canvas or faster in every row of `npm run
+ * bench:networks` (pans, zooms, and floods of moves, settled and while
+ * laying out): 40,000 nodes and 200,000 links. Below it, Canvas paints in
+ * well under a frame, and the GPU path's frames, lighter on the main thread,
+ * still lost zooms' slowest frames and floods' redraw rates.
+ */
+export const GPU_WORK = 50_000;
 
 /** Shift with the arrow keys moves the node read, and 0 puts moved nodes back. */
 const DRAG: LayoutControls = {
@@ -289,6 +305,16 @@ interface Sketch {
   runs: NodeRun[];
   /** The width of nodes' rings. */
   thinnest: number;
+  /** What the GPU painter uploads of it, made when first drawn there (see `gpuSketch`). */
+  gpu?: GpuSketch | undefined;
+}
+
+/** A sketch as the GPU painter draws it, for links routed through bend points or not. */
+interface GpuSketch {
+  routed: boolean;
+  /** Per part, how many of its links are drawn straight: those of `drawn.ends`, part after part. */
+  straight: Int32Array;
+  drawn: NetworkSketch;
 }
 
 /** Whether two sketches' keys are the same. */
@@ -851,6 +877,8 @@ export class GraphMark implements LayoutMark {
     const routes = places.routes;
     const bowed = (link: number) =>
       !routes && directed && network.linkOf.has(this.#pair(network, target[link]!, source[link]!));
+    // Most links are straight between their ends: indexed, and drawn on the GPU, without a route.
+    const straight = (link: number) => !routes && !bowed(link);
     // What is drawn, whatever the view: kept while the view and the positions change.
     const sketch = this.#sketch(
       rows ?? places,
@@ -885,11 +913,24 @@ export class GraphMark implements LayoutMark {
       plane.x.map(lx),
       plane.y.map(ly),
     ];
-    for (const [key, place] of moved ?? []) {
-      const node = nodeOfKey(network, frame.id, key);
-      if (node < 0) continue;
-      [at[node * 2], at[node * 2 + 1]] = pixelAt(place);
-    }
+    // Nodes moved by hand, where `view` puts their places.
+    const putMoved = (into: Float64Array, view: typeof plane) => {
+      for (const [key, place] of moved ?? []) {
+        const node = nodeOfKey(network, frame.id, key);
+        if (node < 0) continue;
+        into[node * 2] = view.x.map(place[0]);
+        into[node * 2 + 1] = view.y.map(place[1]);
+      }
+    };
+    putMoved(at, plane);
+    // Where nodes stand unzoomed: what a view keeps apart, it projects apart.
+    const unzoomed = () => {
+      if (!navigating) return at;
+      if (!moved?.size) return placement.at;
+      const base = placement.at.slice();
+      putMoved(base, graphView(fit, bounds, undefined));
+      return base;
+    };
     const x = (node: number) => at[node * 2]!;
     const y = (node: number) => at[node * 2 + 1]!;
 
@@ -924,9 +965,11 @@ export class GraphMark implements LayoutMark {
     );
     /**
      * Pushes x0, y0, x1, y1 of the segments link `link` is drawn with onto
-     * `coords`, and returns the path data of its bow, if it bows.
+     * `coords`, and returns the path data of its bow, if it bows; with
+     * `curves`, pushes the bow's ends and control there instead, as the path
+     * data rounds them.
      */
-    const trace = (link: number, width: number, coords: number[]): string => {
+    const trace = (link: number, width: number, coords: number[], curves?: number[]): string => {
       const t = target[link]!;
       // Undirected layered links of large networks go straight between their bend points.
       if (!directed && routes && !curved) {
@@ -945,7 +988,9 @@ export class GraphMark implements LayoutMark {
       const end = directed ? radii[t]! + ringWidth(radii[t]!) + 0.5 : 0;
       const [ex, ey] = r.pointBack(end);
       let d = "";
-      if (r.bow) d = `M${n(r.x0)} ${n(r.y0)}Q${n(r.cx)} ${n(r.cy)} ${n(ex)} ${n(ey)}`;
+      if (r.bow && curves)
+        for (const v of [r.x0, r.y0, r.cx, r.cy, ex, ey]) curves.push(Math.round(v * 10) / 10);
+      else if (r.bow) d = `M${n(r.x0)} ${n(r.y0)}Q${n(r.cx)} ${n(r.cy)} ${n(ex)} ${n(ey)}`;
       else if (r.path) {
         // Chords of the curve, the last ending at the arrowhead's tip.
         const { path } = r;
@@ -973,81 +1018,130 @@ export class GraphMark implements LayoutMark {
     const linkAbove = (i: number, j: number) =>
       layer(i) !== layer(j) ? layer(i) > layer(j) : i > j;
     const font = `${theme.fontSize}px ${theme.font}`;
-    const geometry: Geometry[] = [];
-    // Each draw projects the parts and runs into packed coordinates.
-    sketch.parts.forEach(({ width, color, dim, links: members }, i) => {
-      const shown = dim ? opacity * DIM : opacity;
-      let coords: Float32Array;
-      let d = "";
-      if (!directed && !routes) {
-        // Undirected straight links, most of them in large networks, need no route.
-        coords = new Float32Array(members.length * 4);
-        for (let k = 0; k < members.length; k++) {
-          const s = source[members[k]!]! * 2;
-          const t = target[members[k]!]! * 2;
-          coords[k * 4] = at[s]!;
-          coords[k * 4 + 1] = at[s + 1]!;
-          coords[k * 4 + 2] = at[t]!;
-          coords[k * 4 + 3] = at[t + 1]!;
+    // What the Canvas path draws of links and nodes: each draw projects the
+    // parts and runs into packed coordinates.
+    const placedGeometry = (): Geometry[] => {
+      const geometry: Geometry[] = [];
+      sketch.parts.forEach(({ width, color, dim, links: members }, i) => {
+        const shown = dim ? opacity * DIM : opacity;
+        let coords: Float32Array;
+        let d = "";
+        if (!directed && !routes) {
+          // Undirected straight links, most of them in large networks, need no route.
+          coords = new Float32Array(members.length * 4);
+          for (let k = 0; k < members.length; k++) {
+            const s = source[members[k]!]! * 2;
+            const t = target[members[k]!]! * 2;
+            coords[k * 4] = at[s]!;
+            coords[k * 4 + 1] = at[s + 1]!;
+            coords[k * 4 + 2] = at[t]!;
+            coords[k * 4 + 3] = at[t + 1]!;
+          }
+        } else {
+          const traced: number[] = [];
+          for (const link of members) d += trace(link, width, traced);
+          coords = Float32Array.from(traced);
         }
-      } else {
-        const traced: number[] = [];
-        for (const link of members) d += trace(link, width, traced);
-        coords = Float32Array.from(traced);
-      }
-      if (coords.length > 0)
+        if (coords.length > 0)
+          geometry.push({
+            kind: "segments",
+            draw: segmentDrawing,
+            key: `graph-links-${i}${dim ? "-dimmed" : ""}`,
+            stroke: color,
+            strokeWidth: width,
+            opacity: shown,
+            coords,
+            count: coords.length / 4,
+          } as SegmentGeometry);
+        if (d)
+          geometry.push({
+            kind: "shapes",
+            draw: shapesDrawing,
+            key: `graph-bows-${i}${dim ? "-dimmed" : ""}`,
+            shapes: [
+              {
+                d,
+                fill: "none",
+                stroke: color,
+                strokeWidth: width,
+                opacity: shown,
+                dash: undefined,
+              } as PathShape,
+            ],
+            font,
+            fontSize: theme.fontSize,
+          } as ShapesGeometry);
+      });
+      // Nodes, each filled and ringed in the surface color.
+      for (const run of sketch.runs) {
+        const coords = new Float32Array(run.nodes.length * 2);
+        for (let k = 0; k < run.nodes.length; k++) {
+          coords[k * 2] = at[run.nodes[k]! * 2]!;
+          coords[k * 2 + 1] = at[run.nodes[k]! * 2 + 1]!;
+        }
         geometry.push({
-          kind: "segments",
-          draw: segmentDrawing,
-          key: `graph-links-${i}${dim ? "-dimmed" : ""}`,
-          stroke: color,
-          strokeWidth: width,
-          opacity: shown,
+          kind: "point",
+          draw: pointDrawing,
+          key: run.key,
+          fill: run.palette[0] ?? ringColor,
+          fillOpacity: run.dim ? DIM : 1,
+          opaque: false,
+          ring: { color: ringColor, width: sketch.thinnest, ...(run.dim && { opacity: DIM }) },
+          radius: run.largest,
+          symbol: "circle",
           coords,
-          count: coords.length / 4,
-        } as SegmentGeometry);
-      if (d)
-        geometry.push({
-          kind: "shapes",
-          draw: shapesDrawing,
-          key: `graph-bows-${i}${dim ? "-dimmed" : ""}`,
-          shapes: [
-            {
-              d,
-              fill: "none",
-              stroke: color,
-              strokeWidth: width,
-              opacity: shown,
-              dash: undefined,
-            } as PathShape,
-          ],
-          font,
-          fontSize: theme.fontSize,
-        } as ShapesGeometry);
-    });
-    // Nodes, each filled and ringed in the surface color.
-    for (const run of sketch.runs) {
-      const coords = new Float32Array(run.nodes.length * 2);
-      for (let k = 0; k < run.nodes.length; k++) {
-        coords[k * 2] = at[run.nodes[k]! * 2]!;
-        coords[k * 2 + 1] = at[run.nodes[k]! * 2 + 1]!;
+          count: run.nodes.length,
+          radii: run.sizes,
+          colors: run.colors,
+        } as PointGeometry);
       }
+      return geometry;
+    };
+    // Large networks are left to the GPU painter, which draws the same.
+    const geometry: Geometry[] = [];
+    if (frame.clouds && nodes.length + links.length / 20 >= GPU_WORK) {
+      const gpu = gpuSketch(sketch, !!routes, straight, (link) =>
+        directed ? radii[target[link]!]! + ringWidth(radii[target[link]!]!) + 0.5 : 0,
+      );
+      const moves = [...(moved ?? [])];
+      let first = 0;
+      const strokes: LinkStroke[] = [];
+      sketch.parts.forEach(({ width, color, dim, links: members }, i) => {
+        const style = { width, color, opacity: dim ? opacity * DIM : opacity };
+        const count = gpu.straight[i]!;
+        // What only the CPU routes: every link through bend points, a bowed
+        // link's arrowhead (along its curve) and the curve itself, its own stroke.
+        const traced: number[] = [];
+        const curves: number[] = [];
+        if (count < members.length)
+          for (const link of members) if (!straight(link)) trace(link, width, traced, curves);
+        strokes.push({
+          ...style,
+          first,
+          count,
+          arrow: directed
+            ? [Math.max(ARROW * Math.max(0.6, crowding), width * 2.5), ARROW_ANGLE]
+            : undefined,
+          segments: traced.length ? Float32Array.from(traced) : undefined,
+        });
+        if (curves.length)
+          strokes.push({ ...style, first: 0, count: 0, curves: Float32Array.from(curves) });
+        first += count;
+      });
       geometry.push({
-        kind: "point",
-        draw: pointDrawing,
-        key: run.key,
-        fill: run.palette[0] ?? ringColor,
-        fillOpacity: run.dim ? DIM : 1,
-        opaque: false,
-        ring: { color: ringColor, width: sketch.thinnest, ...(run.dim && { opacity: DIM }) },
-        radius: run.largest,
-        symbol: "circle",
-        coords,
-        count: run.nodes.length,
-        radii: run.sizes,
-        colors: run.colors,
-      } as PointGeometry);
-    }
+        kind: "network",
+        draw: networkDrawing,
+        key: "graph-network",
+        at,
+        revision: JSON.stringify([placement.key, frame.viewport, moves]),
+        unzoomed: { revision: JSON.stringify([placement.key, moves]), at: unzoomed },
+        sketch: gpu.drawn,
+        strokes,
+        ring: { color: ringColor, width: sketch.thinnest },
+        count: nodes.length + links.length,
+        placed: placedGeometry,
+      } as NetworkGeometry);
+    } else geometry.push(...placedGeometry());
     // Labels' boxes, x0, y0, x1, y1 each, which later labels keep clear of.
     const placed: number[] = [];
     // A circle's labels point outward: left of the nodes on its left half.
@@ -1250,8 +1344,6 @@ export class GraphMark implements LayoutMark {
         ? reach + Math.hypot(r.cx - (r.x0 + r.x1) / 2, r.cy - (r.y0 + r.y1) / 2) / 2
         : reach;
     };
-    // Most links are straight between their ends, indexed without a route.
-    const straight = (link: number) => !routes && !bowed(link);
     const placeLink: Visit = (grid, i, add) => {
       const link = links[i]!;
       if (straight(link)) {
@@ -1870,6 +1962,54 @@ export class GraphMark implements LayoutMark {
     }
     return text + left;
   }
+}
+
+/**
+ * What the GPU painter uploads of `sketch` (see `NetworkSketch`): its
+ * straight links' ends part after part, each with how far before its
+ * target it stops (`tip`), and its nodes in stacking order; made once a
+ * sketch, and again when routes come or go.
+ */
+function gpuSketch(
+  sketch: Sketch,
+  routed: boolean,
+  straight: (link: number) => boolean,
+  tip: (link: number) => number,
+): GpuSketch {
+  if (sketch.gpu?.routed === routed) return sketch.gpu;
+  const { source, target } = sketch.key.network;
+  const ends = new Int32Array(sketch.links.length * 2);
+  const tips = new Float32Array(sketch.links.length);
+  let k = 0;
+  const counted = sketch.parts.map(({ links }) => {
+    const from = k;
+    for (const link of links)
+      if (straight(link)) {
+        ends[k * 2] = source[link]!;
+        ends[k * 2 + 1] = target[link]!;
+        tips[k++] = tip(link);
+      }
+    return k - from;
+  });
+  let total = 0;
+  for (const run of sketch.runs) total += run.nodes.length;
+  const nodes = new Int32Array(total);
+  const radii = new Float32Array(total);
+  const colors = new Uint8Array(total);
+  let at = 0;
+  const runs = sketch.runs.map((run) => {
+    nodes.set(run.nodes, at);
+    radii.set(run.sizes, at);
+    if (run.colors) colors.set(run.colors.index, at);
+    at += run.nodes.length;
+    return { count: run.nodes.length, palette: run.palette, opacity: run.dim ? DIM : 1 };
+  });
+  sketch.gpu = {
+    routed,
+    straight: Int32Array.from(counted),
+    drawn: { ends: ends.subarray(0, k * 2), tips: tips.subarray(0, k), nodes, radii, colors, runs },
+  };
+  return sketch.gpu;
 }
 
 /** A link's ends in the order its rows name them (see `Network.turned`). */

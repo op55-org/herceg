@@ -884,3 +884,32 @@ styles](docs/guide/styling.md#role-styles) and
   `errorMode: "throw"`. A `PivotLimitError` says where and what to do:
   `pivotRows limits.generatedColumns: the pivot generates 1,500 columns,
   past its limit of 1,024; ...`.
+- **Large networks are drawn by the GPU.** A network drawing 50,000
+  nodes or more on a canvas (each link counting a twentieth of a node:
+  40,000 nodes with 200,000 links) has its links (widths, colors,
+  opacities, arrowheads, routes, and bows) and nodes (fills, sizes, rings,
+  dimming, and stacking order) drawn through the page's shared WebGL2
+  context, in paint order, by a part of the WebGL painter that loads only
+  for such networks; labels, focus and hover rings, and highlight overlays
+  stay on the canvas. Positions are uploaded once a layout step, pan, zoom,
+  or move, and released with the chart. Without WebGL2, after a lost
+  context, with `renderer: "svg"`, in exports, where positions lie beyond
+  float32's precision, and while two links of one stroke run along each
+  other (from nodes at one place, or on one line), the Canvas path draws as
+  before; smaller networks draw the same pixels as before,
+  and picking, inspection, and layout are unchanged. The threshold is the
+  first size at which the GPU measured as fast as Canvas or faster in every
+  row of the network benchmark. In Chrome at 50,000 nodes and 200,000
+  links, a settled pan's main-thread work is 10.7 ms rather than 16.6 at
+  the median (11.7 rather than 20.0 at p95) on an otherwise idle machine,
+  and 2 ms rather than 15 while another process keeps a core busy (a lower
+  CPU clock for light frames would explain the difference; not confirmed);
+  the GPU works about 17 ms a frame. The chart redraws 89 to 95 times a
+  second under a flood of moves rather than 28 to 29; its heap is 34 MB
+  rather than 37 once laid out, with 3.4 MB uploaded to the GPU besides the
+  page's shared drawing surface (33.5 MB at a pixel ratio of 2); and a
+  force layout settles about a second sooner. At the threshold, a page's
+  first such chart shows its nodes within a few milliseconds of Canvas, and
+  its first GPU frames while laying out take 42 to 76 ms of main-thread work
+  once. See
+  [GPU networks](docs/architecture/rendering.md#gpu-networks).

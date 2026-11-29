@@ -48,6 +48,8 @@ export interface FrameRecord {
   /** Painting and scene time inside it, where the adapter tells them apart. */
   paint: number;
   scene: number;
+  /** With --gpu-wait, waiting for the GPU to finish the frame's WebGL commands. */
+  gpu?: number;
   /** Whether the pre-paint observer did not run, so nothing was checked. */
   unobserved?: true;
 }
@@ -591,6 +593,9 @@ const api = {
   /** The wheel modifiers that zoom. */
   zoomModifiers: () => chart!.zoomModifiers,
 
+  /** ms since the trace started, the clock its frames' times are on. */
+  clock: () => performance.now() - trace!.origin,
+
   /** Waits until no input waits for a frame (each gives up after 2 s). */
   async drain() {
     const start = performance.now();
@@ -623,6 +628,7 @@ const api = {
       firstNodes: t.settle?.firstNodes,
       settledAt: t.settle?.settledAt,
       longTasks: t.tasks.entries,
+      renderer: chart?.renderer?.(),
     };
   },
 
@@ -650,6 +656,9 @@ const api = {
 
   /** The adapter's own check of what it reads, before timing. */
   check: () => chart?.check?.(),
+
+  /** What the library holds on the GPU, where it says (uploads and its scratch surfaces). */
+  gpuBytes: () => chart?.gpuBytes?.(),
 
   /**
    * Of up to `count` nodes with no other node within three radii, where
@@ -701,6 +710,8 @@ declare global {
     /** The runner's bindings: where to aim next, and the layout's end. */
     networkAim?: (target: { seq: number; x: number; y: number; node: number }) => void;
     networkSettled?: (at: number) => void;
+    /** Set by run.ts --gpu-wait: frames drawing on the GPU wait for it to finish (library.ts `Spent.gpu`). */
+    networksGpuWait?: boolean;
   }
 }
 

@@ -11,10 +11,12 @@ import type { Mapping } from "../lod/m4.ts";
 import type {
   CloudPainter,
   FaceGeometry,
+  NetworkGeometry,
   PointCloud,
   PointGeometry,
   Rect,
 } from "../scene/scene.ts";
+import type { NetworkPainter } from "./webgl-network.ts";
 
 /** Marks missing values; uploaded values otherwise lie in [0, 1]. */
 export const MISSING = 3e38;
@@ -134,13 +136,21 @@ export function cloudPainter(): CloudPainter | undefined {
 }
 
 /**
- * The page's cloud painter, drawing 3D clouds too once render/webgl3d.ts
- * has loaded; undefined when WebGL2 is unavailable.
+ * The page's cloud painter, drawing 3D charts (`deep`) or networks too once
+ * their part (render/webgl3d.ts, render/webgl-network.ts) has loaded, so
+ * charts of neither never download it; undefined when WebGL2 is unavailable.
  */
-export async function deepPainter(): Promise<CloudPainter | undefined> {
-  const { deepClouds } = await import("./webgl3d.ts");
+export async function painterFor(
+  deep: boolean,
+  networks: boolean,
+): Promise<CloudPainter | undefined> {
+  const [three, network] = await Promise.all([
+    deep && import("./webgl3d.ts"),
+    networks && import("./webgl-network.ts"),
+  ]);
   const painter = cloudPainter() as Painter | undefined;
-  painter?.deepen(deepClouds);
+  if (three) painter?.deepen(three.deepClouds);
+  if (network) painter?.network(network.NetworkPainter);
   return painter;
 }
 
@@ -158,6 +168,8 @@ class Painter implements CloudPainter {
   readonly #gpu: Gpu;
   /** The 3D clouds' painter, once a 3D chart loaded it; null when it cannot draw. */
   #deep: DeepClouds | null | undefined;
+  /** Networks' painter, once render/webgl-network.ts has loaded; null when its programs did not link. */
+  #networks: NetworkPainter | null | undefined;
   /** Uploads each chart painted since its last `endFrame`. */
   readonly #painted = new Map<object, Set<Upload>>();
   #bytes = 0;
@@ -213,6 +225,7 @@ class Painter implements CloudPainter {
       this.#usable = false;
       this.#uploads.clear();
       this.#deep = undefined;
+      this.#networks = undefined;
       this.#painted.clear();
       this.#bytes = 0;
     });
@@ -223,12 +236,17 @@ class Painter implements CloudPainter {
   }
 
   get bytes(): number {
-    return this.#bytes + (this.#deep?.bytes ?? 0);
+    return this.#bytes + (this.#deep?.bytes ?? 0) + (this.#networks?.bytes ?? 0);
   }
 
   /** Draws 3D clouds with the painter `create` makes, unless one was made. */
   deepen(create: (gpu: Gpu) => DeepClouds | null): void {
     if (this.#deep === undefined && this.usable) this.#deep = create(this.#gpu);
+  }
+
+  /** Draws networks with `painter`, unless one was made. */
+  network(painter: typeof NetworkPainter): void {
+    if (this.#networks === undefined && this.usable) this.#networks = painter.create(this.#gpu);
   }
 
   paint3d(
@@ -239,6 +257,16 @@ class Painter implements CloudPainter {
     owner: object,
   ): boolean {
     return this.usable && (this.#deep?.paint(context, mark, plot, pixelRatio, owner) ?? false);
+  }
+
+  paintNetwork(
+    context: CanvasRenderingContext2D,
+    mark: NetworkGeometry,
+    plot: Rect,
+    pixelRatio: number,
+    owner: object,
+  ): boolean {
+    return this.usable && (this.#networks?.paint(context, mark, plot, pixelRatio, owner) ?? false);
   }
 
   paint(
@@ -339,11 +367,13 @@ class Painter implements CloudPainter {
     }
     this.#painted.delete(owner);
     this.#deep?.endFrame(owner);
+    this.#networks?.endFrame(owner);
   }
 
   release(owner: object): void {
     this.#painted.delete(owner);
     this.#deep?.release(owner);
+    this.#networks?.release(owner);
     this.endFrame(owner);
   }
 

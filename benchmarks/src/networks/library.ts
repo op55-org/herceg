@@ -40,6 +40,8 @@ export interface Spent {
   paint: number;
   /** Building the network's scene (positions, routes, geometry). */
   scene: number;
+  /** With --gpu-wait (run.ts): waiting for the GPU to finish what painting sent it. */
+  gpu?: number;
 }
 
 export interface NetworkChart {
@@ -63,6 +65,10 @@ export interface NetworkChart {
   spent?(): Spent;
   /** Where nodes were drawn, chart px, and how, for a chart of fixed places to draw the same. */
   placed?(): FixedPlaces;
+  /** What drew the network's last frame, where the library has more than one way: "gpu" or "canvas". */
+  renderer?(): "gpu" | "canvas" | undefined;
+  /** Bytes the library holds on the GPU: its uploads, scratch surfaces, and the canvas it draws into. */
+  gpuBytes?(): Promise<{ uploads: number; surface: number } | undefined>;
   /** Checks, before timing, that what the adapter reads agrees with the library's own mapping; what is wrong, if anything. */
   check?(): string | undefined;
   destroy(): void;

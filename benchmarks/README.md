@@ -1300,7 +1300,7 @@ limit and vsync off, DPR 2), a 1200 x 900 CSS px chart:
 | `layout` | Mount to the layout's end, cold (the page's first chart) and warm (a second in the same page): time to the first frame with nodes, to the first frame after the layout's work ended, the frames taken and drawn, and each frame's main-thread time. |
 | `hover` | From mount until the layout ends, trusted moves 60 to 140 ms apart (seeded) onto nodes the page names from its latest frame, sent through a binding so aiming never waits for a busy page; each move to the first frame whose readout names the node under the pointer at that frame's places. |
 | `pan` | Drags from mount until the layout ends: a press in the room's middle, ten moves of 20 x 6 px at the same intervals, a release; each move to the first frame whose view moved by the drag. |
-| `settled` | Once laid out, forty drag moves and ten wheel turns (Ctrl with Herceg, plain with ECharts), each sent when the last was shown: its time, its frame's main-thread work, and the painting and scene parts of that work. |
+| `settled` | Once laid out, forty drag moves and ten wheel turns (Ctrl with Herceg, plain with ECharts), each sent when the last was shown: its time, its frame's main-thread work, and the painting and scene parts of that work. Then a drag flooded with moves every 4 ms for two seconds: how many times a second the chart redraws (`flood`), a rate of redraws handed to the browser, not of frames the GPU finished or the screen showed. |
 | `memory` | The heap (V8, Blink, array buffers) after collection: the data made, the chart mounted and laid out, after its first picks (on a node, and at a point checked to miss every node's circle, which needs Herceg's link grid: built in idle time once laid out, so counted in the laid-out heap), and after destroying. |
 
 **Checks.** Every frame is checked just before it paints, against what
@@ -1327,8 +1327,9 @@ the library last drew (`library.ts`), by checks in `src/page/expect.ts`:
 
 What each library drew is read where it says it drew. Herceg gives no
 public read of a network's node places, so its adapter keeps the measured
-mark's last draw result (its packed point geometry and its plane's
-scales), taken as drawn at the chart's `render` event; it copies nothing.
+mark's last draw result (its packed point geometry, or the network
+geometry the GPU painter draws, and its plane's scales), taken as drawn at
+the chart's `render` event; it copies nothing.
 ECharts draws with hover emphasis off and nodes kept at their size when
 zoomed (`nodeScaleRatio: 0`), as Herceg draws them. Its adapter reads its
 view system's transform (`dataToPoint`) at its
@@ -1349,15 +1350,45 @@ chart's paint and commit take well under a millisecond after the check.
 A frame's work runs from its time stamp (or the last frame's check, when
 later) to its check, plus the event's handling when it ran before the
 frame began. Herceg's painting is timed by wrapping its Canvas painters
-(points, segments, text, shapes) and its scene by the mark's `draw`; a
-frame's painting share is the first over its work. Summaries give p50
-and p95 of the moves shown, a p95 of every move sent (one no frame
-showed, or that never arrived because the browser coalesced it into a
-later move while the page was busy, counting as slower than any, and
-unmeasured where those reach it), 95% intervals of both resampled by run
-(adjacent moves are correlated), and the share of moves shown within 100
-ms. Rows while laying out count the moves made before the layout's end
-and the frames through it.
+(the network's, points, segments, text, shapes; one another calls counts
+once) and its scene by the mark's `draw`; a frame's painting share is the
+first over its work.
+
+**The GPU.** Herceg draws networks of 50,000 nodes or more (a link
+counting a twentieth) with WebGL2 (its rows' `renderers` say which drew),
+so its main-thread figures leave out the GPU's work. `--gpu-wait` runs
+make each such frame then wait until the GPU has finished (`gpu`; their
+results say `gpuWait`, and are kept apart from other runs since the waits
+change frame times). The flood counts redraws, which the GPU's work holds
+back only as far as the browser makes frames wait for it. In this
+headless setup frames whose work is light settle into a cadence of about
+18 ms part of the time, whatever draws them (Herceg's Canvas path at
+10,000 nodes with the network's painting switched off redraws 76 to 82
+times a second), so the flood compares only where frames take longer
+than that.
+
+**Light frames on an idle machine.** Sequenced inputs leave the page
+idle between frames, and light frames' work varies with what else the
+machine does. On Apple silicon, Herceg's GPU-drawn pans of 50,000 nodes
+took a median 2.0 ms of work in runs with another process keeping a core
+busy (or a profiler sampling), and 8 to 12 ms in runs on an otherwise idle
+machine, painting and scene alike, while the Canvas path's 15 ms frames
+did not change. With networks of 10,000 nodes drawn on the GPU (the
+threshold lowered for the measurement), zooms' p95 work was 44 to 47 ms
+against the Canvas path's 34 to 37 idle, and 17.6 against 21.3 with a core
+kept busy. A lower CPU clock for light, sparse work would explain this; it
+is not confirmed. Runs report the load average they started at; read
+light frames' work with it. The networks' GPU threshold (`GPU_WORK` in
+`marks/graph.ts`) comes from idle runs: it is the first size at which the
+GPU path was as fast as Canvas or faster in every row.
+
+Summaries give p50 and p95 of the moves shown, a p95 of every move sent
+(one no frame showed, or that never arrived because the browser
+coalesced it into a later move while the page was busy, counting as
+slower than any, and unmeasured where those reach it), 95% intervals of
+both resampled by run (adjacent moves are correlated), and the share of
+moves shown within 100 ms. Rows while laying out count the moves made
+before the layout's end and the frames through it.
 
 **ECharts** is measured after Herceg, in two modes:
 

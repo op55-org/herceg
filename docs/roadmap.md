@@ -37,8 +37,9 @@ in the [guides](README.md).
   vertex (millions): bands drawn as an image at the device's resolution,
   or simplification computed after the first frame, once the contour zoom
   benchmark has been measured against Plotly.
-- **Large networks** off the main thread or on the GPU, if measurements
-  show the need.
+- **Large networks' layouts** off the main thread, if measurements show the
+  need (networks of 50,000 nodes or more, a link counting a twentieth, are
+  already drawn on the GPU).
 - **Renderer thresholds** tuned with benchmarks (today they are fixed
   estimates).
 - **A full benchmark campaign** on a quiet machine: first interaction as

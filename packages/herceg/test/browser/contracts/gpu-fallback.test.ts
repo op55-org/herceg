@@ -4,6 +4,7 @@
 
 import { beforeAll, expect } from "vitest";
 import { type Table, table } from "../../../src/data/table.ts";
+import { GPU_WORK, graph } from "../../../src/marks/graph.ts";
 import type { ChartMark } from "../../../src/marks/mark.ts";
 import { point } from "../../../src/marks/point.ts";
 import { point3d } from "../../../src/marks/point3d.ts";
@@ -31,6 +32,26 @@ function spiral(n: number): Table {
   }) as unknown as Table;
 }
 
+/** Chains of the GPU painter's threshold: n² nodes and n(n - 1) links, each a twentieth. */
+const CHAINS = Math.ceil(Math.sqrt(GPU_WORK / 1.05));
+
+/** `n` chains of `n` nodes, in layers: a grid of nodes apart, so their color shows. */
+function chains(n: number): ChartMark {
+  const source: string[] = [];
+  const target: string[] = [];
+  for (let c = 0; c < n; c++)
+    for (let k = 0; k + 1 < n; k++) {
+      source.push(`n${c}-${k}`);
+      target.push(`n${c}-${k + 1}`);
+    }
+  return graph(table({ source, target }), {
+    source: "source",
+    target: "target",
+    layout: "layered",
+    labels: false,
+  }) as ChartMark;
+}
+
 /** Mounts a chart of `mark` without WebGL2: the canvas shows its colors, drawn on the CPU. */
 async function expectOnCpu(mark: ChartMark): Promise<void> {
   const chart = await mount({ marks: [] }, { marks: [mark] });
@@ -49,3 +70,5 @@ contractTest("rendering.gpu.fallback.points", () =>
 contractTest("rendering.gpu.fallback.3d", () =>
   expectOnCpu(point3d(spiral(25_000), { x: "x", y: "y", z: "z" })),
 );
+
+contractTest("rendering.gpu.fallback.networks", () => expectOnCpu(chains(CHAINS)));
