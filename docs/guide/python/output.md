@@ -27,7 +27,7 @@ chart.to_snapshot(id_prefix="latency")  # markup a web page hydrates
 chart.widget()  # a live notebook chart
 ```
 
-- HTML and notebook output embed the engine (about 1.1 MiB, 430 KiB
+- HTML and notebook output embed the engine (about 1.6 MiB, 630 KiB
   gzipped), so they work offline. For a page of several charts, use
   [`herceg.web`](#web-pages), which loads the engine once.
 - `save` picks the format by extension (`.html`, `.svg`, `.png`, `.jpg`,
@@ -125,20 +125,19 @@ web.fragment(requests_chart(), id="requests", data_url="/charts/requests.bin")
 
 - **Caching.** Files are named by a hash of their content: serve them with
   `Cache-Control: public, max-age=31536000, immutable`. Ten fragments of a
-  200-point line are 61 KB of HTML; ten `to_html(full_page=False)` outputs
-  are 10.7 MB.
-- **What a page downloads.** The engine once: 181 KiB gzipped in two files,
-  with the series and annotation marks (line, area, bar, point, rule,
-  region, text, error bars, candlesticks, rugs). Other marks load with the
-  first chart that draws them, by family and once per page: segments (with
-  custom marks' code, 17 KiB), distributions (histograms, box plots, boxen,
-  violins; 27 KiB), matrices (heatmaps, contours, dendrograms; 23 KiB),
-  layouts (pie, funnel, gauge, radar, treemap, sunburst, Sankey; 41 KiB),
-  networks (31 KiB), maps (23 KiB), and 3D (32 KiB); so do facets and
-  subplots, navigators, time breaks, tables made from other tables, and row
-  selections. The interaction controller follows each page's first frame.
-  Serve every file `web.manifest().files` lists: a missing one fails the
-  charts that need it, naming their mark.
+  200-point line are about 49 KB of HTML; ten `to_html(full_page=False)`
+  outputs are 17 MB.
+- **What a page downloads.** The engine once: 182 KiB gzipped in two files,
+  with the series and annotation marks. Other marks, and features such as
+  facets and row selections, load by family with the first chart that
+  needs them, once per page
+  ([which marks load together](../export.md#payloads-and-page-fragments)):
+  17 KiB for segments, 25 KiB for matrices (heatmaps, contours,
+  dendrograms), 30 KiB for distributions, 33 KiB for networks or 3D, and
+  43 KiB for layouts (pie to Sankey), with the code they share. The
+  interaction controller follows each page's first frame. Serve every file
+  `web.manifest().files` lists: a missing one fails the charts that need
+  it, naming their mark.
 - **Routes** are the application's: Herceg never adds one, so the
   application decides caching and access. A million-point line's payload
   is 16 MB.

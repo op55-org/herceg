@@ -219,7 +219,7 @@ hg.Chart(trips, row_selection=picked).histogram(x="distance").to_svg()  # drawn 
 | `data` | The table (the chart's data by default), or the data a derived table the marks draw comes from; a list binds several |
 | `fields` | Columns to send beyond those marks read, for conditions set from Python |
 | `selection` | What the channel holds when drawn: a condition, positions, a mask, or a widget's `row_selection` |
-| `budget` | Bytes highlighting a derived table's groups may keep (16 a row of `data` by default) |
+| `budget` | Bytes highlighting a derived table's groups, and summaries following the channel, may keep (by default 16 a row of `data` or 64 KiB, whichever is more) |
 
 - An `hg.RowSelection` holds `channel`, `data`, and either `rows`
   (positions in the data as the chart holds it now) or a brush's
@@ -241,15 +241,17 @@ hg.Chart(trips, row_selection=picked).histogram(x="distance").to_svg()  # drawn 
   hg.Chart(by_region, row_selection=binding).bar(x="region", y="revenue")
   ```
 
-  Bars of counts and sums draw their selected part from their base; the
-  others draw a group partly selected in the mark's `partial=` look
-  (`hg.Look`; the unselected look outlined in the bar's color by
+  Bars of counts, and of sums without negative values, draw their selected
+  part from their base, and other statistics of one aggregate (means,
+  medians, extremes) the selected rows' own over the dimmed whole; where
+  neither can be drawn, a group partly selected takes the mark's `partial=`
+  look (`hg.Look`; the unselected look outlined in the bar's color by
   default). Inspected points then carry `coverage`, an `hg.Coverage` of
-  `selected` and `total` rows, `state`, `channel`, and for counts and sums
-  its `measure` (`hg.CoverageMeasure`). The same holds for
+  `selected` and `total` rows, `state`, `channel`, and for one aggregate of
+  a column its `measure` (`hg.CoverageMeasure`). The same holds for
   `hg.group_rows` and `hg.row_totals`, whose clicks on a bar and brushes
-  along the groups' axis write the condition of the groups' keys
-  (`region == "West"`).
+  along the groups' axis write the condition of the groups' keys (`region ==
+  "West"`).
 - A view following the channels (`hg.row_view(sales, selection=hg.Channels())`)
   shows only the rows the chart's channel holds (a brush's, a click's, or
   a `selection` set from Python), filtering again as it changes, and groups

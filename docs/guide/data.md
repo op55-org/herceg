@@ -363,7 +363,7 @@ order, rows that left a rolling window are dropped, and a change to a field
 the view filters or sorts by re-sorts the changed rows. Sorts are stable,
 with missing values last in either direction and categories by label.
 
-**Following a selection store.** With `selection`, a view shows only the
+**Following channels.** With `selection`, a view shows only the
 rows the channels of a [selection store](#row-sets-and-selection-stores)
 of its table hold too, and filters again as they change:
 
@@ -385,7 +385,7 @@ const others = rowView(requests, { selection: { store: filters, excluding: "serv
 - **What it costs.** A channel's change filters every row of the table
   again when the view is next read (groups and totals of the view read it
   at once), and tells the view's listeners only when what the view applies
-  changed. Appends are filtered as before, only the new rows.
+  changed. An append filters only its new rows.
 - **One table.** The store must be of the view's table: types refuse a
   store of another, and so does the view at run time (`rowView
   selection.store: a store of "visits"; this view shows "sales", so give a
@@ -487,7 +487,7 @@ over an ordered table, only the words that hold members); a copy of a set
 from before a reset is empty. Freezing copies nothing. Positions, `size`,
 and `current` still follow the table: a frozen set's rows leave as the table
 drops them, and none are left after a reset. Views follow the channels
-they name ([Following a selection store](#row-views);
+they name ([following channels](#row-views);
 [Cross-filtering](#cross-filtering) shows a dashboard's), and grids and
 charts bound to a channel write and highlight it (see
 [Selected rows](interaction.md#selected-rows)).
@@ -640,16 +640,16 @@ createChart(regionsElement, {
 });
 ```
 
-- **`lineage`** is the code that finds each group's rows and what the
-  channel holds of them. A binding of a table the chart does not draw
-  takes it; without it, the chart is refused with the import named.
-  Bindings of the tables a chart draws need none, and charts that bind
-  only those load none of it. Specs, Python, notebook widgets, Streamlit,
-  and `herceg/web` bring it themselves.
-- **Bars and areas of counts and sums** draw each group's selected part
-  from its base (in stacks, from its segment's base), lit, and the rest of
-  it dimmed above: a region whose rows the channel holds 30 of 60 of
-  revenue is lit to half its height.
+- **`lineage`**, the lineage reader, is the code that finds each group's
+  rows and what the channel holds of them. A binding of a table the chart
+  does not draw takes it; without it, the chart is refused with the import
+  named. Bindings of the tables a chart draws need none, and charts that
+  bind only those load none of it. Specs, Python, notebook widgets,
+  Streamlit, and `herceg/web` bring it themselves.
+- **Bars and areas of counts, and of sums with no contribution below zero,**
+  draw each group's selected part from its base (in stacks, from its
+  segment's base), lit, and the rest of it dimmed above: a region whose rows
+  the channel holds 30 of 60 of revenue is lit to half its height.
 - **Other statistics** of one aggregate step over a field of the bound
   table (means, medians, quartiles, minimums and maximums, deviations,
   variances, distinct counts, first and last values, and sums with a
@@ -668,28 +668,31 @@ createChart(regionsElement, {
   point some of whose rows are selected is drawn in the mark's `partial`
   look. By default it is the unselected look outlined in the bar's color,
   1.5 px. Groups all of whose rows are selected are drawn selected, and
-  those none of whose rows are, unselected. Lines and areas with no
-  statistic to draw show a group as selected while any of the rows
-  behind their value is.
-- **Summaries of a filter's rows** (histograms, box plots, boxen,
-  violins, candlesticks, heatmaps of a derived table that filters or
-  sorts the bound table, each of whose rows is one of its rows) highlight
-  as a store of the derived table would: the rows the channel holds are
-  its rows. Contours draw every row, as they do for any store.
+  those none of whose rows are, unselected. Areas of other statistics
+  (sums with a contribution below zero among them), and lines and areas
+  with no statistic to draw, show a group as selected while any of the
+  rows behind their value is.
+- **Summaries of the bound table's own rows** (histograms, box plots,
+  boxen, violins, candlesticks, heatmaps of a derived table each of whose
+  rows is one of the bound table's: a filter's, a sort's, a calculation's)
+  highlight as a store of the derived table would: the rows the channel
+  holds are its rows. Contours draw every row, as they do for any store.
 - **Layout marks** (pies, funnels, treemaps, sunbursts, Sankey links) draw
-  an item's selected share of a count or sum, and dim the rest. Their
+  an item's selected share of a count, or of a sum without negative
+  values, and dim the rest; an item of another statistic shows no share,
+  and its text gives the counts. Their
   items add their rows' counts, so they are refused a table whose rows
   share contributors (rolling aggregates).
 - **Text.** Tooltips and the keyboard say how many of a group's rows the
-  channel holds, and for counts and sums what they measure ("60; 2 of 3
-  rows selected, revenue 30 of 60"), for other statistics the selected
-  rows' own ("20; selected mean 15, 2 of 3 rows"); the text alternative
-  counts the source's rows ("4 of 6 rows of sales selected."). Bands and
-  error bars count the rows behind both their ends. An inspected point,
-  and a layout mark's inspected item, carries the same as `coverage`:
-  `selected`, `total`, `state` (`"none"`, `"partial"`, `"all"`),
-  `channel`, and for a measured field its `measure` (`field`, `selected`:
-  the selected rows' count, sum, or statistic, `total`: the group's).
+  channel holds, and for counts and sums what they measure ("60; 2 of 3 rows
+  selected, revenue 30 of 60"), for other statistics the selected rows' own
+  ("20; selected mean 15, 2 of 3 rows"); the text alternative counts the
+  source's rows ("4 of 6 rows of sales selected."). Bands and error bars
+  count every row behind them, rows missing both ends included. An inspected
+  point, and a layout mark's inspected item, carries the same as `coverage`:
+  `selected`, `total`, `state` (`"none"`, `"partial"`, `"all"`), `channel`,
+  and for a measured field its `measure` (`field`, `selected`: the selected
+  rows' count, sum, or statistic, `total`: the group's).
 - **Grids** of a groups' table take the source's store as charts do:
   `createGridModel({ data: rowView(byRegion.table), columns,
   selectionStore: focus, channel: "focus", lineage })`. A click selects
@@ -699,43 +702,38 @@ createChart(regionsElement, {
   rows selected"). The model keeps the store's schema
   (`GridModel<S, R>`, `R` the source's), so its `select` events give
   selections of the source's rows. Grids showing groups of their own
-  (`groups`, or `setGroups` later) are refused a store of another table
-  yet.
+  (`groups`, or `setGroups` later) are refused a store of another table.
 
 What gestures write through lineage is in
 [the interaction guide](interaction.md#selected-rows-through-lineage).
 
-**Budgets.** Following a selection through lineage keeps indexes beside
-the tables: the rows behind each group, the channel's rows as bytes, and
-each group's counts, sums, and statistics. A binding may keep `budget`
-bytes of them, 16 a row of its table by default and at least 64 KiB;
-past it, the chart is refused when made (`"unsupported"`, at
-`rowSelection.budget`, saying how much it needs), and a chart whose
-tables grow past it later stops highlighting them, reports it through
-`onError` (phase `"render"`), and says so in its text alternative.
-Summaries of the bound table following its channel's changes (a
-histogram's or layout mark's item for each row, 4 bytes; a box plot's or
-boxen plot's ranks and trees, about 8 bytes a row; a violin's as a box plot's
-and its groups' weights) keep theirs in what the routes leave of the
-budget, and never refuse the chart: past it they count the selected rows
-by a pass each change and report it once ([How marks
-highlight](interaction.md#how-marks-highlight)). A binding that draws nothing
-(`effect: "none"`) is checked as the tables its gestures walked grow, and
-lets go of what they keep once past it. Grids keep the default budget: past it
-`createGridModel` throws, and a grid whose tables grow past it later
-shows no rows selected and reports it through `reportError` (or
-`console.error`). Clicks still write the rows behind what they select
-once highlighting stops, keeping nothing they find. Destroying the chart
-or grid, or giving the chart another binding, lets go of the indexes at
-once.
+**Budgets.** Following a selection through lineage keeps indexes beside the
+tables: the rows behind each group, the channel's rows as bytes, and each
+group's counts, sums, and statistics. A binding may keep `budget` bytes of
+them, by default 16 a row of its table or 64 KiB, whichever is more; past
+it, the chart is refused when made (`"unsupported"`, at
+`rowSelection.budget`, saying how much it needs), and a chart whose tables
+grow past it later stops highlighting them, reports it through `onError`
+(phase `"render"`), and says so in its text alternative. Summaries following
+the channel's changes keep theirs in what the routes leave of the budget,
+and never refuse the chart: past it they count by a pass and report it once
+([How marks highlight](interaction.md#how-marks-highlight)). A binding that
+draws nothing (`effect: "none"`) is checked as the tables its gestures
+walked grow, and lets go of what they keep once past it. Grids keep the
+default budget: past it `createGridModel` throws, and a grid whose tables
+grow past it later shows no rows selected and reports it through
+`reportError` (or `console.error`). Clicks still write the rows behind what
+they select once highlighting stops, keeping nothing they find. Destroying
+the chart or grid, or giving the chart another binding, lets go of the
+indexes at once.
 
 **Where it stops.** A chart's table may come from one bound table: a mark
 whose table and its source both have bound stores is refused, as is a
 store of a table no mark's rows come from. Marks that draw shapes of
 their own for a selection (histograms, 2D histograms, contours, box
 plots, violins, boxen plots, candlesticks, and heatmaps) of a table of
-groups or aggregates are refused a store through lineage yet; bind a store
-of the table they draw. A selection never changes a chart's scales: a
+groups or aggregates are refused a store through lineage; bind a store of
+the table they draw. A selection never changes a chart's scales: a
 selected statistic past the axis's domain (a selected mean below every
 group's whole mean, on an axis fitted to the whole) is cut at the plot's
 edge, and tooltips and inspection still report it. Set the axis's
@@ -822,7 +820,7 @@ const monthsChart = createChart(monthsElement, {
 - **One store, a channel for each panel.** `rowView(sales, { selection:
   { store, excluding } })` shows the rows every other channel holds: their
   conditions joined, their row sets intersected
-  ([Following a selection store](#row-views)). A panel is never filtered
+  ([following channels](#row-views)). A panel is never filtered
   by its own channel, so it keeps its brush or its selected bar in place.
 - **Bindings write the channels.** A brush writes its range as a
   condition on `time`; a bar of groups, through `lineage`, the condition
@@ -982,9 +980,10 @@ window drops leave the views and groups the same way.
   step (the [ranked-bars recipe](axes-and-legends.md#how-bands-are-ordered)).
 - A panel's totals (`rowTotals` of its view) follow its filters; a share of
   the unfiltered total needs a second totals over a view without them.
-- A grid of a panel's groups selects rows of the groups' table, in a
-  store of its own; grids showing groups of their own are refused a
-  store of the source yet.
+- A grid showing groups of its own (`groups`) selects rows in a store of
+  its own table, as it is refused a store of the source; a grid of a
+  panel's groups' table takes the source's store with `lineage`
+  ([Groups highlighting their rows](#groups-highlighting-their-rows)).
 - Drilling into a panel (years, then a year's months) changes what it
   groups by, which is new groups and a new table for the mark: a drill
   step rebuilds that panel; a filter step does not.

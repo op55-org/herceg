@@ -62,10 +62,13 @@ the generated [capability matrix](../capabilities.md).
   heatmaps, and 2D histograms highlight the selected share; contours
   select by brush only and draw as they are; annotations of a table and
   dendrograms select no rows; gauges, radars, and 3D charts refuse a
-  binding. A chart of a derived table bound to its source's store
-  through `lineage` highlights the rows behind its items on bars, points,
-  lines, areas, rugs, error bars, and layout marks; the summaries above,
-  contours, and candlesticks refuse it yet.
+  binding. A chart of groups, totals, or a derived table bound to its
+  source's store through `lineage` highlights the rows behind its items on
+  bars, points, lines, areas, rugs, error bars, and layout marks. The
+  summaries above and candlesticks highlight through it only a derived
+  table each of whose rows is one of the source's (a filter's, a sort's, a
+  calculation's), contours take such a binding and draw as they are, and
+  all of them refuse one over groups and aggregates.
   [Selected rows](interaction.md#selected-rows),
   [Groups highlighting their rows](data.md#groups-highlighting-their-rows)
 - **Series from color.** A category `color` names series on lines, areas,

@@ -340,7 +340,7 @@ again is a new chart.
 **Mark families** (`web/families.ts`). The spec loader
 (`spec/load-with.ts`) takes its marks from a table of mark type to
 constructor, and the code of spec features (tables made from tables,
-selection stores and row-selection bindings, the lineage kit, facets and
+selection stores and row-selection bindings, the lineage reader, facets and
 subplots, navigators, time breaks) from a kit. `loadSpec` builds the whole
 table and kit statically (`spec/load.ts`), so `herceg/spec`, static
 exports, spec-PDF, and Python's engines load every spec synchronously.
@@ -356,7 +356,7 @@ and imports the rest as a spec names them:
 | `networks`, `maps`, `three-d` | graph; geoshape, geopoint; point3d, line3d, surface | one of their marks |
 | `tables` | views, derived tables, groups, totals | a data entry with `source` |
 | `selection` | selection stores, row-selection bindings | `rowSelection`, or a view's `selection` |
-| `lineage` | the lineage kit | `rowSelection` with a derived, groups, or totals entry, or a given table that records contributors |
+| `lineage` | the lineage reader | `rowSelection` with a derived, groups, or totals entry, or a given table that records contributors |
 | `panels`, `navigator`, `breaks` | facets and subplots; the navigator; time breaks | `facet` or `panels`; `navigator`; `x.breaks` |
 
 The spec is checked first, synchronously and whole (the validator stays

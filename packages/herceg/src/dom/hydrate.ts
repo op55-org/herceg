@@ -39,11 +39,11 @@ export function hydrateChart(
 export interface Hydration {
   readonly snapshot: ChartSnapshot;
   /**
-   * `hydrateChart(host, options, snapshot)`; a snapshot it refuses (another
-   * release's, or markup it does not describe) is thrown with errorMode
-   * "throw", and otherwise goes to `options.onError`, or the console
-   * without one, as the chart mounts afresh in `host`, in the markup's
-   * place.
+   * `hydrateChart(host, options, snapshot)`; a snapshot it refuses (of
+   * another format version, or markup or fonts it does not match) is
+   * thrown with errorMode "throw", and otherwise goes to
+   * `options.onError`, or the console without one, as the chart mounts
+   * afresh in `host`, in the markup's place.
    */
   hydrate(host: HTMLElement, options: ChartOptions): Chart;
 }

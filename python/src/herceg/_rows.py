@@ -45,10 +45,12 @@ class SelectionBinding:
     A chart drawing a table made from it (``hg.group_rows``,
     ``hg.row_totals``, derived tables) highlights what of each group or
     total the channel holds, through its lineage; ``budget`` caps the bytes
-    of the indexes this takes (16 per row of the table by default), beyond
-    which highlighting stops and the chart says so. Views of the data that
-    follow its channels (``hg.row_view(data, selection=hg.Channels(...))``)
-    show only the rows those hold.
+    of the indexes this and summaries following the channel keep (by
+    default 16 per row of the table or 64 KiB, whichever is more), beyond
+    which a chart through lineage is refused or stops highlighting and says
+    so, and summaries count the selected rows again at each change. Views
+    of the data that follow its channels (``hg.row_view(data,
+    selection=hg.Channels(...))``) show only the rows those hold.
     ``fields`` are more of its columns to send with the chart than its
     marks read, so that conditions set from Python (``widget.row_selection
     = hg.col("fare") > 20``, or another widget's brush) can test them.

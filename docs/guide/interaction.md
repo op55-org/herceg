@@ -222,18 +222,19 @@ createChart(month, { marks: [line(hours, { x: "at", y: "load" })], interaction: 
 - **Showing a cursor from outside.** `chart.showCursor({ x: order.time })`
   shows the cursor where an application says, and `hideCursor()` hides
   it; both reach the chart's cursor channel unless `{ broadcast: false }`.
-- **Before the first frame.** A view or selection set right after
-  mounting, while the chart still loads code its first frame needs,
-  applies at once (`getViewport` and `selection` read it); its `viewport`
-  or `select` event and what synced charts receive follow with that frame,
-  naming the panels it draws. On a chart of facets, subplots, maps, or
-  networks, whose panels and planes that frame draws, views and selections
-  apply with it, in the order they were set; until then a panel's view
-  (`getViewport({ panel })`) reads as the calls waiting ask for it. What synced charts
-  share before then takes its place in the same order (selections, whose
-  categories that frame draws, always wait for it), and is not shared
-  back. The frame reports and shares each state as it is then: a
-  selection cleared before it is shared as cleared, and a map's or
+- **Before the first frame.** A view or selection set right after mounting,
+  while the chart still loads code its first frame needs, applies at once
+  (`getViewport` and `selection` read it); its `viewport` or `select` event
+  and what synced charts receive follow with that frame, naming the panels
+  it draws. On a chart of facets, subplots, maps, or networks, whose panels
+  and planes that frame draws, views and selections apply with it, in the
+  order they were set; until then a panel's view (`getViewport({ panel })`)
+  reads as the calls waiting ask for it, by the panel they name (another
+  panel sharing its scale instance reads the view once the frame draws it).
+  What synced charts share before then takes its place in the same order
+  (selections, whose categories that frame draws, always wait for it), and
+  is not shared back. The frame reports and shares each state as it is then:
+  a selection cleared before it is shared as cleared, and a map's or
   network's view is reported as it is, like the axes' views.
 - **Groups.** Each channel's groups are its own: `{ cursor: "all",
   viewport: "pair" }` shares the cursor with every chart of "all" and the
@@ -1136,27 +1137,28 @@ chart.point(x="weight", y="mpg", series="origin", id="cars",
   their `series` and `items` are typed as `chart.select` takes them, keys
   or references: narrow each to a key (`typeof key === "string"`) before
   `referenceOf` reads it, as the example above does.
-- **Looks.** A mark's `selected` and `unselected` looks (`fill`,
-  `stroke`, `strokeWidth`, `dash`, `opacity`, `fillOpacity`,
-  `strokeOpacity`, and a point's `radius`) are laid over its paint where
-  a selection holds its items or series, and where a
-  [row selection](#selected-rows) highlights its rows. What is not
-  selected is drawn at a quarter of its opacity by default; marks the
-  selection names nothing of are drawn as they are. A look's paint
-  replaces the mark's own (a line's `opacity` too), and its `stroke`
-  outlines points and bars that have no outline of their own (a pixel
-  wide unless it gives `strokeWidth`). A brush draws its
-  outline and changes no mark's look unless it writes rows. Lines, areas,
-  bars, points, rugs, error bars, candlesticks, histograms, heatmaps,
+- **Looks.** A mark's `selected` and `unselected` looks (`fill`, `stroke`,
+  `strokeWidth`, `dash`, `opacity`, `fillOpacity`, `strokeOpacity`, and a
+  point's `radius`) are laid over its paint where a selection holds its
+  items or series, and where a [row selection](#selected-rows) highlights
+  its rows. What is not selected is drawn at a quarter of its opacity by
+  default; marks the selection names nothing of are drawn as they are. A
+  look's paint replaces the mark's own (a line's `opacity` too), and its
+  `stroke` outlines points and bars that have no outline of their own (a
+  pixel wide unless it gives `strokeWidth`). A mark bound through lineage
+  also takes a `partial` look, for a group some of whose rows are selected
+  ([the partial look](data.md#groups-highlighting-their-rows)). A brush
+  draws its outline and changes no mark's look unless it writes rows. Lines,
+  areas, bars, points, rugs, error bars, candlesticks, histograms, heatmaps,
   box plots, boxen, and violins take looks; annotations, contours, and
-  dendrograms take none, layout marks (pies, trees, maps, networks) draw
-  a selected item's share and dim the rest, and custom marks read
+  dendrograms take none, layout marks (pies, trees, maps, networks) draw a
+  selected item's share and dim the rest, and custom marks read
   `ctx.selection(series, row)`. Heatmaps and 2D histograms draw their
   selected cells in the `selected` look over the others. What is selected
-  paints over what is not, as clicks find it: a line's selected parts
-  over every series' dimmed lines, points' selected glyphs over every
-  series' others; areas keep their stack's order, each layer's selected
-  part over its own.
+  paints over what is not, as clicks find it: a line's selected parts over
+  every series' dimmed lines, points' selected glyphs over every series'
+  others; areas keep their stack's order, each layer's selected part over
+  its own.
 
 **Phases.** A gesture reports the changes it makes as it goes: a brush
 being drawn, moved, or resized reports `select` with `phase: "preview"`
@@ -1225,19 +1227,19 @@ tooltip has no option: `chart.pin` sets it, with `expected` too, and
 
 **Conditional writes.** Each state event carries a `basis`, and
 `chart.basis` names the chart's state now. Given as `expected`, a setter
-applies only if the state it writes, where it writes it (the views it
-sets, the selection, what is hidden), has not changed since, whether that
-change has been reported yet or not (before the first frame, inside a
-listener); otherwise it changes nothing and the chart reports that state
-again, with cause `"api"` (or the change's own report, still to come,
-does). A panel's state counts as changed when it appears: a facet or
-subplot, or a tree, network, or 3D camera, that a change of data or
-options adds, or adds back, after the chart's first frame, is newer than
-every basis before that change, so a write on a basis from before it
-appeared, or from an earlier time the chart drew it, is refused and
-reports its state as it is now. What the first frame draws is the
-chart's from its start. An answer that took time, a server's or a Python kernel's, never
-undoes what the user did in the meantime:
+applies only if the state it writes, where it writes it (the views it sets,
+the selection, what is hidden), has not changed since, whether that change
+has been reported yet or not (before the first frame, inside a listener);
+otherwise it changes nothing and the chart reports that state again, with
+cause `"api"` (or the change's own report, still to come, does). A panel's
+state counts as changed when it appears: a facet or subplot, or a tree,
+network, or 3D camera, that a change of data or options adds, or adds back,
+after the chart's first frame, is newer than every basis from before that
+change (or a later one the frame drawing it also shows), so a write on a
+basis from before it appeared, or from an earlier time the chart drew it, is
+refused and reports its state as it is now. What the first frame draws is
+the chart's from its start. An answer that took time, a server's or a Python
+kernel's, never undoes what the user did in the meantime:
 
 ```ts
 chart.on("select", async ({ selection, phase, basis }) => {
@@ -1310,7 +1312,7 @@ notebook chart or Streamlit chart (see
 | `live` | The channel hears a brush's previews while it moves, and its cancel, which gives back what the channel held before the gesture; commits only by default. |
 | `selection` | (specs) The channel's starting selection. |
 | `lineage` | For a store of a table the marks' tables come from (`import { lineage } from "herceg"`): see [Selected rows through lineage](#selected-rows-through-lineage). |
-| `budget` | Bytes highlighting through lineage, and summaries following the channel's changes, may keep; 16 a row of the store's table by default, at least 64 KiB. Past it, routes through lineage are refused and summaries count by a pass ([How marks highlight](#how-marks-highlight)). |
+| `budget` | Bytes highlighting through lineage, and summaries following the channel's changes, may keep: by default 16 a row of the store's table or 64 KiB, whichever is more. Past it, a binding through lineage is refused when made, or stops highlighting as tables grow ([Budgets](data.md#groups-highlighting-their-rows)), and summaries count by a pass ([Budget](#how-marks-highlight)). |
 
 A brush that writes rows selects rather than zooms (Ctrl/⌘+wheel, pinches,
 and Shift-drags still zoom and pan). Marks over tables without a binding
@@ -1380,6 +1382,33 @@ Tooltips and the keyboard say how much is selected ("10 – 20: 42; 12 of 42
 rows selected"), and the text alternative says "42 of 120 rows selected."
 Exports draw the selection the stores hold when called.
 
+**Following changes.** Charts showing one selection share a byte per row.
+Summaries follow its changes rather than counting it again: histograms,
+pies, funnels, treemaps, sunbursts, and Sankey diagrams move the rows that
+left and joined between their items' counts and weights; box plots and
+boxen keep each group's selected values in a tree over the values' ranks,
+from which quartiles, whiskers, letter values, and outliers are read;
+violins move the rows' weights on their grid and estimate each changed
+group's density again once a frame. A change of more than an eighth of
+the rows, a mount, or rows appended to a box plot's groups count anew,
+for less than a pass over the selected rows costs. What follows the
+changes loads the first time a summary's selection changes (a few KB);
+until it has, and in static exports and server rendering, summaries count
+the selected rows by a pass, which draws the same. Brushing a scatter of a
+million rows with a histogram and a box plot following takes about 8 ms a
+step, under 1 ms of it the summaries' (Node, Apple M6).
+
+**Budget.** What summaries keep to follow the changes counts against the
+binding's `budget`: 4 bytes a row for a histogram or layout mark and 64 an
+item, about 8 a row for a box plot or boxen plot, and for a violin 12 more
+a point of each group's grid, beside the selection's own bytes (about 1.75
+a row). Within it they follow; past it they count the selected rows by a
+pass each change, drawing what they would draw following them, and say so
+once through `onError` (`"unsupported"`, phase `"render"`, naming the mark
+that keeps the most and the bytes it would need). Give a larger `budget`
+to follow the changes, or accept the pass; a table that shrinks under the
+budget is followed again. The chart is never refused for its summaries.
+
 ### Limits
 
 - Histograms are brushed along their bins, box plots and violins along their
@@ -1389,39 +1418,12 @@ Exports draw the selection the stores hold when called.
   table only they read is refused.
 - Gauges, radars, and 3D charts refuse a binding; select their rows in a
   chart of the same table along x and y.
+- Facet panels' summaries count their selected rows anew each frame,
+  keeping nothing, and summaries bound through lineage count them by a
+  pass at each change.
 - A chart of a derived table's aggregates, groups, or totals binds either
   their own store, whose rows are its groups, or with `lineage` the
   source's (below).
-
-Charts showing one selection share a byte per row. Summaries follow its
-changes rather than counting it again: histograms, pies, funnels,
-treemaps, sunbursts, and Sankey diagrams move the rows that left and
-joined between their items' counts and weights; box plots and boxen keep
-each group's selected values in a tree over the values' ranks, from
-which quartiles, whiskers, letter values, and outliers are read; violins
-move the rows' weights on their grid and estimate each changed group's
-density again once a frame. A change of more than an eighth of the rows,
-a mount, or rows appended to a box plot's groups count anew, for less
-than a pass over the selected rows costs, as do facet panels' summaries
-each frame. What follows the changes loads the first
-time a summary's selection changes (a few KB); until it has, a mount, a
-static export, and server rendering count the selected rows by a pass,
-which draws the same. Brushing a
-scatter of a million rows with a histogram and a box plot following
-takes about 8 ms a step, under 1 ms of it the summaries' (Node, Apple
-M6).
-
-What summaries keep to follow the changes counts against the binding's
-`budget`: 4 bytes a row for a histogram or layout mark and 64 an item,
-about 8 a row for a box plot or boxen plot, and for a violin 12 more a point
-of each group's grid, beside the selection's own bytes (about 1.75 a
-row). Within it they follow; past it they count the selected rows by a
-pass each change, drawing what they would draw following them, and say
-so once through `onError` (`"unsupported"`, phase `"render"`, naming the
-mark that keeps the most and the bytes it would need). Give a larger
-`budget` to follow the changes, or accept the pass; a table that shrinks
-under the budget is followed again. The chart is never refused for its
-summaries.
 
 ### Selected rows through lineage
 
@@ -1441,14 +1443,12 @@ them:
 | A grid's row, range, or select-all | The rows behind the rows selected. |
 
 Charts of the source following the channel then highlight those rows, and
-the groups' chart highlights its groups: bars and areas of counts and
-sums from their bases; other statistics (means, medians, extremes,
-deviations) as the selected rows' own, over the dimmed whole; the rest in
-the `partial` look ([what each draws](data.md#groups-highlighting-their-rows)).
-A bar of 1,000 groups' means following a brush over a million rows
-draws in about 3 ms a step, most of it the brush's membership, which
-charts of the source share; a bar of their medians takes about 14 ms,
-working out each changed group's median again (Node, Apple M6).
+the groups' chart highlights its groups ([what each mark
+draws](data.md#groups-highlighting-their-rows)). A bar of 1,000 groups'
+means following a brush over a million rows draws in about 3 ms a step, most
+of it the brush's membership, which charts of the source share; a bar of
+their medians takes about 14 ms, working out each changed group's median
+again (Node, Apple M6).
 
 ## Range navigator
 

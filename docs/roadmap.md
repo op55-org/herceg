@@ -18,18 +18,12 @@ in the [guides](README.md).
 
 ## Data and selections
 
-- **Items everywhere.** Clicks that pick the item under the pointer (a
-  line, a region, an axis label, a legend entry), item and series
-  selections, a tooltip pinned to an item, and every mark's value
-  transitions, all addressing items by their keys (`itemKey`).
-- **Selections through aggregates.** A chart of a derived table's groups
-  (a bar per region of means) shows and writes its source's selected rows,
-  so brushing raw points highlights their groups' share and clicking a
-  group selects its rows.
-- **Incremental statistics.** Histograms, box plots, and violins following
-  a brush step by step instead of a pass over their rows each change.
-- **Selecting a group including rows to come**, as a condition rather than
-  the rows the group has now.
+- **Lineage for Express charts.** `herceg.express`'s estimates, densities,
+  and fits highlighting a selection of the rows they were computed from,
+  and a click on one selecting its rows, as charts of groups do.
+- **Value transitions on every mark**: box plots, boxen, violins, rugs,
+  contours, dendrograms, treemaps, funnels, radars, Sankey diagrams,
+  networks, maps, and 3D marks, which refuse `animation.values`.
 
 ## Performance and benchmarks
 
@@ -38,10 +32,10 @@ in the [guides](README.md).
   or simplification computed after the first frame, once the contour zoom
   benchmark has been measured against Plotly.
 - **Large networks' layouts** off the main thread, if measurements show the
-  need (networks of 50,000 nodes or more, a link counting a twentieth, are
-  already drawn on the GPU).
-- **Renderer thresholds** tuned with benchmarks (today they are fixed
-  estimates).
+  need.
+- **Renderer thresholds** tuned with benchmarks: SVG against Canvas, and
+  point series on the GPU, are fixed estimates (3D charts' and networks'
+  GPU thresholds are measured).
 - **A full benchmark campaign** on a quiet machine: first interaction as
   well as first render, dashboards, sustained updates, memory, and mobile
   hardware.
@@ -66,13 +60,19 @@ The long-term target covers the major chart families. Not yet available:
   on regions.
 - **3D:** meshes, parametric surfaces, bars and text in 3D, isosurfaces,
   and volumes; translucent and wireframed surfaces on the GPU.
-- **Statistics:** the Seaborn parameters `herceg.express` does not take
-  yet, such as `lineplot`'s `size` and `style`, `dodge`, `fill`, `width`,
-  and `gap` on categorical plots, and `clustermap`'s row and column colors
-  and linkages.
+- **Seaborn parity in `herceg.express`:** the parameters it does not take
+  yet: categorical layout (`dodge` and `fill` on bar, box, boxen, and violin
+  plots; `width`, `gap`, and `native_scale`), distributions' options
+  (violins' `cut`, `gridsize`, `bw_method`, and `bw_adjust`; histograms'
+  `common_bins` and `shrink`; `kdeplot`'s `multiple`), and relational,
+  matrix, and composite ones (`lineplot`'s `size` and `style`, `pairplot`'s
+  `x_vars` and `y_vars`, `clustermap`'s row and column colors and linkages).
 
 ## Axes, legends, and layout
 
+- **Alignment groups.** Separate charts lining up their plots on the sides
+  named, whatever room their tick labels, titles, and legends take, as the
+  panels of one chart line up.
 - **Field displays everywhere.** Charts, layout marks, and grids read
   `fields` ([Field displays](guide/fields.md)), marks and grid cells take
   their colors and thresholds, and pinned tooltips and grid cells draw
@@ -87,15 +87,21 @@ The long-term target covers the major chart families. Not yet available:
 
 - Column groups (headers over several columns) beyond pivots, sizing
   columns to their content, and moving columns by touch.
-- Editing and copying.
+- Editing cells.
 - Pivots and binned times in remote grids, a SQL generator for grid
   queries, and remote grids from Python.
 
 ## Python and live integration
 
-- **Live sessions:** row selections shared by separate notebook widgets on
-  a page without bridging them in Python, and charts in web pages updated
-  from the server (Server-Sent Events).
+- **Page sessions.** Row selections shared by every chart, notebook
+  widget, grid, Streamlit chart, and page fragment on a page that shows the
+  same data, rows matched by their source identity rather than position,
+  without bridging them in Python.
+- **Live sessions and server push.** Page fragments kept current from the
+  server: notifications over Server-Sent Events, then the changed rows as a
+  binary payload applied as one change, with helpers for Flask, Django,
+  and FastAPI and no message broker; notebook widgets' updates in the same
+  form.
 - Live charts tested in Jupyter Notebook 7, VS Code, and Colab, beside
   JupyterLab.
 
@@ -126,5 +132,4 @@ The long-term target covers the major chart families. Not yet available:
 ## Proofs
 
 - Tests proving the capability cells declared to work but not yet proved
-  (web fragments' and most Express recipes'), shown as ○ in the
-  [capability matrix](capabilities.md).
+  (web fragments'), shown as ○ in the [capability matrix](capabilities.md).

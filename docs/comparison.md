@@ -62,7 +62,7 @@ violin, and layout-mark performance has not been compared.
 | Funnel | A centered bar per stage, with its share of the first and previous stages. One color; no trapezoid layout or legend. Not benchmarked. | Documented. `funnel` series of trapezoids, sorted ascending, descending, or as given, with gaps, label positions, and size and alignment options. | Documented as a composition, not a mark: one `areaX` trapezoid per stage from derived endpoints. | No built-in funnel (`chartjs-chart-funnel` plugin). | Documented. `funnel` trace (bars with connectors; text with percent of the initial, previous, or total) and `funnelarea` trace (stacked trapezoids). |
 | Radar | 3 to 100 spokes from long or wide data, a polygon per series on one linear scale, legend toggling, keyboard reading. No per-spoke scales or circular grids. Not benchmarked. | Documented. `radar` component with an `indicator` per spoke, each with its own `max` (and `min`), polygon or circle shapes, split areas, and `radar` series with area styles and symbols. | Documented. Composed in `@tanstack/charts/polar` from `radialGrid` (polygon rings), `angleGrid`, and `radialArea` and `radialLine` with a closed curve; values normalized by the application. | Documented. Built-in `radar` chart type on a `radialLinear` scale, with point labels, backdrop tick labels, filled datasets, and circular or polygon grids. | Documented. `scatterpolar` traces with `fill: "toself"` on polar axes (category angular axis), with line, marker, and per-trace hover options; any polar axis styling. |
 | Sankey | Flows from one table, in columns by longest path with d3-sankey's relaxation; links closing cycles left out and counted; tooltips, clicks, keyboard reading, selected shares. No hand-placed nodes. Not benchmarked. | Documented. `sankey` series from `nodes` and `links`: `nodeAlign` (justify, left, right), horizontal or vertical `orient`, `nodeWidth`, `nodeGap`, `layoutIterations`, draggable nodes, per-depth `levels` styles, links colored by source, target, or a gradient, edge labels, and adjacency or trajectory emphasis. Cyclic data is an error. | Documented. `sankeyDiagram` in `@tanstack/charts/network/sankey` (bundling d3-sankey) lays out separate `nodes` and `links` and composes ordinary marks (`link`, `rect`, `text`) over the positioned node and link rows; alignment, node and link sorting, responsive `nodeWidth`, `nodePadding`, and `inset`, and iterations are options. Cycles, negative values, and duplicate node keys are errors. | No built-in Sankey (the `chartjs-chart-sankey` plugin). | Documented. `sankey` trace (full bundle, not `plotly-basic`) from node and link arrays: `arrangement` (snap, perpendicular, freeform, fixed), nodes placed by `x` and `y`, draggable nodes, node and link hover, and circular links for cyclic data. |
-| Network graph | Force (d3-force from pivot MDS), circular, and layered layouts; zoom, pan, lasso, node dragging, directed and labeled links; up to 50,000 nodes and 200,000 links. One-off: force layout ~1.25 s at 5,000 nodes, ~12 s at 50,000 ([Networks](#networks)). | Documented. `graph` series with `none`, `circular`, or `force` layouts; categories with a legend, draggable nodes, roam, arrows, labels, curved parallel edges, and adjacency emphasis on hover. No layered layout; the force layout sums every pair of nodes each step. Not benchmarked. | Documented. `forceLayout` runs a stopped d3-force simulation synchronously and returns rows drawn with ordinary marks; no live simulation, and dragging is the application's. | No built-in network (the `chartjs-chart-graph` plugin adds graph and force-directed graph charts). | Documented. No network trace and no layout: the documentation draws networks as a `scatter` trace of nodes and one of line segments for links, with positions computed elsewhere (networkx in Python), so dragging nodes, layouts, and persistence across updates are the application's. |
+| Network graph | Force (d3-force from pivot MDS), circular, and layered layouts; zoom, pan, lasso, node dragging, directed and labeled links; up to 50,000 nodes and 200,000 links, drawn with WebGL2 from 50,000 work units (40,000 nodes with 200,000 links). One-off: force layout ~1.25 s at 5,000 nodes, ~12 s at 50,000 ([Networks](#networks)). | Documented. `graph` series with `none`, `circular`, or `force` layouts; categories with a legend, draggable nodes, roam, arrows, labels, curved parallel edges, and adjacency emphasis on hover. No layered layout; the force layout sums every pair of nodes each step. `npm run bench:networks` runs it beside Herceg's; no results recorded here. | Documented. `forceLayout` runs a stopped d3-force simulation synchronously and returns rows drawn with ordinary marks; no live simulation, and dragging is the application's. | No built-in network (the `chartjs-chart-graph` plugin adds graph and force-directed graph charts). | Documented. No network trace and no layout: the documentation draws networks as a `scatter` trace of nodes and one of line segments for links, with positions computed elsewhere (networkx in Python), so dragging nodes, layouts, and persistence across updates are the application's. |
 | Geographic maps | Regions and points on Equal Earth, Natural Earth, Mercator, equirectangular, or conic equal-area projections, from GeoJSON, GeoPandas, or Shapely as packed geometry; zoom, pan, and lasso; a pan frame of 200 detailed regions ~0.6 ms (one-off). No base maps or globes. | Documented. `map` series and the `geo` component over GeoJSON or SVG registered with `registerMap`, colored through `visualMap`; `scatter`, `effectScatter`, `lines`, and `heatmap` series on geo coordinates; `roam` zoom and pan, region labels and emphasis, and a `projection` of `project`/`unproject` functions (or a d3-geo projection stream). No bundled base maps. | Documented. `geoShape` in the opt-in `@tanstack/charts/geo` entry draws GeoJSON (polygons, lines, and points sized by a value) through any d3-geo projection factory fitted to the plot, including globes, with sphere and graticule layers; boundaries are the application's own GeoJSON. | No built-in maps (the `chartjs-chart-geo` plugin adds choropleth and bubble map charts). | Documented. `choropleth` and `scattergeo` traces with built-in base maps (countries, US states) and `locationmode`, or GeoJSON with `locations` and `featureidkey`; many projections (including orthographic and Albers USA), `fitbounds`, zoom and pan; tile-based maps (`choroplethmap`, `scattermap`) as well. |
 | 3D charts | Measured. Points, lines, and height-field surfaces with orthographic or perspective cameras; WebGL from 20,000 points or 10,000 cells, CPU and vector export below. Turning a million-cell surface takes ~0.4 ms of JavaScript at 60 fps (Plotly ~67 ms, 15 fps). No meshes. | Documented. ECharts-GL, a separate package: 3D scatter, bars, lines, surfaces (also parametric), polygons, maps, and globes in WebGL with realistic shading, in several `grid3D` viewports; no vector export of 3D. Not measured. | Not implemented. | Not implemented (no 3D chart types). | Documented. WebGL scenes with a camera per subplot: `scatter3d`, `surface`, `mesh3d`, `cone`, `streamtube`, `isosurface`, `volume`; static export rasterizes them. Measured: as fast as Herceg's GPU path at 100,000 cells turned every frame, slower at a million. |
 | Data preparation | Derived tables in specs, TypeScript, and Python: filter, calculate, bin, aggregate, rolling windows, and sort, computed in the browser and kept current as sources stream (~15 ms to filter 1M rows, ~10 µs to follow a 100-row append). Row views (which every series mark draws, from TypeScript, specs, and Python), groups, and pivots. No joins. | Documented. `dataset.transform` with filter, sort, and registered external transforms (ecStat for regression and clustering). | Data is prepared by the application. | Data is prepared by the application. | Documented. Plotly.js `transforms` (filter, groupby, aggregate, sort) are deprecated; Plotly Express prepares data in pandas. |
@@ -297,11 +297,13 @@ Herceg's charts bound to one selection store (`rowSelection`) show the same
 rows wherever they are drawn, summaries included: brushing a scatter dims
 the rows it leaves out in another scatter, draws the brushed part of each
 histogram bar and the brushed values' own box over each box plot's, and a
-grid of the same table shows them selected. Measured in Node only
-(`npm run bench:core`, Apple M6): brushing a scatter of 1,000,000 points
-with a histogram and a box plot following takes ~10 ms a step, ~1.7 ms of it
-testing the brush's condition over the rows (column by column), the rest each chart's scene; none of the other libraries has an
-equivalent to measure against, so this is not a comparison.
+grid of the same table shows them selected. Measured in Node only (`npm run
+bench:core`, Apple M6): brushing a scatter of 1,000,000 points with a
+histogram and a box plot following takes ~8 ms a step, ~2 ms of it the
+brush's membership (its condition tested over the rows, column by column),
+under 1 ms the summaries', and the rest the scatter's scene; none of the
+other libraries has an equivalent to measure against, so this is not a
+comparison.
 
 - **ECharts.** The brush component (rectangles, polygons, x and y ranges,
   started from the toolbox or the API) styles items in and out of it
@@ -336,27 +338,29 @@ equivalent to measure against, so this is not a comparison.
   a `selection`.
 
 Bars of groups, totals, or a derived table's aggregates bound to the
-source's store with `lineage` follow the same selection: counts and sums
-draw their selected part from their bases, and means, medians, extremes,
+source's store with `lineage` follow the same selection: counts, and sums
+without negative values, draw their selected part from their bases, and
+means, medians, extremes,
 deviations, and the other statistics of one aggregate the selected rows'
 own over the dimmed whole (a narrower bar, a second point or line); the
 rest draw a group partly selected in an outlined "partial" look; their
 clicks select the groups' rows of the source. A bar of 1,000 groups'
 means following a brush over 1,000,000 rows takes ~3 ms a step in Node,
-most of it the brush's condition, which the source's charts share; a
+most of it the brush's membership, which the source's charts share; a
 bar of their medians ~14 ms. Vega-Lite's crossfilter aggregates again
 after filtering; the others leave it to the application.
 
 Summaries follow a brush's moves: histograms, box plots, boxen, violins,
 and layout marks move the rows that left and joined since their last
 frame, so a brush step over a million rows with a box plot following
-takes ~2.5 ms in Node where counting the selection again took ~3.5 ms; a
-jump changing more than an eighth of the rows counts anew in ~2.7 ms.
+takes ~2.3 ms in Node, ~2 ms of it the brush's membership; a jump
+changing more than an eighth of the rows counts anew in ~2.6 ms.
 
 Herceg's own limits: lassos select none of a summary's rows, contours (a
 field sampled on a grid) do not show selections, selected statistics
-past an axis fitted to the whole are cut at the plot's edge, and facet
-panels' summaries count their selected rows anew each frame.
+past an axis fitted to the whole are cut at the plot's edge, facet
+panels' summaries count their selected rows anew each frame, and
+summaries bound through lineage count them by a pass at each change.
 
 ## Dashboard
 
@@ -560,17 +564,17 @@ hovers are `chart.inspect` at spread points (the first builds the index).
 - Layout work runs on the main thread in steps of a few milliseconds, in
   frames that do not draw; a large force layout draws its progress four
   times a second, which is the 50,000 / 200,000 row's p95 frame gap.
-- The table's runs predate GPU drawing: networks drawing 50,000 nodes or
-  more (a link counting a twentieth: 40,000 nodes with 200,000 links) are
-  now drawn with WebGL2, links and nodes alike. In `npm run bench:networks`
-  (Chrome headless, DPR 2, a 1200 × 900 chart), a settled pan of 50,000
-  nodes and 200,000 links takes 10.7 ms of main-thread work at the median
-  rather than 16.6 (11.7 rather than 20.0 at p95) on an otherwise idle
-  machine, and 2 ms rather than 15 while another process keeps a core busy
-  (see the benchmark README's "Light frames on an idle machine"), while the
-  GPU works about 17 ms a frame; panning while those nodes lay out shows in
-  40 ms at p95 rather than 46. Below the threshold, networks draw on Canvas
-  as before.
+- The table's runs drew on Canvas. Networks of 50,000 work units or more
+  (a node counting one, a link a twentieth: 40,000 nodes with 200,000
+  links) draw with WebGL2, links and nodes alike. In `npm run
+  bench:networks` (Chrome headless, DPR 2, a 1200 × 900 chart), a settled
+  pan of 50,000 nodes and 200,000 links takes 10.7 ms of main-thread work
+  at the median on the GPU against Canvas's 16.6 (11.7 against 20.0 at
+  p95) on an otherwise idle machine, and 2 ms against 15 while another
+  process keeps a core busy (see the benchmark README's "Light frames on
+  an idle machine"), while the GPU works about 17 ms a frame; panning
+  while those nodes lay out shows in 40 ms at p95 against Canvas's 46.
+  Smaller networks draw on Canvas.
 - Picking uses a spatial index of nodes and links, built on the first
   lookup (about 35 ms at 5,000 / 20,000, 230 ms at 50,000 / 200,000) and
   kept while the view moves: about 0.02–0.03 ms a query at 5,000 / 20,000

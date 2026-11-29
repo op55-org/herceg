@@ -30,18 +30,16 @@ store). The count depends on width and device pixel ratio: a dense line at
 800 px stays in SVG at DPR 1 and moves to Canvas at DPR 2.
 
 `renderer` does not choose the GPU. In the browser, point series of 100,000
-points or more, networks of 50,000 nodes or more (each link counting a
-twentieth of a node: 40,000 nodes with 200,000 links), and standalone 3D
+points or more, networks of 50,000 work units or more (a node counting one
+and a link a twentieth: 40,000 nodes with 200,000 links), and standalone 3D
 charts of 20,000 points, 10,000 surface cells, or 20,000 line segments, are
 drawn with WebGL2, loaded the first time a chart needs it. Without WebGL2,
 after a lost context, with `renderer: "svg"`, and in exports, the CPU draws
-them.
-
-The network threshold is where the GPU measured as fast as Canvas or
-faster in every case of the network benchmark (pans, zooms, and floods of
-moves, settled and while laying out): below it Canvas paints a network in
-well under a frame, and smaller networks drawn on the GPU lost zooms'
-slowest frames and redrew less often under a flood of moves.
+them. The network threshold is the first size at which the GPU measured as
+fast as Canvas or faster in every case of the network benchmark; networks
+also draw on Canvas where the GPU would draw them otherwise than Canvas
+does, such as links of one stroke running along each other
+([GPU networks](../architecture/rendering.md#gpu-networks)).
 
 ```ts
 const chart = createChart(element, { marks: [point(cloud, { x: "x", y: "y" })] });
@@ -144,8 +142,9 @@ the changed path; `renderer: "canvas"` avoids it (see
 
 - Lines whose x does not ascend are not reduced.
 - Points of a row view stay on the CPU.
-- The renderer thresholds, apart from networks' GPU threshold, have not
-  been tuned with benchmarks.
+- The SVG and Canvas threshold, and the GPU's for point series, have not
+  been tuned with benchmarks (3D charts' and networks' GPU thresholds are
+  measured).
 - Areas stacked by series with little x overlap use more memory than their
   rows (above).
 - Geometry is stored as single-precision pixel coordinates: zoomed to a

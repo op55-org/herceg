@@ -77,9 +77,10 @@ observation, an annotation's row, or a layout mark's slice or node.
 Without `itemKey`, a row's item is that row, the same through appends and
 drops but not through `reset`; a bar is named by its series and position.
 With it, the field's value names the item, across resets and replaced
-tables. Points' value transitions match points by it; the
-[roadmap](../roadmap.md) lists what will address items next (clicks,
-selections, a pinned tooltip, every mark's transitions):
+tables. Clicks, selections of items, a tooltip pinned to an item, and
+value transitions name items by it ([Selections](interaction.md#selections),
+[Animation](interaction.md#animation)); the [roadmap](../roadmap.md) lists
+the marks whose values do not transition yet:
 
 ```ts
 bar(ranked, { id: "brands", itemKey: "brand", x: "value", y: "rank" });
