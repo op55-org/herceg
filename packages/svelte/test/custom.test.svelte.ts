@@ -4,7 +4,7 @@
 import type { DataDrawContext, Chart as HercegChart } from "herceg";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { collectUntilGone } from "../../herceg/test/browser/helpers.ts";
+import { collectUntilGone, whatHolds } from "../../herceg/test/browser/helpers.ts";
 import Flights from "./Flights.svelte";
 import { type FlightSchema, flights, points } from "./flights.ts";
 import Labels from "./Labels.svelte";
@@ -274,35 +274,46 @@ describe("<Custom>", () => {
   });
 
   it("drops its mark with the component, and with the chart on unmount", async () => {
-    const props = $state({
-      data: flights(),
-      names: ["A"],
-      written: { A: "one" } as Record<string, string>,
-      shown: true,
-      chart: null as HercegChart | null,
-    });
-    mounted = mount(Labels, { target: host, props });
-    flushSync();
-    await frame();
-    expect(labels()).toEqual(["one"]);
-    props.written = { A: "two" };
-    flushSync();
-    await frame();
-    expect(labels()).toEqual(["two"]);
-    props.shown = false;
-    flushSync();
-    await frame();
-    expect(labels()).toEqual([]);
-    props.shown = true;
-    flushSync();
-    await frame();
-    expect(labels()).toEqual(["two"]);
-    const chart = new WeakRef(props.chart!);
-    unmount(mounted);
-    mounted = undefined;
-    flushSync();
-    props.chart = null;
+    const data = flights();
+    // Mounted and unmounted in a function of its own: what holds the chart
+    // then is the component's and the chart's, none of the test's frame.
+    const chart = await (async () => {
+      const props = $state({
+        data,
+        names: ["A"],
+        written: { A: "one" } as Record<string, string>,
+        shown: true,
+        chart: null as HercegChart | null,
+      });
+      mounted = mount(Labels, { target: host, props });
+      flushSync();
+      await frame();
+      expect(labels()).toEqual(["one"]);
+      props.written = { A: "two" };
+      flushSync();
+      await frame();
+      expect(labels()).toEqual(["two"]);
+      props.shown = false;
+      flushSync();
+      await frame();
+      expect(labels()).toEqual([]);
+      props.shown = true;
+      flushSync();
+      await frame();
+      expect(labels()).toEqual(["two"]);
+      const made = new WeakRef(props.chart!);
+      unmount(mounted);
+      mounted = undefined;
+      flushSync();
+      // The binding lets go of the chart with the component.
+      expect(props.chart).toBeNull();
+      return made;
+    })();
     await collectUntilGone([chart]);
-    expect(chart.deref()).toBeUndefined();
+    // Asked before the check reads the chart, which would hold it while asking.
+    const holders = await whatHolds([chart]);
+    expect(chart.deref(), holders).toBeUndefined();
+    // Its table outlives it: a subscription the chart left there would have kept it.
+    expect(data.length).toBe(2);
   });
 });

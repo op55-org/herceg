@@ -14,7 +14,7 @@ import { createRemoteGridModel, type GridSource } from "herceg/grid/remote";
 import { type Component, createRawSnippet, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
-import { collectGarbage } from "../../herceg/test/browser/helpers.ts";
+import { collectGarbage, whatHolds } from "../../herceg/test/browser/helpers.ts";
 import { Grid } from "../src/grid.js";
 import Cells from "./grids/Cells.svelte";
 import type { Hooks, Use } from "./grids/hooks.ts";
@@ -765,7 +765,10 @@ describe("<Grid> cells", () => {
     await collectGarbage();
     await frames();
     await collectGarbage();
-    expect(refs.flatMap((ref, i) => (ref.deref() !== undefined ? [i] : []))).toEqual([]);
+    expect(
+      refs.flatMap((ref, i) => (ref.deref() !== undefined ? [i] : [])),
+      await whatHolds(refs),
+    ).toEqual([]);
   });
 });
 

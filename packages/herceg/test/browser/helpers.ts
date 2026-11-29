@@ -20,6 +20,7 @@ declare module "vitest/browser" {
     forcedColors(active: boolean): Promise<boolean>;
     heapUsage(): Promise<{ js: number; blink: number } | null>;
     mouse(input: MouseInput): Promise<void>;
+    retainers(name: string): Promise<string | null>;
   }
 }
 
@@ -68,6 +69,25 @@ export async function collectUntilGone(
       await collectGarbage();
     }
     if (refs.every((ref) => ref.deref() === undefined)) return;
+  }
+}
+
+/**
+ * What holds the objects of `refs` still alive, read from WebKit's heap
+ * snapshot (scripts/browser/heap-retainers.ts): for the message of a check
+ * that they are gone. Empty when all are gone, and in other engines.
+ */
+export async function whatHolds(refs: readonly WeakRef<object>[]): Promise<string> {
+  const page = globalThis as { hercegSurvivors?: object[] };
+  page.hercegSurvivors = refs.flatMap((ref) => {
+    const survivor = ref.deref();
+    return survivor === undefined ? [] : [survivor];
+  });
+  try {
+    if (page.hercegSurvivors.length === 0) return "";
+    return (await commands.retainers("hercegSurvivors")) ?? "";
+  } finally {
+    delete page.hercegSurvivors;
   }
 }
 

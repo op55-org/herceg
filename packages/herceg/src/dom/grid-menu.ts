@@ -38,6 +38,7 @@ export class ColumnMenu {
   readonly element: HTMLDivElement;
   #items: { element: HTMLElement; item: MenuItem }[] = [];
   #open = true;
+  readonly #listening = new AbortController();
   /** Set while items are written anew, which takes the focus out of the menu for a moment. */
   #writing = false;
   /** Whether the keys have the focus: since the menu opened, or a key moved it. */
@@ -67,10 +68,12 @@ export class ColumnMenu {
     element.setAttribute("aria-label", label);
     this.element = element;
     this.update(groups);
-    element.addEventListener("keydown", this.#onKeyDown);
-    element.addEventListener("click", this.#onClick);
-    element.addEventListener("pointermove", this.#onPointerMove);
-    element.addEventListener("focusout", this.#onFocusOut);
+    // Ended as the menu closes: the page may keep its elements, which must not keep the grid.
+    const options = { signal: this.#listening.signal };
+    element.addEventListener("keydown", this.#onKeyDown, options);
+    element.addEventListener("click", this.#onClick, options);
+    element.addEventListener("pointermove", this.#onPointerMove, options);
+    element.addEventListener("focusout", this.#onFocusOut, options);
   }
 
   get open(): boolean {
@@ -133,6 +136,7 @@ export class ColumnMenu {
     if (!this.#open) return;
     this.#open = false;
     this.element.remove();
+    this.#listening.abort();
     this.#closed(refocus);
   }
 

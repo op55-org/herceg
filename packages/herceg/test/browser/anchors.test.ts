@@ -2278,7 +2278,7 @@ describe("anchors' memory", () => {
     const data = values();
     const element = button();
     // Made in a function of their own, so that nothing on the stack holds them.
-    const refs = await (async () => {
+    const { root, ...refs } = await (async () => {
       const chart = createChart(host(), {
         renderer: "svg",
         marks: [point(data, { id: "pts", x: "x", y: "y", itemKey: "x" })],
@@ -2290,10 +2290,11 @@ describe("anchors' memory", () => {
       const wrapper = new WeakRef(element.parentElement!);
       held.remove();
       await frame();
+      const page = chart.root.parentElement!;
       chart.destroy();
-      // Not holding its root: a destroyed chart's root keeps the chart, anchors or not.
-      chart.root.parentElement?.remove();
-      return { wrapper, chart: new WeakRef(chart) };
+      page.remove();
+      // The root is kept: a destroyed chart's elements hold nothing of it.
+      return { wrapper, chart: new WeakRef(chart), root: chart.root };
     })();
     for (let i = 0; i < 3; i++) {
       await frame();
@@ -2301,8 +2302,9 @@ describe("anchors' memory", () => {
     }
     // A handle holds its chart while the application keeps it; these were let go.
     expect([refs.wrapper.deref(), refs.chart.deref()]).toEqual([undefined, undefined]);
-    // The table and the element outlive both.
+    // The table, the element, and the chart's root outlive both.
     expect(data.length).toBe(10);
     expect(element.isConnected).toBe(false);
+    expect(root.isConnected).toBe(false);
   });
 });

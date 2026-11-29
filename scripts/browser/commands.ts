@@ -4,11 +4,14 @@
 // `commands.name(...)` from "vitest/browser"; their types are in
 // packages/herceg/test/browser/helpers.ts.
 
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { BrowserCommand } from "vitest/node";
+import type { BrowserCommand, BrowserCommandContext } from "vitest/node";
 import { accessibilityTree } from "./accessibility.ts";
 import { firefoxDevTools } from "./browsers.ts";
 import { DevTools } from "./firefox-devtools.ts";
+import { type HeapPage, retainers as readRetainers } from "./heap-retainers.ts";
 import { inspectorSession } from "./webkit-inspector.ts";
 
 /** A real mouse event at a point of the page (not of the test's frame), as a person makes it. */
@@ -69,6 +72,18 @@ const mouse: BrowserCommand<[MouseInput]> = async (context, input) => {
   }
 };
 
+/**
+ * Writes over the stack of the test's page in WebKit: JavaScriptCore scans
+ * it conservatively, and a pointer earlier calls left there keeps its
+ * object. Deep calls write over them first.
+ */
+async function overwriteStack(context: BrowserCommandContext): Promise<void> {
+  await (await context.frame()).evaluate(() => {
+    const deep = (n: number): number => (n === 0 ? 0 : deep(n - 1) + 1);
+    return deep(2000);
+  });
+}
+
 /** Collects the garbage of the test's page, cycles between the DOM and JavaScript too. */
 const collectGarbage: BrowserCommand<[]> = async (context) => {
   const engine = context.project.config.browser.name;
@@ -77,12 +92,7 @@ const collectGarbage: BrowserCommand<[]> = async (context) => {
     await session.send("HeapProfiler.collectGarbage");
     await session.detach();
   } else if (engine === "webkit") {
-    // JavaScriptCore scans the stack conservatively: a pointer earlier calls
-    // left there keeps its object. Deep calls write over them first.
-    await (await context.frame()).evaluate(() => {
-      const deep = (n: number): number => (n === 0 ? 0 : deep(n - 1) + 1);
-      return deep(2000);
-    });
+    await overwriteStack(context);
     await inspectorSession(context.page).send("Heap.gc");
   } else {
     const devtools = await DevTools.connect(firefoxDevTools);
@@ -93,6 +103,86 @@ const collectGarbage: BrowserCommand<[]> = async (context) => {
     } finally {
       devtools.close();
     }
+  }
+};
+
+/**
+ * What holds the objects in the array the page's global `name` holds, as
+ * WebKit's heap snapshot traces them from its roots (scripts/browser/
+ * heap-retainers.ts); null in the other engines. With HERCEG_HEAP_SNAPSHOTS
+ * naming a directory, the snapshot is kept there, which Safari's Web
+ * Inspector opens (Timelines, JavaScript Allocations, Import).
+ */
+const retainers: BrowserCommand<[name: string]> = async (context, name) => {
+  if (context.project.config.browser.name !== "webkit") return null;
+  const session = inspectorSession(context.page);
+  await overwriteStack(context);
+  const { snapshotData } = await session.send("Heap.snapshot");
+  const directory = process.env.HERCEG_HEAP_SNAPSHOTS;
+  let kept = "";
+  if (directory) {
+    mkdirSync(directory, { recursive: true });
+    kept = join(directory, `heap-${Date.now()}.json`);
+    writeFileSync(kept, String(snapshotData));
+  }
+  const remote = async (heapObjectId: number) => {
+    const { result } = (await session.send("Heap.getRemoteObject", {
+      heapObjectId,
+      objectGroup: "retainers",
+    })) as { result: { objectId: string } };
+    return result.objectId;
+  };
+  const call = async (objectId: string, functionDeclaration: string, args: object[] = []) => {
+    const { result, wasThrown } = (await session.send("Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration,
+      arguments: args,
+      returnByValue: true,
+    })) as { result: { value: unknown }; wasThrown?: boolean };
+    return wasThrown ? undefined : result.value;
+  };
+  let collections: [id: number, objectId: string][] | undefined;
+  const page: HeapPage = {
+    // A function is named by the start of its source, which tells closures apart.
+    describe: async (id) => {
+      const source = await remote(id)
+        .then((fn) =>
+          call(fn, "function () { return String(this).replace(/\\s+/g, ' ').slice(0, 80); }"),
+        )
+        .catch(() => undefined);
+      return source === undefined ? undefined : `{ ${source} }`;
+    },
+    containing: async (id, containers) => {
+      const object = await remote(id).catch(() => undefined);
+      if (!object) return [];
+      // Only the maps and sets of the test's frame and world (whose global
+      // has the array): objects of another world cannot be passed to them.
+      if (!collections) {
+        collections = [];
+        for (const container of containers) {
+          const objectId = await remote(container).catch(() => undefined);
+          const ours =
+            objectId &&
+            (await call(objectId, "function (name) { return name in globalThis; }", [
+              { value: name },
+            ]).catch(() => false));
+          if (ours === true) collections.push([container, objectId]);
+        }
+      }
+      // Each map or set alone, as a prototype is named like its instances.
+      const holding = await call(
+        object,
+        "function (...collections) { return collections.flatMap((c, i) => { try { for (const [k, v] of c.entries()) if (k === this || v === this) return [i]; } catch {} return []; }); }",
+        collections.map(([, objectId]) => ({ objectId })),
+      ).catch(() => undefined);
+      return Array.isArray(holding) ? holding.map((i: number) => collections![i]![0]) : [];
+    },
+  };
+  try {
+    const read = await readRetainers(String(snapshotData), name, page);
+    return kept ? `${read}\nsnapshot: ${kept}` : read;
+  } finally {
+    await session.send("Runtime.releaseObjectGroup", { objectGroup: "retainers" });
   }
 };
 
@@ -162,4 +252,5 @@ export const commands = {
   forcedColors,
   heapUsage,
   mouse,
+  retainers,
 };

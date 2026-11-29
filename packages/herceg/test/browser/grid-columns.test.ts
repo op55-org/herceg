@@ -10,7 +10,7 @@ import { type Table, table } from "../../src/data/table.ts";
 import { createGrid, type Grid } from "../../src/dom/grid.ts";
 import { type CompiledFields, compileFields } from "../../src/fields.ts";
 import { createGridModel, type GridColumn, MIN_COLUMN_WIDTH } from "../../src/grid/model.ts";
-import { MOUSE, realMouse } from "./helpers.ts";
+import { collectUntilGone, MOUSE, realMouse, whatHolds } from "./helpers.ts";
 
 // Mouse input goes where the page shows it: the grids here fit in the frame.
 const viewport = { width: window.innerWidth, height: window.innerHeight };
@@ -422,6 +422,24 @@ describe("column keys on headers", () => {
 });
 
 describe("column menus", () => {
+  it("let go of their grid once destroyed open, though the page keeps the elements", async () => {
+    // Made in a function of its own, so that nothing on the stack holds the grid.
+    const { grid, elements } = await (async () => {
+      const made = mount(COLUMNS);
+      made.focusCell(-1, "at");
+      await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+      const elements = [made.root, ...made.root.querySelectorAll("*")];
+      made.destroy();
+      grids.splice(grids.indexOf(made), 1);
+      return { grid: new WeakRef(made), elements };
+    })();
+    await collectUntilGone([grid]);
+    // Asked before the check reads the grid, which would hold it while asking.
+    const holders = await whatHolds([grid]);
+    expect(grid.deref(), holders).toBeUndefined();
+    expect(elements.some((element) => element.matches("[role=menu]"))).toBe(true);
+  });
+
   it("open from a header with Alt and Down, move, resize, pin, and hide, and give the focus back", async () => {
     const grid = mount(COLUMNS);
     grid.focusCell(-1, "at");

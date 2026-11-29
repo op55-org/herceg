@@ -110,7 +110,18 @@ has nothing for all three:
   because its pages share one mouse. Multi-finger touch runs in Chrome only.
 - **Garbage collection** is Chrome's HeapProfiler, Firefox's memory actor,
   and WebKit's `Heap.gc`. Leak tests read weak references only after
-  collecting.
+  collecting. In WebKit, a leak test that asks `whatHolds`
+  (`packages/herceg/test/browser/helpers.ts`) fails with hints of what
+  holds what survived, read from a heap snapshot by `heap-retainers.ts`:
+  chains of its holders, and the shortest ways in from the root.
+  `HERCEG_HEAP_SNAPSHOTS=dir` keeps the snapshot, which Safari's Web
+  Inspector imports. WebKit scans the stack conservatively, so a stale
+  pointer to any element of a destroyed chart keeps every element of its
+  tree: nothing in a chart's elements may hold the chart once it is
+  destroyed. In these tests, Firefox keeps one range navigator's chart of
+  a page (the fourth made) through its baseline interpreter: with
+  `javascript.options.blinterp`, `baselinejit`, and `ion` all false it is
+  collected, with the baseline interpreter alone on it is not.
 - **Firefox** gets an application data folder of its own (`MOZ_APP_DATA`).
 - **Linux CI** runs browser tests in a step per engine, each with its own
   time limit, so an engine that hangs is named by its step and the others

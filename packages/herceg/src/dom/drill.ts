@@ -37,6 +37,8 @@ export class Controls implements ChartControls {
   readonly #path: HTMLElement;
   /** What the buttons were made for, so a frame that changes nothing keeps them (and focus). */
   #crumbs = "";
+  /** The step each breadcrumb's button opens: its node, and its panel's key. */
+  readonly #steps = new WeakMap<Element, [node: string | null, panel: string]>();
   readonly #stop: (() => void)[] = [];
 
   constructor(host: ControlsHost) {
@@ -52,6 +54,14 @@ export class Controls implements ChartControls {
     // Ahead of the chart's keys, which read the nodes with the arrows.
     root.addEventListener("keydown", keys, { capture: true });
     this.#stop.push(() => root.removeEventListener("keydown", keys, { capture: true }));
+    // One listener for every breadcrumb, ended with the chart: the page may
+    // keep the buttons, which must not keep the chart.
+    const crumb = (event: MouseEvent) => {
+      const step = this.#steps.get(event.target as Element);
+      if (step) this.#open(step[0], step[1], pressOf(event.detail));
+    };
+    this.#path.addEventListener("click", crumb);
+    this.#stop.push(() => this.#path.removeEventListener("click", crumb));
     // A click or Enter that the chart's interaction code finds drills (one
     // on a node with nodes under it, or on a sunburst's middle) drills here,
     // before the click is reported.
@@ -234,9 +244,7 @@ export class Controls implements ChartControls {
         else {
           (part as HTMLButtonElement).type = "button";
           if (!read) part.tabIndex = -1;
-          part.addEventListener("click", (event) =>
-            this.#open(node, key, pressOf((event as MouseEvent).detail)),
-          );
+          this.#steps.set(part, [node, key]);
         }
         return part;
       });

@@ -66,6 +66,8 @@ export class Sliders {
   readonly #parts: Record<Part, HTMLDivElement>;
   readonly #live: HTMLDivElement;
   readonly #stop: () => void;
+  /** Ends the strip's listeners with it: they hold the chart, and the page may keep the strip. */
+  readonly #listening = new AbortController();
   #drag: Drag | null = null;
   #disposed = false;
   /** An announcement waiting for keys to settle. */
@@ -115,6 +117,7 @@ export class Sliders {
     this.#end();
     this.#disposed = true;
     this.#stop();
+    this.#listening.abort();
     clearTimeout(this.#pending);
     this.#group.remove();
   }
@@ -256,9 +259,14 @@ export class Sliders {
 
   #listen(): void {
     const group = this.#group;
+    const { signal } = this.#listening;
+    const on = <K extends keyof HTMLElementEventMap>(
+      type: K,
+      listener: (event: HTMLElementEventMap[K]) => void,
+    ) => group.addEventListener(type, listener, { signal });
     const local = (event: MouseEvent) =>
       event.clientX - this.#chart.root.getBoundingClientRect().left;
-    group.addEventListener("pointerdown", (event) => {
+    on("pointerdown", (event) => {
       // Presses on the strip are its own: the plot's handlers never take
       // them, even if the strip goes as it draws.
       event.stopPropagation();
@@ -297,12 +305,12 @@ export class Sliders {
       group.setPointerCapture?.(event.pointerId);
       if (part === "window") this.#parts.window.style.cursor = "grabbing";
     });
-    group.addEventListener("pointermove", (event) => {
+    on("pointermove", (event) => {
       const drag = this.#drag;
       if (drag?.pointer === event.pointerId) this.#dragTo(drag, local(event));
     });
     // A drag ends where the pointer is released, wherever the last move was.
-    group.addEventListener("pointerup", (event) => {
+    on("pointerup", (event) => {
       const drag = this.#drag;
       if (drag?.pointer !== event.pointerId) return;
       this.#dragTo(drag, local(event));
@@ -313,17 +321,17 @@ export class Sliders {
     const cancel = (event: PointerEvent) => {
       if (this.#drag?.pointer === event.pointerId) this.#end();
     };
-    group.addEventListener("pointercancel", cancel);
-    group.addEventListener("lostpointercapture", cancel);
+    on("pointercancel", cancel);
+    on("lostpointercapture", cancel);
     // The strip's double click shows all of x and leaves y alone; the
     // chart's own (which resets y too) and its wheel zoom stay out of it.
-    group.addEventListener("dblclick", (event) => {
+    on("dblclick", (event) => {
       event.stopPropagation();
       this.#show(null);
       this.#announce();
     });
-    group.addEventListener("wheel", (event) => event.stopPropagation());
-    group.addEventListener("keydown", (event) => this.#key(event));
+    on("wheel", (event) => event.stopPropagation());
+    on("keydown", (event) => this.#key(event));
   }
 
   /**
