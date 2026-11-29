@@ -8,7 +8,8 @@
 // The declarations must be complete (every row declares every capability
 // of its table once), name what exists, and cover everything the surfaces
 // offer, under the names api.json's audit expects (contracts/api.mjs), and
-// every adapter component must have a compile-time check (contracts/props.mjs). A
+// every adapter component must have a compile-time check (contracts/props.mjs),
+// and the experimental names must be labelled so (contracts/labels.mjs). A
 // suite's evidence is its last complete run of this exact source
 // (scripts/contracts/run.mjs): every proof the declarations oblige passed
 // there, in its suite and in every browser engine (`--browsers chromium`
@@ -21,6 +22,7 @@ import { auditsOf, checkApi } from "./contracts/api.mjs";
 import { checkDeclarations, readDeclarations } from "./contracts/declarations.mjs";
 import { readEvidence } from "./contracts/evidence.mjs";
 import { checkInventory, discoverInventory } from "./contracts/inventory.mjs";
+import { checkLabels } from "./contracts/labels.mjs";
 import { checkPropChecks } from "./contracts/props.mjs";
 import { root, runDirectory, sourceState } from "./contracts/source.mjs";
 import { ENGINES, SUITES } from "./contracts/suites.mjs";
@@ -42,6 +44,7 @@ export function checkContracts({
   const { errors, cells, proofs } = checkDeclarations(declarations);
   const inventory = discoverInventory(root);
   errors.push(...checkInventory(declarations, inventory));
+  errors.push(...checkLabels(declarations.experimental, inventory.labels));
   errors.push(...checkApi(declarations.api, auditsOf(declarations.marks, inventory.options)));
   errors.push(...checkPropChecks(root));
   if (declarationsOnly) return { errors, declarations, cells, proofs };

@@ -20,6 +20,7 @@ import {
 } from "./base.ts";
 import { type GridCellSlots, useVueCells, type VueGridCells } from "./cells.ts";
 
+/** @experimental */
 export type RemoteGridProps<S extends Schema = Schema> = GridComponentProps &
   GridListeners<RemoteGridModel<S>> & {
     /**
@@ -35,7 +36,10 @@ export type RemoteGridProps<S extends Schema = Schema> = GridComponentProps &
     cells?: VueGridCells<NoInfer<S>> | undefined;
   };
 
-/** `<RemoteGrid>` as templates and TSX check it: generic in its model's schema. */
+/**
+ * `<RemoteGrid>` as templates and TSX check it: generic in its model's schema.
+ * @experimental
+ */
 export interface RemoteGridComponent {
   new <S extends Schema = Schema>(
     props: RemoteGridProps<S> & PublicProps,
@@ -49,6 +53,7 @@ export interface RemoteGridComponent {
  * ```vue
  * <RemoteGrid :model="model" aria-label="Requests" />
  * ```
+ * @experimental
  */
 export const RemoteGrid = /* @__PURE__ */ defineComponent({
   name: "HercegRemoteGrid",

@@ -35,6 +35,8 @@ def test_spec_uses_the_portable_format():
     )
     spec, buffers = chart.to_spec()
     assert spec["version"] == 1
+    # Readers name the writer in their messages, such as a later version's refusal.
+    assert spec["generator"] == {"name": "herceg", "version": hg.__version__, "language": "python"}
     assert spec["title"] == "Latency"
     assert spec["timeZone"] == "UTC"
     assert spec["y"] == {"type": "log", "title": "ms"}

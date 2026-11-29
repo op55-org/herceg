@@ -14,7 +14,10 @@ import { groupCondition } from "./source.ts";
 
 export type { RemoteSelection } from "./remote-types.ts";
 
-/** A change of a remote store's channel, as its listeners hear it: the channel, what it holds now, and the store's revision then. */
+/**
+ * A change of a remote store's channel, as its listeners hear it: the channel, what it holds now, and the store's revision then.
+ * @experimental
+ */
 export interface RemoteSelectionChange {
   readonly channel: string;
   readonly selection: RemoteSelection | null;
@@ -26,6 +29,7 @@ export interface RemoteSelectionChange {
  * holds a local table's: each channel one owner's selection, set and
  * cleared on its own. A selection set is checked and frozen as a copy,
  * which the channel holds from then on.
+ * @experimental
  */
 export class RemoteSelectionStore {
   readonly schema: GridSchema;
@@ -115,17 +119,26 @@ export class RemoteSelectionStore {
   }
 }
 
-/** A store of selections of a remote source's rows; see `RemoteSelectionStore`. */
+/**
+ * A store of selections of a remote source's rows; see `RemoteSelectionStore`.
+ * @experimental
+ */
 export function remoteSelectionStore(schema: GridSchema): RemoteSelectionStore {
   return new RemoteSelectionStore(schema);
 }
 
-/** Records by key, as a selection. */
+/**
+ * Records by key, as a selection.
+ * @experimental
+ */
 export function selectKeys(keys: readonly RowKey[]): RemoteSelection {
   return { kind: "keys", keys };
 }
 
-/** Every row meeting a condition, as a selection, with keys added and taken out. */
+/**
+ * Every row meeting a condition, as a selection, with keys added and taken out.
+ * @experimental
+ */
 export function selectMatching(
   where: Expr | Expression | boolean,
   { include = [], except = [] }: { include?: readonly RowKey[]; except?: readonly RowKey[] } = {},
@@ -141,6 +154,7 @@ export function selectMatching(
 /**
  * A selection as a condition on the source's fields, `key` its key field:
  * what a server filters by to act on the selected rows.
+ * @experimental
  */
 export function selectionCondition(selection: RemoteSelection, key: string | null): Expression {
   const among = (keys: readonly RowKey[]): Expression =>

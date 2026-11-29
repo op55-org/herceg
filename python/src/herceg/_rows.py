@@ -44,11 +44,14 @@ class SelectionBinding:
     given to the chart or one of its marks; by default, the chart's data.
     A chart drawing a table made from it (``hg.group_rows``,
     ``hg.row_totals``, derived tables) highlights what of each group or
-    total the channel holds, through its lineage; ``budget`` caps the bytes
-    of the indexes this and summaries following the channel keep (by
-    default 16 per row of the table or 64 KiB, whichever is more), beyond
-    which a chart through lineage is refused or stops highlighting and says
-    so, and summaries count the selected rows again at each change. Views
+    total the channel holds, through its lineage. ``budget`` is a resource
+    limit: the bytes of the indexes this and summaries following the channel
+    keep (by default 16 per row of the table or 64 KiB, whichever is more).
+    Past it, when the chart is drawn or as its data grows, a chart through
+    lineage draws without highlighting and says so once, and summaries
+    count the selected rows again at each change. Every later release takes
+    it; a release may change how it counts against it, its default, and
+    what it stops doing past it, and a chart that drew draws. Views
     of the data that follow its channels (``hg.row_view(data,
     selection=hg.Channels(...))``) show only the rows those hold.
     ``fields`` are more of its columns to send with the chart than its

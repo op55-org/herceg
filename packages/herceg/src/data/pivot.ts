@@ -33,7 +33,13 @@ export interface PivotLimits {
   ownedBytes?: number;
 }
 
-/** The limits pivots take by default: experimental guards, to be measured, not product limits. */
+/**
+ * The limits pivots take by default, which are resource limits: guards to
+ * be measured, not product limits. Every later release takes `limits`; a
+ * release may change how it counts against them, these defaults, and what
+ * a pivot stops doing past them.
+ * @experimental
+ */
 export const PIVOT_LIMITS: Readonly<Required<PivotLimits>> = Object.freeze({
   generatedColumns: 1024,
   observedCombinations: 1_000_000,

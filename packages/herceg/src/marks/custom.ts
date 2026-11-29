@@ -91,6 +91,7 @@ import { unionExtent } from "./trace.ts";
  * Style of a shape. Without `fill` or `stroke`, shapes are filled with the
  * theme's text color; undefined takes the default, as for a row `encoded`
  * gives no output.
+ * @experimental
  */
 export interface ShapeStyle {
   fill?: string | undefined;
@@ -103,6 +104,7 @@ export interface ShapeStyle {
   dash?: Dash | undefined;
 }
 
+/** @experimental */
 export interface TextShapeStyle {
   /** Defaults to the theme's text color. */
   fill?: string;
@@ -115,6 +117,7 @@ export interface TextShapeStyle {
  * functions. Positions are in CSS pixels; `x` and `y` turn data values into
  * them (times in epoch milliseconds; band indices on category axes, at the
  * band's middle).
+ * @experimental
  */
 export interface DrawContext {
   x(value: number): number;
@@ -146,6 +149,7 @@ export interface DrawContext {
 /**
  * A series a custom mark shows: one y field, or one value of the `series`
  * field. Its points are rows of the mark's table.
+ * @experimental
  */
 export interface CustomSeries {
   /** Identifies the series in the chart, as in legend state and events. */
@@ -174,7 +178,10 @@ export interface CustomSeries {
 /** The channels a custom mark's `encode` gives `draw` (see `DataDrawContext.encoded`). */
 export type CustomChannel = "color" | "strokeWidth" | "opacity";
 
-/** The draw context of a custom mark over a table. */
+/**
+ * The draw context of a custom mark over a table.
+ * @experimental
+ */
 export interface DataDrawContext<S extends Schema> extends DrawContext {
   /**
    * The rows `series` index, to read: the table, or in frames of a value
@@ -251,7 +258,10 @@ interface CustomBase {
   legend?: false;
 }
 
-/** A custom mark that only uses the scales other marks set. */
+/**
+ * A custom mark that only uses the scales other marks set.
+ * @experimental
+ */
 export interface CustomOptions extends CustomBase {
   draw(context: DrawContext): void;
 }
@@ -261,6 +271,7 @@ export interface CustomOptions extends CustomBase {
  * With one `x` field and several `y` fields, each `y` field is a series, as
  * a line's; otherwise the mark shows one series (named by `label`), or one
  * per value of `series`, each row an item spanning its fields.
+ * @experimental
  */
 export interface CustomDataOptions<S extends Schema> extends CustomBase, ItemKeyed<S> {
   /**
@@ -307,6 +318,7 @@ export interface CustomDataOptions<S extends Schema> extends CustomBase, ItemKey
 /**
  * A custom mark's spec: its identity and, when it shows series, their
  * fields. `draw` and `pointText` cannot be serialized.
+ * @experimental
  */
 export interface CustomSpec {
   type: "custom";
@@ -454,7 +466,10 @@ const drawnItems = /* @__PURE__ */ new WeakMap<ShapesGeometry, DrawnItems>();
 /** The shapes geometry a plot's last frame drew of a mark, by mark: what inspection reads. */
 const byPlot = /* @__PURE__ */ new WeakMap<PlotRect, Map<Mark, ShapesGeometry>>();
 
-/** A custom mark, as `custom` makes it. */
+/**
+ * A custom mark, as `custom` makes it.
+ * @experimental
+ */
 export interface CustomMark extends ChartMark<Frozen<CustomSpec>> {
   /**
    * Says that what `draw` paints has changed, as when it reads state of
@@ -1321,6 +1336,7 @@ function positionOf(s: Series, row: number): number {
  *   },
  * })
  * ```
+ * @experimental
  */
 export function custom(options: CustomOptions): CustomMark;
 export function custom<S extends Schema>(

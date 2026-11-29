@@ -36,6 +36,7 @@ import {
   named,
   type Reader,
   type Resolution,
+  type Route,
   type RouteBinding,
   tablesOf as reaching,
   resolve,
@@ -99,10 +100,15 @@ export interface SelectionBinding<S extends Schema = Schema> {
    */
   lineage?: SelectionLineage | undefined;
   /**
-   * Bytes the indexes highlighting through lineage may take (coverage of
-   * each group, what derived tables keep of their rows); 16 a row of the
-   * bound table by default. Past it, the chart is refused, or, when tables
-   * grow past it later, stops highlighting and reports it to `onError`.
+   * A resource limit: bytes the indexes highlighting through lineage may
+   * keep (coverage of each group, what derived tables keep of their rows),
+   * summaries following the channel keeping theirs in what is left; 16 a
+   * row of the bound table by default, at least 64 KiB. Past it, when the
+   * chart is made or as tables grow, the chart draws without highlighting
+   * through lineage and reports it once to `onError`, and summaries count
+   * the selected rows by a pass. Every later release takes the option; a
+   * release may change how it counts against it, its default, and what it
+   * stops doing past it, and a chart that drew draws.
    */
   budget?: number | undefined;
 }
@@ -353,13 +359,21 @@ export class RowSelection {
    * Draws `model`'s scenes with the rows the bound channels hold
    * highlighted, for the bindings whose `effect` is "highlight": a mounted
    * chart's (see `mount`) and static exports' alike, which read the stores
-   * as they are when drawn. Returns what undoes it.
+   * as they are when drawn. Routes through lineage past their binding's
+   * budget stop first, before building their coverage, and the chart says
+   * so once. Returns what undoes it.
    */
   highlight(model: ChartModel): () => void {
+    const tell = tellerOf(model);
+    for (const route of this.resolution(model.config).values()) checkRoute(route, tell);
     const highlighted = this.#bound.filter((b) => b.highlight);
     if (highlighted.length === 0) return () => {};
     // Marks of tables reached through lineage draw as the kit says.
-    const lineage = this.#kit?.highlight(model, () => this.resolution(model.config));
+    const lineage = this.#kit?.highlight(
+      model,
+      () => this.resolution(model.config),
+      (route, refusal) => tell(route.bound, refusal),
+    );
     /** The membership of a table's channel, where it holds a selection. */
     const held = (table: Table) => {
       const bound =
@@ -615,6 +629,8 @@ export class RowLink {
     }
   >();
   readonly #stops: (() => void)[] = [];
+  /** Tells the chart of bindings stopped past their budget, once each. */
+  readonly #tell: Teller;
   /** The routes gestures last read, of the configuration then. */
   #used: Resolution<Bound> | undefined;
   /** How deep in writes of the chart's own selections, which leave its brush in place. */
@@ -652,6 +668,7 @@ export class RowLink {
     this.#bound = bound;
     this.#clickable = bound.filter((b) => b.events.has("click"));
     this.#model = model;
+    this.#tell = tellerOf(model);
     this.#chart = chart;
     this.#events = events;
     this.#invalidate = invalidate;
@@ -771,7 +788,7 @@ export class RowLink {
           of.kind === "brush"
             ? brushedRows(this.#model, table, of, owner, byField)
             : chosenRows(this.#model, table, of);
-        const through = this.#checked(resolution.get(table)!.through);
+        const through = this.#checked(resolution.get(table));
         const rows = through ? through.written(selection, rowsOf) : rowsOf(selection);
         if (rows) found.push(rows);
       }
@@ -814,21 +831,16 @@ export class RowLink {
   }
 
   /**
-   * `through`, checked against its budget as tables grew, as highlighting
-   * checks it, and reporting through the chart what its walks find as the
-   * tables change: bindings that draw nothing (`effect: "none"`) report the
-   * refusal once too.
+   * `route`'s way through lineage, checked as highlighting checks it, and
+   * telling through the chart what a gesture's walk of it finds as the
+   * tables change, until the route is released: bindings that draw
+   * nothing (`effect: "none"`) tell it once too.
    */
-  #checked<T extends LineageRoute | undefined>(through: T): T {
-    if (!through) return through;
-    through.report = this.#report;
-    const refusal = through.check();
-    if (refusal) this.#report(refusal);
+  #checked(route: Route<Bound> | undefined): LineageRoute | undefined {
+    const through = checkRoute(route, this.#tell);
+    if (through) through.report = (error) => this.#tell(route!.bound, error);
     return through;
   }
-
-  /** Reports a refusal through the chart, as its draws do. */
-  readonly #report = (error: ChartError) => this.#model.report?.(error);
 
   /** Brings the routes gestures read up to the chart's configuration, letting go of those of one replaced. */
   reconcile(): void {
@@ -837,8 +849,12 @@ export class RowLink {
 
   get #resolution(): Resolution<Bound> {
     const now = this.selection.resolution(this.#model.config);
-    // What gestures walked through the routes of a configuration replaced goes with it.
-    if (this.#used !== now) releaseRoutes(this.#used);
+    if (this.#used !== now) {
+      // What gestures walked through the routes of a configuration replaced goes with it.
+      releaseRoutes(this.#used);
+      // A configuration's routes are checked before anything walks them.
+      for (const route of now.values()) checkRoute(route, this.#tell);
+    }
     this.#used = now;
     return now;
   }
@@ -854,7 +870,7 @@ export class RowLink {
    * through lineage, found now.
    */
   #behind(found: PointRows): PointRows {
-    const through = this.#checked(this.#resolution.get(found.table)?.through);
+    const through = this.#checked(this.#resolution.get(found.table));
     if (!through) return found;
     return {
       table: through.relation.source,
@@ -1214,4 +1230,44 @@ function held(bound: Bound): RowSet {
 /** Lets go of what a resolution's routes through lineage hold. */
 function releaseRoutes(resolution: Resolution<Bound> | undefined): void {
   for (const route of resolution?.values() ?? []) route.through?.release();
+}
+
+/** Tells of a binding whose routes through lineage stopped past its budget. */
+type Teller = (bound: RouteBinding, refusal: ChartError) => void;
+
+/** Each chart's teller, for as long as the chart lives. */
+const tellers = new WeakMap<ChartModel, Teller>();
+
+/**
+ * Tells of each binding stopped past its budget once a chart, whatever
+ * configurations it makes again (an update, code loading, the binding
+ * taken away and given again): through `model`'s report (the chart's
+ * `onError`, or the console where nothing listens), or for a static
+ * export, which has none, the console.
+ */
+function tellerOf(model: ChartModel): Teller {
+  let tell = tellers.get(model);
+  if (tell) return tell;
+  const told = new WeakSet<RouteBinding>();
+  tell = (bound, refusal) => {
+    if (told.has(bound)) return;
+    told.add(bound);
+    if (model.report) model.report(refusal);
+    else kitOf(bound)!.report(refusal);
+  };
+  tellers.set(model, tell);
+  return tell;
+}
+
+/**
+ * `route`'s way through lineage, checked against its binding's budget as
+ * tables grew, before anything reads it, with what it finds told. It keeps
+ * nothing of the chart, which options kept after it is destroyed would
+ * hold: what reads the route keeps its own (`RowLink.#checked`).
+ */
+function checkRoute(route: Route<Bound> | undefined, tell: Teller): LineageRoute | undefined {
+  const through = route?.through;
+  const refusal = through?.check();
+  if (refusal) tell(route!.bound, refusal);
+  return through;
 }

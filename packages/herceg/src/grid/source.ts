@@ -19,11 +19,16 @@ import type { GridAggregate, GridQuery, GridSchema, RowKey } from "./query.ts";
  * A group's key path as JSON carries it: labels, finite numbers (a time's
  * epoch milliseconds), null for missing values, and infinities spelled out,
  * since JSON has none.
+ * @experimental
  */
 export type GroupValue = string | number | null | { readonly number: "+infinity" | "-infinity" };
+/** @experimental */
 export type GroupPath = readonly GroupValue[];
 
-/** Where a row of a query is: its parent group's path ([] at the top) and its place among its siblings. */
+/**
+ * Where a row of a query is: its parent group's path ([] at the top) and its place among its siblings.
+ * @experimental
+ */
 export interface RowAddress {
   readonly parent: GroupPath;
   readonly offset: number;
@@ -35,6 +40,7 @@ export interface RowAddress {
  * fields, the groups of a level under a parent of fewer than `D` values, or
  * the rows of a group with all `D`. `fields` are the row fields wanted (the
  * key among them); group windows hold their grouping fields and aggregates.
+ * @experimental
  */
 export interface RowsRequest {
   readonly query: GridQuery;
@@ -57,6 +63,7 @@ export interface RowsRequest {
 /**
  * A column of a window: numbers and times as Float64Array (NaN missing),
  * categories as codes into the window's own dictionary (-1 missing).
+ * @experimental
  */
 export type WindowColumn =
   | Float64Array
@@ -75,7 +82,10 @@ interface WindowBase extends RowAddress {
   readonly columns: Readonly<Record<string, WindowColumn>>;
 }
 
-/** An answer: rows, or groups with their grouping fields (down to their level), aggregates, and counts. */
+/**
+ * An answer: rows, or groups with their grouping fields (down to their level), aggregates, and counts.
+ * @experimental
+ */
 export type RowsWindow =
   | (WindowBase & { readonly kind: "rows" })
   | (WindowBase & {
@@ -86,6 +96,7 @@ export type RowsWindow =
       readonly childCounts: Float64Array;
     });
 
+/** @experimental */
 export interface LocateRequest {
   readonly query: GridQuery;
   readonly revision: number;
@@ -97,6 +108,7 @@ export interface LocateRequest {
 /**
  * Where a record is in a snapshot (null when the query leaves it out), and
  * where each of its groups is, from the first level down.
+ * @experimental
  */
 export interface LocateResult {
   readonly revision: number;
@@ -109,6 +121,7 @@ export interface LocateResult {
  * A request for aggregates of every row a query keeps (`aggregate`, one or
  * more, as its groups take them, over its filtered rows), from the snapshot
  * its windows come from: a remote grid's totals row.
+ * @experimental
  */
 export interface TotalsRequest {
   readonly query: GridQuery;
@@ -118,14 +131,20 @@ export interface TotalsRequest {
   readonly aggregate: readonly GridAggregate[];
 }
 
-/** The totals: a column of one value for each aggregate's `as` (NaN missing), as windows carry them. */
+/**
+ * The totals: a column of one value for each aggregate's `as` (NaN missing), as windows carry them.
+ * @experimental
+ */
 export interface TotalsAnswer {
   readonly revision: number;
   readonly snapshot: string;
   readonly columns: Readonly<Record<string, Float64Array>>;
 }
 
-/** Rows that live elsewhere, behind a server or a worker. */
+/**
+ * Rows that live elsewhere, behind a server or a worker.
+ * @experimental
+ */
 export interface GridSource<S extends Schema = Schema> {
   readonly schema: GridSchema<S>;
   /** A window of a query's rows or groups. Rejects with a `GridSourceError`, or an abort. */
@@ -138,6 +157,7 @@ export interface GridSource<S extends Schema = Schema> {
   release?(snapshot: string): void;
 }
 
+/** @experimental */
 export type GridSourceErrorCode =
   | "invalid-query"
   | "unsupported-query"
@@ -146,7 +166,10 @@ export type GridSourceErrorCode =
   | "unavailable"
   | "invalid-response";
 
-/** A source's refusal, or a response the grid could not take. */
+/**
+ * A source's refusal, or a response the grid could not take.
+ * @experimental
+ */
 export class GridSourceError extends Error {
   readonly code: GridSourceErrorCode;
 
@@ -157,7 +180,10 @@ export class GridSourceError extends Error {
   }
 }
 
-/** A group key as JSON carries it. */
+/**
+ * A group key as JSON carries it.
+ * @experimental
+ */
 export function encodeGroupPath(key: GroupKey): GroupPath {
   return key.map((value) =>
     typeof value === "number" && !Number.isFinite(value)
@@ -171,7 +197,10 @@ export function encodeGroupPath(key: GroupKey): GroupPath {
   );
 }
 
-/** A group key from its JSON form. */
+/**
+ * A group key from its JSON form.
+ * @experimental
+ */
 export function decodeGroupPath(path: GroupPath): GroupKey {
   if (!Array.isArray(path)) throw new TypeError("A group path must be a list");
   return path.map((value: GroupValue) => {
@@ -187,6 +216,7 @@ export function decodeGroupPath(path: GroupPath): GroupKey {
  * The condition rows of the group with this key path meet, over its
  * grouping fields: equal values, missing ones as `missing`, infinities
  * past the largest finite number.
+ * @experimental
  */
 export function groupCondition(by: readonly string[], key: GroupKey): Expression {
   const tests: Expression[] = key.map((value, k) => {

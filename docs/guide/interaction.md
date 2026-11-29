@@ -1312,7 +1312,7 @@ notebook chart or Streamlit chart (see
 | `live` | The channel hears a brush's previews while it moves, and its cancel, which gives back what the channel held before the gesture; commits only by default. |
 | `selection` | (specs) The channel's starting selection. |
 | `lineage` | For a store of a table the marks' tables come from (`import { lineage } from "herceg"`): see [Selected rows through lineage](#selected-rows-through-lineage). |
-| `budget` | Bytes highlighting through lineage, and summaries following the channel's changes, may keep: by default 16 a row of the store's table or 64 KiB, whichever is more. Past it, a binding through lineage is refused when made, or stops highlighting as tables grow ([Budgets](data.md#groups-highlighting-their-rows)), and summaries count by a pass ([Budget](#how-marks-highlight)). |
+| `budget` | Bytes highlighting through lineage, and summaries following the channel's changes, may keep: by default 16 a row of the store's table or 64 KiB, whichever is more. Past it, when the chart is made or as tables grow, a binding through lineage stops highlighting and says so once ([Budgets](data.md#groups-highlighting-their-rows)), and summaries count by a pass ([Budget](#how-marks-highlight)). A resource limit ([Compatibility](../compatibility.md#resource-limits)). |
 
 A brush that writes rows selects rather than zooms (Ctrl/⌘+wheel, pinches,
 and Shift-drags still zoom and pan). Marks over tables without a binding
@@ -1407,7 +1407,7 @@ pass each change, drawing what they would draw following them, and say so
 once through `onError` (`"unsupported"`, phase `"render"`, naming the mark
 that keeps the most and the bytes it would need). Give a larger `budget`
 to follow the changes, or accept the pass; a table that shrinks under the
-budget is followed again. The chart is never refused for its summaries.
+budget is followed again. The chart is never refused for its budget.
 
 ### Limits
 

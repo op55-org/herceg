@@ -71,7 +71,9 @@ def stripplot(
     palette: Sequence[str] | None = None,
     **options: Unpack[ExpressOptions],
 ) -> Chart:
-    """A point per value in each category, spread across the category by
+    """Experimental: may change in a minor release without a deprecation period.
+
+    A point per value in each category, spread across the category by
     ``jitter``, as ``Chart.point`` spreads them: the fraction (0 to 1) of
     the category's band the points spread across, or with ``dodge`` of
     their series' slot in it. ``True`` is 0.5, a number that width, and
@@ -139,7 +141,9 @@ def swarmplot(
     palette: Sequence[str] | None = None,
     **options: Unpack[ExpressOptions],
 ) -> Chart:
-    """A point per value in each category, packed across the category
+    """Experimental: may change in a minor release without a deprecation period.
+
+    A point per value in each category, packed across the category
     without overlap in order of value, as ``Chart.point(swarm=True)`` packs
     them (a beeswarm); with ``dodge``, each series in its share of the
     category. Points that do not fit stand at the category's edges. The
@@ -354,7 +358,9 @@ def boxplot(
     palette: Sequence[str] | None = None,
     **options: Unpack[ExpressOptions],
 ) -> Chart:
-    """Box plots of a number column per category (and ``series``, side by
+    """Experimental: may change in a minor release without a deprecation period.
+
+    Box plots of a number column per category (and ``series``, side by
     side): boxes from the lower to the upper quartile (NumPy's linear
     quantiles) with the median, and whiskers to the most extreme values
     within 1.5 interquartile ranges of the box (``whiskers="tukey"``), within
@@ -416,7 +422,9 @@ def boxenplot(
     palette: Sequence[str] | None = None,
     **options: Unpack[ExpressOptions],
 ) -> Chart:
-    """Letter-value ("boxen") plots of a number column per category (and
+    """Experimental: may change in a minor release without a deprecation period.
+
+    Letter-value ("boxen") plots of a number column per category (and
     ``series``, side by side), as herceg's boxen mark draws them: nested
     boxes between each group's letter values (quartiles, eighths,
     sixteenths, ... out from the median), each level narrower and lighter
@@ -567,7 +575,9 @@ def violinplot(
     palette: Sequence[str] | None = None,
     **options: Unpack[ExpressOptions],
 ) -> Chart:
-    """Violins of a number column per category (and ``series``, side by
+    """Experimental: may change in a minor release without a deprecation period.
+
+    Violins of a number column per category (and ``series``, side by
     side): each the Gaussian kernel density of its values, mirrored, as
     herceg's violin mark draws them (each violin as wide at its densest;
     ``bandwidth`` in data units for all of them, or by default each its own

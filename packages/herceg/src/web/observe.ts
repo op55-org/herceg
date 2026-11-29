@@ -25,6 +25,7 @@ let observer: MutationObserver | undefined;
  * those added to it later, and unmounts those removed from it (also those
  * the page mounted itself). Returns what stops observing it and unmounts
  * the hosts observing mounted that no observed root holds then.
+ * @experimental
  */
 export function observe(root: Document | Element = document): () => void {
   roots.set(root, (roots.get(root) ?? 0) + 1);

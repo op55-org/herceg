@@ -1,6 +1,7 @@
-// Sets one version on every published package: herceg, the three adapters
-// (and their exact dependency on herceg), the lockfile's entries for them,
-// and the Python package. Releases move all of them together.
+// Sets one version on every published package: herceg (and its VERSION),
+// the three adapters (and their exact dependency on herceg), the lockfile's
+// entries for them, and the Python package. Releases move all of them
+// together.
 //
 //   npm run version:set -- 0.1.0
 
@@ -38,15 +39,20 @@ for (const folder of packageFolders) {
 }
 setJSON("package-lock.json", lock);
 
-// The Python package says its version in its metadata and as herceg.__version__.
-for (const [path, line] of [
-  ["python/pyproject.toml", /^version = ".*"$/m],
-  ["python/src/herceg/__init__.py", /^__version__ = ".*"$/m],
+// The engine says its release as VERSION, and the Python package in its
+// metadata and as herceg.__version__.
+for (const [path, line, written] of [
+  [
+    "packages/herceg/src/version.ts",
+    /^export const VERSION = ".*";$/m,
+    `export const VERSION = "${version}";`,
+  ],
+  ["python/pyproject.toml", /^version = ".*"$/m, `version = "${version}"`],
+  ["python/src/herceg/__init__.py", /^__version__ = ".*"$/m, `__version__ = "${version}"`],
 ]) {
   const text = readFileSync(join(root, path), "utf8");
   if (!line.test(text)) throw new Error(`${path} has no version line`);
-  const prefix = path.endsWith(".toml") ? "version" : "__version__";
-  updates.set(path, text.replace(line, `${prefix} = "${version}"`));
+  updates.set(path, text.replace(line, written));
 }
 
 const uvLock = readFileSync(join(root, "python/uv.lock"), "utf8");

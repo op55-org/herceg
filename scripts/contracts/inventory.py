@@ -3,13 +3,16 @@ the public methods of ``herceg.Chart`` and ``herceg.Panel``, the functions
 ``herceg`` and ``herceg.express`` export, and the classes they export; and
 for the API audit (scripts/contracts/api.mjs), the keywords each of them
 takes, with the string choices their annotations allow, and the fields of
-the option classes (dataclasses, TypedDicts) a keyword takes, at any depth.
+the option classes (dataclasses, TypedDicts) a keyword takes, at any depth;
+and for the labels' check (scripts/contracts/labels.mjs), the first line
+of each public module's docstring and of its names'.
 
 Run from python/: ``uv run --group dev python ../scripts/contracts/inventory.py``.
 """
 
 import collections.abc
 import dataclasses
+import importlib
 import inspect
 import json
 import sys
@@ -278,6 +281,40 @@ unpacking = {
 unpacked_types = {
     typed for functions in unpacking.values() for typed in functions.values() if typed
 }
+
+#: The modules applications import, whose names carry a stability label.
+PUBLIC_MODULES = [
+    "herceg",
+    "herceg.express",
+    "herceg.web",
+    "herceg.flask",
+    "herceg.widget",
+    "herceg.streamlit",
+]
+
+
+def first_line(doc: str | None) -> str:
+    return inspect.cleandoc(doc).split("\n", 1)[0] if doc else ""
+
+
+def labels() -> dict[str, Any]:
+    """Each public module's docstring's first line, and of each name it
+    exports, the module defining it and, for a function or class, its own
+    docstring's first line (None for other values, which carry none)."""
+    found: dict[str, Any] = {}
+    for name in PUBLIC_MODULES:
+        module = importlib.import_module(name)
+        names: dict[str, Any] = {}
+        for exported in module.__all__:
+            value = getattr(module, exported)
+            labelled = inspect.isclass(value) or inspect.isfunction(value)
+            names[exported] = {
+                "owner": value.__module__ if labelled else name,
+                "first": first_line(value.__doc__) if labelled else None,
+            }
+        found[name] = {"first": first_line(module.__doc__), "names": names}
+    return found
+
 print(
     json.dumps(
         {
@@ -287,6 +324,7 @@ print(
             "classes": classes,
             "express": express,
             "expressClasses": express_classes,
+            "labels": labels(),
             "options": {
                 "chart": options(hg.Chart.__init__),
                 "update": keywords_of(hg.ChartUpdate),

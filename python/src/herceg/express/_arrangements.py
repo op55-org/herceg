@@ -62,7 +62,9 @@ def pairplot(
     unselected: Look | Mapping[str, Any] | None = None,
     **options: Unpack[HelperOptions],
 ) -> Chart:
-    """A grid of subplots: each pair of ``vars`` (by default every number
+    """Experimental: may change in a minor release without a deprecation period.
+
+    A grid of subplots: each pair of ``vars`` (by default every number
     column) as a scatter plot, and each variable's distribution on the
     diagonal: a histogram (Seaborn's bins), or with ``diag_kind="kde"`` (the
     default with ``series``) kernel densities, each series' integrating to 1
@@ -253,7 +255,9 @@ def jointplot(
     filled: bool = False,
     **options: Unpack[HelperOptions],
 ) -> Chart:
-    """A scatter plot of ``y`` against ``x`` with each variable's histogram
+    """Experimental: may change in a minor release without a deprecation period.
+
+    A scatter plot of ``y`` against ``x`` with each variable's histogram
     in a strip along its axis: above the plot for ``x``, and to its right,
     horizontal, for ``y``, sharing the scatter plot's scales. ``ratio`` is
     how many times the strips the plot is wide and tall. ``kind="reg"`` adds
@@ -513,7 +517,9 @@ def clustermap(
     dendrogram_ratio: float = _DENDROGRAM_RATIO,
     **options: Unpack[HelperOptions],
 ) -> Chart:
-    """A heatmap of a matrix whose rows and columns are reordered by
+    """Experimental: may change in a minor release without a deprecation period.
+
+    A heatmap of a matrix whose rows and columns are reordered by
     hierarchical clustering, with the clusterings' dendrograms above it (its
     columns) and to its left (its rows).
 

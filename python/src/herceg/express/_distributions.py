@@ -67,7 +67,9 @@ _SHAPES = {"bars": "Bars", "step": "Steps", "poly": "Polygons"}
 
 
 class KdeOptions(TypedDict, total=False):
-    """The kernel density options ``histplot(kde=True)`` takes as ``kde_options``."""
+    """Experimental: may change in a minor release without a deprecation period.
+
+    The kernel density options ``histplot(kde=True)`` takes as ``kde_options``."""
 
     bw_method: BandwidthMethod
     bw_adjust: float
@@ -106,7 +108,9 @@ def histplot(
     palette: Sequence[str] | None = None,
     **options: Unpack[ExpressOptions],
 ) -> Chart:
-    """A histogram of ``x`` (or, horizontal, of ``y``), per ``series``; with
+    """Experimental: may change in a minor release without a deprecation period.
+
+    A histogram of ``x`` (or, horizontal, of ``y``), per ``series``; with
     both, a 2D histogram's cells.
 
     Bins are Seaborn's, chosen from all the rows: ``numpy.histogram_bin_edges``
@@ -405,7 +409,9 @@ def kdeplot(
     palette: Sequence[str] | None = None,
     **options: Unpack[ExpressOptions],
 ) -> Chart:
-    """Gaussian kernel density estimates of ``x`` per ``series`` (of ``y``
+    """Experimental: may change in a minor release without a deprecation period.
+
+    Gaussian kernel density estimates of ``x`` per ``series`` (of ``y``
     alone, along y, read by y in tooltips and the keyboard); with both
     ``x`` and ``y``, a bivariate density on a ``grid_size`` by
     ``grid_size`` grid, drawn as contour lines (``filled=True``: bands) at
@@ -589,7 +595,9 @@ def ecdfplot(
     palette: Sequence[str] | None = None,
     **options: Unpack[ExpressOptions],
 ) -> Chart:
-    """The empirical distribution of ``x`` per ``series``: steps up to the
+    """Experimental: may change in a minor release without a deprecation period.
+
+    The empirical distribution of ``x`` per ``series``: steps up to the
     share of values at or below each value (``normalize``: ``"probability"``
     from 0 to 1, ``"percent"``, or ``"count"``), or above it with
     ``complementary=True``; of ``y`` alone, steps along y, read by y. A
@@ -732,7 +740,9 @@ def rugplot(
     palette: Sequence[str] | None = None,
     **options: Unpack[ExpressOptions],
 ) -> Chart:
-    """A tick per value of ``x`` along the bottom of the plot (or of ``y``
+    """Experimental: may change in a minor release without a deprecation period.
+
+    A tick per value of ``x`` along the bottom of the plot (or of ``y``
     along its left), ``length`` pixels long, per ``series``. ``z_index``
     and ``item_key`` (the column naming each tick) go to the rug, as
     ``Chart.rug`` takes them, reading any column of the data."""

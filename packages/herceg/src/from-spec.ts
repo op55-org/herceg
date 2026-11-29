@@ -40,6 +40,7 @@ export function chartFromSpec(
  * Networks are matched by their mark's id (or index) and panel. Moved nodes
  * travel apart, by `getItemPositions` and `setItemPosition`. Call it before
  * `from` is destroyed; `to` draws again at once.
+ * @experimental
  */
 export function carryNodePositions(from: Chart, to: Chart): void {
   const before = MountedChart.modelOf(from).items;

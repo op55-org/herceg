@@ -50,8 +50,9 @@ def test_the_guides_dashboard_writes_the_panels_the_engine_runs():
     exec(guide_python(), names)
     for panel in ("revenue", "orders", "regions", "months"):
         spec, _ = names[panel].to_spec()
-        # The page gives the table every panel reads.
+        # The page gives the table every panel reads; the writer, the release it is.
         spec["data"]["data"] = {"columns": {}}
+        assert spec.pop("generator")["name"] == "herceg"
         assert spec == FIXTURE["python"][panel], panel
 
 

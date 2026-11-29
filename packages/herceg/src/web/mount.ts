@@ -28,6 +28,7 @@ import { readInline } from "./payload.ts";
 /**
  * What a host's events carry, by name. They bubble, cross shadow roots,
  * and hold JSON (see events.ts): the host's `id` beside the event's own.
+ * @experimental
  */
 export interface HercegEventMap {
   /** The chart drew its first frame. */
@@ -84,6 +85,7 @@ const mounts = new WeakMap<Element, Mounted>();
  * drawn; rejects with the `ChartError` it shows in the host when it cannot
  * draw, and with an `AbortError` when unmounted first. A host is mounted
  * once: calling again returns the same promise until `unmount`.
+ * @experimental
  */
 export function mount(host: HTMLElement, options: { src?: PayloadSource } = {}): Promise<Chart> {
   const current = mounts.get(host);
@@ -114,6 +116,7 @@ export function mount(host: HTMLElement, options: { src?: PayloadSource } = {}):
  * Destroys the chart of `host`, if mounted, and removes what mounting
  * added: a fetch still under way is aborted, and the chart leaves its sync
  * groups. The host can be mounted again.
+ * @experimental
  */
 export function unmount(host: Element): void {
   const mounted = mounts.get(host);
@@ -125,7 +128,10 @@ export function unmount(host: Element): void {
   host.querySelector(":scope > [data-herceg-fallback]")?.removeAttribute("hidden");
 }
 
-/** The chart mounted in `host`, once made (its first frame may still be coming). */
+/**
+ * The chart mounted in `host`, once made (its first frame may still be coming).
+ * @experimental
+ */
 export function getChart(host: Element): Chart | undefined {
   return mounts.get(host)?.chart;
 }

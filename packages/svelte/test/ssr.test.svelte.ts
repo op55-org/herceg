@@ -53,7 +53,7 @@ describe("server rendering", () => {
     host.innerHTML = body;
     const errors: ChartError[] = [];
     const props = $state<{ initial: ChartSnapshot; chart: HercegChart | null }>({
-      initial: { ...initial, version: 2 as 1 },
+      initial: { ...initial, release: "0.0.1" },
       chart: null,
     });
     const app = hydrate(Hydrated, {
@@ -78,7 +78,7 @@ describe("server rendering", () => {
     const app = hydrate(Hydrated, {
       target: host,
       props: {
-        initial: { ...initial, version: 2 as 1 },
+        initial: { ...initial, release: "0.0.1" },
         errorMode: "throw",
         caught: (error: unknown) => caught.push(error),
       },

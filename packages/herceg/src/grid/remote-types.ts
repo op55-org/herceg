@@ -91,6 +91,7 @@ export interface Scope {
 /**
  * Records chosen by key, or every row meeting `where` (as the source holds
  * them, now and later) or keyed in `include`, but none keyed in `except`.
+ * @experimental
  */
 export type RemoteSelection =
   | { readonly kind: "keys"; readonly keys: readonly RowKey[] }

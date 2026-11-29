@@ -89,7 +89,9 @@ def barplot(
     palette: Sequence[str] | None = None,
     **options: Unpack[ExpressOptions],
 ) -> Chart:
-    """Bars of an estimate of a number column per category, with error bars
+    """Experimental: may change in a minor release without a deprecation period.
+
+    Bars of an estimate of a number column per category, with error bars
     over each.
 
     One of ``x`` and ``y`` names categories, the other the values; a
@@ -175,7 +177,9 @@ def pointplot(
     palette: Sequence[str] | None = None,
     **options: Unpack[ExpressOptions],
 ) -> Chart:
-    """Points at an estimate of a number column per category, with error
+    """Experimental: may change in a minor release without a deprecation period.
+
+    Points at an estimate of a number column per category, with error
     bars, as ``barplot`` computes them, joined by a line per ``series``
     through the categories in order; ``dodge=True`` places each ``series``
     side by side within each category. A series without an estimate in a
@@ -303,7 +307,9 @@ def lineplot(
     palette: Sequence[str] | None = None,
     **options: Unpack[ExpressOptions],
 ) -> Chart:
-    """Lines through an estimate of ``y`` at each distinct ``x`` (a number or
+    """Experimental: may change in a minor release without a deprecation period.
+
+    Lines through an estimate of ``y`` at each distinct ``x`` (a number or
     time column), with an interval as a band (``error_style="band"``) or
     error bars, per ``series``. Estimates, intervals, and ``weight`` are as
     in ``barplot``. ``estimator=None`` draws the rows themselves (with

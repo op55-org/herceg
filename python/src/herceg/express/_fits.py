@@ -99,7 +99,9 @@ def regplot(
     palette: Sequence[str] | None = None,
     **options: Unpack[ExpressOptions],
 ) -> Chart:
-    """Points of ``y`` against ``x`` with a regression line and its
+    """Experimental: may change in a minor release without a deprecation period.
+
+    Points of ``y`` against ``x`` with a regression line and its
     confidence band, per ``series`` (and facet panel).
 
     The fit is a least-squares polynomial of ``order`` (1, a straight line,
@@ -767,7 +769,9 @@ def residplot(
     encode: Encodings | Mapping[str, Any] | None = None,
     **options: Unpack[ExpressOptions],
 ) -> Chart:
-    """The residuals of ``y`` from a least-squares polynomial fit of
+    """Experimental: may change in a minor release without a deprecation period.
+
+    The residuals of ``y`` from a least-squares polynomial fit of
     ``order`` in ``x`` (or with ``robust=True`` a robust line), against
     ``x``, around a rule at zero. ``lowess=True`` adds a lowess line
     through the residuals, showing structure the fit missed.

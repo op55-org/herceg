@@ -24,6 +24,7 @@ declare const LINEAGE: unique symbol;
  * The lineage reader, which a binding through lineage takes:
  * `rowSelection({ store, channel, lineage })` with `import { lineage }
  * from "herceg"`. Bindings of the tables their charts draw need none.
+ * @experimental
  */
 export interface SelectionLineage {
   readonly [LINEAGE]: true;
@@ -85,7 +86,8 @@ export function named(table: Table, otherwise = "its table"): string {
  * The routes of `readers`' tables to `bindings`: each table to the one
  * binding of itself or of a table it comes from. Refuses a route through
  * lineage of a binding without the reader, and a binding no table reaches;
- * the kit refuses a table reaching two bindings and what passes a budget.
+ * the kit refuses a table reaching two bindings, and gives each binding's
+ * routes the budget they share.
  */
 export function resolve<B extends RouteBinding>(
   bindings: readonly B[],
@@ -135,7 +137,7 @@ export function resolve<B extends RouteBinding>(
       message: `rowSelection store: no mark reads its table (channel "${bound.channel}"); bind a table the chart draws`,
     });
   }
-  // What every route of a binding builds, within its budget.
+  // A binding's routes share its budget, checked before they build anything.
   for (const bound of bindings) {
     const made = [...routes.values()].flatMap((route) =>
       route.bound === bound && route.through ? [route.through] : [],

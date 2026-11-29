@@ -12,6 +12,7 @@ import {
   type SnapshotGeometry,
 } from "../render/snapshot-format.ts";
 import { ChartError } from "../spec/errors.ts";
+import { VERSION } from "../version.ts";
 import type { Entry } from "./legend.ts";
 import type { LayerParts, PanelNodes, Retained } from "./svg-layer.ts";
 
@@ -44,11 +45,14 @@ function refused(path: string, message: string): ChartError {
  * release's snapshot, or markup or fonts the snapshot does not match.
  */
 export function adopt(host: Element, snapshot: ChartSnapshot, fonts?: Fonts): AdoptedChart {
-  if (snapshot?.version !== SNAPSHOT_VERSION)
+  // Markup changes between releases, so only the release that wrote it reads it.
+  if (snapshot?.version !== SNAPSHOT_VERSION || snapshot.release !== VERSION) {
+    const release = typeof snapshot?.release === "string" ? snapshot.release : undefined;
     throw refused(
       "initial",
-      `hydrateChart initial: a snapshot of another herceg (version ${String(snapshot?.version)}); render it again with this one`,
+      `hydrateChart initial: a snapshot of ${release ? `herceg ${release}` : "another herceg release"}, and this is herceg ${VERSION}; render it again with this one`,
     );
+  }
   const { idPrefix: id, state } = snapshot;
   const measure =
     snapshot.measure === "estimate"

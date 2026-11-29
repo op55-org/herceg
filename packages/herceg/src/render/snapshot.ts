@@ -20,6 +20,7 @@ import {
   type Scene,
   type SvgContext,
 } from "../scene/scene.ts";
+import { VERSION } from "../version.ts";
 import { staticCompilers } from "./compilers.ts";
 import { NO_PAGE } from "./fallbacks.ts";
 import { pngDataUrl } from "./png.ts";
@@ -133,6 +134,7 @@ export function renderToSnapshot(options: ChartConfig, env: SnapshotOptions): Ch
   );
   return {
     version: SNAPSHOT_VERSION,
+    release: VERSION,
     html: root.outerHTML,
     width: scene.width,
     height: scene.height,

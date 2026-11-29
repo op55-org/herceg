@@ -261,7 +261,9 @@ class InspectedPoint:
 
 @dataclass(frozen=True)
 class CoverageMeasure:
-    """What the selected rows behind an aggregate measure of it: their own
+    """Experimental: may change in a minor release without a deprecation period.
+
+    What the selected rows behind an aggregate measure of it: their own
     count, sum, mean, median, quartile, extreme, deviation, variance,
     distinct count, or first or last value, as the aggregate is."""
 
@@ -275,7 +277,9 @@ class CoverageMeasure:
 
 @dataclass(frozen=True)
 class Coverage:
-    """What a row selection holds of the rows behind an inspected point, for a
+    """Experimental: may change in a minor release without a deprecation period.
+
+    What a row selection holds of the rows behind an inspected point, for a
     mark of a table its binding reaches through lineage: a bar of
     ``hg.group_rows`` bound to its source's selection."""
 

@@ -126,7 +126,9 @@
     },
     "chart typescript": {
       "without": {
+        "$schema": "An editor's JSON Schema, which specs written by hand name; options given in code are no spec.",
         "version": "The spec format's version, which specs carry and charts made in TypeScript do not need.",
+        "generator": "What wrote a spec, which specs carry; options given in code are no spec.",
         "data": "A spec's named tables; TypeScript's marks take their tables themselves.",
         "layout": "TypeScript's panels (herceg/layout's panels()) carry the layout with the panels."
       },
@@ -171,7 +173,9 @@
     },
     "chart python": {
       "without": {
+        "$schema": "An editor's JSON Schema, which specs written by hand name; to_spec() writes none.",
         "version": "Written by to_spec(); a chart made in Python does not need it.",
+        "generator": "Written by to_spec() (herceg, its version, and python); a chart made in Python does not need it.",
         "marks": "Python adds marks with the chart's methods (chart.line(...))."
       },
       "spread": {

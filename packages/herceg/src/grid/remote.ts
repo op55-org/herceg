@@ -190,6 +190,7 @@ interface RemoteLooks {
  * The state of one grid over a remote source. Reads are synchronous over
  * what is loaded; rows not loaded are placeholders, and the model asks for
  * them (and a block ahead of the view) as they come into view.
+ * @experimental
  */
 export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S> {
   readonly source: GridSource<S>;
@@ -2136,7 +2137,10 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
   }
 }
 
-/** A remote grid model; see `RemoteGridModel`. */
+/**
+ * A remote grid model; see `RemoteGridModel`.
+ * @experimental
+ */
 export function createRemoteGridModel<S extends Schema>(
   options: RemoteGridModelOptions<S>,
 ): RemoteGridModel<S> {

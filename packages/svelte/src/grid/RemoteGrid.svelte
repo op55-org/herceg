@@ -1,7 +1,10 @@
 <!--
-  A herceg remote grid: rows live elsewhere (a database behind an API, a
-  worker) and load as they come into view. Props other than `model` are
-  applied with `grid.update` when they change, as `<Grid>`'s are.
+@component
+A herceg remote grid: rows live elsewhere (a database behind an API, a
+worker) and load as they come into view. Props other than `model` are
+applied with `grid.update` when they change, as `<Grid>`'s are.
+
+@experimental
 -->
 <script lang="ts" generics="S extends Schema">
   import type { Schema } from "herceg";

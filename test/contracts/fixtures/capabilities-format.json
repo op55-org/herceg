@@ -1,0 +1,22 @@
+{
+  "about": "The structure herceg/capabilities.json promises at its formatVersion, which editors and tools read: the fields of each object by where it is (\"*\" any key, \"[]\" each item), required or optional, and the choices of fields that take some. Its content (rows, capabilities, cells and their states) changes with every release; a change of these fields raises formatVersion (CAPABILITIES_FORMAT in scripts/generate-capabilities.mjs).",
+  "formatVersion": 1,
+  "objects": {
+    "": { "required": ["formatVersion", "about", "groups", "capabilities", "marks"] },
+    "groups[]": { "required": ["id", "title", "capabilities"] },
+    "capabilities.*": {
+      "required": ["title", "works"],
+      "optional": ["na", "direction", "events", "options"]
+    },
+    "marks.*": { "required": ["title", "inventory", "emits", "consumes", "cells"] },
+    "marks.*.inventory": {
+      "optional": ["spec", "typescript", "python", "helper", "react", "vue", "svelte"]
+    },
+    "marks.*.cells.*": { "required": ["state"], "optional": ["error", "alternative", "reason"] },
+    "marks.*.cells.*.error": { "required": ["code", "message"], "optional": ["path"] }
+  },
+  "choices": {
+    "capabilities.*.direction": ["emits", "consumes", "both"],
+    "marks.*.cells.*.state": ["works", "unproved", "refused", "na"]
+  }
+}

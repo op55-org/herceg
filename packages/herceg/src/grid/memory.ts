@@ -34,6 +34,7 @@ import {
   type WindowColumn,
 } from "./source.ts";
 
+/** @experimental */
 export interface MemorySourceOptions {
   /** The source's name, which queries give; "memory" by default. */
   name?: string;
@@ -47,7 +48,10 @@ export interface MemorySourceOptions {
   maxLimit?: number;
 }
 
-/** Requests a source answered, refused, and saw aborted. */
+/**
+ * Requests a source answered, refused, and saw aborted.
+ * @experimental
+ */
 export interface MemorySourceStats {
   requests: number;
   answered: number;
@@ -64,7 +68,10 @@ interface Snapshot {
   readonly siblings: Map<string, Int32Array>;
 }
 
-/** A table's rows served as a grid source; see `memorySource`. */
+/**
+ * A table's rows served as a grid source; see `memorySource`.
+ * @experimental
+ */
 export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
   readonly table: Table<S>;
   readonly schema: GridSchema<S>;
@@ -385,6 +392,7 @@ function opsOf(aggregates: readonly GridAggregate[]) {
  * const source = memorySource(requests, { key: "id", latency: 20 });
  * const model = createRemoteGridModel({ source, columns: [{ field: "time" }, { field: "latency" }] });
  * ```
+ * @experimental
  */
 export function memorySource<S extends Schema>(
   table: Table<S>,

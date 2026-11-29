@@ -23,6 +23,13 @@ const PACKAGE_PATH = join(root, "packages/herceg/capabilities.json");
 
 const STATES = { works: "✓", unproved: "○", refused: "✗", na: "·" };
 
+/**
+ * The version of herceg/capabilities.json's structure, whose fields
+ * test/contracts/fixtures/capabilities-format.json lists: raised when they
+ * change, which its test holds to. Its content changes with every release.
+ */
+export const CAPABILITIES_FORMAT = 1;
+
 /** The test files proving each contract ID, relative to docs/. */
 function proofFiles(executions) {
   const files = new Map();
@@ -167,8 +174,9 @@ export function packageCapabilities(records) {
     }),
   );
   return {
+    formatVersion: CAPABILITIES_FORMAT,
     about:
-      "What each mark supports, as herceg's tests prove it: every mark row's cell of each capability. A cell works (proved), is unproved (supported, not yet proved), refused (asking for it fails with error, a ChartError's code, path, and message; alternative says what works instead), or na (not applicable, for reason). A capability's direction says whether the chart reports it (emits: the chart events in events) or takes it in (consumes: through the spec options in options, paths into spec.schema.json, marks[] for any mark), or both; a row's emits and consumes collect those of its cells that work. Generated with the capability matrix of herceg's repository (docs/capabilities.md, which also names each cell's proofs); do not edit.",
+      "What each mark supports, as herceg's tests prove it: every mark row's cell of each capability. A cell works (proved), is unproved (supported, not yet proved), refused (asking for it fails with error, a ChartError's code, path, and message; alternative says what works instead), or na (not applicable, for reason). A capability's direction says whether the chart reports it (emits: the chart events in events) or takes it in (consumes: through the spec options in options, paths into spec.schema.json, marks[] for any mark), or both; a row's emits and consumes collect those of its cells that work. formatVersion is the version of this structure, which changes only with its fields; its content changes with every release. Generated with the capability matrix of herceg's repository (docs/capabilities.md, which also names each cell's proofs); do not edit.",
     groups,
     capabilities,
     marks,

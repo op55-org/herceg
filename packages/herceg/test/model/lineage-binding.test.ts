@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { count, max, mean, min, sum } from "../../src/data/aggregations.ts";
 import type { ColumnInput } from "../../src/data/column.ts";
 import { contributorsOf } from "../../src/data/contributor-records.ts";
@@ -28,6 +28,7 @@ import { point } from "../../src/marks/point.ts";
 import { type LineageKit, lineage } from "../../src/model/lineage-kit.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { rowSelection, type SelectionBinding } from "../../src/model/row-selection.ts";
+import { renderToSVG } from "../../src/render/static.ts";
 import type { Geometry, LineGeometry, RectGeometry } from "../../src/scene/scene.ts";
 import type { ChartError } from "../../src/spec/errors.ts";
 import { contractTest } from "../helpers/contracts.ts";
@@ -505,18 +506,64 @@ describe("bindings through lineage", () => {
       const groups = groupRows(rowView(source), { by: ["g"], ops: { s: sum("v") } });
       const target = groups.table as unknown as Table;
       const marks = [bar(target, { x: "g", y: "s" })];
-      let refused: ChartError | undefined;
-      try {
-        mounted(marks, { store, channel: "c", lineage, budget: 1000 });
-      } catch (error) {
-        refused = error as ChartError;
-      }
-      expect(refused).toMatchObject({ code: "unsupported", path: "rowSelection.budget" });
-      expect(refused!.message).toMatch(
+      const lit = (drawn: readonly Geometry[]) => drawn.some((g) => g.key.includes("\u0001"));
+      // Past its budget when made, the chart draws without highlighting
+      // through lineage, builds nothing, and says so once.
+      const past = mounted(marks, { store, channel: "c", lineage, budget: 1000 });
+      expect(past.errors).toHaveLength(1);
+      expect(past.errors[0]).toMatchObject({
+        code: "unsupported",
+        path: "rowSelection.budget",
+        phase: "render",
+      });
+      expect((past.errors[0] as ChartError).message).toMatch(
         /^rowSelection budget: highlighting the chart's table through "sales" needs \d+\.\d MiB of indexes, past 0\.0 MiB \(its budget\); give a larger budget, or bind a store of the chart's table$/,
       );
+      expect(lit(past.geometry())).toBe(false);
+      expect(relationTo(target, source)!.byteLength).toBe(0);
+      expect(past.selection.describe(past.model.config)).toMatch(
+        /stopped because its selection indexes passed the budget\.$/,
+      );
+      // Drawn again, its configuration made again, and clicked, it says no
+      // more; the click still writes the rows behind the bar.
+      past.geometry();
+      past.model.update({ ...past.model.config, title: "Sales" });
+      past.selection.mount(
+        past.link,
+        past.model,
+        { selection: null, clear() {}, render() {} },
+        { emit() {} },
+        () => {},
+        () => 0,
+        () => null,
+        { textContent: "" },
+      );
+      expect(lit(past.geometry())).toBe(false);
+      // Nor once the binding is taken away and given again.
+      const { rowSelection: given, ...rest } = past.model.config;
+      past.model.update({ ...rest });
+      past.link.dispose();
+      past.model.update({ ...rest, rowSelection: given });
+      past.link = past.selection.mount(
+        undefined,
+        past.model,
+        { selection: null, clear() {}, render() {} },
+        { emit() {} },
+        () => {},
+        () => 0,
+        () => null,
+        { textContent: "" },
+      );
+      expect(lit(past.geometry())).toBe(false);
+      const [panel] = past.model.panels();
+      past.link.clicked(panel!.x.map(0), panel!.y.map(1), noKeys)?.();
+      expect(store.get("c")).toMatchObject({ kind: "rows" });
+      expect(past.errors).toHaveLength(1);
+      store.set("c", selectWhere(col("v").lt(3)));
+      // Within its budget, it highlights, and stops once tables grow past it.
       const chart = mounted(marks, { store, channel: "c", lineage, budget: 128 * 1024 });
       expect(chart.errors).toEqual([]);
+      expect(lit(chart.geometry())).toBe(true);
       source.append({
         g: Array.from({ length: n }, (_, i) => `new${i}`),
         v: Float64Array.from({ length: n }, () => 1),
@@ -525,15 +572,83 @@ describe("bindings through lineage", () => {
       expect(chart.errors).toHaveLength(1);
       expect(chart.errors[0]).toMatchObject({ code: "unsupported", phase: "render" });
       // Drawn as it is, saying why.
-      expect(drawn.every((g) => !g.key.includes("\u0001"))).toBe(true);
+      expect(lit(drawn)).toBe(false);
       expect(chart.selection.describe(chart.model.config)).toMatch(
         /stopped because its selection indexes passed the budget\.$/,
       );
       chart.geometry();
       expect(chart.errors).toHaveLength(1);
     },
-    "refuse a binding past its budget when made, and stop when tables grow past it later",
+    "stop a binding past its budget, when made or as tables grow past it, drawing without highlighting through lineage and saying so once",
   );
+
+  it("draw a static export past its budget without highlighting through lineage, telling the console once", () => {
+    const n = 20_000;
+    const source = typed(
+      {
+        g: Array.from({ length: n }, (_, i) => `g${i % 100}`),
+        v: Float64Array.from({ length: n }, (_, i) => i % 7),
+      },
+      { name: "sales" },
+    ) as unknown as Table;
+    const store = selectionStore(source);
+    store.set("c", selectWhere(col("v").lt(3)));
+    const groups = groupRows(rowView(source), { by: ["g"], ops: { s: sum("v") } });
+    const marks = [bar(groups.table as unknown as Table, { x: "g", y: "s" })];
+    const svg = (budget?: number) =>
+      renderToSVG({
+        width: 600,
+        height: 400,
+        marks,
+        ...(budget && { rowSelection: rowSelection({ store, channel: "c", lineage, budget }) }),
+      });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      // Highlighted, the bars' selected parts draw over the dimmed whole.
+      const paths = (text: string) => text.match(/<path/g)?.length;
+      expect(paths(svg(128 * 1024))).toBe(paths(svg())! + 1);
+      expect(logged).not.toHaveBeenCalled();
+      const past = svg(1000);
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(logged.mock.calls[0]![0]).toMatchObject({
+        code: "unsupported",
+        path: "rowSelection.budget",
+      });
+      expect(paths(past)).toBe(paths(svg()));
+      expect(past).toContain("stopped because its selection indexes passed the budget.");
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it("stop a binding past its default budget when made as past a budget given, and one that draws nothing too", () => {
+    // Every row its own group: about 23 bytes a row of indexes, past 16.
+    const n = 10_000;
+    const source = typed(
+      {
+        g: Array.from({ length: n }, (_, i) => `g${i}`),
+        v: Float64Array.from({ length: n }, (_, i) => i),
+      },
+      { name: "sales" },
+    ) as unknown as Table;
+    const store = selectionStore(source);
+    store.set("c", selectWhere(col("v").lt(10)));
+    const groups = deriveTable(source, [
+      { aggregate: [{ op: "sum", field: "v", as: "v" }], by: ["g"] },
+    ]);
+    const marks = [bar(groups, { x: "g", y: "v" })];
+    const chart = mounted(marks, { store, channel: "c", lineage });
+    expect(chart.errors).toHaveLength(1);
+    expect((chart.errors[0] as ChartError).message).toMatch(
+      /^rowSelection budget: highlighting the chart's table through "sales" needs \d+\.\d MiB of indexes, past 0\.2 MiB \(16 bytes a row of "sales"\); /,
+    );
+    expect(chart.geometry().some((g) => g.key.includes("\u0001"))).toBe(false);
+    // A binding that draws nothing says so when made too, before any gesture.
+    const none = mounted(marks, { store, channel: "c", lineage, effect: "none" });
+    expect(none.errors).toHaveLength(1);
+    expect(none.errors[0]).toMatchObject({ code: "unsupported", path: "rowSelection.budget" });
+    expect(relationTo(groups, source)!.byteLength).toBe(0);
+  });
 
   contractTest(
     "selection.lineage.release",
@@ -938,7 +1053,7 @@ describe("grids bound through lineage, from review", () => {
     grid.dispose();
   });
 
-  it("refuse a grid past its budget when made, and report it once tables grow past it", () => {
+  it("stop a grid past its budget when made or once tables grow past it, reporting it once", () => {
     // Every row its own group: about 23 bytes a row of indexes, past 16.
     const rows = (n: number, from = 0) => ({
       g: Array.from({ length: n }, (_, i) => `g${from + i}`),
@@ -957,22 +1072,30 @@ describe("grids bound through lineage, from review", () => {
         lineage,
       });
     };
-    expect(() => grid(table(rows(10_000)))).toThrow(
-      `grid selectionStore: highlighting the view's table through "sales" needs 0.2 MiB of indexes, past 0.2 MiB (16 bytes a row of "sales"); bind a store of the view's table`,
-    );
-    const source = table(rows(2000));
-    const model = grid(source);
     const reported: unknown[] = [];
     const error = console.error;
     console.error = (e: unknown) => reported.push(e);
+    let source: Table;
+    let model: ReturnType<typeof grid>;
     try {
+      // Past it when made: the grid shows no rows selected, and says so once.
+      const past = grid(table(rows(10_000)));
+      expect(reported).toHaveLength(1);
+      expect((reported[0] as ChartError).message).toBe(
+        `grid selectionStore: highlighting the view's table through "sales" needs 0.2 MiB of indexes, past 0.2 MiB (16 bytes a row of "sales"); bind a store of the view's table`,
+      );
+      expect(past.selectionState(0)).toBe("none");
+      past.dispose();
+      source = table(rows(2000));
+      model = grid(source);
+      expect(reported).toHaveLength(1);
       source.append(rows(8000, 2000));
       source.append(rows(10, 10_000));
     } finally {
       console.error = error;
     }
-    expect(reported).toHaveLength(1);
-    expect(reported[0]).toMatchObject({ code: "unsupported", path: "grid selectionStore" });
+    expect(reported).toHaveLength(2);
+    expect(reported[1]).toMatchObject({ code: "unsupported", path: "grid selectionStore" });
     // Stopped, it shows nothing selected; a click still writes the rows behind
     // the row clicked, keeping nothing it walked.
     model.select(5);

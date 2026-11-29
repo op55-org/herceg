@@ -34,6 +34,7 @@ import { Bindings } from "../model/bindings.ts";
 import { GUIDE_KIT } from "../model/guides.ts";
 import { panelInteraction } from "../model/panel-interaction.ts";
 import { checkBreaks } from "../scale/break-rules.ts";
+import { VERSION } from "../version.ts";
 import { MARK_CHANNELS } from "./channels.ts";
 import type {
   AreaLabelsSpec,
@@ -86,6 +87,7 @@ import {
   type ColumnsSpec,
   type CursorShowSpec,
   type DerivedSpec,
+  type GeneratorSpec,
   type GeometryColumnSpec,
   type GridFacetSpec,
   type GridLayoutSpec,
@@ -4284,11 +4286,27 @@ function checkDendrogramData(spec: ChartSpec): void {
   });
 }
 
+/** The writer a spec names (`generator`) as messages name it: "herceg 0.4.0 (python)". */
+function writer(generator: unknown): string | undefined {
+  if (!isRecord(generator) || typeof generator.name !== "string") return undefined;
+  const { name, version, language } = generator;
+  return `${name}${typeof version === "string" ? ` ${version}` : ""}${typeof language === "string" ? ` (${language})` : ""}`;
+}
+
 function checkChart(spec: unknown): asserts spec is ChartSpec {
   object(spec, "spec");
   const chart = spec as Record<string, unknown>;
-  // Later versions may mean what this herceg cannot draw, so they are refused.
+  // Later versions may mean what this herceg cannot draw, so they are
+  // refused, whatever the handling of unknown properties.
   const version = chart.version;
+  if (typeof version === "number" && Number.isInteger(version) && version > SPEC_VERSION) {
+    const by = writer(chart.generator);
+    throw refusal(
+      "version",
+      `the spec is version ${version}${by ? `, written by ${by},` : ""} and herceg ${VERSION} reads version ${SPEC_VERSION}; upgrade herceg to a release that reads version ${version}`,
+      "unsupported",
+    );
+  }
   if (version !== undefined && version !== SPEC_VERSION)
     fail("version", `${SPEC_VERSION}, the version this herceg reads`, version);
   if (!Array.isArray(chart.marks)) fail("marks", "an array of marks", chart.marks);
@@ -4297,6 +4315,16 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
     chart,
     "spec",
     {
+      // Editors' and writers' notes, which change nothing drawn.
+      $schema: string,
+      generator: (v, path) => {
+        object(v, path);
+        checkProperties(v as Record<string, unknown>, path, ["name"], {
+          name: string,
+          version: string,
+          language: string,
+        } satisfies ChecksOf<GeneratorSpec>);
+      },
       title,
       description: string,
       width: positive,

@@ -223,7 +223,9 @@ export function loadWith(
   const {
     data: _data,
     marks: _marks,
+    $schema: _schema,
     version: _version,
+    generator: _generator,
     facet: split,
     panels,
     layout,

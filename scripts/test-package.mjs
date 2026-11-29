@@ -12,7 +12,7 @@ const svelteRequire = createRequire(join(root, "packages/svelte/package.json"));
 const packages = ["herceg", "react", "vue", "svelte"];
 // Fixed API fixtures catch removed subpaths and redirects to unrelated APIs.
 const publicAPIs = {
-  herceg: ["createChart", "line", "table", "time"],
+  herceg: ["createChart", "line", "table", "time", "VERSION"],
   "herceg/spec": ["loadSpec", "specToPDF"],
   "herceg/pdf": ["renderToPDF"],
   "herceg/image": ["renderToImage"],
@@ -27,8 +27,8 @@ const publicAPIs = {
   "herceg/layout": ["columns", "rows", "grid", "cell", "panel", "inset", "mosaic", "panels"],
   "herceg/fields": ["displayOf", "fieldsOf"],
   "herceg/web": ["loadPayload", "mount", "unmount", "getChart", "observe", "decodePayload"],
-  "herceg/spec.schema.json": ["$schema", "$defs", "description"],
-  "herceg/capabilities.json": ["about", "groups", "capabilities", "marks"],
+  "herceg/spec.schema.json": ["$schema", "$id", "$defs", "description"],
+  "herceg/capabilities.json": ["formatVersion", "about", "groups", "capabilities", "marks"],
   "@herceg/react": ["Chart", "Line"],
   "@herceg/react/grid": ["Grid"],
   "@herceg/react/layout": ["Columns", "Rows", "GridLayout", "Cell", "Panel", "Inset"],
@@ -211,8 +211,9 @@ for (const [path, names] of Object.entries(withdrawn)) {
   const module = await import(path);
   for (const name of names) assert(!(name in module), path + ": exports internal " + name);
 }
-const { createChart, table, line, renderToSVG } = await import("herceg");
+const { createChart, table, line, renderToSVG, VERSION } = await import("herceg");
 assert.equal(typeof createChart, "function");
+assert.equal(VERSION, ${JSON.stringify(packed.find(({ manifest }) => manifest.name === "herceg").manifest.version)}, "herceg VERSION: the package's version");
 for (const name of ["@herceg/react", "@herceg/vue"]) {
   const module = await import(name);
   assert(module.Chart && module.Line, name + ": missing chart components");

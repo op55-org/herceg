@@ -7,13 +7,20 @@ import type { GridAggregate, GridQuery, GridQueryOf, RowKey } from "./query.ts";
 import type { RemoteSelectionStore } from "./remote-selection.ts";
 import type { GridSource } from "./source.ts";
 
-/** A query as `setQuery` takes it: its version and source may be left out. */
+/**
+ * A query as `setQuery` takes it: its version and source may be left out.
+ * @experimental
+ */
 export type GridQueryInput<S extends Schema = Schema> = Omit<GridQueryOf<S>, "version" | "source"> &
   Partial<Pick<GridQuery, "version" | "source">>;
 
-/** A remote grid's total: an aggregate of a number or time field, as a query's groups take it. */
+/**
+ * A remote grid's total: an aggregate of a number or time field, as a query's groups take it.
+ * @experimental
+ */
 export type RemoteTotal<S extends Schema = Schema> = GridAggregate<NumericField<S>>;
 
+/** @experimental */
 export interface RemoteGridModelOptions<S extends Schema = Schema> extends GridSettings {
   /** Where the rows are; the application owns it. */
   source: GridSource<S>;
@@ -61,6 +68,7 @@ export interface RemoteGridModelOptions<S extends Schema = Schema> extends GridS
  * What a row of a remote grid shows: a record (with its key, when the source
  * names a key field), a group's header, or a placeholder for one still
  * loading or that failed to load.
+ * @experimental
  */
 export type RemoteGridRow =
   | {
@@ -99,7 +107,10 @@ export type RemoteGridRow =
       readonly indent: number;
     };
 
-/** What a remote grid is doing. */
+/**
+ * What a remote grid is doing.
+ * @experimental
+ */
 export interface RemoteGridStatus {
   /** Requests in flight. */
   readonly loading: number;
@@ -122,7 +133,10 @@ export interface RemoteGridStatus {
   readonly totals: "loading" | "loaded" | "failed" | null;
 }
 
-/** What the model said about a command it refused, counted so a renderer announces each once. */
+/**
+ * What the model said about a command it refused, counted so a renderer announces each once.
+ * @experimental
+ */
 export interface RemoteGridMessage {
   readonly text: string;
   readonly count: number;

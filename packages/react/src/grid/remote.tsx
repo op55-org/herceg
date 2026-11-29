@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 import { type GridComponentProps, useGrid } from "./base.tsx";
 import { type ReactGridCells, useReactCells } from "./cells.tsx";
 
+/** @experimental */
 export interface RemoteGridProps<S extends Schema = Schema>
   extends GridComponentProps<HercegRemoteGrid<S>> {
   /**
@@ -36,6 +37,7 @@ export interface RemoteGridProps<S extends Schema = Schema>
  * const model = useMemo(() => createRemoteGridModel({ source, columns }), [source]);
  * <RemoteGrid model={model} ariaLabel="Requests" />
  * ```
+ * @experimental
  */
 export function RemoteGrid<S extends Schema>({
   model,

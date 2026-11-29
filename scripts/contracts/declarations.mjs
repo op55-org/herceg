@@ -7,7 +7,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SUITES } from "./suites.mjs";
 
-const FILES = ["capabilities", "marks", "express", "interaction", "behaviors", "api"];
+const FILES = [
+  "capabilities",
+  "marks",
+  "express",
+  "interaction",
+  "behaviors",
+  "api",
+  "experimental",
+];
 
 /** The ChartError codes a refusal may carry (packages/herceg/src/spec/errors.ts). */
 export const CODES = [
