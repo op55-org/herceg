@@ -12,7 +12,7 @@ import { rowView } from "../../src/data/row-view.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import { createPivotGrid } from "../../src/dom/grid-pivot.ts";
 import { createPivotGridModel } from "../../src/grid/pivot.ts";
-import { collectGarbage } from "./helpers.ts";
+import { collectGarbage, whatHolds } from "./helpers.ts";
 
 const hosts: HTMLElement[] = [];
 const grids: { destroy(): void }[] = [];
@@ -207,7 +207,10 @@ describe("pivot grids", () => {
       await frame();
       await collectGarbage();
     }
-    expect(made.map((ref) => ref.deref() === undefined)).toEqual([true, true, true]);
+    expect(
+      made.map((ref) => ref.deref() === undefined),
+      await whatHolds(made),
+    ).toEqual([true, true, true]);
   });
 
   it("let go of the table's arrays a reset replaced, while the pivot stays", async () => {

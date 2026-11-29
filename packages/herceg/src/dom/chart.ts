@@ -1666,6 +1666,7 @@ export class MountedChart implements Chart, ExportsScene {
     this.#sources.clear();
     this.#clouds?.release(this);
     this.#controller?.dispose();
+    this.#legend.dispose();
     this.#held = null;
     this.#model.items?.disposeControls();
     this.#navigator?.dispose();

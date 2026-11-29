@@ -57,10 +57,13 @@ export class Toolbar {
       button.title = tool.label;
       button.setAttribute("aria-label", tool.label);
       button.innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="display:block"><path d="${tool.glyph}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-      button.addEventListener("click", ({ detail }) => {
+      const click = ({ detail }: MouseEvent) => {
         tool.act(pressOf(detail));
         this.refresh();
-      });
+      };
+      button.addEventListener("click", click);
+      // The page may keep a button the chart is done with, which must not keep the chart.
+      this.#stop.push(() => button.removeEventListener("click", click));
       return { button, tool };
     });
     this.element.append(...this.#buttons.map(({ button }) => button));

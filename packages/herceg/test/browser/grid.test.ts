@@ -12,7 +12,7 @@ import { createGridModel, type GridColumn, type GridModel } from "../../src/grid
 import { point } from "../../src/marks/point.ts";
 import { resolveTheme } from "../../src/theme.ts";
 import { brushOf } from "../helpers/selections.ts";
-import { collectGarbage, modelOf } from "./helpers.ts";
+import { collectGarbage, modelOf, whatHolds } from "./helpers.ts";
 
 const hosts: HTMLElement[] = [];
 const grids: { destroy(): void }[] = [];
@@ -787,6 +787,11 @@ describe("destroyed grids", () => {
     await collectGarbage();
     await frames();
     await collectGarbage();
-    expect(refs.flatMap((ref, i) => (ref.deref() !== undefined ? [i] : []))).toEqual([]);
+    // Asked before the check reads the refs, which would hold what they read while asking.
+    const holders = await whatHolds(refs);
+    expect(
+      refs.flatMap((ref, i) => (ref.deref() !== undefined ? [i] : [])),
+      holders,
+    ).toEqual([]);
   });
 });

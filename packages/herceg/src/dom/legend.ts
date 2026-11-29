@@ -46,6 +46,8 @@ export class Legend {
    */
   readonly clicked = new WeakMap<Event, LegendClick>();
   readonly #entries: Map<string, Entry>;
+  /** The listener of every button's clicks, calling the chart's `toggle`. */
+  readonly #onClick: (event: MouseEvent) => void;
 
   /**
    * A new legend, or one taking over the element and entries of a chart's
@@ -70,7 +72,7 @@ export class Legend {
     this.element.style.cssText = "position:absolute;left:0;top:0;width:100%;height:0;direction:ltr";
     this.#entries = adopted?.entries ?? new Map();
     // One listener for every button, those adopted included.
-    this.element.addEventListener("click", (event) => {
+    this.#onClick = (event) => {
       const { target, detail } = event;
       // A second click before the legend is drawn again undoes the first.
       for (const entry of this.#entries.values())
@@ -84,7 +86,16 @@ export class Legend {
             detail === 0 ? "keyboard" : "pointer",
           );
         }
-    });
+    };
+    this.element.addEventListener("click", this.#onClick);
+  }
+
+  /**
+   * Stops listening, as the chart is destroyed: the page may keep its
+   * elements, which must not keep the chart through `toggle`.
+   */
+  dispose(): void {
+    this.element.removeEventListener("click", this.#onClick);
   }
 
   /** Shows the legends' entries, each legend's in its label style; none without legends. */

@@ -1,5 +1,6 @@
 import "./interactive.ts";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { server } from "vitest/browser";
 import { time } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { geometry } from "../../src/data/geometry.ts";
@@ -22,13 +23,14 @@ import { radar } from "../../src/marks/radar.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { sankey } from "../../src/marks/sankey.ts";
 import { treemap } from "../../src/marks/treemap.ts";
+import { rangeNavigator } from "../../src/model/navigator.ts";
 import { panels } from "../../src/model/panels.ts";
 import type { ArcGeometry, ShapesGeometry, TextShape } from "../../src/scene/scene.ts";
 import { resolveTheme } from "../../src/theme.ts";
 import { xScale, yRightScale, yScale } from "../helpers/scales.ts";
 import { brushOf } from "../helpers/selections.ts";
 import { brief } from "../helpers/views.ts";
-import { bandBox, labelsOf, MOUSE, modelOf } from "./helpers.ts";
+import { bandBox, collectUntilGone, labelsOf, MOUSE, modelOf, whatHolds } from "./helpers.ts";
 
 /** Without a background, the canvas holds what marks paint alone. */
 const CLEAR = { tokens: { background: "transparent" } } as const;
@@ -132,6 +134,68 @@ describe("mounting", () => {
     expect(host.childElementCount).toBe(0);
     // Destroyed charts no longer react to their data.
     expect(() => data.append({ t: [1e6], s0: [1], s1: [2] })).not.toThrow();
+  });
+
+  // WebKit keeps every element of a destroyed chart's tree for a stale
+  // pointer to one of them on the stack: none of them may hold the chart.
+  describe("lets go of itself once destroyed, though the page keeps its elements", () => {
+    const sales = () =>
+      table({
+        region: ["Europe", "Europe", "Asia"],
+        city: ["Paris", "Lyon", "Tokyo"],
+        revenue: [40, 10, 50],
+      });
+    it.for([
+      {
+        with: "a legend",
+        controls: ['[aria-label="Legend"] button'],
+        make: () => createChart(host, { marks: [line(series(20), { x: "t", y: ["s0", "s1"] })] }),
+      },
+      {
+        with: "a range navigator",
+        controls: ['[role="slider"]'],
+        // Firefox's baseline interpreter keeps one navigator chart of a page
+        // (the fourth made, in these tests' runs), its elements kept or not:
+        // which one depends on what ran before. With the JIT off it goes.
+        skip: server.browser === "firefox",
+        make: () =>
+          createChart(host, {
+            marks: [line(series(200, 1), { x: "t", y: "s0" })],
+            navigator: rangeNavigator(),
+            interaction: { zoom: true },
+          }),
+      },
+      {
+        with: "a tree's breadcrumbs and toolbar",
+        controls: ["nav button", '[role="toolbar"] button'],
+        make: () => {
+          const chart = createChart(host, {
+            marks: [treemap(sales(), { path: ["region", "city"], value: "revenue" })],
+            interaction: { zoom: true },
+          });
+          chart.setDrillRoot(["Europe"]);
+          return chart;
+        },
+      },
+    ])("with $with", async ({ controls, make, skip = false }, context) => {
+      if (skip) context.skip("Firefox's baseline interpreter keeps a navigator chart");
+      // Made in a function of its own, so that nothing on the stack holds the chart.
+      const { chart, elements } = await (async () => {
+        const made = make();
+        await made.loading;
+        await frame();
+        const elements = [made.root, ...made.root.querySelectorAll("*")];
+        made.destroy();
+        return { chart: new WeakRef(made), elements };
+      })();
+      await collectUntilGone([chart]);
+      // Asked before the check reads the chart, which would hold it while asking.
+      const holders = await whatHolds([chart]);
+      expect(chart.deref(), holders).toBeUndefined();
+      // The controls were among what the page kept.
+      for (const selector of controls)
+        expect(elements.some((element) => element.matches(selector))).toBe(true);
+    });
   });
 });
 
