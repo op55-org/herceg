@@ -143,6 +143,11 @@ the changed path; `renderer: "canvas"` avoids it (see
   millionth of the data's range or less (neighboring points more than about
   10^7 pixels outside the plot), lines between them can be visibly
   displaced.
+- Firefox strokes canvas lines wider than one device pixel slowly, so dense
+  contour fields take seconds to draw first there: the lines of a 1000²
+  noise field at 10 levels (7.5 million points in about 850,000 lines,
+  2 px wide) take 5.6 s, 4.2 s of it stroking, against 0.74 s in Chrome
+  and 1.2 s in WebKit. Lines 1 px wide or thinner stroke there in 0.3 s.
 - In 2D charts the GPU draws only large point series; lines, areas, bars,
   heatmaps, and contours use Canvas or SVG. Standalone 3D charts of 20,000 faces or
   more draw their points, lines, and surfaces on the GPU

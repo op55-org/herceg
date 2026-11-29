@@ -3,12 +3,21 @@
 // of every ring closed paints: holes, islands in holes, regions sharing
 // sides, and one region of many holes, filled even-odd and bordered, opaque
 // or not; markers, ringed or not, drawn the same way; and fill-only symbols,
-// rounded bars, and sectors traced open, which their fills close (rounded
-// bars' outlines still stroke closed ones).
+// rounded bars (rounded at any end), and sectors traced open, which their
+// fills close (rounded bars' outlines still stroke closed ones).
 import { describe, expect, it } from "vitest";
 import { arcDrawing, traceArcs } from "../../src/draw/arc.ts";
 import { polygonsDrawing } from "../../src/draw/polygons.ts";
-import { rectDrawing, TOP, traceRects, traceSides } from "../../src/draw/rect.ts";
+import {
+  BOTTOM,
+  LEFT,
+  NONE,
+  RIGHT,
+  rectDrawing,
+  TOP,
+  traceRects,
+  traceSides,
+} from "../../src/draw/rect.ts";
 import { vertices } from "../../src/draw/symbol-shapes.ts";
 import { traceSymbol } from "../../src/draw/symbols.ts";
 import { markerDrawing } from "../../src/marks/features/markers.ts";
@@ -76,10 +85,10 @@ function geometry(strokeWidth: number, fillOpacity: number, stroke = "#1a365d"):
 }
 
 /** A canvas of the plot's size, scaled to `ratio` device pixels a pixel. */
-function canvasAt(ratio: number): CanvasRenderingContext2D {
+function canvasAt(ratio: number, [width, height] = [WIDTH, HEIGHT]): CanvasRenderingContext2D {
   const canvas = document.createElement("canvas");
-  canvas.width = WIDTH * ratio;
-  canvas.height = HEIGHT * ratio;
+  canvas.width = width * ratio;
+  canvas.height = height * ratio;
   const context = canvas.getContext("2d")!;
   context.scale(ratio, ratio);
   return context;
@@ -239,23 +248,91 @@ describe("shapes of many rings on canvas", () => {
     expect(differing(paint(true), paint(false))).toBe(0);
   });
 
-  // 2000 bars rounded at their top, overlapping, outlined or not.
-  const bars = (fillOpacity: number, edge?: RectGeometry["edge"]): RectGeometry => {
-    const count = 2000;
-    const rects = new Float32Array(count * 4);
-    for (let i = 0; i < count; i++) rects.set([(i * 7) % WIDTH, (i * 13) % HEIGHT, 6, 9], i * 4);
-    return {
-      kind: "rect",
-      key: "bars",
-      draw: rectDrawing,
-      fill: "#2f855a",
-      fillOpacity,
-      ...(edge && { edge }),
-      rects,
-      count,
-      rounded: { radius: 3, ends: new Uint8ClampedArray(count).fill(TOP) },
-    };
+  /**
+   * Bars' rectangles, four numbers each, and the end each rounds (`NONE`:
+   * none), with corners of `radius` (3 by default) on a canvas of `size`.
+   */
+  type Layout = {
+    rects: number[];
+    ends: number[];
+    size?: [number, number];
+    radius?: number;
   };
+  /** 2000 bars rounded at `ends` in turn, overlapping. */
+  const overlapping = (ends: readonly number[]): Layout => {
+    const layout: Layout = { rects: [], ends: [] };
+    for (let i = 0; i < 2000; i++) {
+      layout.rects.push((i * 7) % WIDTH, (i * 13) % HEIGHT, 6, 9);
+      layout.ends.push(ends[i % ends.length]!);
+    }
+    return layout;
+  };
+  // Marks mixing rounded and plain bars at fractional positions, as charts
+  // place them: where a path joined by `addPath` paints apart from one path
+  // in WebKit.
+  /**
+   * 2000 bars in a grid, rounded at every end in turn or not at all, 16 px
+   * wide on a canvas of 800 by 600, with corners of 4.
+   */
+  const grid = (): Layout => {
+    const layout: Layout = { rects: [], ends: [], size: [800, 600], radius: 4 };
+    const step = 800 / 45;
+    for (let i = 0; i < 2000; i++) {
+      const [column, row] = [i % 45, Math.floor(i / 45)];
+      layout.rects.push(
+        column * step + (i % 3) * 0.37,
+        row * step * 0.6,
+        step * 0.9,
+        step * 0.55 + (i % 7) * 0.3,
+      );
+      layout.ends.push([TOP, RIGHT, BOTTOM, LEFT, NONE][i % 5]!);
+    }
+    return layout;
+  };
+  /** 1000 stacks of three touching segments, rounded only on top. */
+  const stacks = (): Layout => {
+    const layout: Layout = { rects: [], ends: [] };
+    for (let i = 0; i < 1000; i++) {
+      const x = (i % 50) * 8 + 0.37 * (i % 3) + 0.5;
+      let y = Math.floor(i / 50) * 15 + 14.6;
+      for (const [k, h] of [
+        3.1 + (i % 5) * 0.23,
+        2.7 + (i % 4) * 0.31,
+        2.9 + (i % 3) * 0.41,
+      ].entries()) {
+        y -= h;
+        layout.rects.push(x, y, 6.3, h);
+        layout.ends.push(k === 2 ? TOP : NONE);
+      }
+    }
+    return layout;
+  };
+  /** 3000 bars rounded at every end in turn, every third too small to round. */
+  const amongSmall = (): Layout => {
+    const layout: Layout = { rects: [], ends: [] };
+    for (let i = 0; i < 3000; i++) {
+      const [x, y] = [(i % 60) * 6.67 + 0.29 * (i % 4), Math.floor(i / 60) * 6 + 0.43 * (i % 3)];
+      if (i % 3 === 0) layout.rects.push(x, y, 0.8, 0.9);
+      else layout.rects.push(x, y, 5.6, 4.9 + (i % 5) * 0.2);
+      layout.ends.push([TOP, RIGHT, BOTTOM, LEFT][i % 4]!);
+    }
+    return layout;
+  };
+  const bars = (
+    fillOpacity: number,
+    edge: RectGeometry["edge"] | undefined,
+    { rects, ends, radius = 3 }: Layout,
+  ): RectGeometry => ({
+    kind: "rect",
+    key: "bars",
+    draw: rectDrawing,
+    fill: "#2f855a",
+    fillOpacity,
+    ...(edge && { edge }),
+    rects: Float32Array.from(rects),
+    count: ends.length,
+    rounded: { radius, ends: Uint8ClampedArray.from(ends) },
+  });
   /** What one path of every bar closed paints: their fill, then their outline. */
   const closedBars = (context: CanvasRenderingContext2D, mark: RectGeometry) => {
     context.beginPath();
@@ -288,6 +365,7 @@ describe("shapes of many rings on canvas", () => {
     ["filled", 1, undefined],
     ["filled translucent", 0.6, undefined],
     ["outlined", 1, { stroke: "#1a365d", width: 1, opacity: 1, dash: undefined }],
+    ["outlined translucent", 0.6, { stroke: "#1a365d", width: 1.5, opacity: 0.5, dash: undefined }],
     ["outlined dashed", 0.6, { stroke: "#1a365d", width: 1.5, opacity: 0.5, dash: [3, 2] }],
     [
       "outlined on three sides",
@@ -295,15 +373,24 @@ describe("shapes of many rings on canvas", () => {
       { stroke: "#1a365d", width: 1, opacity: 1, dash: undefined, sides: 7 },
     ],
   ] as const)
-    for (const ratio of [1, 2])
-      it(`draw rounded bars ${name} as one closed path, at ${ratio}x`, () => {
-        const mark = bars(fillOpacity, edge);
-        const drawn = canvasAt(ratio);
-        paintBars(drawn, mark, undefined as never);
-        const reference = canvasAt(ratio);
-        closedBars(reference, mark);
-        expect(differing(pixels(drawn), pixels(reference))).toBe(0);
-      });
+    for (const [rounded, layout] of [
+      ["at their top", () => overlapping([TOP])],
+      // Bars rounded at the bottom or right start at a corner, which closing joins.
+      ["at every end", () => overlapping([TOP, RIGHT, BOTTOM, LEFT, NONE])],
+      ["at every end in a grid", grid],
+      ["only on top of stacks", stacks],
+      ["at every end among small ones", amongSmall],
+    ] as const)
+      for (const ratio of [1, 2])
+        it(`draw bars rounded ${rounded} ${name} as one closed path, at ${ratio}x`, () => {
+          const placed = layout();
+          const mark = bars(fillOpacity, edge, placed);
+          const drawn = canvasAt(ratio, placed.size);
+          paintBars(drawn, mark, undefined as never);
+          const reference = canvasAt(ratio, placed.size);
+          closedBars(reference, mark);
+          expect(differing(pixels(drawn), pixels(reference))).toBe(0);
+        });
 
   it("fill sectors traced open as closed ones", () => {
     // Whole rings with holes, a pie of slices with a gap, and 1600 thin

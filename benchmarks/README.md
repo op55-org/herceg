@@ -629,6 +629,10 @@ could load for some chart, not what its own chart downloads.
   `svelte/compiler`, is measured with it. So do the grid entries of each
   adapter (`herceg-react-grid`, `herceg-vue-grid`, `herceg-svelte-grid`,
   and their `-remote` and `-pivot` entries).
+- `herceg-react-line-hydrated` is the React line entry hydrating the chart
+  its server rendered (`<Chart initial={hydration(snapshot)}>`, with React
+  DOM's `hydrateRoot`): the adoption code, which only hydrating pages
+  carry, and what hydration does when it refuses a snapshot.
 - `herceg-bar`, `herceg-area`, `herceg-scatter`, `herceg-heatmap`,
   `herceg-contour`, and `herceg-segment` (an arrow from each point to the
   next) chart the same data with other marks, to track what each adds. Only the line entries have counterparts among the other libraries.

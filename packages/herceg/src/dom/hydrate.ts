@@ -41,8 +41,9 @@ export interface Hydration {
   /**
    * `hydrateChart(host, options, snapshot)`; a snapshot it refuses (another
    * release's, or markup it does not describe) is thrown with errorMode
-   * "throw", and otherwise goes to `options.onError` as the chart mounts
-   * afresh in `host`, in the markup's place.
+   * "throw", and otherwise goes to `options.onError`, or the console
+   * without one, as the chart mounts afresh in `host`, in the markup's
+   * place.
    */
   hydrate(host: HTMLElement, options: ChartOptions): Chart;
 }
@@ -59,12 +60,16 @@ export function hydration(snapshot: ChartSnapshot): Hydration {
         return hydrateChart(host, options, snapshot);
       } catch (error) {
         if (!(error instanceof ChartError) || options.errorMode === "throw") throw error;
-        // As the chart's own errors: a listener that throws stops no mount.
-        try {
-          options.onError?.(error);
-        } catch (thrown) {
-          report(thrown);
-        }
+        // As the chart's own errors: a listener that throws stops no mount,
+        // and with none the console hears of it.
+        const { onError } = options;
+        if (!onError) console.error(error);
+        else
+          try {
+            onError(error);
+          } catch (thrown) {
+            report(thrown);
+          }
         host.replaceChildren();
         return createChart(host, options);
       }
