@@ -602,14 +602,15 @@ const initial = renderToSnapshot({ title: "Request latency", marks }, { width: 6
 <Chart title="Request latency" marks={marks} width={640} height={320} initial={hydration(initial)} />;
 ```
 
-`initial` is read when the chart mounts; later values are not. A snapshot
-of another release, or markup it does not describe, is a chart error
-(`load-failed`, at `initial`) reported as the chart's others are (`onError`
-in React, `@error` in Vue, `onerror` in Svelte), and the chart mounts afresh in its
-place; with `errorMode: "throw"` it is thrown, as its others are. Tested with
-React's `renderToString` and `hydrateRoot` (strict mode mounts afresh the
-second time), Vue's `renderToString` and `createSSRApp` (as Nuxt does),
-and Svelte's server render and `hydrate` (as SvelteKit does).
+`initial` is read when the chart mounts; later values are not. A snapshot of
+another format version, or markup or fonts it does not match, is a chart
+error (`load-failed`, at `initial` or `fonts`) reported as the chart's
+others are (`onError` in React, `@error` in Vue, `onerror` in Svelte), and
+the chart mounts afresh in its place; with `errorMode: "throw"` it is
+thrown, as its others are. Tested with React's `renderToString` and
+`hydrateRoot` (strict mode mounts afresh the second time), Vue's
+`renderToString` and `createSSRApp` (as Nuxt does), and Svelte's server
+render and `hydrate` (as SvelteKit does).
 
 ## Grids
 

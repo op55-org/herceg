@@ -29,7 +29,7 @@ dictionary. Nothing in the pipeline creates an object per row.
 | **Rolling windows** (`maxRows`) drop rows before compaction. | Dropped rows are never copied. |
 | **Change events.** Each write, or each transaction, bumps `version` and reports what changed (dropped, appended, inserted, an updated range and its fields, or a reset). `identity(position)` is a row's stable identity, which `positionOf(identity, generation)` finds again; `generation` counts resets; `modifiedVersion` is the last change to values already present. `TableChange` (`data/table.ts`) states the invariants every cache relies on. | Caches key on versions; incremental structures follow the details. Identities go through the table, so tables that keep rows in order and insert before their end can store them. |
 | **One change per transaction.** `replace(start, values)` writes several fields as one change; `transaction(change)` reports the writes made in it as one change when it returns: drops, then the span of rows updated, then appends. It does not roll back: writes are checked before they write instead. A transaction made in a listener is reported when it returns, as any write made there is, so later listeners hear it before the change being reported. | Readers never see some fields written and others not, and a merge, append, and drop reach every cache once. Undoing writes would mean copying what they overwrite. |
-| **Changes since a version** (`data/changes.ts`). `changesSince(table, version)` adds up the changes since a reader's version as a transaction does (rows dropped, appended, inserted, the span updated and its fields), with each change's own span, so writes far apart stay apart. A table keeps a journal of its last 16 changes from the first time a reader asks; a reset, a reader further behind, and a write a listener made while the table was being told of another send the reader to rebuild. | Readers that read the table when they draw, not in a listener (heatmaps' cells and images), patch what changed however many changes came between two frames; tables nothing asks keep no journal. |
+| **The change journal** (`data/changes.ts`). `changesSince(table, version)` adds up the changes since a reader's version as a transaction does (rows dropped, appended, inserted, the span updated and its fields), with each change's own span, so writes far apart stay apart. A table keeps its last 16 changes from the first time a reader asks; a reset, a reader further behind, and a write a listener made while the table was being told of another send the reader to build again. | Readers that read the table when they draw, not in a listener (heatmaps' cells and images), patch what changed however many changes came between two frames; tables nothing asks keep no journal. |
 | **Cached derived state.** Sortedness and extents per field, updated cheaply on append. | Scales and lookups need them every frame. |
 | **Rolling categories.** A dictionary holding more than twice the live rows (plus 64) drops unused entries and renumbers codes, bumping `categories(field).revision`. | Long streams over changing categories stay bounded. Consumers key categories by label, not code. |
 
@@ -97,7 +97,7 @@ Over the source data, Herceg adds:
 | Rows of drawn bars and points | 4 bytes per drawn bar or point, in each frame's pooled buffers (see [Drawn marks](marks.md#drawn-marks)). |
 | Ordered tables' identities | 8 bytes per row, with the table's room: a 20-byte row (time, value, category) holds 28 bytes. |
 | Row sets over ordered tables | 12 bytes per 32-row word holding a member: a member in every 32 rows costs three times a dense set, one in every 100 about the same. |
-| Summaries following a selection | Histograms and layout marks, 4 bytes per row (each row's item); box plots and boxen, 12 (ranks, the sorted order, and a tree per membership, 4 more for each further one); violins as box plots, plus 12 per point of each group's grid (at most 512). Kept within the binding's budget; past it summaries count by a pass ([Selected rows](interaction.md#selected-rows)). |
+| Summaries following a selection | Histograms and layout marks, 4 bytes per row (each row's item) and 64 per item; box plots and boxen, about 8.25 (each row's rank, the rows in order of value, and per membership a bit a rank with a tree over its words, a quarter of a byte a row more for each further membership); violins as box plots, plus 12 per point of each group's grid (at most 512). Kept within the binding's budget; past it summaries count by a pass ([Selected rows](interaction.md#selected-rows)). |
 
 ## Marks' rows
 
@@ -611,10 +611,11 @@ the source holds. A reader **holds** a relation (`hold()`, released by the
 returned function) for as long as it reads it; what the relation built for
 readers (traces, logs of dropped rows) goes with the last hold.
 
-**Measures.** A relation states a **measure** (`measureOf`: a count of
-rows or of a field's finite values, or a sum of a field) only where the
-field is one count or sum step over a field of the ancestor, reached
-through steps that keep rows one for one. Nested aggregates, rolling
+**Measures.** A relation states a **measure** (`measureOf`, a `Measure`
+of `op` count, sum, mean, median, min, max, q1, q3, stdev, variance,
+distinct, first, or last) only where the field is one such aggregate step
+over a field of the ancestor, reached through steps that keep rows one
+for one. Nested aggregates, rolling
 windows, calculations after an aggregate, and fields of tables between
 have coverage and no measure. Producers stopped at a limit or disposed
 state none: their values no longer follow the rows.
@@ -637,7 +638,8 @@ remembered), and each class of fields' counts per target (8 bytes, 28 more
 with a sum). What exists counts as it is, or as it will be once it grows
 at the next read (counts and bytes past their room), whichever is larger,
 and what is shared counts once.
-A binding's default budget is 16 bytes a row of the bound table;
+A binding's default budget is 16 bytes a row of the bound table or 64 KiB
+(`BUDGET_FLOOR`), whichever is more; a budget given is used as it is.
 `budgetRefusal` names what was asked and what to do past it. Producers'
 own arrays (groups' slots) are reported beside the budget, not in it.
 

@@ -286,9 +286,14 @@ snapshot = chart.to_snapshot(id_prefix="latency")
   as `\u003c` (`JSON.stringify(snapshot).replaceAll("<", "\\u003c")`), or
   a category named `</script>` ends the script.
 - The same options and environment give the same markup. Hydration keeps
-  nodes that would be drawn the same and redraws only what differs; markup
-  the snapshot does not describe, or another release's snapshot, is refused
-  with a `ChartError` (`load-failed`) and left as it is.
+  nodes that would be drawn the same and redraws only what differs.
+  Markup the snapshot does not describe, fonts other than those it measured
+  with, and a snapshot of another format version are refused with a
+  `ChartError` (`load-failed`, at `initial` or `fonts`): `hydrateChart`
+  throws it and leaves the markup as it is. `hydration(snapshot)`, as the
+  adapters take it, reports it as the chart's other errors (its
+  `hydrate(host, options)`, called with no `onError`, to the console) and
+  mounts the chart afresh in the markup's place.
 - Canvas charts swap the server's SVG for their canvas in the same task;
   GPU charts keep the markup until they draw.
 - A legend entry clicked before the chart's first frame is reported as a
@@ -471,20 +476,21 @@ Importing `herceg/web` changes nothing until one of these is called.
 
 **What a page downloads.** `herceg/web` carries the spec loader with the
 series and annotation marks: line, area, bar, point, rule, region, text,
-error bars, candlesticks, and rugs. The code of other marks loads as a
-spec names them, by family: segments (with custom marks' code),
-distributions, matrices (heatmaps, contours, dendrograms), layouts (pie to
-Sankey), networks, maps, and 3D; so does the code of facets and subplots,
-navigators, time breaks, tables made from other tables (`source`), and row
-selections. `mount` and `loadPayload` check the spec first, then import
-what it needs, each family once per page, and resolve once it is in.
-Bundle the application with code splitting, as Vite, Rollup, esbuild
-(`splitting: true`), and webpack do for dynamic imports, and serve every
-chunk: a chunk that does not load fails the charts needing it with a
-`load-failed` error (`payload: the code of "contour" marks could not load
-(...); check that the page serves every file of herceg's assets`), and the
-next chart tries again. `herceg/spec`'s `chartFromSpec` and `loadSpec`
-carry every mark and stay synchronous.
+error bars, candlesticks, and rugs. The code of other marks loads as a spec
+names them, by family: segments (with custom marks' code), distributions,
+matrices (heatmaps, contours, dendrograms), layouts (pie to Sankey),
+networks, maps, and 3D; so does the code of facets and subplots, navigators,
+time breaks, tables made from other tables (`source`), row selections, and
+the lineage reader for bindings of a table the marks' tables come from.
+`mount` and `loadPayload` check the spec first, then import what it needs,
+each family once per page, and resolve once it is in. Bundle the application
+with code splitting, as Vite, Rollup, esbuild (`splitting: true`), and
+webpack do for dynamic imports, and serve every chunk: a chunk that does not
+load fails the charts needing it with a `load-failed` error (`payload: the
+code of "contour" marks could not load (...); check that the page serves
+every file of herceg's assets`), and the next chart tries again.
+`herceg/spec`'s `chartFromSpec` and `loadSpec` carry every mark and stay
+synchronous.
 
 Fragments report through DOM events that bubble and cross shadow roots
 (typed in `HercegEventMap`), with JSON details:

@@ -481,7 +481,7 @@ per distinct finite value, ordered, found again when the table changes.
   scanning rows. Heatmaps are `tight`: automatic domains end at cell edges.
 - **Updates** (`marks/heatmap-patch.ts`). When the scene is built after
   table changes, the cells are patched from what the changes add up to
-  ([changes since a version](data.md#tables)): each axis merges the
+  (the [change journal](data.md#tables)): each axis merges the
   values that came into its distinct values and renumbers the rows kept
   (one copy, and a subtraction when the values kept stay in one run, as
   when a window slides); the cell index keeps its order, leaves out rows
@@ -839,8 +839,8 @@ while the network, hidden groups, highlight, colors, and the room's
 crowding stay the same; a pan, a zoom, a layout step, or a move projects
 positions into it, writing fresh typed arrays. Ringed nodes are filled and
 stroked one at a time, so a later node's fill covers an earlier ring, with
-the ring's style set once a geometry. Networks of 50,000 or more (a drawn
-node counting one, a drawn link a twentieth) are one network geometry
+the ring's style set once a geometry. Networks of 50,000 work units or
+more (a drawn node counting one, a drawn link a twentieth) are one network geometry
 instead, which the GPU painter draws from the sketch and the positions,
 and the Canvas path from its `placed()` points and segments
 ([rendering: GPU networks](rendering.md#gpu-networks)). Pointer candidates come from packed

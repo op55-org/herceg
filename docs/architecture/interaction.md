@@ -433,7 +433,7 @@ the bookkeeping; the chart keeps the state itself and its mutations:
   from adapters' and applications' state never loops. Drill roots wait
   for the first frame's trees.
 - **Bases** are the chart's token and a revision. The state keeps one
-  record per live scope (`#lives`), holding the revision its scope
+  record per live state scope (`#lives`), holding the revision its scope
   appeared at (`born`), that of its newest change (`mutated`), and the
   last report of one. The selection, what is hidden, the pin, and the
   chart's own axes' views (a chart of one panel's, and the instances
@@ -449,9 +449,10 @@ the bookkeeping; the chart keeps the state itself and its mutations:
   it reconcile the records with the model (`ChartModel.instances`,
   `ItemViews.owners`): a scope the scene no longer has goes with its
   record; one it has for the first time is born at the revision the scene
-  draws, so creation counts as a change, and a scope that comes back
-  under an earlier name is newer than every basis of its earlier
-  lifetime or of its absence. The first scene's scopes are the chart's
+  draws, so creation counts as a change: a basis older than that revision
+  (of the scope's absence, or of an earlier lifetime under the same name)
+  is refused, and one read once the changes the scene draws were made is
+  not. The first scene's scopes are the chart's
   from its start, so a basis read before a hydrated or waiting chart's
   first frame writes them.
   A setter records its change as it makes it, in the lifetimes of the
@@ -999,7 +1000,7 @@ without a hold keeps them until the coverage is collected.
   aggregate works them out (sample deviations, quantiles by the
   documented rule, distinct finite values, first and last in order).
   Quantiles sort a touched group's selected values again, so a brush
-  step that touches every group reads every contributor (about 15 ms a
+  step that touches every group reads every contributor (about 14 ms a
   step for 1,000 groups of a million rows in Node). Where that is too
   slow, an index per partition relation would make it O(log) a changed
   row: each group's contributors sorted by value once (shared by channels
@@ -1017,7 +1018,7 @@ without a hold keeps them until the coverage is collected.
   directly and keep nothing.
 
 A brush over a million rows with a bar of 1,000 groups following takes
-about 1.1 ms of coverage after the membership's 1.5 ms; 1,000 rows
+about 1 ms of coverage after the membership's 2 ms; 1,000 rows
 appended, about 0.25 ms, making about 1 KB (Node, Apple M6).
 
 **Highlighting** replaces a mark's geometry through the model's hook while
@@ -1095,27 +1096,29 @@ marks' tables come from ([Contributors](data.md#contributors)): a bar of
   marks read it walks the contributor records' sources (at most 64 steps)
   to the bindings of the table and its ancestors, nearest first, and gives
   a `Resolution` (table to route: the binding, and for an ancestor's, the
-  kit's route). Gestures (`reaching`), highlighting, descriptions, and the
-  refusals of brushes read it, kept per configuration. A route through
-  lineage without the reader is refused, naming the import; the kit
-  refuses a table reaching two bindings and a binding no table reaches.
-- **The kit** (`model/lineage-kit.ts`) is the `lineage` export: the
+  lineage reader's route). Gestures (`reaching`), highlighting,
+  descriptions, and the refusals of brushes read it, kept per
+  configuration. A route through lineage without the reader is refused,
+  naming the import, and so is a binding no table reaches; the reader
+  refuses a table reaching two bindings.
+- **The lineage reader** (`model/lineage-kit.ts`, with the relations,
+  coverage, and membership histories it loads) is the `lineage` export: the
   binding's `lineage` option holds it, and the resolver reaches it through
-  that, so a chart without it loads none of the kit, coverage, or the
-  contributor relations. The spec loader brings it (`herceg/web` imports it
-  when a spec's binding can reach through lineage), so specs need no
-  opt-in. A route holds the relation (`relationTo`) and a coverage per
-  class of the fields its marks draw (their value axis's fields, a layout
-  mark's `value`). Marks that draw a selection's shapes of their own
-  (`summarizes`, `selectedGeometry`: their positions are bins and merges)
-  draw a gather's targets (`single`, every field of class null: a filter's
-  or sort's rows, each one row of the bound table) from their byte view as
-  rows; over other tables they are refused. It refuses layout marks of a table whose
-  rows share contributors (`ContributorRelation.partition` false), whose
-  items' counts would count rows twice.
-- **Drawing.** The highlighter (`model/highlight.ts`) asks the kit how a
-  mark of a routed table draws (`Covered`), with the mark's paints, frame,
-  and its geometry of parts. Glyphs draw parts keyed `\u0001off`,
+  that, so a chart without it loads none of it. The spec loader brings it
+  (`herceg/web` imports it when a spec's binding can reach through lineage),
+  so specs need no opt-in. A route holds the relation (`relationTo`) and a
+  coverage per class of the fields its marks draw (their value axis's
+  fields, a layout mark's `value`). Marks that draw a selection's shapes of
+  their own (`summarizes`, `selectedGeometry`: their positions are bins and
+  merges) draw a gather's targets (`single`, every field of class null: a
+  filter's, sort's, or calculation's rows, each one row of the bound table)
+  from their byte view as rows; over other tables they are refused. It
+  refuses layout marks of a table whose rows share contributors
+  (`ContributorRelation.partition` false), whose items' counts would count
+  rows twice.
+- **Drawing.** The highlighter (`model/highlight.ts`) asks the lineage
+  reader how a mark of a routed table draws (`Covered`), with the mark's
+  paints, frame, and its geometry of parts. Glyphs draw parts keyed `\u0001off`,
   `\u0001on`, and `\u0001partial`; bars of a count, or a sum without
   negative contributions (`Coverage.negatives`), split a partly selected
   bar at its share in data values, from its base (`y0`, a stack's), into
@@ -1127,7 +1130,8 @@ marks' tables come from ([Contributors](data.md#contributors)): a bar of
   normalization (`endOf`), 0.6 as wide about its center (`narrowed`). The
   partial look is the mark's `partial`, else its dimmed geometry with an
   edge or ring in its color, for targets with no statistic to draw. Lines
-  of any measure, and areas of counts and sums, draw each series whole
+  of any measure, and areas of counts and of sums without negative
+  contributions, draw each series whole
   and dimmed (`\u0001off`) and a series of its targets' selected values
   lit (`\u0001on`: statistics with NaN where none is selected; areas'
   parts from their bases), traced for picking (`tracing`); where a series

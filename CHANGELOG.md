@@ -289,8 +289,8 @@ frame. Where data changed since the frame on screen, the pointer is read
 after its draw, as before. React's `onHover`, Vue's `@hover`, and Svelte's
 `onhover` are the same listeners: what they change in a table or through
 the chart's handle draws with the move. A chart listening to `hover` keeps
-about 0.2 KB for it, not 1.1 KB: a page's charts share what picks the
-pointer's target.
+about 0.2 KB for it: a page's charts share what picks the pointer's
+target.
 
 `anchor(chart, element, { at, side, align, offset, panel, fit })` holds
 an element of the application (a button, a popover) at a place in the
@@ -697,219 +697,198 @@ styles](docs/guide/styling.md#role-styles) and
   browser](docs/architecture/rendering.md#layers-in-the-browser).
 - **Groups highlight their rows.** A chart of groups, totals, or a derived
   table's aggregates binds a selection store of the table they come from
-  (`rowSelection({ store, channel, lineage })` with `import { lineage }
-  from "herceg"`; specs, the widget, Streamlit, and `herceg/web` need no
-  import; `hg.SelectionBinding(channel, data=df)` on a chart of
-  `hg.derive(df)` in Python): it highlights what each group holds of the
-  channel's rows, bars and areas of counts and sums from their bases,
-  other statistics of one aggregate (means, medians, quartiles, extremes,
-  deviations, distinct counts, first and last values) as the selected
-  rows' own over the dimmed whole (a bar 0.6 as wide, a second point, a
-  second line with gaps), and the rest in the marks' new `partial` look
-  (`partial=` in Python), and its clicks,
-  lassos, items, and brushes along its groups write the source's rows, or
-  a brush's condition on the source's fields. Tooltips, the keyboard, and
-  the text alternative say how many of the rows are selected ("60; 2 of 3
-  rows selected, revenue 30 of 60"; "20; selected mean 15, 2 of 3 rows";
-  "4 of 6 rows of sales selected."), and inspected points and layout items
-  carry `coverage` (`hg.Coverage` in Python). Grids of a
-  groups' table take the source's store with `lineage`, their model typed
-  by it (`GridModel<S, R>`). A binding's
-  `budget` caps the indexes this keeps (16 bytes a row by default); past
-  it a chart is refused, or stops highlighting and says so. Marks that
-  draw a selection's shapes of their own (histograms, box plots,
-  candlesticks, heatmaps) highlight a filter's or sort's rows through
-  lineage, and are refused a store through groups and aggregates yet. See
-  [Groups highlighting their rows](docs/guide/data.md#groups-highlighting-their-rows).
+  with `lineage` (`rowSelection({ store, channel, lineage })`, `import {
+  lineage } from "herceg"`; specs, the notebook widget, Streamlit, and
+  `herceg/web` need no import; in Python, `hg.SelectionBinding(channel,
+  data=df)` on a chart of `hg.derive(df)`, `hg.group_rows`, or
+  `hg.row_totals`). Bars and areas of counts, and of sums without negative
+  values, draw each group's selected part from its base; other statistics of one aggregate (means,
+  medians, quartiles, extremes, deviations, distinct counts, first and last
+  values) draw the selected rows' own over the dimmed whole (a bar 0.6 as
+  wide, a second point, a second line with gaps); the rest draw the
+  marks' `partial` look (`partial=` in Python). Clicks, lassos, items, and
+  brushes along the groups' axis write the source's rows, or a condition
+  on its fields where one says them (a group's key, `region == "West"`).
+  Tooltips, the keyboard, and the text alternative say how many rows are
+  selected ("60; 2 of 3 rows selected, revenue 30 of 60"; "4 of 6 rows of
+  sales selected."), and inspected points and layout items carry
+  `coverage` (`hg.Coverage` in Python). Grids of a groups' table take the
+  source's store with `lineage`, their model typed by its schema
+  (`GridModel<S, R>`). A binding's `budget` caps the indexes this keeps
+  (by default 16 bytes a row of its table or 64 KiB, whichever is more):
+  past it a
+  chart is refused when made, or stops highlighting and says so. Marks that
+  draw a selection's shapes of their own (histograms, box plots, boxen,
+  violins, candlesticks, heatmaps) follow through lineage only a derived
+  table each of whose rows is one of the source's (a filter's, a sort's, a
+  calculation's), and are refused over groups and aggregates; so are layout marks over rolling aggregates, and grids with
+  groups of their own. See [Groups highlighting their
+  rows](docs/guide/data.md#groups-highlighting-their-rows).
 - **Summaries follow a selection's changes.** Histograms, box plots,
   boxen, violins, and layout marks highlighting a store's selection move
-  the rows that left and joined since their last frame instead of
+  the rows that left and joined since their last frame rather than
   counting the selection again: bins' and items' counts and weights, rank
   trees for quartiles, whiskers, letter values, and outliers, and violins'
-  weights on their grid, estimated again once a frame per changed group.
-  A brush step over a million rows with a box plot following takes
-  2.5 ms where it took 3.5 ms, and one row toggled 1.6 ms where it took
-  4.6 ms (Node); a brush that jumps, changing more than an eighth of the
-  rows, counts them anew in 2.7 ms, under the pass's 3.5. The code that follows them loads the first time a
-  summary's selection changes; a mount, a static export, and server
-  rendering count by a pass, which draws the same. What they keep counts
-  against the binding's `budget`: past it they count the selected rows
-  by a pass each change, as before, and report it once through `onError`;
-  the chart is not refused. See
-  [How marks highlight](docs/guide/interaction.md#how-marks-highlight).
+  weights on their grid. A brush step over a million rows with a box plot
+  following takes about 2.3 ms (Node). The code that follows changes loads
+  the first time a summary's selection changes; mounts, static exports,
+  and server rendering count by a pass, which draws the same. What
+  summaries keep counts against the binding's `budget`: past it they count
+  the selected rows by a pass each change and report it once through
+  `onError` (`"unsupported"`, phase `"render"`), and the chart is not
+  refused. See [How marks
+  highlight](docs/guide/interaction.md#how-marks-highlight).
 - **Cross-filtering is declared.** Row views follow a selection store's
   channels: `rowView(sales, { selection: { store, excluding: "regions" }
   })` shows the rows every other channel holds (conditions joined, row
   sets intersected; `channels` lists them instead), filters again as they
   change, and filters only new rows as rows arrive; `view.filter` and
-  `view.restricted` say what it applies. A brush along groups' axis and a
-  selected bar of groups write the condition of the groups' keys on the
-  source (`region == "West"`), so a dashboard's panels filter each other
+  `view.restricted` say what it applies. Through `lineage`, a brush along
+  groups' axis and a selected bar of groups write the condition of the
+  groups' keys on the source, so a dashboard's panels filter each other
   with no listeners. Specs gain `view.selection`, `groups` entries (`{
   "source", "groups": { "by", "ops", "level" } }`, entries of one grouping
-  sharing it) and `totals` entries; `loadSpec` makes one store per table
-  for bindings and views, takes others in `stores`, and passes bindings'
-  `live`. Python gains `hg.view(..., selection=hg.Channels(excluding=...))`,
-  `hg.group_rows(view, by=..., **operations)` (`hg.RowGroups`, with
-  `.level(column)`), and `hg.row_totals(view, **operations)`. See
+  sharing it), and `totals` entries; `loadSpec` loads entries in any
+  order, makes one store per table for bindings and views, takes others in
+  `stores`, and passes bindings' `live`. Python gains `hg.row_view(...,
+  selection=hg.Channels(excluding=...))`, `hg.group_rows(view, by=...,
+  **operations)` (`hg.RowGroups`, with `.level(column)`), and
+  `hg.row_totals(view, **operations)`. See
   [Cross-filtering](docs/guide/data.md#cross-filtering).
 - **Groups that come back take their place.** A group a filter or a
   window empties returns where it first appeared while its key is
-  remembered, rather than after the others, so bars and lines of groups
-  keep their order without a `domain` or a sorted view. Changed: groups'
-  tables and the bands of category axes over them, which listed returning
-  groups last. See [Row groups](docs/guide/data.md#row-groups).
-- **Pages load the marks they draw.** A `herceg/web` page (and Python's
-  `herceg.web` fragments) loads the spec loader with the series and
-  annotation marks, 181 KiB gzipped in two files where it loaded 445 KiB
-  in seventeen, and imports other marks by family as a spec names them,
-  each once per page: segments, distributions, matrices, layouts,
-  networks, maps, and 3D, and the code of facets and subplots, navigators,
-  time breaks, tables made from other tables, and row selections. A page
-  of a line chart draws its first frame in 33 ms rather than 48 (Chrome, a
-  local server, cold cache), a heatmap's in 34 rather than 47. A family
-  that does not load fails the charts needing it with a `load-failed`
-  error naming their mark, and the next chart tries again. `herceg/spec`,
-  static exports, and Python's notebook and HTML output still carry every
-  mark and load specs synchronously. See [Payloads and page
-  fragments](docs/guide/export.md#payloads-and-page-fragments).
-- **Grids show what arrives above their first row.** Scrolled to the
-  first row, a grid keeps no row at its top, so sorted rows streaming in
-  and groups a cleared filter brings back show there; scrolled down, it
-  keeps the row at its top in place as before. A header's sort mark
-  numbers its key (▲2) only while two or more keys' fields have shown
-  columns, so a key on a hidden column no longer puts a lone "1" beside
-  the other; `aria-sort` is unchanged. See [A
-  grid](docs/guide/grids.md#a-grid).
+  remembered, so bars and lines of groups, and the bands of category axes
+  over them, keep their order without a `domain` or a sorted view. See
+  [Row groups](docs/guide/data.md#row-groups).
 - **Heatmaps patch what a change touched.** Appends, drops, and edits
-  patch a heatmap's cells (its axes' cells, the cell index, and shared
-  cells' values) from what the table's changes since the last frame add up
-  to, and paint again only the pixels of the cells they touched; a window
-  sliding along x moves the image and paints the columns it uncovers.
-  Patched cells and images equal rebuilt ones bit for bit. On canvas, each
-  image's offscreen copy is sent only the pixels that changed since it was
-  last drawn, and a frame that changes none (a hover, a brush) sends none.
-  One cell of a 1024² heatmap changed: 0.2 ms rather than 30 (Node); a
-  512 × 256 heatmap streaming a column at 10 Hz sends 1 KB to its canvas
-  per tick rather than 512 KB (Chrome). Brushing a heatmap or an
-  unweighted 2D histogram counts only the rows that entered or left the
-  brush. The patching loads on a heatmap's first change, in a chunk of its
-  own, so charts whose data never changes and one-off static exports do
-  not load it. See [Heatmap cells](docs/architecture/marks.md#heatmap-cells)
-  and [Heatmap rasters](docs/architecture/rendering.md#heatmap-rasters).
-- **A hydrated chart's legend answers clicks before its first frame.** An
-  entry clicked while the chart waits for code its first frame needs is
-  reported as a click on the entry the server drew, and a legend that
-  selects selects its series, even once a listener has taken the legend
-  away: snapshots carry what a click on each entry reads (its key, label,
-  what it hides or selects, and its legend's panel and action). See
-  [Server rendering](docs/guide/export.md#server-rendering).
-- **Rugs draw their end ticks whole.** On a fitted domain, automatic
-  padding leaves half a tick's width past the least and greatest values,
-  as it leaves room for markers, so the clip no longer cuts half of each
-  end tick away (`hx.rugplot`, and rugs over histograms). See
-  [Rugs](docs/guide/statistical-charts.md#rugs).
-- **A spec naming panels without panels says how to correct it**, as the
-  chart does: `marks[0].panel: the chart has no panels; drop it`, and so
-  for `layout`.
-- **A chart's state keeps only what the chart draws.** Facets, subplots,
-  and layout marks' trees, networks, and cameras that come and go
-  (streaming categories, a dashboard swapping panels) no longer grow a
-  long-lived chart's state: what conditional writes are checked against
-  goes with its panel. A panel's state counts as changed when it
-  appears after the chart's first frame, so a write on a basis from
-  before a facet or subplot was added, or added back, is refused and
-  reports its state as it is now (for a view, at the view revision
-  reported last). A conditional write
-  naming a panel that pending data or options add is checked once those
-  are drawn, and a dragged rule's `itemMove` no longer counts as a
-  network's move. See [Chart state](docs/guide/interaction.md#chart-state).
+  patch a heatmap's cells from what the table's changes since its last
+  frame add up to, and paint again only the pixels of the cells they
+  touched; a window sliding along x moves the image and paints the columns
+  it uncovers. Patched cells and images equal rebuilt ones bit for bit. A
+  canvas is sent only the pixels that changed: a 512 × 256 heatmap
+  streaming a column at 10 Hz sends 1 KB a tick of its 512 KB image
+  (Chrome).
+  Brushing a heatmap or an unweighted 2D histogram counts only the rows
+  that entered or left the brush. The patching loads with a heatmap's
+  first change, so charts whose data never changes and one-off static
+  exports do not load it. See [Heatmap
+  cells](docs/architecture/marks.md#heatmap-cells) and [Heatmap
+  rasters](docs/architecture/rendering.md#heatmap-rasters).
+- **Large networks draw on the GPU, and every network does less a
+  frame.** A network of 50,000 work units or more on a canvas (a node
+  counting one, a link a twentieth: 40,000 nodes with 200,000 links) has
+  its links (widths, colors, opacities, arrowheads, routes, and bows) and
+  nodes (fills, sizes, rings, dimming, and stacking order) drawn through
+  the page's shared WebGL2 context by a part of the WebGL painter that
+  loads only for such networks; labels, focus and hover rings, and
+  highlight overlays stay on the canvas. Without WebGL2, after a lost
+  context, with `renderer: "svg"`, in exports, past float32's precision,
+  and while two links of one stroke run along each other, the Canvas path
+  draws it; picking, inspection, and layout are the same either way. At
+  50,000 nodes and 200,000 links in Chrome, a settled pan's main-thread
+  work is about 11 ms at the median against Canvas's 17, while the GPU
+  works about 17 ms a frame. Every network keeps what it draws whatever
+  the view, so a pan, zoom, layout step, or move only projects positions;
+  a frame laying out runs one layout slice however many scenes it draws;
+  and hit grids are built in idle time once laid out. See
+  [Networks](docs/architecture/marks.md#networks) and [GPU
+  networks](docs/architecture/rendering.md#gpu-networks).
 - **Canvas paints shapes of many rings in Chrome without stalling.**
   Chrome closes a canvas subpath in time that grows with the whole path,
-  so a contour band of a noisy field (a 1000² noise field at 10 levels has
-  1.6 million rings) took minutes to paint. What is only filled is now
-  traced open, as fills close subpaths themselves, and a bordered shape is
-  traced in closed paths of 25 rings joined into one: the same pixels in
-  Chrome, Firefox, and WebKit. Those bands paint in 0.4 s in Chrome; maps'
-  regions of many islands, opaque point symbols, line markers (40,000
-  ringed ones in 7 ms rather than 1.6 s), rounded bars without an
-  outline, and the sectors of pies and sunbursts take the same paths. See
+  so what is only filled is traced open, as fills close subpaths
+  themselves, and a bordered shape is traced in closed paths of 25 rings
+  joined into one: the same pixels in Chrome, Firefox, and WebKit. The
+  contour bands of a 1000² noise field at 10 levels (1.6 million rings)
+  paint in 0.4 s in Chrome; maps' regions of many islands, opaque point
+  symbols, line markers, rounded bars without an outline, and the sectors
+  of pies and sunbursts take the same paths. See
   [Renderers](docs/architecture/rendering.md#renderers).
-- **Networks pan, zoom, and lay out with less work a frame.** What a
-  network draws whatever the view (its nodes and links after hidden
-  groups, in parts and stacking order) is kept while only the view, a
-  layout step, or a move changes, and each frame projects positions into
-  it; ringed nodes set their ring's style once; a frame laying out does
-  one layout slice however many scenes it draws, and sets overlapping
-  nodes apart once for positions drawn again; hit grids are built in idle
-  time once laid out, so the first pointer move or zoom off the nodes
-  finds them. The same pixels. In Chrome at 50,000 nodes and 200,000
-  links, a settled pan shows in 35 ms at p95 (58 ms before) and a zoom
-  in 55 ms (154 ms); panning while 10,000 nodes lay out, in 51 ms
-  (73 ms); a chart laid out keeps 36 MB rather than 54 MB with its
-  grids. See [Networks](docs/architecture/marks.md#networks).
+- **Pages load the marks they draw.** A `herceg/web` page, and Python's
+  `herceg.web` fragments, load the spec loader with the series and
+  annotation marks (182 KiB gzipped in two files, as Python serves them)
+  and import other marks by family as specs name them, each once per page:
+  segments, distributions, matrices, layouts, networks, maps, and 3D, and
+  the code of facets and subplots, navigators, time breaks, tables made
+  from other tables, row selections, and lineage. A family that does not
+  load fails the charts needing it with a `load-failed` error naming their
+  mark, and the next chart tries again. `herceg/spec`, static exports, and
+  Python's notebook and HTML output carry every mark and load specs
+  synchronously. See [Payloads and page
+  fragments](docs/guide/export.md#payloads-and-page-fragments).
+- **Hydrated charts.** A snapshot of another format version, or markup or
+  fonts it does not match, is a `ChartError` (`load-failed`, at `initial`
+  or `fonts`): `hydrateChart` throws it before the host changes. Through
+  `hydration(snapshot)`, as React's, Vue's, and Svelte's `<Chart initial>`
+  take it, it is reported as the chart's other errors are and the chart
+  mounts afresh in its place, or it is thrown with `errorMode: "throw"`;
+  `hydration(snapshot).hydrate(host, options)` called with no `onError`
+  writes it to the console. A
+  legend entry clicked while the chart waits for code its first frame
+  needs is reported as a click on the entry the server drew, and a legend
+  that selects selects its series, even once a listener has taken the
+  legend away. See [Server rendering](docs/guide/export.md#server-rendering).
+- **Synced views before a first frame land on their axis.** Before a
+  chart of facets or subplots draws its first frame, a y view a synced
+  chart shares reads in `getViewport` on the axis that frame takes it on:
+  the right axis where the panels' marks use only it, and none where the
+  panels' y scales are their own.
+- **A chart's state keeps only what the chart draws.** The state of
+  facets, subplots, and layout marks' trees, networks, and cameras that
+  come and go (streaming categories, a dashboard swapping panels) goes
+  with them, so a long-lived chart's state does not grow. A panel's state
+  counts as changed when it appears after the chart's first frame: a
+  conditional write on a basis from before the change that adds it, or
+  adds it back, is refused and reports the state as it is now. A
+  conditional write naming a panel that pending data or options add is
+  checked once those are drawn, and a dragged rule's `itemMove` is not a
+  network's move. See
+  [Chart state](docs/guide/interaction.md#chart-state).
+- **A chart a Streamlit rerun replaces is let go** with its payload and
+  tables, while the chart in its place stays: the new chart's listeners
+  hold nothing of the old one.
+- **Grids show what arrives above their first row.** Scrolled to the first
+  row, a grid keeps no row at its top, so sorted rows streaming in and
+  groups a cleared filter brings back show there; scrolled down, it keeps
+  the row at its top in place. A header's sort mark numbers its key (▲2)
+  only while two or more keys' fields have shown columns. See [A
+  grid](docs/guide/grids.md#a-grid).
+- **Rugs draw their end ticks whole.** On a fitted domain, automatic
+  padding leaves half a tick's width past the least and greatest values,
+  as it leaves room for markers, so the clip cuts none of the end ticks
+  (`hx.rugplot`, and rugs over histograms). See
+  [Rugs](docs/guide/statistical-charts.md#rugs).
+- **Refusals say how to correct them**: a spec naming panels without
+  panels (`marks[0].panel: the chart has no panels; drop it`, and so for
+  `layout`), and a `PivotLimitError` (`pivotRows limits.generatedColumns:
+  the pivot generates 1,500 columns, past its limit of 1,024; ...`).
 - **One name for each concept, on every surface.** The layout grid is
   `GridLayout`, apart from the data grid's `Grid`: `<GridLayout>` and
   `GridLayoutProps` in the adapters' `/layout`, `GridLayoutSettings` in
-  `herceg/layout`, `hg.GridLayout` and `hg.GridLayoutCells` in Python
-  (the spec's `type: "grid"`, `grid()`, and `chart.grid()` as they were).
-  Hidden keys are `hidden`, with one `VisibilityState`: the `visibility`
-  event's and `herceg:visibility`'s, as the spec's state and the option
-  have it, and Python's `hg.VisibilityState(hidden, panels)`; the handle's
-  `getHiddenKeys` and the widget's `hidden_keys` name what they return.
-  Python's data builders are `hg.row_view` and `hg.RowView`,
-  `hg.ordered_table` and `hg.OrderedTable`, and `hg.Derivation`, as the
-  vocabulary names them. Python's option classes take their fields by
-  keyword after the first ones the guides pass by position
-  (`hg.Panel("trend", title=...)`, `hg.Pixels(220)`), and `input_event` is
-  among `herceg.web`'s exports. The extras are `pandas`, `polars`,
-  `pyarrow`, `export`, `notebook`, `streamlit`, `flask`, and `stats`; the
-  contributors' tools are a dependency group, not an extra; Python 3.11 or
-  newer, tested on 3.11 with NumPy 1.24 and on 3.15.
-- **What the adapters share with the engine is `herceg/internal`**, outside
-  the public API and tied to the exact release: `tablesOf`, `viewOf`,
-  `normalizeLayout`, and `chartError` are in no public entry. Nor are
-  `herceg/web`'s event serializers (`selectionPayload`,
+  `herceg/layout`, `hg.GridLayout` and `hg.GridLayoutCells` in Python (in
+  specs a layout grid is `type: "grid"`, made by `grid()`, and by
+  `chart.grid()` in Python). Hidden keys are `hidden`, with one
+  `VisibilityState`: the `visibility` event's and `herceg:visibility`'s,
+  as the spec's state and the option have it, and Python's
+  `hg.VisibilityState(hidden, panels)`; the handle's `getHiddenKeys` and
+  the widget's `hidden_keys` name what they return. Python's data builders
+  are `hg.row_view` and `hg.RowView`, `hg.ordered_table` and
+  `hg.OrderedTable`, and `hg.Derivation`, as the vocabulary names them, and
+  `input_event` is among `herceg.web`'s exports.
+- **What the adapters share with the engine is `herceg/internal`**,
+  outside the public API and tied to the exact release: `tablesOf`,
+  `viewOf`, `normalizeLayout`, and `chartError` are in no public entry. Nor
+  are `herceg/web`'s event serializers (`selectionPayload`,
   `selectEventPayload`, `inputEventPayload`, `inspectionPayload`,
   `viewportPayload`, `viewportEventPayload`, `edgePayload`,
   `rowSelectionPayload`), `herceg/spec`'s `visibilityState`,
   `restoreVisibility`, and `VisibilityState`, the root's `geometryBytes`,
   `eachPanel`, and `STATE_OPTIONS`, or `herceg.widget`'s re-exports of
   `hg`'s event types (it exports `ChartWidget`).
-- **Hydration reports what it refuses as chart errors.** Another release's
-  snapshot, or markup or fonts it does not match, is a `ChartError`
-  (`load-failed`, at `initial` or `fonts`), thrown before the host
-  changes. React's, Vue's, and Svelte's `<Chart initial>` report it as the
-  chart's other errors and mount afresh in its place, or throw it with
-  `errorMode: "throw"`. A `PivotLimitError` says where and what to do:
-  `pivotRows limits.generatedColumns: the pivot generates 1,500 columns,
-  past its limit of 1,024; ...`.
-- **Large networks are drawn by the GPU.** A network drawing 50,000
-  nodes or more on a canvas (each link counting a twentieth of a node:
-  40,000 nodes with 200,000 links) has its links (widths, colors,
-  opacities, arrowheads, routes, and bows) and nodes (fills, sizes, rings,
-  dimming, and stacking order) drawn through the page's shared WebGL2
-  context, in paint order, by a part of the WebGL painter that loads only
-  for such networks; labels, focus and hover rings, and highlight overlays
-  stay on the canvas. Positions are uploaded once a layout step, pan, zoom,
-  or move, and released with the chart. Without WebGL2, after a lost
-  context, with `renderer: "svg"`, in exports, where positions lie beyond
-  float32's precision, and while two links of one stroke run along each
-  other (from nodes at one place, or on one line), the Canvas path draws as
-  before; smaller networks draw the same pixels as before,
-  and picking, inspection, and layout are unchanged. The threshold is the
-  first size at which the GPU measured as fast as Canvas or faster in every
-  row of the network benchmark. In Chrome at 50,000 nodes and 200,000
-  links, a settled pan's main-thread work is 10.7 ms rather than 16.6 at
-  the median (11.7 rather than 20.0 at p95) on an otherwise idle machine,
-  and 2 ms rather than 15 while another process keeps a core busy (a lower
-  CPU clock for light frames would explain the difference; not confirmed);
-  the GPU works about 17 ms a frame. The chart redraws 89 to 95 times a
-  second under a flood of moves rather than 28 to 29; its heap is 34 MB
-  rather than 37 once laid out, with 3.4 MB uploaded to the GPU besides the
-  page's shared drawing surface (33.5 MB at a pixel ratio of 2); and a
-  force layout settles about a second sooner. At the threshold, a page's
-  first such chart shows its nodes within a few milliseconds of Canvas, and
-  its first GPU frames while laying out take 42 to 76 ms of main-thread work
-  once. See
-  [GPU networks](docs/architecture/rendering.md#gpu-networks).
+- **Python 3.11 or newer, with options by keyword.** Tested on 3.11 with
+  NumPy 1.24 and on 3.15. The extras are `pandas`, `polars`, `pyarrow`,
+  `export`, `notebook`, `streamlit`, `flask`, and `stats`; the
+  contributors' tools are a dependency group, not an extra. Option classes
+  take their fields by keyword after the first ones the guides pass by
+  position (`hg.Panel("trend", title=...)`, `hg.Pixels(220)`). A live
+  Express chart computed again into one the engine refuses reports it to
+  `on_error` once, however many outputs show it.

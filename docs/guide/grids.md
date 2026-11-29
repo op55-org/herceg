@@ -79,7 +79,8 @@ The grid follows its table and view as they change:
   before others). `model.scrollTo({ top: 0 })` goes back to the first
   row.
 - The focused cell keeps to its row through sorting and streaming, or goes
-  to the row taking its place.
+  to the row taking its place. At the first row, rows arriving above can
+  push the focused row below the view, which stays at the top.
 
 The model, view, and table belong to the application. `grid.destroy()`
 leaves them; `model.dispose()` stops the model following the view, as it

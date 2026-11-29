@@ -168,7 +168,7 @@ text to a point, second x scale (`twiny`), formatter callbacks (write an
   a live chart. They take tables, not `hg.ordered_table` or `hg.row_view`, which go
   to `hg.Chart`.
 - In Streamlit, a chart that changes between runs is sent whole, engine
-  included (about 430 KiB gzipped); unchanged charts are not resent. Hover
+  included (about 640 KiB gzipped); unchanged charts are not resent. Hover
   is not reported, nor pan and zoom without `on_viewport`.
 - Pivots and grids are TypeScript only. `hg.row_view`, `hg.group_rows`, and
   `hg.row_totals` send a question for the browser to answer; Python does

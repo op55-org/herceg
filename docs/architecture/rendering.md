@@ -64,21 +64,21 @@ Browser-specific choices in the SVG layer and canvas:
   Fills close subpaths themselves, so what is only filled is traced open:
   polygons without a border, opaque point symbols, line markers without a
   ring, rounded bars whose path no outline strokes, and the sectors of
-  pies, donuts, and sunbursts (10,000 of a color in 2 ms rather than
-  0.2 s). Bordered polygon
-  shapes and ringed line markers (circles aside, which are arcs and never
-  closed) are traced in closed paths of 25 joined by `addPath`, which fill
-  and stroke as one path would (`draw/polygons.ts`). Both paint the same
-  pixels as before in Chrome, Firefox, and WebKit
+  pies, donuts, and sunbursts (10,000 of a color in 2 ms, where closed
+  subpaths take 0.2 s). Bordered polygon shapes and ringed line markers
+  (circles aside, which are arcs and never closed) are traced in closed
+  paths of 25 rings joined by `addPath`, which fill and stroke as one path
+  would (`draw/polygons.ts`). Both paint the pixels of one path of closed
+  subpaths in Chrome, Firefox, and WebKit
   (`test/browser/polygon-paths.test.ts`). The bands of a 1000² noise field
-  at 10 levels (1.6 million rings) paint in 0.4 s in Chrome bordered, 0.16 s
-  filled only, and 40,000 ringed triangle markers in 7 ms rather than
-  1.6 s. Firefox and WebKit close subpaths at no such cost, and there
-  bordered shapes' joined paths cost more than one path would: 2.8 s rather
-  than 2.6 in Firefox, 2.5 rather than 1.9 in WebKit. Rounded bars with an
-  outline still close each bar in one path, so 40,000 of them take 3.5 s in
-  Chrome (10,000: 0.23 s). SVG path data and PDF content streams have no
-  such cost.
+  at 10 levels (1.6 million rings) paint in 0.4 s in Chrome bordered and
+  0.16 s filled only, and 40,000 ringed triangle markers in 7 ms, where one
+  closed path takes 1.6 s. Firefox and WebKit close subpaths at no such
+  cost, and there bordered shapes' joined paths cost more than one path:
+  2.8 s against 2.6 in Firefox, 2.5 against 1.9 in WebKit. Rounded bars
+  with an outline close each bar's subpath in one path, so 40,000 of them
+  take 3.5 s in Chrome (10,000: 0.23 s). SVG path data and PDF content
+  streams have no such cost.
 
 ## Choosing a renderer
 
@@ -253,9 +253,9 @@ references to its source columns, the axis mappings, and the table version.
 
 ### GPU networks
 
-Networks on a canvas whose drawn nodes plus a twentieth of their drawn
-links number 50,000 or more (`GPU_WORK` in `marks/graph.ts`: 40,000 nodes
-with 200,000 links) are drawn by the GPU in the browser. Canvas spends
+Networks on a canvas of 50,000 work units or more (their drawn nodes plus
+a twentieth of their drawn links, `GPU_WORK` in `marks/graph.ts`: 40,000
+nodes with 200,000 links) are drawn by the GPU in the browser. Canvas spends
 about 0.2 µs painting a node and 0.01 µs a link in Chrome. The threshold is
 the first size at which the GPU path measured as fast as Canvas or faster
 in every row of `npm run bench:networks` in Chrome (settled pans and zooms,
@@ -268,8 +268,8 @@ nodes and 60,000 links). The GPU painter's main-thread work grows with the
 links and nodes too, but slowly: about 0.6 ms a frame at 50,000 nodes and
 200,000 links in Chrome (settled pans profiled, with another process
 keeping a core busy), most of it the strokes' boxes and the positions'
-upload, where Canvas takes about 14 ms. Smaller networks draw exactly as
-before.
+upload, where Canvas takes about 14 ms. Smaller networks draw as points
+and segments geometries on Canvas or SVG.
 
 The mark emits a **network geometry** instead of points and segments: the
 nodes' CSS-pixel positions (the array the Canvas path reads), a revision
