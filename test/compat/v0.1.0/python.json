@@ -1,0 +1,1306 @@
+{
+  "about": "What Python's to_spec() wrote for each drawing contract case with a builder: the chart's data (data), then the builder's options for hg.Chart and its methods' calls (an object with \"hg\" is that class of herceg's, made with \"args\"), and the spec and buffers (base64) it wrote. Each loads with its buffers and draws, with the legend's labels where given. Python wrote them; what later releases write for these charts may differ.",
+  "data": {
+    "t": [0,1,2,3],
+    "v": [1,2,3,4],
+    "w": [4,3,2,1],
+    "region": ["eu","eu","us","us"],
+    "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+  },
+  "items": [
+    {
+      "name": "a mark painted out of its order",
+      "contract": "mark.z-index.order",
+      "builder": {"calls":[{"method":"line","args":{"x":"t","y":"v","z_index":2}}]},
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","zIndex":2,"data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "a mark in its order",
+      "contract": "mark.z-index.default",
+      "builder": {"calls":[{"method":"line","args":{"x":"t","y":"v","z_index":0}}]},
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","zIndex":0,"data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "bars named by a field",
+      "contract": "mark.item-key",
+      "builder": {"calls":[{"method":"bar","args":{"x":"region","y":"v","item_key":"region"}}]},
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"bar","x":"region","y":"v","itemKey":"region","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "a 2D subplot's scale padded beside a 3D one",
+      "contract": "scale.padding.beside-depth",
+      "builder": {
+        "chart": {
+          "panels": [{"hg":"Panel","args":{"id":"a","y":{"hg":"AxisOptions","args":{"padding":0.2}}}},"b"]
+        },
+        "calls": [
+          {"method":"line","args":{"x":"t","y":"v","panel":"a"}},
+          {"method":"point_3d","args":{"x":"t","y":"v","z":"w","panel":"b"}}
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "panels": [{"id":"a","y":{"padding":0.2}},{"id":"b"}],
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1},
+              "w": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [
+          {"type":"line","x":"t","y":"v","panel":"a","data":"data"},
+          {"type":"point3d","x":"t","y":"v","z":"w","panel":"b","data":"data"}
+        ]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="]
+    },
+    {
+      "name": "a scale of the chart's own padded beside a 3D box",
+      "contract": "scale.padding.beside-box",
+      "builder": {
+        "chart": {"scales":{"depth":{"type":"linear","padding":0.1}}},
+        "calls": [{"method":"point_3d","args":{"x":"t","y":"v","z":"w"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "scales": {"depth":{"type":"linear","padding":0.1}},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1},
+              "w": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [{"type":"point3d","x":"t","y":"v","z":"w","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="]
+    },
+    {
+      "name": "the chart's grid lines under the marks, beside a 3D subplot",
+      "contract": "axis.grid.beside-depth",
+      "builder": {
+        "chart": {
+          "x": {"hg":"AxisOptions","args":{"grid":{"hg":"GridLines","args":{"z_index":-1}}}},
+          "panels": ["a","b"]
+        },
+        "calls": [
+          {"method":"line","args":{"x":"t","y":"v","panel":"a"}},
+          {"method":"point_3d","args":{"x":"t","y":"v","z":"w","panel":"b"}}
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "x": {"grid":{"zIndex":-1}},
+        "tooltip": true,
+        "panels": [{"id":"a"},{"id":"b"}],
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1},
+              "w": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [
+          {"type":"line","x":"t","y":"v","panel":"a","data":"data"},
+          {"type":"point3d","x":"t","y":"v","z":"w","panel":"b","data":"data"}
+        ]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="]
+    },
+    {
+      "name": "grid lines over the marks",
+      "contract": "axis.grid.z-index",
+      "builder": {
+        "chart": {"y":{"hg":"AxisOptions","args":{"grid":{"hg":"GridLines","args":{"z_index":1}}}}},
+        "calls": [{"method":"line","args":{"x":"t","y":"v"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "y": {"grid":{"zIndex":1}},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "grid lines under the marks",
+      "contract": "axis.grid.default",
+      "builder": {
+        "chart": {"y":{"hg":"AxisOptions","args":{"grid":{"hg":"GridLines","args":{"z_index":-1}}}}},
+        "calls": [{"method":"line","args":{"x":"t","y":"v"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "y": {"grid":{"zIndex":-1}},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "a scale's padding",
+      "contract": "scale.padding",
+      "builder": {
+        "chart": {"x":{"hg":"AxisOptions","args":{"padding":{"hg":"Pixels","args":{"value":12}}}}},
+        "calls": [{"method":"line","args":{"x":"t","y":"v"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "x": {"padding":{"px":12}},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "a position scale of the chart's own",
+      "contract": "scale.position.named",
+      "builder": {
+        "chart": {"scales":{"depth":{"hg":"Scale","args":{"type":"linear"}}}},
+        "calls": [{"method":"line","args":{"x":"t","y":"v"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "scales": {"depth":{"type":"linear"}},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "a position scale of the chart's own of a name with a dot",
+      "contract": "scale.position.named.path",
+      "builder": {
+        "chart": {"scales":{"p.99":{"hg":"Scale","args":{"type":"log","padding":0.1}}}},
+        "calls": [{"method":"line","args":{"x":"t","y":"v"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "scales": {"p.99":{"type":"log","padding":0.1}},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "a rule on a position scale of the chart's own",
+      "contract": "position.scale.named",
+      "builder": {
+        "chart": {"scales":{"depth":{"type":"linear"}}},
+        "calls": [
+          {"method":"line","args":{"x":"t","y":"v"}},
+          {"method":"rule","args":{"y":{"hg":"DataPosition","args":{"value":3,"scale":"depth"}}}}
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "scales": {"depth":{"type":"linear"}},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [
+          {"type":"line","x":"t","y":"v","data":"data"},
+          {"type":"rule","y":{"data":3,"scale":"depth"}}
+        ]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "text aligned vertically",
+      "contract": "text.vertical-align",
+      "builder": {
+        "calls": [
+          {"method":"line","args":{"x":"t","y":"v"}},
+          {
+            "method": "text",
+            "args": {
+              "x": 1,
+              "y": 2,
+              "label": {
+                "hg": "Label",
+                "args": {"text":"peak","style":{"hg":"TextStyle","args":{"vertical_align":"top"}}}
+              }
+            }
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [
+          {"type":"line","x":"t","y":"v","data":"data"},
+          {"type":"text","x":1,"y":2,"label":{"text":"peak","style":{"verticalAlign":"top"}}}
+        ]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "a category named verticalAlign, in a scale named style",
+      "contract": "text.vertical-align.map-key",
+      "builder": {
+        "chart": {"scales":{"style":{"hg":"OrdinalScale","args":{"map":{"verticalAlign":"#d62728"}}}}},
+        "calls": [{"method":"line","args":{"x":"t","y":"v"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "scales": {"style":{"type":"ordinal","map":{"verticalAlign":"#d62728"}}},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "tick labels inside the plot",
+      "contract": "axis.tick-labels.inside",
+      "builder": {
+        "chart": {
+          "guides": [{"hg":"axis","args":{"scale":"y","labels":{"hg":"TickLabels","args":{"inside":true}}}}]
+        },
+        "calls": [{"method":"line","args":{"x":"t","y":"v"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "guides": [{"type":"axis","scale":"y","labels":{"inside":true}}],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "end labels left out at the chart's edge",
+      "contract": "axis.tick-labels.ends",
+      "builder": {
+        "chart": {
+          "guides": [{"hg":"axis","args":{"scale":"x","labels":{"hg":"TickLabels","args":{"ends":"hide"}}}}]
+        },
+        "calls": [{"method":"line","args":{"x":"t","y":"v"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "guides": [{"type":"axis","scale":"x","labels":{"ends":"hide"}}],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "a rule at shares a field gives",
+      "contract": "position.fraction.field",
+      "builder": {
+        "calls": [
+          {"method":"line","args":{"x":"t","y":"v"}},
+          {"method":"rule","args":{"y":{"hg":"Fraction","args":{"field":"w"}}}}
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1},
+              "w": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [
+          {"type":"line","x":"t","y":"v","data":"data"},
+          {"type":"rule","y":{"fraction":{"field":"w"}},"data":"data"}
+        ]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="]
+    },
+    {
+      "name": "a line's x in pixels a field gives",
+      "contract": "position.pixels.field",
+      "builder": {"calls":[{"method":"line","args":{"x":{"hg":"Pixels","args":{"field":"w"}},"y":"v"}}]},
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "v": {"type":"number","dtype":"float64","buffer":0},
+              "w": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":{"px":{"field":"w"}},"y":"v","data":"data"}]
+      },
+      "buffers": ["AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="]
+    },
+    {
+      "name": "bars of a width in pixels",
+      "contract": "bar.width.pixels",
+      "builder": {
+        "calls": [{"method":"bar","args":{"x":"region","y":"v","width":{"hg":"Pixels","args":{"value":8}}}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"bar","x":"region","y":"v","width":{"px":8},"data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "bars outlined on some sides",
+      "contract": "bar.stroke-sides",
+      "builder": {
+        "calls": [{"method":"bar","args":{"x":"region","y":"v","stroke":"#000","stroke_sides":["top"]}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"bar","x":"region","y":"v","stroke":"#000","strokeSides":["top"],"data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "a region outlined",
+      "contract": "region.stroke",
+      "builder": {
+        "calls": [
+          {"method":"line","args":{"x":"t","y":"v"}},
+          {"method":"region","args":{"x1":1,"x2":2,"stroke":"#000"}}
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [
+          {"type":"line","x":"t","y":"v","data":"data"},
+          {"type":"region","x1":1,"x2":2,"stroke":"#000"}
+        ]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "colors a field holds",
+      "contract": "channel.scale.identity",
+      "builder": {
+        "calls": [
+          {
+            "method": "point",
+            "args": {
+              "x": "t",
+              "y": "v",
+              "color": {"hg":"Channel","args":{"field":"paint","scale":{"hg":"IdentityScale","args":{}}}}
+            }
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "paint": {"type":"category","codes":0,"dictionary":["#d62728","#1f77b4"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "point",
+            "x": "t",
+            "y": "v",
+            "color": {"field":"paint","scale":{"type":"identity"}},
+            "data": "data"
+          }
+        ]
+      },
+      "buffers": ["AAAAAAEAAAAAAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "colors a field holds, given as a dict",
+      "contract": "channel.scale.identity.dict",
+      "builder": {
+        "calls": [
+          {
+            "method": "point",
+            "args": {"x":"t","y":"v","color":{"field":"paint","scale":{"hg":"IdentityScale","args":{}}}}
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "paint": {"type":"category","codes":0,"dictionary":["#d62728","#1f77b4"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "point",
+            "x": "t",
+            "y": "v",
+            "color": {"field":"paint","scale":{"type":"identity"}},
+            "data": "data"
+          }
+        ]
+      },
+      "buffers": ["AAAAAAEAAAAAAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "a point's encoded colors a field holds, the scale given as the spec writes it",
+      "contract": "channel.scale.identity.point-encode",
+      "builder": {
+        "calls": [
+          {
+            "method": "point",
+            "args": {"x":"t","y":"v","encode":{"color":{"field":"paint","scale":{"type":"identity"}}}}
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "paint": {"type":"category","codes":0,"dictionary":["#d62728","#1f77b4"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "point",
+            "x": "t",
+            "y": "v",
+            "encode": {"color":{"field":"paint","scale":{"type":"identity"}}},
+            "data": "data"
+          }
+        ]
+      },
+      "buffers": ["AAAAAAEAAAAAAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "a line's colors a field holds, under a stroke of its own",
+      "contract": "channel.scale.identity.encode",
+      "builder": {
+        "calls": [
+          {
+            "method": "line",
+            "args": {
+              "x": "t",
+              "y": "v",
+              "stroke": "#000",
+              "encode": {
+                "color": {"hg":"Channel","args":{"field":"paint","scale":{"hg":"IdentityScale","args":{}}}}
+              }
+            }
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "paint": {"type":"category","codes":0,"dictionary":["#d62728","#1f77b4"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "line",
+            "x": "t",
+            "y": "v",
+            "stroke": "#000",
+            "encode": {"color":{"field":"paint","scale":{"type":"identity"}}},
+            "data": "data"
+          }
+        ]
+      },
+      "buffers": ["AAAAAAEAAAAAAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "a line's widths a number field holds",
+      "contract": "channel.scale.identity.number",
+      "builder": {
+        "calls": [
+          {
+            "method": "line",
+            "args": {
+              "x": "t",
+              "y": "v",
+              "encode": {
+                "stroke_width": {"hg":"Channel","args":{"field":"w","scale":{"hg":"IdentityScale","args":{}}}}
+              }
+            }
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1},
+              "w": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "line",
+            "x": "t",
+            "y": "v",
+            "encode": {"strokeWidth":{"field":"w","scale":{"type":"identity"}}},
+            "data": "data"
+          }
+        ]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="]
+    },
+    {
+      "name": "a line's widths a number field holds, through an identity scale of the chart's",
+      "contract": "channel.scale.identity.named",
+      "builder": {
+        "chart": {"scales":{"raw":{"hg":"IdentityScale","args":{}}}},
+        "calls": [
+          {
+            "method": "line",
+            "args": {
+              "x": "t",
+              "y": "v",
+              "encode": {"stroke_width":{"hg":"Channel","args":{"field":"w","scale":"raw"}}}
+            }
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "scales": {"raw":{"type":"identity"}},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1},
+              "w": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "line",
+            "x": "t",
+            "y": "v",
+            "encode": {"strokeWidth":{"field":"w","scale":"raw"}},
+            "data": "data"
+          }
+        ]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="]
+    },
+    {
+      "name": "an identity scale of the chart's",
+      "contract": "scale.identity.named",
+      "builder": {
+        "chart": {"scales":{"paints":{"hg":"IdentityScale","args":{}}}},
+        "calls": [{"method":"line","args":{"x":"t","y":"v"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "scales": {"paints":{"type":"identity"}},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "an ordinal scale scoped to each panel",
+      "contract": "scale.ordinal.scope",
+      "builder": {
+        "chart": {"scales":{"regions":{"hg":"OrdinalScale","args":{"scope":"panel"}}},"panels":["a","b"]},
+        "calls": [
+          {
+            "method": "line",
+            "args": {
+              "x": "t",
+              "y": "v",
+              "series": "region",
+              "encode": {"color":{"hg":"Channel","args":{"field":"region","scale":"regions"}}},
+              "panel": "a"
+            }
+          },
+          {
+            "method": "line",
+            "args": {
+              "x": "t",
+              "y": "v",
+              "series": "region",
+              "encode": {"color":{"hg":"Channel","args":{"field":"region","scale":"regions"}}},
+              "panel": "b"
+            }
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "scales": {"regions":{"type":"ordinal","scope":"panel"}},
+        "tooltip": true,
+        "panels": [{"id":"a"},{"id":"b"}],
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "line",
+            "x": "t",
+            "y": "v",
+            "series": "region",
+            "encode": {"color":{"field":"region","scale":"regions"}},
+            "panel": "a",
+            "data": "data"
+          },
+          {
+            "type": "line",
+            "x": "t",
+            "y": "v",
+            "series": "region",
+            "encode": {"color":{"field":"region","scale":"regions"}},
+            "panel": "b",
+            "data": "data"
+          }
+        ]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="],
+      "legend": ["eu","us","eu","us"]
+    },
+    {
+      "name": "labels following a line's series",
+      "contract": "line.labels",
+      "builder": {
+        "calls": [
+          {
+            "method": "line",
+            "args": {"x":"t","y":"v","labels":{"hg":"SeriesLabels","args":{"at":"last"}}}
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","labels":{"at":"last"},"data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "bars' labels made of parts",
+      "contract": "bar.labels.content",
+      "builder": {
+        "calls": [
+          {
+            "method": "bar",
+            "args": {
+              "x": "region",
+              "y": "v",
+              "labels": {
+                "hg": "BarLabels",
+                "args": {"content":["n = ",{"hg":"LabelPart","args":{"value":true}}]}
+              }
+            }
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "bar",
+            "x": "region",
+            "y": "v",
+            "labels": {"content":["n = ",{"value":true}]},
+            "data": "data"
+          }
+        ]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "text following a mark's series",
+      "contract": "text.from",
+      "builder": {
+        "calls": [
+          {"method":"line","args":{"id":"a","x":"t","y":"v"}},
+          {
+            "method": "text",
+            "args": {"label":"a","from_":{"hg":"MarkAnchor","args":{"mark":"a","at":"last"}}}
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [
+          {"type":"line","x":"t","y":"v","id":"a","data":"data"},
+          {"type":"text","from":{"mark":"a","at":"last"},"label":"a"}
+        ]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "a rule in the legend",
+      "contract": "annotation.legend",
+      "builder": {
+        "calls": [
+          {"method":"line","args":{"x":"t","y":"v"}},
+          {"method":"rule","args":{"y":2,"label":"SLO","legend":true}}
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [
+          {"type":"line","x":"t","y":"v","data":"data"},
+          {"type":"rule","y":2,"label":"SLO","legend":true}
+        ]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="],
+      "legend": ["v","SLO"]
+    },
+    {
+      "name": "a legend's own entries after the chart's",
+      "contract": "legend.entries.append",
+      "builder": {
+        "chart": {
+          "legend": {
+            "hg": "LegendOptions",
+            "args": {
+              "entries": [
+                {
+                  "hg": "LegendEntry",
+                  "args": {
+                    "key": "slo",
+                    "label": "SLO",
+                    "swatch": {"hg":"Swatch","args":{"type":"line","stroke":"#000"}}
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "calls": [{"method":"line","args":{"x":"t","y":"v","series":"region"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "legend": {"entries":[{"key":"slo","label":"SLO","swatch":{"type":"line","stroke":"#000"}}]},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","series":"region","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="],
+      "legend": ["eu","us","SLO"]
+    },
+    {
+      "name": "a legend of its own entries alone",
+      "contract": "legend.entries.alone",
+      "builder": {
+        "chart": {
+          "legend": {
+            "hg": "LegendOptions",
+            "args": {
+              "include": [],
+              "entries": [
+                {
+                  "hg": "LegendEntry",
+                  "args": {
+                    "key": "slo",
+                    "label": "SLO",
+                    "swatch": {"hg":"Swatch","args":{"type":"symbol","symbol":"diamond","fill":"#000"}},
+                    "targets": ["a"]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "calls": [{"method":"line","args":{"x":"t","y":"v","series":"region","id":"a"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "legend": {
+          "include": [],
+          "entries": [
+            {
+              "key": "slo",
+              "label": "SLO",
+              "swatch": {"type":"symbol","fill":"#000","symbol":"diamond"},
+              "targets": [{"mark":"a"}]
+            }
+          ]
+        },
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","series":"region","id":"a","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="],
+      "legend": ["SLO"]
+    },
+    {
+      "name": "a legend of its own entries beside the automatic one",
+      "contract": "legend.entries.beside-automatic",
+      "builder": {
+        "chart": {
+          "guides": [
+            {
+              "hg": "legend",
+              "args": {
+                "include": [],
+                "entries": [
+                  {
+                    "hg": "LegendEntry",
+                    "args": {
+                      "key": "slo",
+                      "label": "SLO",
+                      "swatch": {"hg":"Swatch","args":{"type":"rect","fill":"#000"}},
+                      "targets": ["a"]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "calls": [{"method":"line","args":{"id":"a","x":"t","y":"v","series":"region"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "guides": [
+          {
+            "type": "legend",
+            "include": [],
+            "entries": [
+              {
+                "key": "slo",
+                "label": "SLO",
+                "swatch": {"type":"rect","fill":"#000"},
+                "targets": [{"mark":"a"}]
+              }
+            ]
+          }
+        ],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","series":"region","id":"a","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="],
+      "legend": ["eu","us","SLO"]
+    },
+    {
+      "name": "a legend of a mark's series",
+      "contract": "legend.include.scale",
+      "builder": {
+        "chart": {
+          "legend": false,
+          "guides": [
+            {
+              "hg": "legend",
+              "args": {"include":[{"hg":"ScaleRef","args":{"mark":"a","channel":"series"}}]}
+            }
+          ]
+        },
+        "calls": [{"method":"line","args":{"id":"a","x":"t","y":"v","series":"region"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "legend": false,
+        "guides": [{"type":"legend","include":[{"mark":"a","channel":"series"}]}],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","series":"region","id":"a","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="],
+      "legend": ["eu","us"]
+    },
+    {
+      "name": "a legend of a mark whole",
+      "contract": "legend.include.mark",
+      "builder": {
+        "chart": {"legend":{"hg":"LegendOptions","args":{"include":[{"hg":"MarkRef","args":{"mark":"a"}}]}}},
+        "calls": [{"method":"line","args":{"id":"a","x":"t","y":"v","series":"region"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "legend": {"include":[{"mark":"a"}]},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","series":"region","id":"a","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="],
+      "legend": ["eu","us"]
+    },
+    {
+      "name": "a legend shown nowhere, of a mark whole",
+      "contract": "legend.include.hidden",
+      "builder": {
+        "chart": {
+          "guides": [{"hg":"legend","args":{"show":false,"include":[{"hg":"MarkRef","args":{"mark":"a"}}]}}]
+        },
+        "calls": [{"method":"line","args":{"x":"t","y":"v","id":"a"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "guides": [{"type":"legend","include":[{"mark":"a"}],"show":false}],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","id":"a","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "a legend entry hiding some rows",
+      "contract": "legend.targets.rows",
+      "builder": {
+        "chart": {
+          "legend": {
+            "hg": "LegendOptions",
+            "args": {
+              "include": [],
+              "entries": [
+                {
+                  "hg": "LegendEntry",
+                  "args": {
+                    "key": "eu",
+                    "label": "EU",
+                    "swatch": {"hg":"Swatch","args":{"type":"rect","fill":"#000"}},
+                    "targets": [{"hg":"LegendTarget","args":{"mark":"a","field":"region","values":["eu"]}}]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "calls": [{"method":"line","args":{"id":"a","x":"t","y":"v","series":"region"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "legend": {
+          "include": [],
+          "entries": [
+            {
+              "key": "eu",
+              "label": "EU",
+              "swatch": {"type":"rect","fill":"#000"},
+              "targets": [{"mark":"a","field":"region","values":["eu"]}]
+            }
+          ]
+        },
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","series":"region","id":"a","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="],
+      "legend": ["EU"]
+    }
+  ]
+}

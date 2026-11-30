@@ -1,0 +1,1966 @@
+{
+  "about": "The spec contracts' cases (packages/herceg/test/fixtures/contracts.json), each a spec with its data: drawn (with the legend's labels where given), or refused with a code, a path, and the stage (load: loadSpec throws; draw: drawing the loaded chart does). valid says whether the shipped JSON Schema takes the spec. A valid spec refused as unsupported may draw in a later release; every other refusal stays.",
+  "items": [
+    {
+      "name": "a mark painted out of its order",
+      "contract": "mark.z-index.order",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","zIndex":2}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a mark in its order",
+      "contract": "mark.z-index.default",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","zIndex":0}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a mark's order not a number",
+      "contract": "mark.z-index.finite",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","zIndex":"front"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].zIndex","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "bars named by a field",
+      "contract": "mark.item-key",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"bar","x":"region","y":"v","itemKey":"region"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "points named by a field the data lacks",
+      "contract": "mark.item-key.unknown",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"point","x":"t","y":"v","itemKey":"name"}]
+      },
+      "expect": {"refused":{"code":"unknown-field","path":"marks[0].itemKey","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "a 3D mark painted out of its order",
+      "contract": "mark.z-index.depth",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"point3d","x":"t","y":"v","z":"w","zIndex":1}]
+      },
+      "expect": {"refused":{"code":"unsupported","path":"marks[0].zIndex","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a 3D box's grid lines over its marks",
+      "contract": "axis.grid.z-index.depth",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "x": {"grid":{"zIndex":1}},
+        "marks": [{"type":"point3d","x":"t","y":"v","z":"w"}]
+      },
+      "expect": {"refused":{"code":"unsupported","path":"x.grid.zIndex","stage":"draw"}},
+      "valid": true
+    },
+    {
+      "name": "a 3D box's vertical axis padded",
+      "contract": "scale.padding.depth",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "z": {"padding":0.1},
+        "marks": [{"type":"point3d","x":"t","y":"v","z":"w"}]
+      },
+      "expect": {"refused":{"code":"unsupported","path":"z.padding","stage":"draw"}},
+      "valid": true
+    },
+    {
+      "name": "a 2D subplot's scale padded beside a 3D one",
+      "contract": "scale.padding.beside-depth",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "panels": [{"id":"a","y":{"padding":0.2}},{"id":"b"}],
+        "marks": [
+          {"type":"line","x":"t","y":"v","panel":"a"},
+          {"type":"point3d","x":"t","y":"v","z":"w","panel":"b"}
+        ]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a scale of the chart's own padded beside a 3D box",
+      "contract": "scale.padding.beside-box",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "scales": {"depth":{"type":"linear","padding":0.1}},
+        "marks": [{"type":"point3d","x":"t","y":"v","z":"w"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "the chart's grid lines under the marks, beside a 3D subplot",
+      "contract": "axis.grid.beside-depth",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "x": {"grid":{"zIndex":-1}},
+        "panels": [{"id":"a"},{"id":"b"}],
+        "marks": [
+          {"type":"line","x":"t","y":"v","panel":"a"},
+          {"type":"point3d","x":"t","y":"v","z":"w","panel":"b"}
+        ]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a 3D box's x scale padded",
+      "contract": "scale.padding.depth-scale",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "scales": {"x":{"type":"linear","padding":0.2}},
+        "marks": [{"type":"point3d","x":"t","y":"v","z":"w"}]
+      },
+      "expect": {"refused":{"code":"unsupported","path":"scales.x.padding","stage":"draw"}},
+      "valid": true
+    },
+    {
+      "name": "grid lines over the marks",
+      "contract": "axis.grid.z-index",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "y": {"grid":{"zIndex":1}},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "grid lines under the marks",
+      "contract": "axis.grid.default",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "y": {"grid":{"zIndex":-1}},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "an axis guide's grid lines in an order that is no number",
+      "contract": "axis.grid.z-index.malformed",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "guides": [{"type":"axis","scale":"y","grid":{"zIndex":"bad"}}],
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"guides[0].grid.zIndex","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a scale's padding",
+      "contract": "scale.padding",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "x": {"padding":{"px":12}},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a scale padded by half its span",
+      "contract": "scale.padding.share",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "x": {"padding":0.5},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"x.padding","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a scale of a name with a dot padded by half its span",
+      "contract": "scale.padding.share.quoted",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "scales": {"p.99":{"type":"linear","padding":0.5}},
+        "marks": [{"type":"point","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"scales[\"p.99\"].padding","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a scale padded by less than no pixels",
+      "contract": "scale.padding.pixels",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "x": {"padding":{"px":-1}},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"x.padding.px","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "an ordinal scale of a name with a dot scoped to no place",
+      "contract": "scale.ordinal.scope.quoted",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "scales": {"p.99":{"type":"ordinal","scope":"row"}},
+        "marks": [{"type":"point","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"scales[\"p.99\"].scope","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a subplot's scale padded, the layout placing it second",
+      "contract": "scale.padding.panel-path",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "panels": [{"id":"a","y":{"padding":0.2}},{"id":"b"}],
+        "layout": {
+          "type": "grid",
+          "columns": [1,1],
+          "cells": [
+            {"row":0,"column":0,"content":{"type":"panel","panel":"b"}},
+            {"row":0,"column":1,"content":{"type":"panel","panel":"a"}}
+          ]
+        },
+        "marks": [{"type":"line","x":"t","y":"v","panel":"a"},{"type":"line","x":"t","y":"w","panel":"b"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a position scale of the chart's own",
+      "contract": "scale.position.named",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "scales": {"depth":{"type":"linear"}},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a position scale of the chart's own of a name with a dot",
+      "contract": "scale.position.named.path",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "scales": {"p.99":{"type":"log","padding":0.1}},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "an axis of a scale the chart does not have",
+      "contract": "axis.scale.missing",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "guides": [{"type":"axis","scale":"missing","place":{"side":"left"}}],
+        "marks": [{"type":"point","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"guides[0].scale","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "an axis of an ordinal scale",
+      "contract": "axis.scale.categories",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "scales": {"k":{"type":"ordinal"}},
+        "guides": [{"type":"axis","scale":"k","place":{"side":"left"}}],
+        "marks": [{"type":"point","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"guides[0].scale","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "an axis of a scale named by a list",
+      "contract": "axis.scale.name",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "scales": {"depth":{"type":"linear"}},
+        "guides": [{"type":"axis","scale":["depth"],"place":{"side":"left"}}],
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"guides[0].scale","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "an axis of a scale named by an object",
+      "contract": "axis.scale.name-object",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "scales": {"depth":{"type":"linear"}},
+        "guides": [{"type":"axis","scale":{"toString":null},"place":{"side":"left"}}],
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"guides[0].scale","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a rule on a position scale of the chart's own",
+      "contract": "position.scale.named",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "scales": {"depth":{"type":"linear"}},
+        "marks": [{"type":"line","x":"t","y":"v"},{"type":"rule","y":{"data":3,"scale":"depth"}}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a rule's y on the x scale",
+      "contract": "position.scale.other-axis",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v"},{"type":"rule","y":{"data":1,"scale":"x"}}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[1].y.scale","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "text aligned vertically",
+      "contract": "text.vertical-align",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [
+          {"type":"line","x":"t","y":"v"},
+          {"type":"text","x":1,"y":2,"label":{"text":"peak","style":{"verticalAlign":"top"}}}
+        ]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a title aligned vertically nowhere",
+      "contract": "text.vertical-align.malformed",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "title": {"text":"A","style":{"verticalAlign":"bad"}},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"title.style.verticalAlign","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a category named verticalAlign, in a scale named style",
+      "contract": "text.vertical-align.map-key",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "scales": {"style":{"type":"ordinal","map":{"verticalAlign":"#d62728"}}},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "tick labels inside the plot",
+      "contract": "axis.tick-labels.inside",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "guides": [{"type":"axis","scale":"y","labels":{"inside":true}}],
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "tick labels' gap not a length",
+      "contract": "axis.tick-labels.gap",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "guides": [{"type":"axis","scale":"y","labels":{"gap":-2}}],
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"guides[0].labels.gap","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "end labels left out at the chart's edge",
+      "contract": "axis.tick-labels.ends",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "guides": [{"type":"axis","scale":"x","labels":{"ends":"hide"}}],
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "end labels told to do what they cannot",
+      "contract": "axis.tick-labels.ends.malformed",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "guides": [{"type":"axis","scale":"x","labels":{"ends":"drop"}}],
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"guides[0].labels.ends","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a colorbar's labels told what to do at the chart's edge",
+      "contract": "colorbar.labels.ends",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "guides": [{"type":"colorbar","labels":{"ends":"hide"}}],
+        "marks": [{"type":"point","x":"t","y":"v","color":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","stage":"draw"}},
+      "valid": false
+    },
+    {
+      "name": "a rule at shares a field gives",
+      "contract": "position.fraction.field",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v"},{"type":"rule","y":{"fraction":{"field":"w"}}}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a line's x in pixels a field gives",
+      "contract": "position.pixels.field",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"line","x":{"px":{"field":"w"}},"y":"v"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a line's x at one share of the plot for every row",
+      "contract": "position.row.constant",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"line","x":{"fraction":0.5},"y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].x.fraction","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a symmetric error bar's center at shares a field gives",
+      "contract": "errorbar.center.field",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"errorbar","x":"t","y":{"fraction":{"field":"w"}},"yError":"w"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0]","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "bars of a width in pixels",
+      "contract": "bar.width.pixels",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"bar","x":"region","y":"v","width":{"px":8}}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "bars of no width",
+      "contract": "bar.width.positive",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"bar","x":"region","y":"v","width":{"px":-1}}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].width.px","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "bars outlined on some sides",
+      "contract": "bar.stroke-sides",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"bar","x":"region","y":"v","stroke":"#000","strokeSides":["top"]}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a region outlined",
+      "contract": "region.stroke",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v"},{"type":"region","x1":1,"x2":2,"stroke":"#000"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a region outlined less than nothing wide",
+      "contract": "region.stroke.width",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"region","x1":0,"x2":1,"strokeWidth":-1}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].strokeWidth","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a region outlined in a number",
+      "contract": "region.stroke.color",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"region","x1":0,"x2":1,"stroke":2}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].stroke","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "colors a field holds",
+      "contract": "channel.scale.identity",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"point","x":"t","y":"v","color":{"field":"paint","scale":{"type":"identity"}}}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "colors a field holds, given as a dict",
+      "contract": "channel.scale.identity.dict",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"point","x":"t","y":"v","color":{"field":"paint","scale":{"type":"identity"}}}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a point's encoded colors a field holds, the scale given as the spec writes it",
+      "contract": "channel.scale.identity.point-encode",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "point",
+            "x": "t",
+            "y": "v",
+            "encode": {"color":{"field":"paint","scale":{"type":"identity"}}}
+          }
+        ]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a point's color that is no color",
+      "contract": "channel.output.point",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"point","x":"t","y":"v","color":{"value":3}}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].color.value","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a point's color that is a boolean",
+      "contract": "channel.output.bool",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"point","x":"t","y":"v","color":{"value":true}}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].color.value","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a point's encoded fill that is no color",
+      "contract": "channel.output.encode",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"point","x":"t","y":"v","encode":{"fill":{"value":3}}}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].encode.fill.value","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a point's color text that is no CSS color, refused with its channel",
+      "contract": "channel.output.css",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"point","x":"t","y":"v","color":{"value":"garbage"}}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].color.value","stage":"draw"}},
+      "valid": true
+    },
+    {
+      "name": "a point's color of a field that is no name",
+      "contract": "channel.field.name",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"point","x":"t","y":"v","color":{"field":3}}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].color.field","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a size channel's points, and radii to size them in",
+      "contract": "point.size.range-with-channel",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"point","x":"t","y":"v","size":{"field":"w"},"radiusRange":[2,8]}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0]","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "an encoded size channel's points, and radii to size them in",
+      "contract": "point.size.range-with-encode",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"point","x":"t","y":"v","encode":{"size":{"field":"w"}},"radiusRange":[2,8]}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0]","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "an encoded size channel's points of a constant radius",
+      "contract": "point.size.encode-with-radius",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"point","x":"t","y":"v","encode":{"size":{"field":"w"}},"radius":3}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0]","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "an encoded size channel's points, sized by a field too",
+      "contract": "point.size.encode-with-size",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"point","x":"t","y":"v","encode":{"size":{"field":"w"}},"size":"w"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0]","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a size channel's points of a constant radius",
+      "contract": "point.size.radius-with-channel",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"point","x":"t","y":"v","size":{"field":"w"},"radius":3}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0]","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a line's colors a field holds, under a stroke of its own",
+      "contract": "channel.scale.identity.encode",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "line",
+            "x": "t",
+            "y": "v",
+            "stroke": "#000",
+            "encode": {"color":{"field":"paint","scale":{"type":"identity"}}}
+          }
+        ]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a line's widths a number field holds",
+      "contract": "channel.scale.identity.number",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "line",
+            "x": "t",
+            "y": "v",
+            "encode": {"strokeWidth":{"field":"w","scale":{"type":"identity"}}}
+          }
+        ]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a line's widths a number field holds, through an identity scale of the chart's",
+      "contract": "channel.scale.identity.named",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "scales": {"raw":{"type":"identity"}},
+        "marks": [{"type":"line","x":"t","y":"v","encode":{"strokeWidth":{"field":"w","scale":"raw"}}}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "an identity scale of the chart's",
+      "contract": "scale.identity.named",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "scales": {"paints":{"type":"identity"}},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "an ordinal scale scoped to each panel",
+      "contract": "scale.ordinal.scope",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "scales": {"regions":{"type":"ordinal","scope":"panel"}},
+        "panels": [{"id":"a"},{"id":"b"}],
+        "marks": [
+          {
+            "type": "line",
+            "x": "t",
+            "y": "v",
+            "series": "region",
+            "encode": {"color":{"field":"region","scale":"regions"}},
+            "panel": "a"
+          },
+          {
+            "type": "line",
+            "x": "t",
+            "y": "v",
+            "series": "region",
+            "encode": {"color":{"field":"region","scale":"regions"}},
+            "panel": "b"
+          }
+        ]
+      },
+      "expect": {"draws":true,"legend":["eu","us","eu","us"]},
+      "valid": true
+    },
+    {
+      "name": "labels following a line's series",
+      "contract": "line.labels",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","labels":{"at":"last"}}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a line's labels at no place along it",
+      "contract": "line.labels.at",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","labels":{"at":"view-middle"}}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].labels.at","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a line's labels along an edge",
+      "contract": "line.labels.edge",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","labels":{"at":"last","edge":"y1"}}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].labels.edge","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "bars' labels made of parts",
+      "contract": "bar.labels.content",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"bar","x":"region","y":"v","labels":{"content":["n = ",{"value":true}]}}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "bars' labels of no parts",
+      "contract": "label.content.empty",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"bar","x":"region","y":"v","labels":{"content":[]}}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].labels.content","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a rule's label of a part of no kind",
+      "contract": "label.content.part",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"rule","y":2,"label":{"content":[{"series":true},{"bogus":1}]}}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].label.content[1]","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "bars labeled by a part whose flag is a number",
+      "contract": "label.part.flag",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"bar","x":"region","y":"v","labels":{"content":[{"value":1}]}}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].labels.content[0].value","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a label of text and parts",
+      "contract": "label.content.alone",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"rule","y":2,"label":{"text":"SLO","content":["SLO"]}}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].label","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "text following a mark's series",
+      "contract": "text.from",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [
+          {"type":"line","id":"a","x":"t","y":"v"},
+          {"type":"text","label":"a","from":{"mark":"a","at":"last"}}
+        ]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "text following a mark at no place along it",
+      "contract": "text.from.at",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [
+          {"type":"line","x":"t","y":"v","id":"a"},
+          {"type":"text","from":{"mark":"a","at":"view-middle"},"label":{"text":"x"}}
+        ]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[1].from.at","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "text both following a mark and placed",
+      "contract": "text.from.exclusive",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [
+          {"type":"line","id":"a","x":"t","y":"v"},
+          {"type":"text","label":"a","x":1,"y":2,"from":{"mark":"a","at":"last"}}
+        ]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[1]","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "a rule in the legend",
+      "contract": "annotation.legend",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v"},{"type":"rule","y":2,"label":"SLO","legend":true}]
+      },
+      "expect": {"draws":true,"legend":["v","SLO"]},
+      "valid": true
+    },
+    {
+      "name": "a rule in the legend by a number",
+      "contract": "annotation.legend.malformed",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"rule","y":2,"label":"SLO","legend":1}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].legend","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a legend's own entries after the chart's",
+      "contract": "legend.entries.append",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "legend": {"entries":[{"key":"slo","label":"SLO","swatch":{"type":"line","stroke":"#000"}}]},
+        "marks": [{"type":"line","x":"t","y":"v","series":"region"}]
+      },
+      "expect": {"draws":true,"legend":["eu","us","SLO"]},
+      "valid": true
+    },
+    {
+      "name": "a legend of its own entries alone",
+      "contract": "legend.entries.alone",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "legend": {
+          "include": [],
+          "entries": [
+            {
+              "key": "slo",
+              "label": "SLO",
+              "swatch": {"type":"symbol","symbol":"diamond","fill":"#000"},
+              "targets": [{"mark":"a"}]
+            }
+          ]
+        },
+        "marks": [{"type":"line","x":"t","y":"v","series":"region","id":"a"}]
+      },
+      "expect": {"draws":true,"legend":["SLO"]},
+      "valid": true
+    },
+    {
+      "name": "a legend of its own entries beside the automatic one",
+      "contract": "legend.entries.beside-automatic",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "guides": [
+          {
+            "type": "legend",
+            "include": [],
+            "entries": [
+              {
+                "key": "slo",
+                "label": "SLO",
+                "swatch": {"type":"rect","fill":"#000"},
+                "targets": [{"mark":"a"}]
+              }
+            ]
+          }
+        ],
+        "marks": [{"type":"line","id":"a","x":"t","y":"v","series":"region"}]
+      },
+      "expect": {"draws":true,"legend":["eu","us","SLO"]},
+      "valid": true
+    },
+    {
+      "name": "a legend of a mark's series",
+      "contract": "legend.include.scale",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "legend": false,
+        "guides": [{"type":"legend","include":[{"mark":"a","channel":"series"}]}],
+        "marks": [{"type":"line","id":"a","x":"t","y":"v","series":"region"}]
+      },
+      "expect": {"draws":true,"legend":["eu","us"]},
+      "valid": true
+    },
+    {
+      "name": "a legend of a mark whole",
+      "contract": "legend.include.mark",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "legend": {"include":[{"mark":"a"}]},
+        "marks": [{"type":"line","id":"a","x":"t","y":"v","series":"region"}]
+      },
+      "expect": {"draws":true,"legend":["eu","us"]},
+      "valid": true
+    },
+    {
+      "name": "a legend including a scale by no name",
+      "contract": "legend.include.malformed",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "legend": {"include":[{"scale":3}]},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"legend.include[0].scale","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a legend shown nowhere, of a mark whole",
+      "contract": "legend.include.hidden",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "guides": [{"type":"legend","show":false,"include":[{"mark":"a"}]}],
+        "marks": [{"type":"line","x":"t","y":"v","id":"a"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a legend's scales, now its include",
+      "contract": "legend.scales.renamed",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "legend": {"scales":[{"mark":"a","channel":"series"}]},
+        "marks": [{"type":"line","id":"a","x":"t","y":"v","series":"region"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"legend.scales","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a circle swatch, now a symbol",
+      "contract": "legend.swatch.circle-renamed",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "legend": {"include":[],"entries":[{"key":"a","label":"A","swatch":{"type":"circle","fill":"#000"}}]},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"legend.entries[0].swatch.type","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a legend entry hiding some rows",
+      "contract": "legend.targets.rows",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "legend": {
+          "include": [],
+          "entries": [
+            {
+              "key": "eu",
+              "label": "EU",
+              "swatch": {"type":"rect","fill":"#000"},
+              "targets": [{"mark":"a","field":"region","values":["eu"]}]
+            }
+          ]
+        },
+        "marks": [{"type":"line","id":"a","x":"t","y":"v","series":"region"}]
+      },
+      "expect": {"draws":true,"legend":["EU"]},
+      "valid": true
+    },
+    {
+      "name": "a legend entry hiding rows of a field by no name",
+      "contract": "legend.targets.malformed",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "legend": {
+          "include": [],
+          "entries": [
+            {
+              "key": "eu",
+              "label": "EU",
+              "swatch": {"type":"rect","fill":"#000"},
+              "targets": [{"mark":"a","field":3,"values":["eu"]}]
+            }
+          ]
+        },
+        "marks": [{"type":"line","id":"a","x":"t","y":"v","series":"region"}]
+      },
+      "expect": {
+        "refused": {"code":"invalid-option","path":"legend.entries[0].targets[0].field","stage":"load"}
+      },
+      "valid": false
+    },
+    {
+      "name": "a colorbar of a scale by name",
+      "contract": "colorbar.scale.named",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "scales": {"temps":{"type":"ordinal"}},
+        "guides": [{"type":"colorbar","scale":{"scale":"temps"}}],
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"guides[0].scale","stage":"draw"}},
+      "valid": true
+    }
+  ]
+}

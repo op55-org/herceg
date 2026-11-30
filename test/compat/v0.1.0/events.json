@@ -1,0 +1,91 @@
+{
+  "about": "The detail of each documented DOM event, as a page holding fragment.html heard them: a click on the line, a brush selecting rows, a view nearing its limits, a series hidden, and a host holding a spec of version 2 refused. Experimental at 0.1, with herceg/web: frozen for reference, not promised. basis and revision values are the page's own.",
+  "events": {
+    "herceg:ready": {"id":"frozen"},
+    "herceg:error": {
+      "id": "later",
+      "error": {
+        "code": "unsupported",
+        "message": "version: the spec is version 2 and herceg 0.1.0 reads version 1; upgrade herceg to a release that reads version 2",
+        "phase": "validate",
+        "path": "version"
+      }
+    },
+    "herceg:click": {
+      "id": "frozen",
+      "pointer": {
+        "x": 266.6666564941406,
+        "y": 132.3333282470703,
+        "panel": "",
+        "inPlot": true,
+        "values": {"x":1.9999999161604998,"y":2.0000001282251185},
+        "categories": {},
+        "time": []
+      },
+      "target": {
+        "kind": "item",
+        "mark": 0,
+        "markId": null,
+        "item": "[0,\"row\",1,0,2]",
+        "series": "[0,\"b\"]",
+        "row": 2,
+        "panel": "",
+        "box": {"x":266.66666666666663,"y":132.33333333333334,"width":0,"height":0},
+        "provenance": {"groups":[],"condition":null,"source":null}
+      },
+      "inspection": {
+        "axis": "x",
+        "value": 2,
+        "time": false,
+        "label": "2",
+        "points": [{"mark":0,"markId":null,"key":"[0,\"b\"]","label":"b","row":2,"value":2,"text":"2"}]
+      },
+      "cause": "pointer",
+      "revision": 0
+    },
+    "herceg:select": {
+      "id": "frozen",
+      "owner": {"scales":[{"scale":"x","instance":"","time":false,"panels":[""]}],"panels":[""]},
+      "selection": {"kind":"brush","panels":[""],"x":[0.5,1.5],"y":null,"lasso":null,"time":[]},
+      "phase": "commit",
+      "cause": "api",
+      "revision": 2,
+      "basis": "lqm69wcg:2"
+    },
+    "herceg:viewport": {
+      "id": "frozen",
+      "viewRevision": 1,
+      "revision": 3,
+      "cause": "api",
+      "scales": [{"scale":"x","instance":"","time":false,"panels":[""],"view":[1,2]}],
+      "views": [{"panel":"","x":[1,2],"y":null,"yRight":null,"time":[]}]
+    },
+    "herceg:edge": {
+      "id": "frozen",
+      "scale": "x",
+      "instance": "",
+      "time": false,
+      "panels": [""],
+      "side": "start",
+      "domain": [0,1],
+      "bound": 0,
+      "cause": "api"
+    },
+    "herceg:rowselection": {
+      "id": "frozen",
+      "data": "data",
+      "channel": "picked",
+      "selection": {"kind":"rows","rows":[2],"generation":0},
+      "cause": "pointer",
+      "revision": 1
+    },
+    "herceg:visibility": {
+      "id": "frozen",
+      "hidden": ["b"],
+      "cause": "api",
+      "revision": 5,
+      "basis": "lqm69wcg:5",
+      "state": {"hidden":["b"]}
+    }
+  }
+}

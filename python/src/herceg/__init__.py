@@ -454,4 +454,4 @@ __all__ = [
     "when",
     "ZoomAction",
 ]
-__version__ = "0.0.0"
+__version__ = "0.1.0"

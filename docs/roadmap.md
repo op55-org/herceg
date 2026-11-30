@@ -127,23 +127,13 @@ The long-term target covers the major chart families. Not yet available:
 
 ## Before a first release
 
-- What the release candidate writes and reads, frozen as version 1's
-  corpus in `test/compat/v0.1.0/`, with each item's expected outcome:
-  every capability row's chart with its readings and selected rows, the
-  spec contracts' drawing and refusal cases and Python's specs of those
-  that draw, views by channels, groups, and totals, omitted options, each
-  column form, a lineage chart near its default budget, a payload from
-  each encoder, and an inline fragment. Then the first published release
-  of the npm and PyPI packages.
+- The first published release of the npm and PyPI packages.
 
 ## Compatibility
 
 The checks [the compatibility promise](compatibility.md) needs once 0.1.0
 is published, each before the first release after it, patches included:
 
-- **Replay.** Each release's CI loads 0.1.0's corpus with the current
-  readers: drawing cases draw and give their recorded readings, and
-  malformed specs refuse with the same code.
 - **The older reader.** CI installs 0.1.0 from a cached tarball, loads
   what the current writers stamp version 1, and refuses a spec of a
   later version.

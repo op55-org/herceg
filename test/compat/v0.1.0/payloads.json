@@ -1,0 +1,76 @@
+{
+  "about": "One payload from each encoder (payloads/): TypeScript's encodePayload, Python's herceg.web.payload, and the Streamlit component's, whose header has fields of its own that other readers ignore. Each decodes to protocol 1 with this spec and these buffers (base64), and draws.",
+  "items": [
+    {
+      "name": "typescript",
+      "file": "payloads/typescript.bin",
+      "spec": {
+        "data": {
+          "d": {
+            "columns": {
+              "time": {"type":"time","dtype":"float64","buffer":0},
+              "latency": {"type":"number","dtype":"float32","buffer":1},
+              "service": {"type":"category","codes":2,"dictionary":["api","web"]}
+            }
+          }
+        },
+        "marks": [{"type":"line","data":"d","x":"time","y":"latency","color":"service"}]
+      },
+      "buffers": ["AACAQbe4eUIAAECnCbl5QgAAAA1cuXlC","AADxQgAAxEIAQA9D","AAAAAAEAAAAAAAAA"]
+    },
+    {
+      "name": "python",
+      "file": "payloads/python.bin",
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "title": "Frozen",
+        "width": 400,
+        "height": 200,
+        "legend": true,
+        "tooltip": true,
+        "interaction": {"brush":"x","limits":{"x":{"extent":[0,3],"edge":true}}},
+        "renderer": "svg",
+        "rowSelection": {"channel":"picked","data":"data"},
+        "data": {
+          "data": {
+            "columns": {
+              "g": {"type":"category","codes":0,"dictionary":["a","b"]},
+              "x": {"type":"number","dtype":"float64","buffer":1},
+              "y": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"x","y":"y","color":"g","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAIQAAAAAAAAABAAAAAAAAAEEA="]
+    },
+    {
+      "name": "streamlit",
+      "file": "payloads/streamlit.bin",
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "title": "Frozen",
+        "width": 400,
+        "height": 200,
+        "legend": true,
+        "tooltip": true,
+        "interaction": {"brush":"x","limits":{"x":{"extent":[0,3],"edge":true}}},
+        "renderer": "svg",
+        "rowSelection": {"channel":"picked","data":"data"},
+        "data": {
+          "data": {
+            "columns": {
+              "g": {"type":"category","codes":0,"dictionary":["a","b"]},
+              "x": {"type":"number","dtype":"float64","buffer":1},
+              "y": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"x","y":"y","color":"g","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAIQAAAAAAAAABAAAAAAAAAEEA="]
+    }
+  ]
+}

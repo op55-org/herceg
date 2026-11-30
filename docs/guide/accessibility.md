@@ -229,8 +229,12 @@ accessibility tree each engine gives screen readers: the figure's name and
 description, legend buttons and states, what the live region says as the
 keyboard moves, and grids' headers, rows, levels, and selection.
 
-- Charts have not been tried with screen readers themselves; the tests
-  check what a screen reader receives, not how it speaks it.
+- Keyboard reading was tried with VoiceOver on macOS, in Safari and
+  Chrome, on a chart of twelve lines: each announcement was what the live
+  region says. There, moving back to a chart with Shift+Tab says nothing,
+  a legend button's pressed state is read as "selected", Safari says
+  nothing when Space toggles one, and every legend entry is a tab stop.
+  NVDA, JAWS, and mobile screen readers have not been tried.
 - PDFs make no PDF/UA conformance claim.
 - Firefox drops the levels of grouped grid rows: it ignores `aria-level` in
   grids that number their rows.

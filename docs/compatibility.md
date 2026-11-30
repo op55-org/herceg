@@ -321,6 +321,32 @@ construction, versioned in its own right, or diagnostics:
 - **Agreement between the engine and Python.** The spec contracts are
   built and drawn alike by both, and documented defaults are proved in
   both.
+- **What 0.1.0 wrote and read.** `test/compat/v0.1.0/` holds version 1's
+  corpus, frozen at the release candidate, each item with its expected
+  outcome:
+  - every capability row's chart (every mark type), with its readings,
+    keys, and selected rows;
+  - the spec contracts' drawing and refusal cases, and what Python's
+    `to_spec()` wrote for those that draw;
+  - views by channels, groups (a level too), and totals, over channels
+    made after the specs loaded;
+  - omitted options, each column form with its buffers, and a lineage
+    chart near its default budget;
+  - a payload from each encoder (TypeScript, Python, and Streamlit's).
+
+  Each release replays it. The unit suite loads and draws every spec and
+  payload and checks what it means
+  (`packages/herceg/test/compat/replay.test.ts`). The browser suite
+  reads, keys, and selects the rows' charts in three engines
+  (`packages/herceg/test/browser/compat.test.ts`). The Python suite holds
+  the specs, and what the builders write for the same charts now, to the
+  JSON Schema (`python/tests/test_compat.py`). A refusal stays one, with
+  its code, path, and stage, but a valid spec refused as `unsupported`
+  may draw.
+  The corpus also holds an inline fragment and a detail of each DOM
+  event, for reference: they are experimental, and not promised.
+  `scripts/freeze-compat.mjs` writes the corpus. It never runs in CI, so
+  the corpus changes only on purpose.
 - **Formats.** `herceg/capabilities.json` is held to the fields its
   `formatVersion` promises, and a snapshot of another release is refused
   before it changes the page.
@@ -328,6 +354,5 @@ construction, versioned in its own right, or diagnostics:
   by one given, draw without highlighting through lineage and tell it once,
   as do grids, static exports, and charts whose tables grow past it.
 
-The checks the promise needs once 0.1.0 is published (replaying what it
-wrote, reading with it, comparing APIs with it) are in the
-[roadmap](roadmap.md#compatibility).
+The checks the promise needs once 0.1.0 is published (reading with it,
+comparing APIs with it) are in the [roadmap](roadmap.md#compatibility).

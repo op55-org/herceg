@@ -1,0 +1,560 @@
+{
+  "about": "Documented defaults (test/contracts/fixtures/defaults.json): a spec leaving an option out (omitted) draws as the one giving its default (given), and otherwise than the one giving another value (other), drawn by the same release as static SVG in a local time zone that is neither UTC nor other's.",
+  "items": [
+    {
+      "name": "default.boxplot.whiskers",
+      "option": "whiskers",
+      "omitted": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"boxplot","x":"kind","y":"y","data":"samples"}],
+        "locale": "en-US"
+      },
+      "given": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"boxplot","x":"kind","y":"y","data":"samples","whiskers":"tukey"}],
+        "locale": "en-US"
+      },
+      "other": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"boxplot","x":"kind","y":"y","data":"samples","whiskers":"range"}],
+        "locale": "en-US"
+      }
+    },
+    {
+      "name": "default.boxen.outlier-proportion",
+      "option": "outlierProportion",
+      "omitted": {
+        "data": {
+          "spread": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m"],
+              "y": [10,10.5,11.4,11.8,13.5,15.6,17.2,20.1,23.4,26.2,30.3,34.8,38.8,44.1,49.8,55,61.5,68.4,74.8,82.5,90.6,98.2,107.1,116.4,125.2,135.3,145.8,155.8,167.1,178.8,190,202.5,215.4,227.8,241.5,255.6,269.2,284.1,299.4,314.2,4,7,8.9,11.9,13.8,15.7,18.7,20.6,22.5,25.5,27.4,29.3,32.3,34.2,37.2,39.1,41,44,45.9,47.8,50.8,52.7,54.6,57.6,59.5,62.5,64.4,66.3,69.3,71.2,73.1,76.1,78,79.9,82.9,84.8,87.8,89.7,91.6,94.6]
+            }
+          }
+        },
+        "marks": [{"type":"boxen","x":"kind","y":"y","depth":"proportion","data":"spread"}],
+        "locale": "en-US"
+      },
+      "given": {
+        "data": {
+          "spread": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m"],
+              "y": [10,10.5,11.4,11.8,13.5,15.6,17.2,20.1,23.4,26.2,30.3,34.8,38.8,44.1,49.8,55,61.5,68.4,74.8,82.5,90.6,98.2,107.1,116.4,125.2,135.3,145.8,155.8,167.1,178.8,190,202.5,215.4,227.8,241.5,255.6,269.2,284.1,299.4,314.2,4,7,8.9,11.9,13.8,15.7,18.7,20.6,22.5,25.5,27.4,29.3,32.3,34.2,37.2,39.1,41,44,45.9,47.8,50.8,52.7,54.6,57.6,59.5,62.5,64.4,66.3,69.3,71.2,73.1,76.1,78,79.9,82.9,84.8,87.8,89.7,91.6,94.6]
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "boxen",
+            "x": "kind",
+            "y": "y",
+            "depth": "proportion",
+            "data": "spread",
+            "outlierProportion": 0.007
+          }
+        ],
+        "locale": "en-US"
+      },
+      "other": {
+        "data": {
+          "spread": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m"],
+              "y": [10,10.5,11.4,11.8,13.5,15.6,17.2,20.1,23.4,26.2,30.3,34.8,38.8,44.1,49.8,55,61.5,68.4,74.8,82.5,90.6,98.2,107.1,116.4,125.2,135.3,145.8,155.8,167.1,178.8,190,202.5,215.4,227.8,241.5,255.6,269.2,284.1,299.4,314.2,4,7,8.9,11.9,13.8,15.7,18.7,20.6,22.5,25.5,27.4,29.3,32.3,34.2,37.2,39.1,41,44,45.9,47.8,50.8,52.7,54.6,57.6,59.5,62.5,64.4,66.3,69.3,71.2,73.1,76.1,78,79.9,82.9,84.8,87.8,89.7,91.6,94.6]
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "boxen",
+            "x": "kind",
+            "y": "y",
+            "depth": "proportion",
+            "data": "spread",
+            "outlierProportion": 0.05
+          }
+        ],
+        "locale": "en-US"
+      }
+    },
+    {
+      "name": "default.boxen.trust-alpha",
+      "option": "trustAlpha",
+      "omitted": {
+        "data": {
+          "spread": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m"],
+              "y": [10,10.5,11.4,11.8,13.5,15.6,17.2,20.1,23.4,26.2,30.3,34.8,38.8,44.1,49.8,55,61.5,68.4,74.8,82.5,90.6,98.2,107.1,116.4,125.2,135.3,145.8,155.8,167.1,178.8,190,202.5,215.4,227.8,241.5,255.6,269.2,284.1,299.4,314.2,4,7,8.9,11.9,13.8,15.7,18.7,20.6,22.5,25.5,27.4,29.3,32.3,34.2,37.2,39.1,41,44,45.9,47.8,50.8,52.7,54.6,57.6,59.5,62.5,64.4,66.3,69.3,71.2,73.1,76.1,78,79.9,82.9,84.8,87.8,89.7,91.6,94.6]
+            }
+          }
+        },
+        "marks": [{"type":"boxen","x":"kind","y":"y","depth":"trustworthy","data":"spread"}],
+        "locale": "en-US"
+      },
+      "given": {
+        "data": {
+          "spread": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m"],
+              "y": [10,10.5,11.4,11.8,13.5,15.6,17.2,20.1,23.4,26.2,30.3,34.8,38.8,44.1,49.8,55,61.5,68.4,74.8,82.5,90.6,98.2,107.1,116.4,125.2,135.3,145.8,155.8,167.1,178.8,190,202.5,215.4,227.8,241.5,255.6,269.2,284.1,299.4,314.2,4,7,8.9,11.9,13.8,15.7,18.7,20.6,22.5,25.5,27.4,29.3,32.3,34.2,37.2,39.1,41,44,45.9,47.8,50.8,52.7,54.6,57.6,59.5,62.5,64.4,66.3,69.3,71.2,73.1,76.1,78,79.9,82.9,84.8,87.8,89.7,91.6,94.6]
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "boxen",
+            "x": "kind",
+            "y": "y",
+            "depth": "trustworthy",
+            "data": "spread",
+            "trustAlpha": 0.05
+          }
+        ],
+        "locale": "en-US"
+      },
+      "other": {
+        "data": {
+          "spread": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","k","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m","m"],
+              "y": [10,10.5,11.4,11.8,13.5,15.6,17.2,20.1,23.4,26.2,30.3,34.8,38.8,44.1,49.8,55,61.5,68.4,74.8,82.5,90.6,98.2,107.1,116.4,125.2,135.3,145.8,155.8,167.1,178.8,190,202.5,215.4,227.8,241.5,255.6,269.2,284.1,299.4,314.2,4,7,8.9,11.9,13.8,15.7,18.7,20.6,22.5,25.5,27.4,29.3,32.3,34.2,37.2,39.1,41,44,45.9,47.8,50.8,52.7,54.6,57.6,59.5,62.5,64.4,66.3,69.3,71.2,73.1,76.1,78,79.9,82.9,84.8,87.8,89.7,91.6,94.6]
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "boxen",
+            "x": "kind",
+            "y": "y",
+            "depth": "trustworthy",
+            "data": "spread",
+            "trustAlpha": 0.001
+          }
+        ],
+        "locale": "en-US"
+      }
+    },
+    {
+      "name": "default.violin.inner",
+      "option": "inner",
+      "omitted": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"violin","x":"kind","y":"y","data":"samples"}],
+        "locale": "en-US"
+      },
+      "given": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"violin","x":"kind","y":"y","data":"samples","inner":"box"}],
+        "locale": "en-US"
+      },
+      "other": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"violin","x":"kind","y":"y","data":"samples","inner":"none"}],
+        "locale": "en-US"
+      }
+    },
+    {
+      "name": "default.histogram.normalize",
+      "option": "normalize",
+      "omitted": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"histogram","x":"y","data":"samples"}],
+        "locale": "en-US"
+      },
+      "given": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"histogram","x":"y","data":"samples","normalize":"count"}],
+        "locale": "en-US"
+      },
+      "other": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"histogram","x":"y","data":"samples","normalize":"percent"}],
+        "locale": "en-US"
+      }
+    },
+    {
+      "name": "default.histogram.element",
+      "option": "element",
+      "omitted": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"histogram","x":"y","data":"samples"}],
+        "locale": "en-US"
+      },
+      "given": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"histogram","x":"y","data":"samples","element":"bars"}],
+        "locale": "en-US"
+      },
+      "other": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"histogram","x":"y","data":"samples","element":"step"}],
+        "locale": "en-US"
+      }
+    },
+    {
+      "name": "default.pie.inner-radius",
+      "option": "innerRadius",
+      "omitted": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"pie","category":"category","value":"y","data":"samples"}],
+        "locale": "en-US"
+      },
+      "given": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"pie","category":"category","value":"y","data":"samples","innerRadius":0}],
+        "locale": "en-US"
+      },
+      "other": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"pie","category":"category","value":"y","data":"samples","innerRadius":0.5}],
+        "locale": "en-US"
+      }
+    },
+    {
+      "name": "default.pie.sort",
+      "option": "sort",
+      "omitted": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"pie","category":"category","value":"y","data":"samples"}],
+        "locale": "en-US"
+      },
+      "given": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"pie","category":"category","value":"y","data":"samples","sort":"value"}],
+        "locale": "en-US"
+      },
+      "other": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"pie","category":"category","value":"y","data":"samples","sort":"input"}],
+        "locale": "en-US"
+      }
+    },
+    {
+      "name": "default.funnel.sort",
+      "option": "sort",
+      "omitted": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"funnel","category":"category","value":"y","data":"samples"}],
+        "locale": "en-US"
+      },
+      "given": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"funnel","category":"category","value":"y","data":"samples","sort":"input"}],
+        "locale": "en-US"
+      },
+      "other": {
+        "data": {
+          "samples": {
+            "columns": {
+              "kind": ["k","k","k","k","k","k","m","m","m","m","m","m"],
+              "category": ["a","b","c","a","b","c","a","b","c","a","b","c"],
+              "y": [2,4,3,20,40,30,5,7,6,11,13,90]
+            }
+          }
+        },
+        "marks": [{"type":"funnel","category":"category","value":"y","data":"samples","sort":"value"}],
+        "locale": "en-US"
+      }
+    },
+    {
+      "name": "default.graph.layout",
+      "option": "layout",
+      "omitted": {
+        "data": {"links":{"columns":{"source":["a","a","b","c","d"],"target":["b","c","d","d","e"]}}},
+        "marks": [{"type":"graph","source":"source","target":"target","data":"links"}],
+        "locale": "en-US"
+      },
+      "given": {
+        "data": {"links":{"columns":{"source":["a","a","b","c","d"],"target":["b","c","d","d","e"]}}},
+        "marks": [{"type":"graph","source":"source","target":"target","data":"links","layout":"force"}],
+        "locale": "en-US"
+      },
+      "other": {
+        "data": {"links":{"columns":{"source":["a","a","b","c","d"],"target":["b","c","d","d","e"]}}},
+        "marks": [{"type":"graph","source":"source","target":"target","data":"links","layout":"circular"}],
+        "locale": "en-US"
+      }
+    },
+    {
+      "name": "default.graph.labels",
+      "option": "labels",
+      "omitted": {
+        "data": {"links":{"columns":{"source":["a","a","b","c","d"],"target":["b","c","d","d","e"]}}},
+        "marks": [{"type":"graph","source":"source","target":"target","data":"links"}],
+        "locale": "en-US"
+      },
+      "given": {
+        "data": {"links":{"columns":{"source":["a","a","b","c","d"],"target":["b","c","d","d","e"]}}},
+        "marks": [{"type":"graph","source":"source","target":"target","data":"links","labels":true}],
+        "locale": "en-US"
+      },
+      "other": {
+        "data": {"links":{"columns":{"source":["a","a","b","c","d"],"target":["b","c","d","d","e"]}}},
+        "marks": [{"type":"graph","source":"source","target":"target","data":"links","labels":false}],
+        "locale": "en-US"
+      }
+    },
+    {
+      "name": "default.heatmap.week-start",
+      "option": "weekStart",
+      "omitted": {
+        "data": {
+          "days": {
+            "columns": {
+              "day": {
+                "type": "time",
+                "values": ["2026-01-05","2026-01-06","2026-01-07","2026-01-12","2026-01-13","2026-01-14"]
+              },
+              "y": [2,4,3,20,40,30]
+            }
+          }
+        },
+        "marks": [{"type":"heatmap","date":"day","color":"y","data":"days"}],
+        "locale": "en-US"
+      },
+      "given": {
+        "data": {
+          "days": {
+            "columns": {
+              "day": {
+                "type": "time",
+                "values": ["2026-01-05","2026-01-06","2026-01-07","2026-01-12","2026-01-13","2026-01-14"]
+              },
+              "y": [2,4,3,20,40,30]
+            }
+          }
+        },
+        "marks": [{"type":"heatmap","date":"day","color":"y","data":"days","weekStart":"mon"}],
+        "locale": "en-US"
+      },
+      "other": {
+        "data": {
+          "days": {
+            "columns": {
+              "day": {
+                "type": "time",
+                "values": ["2026-01-05","2026-01-06","2026-01-07","2026-01-12","2026-01-13","2026-01-14"]
+              },
+              "y": [2,4,3,20,40,30]
+            }
+          }
+        },
+        "marks": [{"type":"heatmap","date":"day","color":"y","data":"days","weekStart":"sun"}],
+        "locale": "en-US"
+      }
+    },
+    {
+      "name": "default.chart.time-zone",
+      "option": "timeZone",
+      "omitted": {
+        "data": {
+          "days": {
+            "columns": {
+              "day": {
+                "type": "time",
+                "values": ["2026-01-05","2026-01-06","2026-01-07","2026-01-12","2026-01-13","2026-01-14"]
+              },
+              "y": [2,4,3,20,40,30]
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"day","y":"y","data":"days"}],
+        "locale": "en-US"
+      },
+      "given": {
+        "data": {
+          "days": {
+            "columns": {
+              "day": {
+                "type": "time",
+                "values": ["2026-01-05","2026-01-06","2026-01-07","2026-01-12","2026-01-13","2026-01-14"]
+              },
+              "y": [2,4,3,20,40,30]
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"day","y":"y","data":"days"}],
+        "locale": "en-US",
+        "timeZone": "local"
+      },
+      "other": {
+        "data": {
+          "days": {
+            "columns": {
+              "day": {
+                "type": "time",
+                "values": ["2026-01-05","2026-01-06","2026-01-07","2026-01-12","2026-01-13","2026-01-14"]
+              },
+              "y": [2,4,3,20,40,30]
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"day","y":"y","data":"days"}],
+        "locale": "en-US",
+        "timeZone": "Asia/Kathmandu"
+      }
+    }
+  ]
+}

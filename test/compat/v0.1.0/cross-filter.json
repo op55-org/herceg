@@ -1,0 +1,231 @@
+{
+  "about": "The data guide's cross-filtered dashboard (packages/herceg/test/fixtures/cross-filter.json), its four panels over one table of sales and one selection store: each panel's view leaves out its own channel, and groups its rows. Each step sets the store's channels (a condition, where, or rows), and each panel's view then shows the rows of sales listed (shown) and its groups table these rows, in the order their keys first appeared. The grid channel is one no spec names, made after the specs loaded.",
+  "sales": {
+    "time": {
+      "type": "time",
+      "values": ["2025-01-30T00:00:00.000Z","2025-01-30T00:00:00.000Z","2025-01-30T00:00:00.000Z","2025-01-30T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-02-01T00:00:00.000Z","2025-02-01T00:00:00.000Z","2025-02-01T00:00:00.000Z","2025-02-01T00:00:00.000Z"]
+    },
+    "region": ["North","South","East","West","North","South","East","West","North","South","East","West"],
+    "month": ["Jan","Jan","Jan","Jan","Jan","Jan","Jan","Jan","Feb","Feb","Feb","Feb"],
+    "revenue": [10,20,30,40,11,21,31,41,12,22,32,42],
+    "orders": [1,2,3,4,3,4,5,6,5,6,7,8]
+  },
+  "panels": {
+    "revenue": {
+      "version": 1,
+      "data": {
+        "sales": {
+          "columns": {
+            "time": {
+              "type": "time",
+              "values": ["2025-01-30T00:00:00.000Z","2025-01-30T00:00:00.000Z","2025-01-30T00:00:00.000Z","2025-01-30T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-02-01T00:00:00.000Z","2025-02-01T00:00:00.000Z","2025-02-01T00:00:00.000Z","2025-02-01T00:00:00.000Z"]
+            },
+            "region": ["North","South","East","West","North","South","East","West","North","South","East","West"],
+            "month": ["Jan","Jan","Jan","Jan","Jan","Jan","Jan","Jan","Feb","Feb","Feb","Feb"],
+            "revenue": [10,20,30,40,11,21,31,41,12,22,32,42],
+            "orders": [1,2,3,4,3,4,5,6,5,6,7,8]
+          }
+        },
+        "shown": {"source":"sales","view":{"selection":{"excluding":"revenue"}}}
+      },
+      "marks": [{"type":"line","data":"shown","x":"time","y":"revenue","color":"region"}],
+      "interaction": {"brush":"x"},
+      "rowSelection": {"data":"sales","channel":"revenue","events":["brush"]}
+    },
+    "orders": {
+      "version": 1,
+      "data": {
+        "sales": {
+          "columns": {
+            "time": {
+              "type": "time",
+              "values": ["2025-01-30T00:00:00.000Z","2025-01-30T00:00:00.000Z","2025-01-30T00:00:00.000Z","2025-01-30T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-02-01T00:00:00.000Z","2025-02-01T00:00:00.000Z","2025-02-01T00:00:00.000Z","2025-02-01T00:00:00.000Z"]
+            },
+            "region": ["North","South","East","West","North","South","East","West","North","South","East","West"],
+            "month": ["Jan","Jan","Jan","Jan","Jan","Jan","Jan","Jan","Feb","Feb","Feb","Feb"],
+            "revenue": [10,20,30,40,11,21,31,41,12,22,32,42],
+            "orders": [1,2,3,4,3,4,5,6,5,6,7,8]
+          }
+        },
+        "shown": {"source":"sales","view":{"selection":{"excluding":"orders"}}},
+        "byDay": {"source":"shown","groups":{"by":["time"],"ops":{"orders":{"op":"sum","field":"orders"}}}}
+      },
+      "marks": [{"type":"line","data":"byDay","x":"time","y":"orders"}],
+      "interaction": {"brush":"x"},
+      "rowSelection": {"data":"sales","channel":"orders","events":["brush"]}
+    },
+    "regions": {
+      "version": 1,
+      "data": {
+        "sales": {
+          "columns": {
+            "time": {
+              "type": "time",
+              "values": ["2025-01-30T00:00:00.000Z","2025-01-30T00:00:00.000Z","2025-01-30T00:00:00.000Z","2025-01-30T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-02-01T00:00:00.000Z","2025-02-01T00:00:00.000Z","2025-02-01T00:00:00.000Z","2025-02-01T00:00:00.000Z"]
+            },
+            "region": ["North","South","East","West","North","South","East","West","North","South","East","West"],
+            "month": ["Jan","Jan","Jan","Jan","Jan","Jan","Jan","Jan","Feb","Feb","Feb","Feb"],
+            "revenue": [10,20,30,40,11,21,31,41,12,22,32,42],
+            "orders": [1,2,3,4,3,4,5,6,5,6,7,8]
+          }
+        },
+        "shown": {"source":"sales","view":{"selection":{"excluding":"regions"}}},
+        "byRegion": {
+          "source": "shown",
+          "groups": {"by":["region"],"ops":{"revenue":{"op":"sum","field":"revenue"}}}
+        }
+      },
+      "x": {"domain":["North","South","East","West"]},
+      "marks": [{"type":"bar","data":"byRegion","x":"region","y":"revenue","color":"region"}],
+      "interaction": {"select":"items"},
+      "rowSelection": {"data":"sales","channel":"regions","events":["click"]}
+    },
+    "months": {
+      "version": 1,
+      "data": {
+        "sales": {
+          "columns": {
+            "time": {
+              "type": "time",
+              "values": ["2025-01-30T00:00:00.000Z","2025-01-30T00:00:00.000Z","2025-01-30T00:00:00.000Z","2025-01-30T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-01-31T00:00:00.000Z","2025-02-01T00:00:00.000Z","2025-02-01T00:00:00.000Z","2025-02-01T00:00:00.000Z","2025-02-01T00:00:00.000Z"]
+            },
+            "region": ["North","South","East","West","North","South","East","West","North","South","East","West"],
+            "month": ["Jan","Jan","Jan","Jan","Jan","Jan","Jan","Jan","Feb","Feb","Feb","Feb"],
+            "revenue": [10,20,30,40,11,21,31,41,12,22,32,42],
+            "orders": [1,2,3,4,3,4,5,6,5,6,7,8]
+          }
+        },
+        "shown": {"source":"sales","view":{"selection":{"excluding":"months"}}},
+        "byMonth": {
+          "source": "shown",
+          "groups": {"by":["month"],"ops":{"revenue":{"op":"sum","field":"revenue"}}}
+        }
+      },
+      "marks": [{"type":"bar","data":"byMonth","x":"month","y":"revenue"}],
+      "interaction": {"select":"items"},
+      "rowSelection": {"data":"sales","channel":"months","events":["click"]}
+    }
+  },
+  "steps": [
+    {
+      "channels": {},
+      "panels": {
+        "revenue": {"shown":[0,1,2,3,4,5,6,7,8,9,10,11]},
+        "orders": {
+          "shown": [0,1,2,3,4,5,6,7,8,9,10,11],
+          "byDay": [
+            {"time":1738195200000,"orders":10},
+            {"time":1738281600000,"orders":18},
+            {"time":1738368000000,"orders":26}
+          ]
+        },
+        "regions": {
+          "shown": [0,1,2,3,4,5,6,7,8,9,10,11],
+          "byRegion": [
+            {"region":"North","revenue":33},
+            {"region":"South","revenue":63},
+            {"region":"East","revenue":93},
+            {"region":"West","revenue":123}
+          ]
+        },
+        "months": {
+          "shown": [0,1,2,3,4,5,6,7,8,9,10,11],
+          "byMonth": [{"month":"Jan","revenue":204},{"month":"Feb","revenue":108}]
+        }
+      }
+    },
+    {
+      "channels": {
+        "revenue": {
+          "where": ["and",[">=",["field","time"],1738281600000],["<=",["field","time"],1738368000000]]
+        }
+      },
+      "panels": {
+        "revenue": {"shown":[0,1,2,3,4,5,6,7,8,9,10,11]},
+        "orders": {
+          "shown": [4,5,6,7,8,9,10,11],
+          "byDay": [{"time":1738281600000,"orders":18},{"time":1738368000000,"orders":26}]
+        },
+        "regions": {
+          "shown": [4,5,6,7,8,9,10,11],
+          "byRegion": [
+            {"region":"North","revenue":23},
+            {"region":"South","revenue":43},
+            {"region":"East","revenue":63},
+            {"region":"West","revenue":83}
+          ]
+        },
+        "months": {
+          "shown": [4,5,6,7,8,9,10,11],
+          "byMonth": [{"month":"Jan","revenue":104},{"month":"Feb","revenue":108}]
+        }
+      }
+    },
+    {
+      "channels": {
+        "revenue": {
+          "where": ["and",[">=",["field","time"],1738281600000],["<=",["field","time"],1738368000000]]
+        },
+        "regions": {"where":["==",["field","region"],"North"]}
+      },
+      "panels": {
+        "revenue": {"shown":[0,4,8]},
+        "orders": {
+          "shown": [4,8],
+          "byDay": [{"time":1738281600000,"orders":3},{"time":1738368000000,"orders":5}]
+        },
+        "regions": {
+          "shown": [4,5,6,7,8,9,10,11],
+          "byRegion": [
+            {"region":"North","revenue":23},
+            {"region":"South","revenue":43},
+            {"region":"East","revenue":63},
+            {"region":"West","revenue":83}
+          ]
+        },
+        "months": {"shown":[4,8],"byMonth":[{"month":"Jan","revenue":11},{"month":"Feb","revenue":12}]}
+      }
+    },
+    {
+      "channels": {
+        "revenue": {
+          "where": ["and",[">=",["field","time"],1738281600000],["<=",["field","time"],1738368000000]]
+        },
+        "regions": {"where":["==",["field","region"],"North"]},
+        "grid": {"rows":[0,1,5,6,9]}
+      },
+      "panels": {
+        "revenue": {"shown":[0]},
+        "orders": {"shown":[],"byDay":[]},
+        "regions": {
+          "shown": [5,6,9],
+          "byRegion": [{"region":"South","revenue":43},{"region":"East","revenue":31}]
+        },
+        "months": {"shown":[],"byMonth":[]}
+      }
+    },
+    {
+      "channels": {"grid":{"rows":[0,1,5,6,9]}},
+      "panels": {
+        "revenue": {"shown":[0,1,5,6,9]},
+        "orders": {
+          "shown": [0,1,5,6,9],
+          "byDay": [
+            {"time":1738195200000,"orders":3},
+            {"time":1738281600000,"orders":9},
+            {"time":1738368000000,"orders":6}
+          ]
+        },
+        "regions": {
+          "shown": [0,1,5,6,9],
+          "byRegion": [
+            {"region":"North","revenue":10},
+            {"region":"South","revenue":63},
+            {"region":"East","revenue":31}
+          ]
+        },
+        "months": {"shown":[0,1,5,6,9],"byMonth":[{"month":"Jan","revenue":82},{"month":"Feb","revenue":22}]}
+      }
+    }
+  ]
+}
