@@ -62,6 +62,17 @@ const ms = (s: Summary) =>
 const mb = (bytes: number) => (bytes / 1e6).toFixed(bytes >= 1e7 ? 0 : 1);
 const kib = (bytes: number) => (bytes / 1024).toFixed(1);
 
+/**
+ * What a cell says for a row without a measurement: the run failed, the
+ * result failed its check, or the library has no such chart.
+ */
+const unmeasured = (row: Row | undefined) =>
+  row?.reason?.startsWith("error")
+    ? "error"
+    : row?.reason?.startsWith("incorrect")
+      ? "incorrect"
+      : "n/a";
+
 function find(scenario: string, library: string, results = browser): Row | undefined {
   return results.results.find((row) => row.scenario === scenario && row.library === library);
 }
@@ -74,6 +85,9 @@ function table(header: string[], rows: string[][]): string {
     ...rows.map(line),
   ].join("\n");
 }
+
+/** Hover rows timed move by move; a sustained trace (`hover-trace-`) is paced and reported apart. */
+const isHover = (id: string) => id.startsWith("hover-") && !id.startsWith("hover-trace-");
 
 const plusMinus = (s: Summary) => `${ms(s)} ± ${ms({ ...s, median: s.mad })}`;
 
@@ -112,7 +126,7 @@ function timingTable(scenarios: string[], metric: string, results = browser): st
     ...libraries.map((library) => {
       const row = find(id, library, results);
       if (!row) return "";
-      if (!row.supported) return row.reason?.startsWith("error") ? "error" : "n/a";
+      if (!row.supported) return unmeasured(row);
       const s = row.metrics[metric]?.summary;
       if (!s) return "";
       const cell = `${plusMinus(s)}${webglDone(row, metric)}`;
@@ -132,7 +146,7 @@ function orbitTable(results: BrowserResults): string {
     `${id} (${results.scenarios[id]?.description})`,
     ...libraries.map((library) => {
       const row = find(id, library, results);
-      if (!row?.supported) return row?.reason?.startsWith("error") ? "error" : "n/a";
+      if (!row?.supported) return unmeasured(row);
       const frames = row.metrics.frameInterval!;
       const missed = row.metrics.missedFrames!.summary.median;
       const late = `${missed} of ${frames.summary.n} late`;
@@ -150,7 +164,7 @@ function ingestTable(results = browser): string {
     `${id} (${results.scenarios[id]?.description})`,
     ...libraries.map((library) => {
       const row = find(id, library, results);
-      if (!row?.supported) return "n/a";
+      if (!row?.supported) return unmeasured(row);
       const frames = row.metrics.frameInterval!.summary as Summary & { p99: number };
       const dropped = row.metrics.droppedFrames!.summary.median;
       const rate = row.metrics.achievedRate!.summary.median;
@@ -212,7 +226,7 @@ function memoryTable(results = browser): string {
   const cells = (id: string, value: (row: Row) => string) =>
     libraries.map((library) => {
       const row = find(id, library, results);
-      if (!row?.supported) return row?.reason?.startsWith("error") ? "error" : "n/a";
+      if (!row?.supported) return unmeasured(row);
       return value(row);
     });
   const heap = scenarios.map((id) => [
@@ -302,7 +316,7 @@ function browserSection(results: BrowserResults): string {
     "",
     ingestTable(results),
     "",
-    timing((id) => id.startsWith("hover-"), "pointerToFrame"),
+    timing(isHover, "pointerToFrame"),
     "",
     timing((id) => id.startsWith("zoom-"), "viewportToFrame"),
     "",
@@ -360,6 +374,10 @@ function reactTable(react: BrowserResults): string {
     if (m.retainedBytes) {
       return `${mb(m.retainedBytes.summary.median)} MB heap, ${m.domNodes!.summary.median} nodes; first mount ${firstMount(row)}`;
     }
+    if (m.moveToShownFrame) {
+      const move = m.moveToShownFrame.summary;
+      return `${ms(move)} ms a move (p95 ${ms({ ...move, median: move.p95 })})`;
+    }
     if (m.droppedFrames) {
       return `${m.droppedFrames.summary.median} dropped, ${m.achievedRate!.summary.median.toFixed(0)} Hz`;
     }
@@ -409,10 +427,7 @@ const sections: Record<string, string> = {
     "tickToFrame",
   ),
   interaction: [
-    timingTable(
-      ids.filter((id) => id.startsWith("hover-")),
-      "pointerToFrame",
-    ),
+    timingTable(ids.filter(isHover), "pointerToFrame"),
     "",
     timingTable(
       ids.filter((id) => id.startsWith("zoom-")),

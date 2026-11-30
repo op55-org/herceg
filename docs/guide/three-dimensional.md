@@ -155,7 +155,7 @@ half a millisecond of JavaScript a frame. Edges are not antialiased.
 - several surfaces by their cells' depth, which can be wrong where they
   come close or cross.
 
-A 317 × 317 surface (100,000 cells) takes about 92 ms a turn on the CPU.
+A 317 × 317 surface (100,000 cells) takes about 83 ms a turn on the CPU.
 Exports show the starting camera of a standalone chart, or the current one
 of a mounted chart.
 

@@ -56,7 +56,7 @@ points and keeps every column's extremes, so peaks never disappear.
 - Reduction runs every frame over the rows in view, so zooming in shows
   more detail without any setting.
 - Whole columns and long-format series of 4,096 points or more keep a
-  min/max index, so zooming into ten million points takes about 1.5 ms.
+  min/max index, so zooming into ten million points takes about 1.4 ms.
 - Missing values split a line into runs reduced separately: data with very
   many gaps reduces less.
 - Dash patterns can shift slightly, since intermediate points are removed.
@@ -116,8 +116,8 @@ What stays incremental as rows arrive and leave a rolling window:
   indexes, series grouping, and areas stacked by series redo the rows from
   the first one a merge moved.
 
-A million-point rolling window takes about 1.5 ms per 10,000-point tick in
-Chrome, and a 15-series, 3,000-point line chart about 1.2 ms per tick (see
+A million-point rolling window takes about 1.2 ms per 10,000-point tick in
+Chrome, and a 15-series, 3,000-point line chart about 1.1 ms per tick (see
 [Streaming results](../comparison.md#streaming)).
 
 Areas stacked by a series field keep an edge for every layer at every x any
