@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RowSet } from "../../src/data/row-set.ts";
-import { table } from "../../src/data/table.ts";
+import { Table, table } from "../../src/data/table.ts";
 
 describe("row sets", () => {
   it("hold rows by identity as other rows are appended and dropped", () => {
@@ -44,6 +44,23 @@ describe("row sets", () => {
     expect(set.addAll([]).size).toBe(5);
     expect(() => set.addAll([3, 200])).toThrow(RangeError);
     expect(() => set.addAll([1.5])).toThrow(RangeError);
+  });
+
+  it("read each row's identity from its table, which need not follow positions", () => {
+    // Identities read through `identity` and `positionOf` (see `TableChange`),
+    // here twice the rows' positions.
+    class Spaced extends Table {
+      override identity(position: number): number {
+        return 2 * super.identity(position);
+      }
+      override positionOf(identity: number, generation: number): number {
+        return identity % 2 === 0 ? super.positionOf(identity / 2, generation) : -1;
+      }
+    }
+    const t = new Spaced({ x: Float64Array.from({ length: 10 }, (_, i) => i) });
+    const set = new RowSet(t).addRange(1, 3).addAll([7, 4]);
+    expect(Array.from(set.positions())).toEqual([1, 2, 4, 7]);
+    expect([set.has(2), set.has(3), set.has(7), set.size]).toEqual([true, false, true, 4]);
   });
 
   it("freeze in place: reads still follow the table, changes throw", () => {

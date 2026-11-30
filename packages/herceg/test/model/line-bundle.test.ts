@@ -111,3 +111,66 @@ it("keeps the brush's selection rules in the chart's own chunk, splitting none o
   );
   expect(holding).toEqual([main]);
 });
+
+// A module the controller shares with another lazy chunk is split out of
+// both into a chunk of its own, which the browser finds only once it has
+// the controller's: a second round trip before a chart's first hover.
+it.each([
+  ["a line chart", { entryPoints: [entry] }],
+  [
+    "a chart bound to a row selection",
+    {
+      stdin: {
+        resolveDir: import.meta.dirname,
+        contents: `
+          import { createChart, line, rowSelection, selectionStore, table, time } from "herceg";
+          export function render(element, x, y) {
+            const data = table({ t: time(x), v: y });
+            return createChart(element, {
+              marks: [line(data, { x: "t", y: "v" })],
+              interaction: { brush: "x" },
+              rowSelection: rowSelection({ store: selectionStore(data), channel: "focus" }),
+            });
+          }
+        `,
+      },
+    },
+  ],
+  [
+    "herceg/web",
+    {
+      entryPoints: [
+        resolve(import.meta.dirname, "../../../../benchmarks/src/size/entries/herceg-web.ts"),
+      ],
+    },
+  ],
+])("loads the interaction controller of %s in one request", async (_, source) => {
+  const result = await build({
+    ...source,
+    bundle: true,
+    minify: true,
+    format: "esm",
+    platform: "browser",
+    target: "es2022",
+    define: { "process.env.NODE_ENV": '"production"' },
+    alias: { herceg: index, "herceg/web": resolve(import.meta.dirname, "../../src/web.ts") },
+    outdir: "out",
+    entryNames: "entry",
+    splitting: true,
+    write: false,
+    metafile: true,
+  });
+  const outputs = result.metafile!.outputs;
+  const first = initialChunks(
+    outputs,
+    Object.keys(outputs).find((path) => path.endsWith("/entry.js"))!,
+  );
+  const controller = Object.keys(outputs).find((path) =>
+    outputs[path]!.entryPoint?.endsWith("/dom/interaction.ts"),
+  )!;
+  expect(controller).toBeDefined();
+  const waitsFor = outputs[controller]!.imports.filter(
+    (imported) => imported.kind === "import-statement" && !first.has(imported.path),
+  );
+  expect(waitsFor.map(({ path }) => modulesOf(outputs, path))).toEqual([]);
+});

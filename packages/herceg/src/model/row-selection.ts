@@ -24,9 +24,8 @@ import { placeAt, rowOf } from "../marks/series.ts";
 import type { SummaryBudget } from "../marks/summary-budget.ts";
 import { CLOUD_POINTS } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
-import type { BrushSpec, SelectionGesture } from "../spec/spec.ts";
+import type { BrushOptions, BrushSpec, SelectionGesture } from "../spec/spec.ts";
 import type { ChartSelection, ItemSelection, Phase, SeriesSelection } from "../spec/state.ts";
-import { shapeOf } from "./bindings.ts";
 import { conditionsOf } from "./conditions.ts";
 import { GUIDE_KIT } from "./guides.ts";
 import { Highlighter, type HighlightKit, highlights } from "./highlight.ts";
@@ -539,6 +538,16 @@ function brushesOver(mark: Mark, config: ChartConfig): [BrushSpec, string][] {
       found.push([brush, own?.brush ? `${panels.path(i)}.interaction.brush` : "interaction.brush"]);
   }
   return found;
+}
+
+/**
+ * A brush's shape, as `interaction.brush` gives it alone or with its
+ * settings. The controller has its own (model/bindings.ts): importing that
+ * here would put bindings in a chunk of their own, which the controller's
+ * chunk then waits for before a chart's first hover.
+ */
+function shapeOf(brush: BrushSpec | BrushOptions | undefined): BrushSpec | undefined {
+  return typeof brush === "object" ? brush.shape : brush;
 }
 
 /** Brushes along an axis of a summary's statistics, and lassos over summaries, select no rows yet. */

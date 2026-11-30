@@ -237,7 +237,7 @@ export function gridSection(results: GridResults): string {
       [["memory", "mounted", process]],
     ),
     grid(
-      "Heap kept 1 s after destroying the grid (after one mount / after five more); growth per further mount; kept after releasing the data too",
+      "Heap kept 1 s after destroying the grid (after one mount / after five more); growth per mount over five more, the engine's warm-up included; kept after releasing the data too",
       [["memory", "destroy and remount", lifecycle]],
     ),
   ].filter((section) => section !== "");

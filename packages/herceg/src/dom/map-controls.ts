@@ -14,7 +14,7 @@
 // the panel the keyboard reads.
 
 import type { LayoutResult, PlaneView } from "../marks/layout-mark.ts";
-import { type Binding, shapeOf } from "../model/bindings.ts";
+import type { Binding } from "../model/bindings.ts";
 import type { ItemPanel } from "../model/item-views.ts";
 import type { ChangeCause } from "../model/model.ts";
 import type { Rect, Scene } from "../scene/scene.ts";
@@ -191,9 +191,12 @@ export class Controls implements ChartControls {
     return {
       zooms: !!zoom,
       pans: pan === undefined ? !!zoom : pan !== false,
-      // A binding of its own may brush too, which on a plane lassos.
+      // A binding of its own may brush too, which on a plane lassos. The
+      // shape is read here rather than with bindings.ts's shapeOf, whose
+      // import would put bindings in a chunk the controller waits for.
       lassos:
-        shapeOf(brush) === "lasso" || !!bindings?.some(({ action }) => action.type === "brush"),
+        (typeof brush === "object" ? brush.shape : brush) === "lasso" ||
+        !!bindings?.some(({ action }) => action.type === "brush"),
     };
   }
 

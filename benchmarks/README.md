@@ -953,7 +953,15 @@ include the check, whose cost is recorded as `checkTime`, and `frames`
 records how many frames an operation took (Glide, which redraws after a
 scroll in a React update, takes two). Between samples the harness collects
 garbage and pauses, so measurements start idle; paced scenarios run with
-vsync.
+vsync. A call that takes well under a millisecond reads several times
+longer that way than called back to back: the first call after a
+collection is slower, and so is a call after a pause, likely as the
+processor's clock drops while idle (busy work just before the call takes
+most of that back). Herceg's grid selects half of 100k sorted rows in
+about 0.25 ms back to back, 1 ms right after a collection, and 3 to 5 ms
+after a collection, a frame, and the pause (Apple M6, Chrome 158).
+Times inside such calls are latencies under those conditions, the same for
+every grid, as a click after a pause meets them; they are not throughput.
 
 | Operation | Measures |
 | --- | --- |
@@ -1085,10 +1093,20 @@ from the rows held, as Herceg's are.
 Heap readings are the chart suite's, one fresh page per sample. Reserved
 growth is the heap V8 committed while mounting, without collecting. The
 heap a second after destroying a grid, and after rounds of five more
-mounts, shows what a library keeps once destroyed. `rendererBytes` and
-`gpuBytes` span mounting the grid, as for charts; a DOM grid's GPU memory
-is its cells' compositor tiles, Glide's its canvas. The ratios over the
-fixture's bytes are defined in "Memory amplification".
+mounts, shows what a library keeps once destroyed. Growth per mount is
+what the second round of five adds over the first, a fifth of it. Over
+those mounts (the 7th to the 11th) it includes the engine's warm-up: V8
+compiles the mounting code's hot functions then, and keeps the machine
+code and feedback in the heap. At 10,000 rows every grid measured adds 35
+to 100 KB a mount over that round, and under 10 KB a mount after the 15th.
+In heap snapshots of Herceg's grid, the round adds 238 KB, 225 KB of it
+code and 1.2 KB JavaScript objects, and the 16th to the 151st mounts add
+0.6 KB a mount, no JavaScript objects among it; over 600 mounts the heap
+grows 0.2 KB a mount from the 50th. A leak would instead keep growing
+round after round. `rendererBytes` and `gpuBytes` span mounting the grid,
+as for charts; a DOM grid's GPU memory is its cells' compositor tiles,
+Glide's its canvas. The ratios over the fixture's bytes are defined in
+"Memory amplification".
 
 ### Configurations
 
