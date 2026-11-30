@@ -1,6 +1,6 @@
 {
   "name": "@herceg/react",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "React components for herceg charts.",
   "license": "MIT",
   "repository": {
@@ -54,7 +54,7 @@
     "test:browser": "node ../../scripts/contracts/run.mjs react -- vitest run"
   },
   "dependencies": {
-    "herceg": "0.0.0"
+    "herceg": "0.1.0"
   },
   "peerDependencies": {
     "react": ">=19",

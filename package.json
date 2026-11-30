@@ -30,7 +30,7 @@
     "bench:express": "cd python && uv run --group dev python ../benchmarks/python/express.py",
     "build:python": "node python/js/build.mjs",
     "test:python": "npm run build:python && cd python && node ../scripts/contracts/run.mjs python -- uv run --group dev pytest",
-    "lint:python": "cd python && uv run --group dev ruff check src tests examples web-test ../docs/gallery/python ../scripts/gallery_python.py && uv run --group dev ruff format --check src tests examples web-test ../docs/gallery/python ../scripts/gallery_python.py && uv run --group dev mypy",
+    "lint:python": "cd python && uv run --group dev ruff check src tests examples web-test ../docs/gallery/python ../scripts/gallery_python.py ../scripts/freeze_compat.py && uv run --group dev ruff format --check src tests examples web-test ../docs/gallery/python ../scripts/gallery_python.py ../scripts/freeze_compat.py && uv run --group dev mypy",
     "test:package": "node scripts/test-package.mjs",
     "test:python-package": "node scripts/test-python-package.mjs",
     "test:python-web": "npm run build:python && node scripts/contracts/run.mjs python-web -- vitest run --config python/web-test/vitest.config.ts",

@@ -1,0 +1,16 @@
+{
+  "release": "0.1.0",
+  "about": "What herceg 0.1.0 wrote and read, frozen at its release candidate by scripts/freeze-compat.mjs, which never runs in CI. Every later release replays it (docs/compatibility.md, \"How the promise is tested\"). Each file says what its items hold and expect; promised says whether docs/compatibility.md promises what it holds, and the replay names which suites read it.",
+  "files": {
+    "rows.json": {"promised":true},
+    "contracts.json": {"promised":true},
+    "python.json": {"promised":true},
+    "cross-filter.json": {"promised":true},
+    "defaults.json": {"promised":true},
+    "columns.json": {"promised":true},
+    "additions.json": {"promised":true},
+    "payloads.json": {"promised":true},
+    "fragment.html": {"promised":false},
+    "events.json": {"promised":false}
+  }
+}

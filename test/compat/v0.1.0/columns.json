@@ -1,0 +1,128 @@
+{
+  "about": "One spec of each column form, with its buffers (base64): each table's fields read these values (epoch milliseconds for times, null for missing values; a geometry column its rows' shape codes, and its shapes as given).",
+  "items": [
+    {
+      "name": "binary",
+      "spec": {
+        "data": {
+          "d": {
+            "columns": {
+              "float64": {"type":"number","dtype":"float64","buffer":0},
+              "float32": {"type":"number","dtype":"float32","buffer":1},
+              "int32": {"type":"number","dtype":"int32","buffer":2},
+              "uint32": {"type":"number","dtype":"uint32","buffer":3},
+              "int16": {"type":"number","dtype":"int16","buffer":4},
+              "uint16": {"type":"number","dtype":"uint16","buffer":5},
+              "int8": {"type":"number","dtype":"int8","buffer":6},
+              "uint8": {"type":"number","dtype":"uint8","buffer":7},
+              "time": {"type":"time","dtype":"float64","buffer":8}
+            }
+          }
+        },
+        "marks": [{"type":"line","data":"d","x":"time","y":"float64"}]
+      },
+      "values": {
+        "float64": [1.5,null,-2.25],
+        "float32": [0.5,null,4],
+        "int32": [-2000000000,0,7],
+        "uint32": [4000000000,1,2],
+        "int16": [-300,0,300],
+        "uint16": [65000,1,2],
+        "int8": [-100,0,100],
+        "uint8": [255,0,1],
+        "time": [1767571200000,null,1767787200000]
+      },
+      "buffers": ["AAAAAAAA+D8AAAAAAAD4fwAAAAAAAALA","AAAAPwAAwH8AAIBA","AGzKiAAAAAAHAAAA","AChr7gEAAAACAAAA","1P4AACwB","6P0BAAIA","nABk","/wAB","AACAQbe4eUIAAAAAAAD4fwAA4D+FuXlC"]
+    },
+    {
+      "name": "category",
+      "spec": {
+        "data": {
+          "d": {
+            "columns": {
+              "buffered": {"type":"category","codes":0,"dictionary":["api","web"]},
+              "inline": {"type":"category","codes":[1,1,-1,0],"dictionary":["eu","us"]},
+              "strings": ["eu",null,"us","eu"],
+              "v": [1,2,3,4]
+            }
+          }
+        },
+        "marks": [{"type":"bar","data":"d","x":"buffered","y":"v"}]
+      },
+      "values": {
+        "buffered": ["api","web","web",null],
+        "inline": ["us","us",null,"eu"],
+        "strings": ["eu",null,"us","eu"],
+        "v": [1,2,3,4]
+      },
+      "buffers": ["AAAAAAEAAAABAAAA/////w=="]
+    },
+    {
+      "name": "time",
+      "spec": {
+        "data": {
+          "d": {
+            "columns": {
+              "when": {
+                "type": "time",
+                "values": ["2026-01-05","2026-01-05T12:30:00Z","2026-01-05T12:30:00+05:45",1767636000000,null]
+              },
+              "v": [1,2,3,4,5]
+            }
+          }
+        },
+        "marks": [{"type":"point","data":"d","x":"when","y":"v"}]
+      },
+      "values": {"when":[1767571200000,1767616200000,1767595500000,1767636000000,null],"v":[1,2,3,4,5]},
+      "buffers": []
+    },
+    {
+      "name": "geometry",
+      "spec": {
+        "data": {
+          "d": {
+            "columns": {
+              "name": ["east","none","west"],
+              "value": [7,0,3],
+              "shape": {
+                "type": "geometry",
+                "coordinates": 0,
+                "ringOffsets": 1,
+                "polygonOffsets": 2,
+                "geometryOffsets": [0,1,2],
+                "codes": 3
+              }
+            }
+          }
+        },
+        "marks": [{"type":"geoshape","data":"d","labelField":"name","color":"value"}]
+      },
+      "values": {"name":["east","none","west"],"value":[7,0,3],"shape":[1,-1,0]},
+      "shapes": {
+        "coordinates": [0,0,10,0,10,10,0,10,0,0,20,0,30,0,30,10,20,10,20,0],
+        "ringOffsets": [0,5,10],
+        "polygonOffsets": [0,1,2],
+        "geometryOffsets": [0,1,2]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAACRAAAAAAAAAAAAAAAAAAAAkQAAAAAAAACRAAAAAAAAAAAAAAAAAAAAkQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0QAAAAAAAAAAAAAAAAAAAPkAAAAAAAAAAAAAAAAAAAD5AAAAAAAAAJEAAAAAAAAA0QAAAAAAAACRAAAAAAAAANEAAAAAAAAAAAA==","AAAAAAUAAAAKAAAA","AAAAAAEAAAACAAAA","AQAAAP////8AAAAA"]
+    },
+    {
+      "name": "matrix",
+      "spec": {
+        "data": {
+          "d": {
+            "matrix": {"x":"x","y":"y"},
+            "columns": {
+              "x": [10,20,30],
+              "y": {"type":"number","dtype":"float64","buffer":0},
+              "z": {"type":"number","dtype":"float32","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"heatmap","data":"d","x":"x","y":"y","color":"z"}]
+      },
+      "values": {"x":[10,20,30,10,20,30],"y":[1,1,1,2,2,2],"z":[1,2,3,4,5,null]},
+      "buffers": ["AAAAAAAA8D8AAAAAAAAAQA==","AACAPwAAAEAAAEBAAACAQAAAoEAAAMB/"]
+    }
+  ]
+}

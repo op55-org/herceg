@@ -48,6 +48,7 @@ release, contract, and benchmark ones.
 | `python/` | The Python package, its JavaScript bundles (`python/js`), tests, and example apps |
 | `benchmarks/` | The benchmark harness, competitor adapters, and committed results |
 | `test/contracts/` | Capability and API contract declarations |
+| `test/compat/` | The corpus of what releases wrote and read, which every later release replays |
 | `scripts/` | Package, release, contract, and browser-test tooling |
 | `docs/` | The guides, architecture, comparison, and generated capability docs |
 | `tmp/` | Ignored scratch space |
@@ -91,6 +92,14 @@ holding the four `npm pack` tarballs).
 with the locked dependencies, and on the oldest supported (3.11) with the
 oldest NumPy the package allows (1.24) and the newest test libraries that
 take it.
+
+**The compatibility corpus.** `test/compat/v0.1.0/` holds what herceg
+0.1.0 wrote and read, each item with its expected outcome; the unit,
+browser, and Python suites replay it
+([Compatibility](compatibility.md#how-the-promise-is-tested)). It changes
+only on purpose: `node --experimental-strip-types
+scripts/freeze-compat.mjs --replace` writes it again (after `npm run
+build:python`, with Chrome installed), and refuses to run in CI.
 
 Visual and behavior tests live beside the code they test. Leak tests
 collect garbage through each engine's protocol and fail when an
