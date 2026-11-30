@@ -17,7 +17,7 @@ import {
   type RowsRequest,
   type RowsWindow,
 } from "../../src/grid/source.ts";
-import { collectGarbage } from "./helpers.ts";
+import { collectGarbage, collectUntilGone, whatHolds } from "./helpers.ts";
 
 const COMMAND = navigator.platform.startsWith("Mac") ? "Meta" : "Control";
 const HOSTS = ["web", "api", "db"];
@@ -384,6 +384,31 @@ describe("remote grids in the browser", () => {
       await collectGarbage();
     }
     expect([refs.grid.deref(), refs.model.deref()]).toEqual([undefined, undefined]);
+  });
+
+  it("let go of its model once destroyed, though the page keeps the notice's button", async () => {
+    // Mounted in a function of its own, so the test keeps no reference to them.
+    const { refs, button } = await (async () => {
+      const { source } = synthetic(1000, () => true);
+      const { grid, model } = mount(source);
+      await until(() => rows(grid)[0]!.state === "failed");
+      grids.splice(grids.indexOf(grid), 1);
+      models.splice(models.indexOf(model), 1);
+      const host = grid.root.parentElement!;
+      const button = grid.root.querySelector<HTMLButtonElement>(".hg-status button")!;
+      grid.destroy();
+      model.dispose();
+      host.remove();
+      return { refs: [new WeakRef(grid), new WeakRef(model)], button };
+    })();
+    await collectUntilGone(refs);
+    // Asked before the check reads them, which would hold them while asking.
+    const holders = await whatHolds(refs);
+    expect(
+      refs.map((ref) => ref.deref()),
+      holders,
+    ).toEqual([undefined, undefined]);
+    expect(button.textContent).toBe("Try again");
   });
 
   it("let go of a model no one keeps, though never disposed", async () => {

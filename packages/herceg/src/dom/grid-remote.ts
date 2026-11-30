@@ -63,6 +63,8 @@ class LoadingRows implements GridExtras {
   #scroller: HTMLElement | null = null;
   /** The height the notice was last given under the rows, in CSS pixels. */
   #room = 0;
+  /** Ended as the grid is destroyed: the page may keep the button, which must not keep the model. */
+  readonly #listening = new AbortController();
 
   constructor(document: Document, model: RemoteGridModel) {
     this.#model = model;
@@ -73,7 +75,7 @@ class LoadingRows implements GridExtras {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = "Try again";
-    button.addEventListener("click", () => {
+    const click = () => {
       // The button hides as rows load: the focus goes back to the grid, in
       // view (the grid shows its focused cell when it gets the focus), moved
       // before trying again. A refresh takes the focus to the header and back
@@ -97,7 +99,8 @@ class LoadingRows implements GridExtras {
       }
       model.retry();
       this.#scroller?.focus({ preventScroll: true });
-    });
+    };
+    button.addEventListener("click", click, { signal: this.#listening.signal });
     this.#button = button;
     notice.append(this.#text, button);
     this.#notice = notice;
@@ -105,6 +108,10 @@ class LoadingRows implements GridExtras {
 
   instructions(grouped: boolean): string {
     return grouped ? INSTRUCTIONS + GROUP_INSTRUCTIONS : INSTRUCTIONS;
+  }
+
+  destroy(): void {
+    this.#listening.abort();
   }
 
   rowCount(): number | null {

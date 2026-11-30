@@ -416,7 +416,7 @@ describe("gestures on a bar of groups through lineage", () => {
     () => {
       const { store, selection, model } = setup();
       store.set("regions", selectWhere(col("day").le(2)));
-      expect(selection.describe(model.config)).toBe("4 of 6 rows of sales selected.");
+      expect(selection.describe(model)).toBe("4 of 6 rows of sales selected.");
     },
     "says how many rows of the source the channel holds",
   );
@@ -521,7 +521,7 @@ describe("bindings through lineage", () => {
       );
       expect(lit(past.geometry())).toBe(false);
       expect(relationTo(target, source)!.byteLength).toBe(0);
-      expect(past.selection.describe(past.model.config)).toMatch(
+      expect(past.selection.describe(past.model)).toMatch(
         /stopped because its selection indexes passed the budget\.$/,
       );
       // Drawn again, its configuration made again, and clicked, it says no
@@ -573,7 +573,7 @@ describe("bindings through lineage", () => {
       expect(chart.errors[0]).toMatchObject({ code: "unsupported", phase: "render" });
       // Drawn as it is, saying why.
       expect(lit(drawn)).toBe(false);
-      expect(chart.selection.describe(chart.model.config)).toMatch(
+      expect(chart.selection.describe(chart.model)).toMatch(
         /stopped because its selection indexes passed the budget\.$/,
       );
       chart.geometry();
@@ -643,11 +643,13 @@ describe("bindings through lineage", () => {
       /^rowSelection budget: highlighting the chart's table through "sales" needs \d+\.\d MiB of indexes, past 0\.2 MiB \(16 bytes a row of "sales"\); /,
     );
     expect(chart.geometry().some((g) => g.key.includes("\u0001"))).toBe(false);
-    // A binding that draws nothing says so when made too, before any gesture.
+    // A binding that draws nothing says so when made too, before any gesture,
+    // and its chart's text says nothing of what it never drew.
     const none = mounted(marks, { store, channel: "c", lineage, effect: "none" });
     expect(none.errors).toHaveLength(1);
     expect(none.errors[0]).toMatchObject({ code: "unsupported", path: "rowSelection.budget" });
     expect(relationTo(groups, source)!.byteLength).toBe(0);
+    expect(none.selection.describe(none.model)).toBeUndefined();
   });
 
   contractTest(
@@ -1537,5 +1539,114 @@ describe("bindings through lineage, from review, round 4", () => {
     source.append(rows(10, 10_004));
     chart.geometry();
     expect(chart.errors).toHaveLength(1);
+  });
+});
+
+describe("charts of one configuration bound through lineage", () => {
+  /** Two charts made of one configuration, as two mounts of one options object are, bound with `binding`. */
+  function twoOf(marks: ChartMark[], binding: SelectionBinding) {
+    const config = { locale: "en-US", timeZone: "UTC", marks, rowSelection: rowSelection(binding) };
+    return [0, 1].map(() => {
+      const model = withPicker(new ChartModel(config));
+      model.setSize(600, 400, 1);
+      const errors: unknown[] = [];
+      model.report = (error) => errors.push(error);
+      const link = config.rowSelection.mount(
+        undefined,
+        model,
+        { selection: null, clear() {}, render() {} },
+        { emit() {} },
+        () => {},
+        () => 0,
+        () => null,
+        { textContent: "" },
+      );
+      const geometry = () => model.scene(estimateText).panels[0]!.marks;
+      geometry();
+      const [panel] = model.panels();
+      const click = (i: number, v: number) =>
+        link.clicked(panel!.x.map(i), panel!.y.map(v / 2), noKeys)?.();
+      return { model, link, geometry, errors, click };
+    });
+  }
+  const lit = (drawn: readonly Geometry[]) => drawn.some((g) => g.key.includes("\u0001"));
+  /** Bars of sales' regions, filtered, so that a click's walk builds what the filter keeps of its rows. */
+  const regions = (source: Table) =>
+    deriveTable(source, [
+      { filter: [">", ["field", "revenue"], 0] },
+      { aggregate: [{ op: "sum", field: "revenue", as: "revenue" }], by: ["region"] },
+    ]);
+
+  it("keep what the others walk and draw when one goes", () => {
+    const source = sales();
+    const store = selectionStore(source);
+    const byRegion = regions(source);
+    const relation = relationTo(byRegion, source)!;
+    const [kept, gone] = twoOf([bar(byRegion, { x: "region", y: "revenue" })], {
+      store,
+      channel: "c",
+      lineage,
+    });
+    for (const chart of [gone!, kept!]) chart.click(0, 60);
+    expect(held(store, "c")).toEqual([0, 1, 2]);
+    gone!.link.dispose();
+    // What the survivor's click walked stays built, and it draws and selects as before.
+    expect(relation.byteLength).toBeGreaterThan(0);
+    expect(lit(kept!.geometry())).toBe(true);
+    kept!.click(1, 20);
+    expect(held(store, "c")).toEqual([3, 4]);
+    kept!.link.dispose();
+    expect(relation.byteLength).toBe(0);
+  });
+
+  it("tell each of them once when the tables grow past their binding's budget", () => {
+    const source = sales();
+    const store = selectionStore(source);
+    store.set("c", selectWhere(col("day").le(2)));
+    const byRegion = regions(source);
+    const charts = twoOf([bar(byRegion, { x: "region", y: "revenue" })], {
+      store,
+      channel: "c",
+      lineage,
+      budget: 2048,
+    });
+    for (const chart of charts) expect(lit(chart.geometry())).toBe(true);
+    source.append({
+      region: Array.from({ length: 10_000 }, (_, i) => `r${i}`),
+      kind: Array.from({ length: 10_000 }, () => "a"),
+      day: Array.from({ length: 10_000 }, () => 1),
+      revenue: Array.from({ length: 10_000 }, () => 1),
+      margin: Array.from({ length: 10_000 }, () => 1),
+    });
+    for (const chart of charts) {
+      expect(lit(chart.geometry())).toBe(false);
+      expect(chart.errors).toHaveLength(1);
+      expect(chart.errors[0]).toMatchObject({ code: "unsupported", path: "rowSelection.budget" });
+    }
+  });
+
+  it("keep checking the budget of a binding that draws nothing as a survivor's tables grow", () => {
+    const source = sales();
+    const store = selectionStore(source);
+    const byRegion = regions(source);
+    const [kept, gone] = twoOf([bar(byRegion, { x: "region", y: "revenue" })], {
+      store,
+      channel: "c",
+      lineage,
+      effect: "none",
+      budget: 2048,
+    });
+    for (const chart of [gone!, kept!]) chart.click(0, 60);
+    gone!.link.dispose();
+    source.append({
+      region: Array.from({ length: 10_000 }, (_, i) => `r${i}`),
+      kind: Array.from({ length: 10_000 }, () => "a"),
+      day: Array.from({ length: 10_000 }, () => 1),
+      revenue: Array.from({ length: 10_000 }, () => 1),
+      margin: Array.from({ length: 10_000 }, () => 1),
+    });
+    expect(kept!.errors).toHaveLength(1);
+    expect(kept!.errors[0]).toMatchObject({ code: "unsupported", path: "rowSelection.budget" });
+    expect(gone!.errors).toEqual([]);
   });
 });

@@ -237,6 +237,26 @@ def test_static_output_draws_groups_selected_through_lineage():
     assert 'fill-opacity="0.25"' in drawn and 'fill-opacity="0.25"' not in plain
 
 
+def test_static_output_past_its_budget_warns_with_the_engines_message():
+    pytest.importorskip("py_mini_racer")
+    source, summed = sums()
+    binding = SelectionBinding("focus", data=source, selection=[0, 1], budget=1)
+    chart = hg.Chart(summed, row_selection=binding).bar(x="kind", y="fare")
+    for export in (chart.to_svg, chart.to_pdf):
+        with pytest.warns(UserWarning) as told:
+            export()
+        assert [str(warning.message) for warning in told] == [
+            'SelectionBinding budget: highlighting "data2" through "data" needs 0.0 MiB of '
+            'indexes, past 0.0 MiB (its budget); give a larger budget, or bind "data2"'
+        ]
+        # Where the export was asked for.
+        assert told[0].filename == __file__
+    # Drawn without highlighting through lineage, saying so.
+    with pytest.warns(UserWarning):
+        drawn = chart.to_svg()
+    assert "stopped because its selection indexes passed the budget" in drawn
+
+
 pytest.importorskip("anywidget")
 
 

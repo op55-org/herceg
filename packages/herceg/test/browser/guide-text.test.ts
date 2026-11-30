@@ -111,3 +111,35 @@ it("draws the HTML legend's label boxes where the scene puts them", () => {
   });
   chart.destroy();
 });
+
+it("draws its text as wide as it measures it, whatever spacing and case the page gives text", () => {
+  const data = table({ x: [0, 1, 2], cpu: [1, 3, 2], mem: [2, 1, 3] });
+  /** The widths of the chart's title, tick labels, and legend labels, drawn in `page`. */
+  const widths = (page: HTMLElement) => {
+    const chart = createChart(page, {
+      title: "Load by host",
+      marks: [line(data, { x: "x", y: ["cpu", "mem"] })],
+    });
+    const drawn = [...page.querySelectorAll("svg text")].map((text) =>
+      Math.round((text as SVGTextElement).getComputedTextLength()),
+    );
+    const labels = [...page.querySelectorAll('[aria-label="Legend"] button')].map((button) => {
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      return Math.round(range.getBoundingClientRect().width);
+    });
+    chart.destroy();
+    return [...drawn, ...labels];
+  };
+  const plain = widths(host);
+  // As a page's own styles may give its text.
+  const styled = document.createElement("div");
+  styled.style.cssText =
+    "width:600px;height:300px;letter-spacing:3px;word-spacing:6px;text-transform:uppercase";
+  document.body.append(styled);
+  try {
+    expect(widths(styled)).toEqual(plain);
+  } finally {
+    styled.remove();
+  }
+});

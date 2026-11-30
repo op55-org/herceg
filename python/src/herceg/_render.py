@@ -9,8 +9,10 @@ import io
 import json
 import math
 import re
+import sys
 import tempfile
 import uuid
+import warnings
 import webbrowser
 from collections.abc import Mapping, Sequence
 from functools import cache
@@ -138,12 +140,35 @@ def _call(function: str, *args: Any) -> str:
     """Calls an export of the embedded renderer, which returns its output, or
     ``{"error": message, "info": ...}`` for what it refuses (a spec it does
     not accept, a font it cannot embed): raised here as a ChartError with
-    herceg's message, code, and path. The engine's own failures (out of
-    memory, a timeout) propagate as they are."""
+    herceg's message, code, and path. What it reports drawing on (a
+    selection binding past its budget, drawn without highlighting) comes
+    with the output, ``{"output": ..., "warnings": [message, ...]}``: each
+    is a UserWarning where the export was asked for. The engine's own
+    failures (out of memory, a timeout) propagate as they are."""
     result = _engine().call(function, *args)
     if isinstance(result, str):
         return result
+    if "output" in result:
+        for message in result["warnings"]:
+            _warn(_in_python(message))
+        return cast(str, result["output"])
     raise ChartError.from_info(result["info"])
+
+
+def _in_python(message: str) -> str:
+    """An engine's report in Python's names: a binding's budget is SelectionBinding's."""
+    return re.sub(r"^rowSelection(\[\d+\])? budget:", "SelectionBinding budget:", message).replace(
+        "bind a store of ", "bind "
+    )
+
+
+def _warn(message: str) -> None:
+    """Warns of ``message`` at the first caller outside herceg, which asked for the export."""
+    package = Path(__file__).parent
+    frame, level = sys._getframe(1), 2
+    while frame.f_back is not None and Path(frame.f_code.co_filename).is_relative_to(package):
+        frame, level = frame.f_back, level + 1
+    warnings.warn(message, UserWarning, stacklevel=level)
 
 
 def _reworded(error: ChartError, message: str) -> ChartError:

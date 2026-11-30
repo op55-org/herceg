@@ -79,6 +79,14 @@ wheel and renders HTML in a fresh virtual environment, trying uv offline
 first. Both remove their temporary projects; `-- --keep-on-failure` keeps
 a failed one.
 
+**Node versions.** The workspace builds with Node 22.12 or newer; the
+packages declare Node 20 or newer, which CI's `node-floor` job holds them
+to: the tarballs packed with the workspace's Node are installed on Node 20
+with npm's `--engine-strict`, and every Node subpath is imported, SVG and
+PDF rendered, and a snapshot server-rendered through React
+(`HERCEG_TARBALLS=<folder> node scripts/test-node-floor.mjs`, the folder
+holding the four `npm pack` tarballs).
+
 **Python versions.** CI runs the Python suite on the newest Python (3.15)
 with the locked dependencies, and on the oldest supported (3.11) with the
 oldest NumPy the package allows (1.24) and the newest test libraries that

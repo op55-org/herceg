@@ -127,7 +127,8 @@ describe("server rendering", () => {
     expect(errors.map((error) => [error instanceof ChartError, error.code, error.path])).toEqual([
       [true, "load-failed", "initial"],
     ]);
-    expect(errors[0]!.message).toContain("a snapshot of herceg 0.0.1");
+    // Named as the application wrote it: <Chart initial>.
+    expect(errors[0]!.message).toMatch(/^Chart initial: a snapshot of herceg 0\.0\.1, /);
     // The server's markup went; the chart drew in its place.
     expect(host.querySelectorAll("[role=figure]")).toHaveLength(1);
     expect(chart!.root.isConnected).toBe(true);

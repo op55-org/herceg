@@ -622,8 +622,11 @@ export class MountedChart implements Chart, ExportsScene {
 
     this.root = adopted?.root ?? document.createElement("div");
     // An adopted root keeps the size it was drawn at until a frame draws (a
-    // compiler it waits for may come later).
-    if (!adopted) this.root.style.cssText = "position:relative;overflow:hidden;outline-offset:2px";
+    // compiler it waits for may come later). Text inside it is drawn as it
+    // is measured, without the page's spacing and case (as a snapshot's root).
+    if (!adopted)
+      this.root.style.cssText =
+        "position:relative;overflow:hidden;outline-offset:2px;letter-spacing:normal;word-spacing:normal;text-transform:none";
     this.root.tabIndex = 0;
     this.root.setAttribute("role", "figure");
     this.#svg = new SvgLayer(document, this.#id, adopted?.layer);
@@ -2897,7 +2900,7 @@ export class MountedChart implements Chart, ExportsScene {
       config.marks.map((mark) => viewOf(mark)?.revision),
       [...model.hidden],
       config.navigator?.describe(model),
-      config.rowSelection?.describe(config),
+      config.rowSelection?.describe(model),
       model.items?.summaryKey,
     ]);
     if (this.#described?.config === config && this.#described.key === key) return;

@@ -51,9 +51,9 @@ const CROSSOVER = 0.1791;
 /** How much of the accent selected rows' tint takes. */
 const SELECTED = 0.16;
 
-// text-align: cells and headers start at their start whatever the page aligns.
+// Cells and headers start at their start, spaced and cased as written, whatever the page gives text.
 export const GRID_CSS = `
-${G}{position:relative;text-align:start;font-family:var(--hg-font);font-size:var(--hg-size);color:var(--hg-text);background:var(--hg-background)}
+${G}{position:relative;text-align:start;letter-spacing:normal;word-spacing:normal;text-transform:none;font-family:var(--hg-font);font-size:var(--hg-size);color:var(--hg-text);background:var(--hg-background)}
 ${G} .hg-scroller{position:absolute;inset:0;overflow:auto;overflow-anchor:none;scroll-behavior:auto;outline-offset:-2px}
 ${G} .hg-scroller:focus-visible{outline:2px solid var(--hg-accent)}
 ${G} .hg-header{position:sticky;top:0;z-index:2;width:max-content;min-width:100%;background:var(--hg-surface)}

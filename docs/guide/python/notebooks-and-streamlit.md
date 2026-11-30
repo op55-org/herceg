@@ -219,7 +219,7 @@ hg.Chart(trips, row_selection=picked).histogram(x="distance").to_svg()  # drawn 
 | `data` | The table (the chart's data by default), or the data a derived table the marks draw comes from; a list binds several |
 | `fields` | Columns to send beyond those marks read, for conditions set from Python |
 | `selection` | What the channel holds when drawn: a condition, positions, a mask, or a widget's `row_selection` |
-| `budget` | Bytes highlighting a derived table's groups, and summaries following the channel, may keep (by default 16 a row of `data` or 64 KiB, whichever is more); past it the chart draws without that highlighting and says so once. A resource limit ([Compatibility](../../compatibility.md#resource-limits)) |
+| `budget` | Bytes highlighting a derived table's groups, and summaries following the channel, may keep (by default 16 a row of `data` or 64 KiB, whichever is more); past it the chart draws without that highlighting and says so once (static output, `to_svg` and the others, warns with a `UserWarning`). A resource limit ([Compatibility](../../compatibility.md#resource-limits)) |
 
 - An `hg.RowSelection` holds `channel`, `data`, and either `rows`
   (positions in the data as the chart holds it now) or a brush's

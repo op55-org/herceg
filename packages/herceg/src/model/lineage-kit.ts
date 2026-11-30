@@ -1056,8 +1056,6 @@ class Route implements LineageRoute {
     this.#bytes.clear();
     this.#walking?.();
     this.#walking = null;
-    // The chart that walked it goes too: options kept after it was destroyed hold no chart.
-    this.report = report;
   }
 }
 

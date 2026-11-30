@@ -714,13 +714,14 @@ them, by default 16 a row of its table or 64 KiB, whichever is more. Past
 it, when the chart is made or as its tables grow, the chart draws without
 highlighting them, reports it once through `onError` (`"unsupported"`, at
 `rowSelection.budget`, phase `"render"`, saying how much it needs; the
-console where nothing listens, as for static exports), and says so in its
-text alternative. It is never refused for its budget. Summaries following
+console where nothing listens, as for static exports, and a `UserWarning`
+for Python's), and says so in its text alternative. It is never refused for its budget. Summaries following
 the channel's changes keep theirs in what the routes leave of the budget:
 past it they count by a pass and report it once
 ([How marks highlight](interaction.md#how-marks-highlight)). A binding that
 draws nothing (`effect: "none"`) is checked when made and as the tables its
-gestures walked grow, and lets go of what they keep once past it. Grids
+gestures walked grow, and lets go of what they keep once past it; the text
+alternative says nothing of it, as the chart draws the same. Grids
 keep the default budget: past it, when made or as their tables grow, a grid
 shows no rows selected and reports it through `reportError` (or
 `console.error`). Clicks still write the rows behind what they select once
