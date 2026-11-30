@@ -278,7 +278,7 @@ snapshot = chart.to_snapshot(id_prefix="latency")
 | `width`, `height` | The layout size, kept until the host's size differs. |
 | `idPrefix` | Starts every id in the markup (`[A-Za-z][\w-]*`), so server and browser agree. |
 | `fonts` | Fonts to measure with (Helvetica estimates by default); the browser's chart must get the same. |
-| `locale`, `timeZone` | Used where options set none: `"en-US"` and `"UTC"` by default. `"local"` is refused. |
+| `locale`, `timeZone` | Used where options set none: `"en-US"` and `"UTC"` by default. `"local"` is refused. Set them in the options instead, so that the browser's chart writes alike once it draws afresh ([Frameworks](frameworks.md#server-rendering)). |
 
 - The snapshot is plain JSON: `html`, its size, ids, locale, time zone, how
   it measured text, `state`, and the herceg `release` that wrote it, the

@@ -124,7 +124,7 @@ export function describeChart(model: ChartModel): string {
     ...model.legendSummaries(),
     ...model.annotationSummaries(),
     config.navigator?.describe(model),
-    config.rowSelection?.describe(config),
+    config.rowSelection?.describe(model),
   );
   return parts.filter(Boolean).join(" ");
 }

@@ -214,13 +214,24 @@ export function rowSelection<const S extends readonly Schema[]>(
 /** Identities of stores, which say whether two row selections bind the same ones. */
 const storeIds = new WeakMap<SelectionStore, number>();
 
+/** How a chart configuration's marks reach the bindings, as `check` found them. */
+interface Routes {
+  readonly resolution: Resolution<Bound>;
+  /** Whether its summaries follow a channel, frame by frame (`SummaryBudget.admit`). */
+  readonly follows: ReturnType<SummaryBudget["admit"]> | undefined;
+}
+
 export class RowSelection {
   readonly bindings: readonly BindingOptions[];
   readonly #bound: readonly Bound[];
-  /** How each chart configuration's marks reach the bindings (see `check`). */
-  readonly #resolutions = new WeakMap<ChartConfig, Resolution<Bound>>();
-  /** Whether each configuration's summaries follow a channel, frame by frame (`SummaryBudget.admit`). */
-  readonly #follows = new WeakMap<ChartConfig, ReturnType<SummaryBudget["admit"]> | undefined>();
+  /** What finds how a configuration reaches the bindings, as `check` last saw it, for a chart drawing it. */
+  readonly #resolvers = new WeakMap<ChartConfig, () => Routes>();
+  /**
+   * Each chart's routes, by its model, with what found them. Charts sharing
+   * options or this selection have routes of their own: what routes
+   * through lineage hold, check, and tell is the chart's, and goes with it.
+   */
+  readonly #routes = new WeakMap<ChartModel, Routes & { readonly resolver: () => Routes }>();
   /** The lineage reader, where a binding was given it. */
   readonly #kit;
 
@@ -303,7 +314,8 @@ export class RowSelection {
    * than maps, pies, funnels, trees, Sankey diagrams, and networks (gauges,
    * radars, 3D charts), stores of tables no mark reads, and brushes along an
    * axis of statistics (a histogram's counts, a box plot's values) or
-   * lassos over them.
+   * lassos over them. Keeps how to find the marks' routes to the bindings,
+   * which each chart of `config` finds anew (see `resolution`).
    */
   check(config: ChartConfig, marks: readonly Mark[], layouts: readonly LayoutMark[]): void {
     const layout = layouts.find((mark) => !mark.selects);
@@ -324,10 +336,13 @@ export class RowSelection {
       ...marks.flatMap((mark) => (mark.table ? [readerOf(mark.table, mark)] : [])),
       ...layouts.flatMap((mark) => tablesOf(mark).map((table) => readerOf(table, mark))),
     ];
-    const resolution = resolve(this.#bound, readers);
     // Summaries keep indexes to follow a channel, within its binding's budget.
     const summaries = readers.find((reader) => reader.mark.summaryBudget)?.mark.summaryBudget;
-    this.#follows.set(config, summaries?.admit(resolution, readers, named, config));
+    const resolver = (): Routes => {
+      const resolution = resolve(this.#bound, readers);
+      return { resolution, follows: summaries?.admit(resolution, readers, named, config) };
+    };
+    const { resolution } = resolver();
     for (const bound of this.#bound) {
       const routed = (table: Table | undefined) => resolution.get(table!)?.bound === bound;
       for (const mark of marks) {
@@ -347,12 +362,24 @@ export class RowSelection {
         bound.at,
       );
     }
-    this.#resolutions.set(config, resolution);
+    this.#resolvers.set(config, resolver);
   }
 
-  /** How the marks of chart configuration `config` reach the bindings, as `check` found. */
-  resolution(config: ChartConfig): Resolution<Bound> {
-    return this.#resolutions.get(config) ?? NO_ROUTES;
+  /** How `model`'s marks reach the bindings, as `check` found for its configuration. */
+  resolution(model: ChartModel): Resolution<Bound> {
+    return this.#routesOf(model)?.resolution ?? NO_ROUTES;
+  }
+
+  /** `model`'s routes of its configuration, found the first time it asks after each check. */
+  #routesOf(model: ChartModel): Routes | undefined {
+    const resolver = this.#resolvers.get(model.config);
+    if (!resolver) return undefined;
+    let routes = this.#routes.get(model);
+    if (routes?.resolver !== resolver) {
+      routes = { ...resolver(), resolver };
+      this.#routes.set(model, routes);
+    }
+    return routes;
   }
 
   /**
@@ -365,13 +392,13 @@ export class RowSelection {
    */
   highlight(model: ChartModel): () => void {
     const tell = tellerOf(model);
-    for (const route of this.resolution(model.config).values()) checkRoute(route, tell);
+    for (const route of this.resolution(model).values()) checkRoute(route, tell);
     const highlighted = this.#bound.filter((b) => b.highlight);
     if (highlighted.length === 0) return () => {};
     // Marks of tables reached through lineage draw as the kit says.
     const lineage = this.#kit?.highlight(
       model,
-      () => this.resolution(model.config),
+      () => this.resolution(model),
       (route, refusal) => tell(route.bound, refusal),
     );
     /** The membership of a table's channel, where it holds a selection. */
@@ -382,7 +409,7 @@ export class RowSelection {
     };
     // Summaries follow it within their binding's budget, as the
     // configuration drawn admitted them (`SummaryBudget.admit`).
-    const follows = (table: Table) => this.#follows.get(model.config)?.(model, table) ?? true;
+    const follows = (table: Table) => this.#routesOf(model)?.follows?.(model, table) ?? true;
     const highlighter = new Highlighter(
       HIGHLIGHT_KIT,
       channelsChosen(highlighted, (mark) => !mark.summaryBudget || follows(mark.table!)),
@@ -407,13 +434,13 @@ export class RowSelection {
   }
 
   /**
-   * What the channels chart configuration `config` highlights hold, for its
-   * text alternative: "42 of 120 rows selected." (naming each table, for
+   * What the channels `model`'s chart highlights hold, for its text
+   * alternative: "42 of 120 rows selected." (naming each table, for
    * several, or one its marks come from); undefined while none holds a
-   * selection. Routes stopped past their budget say so.
+   * selection. Routes of those stopped past their budget say so.
    */
-  describe(config: ChartConfig): string | undefined {
-    const routes = [...this.resolution(config).values()];
+  describe(model: ChartModel): string | undefined {
+    const routes = [...this.resolution(model).values()];
     const shown = this.#bound.filter((b) => b.highlight);
     const several = shown.length > 1;
     const held = shown.flatMap((bound) => {
@@ -426,9 +453,10 @@ export class RowSelection {
       const name = (several || through) && table.name !== undefined ? ` of ${table.name}` : "";
       return [`${count} of ${table.length} ${table.length === 1 ? "row" : "rows"}${name}`];
     });
-    // Routes stopped past their budget say so.
+    // Routes stopped past their budget say so, of bindings that highlight:
+    // one that draws nothing draws the same, its clicks writing the same rows.
     const text = [held.length > 0 ? `${held.join("; ")} selected.` : ""]
-      .concat(routes.map(({ through }) => through?.said ?? ""))
+      .concat(routes.map(({ bound, through }) => (bound.highlight && through?.said) || ""))
       .filter(Boolean)
       .join(" ");
     return text || undefined;
@@ -848,7 +876,7 @@ export class RowLink {
   }
 
   get #resolution(): Resolution<Bound> {
-    const now = this.selection.resolution(this.#model.config);
+    const now = this.selection.resolution(this.#model);
     if (this.#used !== now) {
       // What gestures walked through the routes of a configuration replaced goes with it.
       releaseRoutes(this.#used);
@@ -1261,9 +1289,8 @@ function tellerOf(model: ChartModel): Teller {
 
 /**
  * `route`'s way through lineage, checked against its binding's budget as
- * tables grew, before anything reads it, with what it finds told. It keeps
- * nothing of the chart, which options kept after it is destroyed would
- * hold: what reads the route keeps its own (`RowLink.#checked`).
+ * tables grew, before anything reads it, with what it finds told. What a
+ * gesture's walk of it finds goes where `RowLink.#checked` says.
  */
 function checkRoute(route: Route<Bound> | undefined, tell: Teller): LineageRoute | undefined {
   const through = route?.through;

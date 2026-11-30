@@ -42,15 +42,21 @@ function refused(path: string, message: string): ChartError {
  * The parts of the chart `snapshot` describes, found in `host`: its
  * element, holding the markup `snapshot.html` wrote, and the nodes in it.
  * Throws a ChartError ("load-failed"), changing nothing, for another
- * release's snapshot, or markup or fonts the snapshot does not match.
+ * release's snapshot, or markup or fonts the snapshot does not match,
+ * named after what took them (`taker`: "hydrateChart", or an adapter's "Chart").
  */
-export function adopt(host: Element, snapshot: ChartSnapshot, fonts?: Fonts): AdoptedChart {
+export function adopt(
+  host: Element,
+  snapshot: ChartSnapshot,
+  fonts: Fonts | undefined,
+  taker: string,
+): AdoptedChart {
   // Markup changes between releases, so only the release that wrote it reads it.
   if (snapshot?.version !== SNAPSHOT_VERSION || snapshot.release !== VERSION) {
     const release = typeof snapshot?.release === "string" ? snapshot.release : undefined;
     throw refused(
       "initial",
-      `hydrateChart initial: a snapshot of ${release ? `herceg ${release}` : "another herceg release"}, and this is herceg ${VERSION}; render it again with this one`,
+      `${taker} initial: a snapshot of ${release ? `herceg ${release}` : "another herceg release"}, and this is herceg ${VERSION}; render it again with this one`,
     );
   }
   const { idPrefix: id, state } = snapshot;
@@ -63,12 +69,12 @@ export function adopt(host: Element, snapshot: ChartSnapshot, fonts?: Fonts): Ad
   if (!measure)
     throw refused(
       "fonts",
-      "hydrateChart fonts: the snapshot measured its text with other fonts; give the chart the fonts it was rendered with",
+      `${taker} fonts: the snapshot measured its text with other fonts; give the chart the fonts it was rendered with`,
     );
   const unlike = () =>
     refused(
       "initial",
-      `hydrateChart initial: the markup of "${id}" in the host is not the snapshot's; put initial.html in the host as it is`,
+      `${taker} initial: the markup of "${id}" in the host is not the snapshot's; put initial.html in the host as it is`,
     );
   const root = [...host.querySelectorAll<HTMLDivElement>("[data-herceg]")].find(
     (element) => element.getAttribute("data-herceg") === id,

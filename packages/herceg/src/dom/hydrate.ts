@@ -26,7 +26,12 @@ export function hydrateChart(
   options: ChartOptions,
   initial: ChartSnapshot,
 ): Chart {
-  const adopted = adopt(host, initial, options.fonts);
+  return hydrated(host, options, initial, "hydrateChart");
+}
+
+/** `hydrateChart`, its refusals named after `taker`: what the application called, or wrote. */
+function hydrated(host: HTMLElement, options: ChartOptions, initial: ChartSnapshot, taker: string) {
+  const adopted = adopt(host, initial, options.fonts, taker);
   const { locale = initial.locale, timeZone = initial.timeZone } = options;
   return new MountedChart(host, { ...options, locale, timeZone }, adopted);
 }
@@ -57,7 +62,8 @@ export function hydration(snapshot: ChartSnapshot): Hydration {
     snapshot,
     hydrate(host, options) {
       try {
-        return hydrateChart(host, options, snapshot);
+        // Refusals name the adapters' prop: <Chart initial>.
+        return hydrated(host, options, snapshot, "Chart");
       } catch (error) {
         if (!(error instanceof ChartError) || options.errorMode === "throw") throw error;
         // As the chart's own errors: a listener that throws stops no mount,

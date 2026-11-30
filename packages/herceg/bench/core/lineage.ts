@@ -347,7 +347,7 @@ export async function run(): Promise<void> {
         const t3 = performance.now();
         for (const chart of charts) chart.scene(estimateText, true);
         const t4 = performance.now();
-        for (const chart of charts) chart.config.rowSelection!.describe(chart.config);
+        for (const chart of charts) chart.config.rowSelection!.describe(chart);
         const t5 = performance.now();
         if (k < warmup) continue;
         times.brush.push(t1 - t0);

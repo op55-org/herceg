@@ -65,29 +65,41 @@ function fontsOf(options: string): { sources: FontSource[]; fonts: Fonts | undef
   };
 }
 
+/** What an export returns: its output, with what the engine reported drawing it; or a refusal. */
+type Exported =
+  | string
+  | { output: string; warnings: string[] }
+  | { error: string; info: ChartErrorInfo };
+
 /**
  * Runs an export. What herceg refuses (a spec it does not accept, a font it
  * cannot embed) is returned as `{ error }`, its message, and `info`, the
  * `ChartErrorInfo` Python raises as a `ChartError`: thrown, it would reach
- * Python as V8's report, with a line of this bundle's source in it.
+ * Python as V8's report, with a line of this bundle's source in it. What
+ * the engine reports drawing on (`reportError`: a binding past its budget),
+ * which V8 here shows nowhere, comes back with the output, as `warnings`,
+ * which Python warns of.
  */
-function exported(run: () => string): string | { error: string; info: ChartErrorInfo } {
+function exported(run: () => string): Exported {
+  const page = globalThis as { reportError?: (error: unknown) => void };
+  const given = page.reportError;
+  const warnings: string[] = [];
+  page.reportError = (error) =>
+    warnings.push(error instanceof Error ? error.message : String(error));
   try {
-    return run();
+    const output = run();
+    return warnings.length > 0 ? { output, warnings } : output;
   } catch (error) {
     const info = errorInfo(chartError(error, "validate"));
     return { error: info.message, info };
+  } finally {
+    if (given) page.reportError = given;
+    else delete page.reportError;
   }
 }
 
 (globalThis as { hercegStatic?: unknown }).hercegStatic = {
-  svg(
-    spec: string,
-    buffers: string[],
-    options = "[]",
-    raster = false,
-    settings = "{}",
-  ): string | { error: string; info: ChartErrorInfo } {
+  svg(spec: string, buffers: string[], options = "[]", raster = false, settings = "{}"): Exported {
     return exported(() => {
       const { sources, fonts } = fontsOf(options);
       const svg = specToSVG(JSON.parse(spec) as ChartSpec, buffers.map(decodeBase64), {
@@ -113,7 +125,7 @@ function exported(run: () => string): string | { error: string; info: ChartError
     options = "[]",
     settings = "{}",
     where = "to_image",
-  ): string | { error: string; info: ChartErrorInfo } {
+  ): Exported {
     return exported(() => {
       const { sources, fonts } = fontsOf(options);
       const { config } = loadSpec(JSON.parse(spec) as ChartSpec, buffers.map(decodeBase64));
@@ -136,11 +148,7 @@ function exported(run: () => string): string | { error: string; info: ChartError
    * `options` hold its size, id prefix, locale, and zone, and its fonts as
    * base64.
    */
-  snapshot(
-    spec: string,
-    buffers: string[],
-    options = "{}",
-  ): string | { error: string; info: ChartErrorInfo } {
+  snapshot(spec: string, buffers: string[], options = "{}"): Exported {
     return exported(() => {
       const { fonts, ...settings } = JSON.parse(options) as {
         fonts?: (Omit<FontSource, "data"> & { data: string })[];
@@ -158,11 +166,7 @@ function exported(run: () => string): string | { error: string; info: ChartError
       );
     });
   },
-  pdf(
-    spec: string,
-    buffers: string[] | string[][],
-    options = "{}",
-  ): string | { error: string; info: ChartErrorInfo } {
+  pdf(spec: string, buffers: string[] | string[][], options = "{}"): Exported {
     const supplied = JSON.parse(options) as Omit<PdfExportOptions, "fonts"> & {
       fonts?: (Omit<FontSource, "data"> & { data: string })[];
     };

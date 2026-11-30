@@ -1172,9 +1172,11 @@ marks' tables come from ([Contributors](data.md#contributors)): a bar of
   readers share, is read as it is. A stop is told once a chart and binding
   (`tellerOf`, through `onError`, or the console for a static export),
   however often the chart configures again or the binding is given again.
-  Routes outlive charts in the options that keep them, so they hold none:
-  a stop is a flag, not the error (which keeps the stack it was made on),
-  and a gesture's reporter goes when its chart releases the route.
+  Each chart finds routes of its own for the configuration it draws
+  (`RowSelection.resolution`, by its model), though charts share options
+  or a `RowSelection`: one chart's destroy lets go of its routes alone,
+  and each chart checks and tells of its own. A stop is a flag, not the error (which keeps the
+  stack it was made on).
   Summaries of the bound table never refuse it either: what
   they would keep to follow the channel (`Mark.selectionIndexes`, a
   histogram's bins as it bins them, a violin's grids as it summarizes) is

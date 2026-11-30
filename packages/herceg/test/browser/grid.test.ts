@@ -12,7 +12,7 @@ import { createGridModel, type GridColumn, type GridModel } from "../../src/grid
 import { point } from "../../src/marks/point.ts";
 import { resolveTheme } from "../../src/theme.ts";
 import { brushOf } from "../helpers/selections.ts";
-import { collectGarbage, modelOf, whatHolds } from "./helpers.ts";
+import { collectUntilGone, modelOf, whatHolds } from "./helpers.ts";
 
 const hosts: HTMLElement[] = [];
 const grids: { destroy(): void }[] = [];
@@ -148,6 +148,22 @@ describe("grids", () => {
       expect(getComputedStyle(element).textAlign).toBe("start");
     const latency = rowAt(grid, 0)!.querySelector("[aria-colindex='2']")!;
     expect(getComputedStyle(latency).textAlign).toBe("end");
+  });
+
+  it("write text as it is, whatever spacing and case the page gives text", () => {
+    const page = host();
+    page.style.cssText += ";letter-spacing:3px;word-spacing:6px;text-transform:uppercase";
+    const grid = createGrid(page, { model: model(requests(10), COLUMNS), ariaLabel: "Requests" });
+    grids.push(grid);
+    const cell = rowAt(grid, 0)!.querySelector("[aria-colindex='4']")!;
+    for (const element of [cell, header(grid, "host")]) {
+      const style = getComputedStyle(element);
+      expect([style.letterSpacing, style.wordSpacing, style.textTransform]).toEqual([
+        "normal",
+        "0px",
+        "none",
+      ]);
+    }
   });
 
   it("show missing values, and an empty grid as its header", () => {
@@ -796,10 +812,8 @@ describe("destroyed grids", () => {
     await frames();
     // Changes reaching the model reach no destroyed grid.
     t.append({ id: [1], ms: [1], at: [0], host: ["web"] });
-    await frames();
-    await collectGarbage();
-    await frames();
-    await collectGarbage();
+    // Collected again until gone: one collection may find a grid on a stack WebKit scans whole.
+    await collectUntilGone(refs);
     // Asked before the check reads the refs, which would hold what they read while asking.
     const holders = await whatHolds(refs);
     expect(

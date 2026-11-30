@@ -146,6 +146,30 @@ jobs:
           uv pip install --python /tmp/oldest/bin/python -e . --group dev "numpy==1.24.*"
           /tmp/oldest/bin/python -m pytest
 
+  # The oldest Node the packages declare (engines >=20): built and packed
+  # with the workspace's Node, then installed into a fresh project and run
+  # on Node 20 (scripts/test-node-floor.mjs).
+  node-floor:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: >-
+          mkdir -p "$RUNNER_TEMP/tarballs" &&
+          npm pack --workspace herceg --workspace @herceg/react --workspace @herceg/vue
+          --workspace @herceg/svelte --ignore-scripts --pack-destination "$RUNNER_TEMP/tarballs"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+      - run: node scripts/test-node-floor.mjs
+        env:
+          HERCEG_TARBALLS: ${{ runner.temp }}/tarballs
+
   # Every declared contract proved by the other jobs' runs of this commit
   # (scripts/check-contracts.mjs), and docs/capabilities.md and .json what
   # that complete run writes.

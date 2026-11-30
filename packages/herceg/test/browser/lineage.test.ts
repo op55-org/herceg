@@ -211,3 +211,70 @@ describe("a binding past its budget when the chart is made", () => {
     }
   });
 });
+
+describe("charts sharing one binding through lineage", () => {
+  /** Options of a bar of regions bound to `store` through lineage, its errors pushed to `errors`. */
+  const regionsOf = (store: SelectionStore, errors: ChartError[]): ChartOptions => {
+    const byRegion = groupRows(rowView(store.source), {
+      by: ["region"],
+      ops: { revenue: sum("revenue") },
+    });
+    return {
+      marks: [bar(byRegion.table as unknown as Table, { x: "region", y: "revenue" })],
+      rowSelection: rowSelection({ store, channel: "days", lineage }),
+      renderer: "canvas",
+      onError: (error) => errors.push(error),
+    };
+  };
+
+  /** Checks that `chart` highlights `store`'s rows and that a click on South's bar selects the rows behind it. */
+  async function expectWorking(chart: Chart, store: SelectionStore) {
+    // Days 1 and 2: North's 30 of 60 from its base, South all of it, East none.
+    store.set("days", selectWhere(col("day").lt(2.5)));
+    await frame();
+    expect(parts(chart).sort()).toEqual(["lower", "off", "on", "upper"]);
+    chart.root.focus();
+    key(chart, "ArrowRight");
+    await frame();
+    expect(chart.root.querySelector("[aria-live]")!.textContent).toContain(
+      "2 of 3 rows selected, revenue 30 of 60",
+    );
+    const bars = chart.getPanels()[0]!.plot;
+    const [x, y] = [bars.x + bars.width / 2, bars.y + bars.height - 4];
+    pointer(chart, "pointermove", x, y);
+    pointer(chart, "pointerdown", x, y);
+    pointer(chart, "pointerup", x, y);
+    await frame();
+    expect(rowsOf(store)).toEqual([3, 4]);
+    expect(parts(chart).sort()).toEqual(["off", "on"]);
+    store.set("days", null);
+    await frame();
+  }
+
+  it.each(["one options object", "one row selection"] as const)(
+    "keep highlighting and selecting when another is destroyed (%s)",
+    async (shared) => {
+      const store = selectionStore(sales()) as unknown as SelectionStore;
+      const errors: ChartError[] = [];
+      const options = regionsOf(store, errors);
+      // Its own marks and configuration, the same row selection.
+      const other =
+        shared === "one options object"
+          ? options
+          : { ...regionsOf(store, errors), rowSelection: options.rowSelection };
+      const kept = await mount(options, host(400, 300));
+      const destroyed = await mount(other, host(400, 300));
+      // Both have walked and drawn their routes.
+      await expectWorking(destroyed, store);
+      await expectWorking(kept, store);
+      destroyed.destroy();
+      await expectWorking(kept, store);
+      // Grown, the bound table changes what the survivor draws: day 1 is part of every region.
+      (store.source as Table).append({ region: ["East"], day: [1], revenue: [60] });
+      store.set("days", selectWhere(col("day").lt(1.5)));
+      await frame();
+      expect(parts(kept).sort()).toEqual(["lower", "upper"]);
+      expect(errors).toEqual([]);
+    },
+  );
+});

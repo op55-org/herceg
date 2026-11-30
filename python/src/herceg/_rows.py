@@ -48,7 +48,8 @@ class SelectionBinding:
     limit: the bytes of the indexes this and summaries following the channel
     keep (by default 16 per row of the table or 64 KiB, whichever is more).
     Past it, when the chart is drawn or as its data grows, a chart through
-    lineage draws without highlighting and says so once, and summaries
+    lineage draws without highlighting and says so once (static output
+    with a ``UserWarning``), and summaries
     count the selected rows again at each change. Every later release takes
     it; a release may change how it counts against it, its default, and
     what it stops doing past it, and a chart that drew draws. Views

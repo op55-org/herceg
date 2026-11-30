@@ -110,9 +110,10 @@ export function renderToSnapshot(options: ChartConfig, env: SnapshotOptions): Ch
   const root = document.createElement("div");
   root.setAttribute("data-herceg", idPrefix);
   const kerning = fonts ? ";font-kerning:none;font-variant-ligatures:none" : "";
+  // As a mounted chart's root (dom/chart.ts): text drawn as measured, whatever the page's spacing and case.
   root.setAttribute(
     "style",
-    `position:relative;overflow:hidden;outline-offset:2px;width:${scene.width}px;height:${scene.height}px${kerning}`,
+    `position:relative;overflow:hidden;outline-offset:2px;letter-spacing:normal;word-spacing:normal;text-transform:none;width:${scene.width}px;height:${scene.height}px${kerning}`,
   );
   root.setAttribute("tabindex", "0");
   root.setAttribute("role", "figure");

@@ -318,6 +318,11 @@ marks.
   notebook's variables, so they use the fallback too.
 - PDF reads hex, `rgb()`, `hsl()`, and named colors. PDF pages are white: a
   transparent theme with light text gets the dark surface it was meant for.
+- Text keeps no spacing or case from the page: charts and grids set
+  `letter-spacing`, `word-spacing`, and `text-transform` back to normal on
+  their root, since they measure their text without them. Elements of your
+  own placed in a chart (anchors, `renderTooltip`'s content) start from
+  normal too; give them their own.
 
 ## Text halos
 

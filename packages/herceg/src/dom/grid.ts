@@ -237,6 +237,8 @@ export interface GridExtras {
   /** What makes the grid, in messages ("createRemoteGrid"); refuses `cells` where it says why. */
   readonly maker?: string;
   readonly refuseCells?: string;
+  /** Called as the grid is destroyed: lets go of what the page may keep of it (listeners). */
+  destroy?(): void;
 }
 
 let nextId = 0;
@@ -525,6 +527,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     // First: cleanups below run renderers' code, which may call back into the grid.
     this.#destroyed = true;
     this.#controls.destroy();
+    this.#extras.destroy?.();
     this.#host.destroy();
     this.#listeners.clear();
     unschedule(this);
