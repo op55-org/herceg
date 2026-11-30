@@ -176,7 +176,8 @@ describe("the crosshair's boxes on y", () => {
           pointerId: MOUSE,
         }),
       );
-      await expect.poll(() => boxes(chart).length).toBe(2);
+      // The pointer's frame shows them; under load (CI) that can take seconds.
+      await expect.poll(() => boxes(chart).length, { timeout: 5000 }).toBe(2);
       const box = boxes(chart).find((one) => /^1,?6/.test(one.textContent ?? ""))!;
       // The box's text ends its padding (5 px) inside its right side.
       const end = box.getBoundingClientRect().right - rect.left - 5;

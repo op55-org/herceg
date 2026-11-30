@@ -780,7 +780,9 @@ describe.skipIf(!hasWebGL2())("live charts of networks on the GPU", () => {
       gl.texSubImage2D = upload as typeof gl.texSubImage2D;
       watched.stop();
     }
-  });
+    // Laying out 10,000 nodes for several frames: 1.3-1.9 s here, about 12 s
+    // on CI's Chrome runners, past the 15 s default under load.
+  }, 40_000);
 
   it("share the page's context between charts and release their uploads", async () => {
     const watched = watchPainter();
