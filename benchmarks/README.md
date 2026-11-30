@@ -834,9 +834,9 @@ every fixture in one and all but the cross-filter (1.09 and 1.05) in the
 other, so a cost that small is at the gate's edge there. The gate's
 millisecond test compares the two builds' medians, not paired blocks: the
 crosshair's latency, 1.13 by its paired blocks, was 0.04 ms slower by its
-medians and not flagged (its work was). `results/interaction.json` is the
-last of those sessions, main's engine in both builds: a record of the
-noise. Against step 8's engine
+medians and not flagged (its work was). `results/interaction.json` is a
+session of main's engine in both builds (sustained 0.96-1.06): a record
+of the noise. Against step 8's engine
 (f316bdff), today's crosshair and cross-filter are within 0.94-1.03, and
 the hover listener's change draws in the move's frame (22 ms then, 1.4 ms
 now).
@@ -1396,8 +1396,9 @@ before the layout's end and the frames through it.
   per timer task) from seeded random places, each run cut at `--cap`
   seconds. Its steps are O(n²): about 200 ms each at 10,000 nodes, and
   at 50,000 nodes 5 to 7 s each after a 9 s mount, so it settles within
-  the cap at neither, and its 50,000-node rows are unmeasured (no move is
-  shown). Its settle time is a different algorithm's and is not compared.
+  the cap at neither, and its 50,000-node rows are unmeasured (few moves
+  are shown: 9 to 22 pan moves and one hover over three runs each). Its
+  settle time is a different algorithm's and is not compared.
 - *fixed* (`--fixed`; `settled`, `memory`): `layout: "none"` at the places
   Herceg drew (saved by Herceg's first `layout` run in `--places`), the
   series' box their bounds so every node lands on the same pixel (checked

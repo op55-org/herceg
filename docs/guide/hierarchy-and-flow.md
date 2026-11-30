@@ -404,8 +404,10 @@ previous.destroy();
 more, and a network that grows past them draws nothing until it shrinks
 (its description says why). Layered layouts needing more than 500,000 bend
 points draw nothing. Networks take no `tooltip.fields`. Filter or
-aggregate larger networks first. At the limits, pans and zooms of 200,000
-Canvas links take 20 to 50 ms a frame (networks have no GPU path). Labels go
+aggregate larger networks first. Networks of 50,000 work units or more (a
+node counts one, a link a twentieth) draw with WebGL2: a settled pan of
+50,000 nodes and 200,000 links takes about 12 ms of main-thread work, 17
+on Canvas, which draws them without WebGL2 ([Networks](../comparison.md#networks)). Labels go
 to at most the 50 most connected nodes, hovering a node does not highlight
 its neighbors, links of a pair named differently have no label, and
 settling after a move reaches at most 1,000 nodes.
