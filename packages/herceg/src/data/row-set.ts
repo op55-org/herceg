@@ -117,7 +117,7 @@ export class RowSet<S extends Schema = Schema> {
   addRange(start: number, end: number): this {
     this.#check();
     this.#positions(start, end);
-    return this.#add(Math.max(0, end - start), (i) => start + i);
+    return this.#add(Math.max(0, end - start), null, start);
   }
 
   /** Adds the rows at these positions, in any order: one pass, for many rows at once. */
@@ -127,7 +127,7 @@ export class RowSet<S extends Schema = Schema> {
       const position = positions[i]!;
       this.#positions(position, position + 1);
     }
-    return this.#add(positions.length, (i) => positions[i]!);
+    return this.#add(positions.length, positions, 0);
   }
 
   delete(position: number): this {
@@ -206,25 +206,35 @@ export class RowSet<S extends Schema = Schema> {
     return out;
   }
 
-  /** Adds `count` rows, the `i`th at position `positionAt(i)`, checked already. */
-  #add(count: number, positionAt: (i: number) => number): this {
+  /**
+   * Adds `count` rows, checked already: those at `positions`, or without
+   * them the rows from `start` on. The loops read positions themselves:
+   * through a callback, adding half of 100k rows took three times as long.
+   */
+  #add(count: number, positions: ArrayLike<number> | null, start: number): this {
     const { source } = this;
     if (this.#sparse) {
       if (count > 0) this.#version++;
       this.#sparse.add(
-        Float64Array.from({ length: count }, (_, i) => source.identity(positionAt(i))),
+        Float64Array.from({ length: count }, (_, i) =>
+          source.identity(positions ? positions[i]! : start + i),
+        ),
       );
       return this;
     }
     this.#trim();
     if (count === 0) return this;
     this.#version++;
-    let last = -1;
-    for (let i = 0; i < count; i++) last = Math.max(last, source.identity(positionAt(i)));
-    this.#reserve(last - this.#base + 1);
+    let highest = -1;
+    for (let i = 0; i < count; i++) {
+      const identity = source.identity(positions ? positions[i]! : start + i);
+      if (identity > highest) highest = identity;
+    }
+    const base = this.#base;
+    this.#reserve(highest - base + 1);
     const words = this.#words;
     for (let i = 0; i < count; i++) {
-      const bit = source.identity(positionAt(i)) - this.#base;
+      const bit = source.identity(positions ? positions[i]! : start + i) - base;
       const word = Math.floor(bit / 32);
       const mask = 1 << (bit & 31);
       if ((words[word]! & mask) === 0) {

@@ -43,7 +43,6 @@ import type { InspectedMark, Inspector, MarkSeries } from "./inspect.ts";
 import type { ChartConfig, ChartModel, RangeSource } from "./model.ts";
 import { overviewBars } from "./navigator-bars.ts";
 import { domainEnds } from "./scales.ts";
-import { unpadded } from "./view-padding.ts";
 
 /** The strip's height when the options give none, in CSS pixels. */
 const HEIGHT = 40;
@@ -448,12 +447,20 @@ export class Navigator {
         ? stripTicks(rail, strip, frame, this.#spec.halo)
         : { grid: [], labels: undefined });
     }
+    // The view a range of the strip stands for, its axis's padding taken
+    // off, as view-padding.ts's `unpadded` does: importing that here would
+    // put it in a chunk of its own wherever the navigator loads lazily
+    // (herceg/web), which the controller's chunk then waits for.
     const plotsX = sources[0]!.plans.x;
+    const padding = plotsX?.context?.padding;
     state.drawn = {
       plot: strip,
       rail: scale,
       shown,
-      view: (range) => unpadded(plotsX, range),
+      view: (range) =>
+        padding && plotsX.padded !== undefined
+          ? padding.unpad(range, plotsX.padded)
+          : [range[0], range[1]],
       panels: sources.map(({ key }) => key),
       target: this.target,
     };

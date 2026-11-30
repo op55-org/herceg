@@ -160,7 +160,8 @@ async function memorySample(
   const destroyed = await heapBytes(cdp);
   // Growth per mount is the difference between two rounds of mounts: a
   // library that keeps its last grid until the next one retains the same
-  // after both.
+  // after both. Over these mounts it includes the code V8 compiles as the
+  // mounting code warms up (see "Memory" in benchmarks/README.md).
   const cycles = 5;
   await page.evaluate((count) => window.gridBench.memory.cycles(count), cycles);
   const cycled = await heapBytes(cdp);

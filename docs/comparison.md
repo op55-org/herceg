@@ -149,14 +149,13 @@ framework's runtime out, as an application already ships it.
   inspection about 2.8 KiB, and selecting by pointer and keys about
   1.3 KiB; the rest is tooltips, the pointer, the wheel, and keys.
 - **A first hover while the controller loads**, a trusted move as
-  `createChart` returns, shows its tooltip ~19 ms after the move (~22 ms
-  with the chunks cached), and ~210 ms with 100 ms of network latency,
-  where the controller's chunks come in two requests one after the other.
-  Without that latency, a move asked for 10 ms after mounting reaches the
-  page ~19–24 ms after it (the runner's dispatch included), when the
-  controller has loaded, and moves asked for 10 to 100 ms after show
-  their tooltips in ~2.6–3.1 ms (`npm run bench:first-hover`,
-  `benchmarks/results/first-hover.json`).
+  `createChart` returns, shows its tooltip ~20 ms after the move (~23 ms
+  with the chunks cached), and ~106 ms with 100 ms of network latency,
+  one round trip for the controller's chunk. Without that latency, a move
+  asked for 10 ms after mounting reaches the page ~20–24 ms after it (the
+  runner's dispatch included), when the controller has loaded, and moves
+  asked for 10 to 100 ms after show their tooltips in ~2.5–3.0 ms (`npm
+  run bench:first-hover`, `benchmarks/results/first-hover.json`).
 
 <!-- results:size -->
 | Entry | Version | Minified KiB | Gzip KiB | Brotli KiB | Required CSS, gzip KiB | After the first frame, gzip KiB | Optional chunks, gzip KiB |
@@ -807,7 +806,7 @@ Read these with the configurations in mind:
 | 1M x 20: mounted | 10.0 ± 0.0 MB renderer, 13 MB GPU; GPU process 66 ± 0.0 MB | 11 ± 0.0 MB renderer, 13 MB GPU; GPU process 63 ± 0.0 MB | 652 ± 0.0 MB renderer, 13 MB GPU; GPU process 68 ± 0.0 MB | 252 ± 0.0 MB renderer, 13 MB GPU; GPU process 80 ± 0.0 MB | 4.5 ± 0.0 MB renderer, 3.0 MB GPU; GPU process 10 ± 0.0 MB |
 | 1M x 100: mounted | 9.7 ± 0.0 MB renderer, 13 MB GPU; GPU process 50 ± 0.0 MB | 9.9 ± 0.0 MB renderer, 13 MB GPU; GPU process 72 ± 0.0 MB | error [13] | error [14] | 4.3 ± 0.0 MB renderer, 3.0 MB GPU; GPU process 56 ± 0.0 MB |
 
-| Heap kept 1 s after destroying the grid (after one mount / after five more); growth per further mount; kept after releasing the data too | herceg | herceg-react | tanstack-table | ag-grid | glide |
+| Heap kept 1 s after destroying the grid (after one mount / after five more); growth per mount over five more, the engine's warm-up included; kept after releasing the data too | herceg | herceg-react | tanstack-table | ag-grid | glide |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 10k x 20: destroy and remount | 1.1 / 1.1 MB; 0.0 MB per mount; 1.5 MB after release | 1.1 / 1.5 MB; 0.1 MB per mount; 1.9 MB after release | 1.4 / 6.8 MB; 0.0 MB per mount; 13 MB after release | 2.5 / 2.9 MB; 0.1 MB per mount; 3.4 MB after release | 2.0 / 2.3 MB; 0.0 MB per mount; 4.2 MB after release |
 | 100k x 20: destroy and remount | 1.1 / 1.1 MB; 0.0 MB per mount; 1.5 MB after release | 1.1 / 1.5 MB; 0.1 MB per mount; 1.9 MB after release | 1.4 / 51 MB; 0.0 MB per mount; 113 MB after release | 2.6 / 2.9 MB; 0.1 MB per mount; 3.5 MB after release | 2.4 / 2.3 MB; 0.0 MB per mount; 18 MB after release |
