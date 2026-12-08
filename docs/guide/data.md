@@ -296,7 +296,9 @@ hg.derive(prices).rolling(20, ma=("close", "mean"))
 - **Aggregates**: `count`, `sum`, `mean`, `median`, `min`, `max`, `q1`, `q3`,
   `stdev`, `variance` (sample statistics), `distinct`, `first`, and `last`,
   over finite values. `count()` counts rows, `count(field)` the field's
-  finite values. Quantiles interpolate as NumPy and pandas do. Ungrouped
+  finite values. A sum with no finite contributors is missing, including over
+  no rows; recorded zero and values cancelling to zero still sum to 0.
+  Quantiles interpolate as NumPy and pandas do. Ungrouped
   aggregates give one row even for no rows.
 - **Rolling windows** are trailing windows of rows (within `by` groups) with
   `count`, `sum`, `mean`, `min`, `max`, and `stdev`.
@@ -584,7 +586,8 @@ totals.table.value("latency", 0); // the mean latency of the rows the view shows
 gauge(totals.table, { value: "latency" });
 ```
 
-- **Over no rows**, counts and sums are 0, the others missing.
+- **Over no rows**, counts are 0, the others missing. A sum is also missing
+  when rows hold only missing or infinite values.
 - **The table** has one row, its fields named by the ops and typed as
   groups' tables are (a mean of times is a time); `aggregates` lists them.
   Reading `revision` (or the table, through a grid) brings the totals up to
@@ -1017,6 +1020,8 @@ crosstab.value(0, crosstab.indexOf("web"), "latency"); // first region's mean we
 
 The aggregates are row groups by the two fields:
 
+- Sums without finite contributors are missing (`NaN`), even in totals.
+  Absent combinations stay `undefined`; `zeroFill: "count"` fills only absent counts.
 - `traffic.table` has a row per combination of region and service that some
   row has (a long table that charts read).
 - `traffic.rowTable` has a row per region with its totals.

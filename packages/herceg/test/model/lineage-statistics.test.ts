@@ -171,7 +171,7 @@ describe("selected statistics of a derived aggregate", () => {
           const measure = coverages[k]!.measure(target, op)!;
           const expected =
             row === undefined
-              ? op === "count" || op === "sum" || op === "distinct"
+              ? op === "count" || op === "distinct"
                 ? 0
                 : Number.NaN
               : want.numbers(op as never)[row]!;

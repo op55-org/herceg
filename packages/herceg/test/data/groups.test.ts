@@ -596,7 +596,7 @@ describe("row groups in streams", () => {
     const [row] = rows(groups.table);
     expect(row).toMatchObject({ low: 0.2, high: 0.4 });
     expect(Math.abs((row!.total as number) - 0.9)).toBeLessThan(1e-15);
-    // Every value leaves: the sum is 0 exactly, and the mean and extremes missing.
+    // Every old value leaves; only the new group remains.
     t.append({ g: ["b", "b", "b"], v: [Number.NaN, 1, 2] });
     expect(rows(groups.table)).toEqual([{ g: "b", low: 1, high: 2, total: 3, avg: 1.5 }]);
   });

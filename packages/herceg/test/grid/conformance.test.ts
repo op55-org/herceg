@@ -228,6 +228,14 @@ describe("grid source conformance", () => {
       ),
     );
     expect(infinite.failures.some(({ problem }) => /totals are/.test(problem))).toBe(true);
+    const zero = await checkGridSource(
+      wrong((columns) =>
+        columns.sum && Number.isNaN(columns.sum[0])
+          ? { columns: { ...columns, sum: Float64Array.of(0) } }
+          : {},
+      ),
+    );
+    expect(zero.failures.filter(({ problem }) => /totals are/.test(problem))).toHaveLength(3);
     const elsewhere = await checkGridSource(wrong(() => ({ snapshot: "other" })));
     // Every totals step but the one after an insert, whose snapshot expired.
     expect(

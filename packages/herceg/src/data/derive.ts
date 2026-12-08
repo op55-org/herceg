@@ -469,7 +469,7 @@ function aggregateOp(
       }
       for (let g = 0; g < groups; g++) {
         const total = Number.isFinite(out[g]!) ? out[g]! + low[g]! : out[g]!;
-        out[g] = op === "sum" ? total : counts[g]! > 0 ? total / counts[g]! : Number.NaN;
+        out[g] = counts[g]! > 0 ? (op === "sum" ? total : total / counts[g]!) : Number.NaN;
       }
       return out;
     }
@@ -635,7 +635,7 @@ function rollingOp(
         out[row] = result.n;
         break;
       case "sum":
-        out[row] = result.n > 0 ? result.mean * result.n : 0;
+        out[row] = result.n > 0 ? result.mean * result.n : Number.NaN;
         break;
       case "mean":
         out[row] = result.n > 0 ? result.mean : Number.NaN;

@@ -25,6 +25,7 @@ import { type Coverage, coverageOf, coverageWork, lineageCost } from "../../src/
 import { historyBytes } from "../../src/model/membership-changes.ts";
 import { historiesLoaded } from "../../src/model/membership-history.ts";
 import { membershipOf } from "../../src/model/memberships.ts";
+import { sumCases } from "../helpers/sums.ts";
 
 // Coverage follows memberships' changes once their histories have loaded.
 beforeAll(() => historiesLoaded());
@@ -78,7 +79,8 @@ function covers(
     if (!measured) continue;
     const measure = coverage.measure(t, measured.field)!;
     const want = of.filter((p) => selection[p]).reduce((s, p) => s + measured.values[p]!, 0);
-    expect(measure.selected).toBeCloseTo(want, 9);
+    if (selected) expect(measure.selected).toBeCloseTo(want, 9);
+    else expect(measure.selected).toBeNaN();
     const negatives = of.filter((p) => measured.values[p]! < 0).length;
     expect(coverage.negatives(t)).toBe(negatives);
   }
@@ -114,6 +116,52 @@ function salesOf(n: number, seed: number, maxRows?: number) {
 }
 
 describe("coverage", () => {
+  it("distinguishes selected zero from an empty selected sum within one group", () => {
+    const source = untyped({ g: ["a", "a", "a", "a", "a"], v: [Number.NaN, 0, 3, -3, 2] });
+    const groups = groupRows(rowView(source), { by: ["g"], ops: { s: sum("v") } });
+    const store = selectionStore(source);
+    const coverage = coverageOf(relationTo(groups.table, source)!, "s", store, "c");
+    for (const [positions, want] of [
+      [[], Number.NaN],
+      [[0], Number.NaN],
+      [[1], 0],
+      [[2, 3], 0],
+      [[4], 2],
+      [[], Number.NaN],
+    ] as const) {
+      store.set("c", selectRows(new RowSet(source).addAll(positions)));
+      expect(coverage.measure(0, "s")).toEqual({ field: "s", selected: want, total: 2 });
+    }
+    groups.dispose();
+  });
+
+  it.each(sumCases)(
+    "$name in selected sums, with counts independent of their value",
+    ({ values, sum: expected }) => {
+      const source = untyped({ v: values });
+      const totals = rowTotals(rowView(source), {
+        ops: { s: sum("v"), n: count() },
+      });
+      const store = selectionStore(source);
+      const relation = relationTo(totals.table, source)!;
+      const coverage = coverageOf(relation, "s", store, "c");
+      const counts = coverageOf(relation, "n", store, "c");
+      store.set("c", selectRows(new RowSet(source)));
+      expect(coverage.measure(0, "s")!.selected).toBeNaN();
+      expect(coverage.state(0)).toBe("none");
+      expect(counts.measure(0, "n")!.selected).toBe(0);
+      store.set("c", selectRows(new RowSet(source).addAll(values.map((_, i) => i))));
+      expect(coverage.measure(0, "s")).toEqual({ field: "s", selected: expected, total: expected });
+      const finite = values.filter((v) => typeof v === "number" && Number.isFinite(v)).length;
+      expect(coverage.selected(0)).toBe(finite);
+      expect(coverage.state(0)).toBe(finite ? "all" : "none");
+      expect(counts.measure(0, "n")!.selected).toBe(values.length);
+      store.set("c", selectRows(new RowSet(source)));
+      expect(coverage.measure(0, "s")!.selected).toBeNaN();
+      totals.dispose();
+    },
+  );
+
   it("counts what a channel holds of each group, through any chain, against recomputation", () => {
     const source = salesOf(200, 1);
     const store = selectionStore(source);

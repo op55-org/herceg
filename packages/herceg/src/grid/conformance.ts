@@ -186,6 +186,23 @@ const missing: SourceFixture = {
       expect: { total: 2, rows: [[2], [7]] },
     },
     {
+      query: { filter: ["missing", ["field", "v"]] },
+      totals: EVERY_OP,
+      expect: [2, 0, null, null, null, null],
+    },
+    {
+      query: { filter: ["==", ["field", "host"], "c"] },
+      offset: 0,
+      limit: 10,
+      fields: ["id"],
+      expect: { total: 1, rows: [[6]] },
+    },
+    {
+      query: { filter: ["==", ["field", "host"], "c"] },
+      totals: EVERY_OP,
+      expect: [1, 0, null, null, null, null],
+    },
+    {
       query: { filter: ["!=", ["field", "v"], 3] },
       offset: 0,
       limit: 10,
@@ -236,7 +253,7 @@ const missing: SourceFixture = {
         rows: [
           ["a", 3, 2, 5, 2.5, 2, 3, 3, 3],
           ["b", 2, 1, -1, -1, -1, -1, 2, 2],
-          ["c", 1, 0, 0, null, null, null, 1, 1],
+          ["c", 1, 0, null, null, null, null, 1, 1],
           [null, 2, 1, 0, 0, 0, 0, 2, 2],
         ],
       },
@@ -504,7 +521,7 @@ const groups: SourceFixture = {
         rows: [
           ["us", "api", 1, 20, 1, 1],
           ["us", "web", 2, 4, 2, 2],
-          ["us", "db", 1, 0, 1, 1],
+          ["us", "db", 1, null, 1, 1],
         ],
       },
     },
@@ -675,8 +692,8 @@ const pagination: SourceFixture = {
       fields: ["id"],
       expect: { total: 0, rows: [] },
     },
-    // Over no rows, counts and sums are 0 and the others missing.
-    { query: { filter: false }, totals: SUMS, expect: [0, 0, null] },
+    // Over no rows, counts are 0 and every numeric statistic is missing.
+    { query: { filter: false }, totals: SUMS, expect: [0, null, null] },
     // A full window ending the list may leave its total unsaid.
     {
       query: {},

@@ -41,7 +41,7 @@ export type GroupOp = "count" | "sum" | "mean" | "min" | "max";
 /**
  * An aggregate of each group's rows, as `count()`, `sum("bytes")`, or
  * `mean("latency")` make. `count()` counts rows; with a field, operations
- * read its finite values: a count of them, their sum (0 without any), or
+ * read its finite values: a count of them, their sum (missing without any), or
  * their mean, minimum, or maximum (missing without any).
  */
 export interface GroupAggregate<F extends string = string> {

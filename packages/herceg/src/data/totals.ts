@@ -27,10 +27,11 @@ const followers = new FinalizationRegistry<() => void>((stop) => stop());
 
 /**
  * The totals of a row view's rows: one row of aggregates over every row the
- * view shows, in `table`, by their names. Over no rows, counts and sums are
- * 0 and the others missing. The table is current as soon as the view's
- * table changes (see the module's comment); treat it as read-only. It keeps
- * the totals following; `dispose()` stops them.
+ * view shows, in `table`, by their names. Over no rows, counts are 0
+ * and the others missing. Sums are missing without finite contributors.
+ * The table is current as soon as the view's table changes (see the module's
+ * comment); treat it as read-only. It keeps the totals following;
+ * `dispose()` stops them.
  */
 export class RowTotals<
   S extends Schema = Schema,
