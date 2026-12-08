@@ -1,4 +1,4 @@
-import { category, count, groupRows, mean, rowView, table } from "herceg";
+import { category, count, groupRows, mean, rowTotals, rowView, sum, table } from "herceg";
 import { type CompiledFields, compileFields } from "herceg/fields";
 import { createGridModel, type Grid as HercegGrid } from "herceg/grid";
 import { act, Profiler, StrictMode, useEffect, useMemo, useState } from "react";
@@ -47,6 +47,42 @@ const firstCells = () =>
   );
 
 describe("<Grid>", () => {
+  it("shows its model's custom totals label", () => {
+    const view = rowView(requests(2));
+    const model = createGridModel({
+      data: view,
+      totals: rowTotals(view, { ops: { total: sum("ms") } }),
+      totalsLabel: { column: "id", text: "Gesamt" },
+      columns: [{ field: "id" }, { field: "ms", aggregate: "total" }],
+    });
+    act(() => root.render(<Grid model={model} ariaLabel="Requests" />));
+    const totals = host.querySelector(".hg-totals")!;
+    expect(totals.getAttribute("aria-label")).toBe("Gesamt");
+    expect(totals.querySelector("[role=gridcell]")!.textContent).toBe("Gesamt");
+  });
+
+  it("updates and clears its description without replacing the grid, then cleans up", () => {
+    const model = createGridModel({ data: rowView(requests(1)), columns: [{ field: "id" }] });
+    const draw = (ariaDescription?: string) =>
+      act(() =>
+        root.render(<Grid model={model} ariaLabel="Results" ariaDescription={ariaDescription} />),
+      );
+    draw("Some results.");
+    const element = grid();
+    const id = element.getAttribute("aria-describedby")!.split(" ")[0]!;
+    expect(document.getElementById(id)!.textContent).toBe("Some results.");
+    draw("All results.");
+    expect(grid()).toBe(element);
+    expect(document.getElementById(id)!.textContent).toBe("All results.");
+    draw();
+    expect(document.getElementById(id)).toBeNull();
+    expect(grid().getAttribute("aria-describedby")!.split(" ")).not.toContain(id);
+    draw("Again.");
+    act(() => root.render(null));
+    expect(document.getElementById(id)).toBeNull();
+    expect(host.querySelector(".herceg-grid")).toBeNull();
+  });
+
   it("hears clicks by row identity and frames drawn, calling the latest handlers", async () => {
     const t = requests(10);
     const model = createGridModel({

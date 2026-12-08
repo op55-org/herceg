@@ -16,6 +16,7 @@ import { type Formatter, FULL_TIME, numberFormatter, timeFormatter } from "../fo
 import { formatWriter } from "../format/patterns.ts";
 import type { TimeZone } from "../format/zone.ts";
 import type { FormatSpec, NumberFormatSpec, TimeFormatSpec } from "../spec/guides.ts";
+import type { GridTotalsLabel } from "./base.ts";
 import {
   type CellFieldKind,
   type CellKind,
@@ -236,6 +237,7 @@ export interface GridColumnLayout {
 }
 
 export interface FormatSettings {
+  readonly totalsLabel?: Readonly<GridTotalsLabel> | undefined;
   /** What messages name the grid: "grid", "remote grid", or "pivot grid". */
   readonly surface: string;
   readonly locale: string | undefined;

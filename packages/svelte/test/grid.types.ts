@@ -38,6 +38,7 @@ declare const bound: HercegGrid<Requests> | null;
 Grid(internals, {
   model,
   ariaLabel: "Requests",
+  ariaDescription: "Latest results",
   theme: "dark",
   copy: { maxCells: 1000 },
   grid: bound,
@@ -93,6 +94,7 @@ Grid(internals, { model, ariaLabel: "Requests", grid: otherGrid });
 
 declare const source: GridSource<Requests>;
 RemoteGrid(internals, {
+  ariaDescription: "Latest results",
   model: createRemoteGridModel({ source, columns: [{ field: "host" }] }),
   ariaLabel: "Requests",
   cells: { host: { fields: ["latency"], render: open } },
@@ -101,7 +103,11 @@ RemoteGrid(internals, {
 const pivot = createPivotGridModel({
   data: pivotRows(rowView(requests), { rows: "host", pivot: "host", ops: { n: count() } }),
 });
-PivotGrid(internals, { model: pivot, ariaLabel: "Requests by host" });
+PivotGrid(internals, {
+  model: pivot,
+  ariaLabel: "Requests by host",
+  ariaDescription: "Latest results",
+});
 // @ts-expect-error pivot grids take no Svelte cells
 PivotGrid(internals, { model: pivot, ariaLabel: "Requests by host", cells: {} });
 

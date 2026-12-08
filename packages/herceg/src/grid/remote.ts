@@ -289,7 +289,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
       return lookOf(fields, 0, compiled.columns.get(column.id));
     },
   };
-  readonly #totalsRow = totalsRow(this, this.#totalsSource);
+  readonly #totalsRow = totalsRow(this, this.#totalsSource, this.settings.totalsLabel);
   /** What columns' cell kinds read, by column id: bars' ends, which remote grids are given. */
   #cells = new Map<string, CellBinding>();
   /** Fields custom renderers read, by the grid asking (`askFields`), and those columns' texts and links read. */

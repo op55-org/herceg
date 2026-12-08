@@ -3,7 +3,7 @@
 // apart from the models' accessors (export-rows.ts), so that it loads only
 // with what exports.
 
-import { NO_TOTAL, TOTAL, type TotalsSource } from "./base.ts";
+import { type GridTotalsLabel, labelColumn, NO_TOTAL, TOTAL, type TotalsSource } from "./base.ts";
 import type { PlacedColumn } from "./columns.ts";
 
 /** Why an export failed: its rows changed under it, or a remote source dropped its snapshot. */
@@ -78,22 +78,23 @@ export function rawCell(
 
 /**
  * The cells of a totals row read by `of`, for `columns` as they are now:
- * each total's text (or raw value), and "Total" in the first column
- * without one. Exports keep them, so they say what the rows exported do.
+ * each total's text (or raw value), and the configured label. Exports keep
+ * them, so they say what the rows exported do.
  */
 export function totalsCells(
   of: Pick<TotalsSource, "writer" | "read">,
   columns: readonly PlacedColumn[],
   raw: boolean,
+  options?: Readonly<GridTotalsLabel>,
 ): { cells: string[]; plain: Uint8Array } {
   const cells: string[] = [];
   const plain = new Uint8Array(columns.length);
-  const writers = columns.map((column) => of.writer(column));
-  const label = writers.indexOf(null);
+  const writers = columns.map(of.writer);
+  const label = labelColumn(columns, writers, options?.column);
   columns.forEach((column, c) => {
     const write = writers[c];
     const { value, kind } = write ? of.read(column) : NO_TOTAL;
-    if (c === label) cells[c] = TOTAL;
+    if (c === label) cells[c] = options?.text ?? TOTAL;
     else if (raw) rawCell(cells, plain, c, value, kind);
     else cells[c] = write && kind ? write((value as number | null) ?? Number.NaN) : "";
   });

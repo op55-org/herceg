@@ -100,6 +100,7 @@ export {
   type GridSelectCause,
   type GridSelectionOptions,
   type GridSettings,
+  type GridTotalsLabel,
   type GridTotalsRow,
   type SelectionState,
   type SelectMode,
@@ -184,8 +185,8 @@ export interface GridModelOptions<
   /**
    * A totals row under the rows (`rowTotals(data, { ops })`, of the grid's
    * view): each column's `aggregate` of these totals, and "Total" in the
-   * first shown column without one; none by default. With groups, group
-   * rows are the subtotals and this the grand total: an aggregate both
+   * first shown column without one (customize with `totalsLabel`); none by
+   * default. With groups, group rows are the subtotals and this the grand total: an aggregate both
    * name is one operation of one field.
    */
   totals?: RowTotals<S, Given<T>> | null;
@@ -1424,7 +1425,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
         return own && lookOf(totals!.table as Table, 0, own);
       },
     };
-    return totalsRow(this, this.#totalsSource);
+    return totalsRow(this, this.#totalsSource, this.settings.totalsLabel);
   }
 
   #isOpen(id: string): boolean {

@@ -18,7 +18,7 @@ import type { ReactCells } from "./cells.tsx";
 
 /** The props every grid component takes besides its model (and `cells`). */
 export interface GridComponentProps<G>
-  extends Pick<GridOptions, "ariaLabel" | "theme" | "headerHeight" | "copy"> {
+  extends Pick<GridOptions, "ariaLabel" | "ariaDescription" | "theme" | "headerHeight" | "copy"> {
   className?: string;
   /** Style of the container. Without a height, the grid is 320 px tall. */
   style?: CSSProperties;
@@ -56,7 +56,10 @@ type Listened = Pick<HercegGrid, "on">;
 /** What a component makes its grid with. */
 export type Make<S extends Schema, G> = (
   container: HTMLElement,
-  options: Pick<GridOptions<S>, "ariaLabel" | "theme" | "headerHeight" | "copy" | "cells">,
+  options: Pick<
+    GridOptions<S>,
+    "ariaLabel" | "ariaDescription" | "theme" | "headerHeight" | "copy" | "cells"
+  >,
 ) => G;
 
 /**
@@ -76,6 +79,7 @@ export function useGrid<S extends Schema, G extends Made>(
     onCellClick,
     onRender,
     ariaLabel,
+    ariaDescription,
     theme,
     headerHeight,
     copy,
@@ -87,15 +91,13 @@ export function useGrid<S extends Schema, G extends Made>(
   const renderers = cells?.renderers;
   /** The options the grid has, to skip updates when a re-render changed none. */
   const applied = useRef<{ key: string; renderers: unknown }>({ key: "", renderers: undefined });
-  const key = JSON.stringify([ariaLabel, theme, headerHeight, copy]);
+  const options = { ariaLabel, ariaDescription, theme, headerHeight, copy };
+  const key = JSON.stringify(options);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: options change through update()
   useLayoutEffect(() => {
     const created = make(container.current!, {
-      ariaLabel,
-      ...(theme !== undefined && { theme }),
-      ...(headerHeight !== undefined && { headerHeight }),
-      ...(copy !== undefined && { copy }),
+      ...options,
       ...(renderers !== undefined && { cells: renderers as GridOptions<S>["cells"] }),
     });
     grid.current = created;
@@ -120,10 +122,7 @@ export function useGrid<S extends Schema, G extends Made>(
     if (!current || (last.key === key && last.renderers === renderers)) return;
     applied.current = { key, renderers };
     current.update({
-      ariaLabel,
-      theme,
-      headerHeight,
-      copy,
+      ...options,
       ...(cells && { cells: renderers }),
     });
     if (!cells || last.renderers === renderers) return;

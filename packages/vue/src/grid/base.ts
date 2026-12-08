@@ -25,8 +25,10 @@ import type { CellRenderers, VueCells } from "./cells.ts";
  * Vue passes that to the prop, and its template checker reads `aria-*`
  * attributes as written.
  */
-export type GridComponentProps = Pick<GridOptions, "theme" | "headerHeight" | "copy"> &
-  (
+export type GridComponentProps = Pick<
+  GridOptions,
+  "ariaDescription" | "theme" | "headerHeight" | "copy"
+> & { "aria-description"?: string | undefined } & (
     | { ariaLabel: string; "aria-label"?: undefined }
     | { "aria-label": string; ariaLabel?: undefined }
   );
@@ -67,6 +69,7 @@ export type GridInstance<P, G, T = object> = ComponentPublicInstance<P> & {
 export const gridProps = {
   model: { type: Object as PropType<object>, required: true },
   ariaLabel: { type: String, required: true },
+  ariaDescription: String,
   theme: [String, Object] as PropType<NonNullable<GridOptions["theme"]>>,
   headerHeight: Number,
   copy: {
@@ -94,11 +97,22 @@ type Made = Pick<HercegGrid, "destroy" | "render" | "drawnRevision" | "root"> & 
 export type Make<S extends Schema, G> = (
   container: HTMLElement,
   model: object,
-  options: Pick<GridOptions<S>, "ariaLabel" | "theme" | "headerHeight" | "copy" | "cells">,
+  options: Pick<
+    GridOptions<S>,
+    "ariaLabel" | "ariaDescription" | "theme" | "headerHeight" | "copy" | "cells"
+  >,
 ) => G;
 
 /** The props `useGrid` reads, as Vue gives them. */
-type Props = Pick<GridOptions, "ariaLabel" | "theme" | "headerHeight" | "copy"> & { model: object };
+type Props = Pick<
+  GridOptions,
+  "ariaLabel" | "ariaDescription" | "theme" | "headerHeight" | "copy"
+> & { model: object };
+
+/** The grid's options, read together for creation, updates, and change detection. */
+function optionsOf({ ariaLabel, ariaDescription, theme, headerHeight, copy }: Props) {
+  return { ariaLabel, ariaDescription, theme, headerHeight, copy };
+}
 
 /**
  * A grid of the `model` prop made by `make` in the component's element, a
@@ -130,12 +144,8 @@ export function useGrid<S extends Schema, G extends Made>(
    */
   function create(model: object, renderers: CellRenderers | undefined): G | null {
     if (gone) return null;
-    const { ariaLabel, theme, headerHeight, copy } = props;
     const created = make(container.value!, model, {
-      ariaLabel,
-      ...(theme !== undefined && { theme }),
-      ...(headerHeight !== undefined && { headerHeight }),
-      ...(copy !== undefined && { copy }),
+      ...optionsOf(props),
       ...(renderers !== undefined && { cells: renderers as GridOptions<S>["cells"] }),
     });
     if (gone) {
@@ -186,12 +196,8 @@ export function useGrid<S extends Schema, G extends Made>(
     const last = applied;
     if (last.key === next.key && last.renderers === next.renderers) return;
     applied = next;
-    const { ariaLabel, theme, headerHeight, copy } = props;
     current.update({
-      ariaLabel,
-      theme,
-      headerHeight,
-      copy,
+      ...optionsOf(props),
       ...(cells && { cells: next.renderers }),
     });
     // Cells of renderers replaced write their text before this paints.
@@ -221,7 +227,7 @@ export function useGrid<S extends Schema, G extends Made>(
       }
       rendered = {
         model: toRaw(props.model),
-        key: JSON.stringify([props.ariaLabel, props.theme, props.headerHeight, props.copy]),
+        key: JSON.stringify(optionsOf(props)),
         renderers: failure ? applied?.renderers : renderers,
       };
       // Class, style, and other attributes fall through onto this element;

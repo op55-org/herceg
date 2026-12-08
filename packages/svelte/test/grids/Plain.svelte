@@ -15,6 +15,7 @@
     // biome-ignore lint/suspicious/noExplicitAny: a grid of either kind, as `model`
     grid?: any;
     ariaLabel: string;
+    ariaDescription?: string | undefined;
     theme?: "dark" | undefined;
     copy?: false | undefined;
     onselect?: (event: {

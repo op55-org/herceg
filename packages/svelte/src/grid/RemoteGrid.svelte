@@ -21,6 +21,7 @@ applied with `grid.update` when they change, as `<Grid>`'s are.
     class: className,
     style,
     ariaLabel,
+    ariaDescription,
     theme,
     headerHeight,
     copy,
@@ -33,7 +34,7 @@ applied with `grid.update` when they change, as `<Grid>`'s are.
   const attach = useGrid(
     (container, given, options) =>
       createRemoteGrid(container, { ...options, model: given as RemoteGridModel }),
-    () => ({ model, options: { ariaLabel, theme, headerHeight, copy }, cells }),
+    () => ({ model, options: { ariaLabel, ariaDescription, theme, headerHeight, copy }, cells }),
     () => ({ onselect, onrowclick, oncellclick, onrender }),
     (made) => {
       grid = made as typeof grid;

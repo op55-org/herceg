@@ -14,7 +14,7 @@ import type { SvelteGridCells } from "./cells.svelte.js";
 
 /** The props every grid component takes besides its model, `cells`, and `grid`; `onselect` typed by the model `M`. */
 export interface GridComponentProps<M = unknown>
-  extends Pick<GridOptions, "ariaLabel" | "theme" | "headerHeight" | "copy"> {
+  extends Pick<GridOptions, "ariaLabel" | "ariaDescription" | "theme" | "headerHeight" | "copy"> {
   class?: string | undefined;
   /** Style of the container. Without a height, the grid is 320 px tall. */
   style?: string | undefined;

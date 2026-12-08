@@ -28,7 +28,13 @@ const model = createGridModel({
   columns: [{ field: "host" }, { field: "latency" }, { id: "open", title: "" }],
 });
 
-const grid = new Grid({ model, ariaLabel: "Requests", theme: "dark", headerHeight: 36 });
+const grid = new Grid({
+  model,
+  ariaLabel: "Requests",
+  ariaDescription: "Latest results",
+  theme: "dark",
+  headerHeight: 36,
+});
 // The exposed grid is of the model's schema (a template ref's `grid`).
 const exposed: HercegGrid<Requests> | null = grid.grid;
 // @ts-expect-error the exposed grid is of the model's schema
@@ -68,7 +74,7 @@ new Grid({
 });
 
 // As a template writes it: `<Grid :model="model" aria-label="Requests" />`.
-new Grid({ model, "aria-label": "Requests" });
+new Grid({ model, "aria-label": "Requests", "aria-description": "Latest results" });
 // @ts-expect-error grids need an accessible name
 new Grid({ model });
 // @ts-expect-error one accessible name
@@ -88,6 +94,7 @@ new Grid({
 
 declare const source: GridSource<Requests>;
 const remote = new RemoteGrid({
+  ariaDescription: "Latest results",
   model: createRemoteGridModel({ source, columns: [{ field: "host" }] }),
   ariaLabel: "Requests",
   cells: { host: { fields: ["latency"], render: (cell) => cell.read("latency") } },
@@ -95,6 +102,7 @@ const remote = new RemoteGrid({
 const remoteGrid: RemoteGridHandle<Requests> | null = remote.grid;
 
 const pivot = new PivotGrid({
+  ariaDescription: "Latest results",
   model: createPivotGridModel({
     data: pivotRows(rowView(requests), { rows: "host", pivot: "host", ops: { n: count() } }),
   }),

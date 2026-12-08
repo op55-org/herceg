@@ -14,7 +14,10 @@ type Made = Pick<HercegGrid, "destroy" | "render" | "drawnRevision" | "root"> & 
   update(options: object): void;
 };
 
-type Options = Pick<GridOptions, "ariaLabel" | "theme" | "headerHeight" | "copy">;
+type Options = Pick<
+  GridOptions,
+  "ariaLabel" | "ariaDescription" | "theme" | "headerHeight" | "copy"
+>;
 
 /** What a component makes its grid with. */
 export type Make<G> = (
@@ -55,12 +58,8 @@ export function useGrid<G extends Made>(
   function create(next: Settings, key: string, renderers: CellRenderers | undefined) {
     // Destroying the grid it replaces unmounted the component (a cell's teardown did).
     if (gone) return;
-    const { ariaLabel, theme, headerHeight, copy } = next.options;
     const created = make(container!, next.model, {
-      ariaLabel,
-      ...(theme !== undefined && { theme }),
-      ...(headerHeight !== undefined && { headerHeight }),
-      ...(copy !== undefined && { copy }),
+      ...next.options,
       ...(renderers !== undefined && { cells: renderers }),
     });
     // A cell mounting in the first draw unmounted the component: the grid
@@ -96,8 +95,7 @@ export function useGrid<G extends Made>(
 
   function sync(next: Settings) {
     if (!container || gone) return;
-    const { ariaLabel, theme, headerHeight, copy } = next.options;
-    const key = JSON.stringify([ariaLabel, theme, headerHeight, copy]);
+    const key = JSON.stringify(next.options);
     // Cells handed for renderers replaced draw their text from here on.
     const renderers = cells?.take(next.cells);
     if (!grid || applied?.model !== next.model) {
@@ -108,7 +106,10 @@ export function useGrid<G extends Made>(
     const last = applied;
     if (last.key === key && last.renderers === renderers) return;
     applied = { model: next.model, key, renderers };
-    grid.update({ ariaLabel, theme, headerHeight, copy, ...(cells && { cells: renderers }) });
+    grid.update({
+      ...next.options,
+      ...(cells && { cells: renderers }),
+    });
     // Cells of renderers replaced write their text before this paints.
     if (cells && last.renderers !== renderers) grid?.render();
   }

@@ -41,8 +41,18 @@ import {
 import { type CellEncodings, type CellLook, type GridScales, plain } from "./looks.ts";
 import type { SparklineRead } from "./sparklines.ts";
 
+/** Placement and text of a totals row's label; does not enable totals. */
+export interface GridTotalsLabel {
+  /** Column id; omitted uses the first shown column without a total, null suppresses the label. Hidden, absent, or totalled targets suppress it too. */
+  column?: string | null;
+  /** "Total" by default; an empty string leaves the label cell blank. */
+  text?: string;
+}
+
 /** Options every grid model takes. */
 export interface GridSettings {
+  /** The totals row's label, fixed at creation (see `GridTotalsLabel`). */
+  totalsLabel?: GridTotalsLabel | undefined;
   /** In CSS pixels; 28 by default. */
   rowHeight?: number;
   /** BCP 47 locale for numbers and times; the runtime's by default. */
@@ -120,16 +130,19 @@ export interface GridCellRead {
 
 /**
  * The totals row a grid shows under its rows, sticky at its bottom: each
- * column's `aggregate` of the grid's totals (`totals`), and "Total" in the
- * first shown column without one. It is no row of the table: `rowCount`
+ * column's `aggregate` of the grid's totals (`totals`), and a label placed
+ * by `totalsLabel` (by default "Total" in the first shown column without one).
+ * It is no row of the table: `rowCount`
  * does not count it, it selects nothing, and its focus is `rowIndex:
  * rowCount`, kept there as rows come and go.
  */
 export interface GridTotalsRow {
   /** Counts changes of what its cells show (values, texts, looks), apart from the columns' layout. */
   readonly version: number;
-  /** The shown column whose cell says "Total"; -1 where every shown column has an aggregate (the row is named "Total"). */
+  /** The shown column carrying the label; -1 where the label is suppressed. */
   readonly label: number;
+  /** Its accessible name: the configured label text, or "Total" when empty. */
+  readonly name: string;
   /** A remote grid's totals while they load, or if they failed; "loaded" for local ones. */
   readonly state: "loaded" | "loading" | "failed";
   /** The text of shown column `columnIndex`'s cell. */
@@ -159,11 +172,12 @@ export interface TotalsSource {
 
 /**
  * The totals row of `model`, reading `of`: each shown column's total, and
- * "Total" in the first shown column without one.
+ * the label configured by `options`.
  */
 export function totalsRow(
   model: { readonly columnLayout: readonly GridColumnLayout[] },
   of: TotalsSource,
+  options?: Readonly<GridTotalsLabel>,
 ): GridTotalsRow {
   let seen = { key: "", version: 0 };
   let written: {
@@ -173,11 +187,16 @@ export function totalsRow(
     label: number;
   } | null = null;
   const writers = () => {
-    const layout = model.columnLayout;
+    const layout = model.columnLayout as readonly PlacedColumn[];
     const totals = of.totals();
     if (written?.layout !== layout || written.totals !== totals) {
-      const texts = (layout as readonly PlacedColumn[]).map((column) => of.writer(column));
-      written = { layout, totals, texts, label: texts.indexOf(null) };
+      const texts = layout.map(of.writer);
+      written = {
+        layout,
+        totals,
+        texts,
+        label: labelColumn(layout, texts, options?.column),
+      };
     }
     return written;
   };
@@ -188,7 +207,7 @@ export function totalsRow(
     const read = write ? of.read(column) : NO_TOTAL;
     const text =
       columnIndex === label
-        ? TOTAL
+        ? (options?.text ?? TOTAL)
         : write && read.kind
           ? write((read.value as number | null) ?? Number.NaN)
           : "";
@@ -203,6 +222,7 @@ export function totalsRow(
     get label() {
       return writers().label;
     },
+    name: options?.text || TOTAL,
     get state() {
       return of.state();
     },
@@ -211,6 +231,16 @@ export function totalsRow(
     cellAt,
   };
 }
+
+/** Where the configured totals label belongs, in the columns shown or exported. */
+export const labelColumn = (
+  columns: readonly PlacedColumn[],
+  writers: readonly (((value: number) => string) | null)[],
+  column: string | null | undefined,
+): number =>
+  column === undefined
+    ? writers.indexOf(null)
+    : columns.findIndex((one) => one.id === column && one.content.aggregate === undefined);
 
 /** A totals row's cell without a total. */
 export const NO_TOTAL = { state: "empty", value: undefined, kind: null } as const;
@@ -504,6 +534,7 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
       locale: options.locale,
       timeZone,
       missing: "",
+      totalsLabel: plain(options.totalsLabel) as GridTotalsLabel | undefined,
       fields: compiledFields(options.fields, surface),
       source,
     };
