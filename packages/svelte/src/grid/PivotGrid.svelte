@@ -15,6 +15,7 @@
     class: className,
     style,
     ariaLabel,
+    ariaDescription,
     theme,
     headerHeight,
     copy,
@@ -27,7 +28,7 @@
   const attach = useGrid(
     (container, given, options) =>
       createPivotGrid(container, { ...options, model: given as PivotGridModel }),
-    () => ({ model, options: { ariaLabel, theme, headerHeight, copy } }),
+    () => ({ model, options: { ariaLabel, ariaDescription, theme, headerHeight, copy } }),
     () => ({ onselect, onrowclick, oncellclick, onrender }),
     (made) => {
       grid = made as typeof grid;

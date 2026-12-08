@@ -207,7 +207,7 @@ true satisfies Takes<
 type GridProps<C> = C extends new (
   props: infer P,
 ) => unknown
-  ? Omit<P, keyof PublicProps | "model" | "ariaLabel" | "aria-label">
+  ? Omit<P, keyof PublicProps | "model" | "ariaLabel" | "aria-label" | "aria-description">
   : never;
 /** A grid's listeners, `select` typed by its model `M`. */
 type GridListeners<M> = {

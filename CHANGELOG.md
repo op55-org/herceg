@@ -12,6 +12,9 @@ release may change.
 
 ## Unreleased
 
+- Grid models take `totalsLabel` to choose a totals label's column and text, or suppress it, including exports.
+- Grids and their React, Vue, and Svelte components take `ariaDescription`, with updates and cleanup.
+
 ## 0.1.0
 
 The first release, a preview. Herceg is a charting library for analytics

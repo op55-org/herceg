@@ -869,7 +869,9 @@ nests column definitions into header groups and renders each column's
 aggregates only grouped rows. Glide Data Grid groups columns one level
 deep (`group`) and can freeze trailing rows (`freezeTrailingRows`) whose
 cells the application gives. Plotly's `table` trace has one header row and
-no totals. Herceg's columns take headings as paths, and its totals row
+no totals. Herceg's `totalsLabel` model option chooses the label's column
+id and text, or suppresses its cell, for local, pivot, and remote totals
+and their exports. Its columns take headings as paths, and its totals row
 comes from `rowTotals` (or the grid's groups' grand total, a pivot's
 totals row, or a remote source's answer), which follows appends and
 rolling windows' drops without reading other rows; the same totals are a

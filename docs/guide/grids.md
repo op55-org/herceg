@@ -692,7 +692,25 @@ bar(traffic.tableOf("region"), { x: "region", y: "latency" }); // the same group
 Given [totals](data.md#totals) of the grid's view as `totals`, the grid
 shows a totals row under its rows, sticky at the bottom: each column with
 an `aggregate` shows that aggregate of every row the view shows, and the
-first shown column without one says "Total".
+first shown column without one says "Total" by default.
+
+Set `totalsLabel` when creating the model to choose the label's column and
+text, for example `totalsLabel: { column: "region", text: "Grand total" }`.
+`column` is a column **id**, not necessarily its field name. Omit it to
+keep the first shown column without a total; use `column: null` for no
+label cell. A named column that is absent, hidden, or has an `aggregate`
+gets no label, with no fallback to another column. An export resolves
+against the columns it exports, so an explicitly requested hidden column
+can carry the label there. `text` defaults to `"Total"`; `text: ""` leaves
+the label cell blank. The row's accessible name uses this text, falling
+back to `"Total"` when it is empty, even if no label cell is shown.
+
+Local, pivot, and remote models all take this creation option, including
+models passed to React, Vue, and Svelte components. It does not enable
+totals. CSV, TSV, and focused-cell copy use the same label text.
+`model.totalsRow.label` is the shown column's index, or -1 without a label;
+`name` is the row's accessible name. Changing columns or replacing totals
+keeps the chosen id and text.
 
 ```ts
 import { count, groupRows, mean, rowTotals, rowView, sum } from "herceg";
@@ -721,7 +739,7 @@ model.update({ totals: null }); // and back with update({ totals })
   where it is an aggregate of the column's own field that keeps its kind
   (a sum, mean, minimum, or maximum), plainly otherwise (counts). Where
   every shown column shows a total, no cell says "Total" and the row is
-  named so for assistive technology.
+  named with its label text for assistive technology.
 - With groups, group rows are the subtotals and the totals row the grand
   total; a name both give is one operation of one field, or the model
   refuses them. A column's `aggregate` names an aggregate of either.
@@ -1027,6 +1045,16 @@ grid.update({ copy: false }); // leaves Ctrl+C to the page
 - `copy: { escapeFormulas: false }` copies text as it is.
 
 ## Accessibility
+
+`ariaLabel` names a grid. Set `ariaDescription` to explain its contents,
+for example `createGrid(element, { model, ariaLabel: "Orders",
+ariaDescription: "Showing the latest 100 orders." })`. Local, pivot, and
+remote grids and their React, Vue (`aria-description`), and Svelte
+components all take it. The grid references visually hidden description
+text inside its root with `aria-describedby`, alongside its keyboard
+help. Updating the option changes the text; an empty string or
+`undefined` removes the description and its reference. Destroying the
+grid removes both.
 
 - A grid is one tab stop (`role="grid"`; `role="treegrid"` when grouped).
   Arrows, Page Up/Down, Home/End, and Ctrl+Home/End move the focus,

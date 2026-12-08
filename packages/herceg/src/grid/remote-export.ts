@@ -116,7 +116,12 @@ export function readRemote(read: RemoteRead): RowsRead {
   let flying = 0;
   const asked = read.totals || null;
   const totalsOf = (fields: Fields) =>
-    totalsCells(remoteTotals(asked!.aggregates, fields, schema, read.settings), columns, raw);
+    totalsCells(
+      remoteTotals(asked!.aggregates, fields, schema, read.settings),
+      columns,
+      raw,
+      read.settings.totalsLabel,
+    );
   let totals: RowsRead["totals"] = asked?.fields ? totalsOf(asked.fields) : null;
   let totalsRead: Promise<void> | null = null;
   const stack: Frame[] = [frame([], null)];

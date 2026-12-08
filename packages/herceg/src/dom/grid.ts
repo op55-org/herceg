@@ -23,7 +23,7 @@ import type {
   SelectionState,
   ShownRow,
 } from "../grid/base.ts";
-import { asInput, onSelection, TOTAL } from "../grid/base.ts";
+import { asInput, onSelection } from "../grid/base.ts";
 import type { ColumnContent, GridColumnLayout, PlacedColumn } from "../grid/columns.ts";
 import type { CellLook } from "../grid/looks.ts";
 import type { GridModel } from "../grid/model.ts";
@@ -51,6 +51,8 @@ export interface GridOptions<S extends Schema = Schema, M extends BaseGridModel<
   model: M;
   /** Names the grid for assistive technology. */
   ariaLabel: string;
+  /** Describes the grid through visually hidden text; empty or undefined removes it. */
+  ariaDescription?: string | undefined;
   /** "light" by default. */
   theme?: ThemeName | ThemeSpec | undefined;
   /** In CSS pixels; 32 by default. */
@@ -271,6 +273,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
   /** The header rows over the columns' own. */
   readonly #headings: Headings;
   readonly #description: HTMLDivElement;
+  readonly #ariaDescription: HTMLDivElement;
   readonly #live: HTMLDivElement;
   /** What the headers do to their columns: drags, keys, and the column menu. */
   readonly #controls: ColumnControls<S>;
@@ -355,16 +358,16 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     this.#footer.hidden = true;
     this.#totals = this.#newRow();
     this.#totals.element.className = "hg-totals";
-    // Named for what it is, whether or not the cell saying "Total" is mounted.
-    this.#totals.element.setAttribute("aria-label", TOTAL);
     this.#footer.append(this.#totals.element);
     this.#headings = new Headings(document);
     this.#scroller.append(header, this.#body, this.#footer);
+    this.#ariaDescription = element(document);
+    this.#ariaDescription.id = `herceg-grid-${++nextId}`;
+    this.#ariaDescription.style.cssText = HIDDEN_TEXT;
     const description = element(document);
-    description.id = `herceg-grid-${++nextId}-keys`;
+    description.id = `${this.#ariaDescription.id}-keys`;
     description.hidden = true;
     this.#description = description;
-    this.#scroller.setAttribute("aria-describedby", description.id);
     this.#live = element(document);
     this.#live.setAttribute("aria-live", "polite");
     this.#live.setAttribute("aria-atomic", "true");
@@ -575,7 +578,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
 
   /** Takes `options`, checked first (`at` names them in messages): a refused one changes nothing. */
   #applyOptions(options: GridOptions<S, M>, at: string) {
-    const { ariaLabel, headerHeight = HEADER_HEIGHT, theme, cells } = options;
+    const { ariaLabel, ariaDescription, headerHeight = HEADER_HEIGHT, theme, cells } = options;
     if (!(Number.isFinite(headerHeight) && headerHeight > 0))
       throw new RangeError(`A grid's headerHeight must be positive, not ${headerHeight}`);
     const refused = this.#extras.refuseCells;
@@ -591,7 +594,17 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     this.#options = options;
     this.#copy = copy;
     this.#headerHeight = headerHeight;
-    this.#scroller.setAttribute("aria-label", ariaLabel);
+    setAttribute(this.#scroller, "aria-label", ariaLabel);
+    const description = this.#ariaDescription;
+    if (ariaDescription) {
+      description.textContent = ariaDescription;
+      if (!description.parentNode) this.root.append(description);
+    } else description.remove();
+    setAttribute(
+      this.#scroller,
+      "aria-describedby",
+      (ariaDescription ? `${description.id} ` : "") + this.#description.id,
+    );
     this.#applyTheme();
     // Themes that follow the page read it again when it may have changed.
     const follows = themeReadsPage(theme);
@@ -1095,6 +1108,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     if (row.state === "loading") setAttribute(element, "aria-busy", "true");
     else element.removeAttribute("aria-busy");
     setAttribute(element, "data-state", row.state === "loaded" ? "" : row.state);
+    setAttribute(element, "aria-label", row.name);
   }
 
   /**

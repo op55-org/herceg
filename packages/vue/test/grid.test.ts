@@ -78,6 +78,33 @@ function mount(
 }
 
 describe("<Grid>", () => {
+  it("updates and clears its description without replacing the grid, then cleans up", async () => {
+    const model = createGridModel({ data: rowView(requests(1)), columns: [{ field: "id" }] });
+    const description = shallowRef<string | undefined>("Some results.");
+    const shown = shallowRef(true);
+    mount(
+      `<Grid v-if="shown" :model="model" aria-label="Results" :aria-description="description" />`,
+      () => ({ model, description, shown }),
+    );
+    const element = grid();
+    const id = element.getAttribute("aria-describedby")!.split(" ")[0]!;
+    expect(document.getElementById(id)!.textContent).toBe("Some results.");
+    description.value = "All results.";
+    await nextTick();
+    expect(grid()).toBe(element);
+    expect(document.getElementById(id)!.textContent).toBe("All results.");
+    description.value = undefined;
+    await nextTick();
+    expect(document.getElementById(id)).toBeNull();
+    expect(grid().getAttribute("aria-describedby")!.split(" ")).not.toContain(id);
+    description.value = "Again.";
+    await nextTick();
+    shown.value = false;
+    await nextTick();
+    expect(document.getElementById(id)).toBeNull();
+    expect(host.querySelector(".herceg-grid")).toBeNull();
+  });
+
   it("hears clicks by row identity and frames drawn, calling the latest handlers", async () => {
     const t = requests(10);
     const model = createGridModel({
@@ -224,6 +251,7 @@ describe("<Grid>", () => {
     const model = createGridModel({
       data: view,
       totals: rowTotals(view, { ops: { n: count(), total: sum("latency") } }),
+      totalsLabel: { column: "service", text: "Gesamt" },
       columns: [
         { field: "service", heading: "Who" },
         { field: "latency", heading: ["Speed", { id: "p", title: "Latency" }], aggregate: "total" },
@@ -234,7 +262,8 @@ describe("<Grid>", () => {
       () => ({ model }),
     );
     const totals = host.querySelector(".hg-totals")!;
-    expect(totals.getAttribute("aria-label")).toBe("Total");
+    expect(totals.getAttribute("aria-label")).toBe("Gesamt");
+    expect(totals.textContent).toContain("Gesamt");
     expect(totals.textContent).toContain("210");
     const headers = [...host.querySelectorAll("[role=columnheader]")].map((one) => one.textContent);
     expect(headers).toEqual(expect.arrayContaining(["Who", "Speed", "Latency"]));

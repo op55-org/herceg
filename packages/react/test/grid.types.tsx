@@ -39,6 +39,7 @@ export function Requests() {
     <Grid
       model={model}
       ariaLabel="Requests"
+      ariaDescription="Latest results"
       theme="dark"
       headerHeight={36}
       ref={ref}
@@ -181,6 +182,7 @@ export function Remote({ source }: { source: GridSource<Requests> }) {
   const ref = useRef<RemoteGridHandle<Requests> | null>(null);
   return (
     <RemoteGrid
+      ariaDescription="Latest results"
       model={model}
       ariaLabel="Requests"
       ref={ref}
@@ -202,7 +204,12 @@ export function Pivot() {
   const ref = useRef<PivotGridHandle<Requests> | null>(null);
   return (
     <>
-      <PivotGrid model={model} ariaLabel="Requests by host" ref={ref} />
+      <PivotGrid
+        ariaDescription="Latest results"
+        model={model}
+        ariaLabel="Requests by host"
+        ref={ref}
+      />
       {/* @ts-expect-error pivot grids take no React cells */}
       <PivotGrid model={model} ariaLabel="Requests by host" cells={{}} />
     </>

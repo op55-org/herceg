@@ -31,7 +31,7 @@ import { columnDisplay } from "../fields/grid.ts";
 import type { FieldDisplays } from "../fields/rules.ts";
 import type { TimeZone } from "../format/zone.ts";
 import type { NumberFormatSpec, TimeFormatSpec } from "../spec/guides.ts";
-import type { GridPresentation } from "./base.ts";
+import type { GridPresentation, GridTotalsLabel } from "./base.ts";
 import {
   type ColumnContent,
   columnId,
@@ -99,6 +99,8 @@ export interface PivotGridModelOptions<
   P extends string = string,
   O = Record<string, unknown>,
 > {
+  /** The totals row's label; does not change the pivot's totals (see `GridTotalsLabel`). */
+  totalsLabel?: GridTotalsLabel | undefined;
   /** The pivot to show; the application owns it. */
   data: RowPivot<S, R, P, O>;
   /** The rows field's column, titled by the field's label (with `fields`), else the field, by default. */

@@ -15,7 +15,11 @@ import { createGrid, type Grid } from "../../src/dom/grid.ts";
 import { createPivotGrid } from "../../src/dom/grid-pivot.ts";
 import { createRemoteGrid } from "../../src/dom/grid-remote.ts";
 import { memorySource } from "../../src/grid/memory.ts";
-import { createGridModel, type GridModelOptions } from "../../src/grid/model.ts";
+import {
+  createGridModel,
+  type GridModelOptions,
+  type GridTotalsLabel,
+} from "../../src/grid/model.ts";
 import { createPivotGridModel } from "../../src/grid/pivot.ts";
 import { createRemoteGridModel } from "../../src/grid/remote.ts";
 import {
@@ -48,7 +52,12 @@ const OPS = { n: count(), ms: mean("ms"), bytes: sum("bytes"), worst: max("ms") 
 function mount<C extends readonly unknown[]>(
   rows: number,
   columns: C,
-  options: { height?: number; width?: number; totals?: boolean } = {},
+  options: {
+    height?: number;
+    width?: number;
+    totals?: boolean;
+    totalsLabel?: GridTotalsLabel;
+  } = {},
 ) {
   const t = requests(rows);
   const view = rowView(t);
@@ -57,6 +66,7 @@ function mount<C extends readonly unknown[]>(
   const model = createGridModel({
     data: view,
     totals,
+    totalsLabel: options.totalsLabel,
     columns,
     locale: "en-US",
   } as unknown as GridModelOptions<Schema>);
@@ -102,6 +112,23 @@ const COLUMNS = [
 ] as const;
 
 describe("totals rows", () => {
+  it("places custom labels by id, names the row, and suppresses hidden targets", () => {
+    const { model, grid } = mount(2, COLUMNS, {
+      totalsLabel: { column: "region", text: "Gesamt" },
+    });
+    expect(totalsText(grid).slice(0, 2)).toEqual(["", "Gesamt"]);
+    expect(totalsRow(grid).getAttribute("aria-label")).toBe("Gesamt");
+    model.setColumnVisible("region", false);
+    grid.render();
+    expect(model.totalsRow!.label).toBe(-1);
+    expect(totalsText(grid)).not.toContain("Gesamt");
+    expect(totalsRow(grid).getAttribute("aria-label")).toBe("Gesamt");
+    const none = mount(2, COLUMNS, { totalsLabel: { column: null, text: "" } });
+    expect(none.model.totalsRow!.label).toBe(-1);
+    expect(totalsText(none.grid).slice(0, 2)).toEqual(["", ""]);
+    expect(totalsRow(none.grid).getAttribute("aria-label")).toBe("Total");
+  });
+
   it("draw a footer row of each column's total and the label, read as a row after the rows", async () => {
     const { model, grid } = mount(30, COLUMNS);
     await frame();
