@@ -100,7 +100,7 @@ describe("a grid's totals row", () => {
     view.setQuery({ filter: col("host").eq("db") });
     expect(texts(model)).toEqual(["Total", "50", "10,000", "2"]);
     view.setQuery({ filter: col("host").eq("none") });
-    expect(texts(model)).toEqual(["Total", "", "0", "0"]);
+    expect(texts(model)).toEqual(["Total", "", "", "0"]);
     expect(model.totalsRow!.cellAt(1)).toMatchObject({ state: "missing", value: null });
   });
 

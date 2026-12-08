@@ -83,12 +83,12 @@ describe("row totals", () => {
     expect(row(totals.table)).toEqual(grouped);
   });
 
-  it("are 0 for counts and sums, and missing for the rest, over no rows", () => {
+  it("are 0 for counts, and missing for the rest, over no rows", () => {
     const empty = rowTotals(rowView(requests(), { filter: false }), { ops: OPS });
     expect(row(empty.table)).toEqual({
       n: 0,
       finite: 0,
-      total: 0,
+      total: null,
       avg: null,
       low: null,
       high: null,
@@ -96,7 +96,7 @@ describe("row totals", () => {
     const none = rowTotals(rowView(table({ ms: [] as number[] })), {
       ops: { n: count(), s: sum("ms") },
     });
-    expect(row(none.table)).toEqual({ n: 0, s: 0 });
+    expect(row(none.table)).toEqual({ n: 0, s: null });
   });
 
   it("give times as times for means and extremes of times, numbers for counts and sums", () => {

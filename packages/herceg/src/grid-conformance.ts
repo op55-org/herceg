@@ -1,6 +1,7 @@
 // Conformance fixtures for grid sources, imported as
 // `herceg/grid/conformance`: what a server answering remote grids must
-// answer, and a checker for its tests.
+// answer, and a checker for its tests. Sums without finite contributors
+// are missing, including totals over no rows; counts remain zero.
 
 export {
   type ConformanceDriver,

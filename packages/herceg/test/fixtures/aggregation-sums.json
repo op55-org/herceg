@@ -1,0 +1,13 @@
+[
+  { "name": "no rows", "values": [], "sum": null },
+  { "name": "only null", "values": [null, null], "sum": null },
+  { "name": "only NaN", "values": ["NaN", "NaN"], "sum": null },
+  { "name": "only infinities", "values": ["Infinity", "-Infinity"], "sum": null },
+  { "name": "recorded zero", "values": [0], "sum": 0 },
+  { "name": "cancelling values", "values": [3, -3], "sum": 0 },
+  {
+    "name": "finite and missing",
+    "values": [null, 2, "NaN", "Infinity", -1, "-Infinity"],
+    "sum": 1
+  }
+]

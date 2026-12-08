@@ -313,7 +313,7 @@ export class GroupLevel {
         const error = this.error[k]!;
         const finite = this.finite[k]!;
         finite[group]! += sign;
-        // Without values, a sum is 0 exactly, whatever rounding left.
+        // Without values, reset the internal accumulator, whatever rounding left.
         if (finite[group] === 0) running[group] = low[group] = error[group] = 0;
         else addCompensated(running, low, error, group, sign * value);
         // Nothing can be taken back from an infinite sum (an overflow).
@@ -450,7 +450,7 @@ export class GroupLevel {
     if (op === "min" || op === "max") return this.running[k]![group]!;
     const n = this.finite[k]![group]!;
     const sum = this.running[k]![group]! + this.low[k]![group]!;
-    return op === "sum" ? sum : n > 0 ? sum / n : Number.NaN;
+    return n > 0 ? (op === "sum" ? sum : sum / n) : Number.NaN;
   }
 
   /**

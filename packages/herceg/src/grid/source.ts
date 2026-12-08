@@ -133,6 +133,7 @@ export interface TotalsRequest {
 
 /**
  * The totals: a column of one value for each aggregate's `as` (NaN missing), as windows carry them.
+ * A sum without finite contributors is NaN, including over no rows; counts stay 0.
  * @experimental
  */
 export interface TotalsAnswer {

@@ -575,7 +575,7 @@ describe("edge cases", () => {
       .table();
     expect([values(none, "n"), values(none, "total"), values(none, "avg")]).toEqual([
       [0],
-      [0],
+      [null],
       [null],
     ]);
   });

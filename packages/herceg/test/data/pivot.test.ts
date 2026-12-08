@@ -146,7 +146,7 @@ function aggregates(t: Table, positions: readonly number[]) {
   return {
     n: positions.length,
     finite: finite.length,
-    total,
+    total: finite.length ? total : Number.NaN,
     avg: finite.length ? total / finite.length : Number.NaN,
     low: finite.length ? Math.min(...finite) : Number.NaN,
     high: finite.length ? Math.max(...finite) : Number.NaN,
@@ -287,7 +287,7 @@ describe("row pivots", () => {
     expect(missing).toEqual({
       n: 1,
       finite: 0,
-      total: 0,
+      total: Number.NaN,
       avg: Number.NaN,
       low: Number.NaN,
       high: Number.NaN,

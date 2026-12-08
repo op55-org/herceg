@@ -29,7 +29,7 @@ import { type LineageKit, lineage } from "../../src/model/lineage-kit.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { rowSelection, type SelectionBinding } from "../../src/model/row-selection.ts";
 import { renderToSVG } from "../../src/render/static.ts";
-import type { Geometry, LineGeometry, RectGeometry } from "../../src/scene/scene.ts";
+import type { AreaGeometry, Geometry, LineGeometry, RectGeometry } from "../../src/scene/scene.ts";
 import type { ChartError } from "../../src/spec/errors.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { withPicker } from "../helpers/picker.ts";
@@ -60,6 +60,53 @@ function drawn(marks: ChartMark[], binding: SelectionBinding) {
   geometry();
   return { model, geometry };
 }
+
+it("draws sums with no selected finite contributors as unselected", () => {
+  const source = table({ g: [0, 0, 1, 1, 2, 2], v: [1, Number.NaN, 2, Number.NaN, 3, Number.NaN] });
+  const groups = groupRows(rowView(source), { by: ["g"], ops: { s: sum("v") } });
+  const target = groups.table as unknown as Table;
+  const store = selectionStore(source);
+  type Shape = RectGeometry | LineGeometry | AreaGeometry;
+  const coordinates = (g: Shape) => {
+    if (g.kind === "rect") return Array.from(g.rects.subarray(0, g.count * 4));
+    const path = g.kind === "line" ? g.path : g.upper;
+    const coords = Array.from(path.coords.subarray(0, path.count * 2));
+    if (g.kind === "area" && coords.length) {
+      coords.push(g.baseline);
+      if (g.lower) coords.push(...g.lower.coords.subarray(0, g.lower.count * 2));
+    }
+    return coords;
+  };
+  for (const mark of [
+    bar(target, { x: "g", y: "s" }),
+    line(target, { x: "g", y: "s" }),
+    area(target, { x: "g", y: "s", fillOpacity: 1 }),
+  ]) {
+    const baseline = new ChartModel({ marks: [mark], locale: "en-US", timeZone: "UTC" });
+    baseline.setSize(600, 400, 1);
+    const whole = baseline.scene(estimateText).panels[0]!.marks as Shape[];
+    expect(whole.length).toBeGreaterThan(0);
+    expect(whole.every((g) => coordinates(g).length > 0)).toBe(true);
+    for (const rows of [[], [1, 3, 5]]) {
+      store.set("c", selectRows(new RowSet(source).addAll(rows)));
+      const { geometry } = drawn([mark], { store, channel: "c", lineage });
+      const parts = geometry() as Shape[];
+      const visible = parts.filter((g) => coordinates(g).length > 0);
+      // Highlighted areas draw their fill and outline separately.
+      for (const g of whole) expect(visible.map(coordinates)).toContainEqual(coordinates(g));
+      for (const g of visible) {
+        expect(whole.map(coordinates)).toContainEqual(coordinates(g));
+        if (g.kind === "rect") expect(g.fillOpacity).toBe(DIM);
+        else if (g.kind === "line") expect(g.draw.opacity).toBe(DIM);
+        else if (g.kind === "area") {
+          expect(g.key).not.toContain("\u0001on");
+          expect(g.fillOpacity).toBeLessThanOrEqual(DIM);
+        }
+      }
+    }
+  }
+  groups.dispose();
+});
 
 /** A rect geometry's bars as [x, y, width, height]. */
 const boxes = (g: Geometry) => {

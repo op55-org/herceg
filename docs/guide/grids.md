@@ -958,6 +958,9 @@ createRemoteGridModel({ source, totals: [{ op: "count", as: "n" }, { op: "mean",
   one operation of one field. `TotalsRequest` and `TotalsAnswer` type a
   source's `totals`. `memorySource` answers totals, and the conformance
   fixtures check them.
+- A sum with no finite contributors is missing (`NaN` in the answer's
+  `Float64Array`), including over no rows. Counts remain 0. Missing totals
+  use the field's missing text, or stay blank when none is set.
 
 ## Export and copy
 

@@ -363,9 +363,9 @@ export class Coverage {
       : Number.NaN;
     const selected = this.selected(target);
     if (op === "count") return { field, selected, total: whole };
-    // Of no values a sum and a distinct count are 0, every other statistic missing.
+    // Of no values a distinct count is 0, every other statistic missing.
     if (selected === 0)
-      return { field, selected: op === "sum" || op === "distinct" ? 0 : Number.NaN, total: whole };
+      return { field, selected: op === "distinct" ? 0 : Number.NaN, total: whole };
     if (selected >= this.total(target)) return { field, selected: whole, total: whole };
     const group = relation.groupOf(target);
     if (op === "sum" || op === "mean") {

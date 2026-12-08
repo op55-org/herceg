@@ -6,7 +6,8 @@
 // (expansion, focus, selection, the window of rows asked for), which stay
 // with the grid. Semantics are those of the local grid: filters as
 // `compileExpression` evaluates them, orders as data/order.ts sorts, groups
-// and aggregates as data/groups.ts computes them.
+// and aggregates as data/groups.ts computes them. Sums without finite
+// contributors are missing; counts of no contributors are zero.
 
 import { compileExpression, type Expression, type Fields } from "../data/expression.ts";
 import type { GroupOp } from "../data/groups.ts";
@@ -42,8 +43,8 @@ export interface GridSchema<S extends Schema = Schema> {
 /**
  * An aggregate of each group's rows, named `as`: `count` counts rows (with a
  * field, its finite values); the others read a number or time field's
- * finite values: their sum (0 without any), mean, minimum, or maximum
- * (missing without any). Means, minimums, and maximums of times are times.
+ * finite values: their sum, mean, minimum, or maximum (missing without
+ * any). Means, minimums, and maximums of times are times.
  * @experimental
  */
 export type GridAggregate<F extends string = string> =

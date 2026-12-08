@@ -12,6 +12,7 @@ release may change.
 
 ## Unreleased
 
+- Sums without finite contributors are missing across groups, totals, pivots, derived and rolling data, selections, and remote grids. Recorded and cancelling zeros remain zero; counts are unchanged.
 - Grid models take `totalsLabel` to choose a totals label's column and text, or suppress it, including exports.
 - Grids and their React, Vue, and Svelte components take `ariaDescription`, with updates and cleanup.
 

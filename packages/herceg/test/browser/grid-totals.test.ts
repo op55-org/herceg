@@ -27,6 +27,7 @@ import {
   GridSourceError,
   type GridSourceErrorCode,
 } from "../../src/grid/source.ts";
+import { sumCases } from "../helpers/sums.ts";
 import { collectGarbage } from "./helpers.ts";
 
 const hosts: HTMLElement[] = [];
@@ -112,6 +113,40 @@ const COLUMNS = [
 ] as const;
 
 describe("totals rows", () => {
+  it.each(sumCases)(
+    "draws $name sums as missing text or blank, preserving recorded zero",
+    async ({ values, sum: expected }) => {
+      const t = table({ service: category(values.map(() => "api")), bytes: values });
+      const view = rowView(t);
+      const totals = rowTotals(view, { ops: { s: sum("bytes"), n: count() } });
+      const model = createGridModel({
+        data: view,
+        totals,
+        columns: [
+          { field: "service" },
+          { field: "bytes", aggregate: "s" },
+          { field: "bytes", id: "n", aggregate: "n" },
+        ],
+        fields: [{ match: "bytes", missing: "—" }],
+        locale: "en-US",
+      });
+      const grid = createGrid(hostOf(), { model, ariaLabel: "Sums" });
+      grids.push(grid);
+      await frame();
+      expect(totalsText(grid)).toEqual([
+        "Total",
+        Number.isNaN(expected) ? "—" : String(expected),
+        String(values.length),
+      ]);
+      model.update({ fields: [] });
+      grid.render();
+      expect(totalsText(grid)[1]).toBe(Number.isNaN(expected) ? "" : String(expected));
+      grid.destroy();
+      totals.dispose();
+      view.dispose();
+    },
+  );
+
   it("places custom labels by id, names the row, and suppresses hidden targets", () => {
     const { model, grid } = mount(2, COLUMNS, {
       totalsLabel: { column: "region", text: "Gesamt" },
