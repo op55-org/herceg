@@ -36,6 +36,8 @@ export interface Series {
    * that the series is, which marks dodging by that field place by.
    */
   partition?: string | undefined;
+  /** Scope of the field splitting rows, independent of the partition a pair's stack occupies. */
+  splitScope?: string | undefined;
   /**
    * For a series of a mark of several value fields split by a series field:
    * the pair it is of, its value field (`field` too) and its series field's

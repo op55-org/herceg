@@ -1,7 +1,7 @@
 // Stacked bars of series split by a field, kept current as their table
 // streams: each row's segment at its position (a number, or a band index).
-// Bars of several fields stack row by row (RowStack in stack.ts) when their
-// positions never repeat, and by position from scratch (bar.ts) otherwise.
+// Each value column keeps its own boundaries; layers can share a position
+// in one stack or name independent stack groups. Row views stack in bar.ts.
 
 import type { NumericArray } from "../data/column.ts";
 import type { Table } from "../data/table.ts";
@@ -13,6 +13,10 @@ export interface BarLayer {
   readonly name: string;
   readonly rows: Uint32Array;
   readonly shown: boolean;
+  /** Value column, zero for a single-column stack. */
+  readonly column?: number;
+  /** Independent stack at each position, empty for a combined stack. */
+  readonly group?: string;
 }
 
 /** Each row's segment, by table position: views valid until the next update. */
@@ -34,8 +38,8 @@ const RETAINED = 1 << 16;
 /**
  * Segments of bars stacked at each position: positive values up from zero
  * and negative ones down, in series order and within a series in row
- * order (hidden series count as zero). Each row links to the next row at
- * its position, in row order, so the rows a rolling window drops lead
+ * order (hidden series count as zero). Each (row, column) contribution
+ * links to the next at its group and position in row order, so the rows a rolling window drops lead
  * their positions' lists. As the table streams, appended and dropped rows
  * restack only the positions they are at: a new position costs its own
  * rows, one the window leaves costs nothing. Any other change (values
@@ -58,14 +62,17 @@ export class PositionStack {
   #offset = 0;
   #end = 0;
 
-  /** By row identity, live rows at `[#start, #start + live)`: each row's segment. */
+  /** Per column: tops, bases, and fill totals by live row at `[#start, #start + live)`. */
   #doubles: Float64Array[] = [];
-  /** By row identity: each row's position id (-1 for none), series (-1 for none), and next row. */
+  /** Per column: position id, layer id (-1 for none), and distance to the next contribution. */
   #ints: Int32Array[] = [];
   #start = 0;
 
   /** Position ids by position, and by id: the position, its rows, and its first and last row identities. */
-  #ids = new Map<number, number>();
+  #ids = new Map<string, Map<number, number>>();
+  #size = 0;
+  #owners: Map<number, number>[] = [];
+  #columns = 1;
   #free: number[] = [];
   #position = new Float64Array(0);
   #count = new Int32Array(0);
@@ -91,6 +98,19 @@ export class PositionStack {
     bands: boolean,
     places: object | undefined,
   ): Segments {
+    const out = this.updateColumns(table, positions, [values], layers, bands, places);
+    return { tops: out.tops[0]!, bases: out.bases[0]!, totals: out.totals?.[0] };
+  }
+
+  /** Stacks several value columns without copying or melting their shared row indices. */
+  updateColumns(
+    table: Rows,
+    positions: ArrayLike<number>,
+    values: readonly NumericArray[],
+    layers: readonly BarLayer[],
+    bands: boolean,
+    places: object | undefined,
+  ): { tops: Float64Array[]; bases: Float64Array[]; totals: Float64Array[] | undefined } {
     try {
       return this.#update(table, positions, values, layers, bands, places);
     } catch (error) {
@@ -102,39 +122,44 @@ export class PositionStack {
   #update(
     table: Rows,
     positions: ArrayLike<number>,
-    values: NumericArray,
+    values: readonly NumericArray[],
     layers: readonly BarLayer[],
     bands: boolean,
     places: object | undefined,
-  ): Segments {
-    const signature = JSON.stringify(layers.map(({ name, shown }) => [name, shown]));
-    const same = this.#table === table && this.#signature === signature && this.#places === places;
+  ) {
+    const signature = JSON.stringify(
+      layers.map(({ name, shown, column, group }) => [name, shown, column, group]),
+    );
+    const same =
+      this.#table === table &&
+      this.#signature === signature &&
+      this.#places === places &&
+      this.#columns === values.length;
     const current =
       same && this.#generation === table.generation && this.#modified === table.modifiedVersion;
+    this.#columns = values.length;
     if (
       !current ||
       (this.#version !== table.version && !this.#follow(table, layers, positions, bands))
-    ) {
+    )
       this.#rebuild(table, layers, positions, bands, same);
-    }
     this.#table = table;
     this.#signature = signature;
     this.#places = places;
     this.#restack(table, values, layers);
-    // Once most position ids are free, numbering them again gives the memory back.
-    if (this.#ids.size * 4 < this.#count.length && this.#count.length > 1024)
+    if (this.#size * 4 < this.#count.length && this.#count.length > 1024)
       this.#renumber(table.length);
     this.#version = table.version;
     this.#modified = table.modifiedVersion;
     this.#generation = table.generation;
     this.#offset = table.rowOffset;
     this.#end = table.rowOffset + table.length;
-    const view = (buffer: Float64Array) => buffer.subarray(this.#start, this.#start + table.length);
-    return {
-      tops: view(this.#doubles[0]!),
-      bases: view(this.#doubles[1]!),
-      totals: this.#fill ? view(this.#doubles[2]!) : undefined,
-    };
+    const stride = this.#fill ? 3 : 2;
+    const views = (part: number) =>
+      Array.from({ length: this.#columns }, (_, c) =>
+        this.#doubles[c * stride + part]!.subarray(this.#start, this.#start + table.length),
+      );
+    return { tops: views(0), bases: views(1), totals: this.#fill ? views(2) : undefined };
   }
 
   /** Bytes the stack holds: its buffers by row and by position, and its sort scratch, not its `Map`. */
@@ -148,11 +173,13 @@ export class PositionStack {
 
   /** Lets go of every buffer; the next update stacks every row again. */
   clear(): void {
-    if (!this.#table) return;
+    if (!this.#table && this.#doubles.length === 0) return;
     this.#table = undefined;
     this.#doubles = [];
     this.#ints = [];
     this.#ids = new Map();
+    this.#size = 0;
+    this.#owners = [];
     this.#free = [];
     this.#allocatePositions(0);
     this.#dirty = [];
@@ -174,13 +201,18 @@ export class PositionStack {
   ) {
     const length = table.length;
     const capacity = reuse ? (this.#doubles[0]?.length ?? 0) : 0;
-    if (capacity < length || capacity > 4 * capacityFor(length)) {
+    if (!reuse || capacity < length || capacity > 4 * capacityFor(length)) {
       const size = capacityFor(length);
-      this.#doubles = Array.from({ length: this.#fill ? 3 : 2 }, () => new Float64Array(size));
-      this.#ints = [new Int32Array(size), new Int32Array(size), new Int32Array(size)];
+      this.#doubles = Array.from(
+        { length: this.#columns * (this.#fill ? 3 : 2) },
+        () => new Float64Array(size),
+      );
+      this.#ints = Array.from({ length: this.#columns * 3 }, () => new Int32Array(size));
     }
     this.#start = 0;
     this.#ids.clear();
+    this.#size = 0;
+    this.#owners = [];
     this.#free = [];
     this.#listed.fill(0);
     this.#dirty = [];
@@ -201,15 +233,18 @@ export class PositionStack {
     const end = offset + table.length;
     // Identities only move forward, and some rows from before must remain.
     if (offset < this.#offset || end < this.#end || offset >= this.#end) return false;
-    const [at, , next] = this.#ints as [Int32Array, Int32Array, Int32Array];
-    for (let identity = this.#offset; identity < offset; identity++) {
-      const slot = this.#start + identity - this.#offset;
-      const p = at[slot]!;
-      if (p < 0) continue;
-      // Rows are linked in row order: the dropped ones lead their positions.
-      this.#head[p] = next[slot]! > 0 ? identity + next[slot]! : -1;
-      this.#count[p]!--;
-      this.#mark(p);
+    for (let row = this.#offset; row < offset; row++) {
+      const slot = this.#start + row - this.#offset;
+      for (let c = 0; c < this.#columns; c++) {
+        const at = this.#ints[c * 3]!;
+        const next = this.#ints[c * 3 + 2]!;
+        const p = at[slot]!;
+        if (p < 0) continue;
+        const identity = row * this.#columns + c;
+        this.#head[p] = next[slot]! > 0 ? identity + next[slot]! : -1;
+        this.#count[p]!--;
+        this.#mark(p);
+      }
     }
     this.#start += offset - this.#offset;
     const kept = this.#end - offset;
@@ -223,7 +258,7 @@ export class PositionStack {
     const all = [...this.#doubles, ...this.#ints];
     const room = shrunk(all, this.#start, kept, count) ?? makeRoom(all, this.#start, kept, count);
     if (!room) return;
-    const doubles = this.#fill ? 3 : 2;
+    const doubles = this.#columns * (this.#fill ? 3 : 2);
     this.#doubles = room.slice(0, doubles) as Float64Array[];
     this.#ints = room.slice(doubles) as Int32Array[];
     this.#start = 0;
@@ -242,48 +277,81 @@ export class PositionStack {
     from: number,
     to: number,
   ) {
-    const [tops, bases] = this.#doubles as [Float64Array, Float64Array];
-    const [at, layer, next] = this.#ints as [Int32Array, Int32Array, Int32Array];
     const start = this.#start;
-    tops.fill(Number.NaN, start + from, start + to);
-    bases.fill(Number.NaN, start + from, start + to);
-    at.fill(-1, start + from, start + to);
-    layer.fill(-1, start + from, start + to);
-    next.fill(0, start + from, start + to);
-    layers.forEach(({ rows }, l) => {
+    for (const buffer of this.#doubles) buffer.fill(Number.NaN, start + from, start + to);
+    for (let c = 0; c < this.#columns; c++) {
+      this.#ints[c * 3]!.fill(-1, start + from, start + to);
+      this.#ints[c * 3 + 1]!.fill(-1, start + from, start + to);
+      this.#ints[c * 3 + 2]!.fill(0, start + from, start + to);
+    }
+    layers.forEach(({ rows, column = 0 }, l) => {
+      const layer = this.#ints[column * 3 + 1]!;
       for (let k = lowerRow(rows, from); k < rows.length; k++) layer[start + rows[k]!] = l;
     });
-    for (let row = from; row < to; row++) {
-      const slot = start + row;
-      const position = positions[row]!;
-      // Rows without a series or a place are not drawn, so not stacked.
-      if (layer[slot]! < 0 || !(bands ? position >= 0 : Number.isFinite(position))) continue;
-      const p = this.#idOf(position);
-      const identity = offset + row;
-      if (this.#count[p]! > 0) {
-        const tail = this.#tail[p]!;
-        next[start + tail - offset] = identity - tail;
-      } else {
-        this.#head[p] = identity;
+    const groups = layers.map(({ group = "" }) => {
+      let ids = this.#ids.get(group);
+      if (!ids) {
+        ids = new Map<number, number>();
+        this.#ids.set(group, ids);
       }
-      this.#tail[p] = identity;
-      this.#count[p]!++;
-      at[slot] = p;
-      this.#mark(p);
+      return ids;
+    });
+    // Keep the ordinary single-column loop free of column addressing.
+    if (this.#columns === 1) {
+      const [at, layer, next] = this.#ints as [Int32Array, Int32Array, Int32Array];
+      for (let row = from; row < to; row++) {
+        const slot = start + row;
+        const l = layer[slot]!;
+        const position = positions[row]!;
+        if (l < 0 || !(bands ? position >= 0 : Number.isFinite(position))) continue;
+        const p = this.#idOf(groups[l]!, position);
+        const identity = offset + row;
+        if (this.#count[p]! > 0) {
+          const tail = this.#tail[p]!;
+          next[start + tail - offset] = identity - tail;
+        } else this.#head[p] = identity;
+        this.#tail[p] = identity;
+        this.#count[p]!++;
+        at[slot] = p;
+        this.#mark(p);
+      }
+      return;
     }
+    // Contribution identities sort by row, then column. Dropped rows therefore
+    // lead every position's list, including when several columns share it.
+    for (let row = from; row < to; row++)
+      for (let c = 0; c < this.#columns; c++) {
+        const slot = start + row;
+        const at = this.#ints[c * 3]!;
+        const layer = this.#ints[c * 3 + 1]![slot]!;
+        const position = positions[row]!;
+        if (layer < 0 || !(bands ? position >= 0 : Number.isFinite(position))) continue;
+        const p = this.#idOf(groups[layer]!, position);
+        const identity = (offset + row) * this.#columns + c;
+        if (this.#count[p]! > 0) {
+          const tail = this.#tail[p]!;
+          this.#ints[(tail % this.#columns) * 3 + 2]![
+            start + Math.floor(tail / this.#columns) - offset
+          ] = identity - tail;
+        } else this.#head[p] = identity;
+        this.#tail[p] = identity;
+        this.#count[p]!++;
+        at[slot] = p;
+        this.#mark(p);
+      }
   }
 
   /** Restacks the marked positions, and frees those left without rows. */
-  #restack(table: Rows, values: NumericArray, layers: readonly BarLayer[]) {
-    const [tops, bases] = this.#doubles as [Float64Array, Float64Array];
-    const [, layer, next] = this.#ints as [Int32Array, Int32Array, Int32Array];
+  #restack(table: Rows, values: readonly NumericArray[], layers: readonly BarLayer[]) {
+    const stride = this.#fill ? 3 : 2;
     const start = this.#start;
     const offset = table.rowOffset;
     for (const p of this.#dirty) {
       this.#listed[p] = 0;
       const count = this.#count[p]!;
       if (count === 0) {
-        this.#ids.delete(this.#position[p]!);
+        this.#owners[p]!.delete(this.#position[p]!);
+        this.#size--;
         this.#free.push(p);
         continue;
       }
@@ -291,9 +359,12 @@ export class PositionStack {
       const keys = this.#keys;
       let identity = this.#head[p]!;
       for (let i = 0; i < count; i++) {
-        const slot = start + identity - offset;
-        keys[i] = layer[slot]! * ROW_KEYS + (identity - offset);
-        identity += next[slot]!;
+        const c = this.#columns === 1 ? 0 : identity % this.#columns;
+        const row =
+          (this.#columns === 1 ? identity : Math.floor(identity / this.#columns)) - offset;
+        const slot = start + row;
+        keys[i] = this.#ints[c * 3 + 1]![slot]! * ROW_KEYS + row;
+        identity += this.#ints[c * 3 + 2]![slot]!;
       }
       // Series order, then row order, as stackBars stacks: a position's few
       // rows by insertion, many by a typed sort.
@@ -310,7 +381,7 @@ export class PositionStack {
         for (let i = 0; i < count; i++) {
           const l = Math.floor(keys[i]! / ROW_KEYS);
           const row = keys[i]! - l * ROW_KEYS;
-          const value = layers[l]!.shown ? values[row]! : 0;
+          const value = layers[l]!.shown ? values[layers[l]!.column ?? 0]![row]! : 0;
           requireContribution(value, `bar stack "fill" row ${row}`);
           if (Number.isFinite(value)) total += value;
         }
@@ -324,10 +395,13 @@ export class PositionStack {
       for (let i = 0; i < count; i++) {
         const l = Math.floor(keys[i]! / ROW_KEYS);
         const row = keys[i]! - l * ROW_KEYS;
-        const raw = layers[l]!.shown ? values[row]! : 0;
+        const c = layers[l]!.column ?? 0;
+        const tops = this.#doubles[c * stride]!;
+        const bases = this.#doubles[c * stride + 1]!;
+        const raw = layers[l]!.shown ? values[c]![row]! : 0;
         const value = this.#fill && Number.isFinite(raw) ? (total > 0 ? raw / total : 0) : raw;
         const slot = start + row;
-        if (this.#fill) this.#doubles[2]![slot] = total;
+        if (this.#fill) this.#doubles[c * stride + 2]![slot] = total;
         if (!Number.isFinite(value)) {
           tops[slot] = Number.NaN;
           bases[slot] = Number.NaN;
@@ -347,12 +421,14 @@ export class PositionStack {
   }
 
   /** The id of a position, numbered when it first has a row. */
-  #idOf(position: number): number {
-    let p = this.#ids.get(position);
+  #idOf(ids: Map<number, number>, position: number): number {
+    let p = ids.get(position);
     if (p !== undefined) return p;
-    p = this.#free.pop() ?? this.#ids.size;
+    p = this.#free.pop() ?? this.#size;
     if (p >= this.#count.length) this.#allocatePositions(capacityFor(p + 1));
-    this.#ids.set(position, p);
+    ids.set(position, p);
+    this.#size++;
+    this.#owners[p] = ids;
     this.#position[p] = position;
     this.#count[p] = 0;
     return p;
@@ -369,27 +445,33 @@ export class PositionStack {
    * them, rewriting the position of each of the `length` live rows.
    */
   #renumber(length: number) {
-    const capacity = capacityFor(this.#ids.size);
+    const capacity = capacityFor(this.#size);
     const renumbered = new Int32Array(this.#count.length).fill(-1);
     const position = new Float64Array(capacity);
     const count = new Int32Array(capacity);
     const head = new Float64Array(capacity);
     const tail = new Float64Array(capacity);
     let n = 0;
-    for (const [value, p] of this.#ids) {
-      renumbered[p] = n;
-      position[n] = value;
-      count[n] = this.#count[p]!;
-      head[n] = this.#head[p]!;
-      tail[n] = this.#tail[p]!;
-      this.#ids.set(value, n++);
-    }
+    const owners: Map<number, number>[] = [];
+    for (const ids of this.#ids.values())
+      for (const [value, p] of ids) {
+        renumbered[p] = n;
+        position[n] = value;
+        count[n] = this.#count[p]!;
+        head[n] = this.#head[p]!;
+        tail[n] = this.#tail[p]!;
+        owners[n] = ids;
+        ids.set(value, n++);
+      }
     [this.#position, this.#count, this.#head, this.#tail] = [position, count, head, tail];
+    this.#owners = owners;
     this.#listed = new Uint8Array(capacity);
     this.#free = [];
-    const at = this.#ints[0]!;
-    for (let slot = this.#start; slot < this.#start + length; slot++)
-      if (at[slot]! >= 0) at[slot] = renumbered[at[slot]!]!;
+    for (let c = 0; c < this.#columns; c++) {
+      const at = this.#ints[c * 3]!;
+      for (let slot = this.#start; slot < this.#start + length; slot++)
+        if (at[slot]! >= 0) at[slot] = renumbered[at[slot]!]!;
+    }
   }
 
   /** Room for `capacity` position ids, keeping the ones numbered. */

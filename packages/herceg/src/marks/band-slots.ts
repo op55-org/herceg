@@ -65,6 +65,8 @@ interface Member {
   /** The scope of the field splitting its rows, which a companion's owner shares. */
   field: string | undefined;
   share: string | undefined;
+  apart: boolean;
+  place: (s: Series, index: number) => string;
 }
 
 /** The slots of the series of the marks drawn in the context's panel. */
@@ -89,10 +91,20 @@ function planOf(context: GroupSeries): Plan {
           ? "Right"
           : "");
     const partitioned = series.find((s) => s.partition);
-    const field = partitioned && context.scopeOf(partitioned.partition!);
+    const field =
+      partitioned && (partitioned.splitScope ?? context.scopeOf(partitioned.partition!));
     const { group, owner } = dodging;
     const share = group !== undefined ? `=${group}` : owner ? `#${i}` : undefined;
-    members.push({ mark, index: i, series, bands, field, share });
+    members.push({
+      mark,
+      index: i,
+      series,
+      bands,
+      field,
+      share,
+      apart: dodging.apart,
+      place: (s, k) => s.partition ?? `#${k}`,
+    });
     if (owner) {
       const key = `${bands}\n${field}`;
       owned.set(key, (owned.get(key) ?? new Set<string>()).add(share!));
@@ -109,6 +121,26 @@ function planOf(context: GroupSeries): Plan {
     // A companion stands in the one share of its field's owners, else in one of its own.
     const owners = owned.get(`${bands}\n${field}`);
     member.share ??= owners?.size === 1 ? [...owners][0]! : owners ? `#${index}` : `~${field}`;
+    if (!mark.dodging!.owner) {
+      const owner = members.find(
+        (m) =>
+          m.mark.dodging!.owner &&
+          m.bands === bands &&
+          m.field === field &&
+          m.share === member.share,
+      );
+      if (owner) {
+        member.apart = owner.apart;
+        const prefix = owner.series.find((s) => s.partition)?.partition;
+        const scope = prefix && context.scopeOf(prefix);
+        const part = owner.mark.identity?.pairs?.slot ?? "series";
+        if (scope)
+          member.place = (s, k) =>
+            s.pair
+              ? `${scope}${JSON.stringify(part === "pair" ? [s.pair.field, s.pair.value] : part === "field" ? s.pair.field : s.pair.value)}}`
+              : owner.place(s, k);
+      }
+    }
     const key = `${bands}\n${member.share}`;
     let places = shares.get(key);
     if (!shares.has(key)) shares.set(key, places);
@@ -120,14 +152,14 @@ function planOf(context: GroupSeries): Plan {
         places = [];
         shares.set(key, places);
       }
-      const place = s.partition ?? `#${k}`;
-      if (!mark.dodging!.apart || places.includes(place)) return;
+      const place = member.place(s, k);
+      if (!member.apart || places.includes(place)) return;
       const later = s.partition ? -1 : places.findIndex((p) => p[0] === "#" && +p.slice(1) > k);
       places.splice(later < 0 ? places.length : later, 0, place);
     });
   }
   const plan: Plan = new Map();
-  for (const { mark, series, bands, share } of members) {
+  for (const { mark, series, bands, share, apart, place } of members) {
     const key = `${bands}\n${share}`;
     const places = shares.get(key);
     if (!places) continue;
@@ -135,10 +167,9 @@ function planOf(context: GroupSeries): Plan {
     const order = [...shares].filter(([k, p]) => p && k.startsWith(`${bands}\n`));
     const size = 1 / order.length;
     const start = order.findIndex(([k]) => k === key) * size;
-    const apart = mark.dodging!.apart;
     const slots = new Map<string, Slot>();
     series.forEach((s, k) => {
-      const index = apart ? places.indexOf(s.partition ?? `#${k}`) : 0;
+      const index = apart ? places.indexOf(place(s, k)) : 0;
       if (index >= 0) slots.set(s.key, { index, count: apart ? places.length : 1, start, size });
     });
     plan.set(mark, slots);

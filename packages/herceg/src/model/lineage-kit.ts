@@ -603,10 +603,7 @@ class Route implements LineageRoute {
       const drawn = this.#fieldsBy.get(parts[0] as MarkKey) ?? this.fields;
       // A pair's series names its value field in its pair, `{ field, value }` (its items, first).
       const source = parts[1];
-      const named =
-        typeof source === "object" && source !== null
-          ? (source as { field: string }).field
-          : (source as string);
+      const named = isPair(source) ? source.field : (source as string);
       const fields = drawn.includes(named) ? [named] : drawn;
       const id = JSON.stringify(fields);
       const entry = byFields.get(id) ?? { fields, of: [] };
@@ -1326,3 +1323,10 @@ export const lineage: SelectionLineage = /* @__PURE__ */ Object.freeze({
   join: joined,
   report,
 } satisfies LineageKit) as unknown as SelectionLineage;
+
+/** Local copy of marks/mark.ts's predicate: keep lazy modules independent of its runtime. */
+export function isPair(source: unknown): source is { field: string; value: string | null } {
+  if (typeof source !== "object" || source === null || Array.isArray(source)) return false;
+  const { field, value } = source as { field?: unknown; value?: unknown };
+  return typeof field === "string" && (typeof value === "string" || value === null);
+}

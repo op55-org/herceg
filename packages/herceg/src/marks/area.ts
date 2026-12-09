@@ -861,7 +861,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     });
     const rows = this.rows();
     const offset = typeof this.#stacking.mode === "string";
-    const viewed = rows.view && offset;
+    const viewed = rows.view;
     // Offsets take only the rows the series values' stacks hold, where
     // others are left: those `where` keeps, and none of no series value.
     let keptRows: Uint32Array | undefined;

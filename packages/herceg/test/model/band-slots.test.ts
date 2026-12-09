@@ -498,6 +498,50 @@ describe("band slots: orientation, mark order, and wide marks", () => {
     }
   });
 
+  it("projects paired companions onto their owner's stack partitions", () => {
+    for (const horizontal of [false, true])
+      for (const groupBy of ["field", "series", undefined] as const)
+        for (const named of [false, true]) {
+          const t = table({
+            g: category(["p", "p", "q", "q"]),
+            r: category(["N", "S", "N", "S"]),
+            a: [1, 2, 3, 4],
+            b: [3, 4, 5, 6],
+          });
+          const position = horizontal
+            ? ({ x: ["a", "b"], y: "g", orient: "y" } as const)
+            : ({ x: "g", y: ["a", "b"] } as const);
+          const dodge = named ? { group: "money" } : true;
+          const { model, scene } = build({
+            marks: [
+              bar(t, {
+                ...position,
+                series: "r",
+                ...(groupBy ? { stack: { groupBy } } : {}),
+                ...(named && { dodge }),
+              }),
+              line(t, { ...position, series: "r", dodge }),
+            ],
+          });
+          const bars = rects(scene);
+          const paths = scene.panels[0]!.marks.filter((g): g is LineGeometry => g.kind === "line");
+          const coordinate = horizontal ? 1 : 0;
+          for (let i = 0; i < 4; i++)
+            for (let row = 0; row < 2; row++)
+              expect(paths[i]!.path.coords[row * 2 + coordinate]).toBeCloseTo(
+                center(bars[i]!, row)[coordinate],
+                3,
+              );
+          expect(bars.map((g) => inBand(model, g, 0, 0, horizontal)[0])).toEqual(
+            groupBy === "series"
+              ? [-0.25, 0.25, -0.25, 0.25]
+              : groupBy === "field"
+                ? [-0.25, -0.25, 0.25, 0.25]
+                : [-0.375, -0.125, 0.125, 0.375],
+          );
+        }
+  });
+
   it("keeps a group's wide marks' fields in order when one hides its first", () => {
     // Tables apart, so that the bar's actual hides alone.
     const lines = table({ month: category(["Jan", "Feb"]), actual: [3, 5], target: [4, 6] });

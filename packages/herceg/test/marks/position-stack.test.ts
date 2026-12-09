@@ -136,6 +136,54 @@ describe("position stacks", () => {
     check(stack, data, [], true);
   });
 
+  it("renumbers grouped multi-column contributions after large drops", () => {
+    for (const grouped of [false, true])
+      for (const fill of [false, true]) {
+        const rows = (from: number, count: number) => ({
+          p: Array.from({ length: count }, (_, i) => from + Math.floor(i / 2)),
+          v: Array.from({ length: count }, () => 2),
+          w: Array.from({ length: count }, () => 3),
+          s: Array.from({ length: count }, (_, i) => (i % 2 ? "b" : "a")),
+        });
+        const data = table(rows(0, 6000));
+        const stack = new PositionStack(fill);
+        const check = () => {
+          const layers = [0, 1].flatMap((column) =>
+            layersOf(data).map((layer) => ({
+              ...layer,
+              name: `${column}:${layer.name}`,
+              column,
+              group: grouped ? layer.name : "",
+            })),
+          );
+          const now = stack.updateColumns(
+            data,
+            data.numbers("p"),
+            [data.numbers("v"), data.numbers("w")],
+            layers,
+            false,
+            undefined,
+          );
+          const fresh = new PositionStack(fill).updateColumns(
+            data,
+            data.numbers("p"),
+            [data.numbers("v"), data.numbers("w")],
+            layers,
+            false,
+            undefined,
+          );
+          expect(now).toEqual(fresh);
+        };
+        check();
+        const before = stack.byteLength;
+        data.dropFirst(5900);
+        check();
+        expect(stack.byteLength).toBeLessThan(before / 4);
+        data.append(rows(3000, 10));
+        check();
+      }
+  });
+
   it("number positions again once a window leaves most of them", () => {
     const rows = (from: number, count: number) => {
       const p = Array.from({ length: count }, (_, i) => from + Math.floor(i / 2));
