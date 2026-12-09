@@ -23,6 +23,7 @@
     headerHeight,
     copy,
     onselect,
+    onsortrequest,
     onrowclick,
     oncellclick,
     onrender,
@@ -31,7 +32,7 @@
   const attach = useGrid(
     (container, given, options) => createGrid(container, { ...options, model: given as GridModel }),
     () => ({ model, options: { ariaLabel, ariaDescription, theme, headerHeight, copy }, cells }),
-    () => ({ onselect, onrowclick, oncellclick, onrender }),
+    () => ({ onselect, onsortrequest, onrowclick, oncellclick, onrender }),
     (made) => {
       grid = made as typeof grid;
     },

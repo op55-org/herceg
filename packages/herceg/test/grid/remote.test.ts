@@ -1970,3 +1970,56 @@ function cut(window: RowsWindow, length: number): RowsWindow["columns"] {
     ]),
   );
 }
+
+it("manual proposals leave the remote revision idle; accepting both sorts commits one query", async () => {
+  const { source, pending, answerAll } = controlled(30);
+  const m = model(source, {
+    sortMode: "manual",
+    columns: [{ field: "host" }, { field: "ms", aggregate: "total" }],
+    query: { group: { by: ["host"], aggregate: [{ op: "sum", field: "ms", as: "total" }] } },
+  });
+  await settle();
+  await answerAll();
+  const query = m.query;
+  const revision = m.revision;
+  const proposal = m.proposeSort("ms");
+  expect(proposal).toMatchObject({
+    sort: [{ field: "ms", order: "ascending" }],
+    groupSort: [{ field: "total", order: "ascending" }],
+  });
+  await settle();
+  expect(pending).toHaveLength(0);
+  expect(m.query).toBe(query);
+  expect(m.revision).toBe(revision);
+  m.setQuery({
+    ...query,
+    sort: proposal.sort,
+    group: { ...query.group!, sort: proposal.groupSort! },
+  });
+  await settle();
+  expect(pending).toHaveLength(1);
+  expect(pending[0]!.request.query.sort).toEqual(proposal.sort);
+  expect(pending[0]!.request.query.group!.sort).toEqual(proposal.groupSort);
+});
+
+it("manual simple acceptance cancels an older commit and ignores its stale answer", async () => {
+  const { source, pending, answer, answerAll } = controlled(30);
+  const m = model(source, { sortMode: "manual" });
+  await settle();
+  await answerAll();
+  const proposal = m.proposeSort("ms");
+  expect(pending).toHaveLength(0);
+  m.setSort(proposal.sort);
+  await settle();
+  expect(pending).toHaveLength(1);
+  const older = pending[0]!;
+  m.setSort([{ field: "id", order: "descending" }]);
+  await settle();
+  expect(pending).toHaveLength(2);
+  expect(older.signal.aborted).toBe(true);
+  await answer(1);
+  expect(m.textAt(0, 0)).toBe("29");
+  await answer(0);
+  expect(m.textAt(0, 0)).toBe("29");
+  expect(m.sort).toEqual([{ field: "id", order: "descending" }]);
+});

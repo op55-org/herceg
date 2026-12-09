@@ -110,12 +110,71 @@ a grid's container gets 320 pixels. Grids take the charts'
   clears it, as dashboards' tables do; otherwise a plain click selects
   only its row.
 
+With `sortMode: "manual"` on a local, grouped, pivot, or remote model,
+header clicks and Enter or Space emit `sortRequest` once instead. The
+frozen event holds `column` (the column id), `sort` (ordered `SortKey[]`),
+`groupSort` where the model groups rows, `additive` (Shift), and the
+current model `revision`. Generated pivot columns use their generated
+ids. Fieldless columns, resizing, moving, and opening a menu make no
+request. The gesture keeps the last committed sort and sends no remote
+query; a declined or delayed proposal never changes the arrows.
+
+```ts
+const model = createGridModel({ data: view, columns, sortMode: "manual" });
+const grid = createGrid(element, { model, ariaLabel: "Results" });
+grid.on("sortRequest", ({ sort, groupSort }) => {
+  // After the application supplies rows in the accepted order:
+  if (groupSort) model.setGroupSort(groupSort);
+  model.setSort(sort);
+});
+```
+
+On a local manual model, `setSort(keys)` acknowledges the supplied order:
+it snapshots the keys, updates arrows, `aria-sort` on the primary key, and
+the model revision, and announces the committed order. It leaves the
+`RowView` query and incoming row order alone. Grouped and pivot grids
+preserve their incoming group order too; `setGroupSort` acknowledges group
+keys in manual mode. Pivot keys are validated against current generated
+column ids. Programmatic acknowledgements emit no `sortRequest`, so a
+handler may acknowledge synchronously without a loop.
+
+Remote models already delegate ordering to their source. Accept both
+proposed sorts together with one query:
+
+```ts
+remoteGrid.on("sortRequest", ({ sort, groupSort }) => {
+  const query = remoteModel.query;
+  remoteModel.setQuery({
+    ...query,
+    sort,
+    ...(query.group && groupSort && {
+      group: { ...query.group, sort: groupSort },
+    }),
+  });
+});
+```
+
+For a simple remote leaf sort, `remoteModel.setSort(sort)` is enough.
+Acceptance resets the snapshot, cancels outstanding requests, and ignores
+stale answers through the usual query lifecycle. Until acceptance, headers
+show the last committed order.
+
+`model.proposeSort(column, { additive })` computes the same frozen request
+snapshot, including its revision, without committing it. `cycleSort` remains
+an explicit commit command: it applies the proposal through the model's
+sorting semantics, including
+in manual mode (local models acknowledge headers, remote models commit a
+query). Programmatic sorts are announced in either mode. The default
+`sortMode: "auto"` sorts through the local view or remote query on every
+header gesture as before.
+
 ## Events
 
 `grid.on(event, listener)` returns what stops it.
 
 | Event | Reports |
 | --- | --- |
+| `sortRequest` | A manual header gesture: `column`, proposed `sort` and optional `groupSort`, `additive`, and current `revision`, all frozen. Acknowledgements never echo it. |
 | `select` | The selection changed, by any writer of the model's channel: `selection` (what the channel holds, frozen; null for none), `cause`, and the model's `revision` once it applied. One event per command, in the order of the changes; a change replaced before the grid heard it is left out, so the last event holds what the channel holds. |
 | `rowClick` | A body row clicked (a press released in place, after the click selected), or Enter on one of its cells: `ref`, the row as the model names it (`GridRef`: a table row by its identity, a group by its key), its `rowIndex` now, the `column` id, and `cause` (`"pointer"` or `"keyboard"`). A group's expand toggle and checkbox act alone and report nothing. |
 | `cellClick` | The same click, as on its cell, after `rowClick`. |
@@ -1158,8 +1217,17 @@ function Requests({ data }: { data: typeof requests }) {
 }
 ```
 
+All three grid components forward [manual sorting](#sorting-and-selecting)
+for local, remote, and pivot models: React takes
+`onSortRequest={(event) => model.setSort(event.sort)}`, Vue emits
+`sortRequest` (`@sort-request="accept"`), and Svelte takes
+`onsortrequest={(event) => model.setSort(event.sort)}`. Set
+`sortMode: "manual"` when making the model. Acknowledging through the
+model updates the mounted grid; grouped remote proposals use `setQuery`
+with both sorts as above.
+
 A new `model` makes a new grid; `ariaLabel`, `theme`, `headerHeight`,
-`copy`, and `cells` change in place. `onSelect`, `onRowClick`,
+`copy`, and `cells` change in place. `onSortRequest`, `onSelect`, `onRowClick`,
 `onCellClick`, and `onRender` hear the grid's [events](#events), the
 latest handler each time; `onSelect`'s selection is typed by the model
 (a local or pivot model's rows, a remote model's keys or condition). `exportGrid(model)` exports it as any grid's. The `ref` is
@@ -1202,7 +1270,8 @@ shows a row's text under another row's content. See
 what they cost.
 
 **In Vue**, the same props are written as a template's (`aria-label`,
-`:header-height`), events as `@select`, `@row-click`, `@cell-click`, and `@render`,
+`:header-height`), events as `@sort-request` (`sortRequest`), `@select`, `@row-click`,
+`@cell-click`, and `@render`,
 and a template ref's `grid` is the grid. Keep the model in a plain
 `const`, `shallowRef`, or `markRaw`: deep proxies (`ref()`, `reactive()`)
 cannot reach its private fields (the grid itself takes a proxy's
@@ -1232,7 +1301,8 @@ through teleports into their elements, and commit in the microtask after
 the grid's frame, before it paints. A slot for no column, or a column
 drawn by both a slot and a render function, is an error naming them.
 
-**In Svelte**, events are `onselect`, `onrowclick`, `oncellclick`, and `onrender`,
+**In Svelte**, events are `onsortrequest`, `onselect`, `onrowclick`,
+`oncellclick`, and `onrender`,
 and `bind:grid` is the grid. A column's cells are a snippet:
 
 ```svelte

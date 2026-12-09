@@ -68,6 +68,8 @@ export interface GridTotalsLabel {
 
 /** Options every grid model takes. */
 export interface GridSettings {
+  /** "auto" sorts on header gestures; "manual" reports intent for the application to accept. */
+  sortMode?: "auto" | "manual";
   /** The totals row's label, also replaceable through `update` (see `GridTotalsLabel`). */
   totalsLabel?: GridTotalsLabel | undefined;
   /** In CSS pixels; 28 by default. */
@@ -93,6 +95,20 @@ export interface GridSettings {
   scales?: GridScales | undefined;
   /** How clicks select rows (see `GridSelectionOptions`). */
   selection?: GridSelectionOptions;
+}
+
+/** The next ordered leaf keys, and group keys where the model groups rows. */
+export interface GridSortProposal<F extends string = string> {
+  readonly sort: readonly SortKey<F>[];
+  readonly groupSort?: readonly SortKey[];
+}
+
+/** A manual header gesture's frozen proposal, before any acknowledgement. */
+export interface GridSortRequest<F extends string = string> extends GridSortProposal<F> {
+  readonly column: string;
+  readonly additive: boolean;
+  /** The model's revision when the gesture proposed this order. */
+  readonly revision: number;
 }
 
 /**
@@ -478,6 +494,7 @@ const TOTALS = "totals";
  * state change.
  */
 export abstract class BaseGridModel<S extends Schema = Schema> {
+  readonly sortMode: "auto" | "manual";
   readonly rowHeight: number;
   /** The BCP 47 locale numbers and times are written in, as given; undefined for the runtime's. */
   readonly locale: string | undefined;
@@ -536,6 +553,9 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
    * or a remote source's name.
    */
   constructor(options: GridSettings, surface: string, source: Table | string) {
+    const sortMode = options.sortMode ?? "auto";
+    if (sortMode !== "auto" && sortMode !== "manual") throw new TypeError("Invalid sortMode");
+    this.sortMode = sortMode;
     const ref = new WeakRef(this);
     this.#redraw = () => {
       const model = ref.deref();
@@ -864,8 +884,12 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
 
   abstract get sort(): readonly SortKey[];
 
+  /** Proposes a header gesture's leaf and group sorts without committing either. */
+  abstract proposeSort(column: string, options?: { additive?: boolean }): GridSortRequest;
+
   /**
-   * Sorts by a column's field as a header click does: ascending, then
+   * Commits a column's next sort through the model's setters, even in manual
+   * mode (where local rows retain their incoming order): ascending, then
    * descending, then not at all; additive (Shift and click), the other keys
    * stay and a new field goes last.
    */
@@ -1486,16 +1510,18 @@ export function cycled<F extends string>(
   field: F | undefined,
   order: "ascending" | "descending" | undefined,
   additive: boolean,
-): SortKey<F>[] {
-  if (!additive) return order && field !== undefined ? [{ field, order }] : [];
-  const next = [...keys];
-  if (field === undefined) return next;
-  const at = next.findIndex((key) => key.field === field);
-  if (at < 0) {
-    if (order) next.push({ field, order });
-  } else if (order) next[at] = { field, order };
-  else next.splice(at, 1);
-  return next;
+): readonly SortKey<F>[] {
+  const next = additive ? [...keys] : [];
+  if (field !== undefined) {
+    const at = next.findIndex((key) => key.field === field);
+    if (order) {
+      const key = Object.freeze({ field, order });
+      if (at < 0) next.push(key);
+      else next[at] = key;
+    } else if (at >= 0) next.splice(at, 1);
+  }
+  // Existing keys are the models' frozen committed snapshots.
+  return Object.freeze(next);
 }
 
 /** The order a header click on a field sorted `order` goes to: ascending, descending, then none. */
@@ -1507,6 +1533,11 @@ export function nextOrder(
   const current = at < 0 ? undefined : (keys[at]!.order ?? "ascending");
   return current === undefined ? "ascending" : current === "ascending" ? "descending" : undefined;
 }
+
+/** An owned, frozen snapshot of sort keys. */
+export const sortSnapshot = <F extends string>(
+  keys: readonly SortKey<F>[],
+): readonly SortKey<F>[] => Object.freeze(keys.map((key) => Object.freeze({ ...key })));
 
 /**
  * Totals as a presentation keeps them: a remote grid's list of aggregates

@@ -8,6 +8,7 @@ export type {
   GridInputEvent,
   GridSelectEvent,
   GridSelection,
+  GridSortEvent,
 } from "./dom/grid.ts";
 export type { GridCopyOptions } from "./dom/grid-copy.ts";
 export { createPivotGrid, type PivotGrid, type PivotGridOptions } from "./dom/grid-pivot.ts";

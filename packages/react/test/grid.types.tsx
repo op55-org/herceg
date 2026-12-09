@@ -43,6 +43,14 @@ export function Requests() {
       theme="dark"
       headerHeight={36}
       ref={ref}
+      onSortRequest={({ sort }) => {
+        model.setSort(sort);
+        // @ts-expect-error proposals are immutable ordered key lists
+        sort.push({ field: "latency" });
+        // @ts-expect-error leaf fields are inferred from the model
+        const absent: "missing" = sort[0]!.field;
+        return absent;
+      }}
       onSelect={({ selection, cause }) => {
         // A local grid's selection is of its table's rows, read-only.
         if (selection?.kind === "rows") selection.rows.copy().add(0);

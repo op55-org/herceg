@@ -9,6 +9,7 @@ export {
   type GridOptions,
   type GridSelectEvent,
   type GridSelection,
+  type GridSortEvent,
   type GridUpdate,
 } from "./dom/grid.ts";
 export type {

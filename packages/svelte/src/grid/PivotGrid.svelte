@@ -20,6 +20,7 @@
     headerHeight,
     copy,
     onselect,
+    onsortrequest,
     onrowclick,
     oncellclick,
     onrender,
@@ -29,7 +30,7 @@
     (container, given, options) =>
       createPivotGrid(container, { ...options, model: given as PivotGridModel }),
     () => ({ model, options: { ariaLabel, ariaDescription, theme, headerHeight, copy } }),
-    () => ({ onselect, onrowclick, oncellclick, onrender }),
+    () => ({ onselect, onsortrequest, onrowclick, oncellclick, onrender }),
     (made) => {
       grid = made as typeof grid;
     },

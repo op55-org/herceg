@@ -24,6 +24,8 @@ export interface GridComponentProps<M = unknown>
    * revision. A click that selects reports it before `onrowclick`.
    */
   onselect?: ((event: GridSelectEvent<M>) => void) | undefined;
+  /** A manual header sort proposal; acknowledge through the model. */
+  onsortrequest?: ((event: GridEvents<M>["sortRequest"]) => void) | undefined;
   /** A body row was clicked (after the click selected) or Enter pressed on one of its cells: the row by its identity. */
   onrowclick?: ((event: GridEvents["rowClick"]) => void) | undefined;
   /** The same click, as on its cell (`column`), after `onrowclick`. */

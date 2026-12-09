@@ -33,6 +33,7 @@ import {
   type GridFocus,
   type GridPresentation,
   type GridRef,
+  type GridSortRequest,
   type GridTotalsRow,
   type LookPresentation,
   nextOrder,
@@ -812,11 +813,14 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
   }
 
   /**
-   * Sorts as a header click does (see `GridModel.cycleSort`): in grouped
+   * Proposes a header sort without changing the query: in grouped
    * grids the groups sort too, by the column's aggregate, or by key on the
-   * level of the grouping field it shows. One query either way.
+   * level of the grouping field it shows. Neither sort is committed.
    */
-  cycleSort(column: string, { additive = false }: { additive?: boolean } = {}): void {
+  proposeSort(
+    column: string,
+    { additive = false }: { additive?: boolean } = {},
+  ): GridSortRequest<PositionField<S>> {
     const definition = this.column(column);
     if (definition.field === undefined)
       throw new TypeError(
@@ -827,7 +831,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     const order = nextOrder(keys, field);
     const query = this.query;
     const group = query.group;
-    let grouping = group;
+    let groupSort: readonly SortKey[] | undefined;
     if (group) {
       const names = group.aggregate.map(({ as }) => as);
       const aggregate =
@@ -836,12 +840,25 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
           : undefined;
       const key =
         aggregate ?? ((group.by as readonly string[]).includes(field) ? field : undefined);
-      grouping = { ...group, sort: cycled(group.sort ?? [], key, order, additive) };
+      groupSort = cycled(group.sort ?? [], key, order, additive);
     }
+    return Object.freeze({
+      sort: cycled(keys, field, order, additive),
+      ...(groupSort && { groupSort }),
+      column,
+      additive,
+      revision: this.revision,
+    });
+  }
+
+  /** Commits a header sort in one query, including in manual mode; see `setQuery`. */
+  cycleSort(column: string, options?: { additive?: boolean }): void {
+    const { sort, groupSort } = this.proposeSort(column, options);
+    const query = this.query;
     this.setQuery({
       ...query,
-      sort: cycled(keys, field, order, additive),
-      ...(grouping && { group: grouping }),
+      sort,
+      ...(query.group && groupSort && { group: { ...query.group, sort: groupSort } }),
     });
   }
 

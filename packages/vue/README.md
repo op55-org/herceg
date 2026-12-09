@@ -81,6 +81,11 @@ const metrics = table({ time: time(timestamps), p50, p99 });
   `Component`; templates and TSX infer its model's schema. `@select` hears
   every change of the selection with its cause (a click, keys, the
   model's methods, or another writer), before `@row-click`.
+  With `sortMode: "manual"` on the model, `sortRequest` (`@sort-request`) reports a
+  frozen header sort proposal. Accept with local `model.setSort(event.sort)`
+  after supplying rows in that order; a remote grouped model accepts both
+  sorts with `setQuery`. Acknowledgement updates the mounted grid without
+  emitting another request. See [manual sorting](https://github.com/op55-org/herceg/blob/main/docs/guide/grids.md#sorting-and-selecting).
 
 ## Documentation
 

@@ -105,6 +105,8 @@ export interface PivotGridModelOptions<
   P extends string = string,
   O = Record<string, unknown>,
 > {
+  /** "manual" acknowledges header sorts without reordering pivot rows; "auto" by default. */
+  sortMode?: "auto" | "manual";
   /** The totals row's label and total columns' word; does not enable totals (see `GridTotalsLabel`). */
   totalsLabel?: GridTotalsLabel | undefined;
   /** The pivot to show; the application owns it. */

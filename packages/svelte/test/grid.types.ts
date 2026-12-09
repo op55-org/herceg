@@ -46,6 +46,14 @@ Grid(internals, {
     open: { fields: ["host", "latency"], interaction: "control", render: open },
     host: open,
   },
+  onsortrequest: ({ sort }) => {
+    model.setSort(sort);
+    // @ts-expect-error proposals are immutable ordered key lists
+    sort.push({ field: "latency" });
+    // @ts-expect-error leaf fields are inferred from the model
+    const absent: "missing" = sort[0]!.field;
+    return absent;
+  },
   onrowclick: ({ ref }) => ref.id,
   onrender: ({ revision }) => revision,
   onselect: ({ selection, cause }) => {

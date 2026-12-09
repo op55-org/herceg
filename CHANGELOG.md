@@ -14,6 +14,12 @@ release may change.
 
 ### Added
 
+- **Application-owned grid sorting.** Models take `sortMode: "manual"`:
+  header gestures report frozen `sortRequest` proposals, and local
+  `setSort` acknowledges arrows without reordering supplied rows. Remote
+  applications accept through the query; React, Vue, and Svelte forward
+  the event. ([Grids](docs/guide/grids.md#sorting-and-selecting))
+
 - **The themes' palettes.** `themePalettes` (Python `hg.THEME_PALETTES`)
   holds the categorical palette of each built-in theme, read-only, for
   drawing beside a chart in its colors. ([Themes](docs/guide/styling.md#themes))

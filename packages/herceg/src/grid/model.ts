@@ -37,11 +37,13 @@ import {
   type GridPresentation,
   type GridRef,
   type GridSettings,
+  type GridSortRequest,
   type GridTotalsRow,
   type LookPresentation,
   nextOrder,
   type SelectionState,
   type SelectMode,
+  sortSnapshot,
   type TotalsSource,
   totalsRow,
 } from "./base.ts";
@@ -101,6 +103,8 @@ export {
   type GridSelectCause,
   type GridSelectionOptions,
   type GridSettings,
+  type GridSortProposal,
+  type GridSortRequest,
   type GridTotalsLabel,
   type GridTotalsRow,
   type SelectionState,
@@ -383,6 +387,8 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
   /** The pivot's columns' revision the columns were generated for. */
   #pivotRevision = -1;
   #groupSort: readonly SortKey[] = [];
+  /** Committed header keys when the application owns the incoming row order. */
+  #manualSort: readonly SortKey<PositionField<S>>[];
   /** Ids of groups expanded otherwise than by default. */
   readonly #toggled = new Set<string>();
   #expandedByDefault = false;
@@ -420,6 +426,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     super(options, pivot ? "pivot grid" : "grid", options.data.source as unknown as Table);
     const { data, selectionStore: store } = options;
     this.data = data;
+    this.#manualSort = data.query.sort ?? [];
     this.#table = data.source as unknown as Table;
     // A store of a table the view's comes from: the lineage reader's grid
     // route reads and writes the selection in place of the model's own.
@@ -600,7 +607,8 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
    * Orders the groups by fields of the groups' tables, stably; the order
    * they appeared in without keys. Each level's groups are ordered among
    * their siblings by the keys its table has: aggregates order every level,
-   * and a grouping field the groups of its own level.
+   * and a grouping field the groups of its own level. In manual mode,
+   * acknowledges keys without changing the incoming group order.
    */
   setGroupSort(keys: readonly SortKey[]): void {
     this.current();
@@ -892,27 +900,35 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
       this.generated();
       return this.#groupSort as readonly SortKey<PositionField<S>>[];
     }
-    return this.data.query.sort ?? [];
+    return this.sortMode === "manual" ? this.#manualSort : (this.data.query.sort ?? []);
   }
 
   /**
    * Sorts the view by these keys, keeping its filter; in grouped grids, the
    * rows within each group. A pivot grid sorts its rows by its columns'
-   * fields, leaving the view alone.
+   * fields, leaving the view alone. In manual mode this acknowledges keys
+   * for headers only: the view query and incoming row/group order stay.
    */
   setSort(keys: readonly SortKey<PositionField<S>>[]): void {
     if (this.#pivot) this.setGroupSort(keys);
-    else this.data.setQuery({ ...this.data.query, sort: keys });
+    else if (this.sortMode === "manual") {
+      for (const { field } of keys) {
+        if (this.#table.kind(field) === "geometry")
+          throw new Error(`Rows cannot sort by geometry ("${field}")`);
+      }
+      this.#manualSort = sortSnapshot(keys);
+      this.notify();
+    } else this.data.setQuery({ ...this.data.query, sort: keys });
   }
 
   /**
-   * Sorts by a column's field as a header click does: ascending, then
-   * descending, then not at all. Plain, the field becomes the only key;
-   * additive (Shift and click), the other keys stay and a new field goes last.
-   * In grouped grids the groups sort too: every level's by the column's
-   * aggregate, or the level of the grouping field the column shows by key.
+   * Proposes the next header sort without changing ordering state. Grouped
+   * grids propose both leaf and group keys; pivots use generated column ids.
    */
-  cycleSort(column: string, { additive = false }: { additive?: boolean } = {}): void {
+  proposeSort(
+    column: string,
+    { additive = false }: { additive?: boolean } = {},
+  ): GridSortRequest<PositionField<S>> {
     const definition = this.column(column);
     if (definition.field === undefined)
       throw new TypeError(
@@ -921,14 +937,35 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     const field = definition.field as PositionField<S>;
     const keys = this.sort;
     const order = nextOrder(keys, field);
+    const sort = cycled(keys, field, order, additive);
+    let groupSort: readonly SortKey[] | undefined;
     const groups = this.#groups;
     if (groups && !this.#pivot) {
       const by = groups.by as readonly string[];
       const key = definition.aggregate ?? (by.includes(field) ? field : undefined);
-      this.current();
-      this.#sortGroups(cycled(this.#groupSort, key, order, additive));
+      groupSort = cycled(this.#groupSort, key, order, additive);
     }
-    this.setSort(cycled(keys, field, order, additive));
+    return Object.freeze({
+      sort,
+      ...(groupSort && { groupSort }),
+      column,
+      additive,
+      revision: this.revision,
+    });
+  }
+
+  /**
+   * Commits the next ascending → descending → off sort. Shift (`additive`)
+   * keeps other keys in priority order. Grouped grids commit both sorts.
+   * In manual mode this acknowledges headers without reordering local rows.
+   */
+  cycleSort(column: string, options?: { additive?: boolean }): void {
+    const { sort, groupSort } = this.proposeSort(column, options);
+    if (groupSort) {
+      this.current();
+      this.#sortGroups(groupSort);
+    }
+    this.setSort(sort);
   }
 
   // Selection
@@ -1081,7 +1118,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     const grouped = groups
       ? project(
           groups,
-          this.#groupSort,
+          this.sortMode === "manual" ? [] : this.#groupSort,
           (id) => this.#isOpen(id),
           pivot ? [pivot.fields] : undefined,
           pivot ? (_, keys) => pivot.compare(keys) : undefined,
@@ -1485,7 +1522,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     const table = this.#pivot?.fields ?? this.#groups?.table;
     for (const { field } of keys)
       if (!table?.has(field)) throw new Error(`The groups have no field "${field}" to sort by`);
-    this.#groupSort = Object.freeze(keys.map((key) => Object.freeze({ ...key })));
+    this.#groupSort = sortSnapshot(keys);
     this.#structure++;
     this.#arrangement++;
   }
