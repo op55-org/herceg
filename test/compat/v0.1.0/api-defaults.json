@@ -1,0 +1,24 @@
+{
+  "about": "Defaults of stable TypeScript APIs that no spec holds: a grid model (herceg/grid's createGridModel over a row view of the table, with these columns) leaving the option out behaves as the one giving value, and otherwise than the one giving other: after setSort(sort), rows lists the source rows in the grid's order under each. Stable APIs follow the release table: before 1.0 a minor may change them, with a changelog entry.",
+  "items": [
+    {
+      "name": "a grid model's sortMode",
+      "option": "sortMode",
+      "value": "auto",
+      "other": "manual",
+      "data": {
+        "tasks": {
+          "columns": {
+            "team": ["A","A","A","A","B"],
+            "month": ["Jan","Jan","Feb","Feb","Jan"],
+            "owner": ["Ann","Ann","Ann","Bob",null],
+            "opened": {"type":"time","values":["2026-01-05","2026-01-07","2026-02-02","2026-02-09",null]}
+          }
+        }
+      },
+      "columns": [{"field":"team"},{"field":"owner"}],
+      "sort": [{"field":"owner","order":"descending"}],
+      "rows": {"auto":[3,0,1,2,4],"manual":[0,1,2,3,4]}
+    }
+  ]
+}

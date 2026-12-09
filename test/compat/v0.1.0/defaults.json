@@ -1,5 +1,5 @@
 {
-  "about": "Documented defaults (test/contracts/fixtures/defaults.json): a spec leaving an option out (omitted) draws as the one giving its default (given), and otherwise than the one giving another value (other), drawn by the same release as static SVG in a local time zone that is neither UTC nor other's.",
+  "about": "Documented defaults (test/contracts/fixtures/defaults.json, then omissionCaption, includeMissingCategory, and dodge on bars, box plots, and points): a spec leaving an option out (omitted) draws as the one giving its default (given), and otherwise than the one giving another value (other), drawn by the same release as static SVG in a local time zone that is neither UTC nor other's.",
   "items": [
     {
       "name": "default.boxplot.whiskers",
@@ -554,6 +554,268 @@
         "marks": [{"type":"line","x":"day","y":"y","data":"days"}],
         "locale": "en-US",
         "timeZone": "Asia/Kathmandu"
+      }
+    },
+    {
+      "name": "default.chart.omission-caption",
+      "option": "omissionCaption",
+      "omitted": {
+        "data": {
+          "sales": {
+            "columns": {
+              "region": ["North",null,"South","North"],
+              "kind": ["a","b","a","b"],
+              "revenue": [3,4,5,6],
+              "orders": [1,2,3,4]
+            }
+          }
+        },
+        "marks": [{"data":"sales","type":"bar","x":"region","y":"revenue"}],
+        "locale": "en-US"
+      },
+      "given": {
+        "data": {
+          "sales": {
+            "columns": {
+              "region": ["North",null,"South","North"],
+              "kind": ["a","b","a","b"],
+              "revenue": [3,4,5,6],
+              "orders": [1,2,3,4]
+            }
+          }
+        },
+        "marks": [{"data":"sales","type":"bar","x":"region","y":"revenue"}],
+        "locale": "en-US",
+        "omissionCaption": false
+      },
+      "other": {
+        "data": {
+          "sales": {
+            "columns": {
+              "region": ["North",null,"South","North"],
+              "kind": ["a","b","a","b"],
+              "revenue": [3,4,5,6],
+              "orders": [1,2,3,4]
+            }
+          }
+        },
+        "marks": [{"data":"sales","type":"bar","x":"region","y":"revenue"}],
+        "locale": "en-US",
+        "omissionCaption": true
+      }
+    },
+    {
+      "name": "default.fields.include-missing-category",
+      "option": "includeMissingCategory",
+      "omitted": {
+        "data": {
+          "sales": {
+            "columns": {
+              "region": ["North",null,"South","North"],
+              "kind": ["a","b","a","b"],
+              "revenue": [3,4,5,6],
+              "orders": [1,2,3,4]
+            }
+          }
+        },
+        "marks": [{"data":"sales","type":"bar","x":"region","y":"revenue"}],
+        "locale": "en-US",
+        "fields": [{"match":"region","missing":"(none)"}]
+      },
+      "given": {
+        "data": {
+          "sales": {
+            "columns": {
+              "region": ["North",null,"South","North"],
+              "kind": ["a","b","a","b"],
+              "revenue": [3,4,5,6],
+              "orders": [1,2,3,4]
+            }
+          }
+        },
+        "marks": [{"data":"sales","type":"bar","x":"region","y":"revenue"}],
+        "locale": "en-US",
+        "fields": [{"match":"region","missing":"(none)","includeMissingCategory":false}]
+      },
+      "other": {
+        "data": {
+          "sales": {
+            "columns": {
+              "region": ["North",null,"South","North"],
+              "kind": ["a","b","a","b"],
+              "revenue": [3,4,5,6],
+              "orders": [1,2,3,4]
+            }
+          }
+        },
+        "marks": [{"data":"sales","type":"bar","x":"region","y":"revenue"}],
+        "locale": "en-US",
+        "fields": [{"match":"region","missing":"(none)","includeMissingCategory":true}]
+      }
+    },
+    {
+      "name": "default.bar.dodge",
+      "option": "dodge",
+      "omitted": {
+        "data": {
+          "sales": {
+            "columns": {
+              "region": ["North",null,"South","North"],
+              "kind": ["a","b","a","b"],
+              "revenue": [3,4,5,6],
+              "orders": [1,2,3,4]
+            }
+          }
+        },
+        "marks": [
+          {"data":"sales","type":"bar","x":"kind","y":"orders"},
+          {"data":"sales","type":"bar","x":"kind","y":"revenue","series":"region"}
+        ],
+        "locale": "en-US"
+      },
+      "given": {
+        "data": {
+          "sales": {
+            "columns": {
+              "region": ["North",null,"South","North"],
+              "kind": ["a","b","a","b"],
+              "revenue": [3,4,5,6],
+              "orders": [1,2,3,4]
+            }
+          }
+        },
+        "marks": [
+          {"data":"sales","type":"bar","x":"kind","y":"orders","dodge":true},
+          {"data":"sales","type":"bar","x":"kind","y":"revenue","series":"region"}
+        ],
+        "locale": "en-US"
+      },
+      "other": {
+        "data": {
+          "sales": {
+            "columns": {
+              "region": ["North",null,"South","North"],
+              "kind": ["a","b","a","b"],
+              "revenue": [3,4,5,6],
+              "orders": [1,2,3,4]
+            }
+          }
+        },
+        "marks": [
+          {"data":"sales","type":"bar","x":"kind","y":"orders","dodge":false},
+          {"data":"sales","type":"bar","x":"kind","y":"revenue","series":"region"}
+        ],
+        "locale": "en-US"
+      }
+    },
+    {
+      "name": "default.boxplot.dodge",
+      "option": "dodge",
+      "omitted": {
+        "data": {
+          "sales": {
+            "columns": {
+              "region": ["North",null,"South","North"],
+              "kind": ["a","b","a","b"],
+              "revenue": [3,4,5,6],
+              "orders": [1,2,3,4]
+            }
+          }
+        },
+        "marks": [
+          {"data":"sales","type":"boxplot","x":"kind","y":"orders"},
+          {"data":"sales","type":"bar","x":"kind","y":"revenue","series":"region"}
+        ],
+        "locale": "en-US"
+      },
+      "given": {
+        "data": {
+          "sales": {
+            "columns": {
+              "region": ["North",null,"South","North"],
+              "kind": ["a","b","a","b"],
+              "revenue": [3,4,5,6],
+              "orders": [1,2,3,4]
+            }
+          }
+        },
+        "marks": [
+          {"data":"sales","type":"boxplot","x":"kind","y":"orders","dodge":true},
+          {"data":"sales","type":"bar","x":"kind","y":"revenue","series":"region"}
+        ],
+        "locale": "en-US"
+      },
+      "other": {
+        "data": {
+          "sales": {
+            "columns": {
+              "region": ["North",null,"South","North"],
+              "kind": ["a","b","a","b"],
+              "revenue": [3,4,5,6],
+              "orders": [1,2,3,4]
+            }
+          }
+        },
+        "marks": [
+          {"data":"sales","type":"boxplot","x":"kind","y":"orders","dodge":false},
+          {"data":"sales","type":"bar","x":"kind","y":"revenue","series":"region"}
+        ],
+        "locale": "en-US"
+      }
+    },
+    {
+      "name": "default.point.dodge",
+      "option": "dodge",
+      "omitted": {
+        "data": {
+          "sales": {
+            "columns": {
+              "region": ["North",null,"South","North"],
+              "kind": ["a","b","a","b"],
+              "revenue": [3,4,5,6],
+              "orders": [1,2,3,4]
+            }
+          }
+        },
+        "marks": [
+          {"data":"sales","type":"point","x":"kind","y":"orders","series":"region"},
+          {"data":"sales","type":"bar","x":"kind","y":"revenue","series":"region"}
+        ],
+        "locale": "en-US"
+      },
+      "given": {
+        "data": {
+          "sales": {
+            "columns": {
+              "region": ["North",null,"South","North"],
+              "kind": ["a","b","a","b"],
+              "revenue": [3,4,5,6],
+              "orders": [1,2,3,4]
+            }
+          }
+        },
+        "marks": [
+          {"data":"sales","type":"point","x":"kind","y":"orders","series":"region","dodge":false},
+          {"data":"sales","type":"bar","x":"kind","y":"revenue","series":"region"}
+        ],
+        "locale": "en-US"
+      },
+      "other": {
+        "data": {
+          "sales": {
+            "columns": {
+              "region": ["North",null,"South","North"],
+              "kind": ["a","b","a","b"],
+              "revenue": [3,4,5,6],
+              "orders": [1,2,3,4]
+            }
+          }
+        },
+        "marks": [
+          {"data":"sales","type":"point","x":"kind","y":"orders","series":"region","dodge":true},
+          {"data":"sales","type":"bar","x":"kind","y":"revenue","series":"region"}
+        ],
+        "locale": "en-US"
       }
     }
   ]

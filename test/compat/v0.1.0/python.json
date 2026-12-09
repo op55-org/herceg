@@ -1301,6 +1301,161 @@
       },
       "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="],
       "legend": ["EU"]
+    },
+    {
+      "name": "bars of two value fields split by a series field, a series per pair",
+      "contract": "bar.pairs",
+      "builder": {"calls":[{"method":"bar","args":{"x":"t","y":["v","w"],"series":"region"}}]},
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2},
+              "w": {"type":"number","dtype":"float64","buffer":3}
+            }
+          }
+        },
+        "marks": [{"type":"bar","x":"t","y":["v","w"],"series":"region","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="],
+      "legend": ["v, eu","v, us","w, eu","w, us"]
+    },
+    {
+      "name": "bars of each value field's stack side by side",
+      "contract": "bar.pairs.stack-group",
+      "builder": {
+        "calls": [
+          {
+            "method": "bar",
+            "args": {
+              "x": "t",
+              "y": ["v","w"],
+              "series": "region",
+              "stack": {"hg":"Stack","args":{"offset":"fill","group_by":"field"}}
+            }
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2},
+              "w": {"type":"number","dtype":"float64","buffer":3}
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "bar",
+            "x": "t",
+            "y": ["v","w"],
+            "series": "region",
+            "stack": {"offset":"fill","groupBy":"field"},
+            "data": "data"
+          }
+        ]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="],
+      "legend": ["v, eu","v, us","w, eu","w, us"]
+    },
+    {
+      "name": "areas of each series value's stack",
+      "contract": "area.pairs.stack-group",
+      "builder": {
+        "calls": [
+          {
+            "method": "area",
+            "args": {
+              "x": "t",
+              "y": ["v","w"],
+              "series": "region",
+              "stack": {"hg":"Stack","args":{"group_by":"series"}}
+            }
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2},
+              "w": {"type":"number","dtype":"float64","buffer":3}
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "area",
+            "x": "t",
+            "y": ["v","w"],
+            "series": "region",
+            "stack": {"groupBy":"series"},
+            "data": "data"
+          }
+        ]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="],
+      "legend": ["v, eu","v, us","w, eu","w, us"]
+    },
+    {
+      "name": "lines of pairs colored by their value field",
+      "contract": "line.pairs.series-part",
+      "builder": {
+        "calls": [
+          {
+            "method": "line",
+            "args": {
+              "x": "t",
+              "y": ["v","w"],
+              "series": "region",
+              "encode": {"hg":"Encodings","args":{"color":{"hg":"Channel","args":{"series_part":"field"}}}}
+            }
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2},
+              "w": {"type":"number","dtype":"float64","buffer":3}
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "line",
+            "x": "t",
+            "y": ["v","w"],
+            "series": "region",
+            "encode": {"color":{"seriesPart":"field"}},
+            "data": "data"
+          }
+        ]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="],
+      "legend": ["v","w"]
     }
   ]
 }

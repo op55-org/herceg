@@ -1961,6 +1961,142 @@
       },
       "expect": {"refused":{"code":"invalid-option","path":"guides[0].scale","stage":"draw"}},
       "valid": true
+    },
+    {
+      "name": "bars of two value fields split by a series field, a series per pair",
+      "contract": "bar.pairs",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"bar","x":"t","y":["v","w"],"series":"region"}]
+      },
+      "expect": {"draws":true,"legend":["v, eu","v, us","w, eu","w, us"]},
+      "valid": true
+    },
+    {
+      "name": "bars of each value field's stack side by side",
+      "contract": "bar.pairs.stack-group",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "bar",
+            "x": "t",
+            "y": ["v","w"],
+            "series": "region",
+            "stack": {"offset":"fill","groupBy":"field"}
+          }
+        ]
+      },
+      "expect": {"draws":true,"legend":["v, eu","v, us","w, eu","w, us"]},
+      "valid": true
+    },
+    {
+      "name": "areas of each series value's stack",
+      "contract": "area.pairs.stack-group",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"area","x":"t","y":["v","w"],"series":"region","stack":{"groupBy":"series"}}]
+      },
+      "expect": {"draws":true,"legend":["v, eu","v, us","w, eu","w, us"]},
+      "valid": true
+    },
+    {
+      "name": "lines of pairs colored by their value field",
+      "contract": "line.pairs.series-part",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "line",
+            "x": "t",
+            "y": ["v","w"],
+            "series": "region",
+            "encode": {"color":{"seriesPart":"field"}}
+          }
+        ]
+      },
+      "expect": {"draws":true,"legend":["v","w"]},
+      "valid": true
+    },
+    {
+      "name": "stacks grouped without several value fields split by a series field",
+      "contract": "bar.pairs.stack-group.refused",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"bar","x":"t","y":"v","series":"region","stack":{"groupBy":"field"}}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].stack.groupBy","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "a color by a part of pairs without pairs",
+      "contract": "line.pairs.series-part.refused",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":["v","w"],"encode":{"color":{"seriesPart":"field"}}}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].encode.color.seriesPart","stage":"load"}},
+      "valid": true
     }
   ]
 }

@@ -215,7 +215,7 @@ loads in later releases.
 | **Payload** (the binary envelope `herceg/web`'s `encodePayload` and Python's `herceg.web.payload` write, `protocol: 1`) | Later releases read every earlier protocol. The envelope's protocol and the spec's version are checked apart: a protocol 1 payload may carry a version 2 spec. A new protocol comes only with a change to the framing. Fields a producer adds to the header for itself (Streamlit's) are ignored by other readers. The functions that read and write it are experimental with `herceg/web`; the format is not |
 | **Error codes and phases** (`ChartError.code`, `.phase`, in both languages) | A code keeps its meaning. A minor may add codes, so switch statements need a default, and a release may stop raising a code for a case it now handles. Messages may change in any release |
 | **Omission reports** (`OmissionReport` and Python's `hg.OmissionReport`: reasons, units, and the report's shape) | A reason and a unit keep their meaning. A minor may add reasons and units, so readers need a default; a mark reported `unreported` may start counting; and counts follow what a release draws, so a fix or an option that draws more (a band for missing categories) counts less. The sentences the description and caption write are messages, which may change in any release |
-| **Aggregate result states** (`result()` of row groups, totals, and pivots: `none`, `one`, `several`, and a pivot's `absent`; grid cells' `"several"` and `"absent"` states) | A state keeps its meaning: `one` is one result (a sum of ten rows is one), `none` that the rows hold no value, `several` that rows of `only` hold different values, `absent` that no row has the combination. A table holds none and several as a missing value in every release. A minor may add states, so readers need a default. The texts grids write for them (`several`, `missing`) are field displays' |
+| **Aggregate result states** (`result()` of row groups, totals, and pivots: `none`, `one`, `several`, and a pivot's `absent`; grid cells' `"several"` and `"absent"` states) | A state keeps its meaning: `one` is one result (a sum of ten rows is one), `none` that there is no value to give (no row holds one, or the first or last row misses it), `several` that rows of `only` hold different values, `absent` that no row has the combination. A table holds none and several as a missing value in every release. A minor may add states, so readers need a default. The texts grids write for them (`several`, `missing`) are field displays' |
 | **`herceg/capabilities.json`** | Its structure, as `formatVersion` 1 describes it (`test/contracts/fixtures/capabilities-format.json` lists its fields). Its content changes with every release: rows, capabilities, and cells as tests prove them. The repository's `docs/capabilities.json`, with proofs, is documentation, not a published format |
 | **Page fragments' markup and DOM events** (`data-herceg`, `data-herceg-src`, and `<template data-herceg-payload>`, whose JSON holds the payload's envelope with base64 buffers; `herceg:ready`, `herceg:error`, `herceg:click`, `herceg:select`, `herceg:viewport`, `herceg:edge`, `herceg:rowselection`, `herceg:visibility`) | Experimental in 0.1, with `herceg/web`. They become promised formats when the fragments' capability cells are proved |
 
@@ -337,14 +337,25 @@ construction, versioned in its own right, or diagnostics:
     `to_spec()` wrote for those that draw;
   - views by channels, groups (a level too), and totals, over channels
     made after the specs loaded;
-  - omitted options, each column form with its buffers, and a lineage
+  - omitted options (`omissionCaption`, `includeMissingCategory`, and
+    `dodge` among them), each column form with its buffers, and a lineage
     chart near its default budget;
-  - a payload from each encoder (TypeScript, Python, and Streamlit's).
+  - the series, panels, and bands specs name: a pair of value field and
+    series value, the missing category's series (`series: null`), facet
+    panels of the missing category beside a real `"[null]"`, and `null` in
+    a category order;
+  - the states of `first`, `last`, and `only` in groups and a pivot (one,
+    none, several, absent), the slots and stacks of value fields split by
+    a series field and of a `dodge` group, and an export's report for each
+    reason a spec's marks can leave rows out;
+  - a payload from each encoder (TypeScript, Python, and Streamlit's), and
+    the default `sortMode` of a grid model.
 
   Each release replays it. The unit suite loads and draws every spec and
   payload and checks what it means
   (`packages/herceg/test/compat/replay.test.ts`). The browser suite
-  reads, keys, and selects the rows' charts in three engines
+  reads, keys, and selects the rows' charts in three engines, and resolves
+  the references of the specs' selections
   (`packages/herceg/test/browser/compat.test.ts`). The Python suite holds
   the specs, and what the builders write for the same charts now, to the
   JSON Schema (`python/tests/test_compat.py`). A refusal stays one, with

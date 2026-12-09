@@ -1,0 +1,134 @@
+{
+  "about": "One export with report: true (specToSVG) for each reason a mark leaves rows out, but limit: a radar's spokes past what it draws, which no spec reaches, since a spec's radar of fewer than 3 or more than 100 spokes is refused as it loads. reports: what the export returned. A reason and a unit keep their meaning; a minor may add reasons and units, and counts follow what a release draws, so a release that draws more counts less.",
+  "items": [
+    {
+      "reason": "missing-category",
+      "spec": {
+        "data": {"d":{"columns":{"region":["North",null,"South"],"sales":[3,4,5]}}},
+        "marks": [{"type":"bar","data":"d","x":"region","y":"sales"}],
+        "locale": "en-US"
+      },
+      "reports": [
+        {
+          "revision": 0,
+          "marks": [
+            {
+              "mark": 0,
+              "omissions": [{"reason":"missing-category","unit":"row","count":1,"field":"region"}]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "reason": "missing-value",
+      "spec": {
+        "data": {"d":{"columns":{"t":[0,1,2,3],"v":[1,null,3,4]}}},
+        "marks": [{"type":"line","data":"d","x":"t","y":"v"}],
+        "locale": "en-US"
+      },
+      "reports": [
+        {
+          "revision": 0,
+          "marks": [{"mark":0,"omissions":[{"reason":"missing-value","unit":"row","count":1,"field":"v"}]}]
+        }
+      ]
+    },
+    {
+      "reason": "non-positive-log",
+      "spec": {
+        "data": {"d":{"columns":{"x":[1,2,3],"y":[10,0,100]}}},
+        "marks": [{"type":"point","data":"d","x":"x","y":"y"}],
+        "y": {"type":"log"},
+        "locale": "en-US"
+      },
+      "reports": [
+        {
+          "revision": 0,
+          "marks": [
+            {
+              "mark": 0,
+              "omissions": [{"reason":"non-positive-log","unit":"row","count":1,"field":"y"}]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "reason": "time-break",
+      "spec": {
+        "data": {
+          "d": {
+            "columns": {"t":{"type":"time","values":["2026-01-02","2026-01-03","2026-01-05"]},"v":[1,2,3]}
+          }
+        },
+        "marks": [{"type":"point","data":"d","x":"t","y":"v"}],
+        "x": {"breaks":[{"weekdays":["sat","sun"]}]},
+        "timeZone": "UTC",
+        "locale": "en-US"
+      },
+      "reports": [
+        {
+          "revision": 0,
+          "marks": [{"mark":0,"omissions":[{"reason":"time-break","unit":"row","count":1}]}]
+        }
+      ]
+    },
+    {
+      "reason": "negative",
+      "spec": {
+        "data": {"d":{"columns":{"c":["a","b","c"],"v":[3,-1,2]}}},
+        "marks": [{"type":"pie","data":"d","category":"c","value":"v"}],
+        "locale": "en-US"
+      },
+      "reports": [
+        {
+          "revision": 0,
+          "marks": [{"mark":0,"omissions":[{"reason":"negative","unit":"row","count":1,"field":"v"}]}]
+        }
+      ]
+    },
+    {
+      "reason": "replaced",
+      "spec": {
+        "data": {"d":{"columns":{"x":["a","a","b"],"y":["p","p","p"],"z":[9,1,2]}}},
+        "marks": [{"type":"heatmap","data":"d","x":"x","y":"y","color":"z"}],
+        "locale": "en-US"
+      },
+      "reports": [
+        {
+          "revision": 0,
+          "marks": [{"mark":0,"omissions":[{"reason":"replaced","unit":"row","count":1}]}]
+        }
+      ]
+    },
+    {
+      "reason": "cycle",
+      "spec": {
+        "data": {"d":{"columns":{"s":["a","b","c","c"],"t":["b","c","a","a"],"v":[1,2,3,4]}}},
+        "marks": [{"type":"sankey","data":"d","source":"s","target":"t","value":"v"}],
+        "locale": "en-US"
+      },
+      "reports": [
+        {
+          "revision": 0,
+          "marks": [{"mark":0,"omissions":[{"reason":"cycle","unit":"flow","count":1,"sourceRows":2}]}]
+        }
+      ]
+    },
+    {
+      "reason": "overflow",
+      "spec": {
+        "data": {"d":{"columns":{"c":["a","a","b"],"v":[1.5e+308,1.5e+308,1]}}},
+        "marks": [{"type":"pie","data":"d","category":"c","value":"v"}],
+        "locale": "en-US"
+      },
+      "reports": [
+        {
+          "revision": 0,
+          "marks": [{"mark":0,"omissions":[{"reason":"overflow","unit":"slice","count":1,"sourceRows":2}]}]
+        }
+      ]
+    }
+  ]
+}

@@ -4802,23 +4802,14 @@
           },
           "alternative": "Move a network's nodes (interaction.drag), or a rule of a value (drag)."
         },
-        "legend.categorical": {
-          "state": "na",
-          "reason": "A funnel draws its stages in one color, labeled in place."
-        },
+        "legend.categorical": { "state": "works" },
         "legend.colorbar": {
           "state": "na",
-          "reason": "A funnel draws its stages in one color (fill), labeled in place."
+          "reason": "A funnel colors its stages by their category (color), not by numbers."
         },
         "legend.entry": { "state": "works" },
-        "legend.toggle": {
-          "state": "na",
-          "reason": "A funnel draws its stages in one color, labeled in place, listed in no legend."
-        },
-        "legend.panel-toggle": {
-          "state": "na",
-          "reason": "A funnel draws its stages in one color, labeled in place, listed in no legend."
-        },
+        "legend.toggle": { "state": "works" },
+        "legend.panel-toggle": { "state": "works" },
         "reading.nearest-x": {
           "state": "refused",
           "error": {
@@ -5268,11 +5259,11 @@
         },
         "legend.categorical": {
           "state": "na",
-          "reason": "A Sankey diagram labels its nodes in place; their colors tell nodes apart within it, of no category of the chart."
+          "reason": "A Sankey diagram labels its nodes in place and lists none in a legend; scales.color colors them by name."
         },
         "legend.colorbar": {
           "state": "na",
-          "reason": "A Sankey diagram colors its nodes to tell them apart within it, by no field."
+          "reason": "A Sankey diagram colors its nodes by name, by no number field."
         },
         "legend.entry": { "state": "works" },
         "legend.toggle": {

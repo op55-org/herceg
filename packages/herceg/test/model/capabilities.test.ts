@@ -835,7 +835,7 @@ describe("capabilities: panel legends", () => {
     },
   );
 
-  // Gauges, funnels, Sankey diagrams, and surfaces have no legend entries.
+  // Gauges, funnels without color, Sankey diagrams, and surfaces have no legend entries.
   const listed = layouts.filter((c) => !["gauge", "funnel", "sankey", "surface"].includes(c.name));
   it.each(listed)("$name lists its items in its panel's legend", (c) => {
     const config: ChartConfig = { ...besideLine(c), guides: [legend({ panel: "b" })] };
@@ -1694,7 +1694,7 @@ describe("capabilities: legend toggle", () => {
     if (c.name === "heatmap") expect(rampsOf(scene)).toHaveLength(1);
   });
 
-  // Gauges, funnels, and Sankey diagrams have no legend; a surface's is its color scale.
+  // Gauges, funnels without color, and Sankey diagrams have no legend; a surface's is its color scale.
   const noToggle = new Set(["gauge", "funnel", "sankey", "surface"]);
 
   it.each(layouts.filter((c) => noToggle.has(typeOf(c))))("$name has no series toggle", (c) => {
@@ -2344,6 +2344,10 @@ describe("capabilities: color identity in every family", () => {
     ["rug", (d) => rug(d, { x: "v", color: "region", panel: "other" })],
     ["segment", (d) => segment(d, { x: "day", y: ["v", "v"], color: "region", panel: "other" })],
     ["pie", (d) => pie(d, { category: "region", value: "v", panel: "other" })],
+    [
+      "funnel",
+      (d) => funnel(d, { category: "region", value: "v", color: "region", panel: "other" }),
+    ],
     ["radar", (d) => radar(d, { category: "city", value: "v", series: "region", panel: "other" })],
     ["treemap", (d) => treemap(d, { path: ["region", "city"], value: "v", panel: "other" })],
     ["sunburst", (d) => sunburst(d, { path: ["region", "city"], value: "v", panel: "other" })],

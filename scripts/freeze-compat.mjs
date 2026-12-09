@@ -258,6 +258,72 @@ const defaults = DEFAULTS.defaults.map(({ contract, table, mark, at, option, val
   return { name: contract, option, omitted, given: given(value), other: given(other) };
 });
 
+// Defaults of options that decide what is drawn and where: a caption of what
+// was left out, a place for a missing category, and slots in a band.
+const defaultSales = {
+  columns: {
+    region: ["North", null, "South", "North"],
+    kind: ["a", "b", "a", "b"],
+    revenue: [3, 4, 5, 6],
+    orders: [1, 2, 3, 4],
+  },
+};
+/** A spec over the sales with these marks (each `with` the option set, if given) and chart options. */
+const salesSpec = (marks, chart = {}) => ({
+  data: { sales: defaultSales },
+  marks: marks.map((mark) => ({ data: "sales", ...mark })),
+  locale: "en-US",
+  ...chart,
+});
+const regionBars = [{ type: "bar", x: "region", y: "revenue" }];
+const regionRule = (setting) => [
+  {
+    match: "region",
+    missing: "(none)",
+    ...(setting !== undefined && { includeMissingCategory: setting }),
+  },
+];
+/** Two marks on one category axis, the first with `dodge` as given (left out for undefined). */
+const dodged = (first, second, setting) =>
+  salesSpec([{ ...first, ...(setting !== undefined && { dodge: setting }) }, second]);
+const barOfKind = { type: "bar", x: "kind", y: "revenue", series: "region" };
+defaults.push(
+  {
+    name: "default.chart.omission-caption",
+    option: "omissionCaption",
+    omitted: salesSpec(regionBars),
+    given: salesSpec(regionBars, { omissionCaption: false }),
+    other: salesSpec(regionBars, { omissionCaption: true }),
+  },
+  {
+    name: "default.fields.include-missing-category",
+    option: "includeMissingCategory",
+    ...Object.fromEntries(
+      [
+        ["omitted", undefined],
+        ["given", false],
+        ["other", true],
+      ].map(([form, setting]) => [form, salesSpec(regionBars, { fields: regionRule(setting) })]),
+    ),
+  },
+  ...[
+    ["default.bar.dodge", { type: "bar", x: "kind", y: "orders" }, true, false],
+    ["default.boxplot.dodge", { type: "boxplot", x: "kind", y: "orders" }, true, false],
+    [
+      "default.point.dodge",
+      { type: "point", x: "kind", y: "orders", series: "region" },
+      false,
+      true,
+    ],
+  ].map(([name, mark, value, other]) => ({
+    name,
+    option: "dodge",
+    omitted: dodged(mark, barOfKind),
+    given: dodged(mark, barOfKind, value),
+    other: dodged(mark, barOfKind, other),
+  })),
+);
+
 // ---- Views by channels, groups, and totals over one table and its selection store.
 
 const REGIONS = ["North", "South", "East", "West"];
@@ -625,6 +691,335 @@ const lineageItem = {
 };
 const additions = [viewsItem, lineageItem];
 
+// ---- Raw references and missing keys: what a spec names series, panels, and bands by.
+
+const money = {
+  columns: {
+    month: ["Jan", "Jan", "Feb", "Feb"],
+    region: ["North", "South", "North", "South"],
+    revenue: [5, 6, 7, 8],
+    cost: [2, 3, 4, 5],
+  },
+};
+const MONEY_PAIRS = ["revenue", "cost"].flatMap((field) =>
+  ["North", "South"].map((value) => [
+    { mark: "money", series: { field, value } },
+    `${field}, ${value}`,
+  ]),
+);
+const missingRule = (field) => [{ match: field, includeMissingCategory: true, missing: "(none)" }];
+const keys = [
+  {
+    name: "a pair's series",
+    spec: {
+      data: { money },
+      marks: [
+        {
+          type: "bar",
+          id: "money",
+          data: "money",
+          x: "month",
+          y: ["revenue", "cost"],
+          series: "region",
+        },
+      ],
+      selection: {
+        kind: "series",
+        series: [{ mark: "money", series: { field: "cost", value: "South" } }],
+      },
+      locale: "en-US",
+    },
+    // A series per pair, field by field: each one's reference and label.
+    series: MONEY_PAIRS,
+    selected: [{ mark: "money", series: { field: "cost", value: "South" } }],
+  },
+  {
+    name: "a missing category's series",
+    spec: {
+      data: {
+        latency: {
+          columns: { t: [0, 1, 2, 3], region: ["North", null, "South", null], v: [1, 2, 3, 4] },
+        },
+      },
+      fields: missingRule("region"),
+      marks: [{ type: "line", id: "l", data: "latency", x: "t", y: "v", series: "region" }],
+      selection: { kind: "series", series: [{ mark: "l", series: null }] },
+      locale: "en-US",
+    },
+    // Its key is null, never its text: the missing category's series comes after the others.
+    series: [
+      [{ mark: "l", series: "North" }, "North"],
+      [{ mark: "l", series: "South" }, "South"],
+      [{ mark: "l", series: null }, "(none)"],
+    ],
+    selected: [{ mark: "l", series: null }],
+  },
+  {
+    name: "facet panels of a missing category beside its text",
+    spec: {
+      data: { d: { columns: { x: [0, 1, 2, 3], g: ["a", "[null]", null, "a"], v: [1, 2, 3, 4] } } },
+      fields: missingRule("g"),
+      facet: { field: "g" },
+      marks: [{ type: "point", data: "d", x: "x", y: "v" }],
+      locale: "en-US",
+    },
+    // Each panel's key, as state names it, and its header: the real "[null]" is a JSON array.
+    panels: [
+      ["a", "a"],
+      ['["[null]"]', "[null]"],
+      ["[null]", "(none)"],
+    ],
+  },
+  {
+    name: "a missing category in a category order",
+    spec: {
+      data: { d: { columns: { region: ["North", null, "South"], v: [1, 2, 3] } } },
+      x: { domain: ["South", null, "North"] },
+      marks: [{ type: "bar", data: "d", x: "region", y: "v" }],
+      locale: "en-US",
+    },
+    // Listed, null takes its band there, with the rows missing the category.
+    bands: ["South", null, "North"],
+    omissions: [{ mark: 0, omissions: [] }],
+  },
+];
+
+// ---- Aggregate states: values of a kind, and what an aggregate's rows held.
+
+const tasks = {
+  columns: {
+    team: ["A", "A", "A", "A", "B"],
+    month: ["Jan", "Jan", "Feb", "Feb", "Jan"],
+    owner: ["Ann", "Ann", "Ann", "Bob", null],
+    opened: {
+      type: "time",
+      values: ["2026-01-05", "2026-01-07", "2026-02-02", "2026-02-09", null],
+    },
+  },
+};
+const TASK_OPS = {
+  owner: { op: "only", field: "owner" },
+  firstOwner: { op: "first", field: "owner" },
+  lastOpened: { op: "last", field: "opened" },
+};
+const day = (text) => Date.parse(`${text}T00:00:00Z`);
+const one = (value) => ({ state: "one", value });
+const NONE = { state: "none" };
+const SEVERAL = { state: "several" };
+const ABSENT = { state: "absent" };
+const aggregates = [
+  {
+    name: "groups of only, first, and last",
+    spec: {
+      data: {
+        tasks,
+        byMonth: { source: "tasks", groups: { by: ["team", "month"], ops: TASK_OPS } },
+      },
+      marks: [],
+    },
+    // A table holds none and several alike, as missing: A's February owners disagree, B's is missing.
+    byMonth: [
+      { team: "A", month: "Jan", owner: "Ann", firstOwner: "Ann", lastOpened: day("2026-01-07") },
+      { team: "A", month: "Feb", owner: null, firstOwner: "Ann", lastOpened: day("2026-02-09") },
+      { team: "B", month: "Jan", owner: null, firstOwner: null, lastOpened: null },
+    ],
+  },
+  {
+    name: "a pivot's results of only, first, and last",
+    data: { tasks },
+    pivot: { rows: "team", pivot: "month", ops: TASK_OPS, totals: true },
+    values: ["Jan", "Feb"],
+    // [row, index, results]: -1 for a row's total, the totals row, and the grand total. First
+    // and last are of the rows first and last in the view, which may miss the value (B's).
+    results: [
+      [0, 0, { owner: one("Ann"), firstOwner: one("Ann"), lastOpened: one(day("2026-01-07")) }],
+      [0, 1, { owner: SEVERAL, firstOwner: one("Ann"), lastOpened: one(day("2026-02-09")) }],
+      [0, -1, { owner: SEVERAL, firstOwner: one("Ann"), lastOpened: one(day("2026-02-09")) }],
+      [1, 0, { owner: NONE, firstOwner: NONE, lastOpened: NONE }],
+      [1, 1, { owner: ABSENT, firstOwner: ABSENT, lastOpened: ABSENT }],
+      [1, -1, { owner: NONE, firstOwner: NONE, lastOpened: NONE }],
+      [-1, 0, { owner: one("Ann"), firstOwner: one("Ann"), lastOpened: NONE }],
+      [-1, 1, { owner: SEVERAL, firstOwner: one("Ann"), lastOpened: one(day("2026-02-09")) }],
+      [-1, -1, { owner: SEVERAL, firstOwner: one("Ann"), lastOpened: NONE }],
+    ],
+  },
+];
+
+// ---- Slots in a band: pairs of value fields and a series stacked by part, marks of a dodge group.
+
+const plan = {
+  columns: { month: ["Jan", "Feb"], target: [10, 12], actual: [9, 13], forecast: [11, 12] },
+};
+const pairBars = (groupBy) => ({
+  data: { money },
+  marks: [
+    {
+      type: "bar",
+      data: "money",
+      x: "month",
+      y: ["revenue", "cost"],
+      series: "region",
+      stack: { groupBy },
+    },
+  ],
+  locale: "en-US",
+});
+// Each bar of the first band (January): [series, slot from the left, from, to] in data values.
+const slots = [
+  {
+    name: "pairs stacked by value field",
+    spec: pairBars("field"),
+    bars: [
+      ["revenue, North", 0, 0, 5],
+      ["revenue, South", 0, 5, 11],
+      ["cost, North", 1, 0, 2],
+      ["cost, South", 1, 2, 5],
+    ],
+  },
+  {
+    name: "pairs stacked by series value",
+    spec: pairBars("series"),
+    bars: [
+      ["revenue, North", 0, 0, 5],
+      ["revenue, South", 1, 0, 6],
+      ["cost, North", 0, 5, 7],
+      ["cost, South", 1, 6, 9],
+    ],
+  },
+  {
+    name: "marks of a dodge group in one slot",
+    spec: {
+      data: { plan },
+      marks: [
+        {
+          type: "bar",
+          id: "target",
+          data: "plan",
+          x: "month",
+          y: "target",
+          dodge: { group: "sales" },
+        },
+        {
+          type: "bar",
+          id: "actual",
+          data: "plan",
+          x: "month",
+          y: "actual",
+          dodge: { group: "sales" },
+        },
+        { type: "bar", id: "forecast", data: "plan", x: "month", y: "forecast" },
+      ],
+      locale: "en-US",
+    },
+    // Target and actual overlay in one slot, from zero; the forecast stands beside them.
+    bars: [
+      ["target", 0, 0, 10],
+      ["actual", 0, 0, 9],
+      ["forecast", 1, 0, 11],
+    ],
+  },
+];
+
+// ---- One export with its report for each reason a mark leaves something out.
+
+const d = (columns) => ({ d: { columns } });
+const omissions = [
+  {
+    reason: "missing-category",
+    spec: {
+      data: d({ region: ["North", null, "South"], sales: [3, 4, 5] }),
+      marks: [{ type: "bar", data: "d", x: "region", y: "sales" }],
+    },
+    omissions: [{ reason: "missing-category", unit: "row", count: 1, field: "region" }],
+  },
+  {
+    reason: "missing-value",
+    spec: {
+      data: d({ t: [0, 1, 2, 3], v: [1, null, 3, 4] }),
+      marks: [{ type: "line", data: "d", x: "t", y: "v" }],
+    },
+    omissions: [{ reason: "missing-value", unit: "row", count: 1, field: "v" }],
+  },
+  {
+    reason: "non-positive-log",
+    spec: {
+      data: d({ x: [1, 2, 3], y: [10, 0, 100] }),
+      marks: [{ type: "point", data: "d", x: "x", y: "y" }],
+      y: { type: "log" },
+    },
+    omissions: [{ reason: "non-positive-log", unit: "row", count: 1, field: "y" }],
+  },
+  {
+    reason: "time-break",
+    spec: {
+      // A Saturday among weekdays, on an axis leaving weekends out.
+      data: d({
+        t: { type: "time", values: ["2026-01-02", "2026-01-03", "2026-01-05"] },
+        v: [1, 2, 3],
+      }),
+      marks: [{ type: "point", data: "d", x: "t", y: "v" }],
+      x: { breaks: [{ weekdays: ["sat", "sun"] }] },
+      timeZone: "UTC",
+    },
+    omissions: [{ reason: "time-break", unit: "row", count: 1 }],
+  },
+  {
+    reason: "negative",
+    spec: {
+      data: d({ c: ["a", "b", "c"], v: [3, -1, 2] }),
+      marks: [{ type: "pie", data: "d", category: "c", value: "v" }],
+    },
+    omissions: [{ reason: "negative", unit: "row", count: 1, field: "v" }],
+  },
+  {
+    reason: "replaced",
+    spec: {
+      // Two rows at one cell: the later one is kept (reduce "last", the default).
+      data: d({ x: ["a", "a", "b"], y: ["p", "p", "p"], z: [9, 1, 2] }),
+      marks: [{ type: "heatmap", data: "d", x: "x", y: "y", color: "z" }],
+    },
+    omissions: [{ reason: "replaced", unit: "row", count: 1 }],
+  },
+  {
+    reason: "cycle",
+    spec: {
+      // c to a closes a cycle through b; its flow sums two rows.
+      data: d({ s: ["a", "b", "c", "c"], t: ["b", "c", "a", "a"], v: [1, 2, 3, 4] }),
+      marks: [{ type: "sankey", data: "d", source: "s", target: "t", value: "v" }],
+    },
+    omissions: [{ reason: "cycle", unit: "flow", count: 1, sourceRows: 2 }],
+  },
+  {
+    reason: "overflow",
+    spec: {
+      // Slice a's two rows sum past the largest number.
+      data: d({ c: ["a", "a", "b"], v: [1.5e308, 1.5e308, 1] }),
+      marks: [{ type: "pie", data: "d", category: "c", value: "v" }],
+    },
+    omissions: [{ reason: "overflow", unit: "slice", count: 1, sourceRows: 2 }],
+  },
+].map(({ reason, spec, omissions }) => ({
+  reason,
+  spec: { ...spec, locale: "en-US" },
+  reports: [{ revision: 0, marks: [{ mark: 0, omissions }] }],
+}));
+
+// ---- Defaults of TypeScript APIs that no spec holds: how a grid model sorts.
+
+const apiDefaults = [
+  {
+    name: "a grid model's sortMode",
+    option: "sortMode",
+    value: "auto",
+    other: "manual",
+    data: { tasks },
+    columns: [{ field: "team" }, { field: "owner" }],
+    sort: [{ field: "owner", order: "descending" }],
+    // The source rows in the grid's order after setSort: sorted (missing last), or as supplied.
+    rows: { auto: [3, 0, 1, 2, 4], manual: [0, 1, 2, 3, 4] },
+  },
+];
+
 // ---- What the TypeScript encoder writes.
 
 const typescriptSpec = {
@@ -660,6 +1055,10 @@ const promisedSpecs = [
   ...Object.values(panels),
   ...columns.map(({ spec }) => spec),
   ...additions.map(({ spec }) => spec),
+  ...keys.map(({ spec }) => spec),
+  aggregates[0].spec,
+  ...slots.map(({ spec }) => spec),
+  ...omissions.map(({ spec }) => spec),
   typescriptSpec,
 ];
 const refusedSpecs = [
@@ -818,7 +1217,32 @@ const FILES = {
   "defaults.json": {
     promised: true,
     about:
-      "Documented defaults (test/contracts/fixtures/defaults.json): a spec leaving an option out (omitted) draws as the one giving its default (given), and otherwise than the one giving another value (other), drawn by the same release as static SVG in a local time zone that is neither UTC nor other's.",
+      "Documented defaults (test/contracts/fixtures/defaults.json, then omissionCaption, includeMissingCategory, and dodge on bars, box plots, and points): a spec leaving an option out (omitted) draws as the one giving its default (given), and otherwise than the one giving another value (other), drawn by the same release as static SVG in a local time zone that is neither UTC nor other's.",
+  },
+  "keys.json": {
+    promised: true,
+    about:
+      "What a spec names series, panels, and bands by. series: each series the chart draws, in order, as [the reference naming it, its label]; selected: the references the spec's selection of series resolves to in a mounted chart; panels: each facet panel's key (what state names a panel by) and its header; bands: a category axis' bands in order, null for the missing category; omissions: the chart's report.",
+  },
+  "aggregates.json": {
+    promised: true,
+    about:
+      "Aggregates of a category and a time field. A groups table's records (byMonth), none and several held alike as missing (null); then a pivot (herceg/pivot's pivotRows over a row view of the table, with these options) whose crosstab has these values, in column order, and whose result(row, index, aggregate) is as listed, -1 standing for a row's total, the totals row, and the grand total: one with its value, none, several, or absent. Result states keep their meaning in every release; a minor may add states.",
+  },
+  "slots.json": {
+    promised: true,
+    about:
+      "Marks of several value fields split by a series field, stacked by value field or by series value, and marks of one dodge group. bars: each bar of the first category's band as [series label, slot, from, to]: its slot counts the distinct places in the band from the left, and from and to are its ends in data values. Where slots stand and how wide they are is look.",
+  },
+  "omissions.json": {
+    promised: true,
+    about:
+      "One export with report: true (specToSVG) for each reason a mark leaves rows out, but limit: a radar's spokes past what it draws, which no spec reaches, since a spec's radar of fewer than 3 or more than 100 spokes is refused as it loads. reports: what the export returned. A reason and a unit keep their meaning; a minor may add reasons and units, and counts follow what a release draws, so a release that draws more counts less.",
+  },
+  "api-defaults.json": {
+    promised: true,
+    about:
+      "Defaults of stable TypeScript APIs that no spec holds: a grid model (herceg/grid's createGridModel over a row view of the table, with these columns) leaving the option out behaves as the one giving value, and otherwise than the one giving other: after setSort(sort), rows lists the source rows in the grid's order under each. Stable APIs follow the release table: before 1.0 a minor may change them, with a changelog entry.",
   },
   "columns.json": {
     promised: true,
@@ -886,6 +1310,11 @@ write("cross-filter.json", { about: FILES["cross-filter.json"].about, ...crossFi
 write("defaults.json", { about: FILES["defaults.json"].about, items: defaults });
 write("columns.json", { about: FILES["columns.json"].about, items: columns });
 write("additions.json", { about: FILES["additions.json"].about, items: additions });
+write("keys.json", { about: FILES["keys.json"].about, items: keys });
+write("aggregates.json", { about: FILES["aggregates.json"].about, items: aggregates });
+write("slots.json", { about: FILES["slots.json"].about, items: slots });
+write("omissions.json", { about: FILES["omissions.json"].about, items: omissions });
+write("api-defaults.json", { about: FILES["api-defaults.json"].about, items: apiDefaults });
 const payloads = {
   typescript: encodePayload(typescriptSpec, typescriptBuffers),
   python: Buffer.from(made.payload, "base64"),
@@ -913,5 +1342,5 @@ write("payloads.json", {
 writeFileSync(join(directory, "fragment.html"), `${made.fragment}\n`);
 write("events.json", { about: FILES["events.json"].about, events });
 console.log(
-  `freeze-compat: wrote test/compat/v${release}: ${rows.length} rows, ${contracts.length} contract cases, ${pythonSpecs.length} Python specs, ${steps.length} cross-filter steps, ${defaults.length} defaults, ${columns.length} column forms, ${additions.length} additions, ${Object.keys(payloads).length} payloads, a fragment, ${Object.keys(events).length} DOM events`,
+  `freeze-compat: wrote test/compat/v${release}: ${rows.length} rows, ${contracts.length} contract cases, ${pythonSpecs.length} Python specs, ${steps.length} cross-filter steps, ${defaults.length} defaults, ${columns.length} column forms, ${additions.length} additions, ${keys.length} keys, ${aggregates.length} aggregates, ${slots.length} slots, ${omissions.length} omission reports, ${apiDefaults.length} API defaults, ${Object.keys(payloads).length} payloads, a fragment, ${Object.keys(events).length} DOM events`,
 );
