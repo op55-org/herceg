@@ -9,22 +9,33 @@ import { checkFonts } from "./fonts/prepared.ts";
 import type { Fonts } from "./fonts/registry.ts";
 import { type Fail, type RasterSource, rasterize } from "./image/raster.ts";
 import { describeChart } from "./model/describe.ts";
+import type { OmissionReport } from "./model/omissions.ts";
 import { canvasRasterUrl } from "./render/canvas.ts";
 import { checkCoverage } from "./render/coverage.ts";
-import { EXPORT_FONTS, EXPORT_SCENE } from "./render/export-scene.ts";
+import {
+  EXPORT_FONTS,
+  EXPORT_SCENE,
+  type ReportedOutput,
+  reportOf,
+} from "./render/export-scene.ts";
 import {
   checkMounted,
   checkRaster,
   isMounted,
+  type MaybeReported,
   type RasterSettings,
+  type Reported,
   type StaticOptions,
   staticRaster,
+  type Unreported,
   underOf,
 } from "./render/static.ts";
 import { renderSvg } from "./render/svg.ts";
 import { ChartError } from "./spec/errors.ts";
 import { EXPORT_LIMITS, type LengthUnit, planFor } from "./spec/export.ts";
 
+export type { MarkOmissions, Omission, OmissionReport } from "./model/omissions.ts";
+export type { ReportedOutput } from "./render/export-scene.ts";
 export type { ExportFormat, LengthUnit } from "./spec/export.ts";
 
 /** How `renderToImage` writes a chart. Every setting is optional. */
@@ -58,6 +69,8 @@ export interface ImageSettings extends RasterSettings {
    * measures with; giving others is refused.
    */
   fonts?: Fonts | undefined;
+  /** `true` returns `{ output, reports }`: the image, and what the chart's marks left out. */
+  report?: boolean | undefined;
 }
 
 const fail: Fail = (failure) => {
@@ -73,11 +86,25 @@ const fail: Fail = (failure) => {
  */
 export function renderToImage(
   target: Chart | StaticOptions,
-  settings: ImageSettings = {},
-): Promise<Blob> {
+  settings?: Unreported<ImageSettings>,
+): Promise<Blob>;
+export function renderToImage(
+  target: Chart | StaticOptions,
+  settings: Reported<ImageSettings>,
+): Promise<ReportedOutput<Blob>>;
+export function renderToImage(
+  target: Chart | StaticOptions,
+  settings?: MaybeReported<ImageSettings>,
+): Promise<Blob | ReportedOutput<Blob>>;
+export function renderToImage(
+  target: Chart | StaticOptions,
+  settings: MaybeReported<ImageSettings> = {},
+): Promise<Blob | ReportedOutput<Blob>> {
   const where = "renderToImage";
   let source: RasterSource;
   let document: Document;
+  // Read of the scene the image draws, before it is drawn.
+  let report: OmissionReport | undefined;
   try {
     checkRaster(where, settings);
     checkFonts(settings.fonts, where);
@@ -86,7 +113,8 @@ export function renderToImage(
       const chart = target as Chart;
       document = chart.root.ownerDocument;
       const fonts = target[EXPORT_FONTS];
-      source = target[EXPORT_SCENE]((scene, model) => {
+      source = target[EXPORT_SCENE]((scene, model, _measure, revision) => {
+        if (settings.report) report = reportOf(model, revision);
         const plan = planFor(where, { ...settings, format: settings.format ?? "png" }, scene);
         // A mounted chart may draw text its fonts do not cover in the page's;
         // an image has only its fonts.
@@ -122,14 +150,19 @@ export function renderToImage(
       const options = target as StaticOptions;
       checkFonts(options.fonts, where);
       const fonts = settings.fonts ?? options.fonts;
-      source = {
-        ...staticRaster(where, options, settings, fonts, fonts ? undefined : measurer(document)),
-        fail,
-        faces: fonts?.faces,
-      };
+      const raster = staticRaster(
+        where,
+        options,
+        settings,
+        fonts,
+        fonts ? undefined : measurer(document),
+      );
+      report = raster.report;
+      source = { ...raster, fail, faces: fonts?.faces };
     }
   } catch (error) {
     return Promise.reject(error);
   }
-  return rasterize(source, document);
+  const image = rasterize(source, document);
+  return report ? image.then((output) => ({ output, reports: [report!] })) : image;
 }

@@ -6,18 +6,28 @@ import { checkFonts, EMBED_FONTS } from "./fonts/prepared.ts";
 import type { FontOptions, Fonts } from "./fonts/registry.ts";
 import { describeChart } from "./model/describe.ts";
 import { ChartModel, STATIC_RASTER_RATIO } from "./model/model.ts";
+import type { OmissionReport } from "./model/omissions.ts";
 import { titleText } from "./model/titles.ts";
 import { staticCompilers } from "./render/compilers.ts";
-import { EXPORT_FONTS, EXPORT_SCENE, type ExportsScene } from "./render/export-scene.ts";
+import {
+  checkReport,
+  EXPORT_FONTS,
+  EXPORT_SCENE,
+  type ExportsScene,
+  type ReportedOutput,
+  reportOf,
+} from "./render/export-scene.ts";
 import { NO_PAGE } from "./render/fallbacks.ts";
 import { drawPdfPage } from "./render/pdf.ts";
 import { type DocumentInfo, PdfWriter } from "./render/pdf-document.ts";
 import { measurePdfText } from "./render/pdf-fonts.ts";
 import { type PdfPageOptions, paperPage } from "./render/pdf-paper.ts";
-import type { StaticOptions } from "./render/static.ts";
+import type { MaybeReported, Reported, StaticOptions, Unreported } from "./render/static.ts";
 import { drawInState } from "./render/static-state.ts";
 import type { Scene } from "./scene/scene.ts";
 
+export type { MarkOmissions, Omission, OmissionReport } from "./model/omissions.ts";
+export type { ReportedOutput } from "./render/export-scene.ts";
 export type { PdfPageOptions } from "./render/pdf-paper.ts";
 
 /**
@@ -37,6 +47,8 @@ export interface PdfExportOptions extends PdfPageOptions, FontOptions {
    * without them, text is set in the standard PDF fonts.
    */
   fonts?: Fonts;
+  /** `true` returns `{ output, reports }`: the PDF, and what each page's chart's marks left out. */
+  report?: boolean | undefined;
 }
 
 /**
@@ -48,13 +60,26 @@ export interface PdfExportOptions extends PdfPageOptions, FontOptions {
  */
 export function renderToPDF(
   target: Chart | StaticOptions | readonly (Chart | StaticOptions)[],
-  settings: PdfExportOptions = {},
-): Uint8Array {
+  settings?: Unreported<PdfExportOptions>,
+): Uint8Array;
+export function renderToPDF(
+  target: Chart | StaticOptions | readonly (Chart | StaticOptions)[],
+  settings: Reported<PdfExportOptions>,
+): ReportedOutput<Uint8Array>;
+export function renderToPDF(
+  target: Chart | StaticOptions | readonly (Chart | StaticOptions)[],
+  settings?: MaybeReported<PdfExportOptions>,
+): Uint8Array | ReportedOutput<Uint8Array>;
+export function renderToPDF(
+  target: Chart | StaticOptions | readonly (Chart | StaticOptions)[],
+  settings: MaybeReported<PdfExportOptions> = {},
+): Uint8Array | ReportedOutput<Uint8Array> {
   const targets: readonly (Chart | StaticOptions)[] = Array.isArray(target)
     ? target
     : [target as Chart | StaticOptions];
   if (!targets.length)
     throw new RangeError("renderToPDF charts: expected at least one chart; supply a nonempty list");
+  checkReport("renderToPDF", settings);
   // Native tooltips are pointer targets, which a PDF has none of.
   if ((settings as { tooltip?: unknown }).tooltip !== undefined)
     throw new TypeError(
@@ -93,11 +118,14 @@ export function renderToPDF(
   });
   const writer = new PdfWriter();
   let singleInfo: DocumentInfo | undefined;
+  const reports: OmissionReport[] = [];
   const add = (
     scene: Scene,
     model: ChartModel,
     page = paperPage(scene.width, scene.height, settings, resolver),
+    revision = 0,
   ) => {
+    if (settings.report) reports.push(reportOf(model, revision));
     const { description, locale } = model.config;
     const title = titleText(model.config.title);
     const summary = describeChart(model);
@@ -117,7 +145,9 @@ export function renderToPDF(
   };
   for (const item of targets) {
     if (EXPORT_SCENE in item)
-      (item as unknown as ExportsScene)[EXPORT_SCENE]((scene, model) => add(scene, model));
+      (item as unknown as ExportsScene)[EXPORT_SCENE]((scene, model, _measure, revision) =>
+        add(scene, model, undefined, revision),
+      );
     else {
       const options = item as StaticOptions;
       // Validate fitting before laying out a chart with invalid dimensions.
@@ -131,9 +161,10 @@ export function renderToPDF(
       add(scene, model, page);
     }
   }
-  return writer.toBytes({
+  const output = writer.toBytes({
     title: settings.title ?? singleInfo?.title,
     subject: settings.subject ?? singleInfo?.subject,
     language: settings.language ?? singleInfo?.language ?? (targets.length > 1 ? "en" : undefined),
   });
+  return settings.report ? { output, reports } : output;
 }

@@ -5,6 +5,7 @@ import { rectDrawing } from "../draw/rect.ts";
 import { segmentDrawing } from "../draw/segments.ts";
 import type { Breaks } from "../lod/m4.ts";
 import { type Nearest, settle } from "../model/nearest.ts";
+import type { Tally } from "../model/omissions.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { Geometry, Rect, RectGeometry, SegmentGeometry } from "../scene/scene.ts";
 import type { CandlestickSpec, Clip, Frozen } from "../spec/spec.ts";
@@ -638,9 +639,44 @@ export class CandlestickMark implements Mark<Frozen<CandlestickSpec>> {
   }
 
   /** Candles, their price range, and the latest candle, over a series' parts in every panel. */
-  summarize(parts: readonly Series[], name: string, { format, log }: SummaryContext): string {
+  /**
+   * What candles leave out (model/omissions.ts), as `summarize` reads them:
+   * rows without a place, without each of their prices, on a log axis a
+   * low or an x at or below zero, and times in the x axis' breaks.
+   */
+  omissions(parts: readonly Series[], frame: Frame, tally: Tally): void {
+    const prices = this.prices();
+    const { spec } = this;
+    const log = frame.y.type === "log";
+    const logX = !this.categorical && frame.x.type === "log";
+    const along = this.categorical ? undefined : frame.x.breaks;
+    const fields = [spec.open, spec.high, spec.low, spec.close];
+    const columns = [prices.open, prices.high, prices.low, prices.close];
+    for (const part of parts)
+      for (let k = 0; k < part.length; k++) {
+        const row = rowOf(part, k);
+        const position = part.x[row]!;
+        if (this.categorical ? position < 0 : !Number.isFinite(position)) {
+          tally.add(this.categorical ? "missing-category" : "missing-value", "row", 1, spec.x);
+          continue;
+        }
+        if (candleOf(prices, row, log, this.candle)) {
+          if (logX && position <= 0) tally.add("non-positive-log", "row", 1, spec.x);
+          else if (along?.hides(position)) tally.add("time-break", "row", 1);
+          continue;
+        }
+        const lacking = columns.findIndex((column) => !Number.isFinite(column[row]!));
+        if (lacking >= 0) tally.add("missing-value", "row", 1, fields[lacking]);
+        else tally.add("non-positive-log", "row", 1, spec.low);
+      }
+  }
+
+  summarize(parts: readonly Series[], name: string, { format, x, y }: SummaryContext): string {
     const prices = this.prices();
     const candle = this.candle;
+    const log = y?.type === "log";
+    const logX = !this.categorical && x?.type === "log";
+    const along = this.categorical ? undefined : x?.breaks;
     let count = 0;
     let low = Infinity;
     let high = -Infinity;
@@ -653,9 +689,11 @@ export class CandlestickMark implements Mark<Frozen<CandlestickSpec>> {
       for (let k = 0; k < part.length; k++) {
         const row = rowOf(part, k);
         const position = part.x[row]!;
-        // As drawn: a placed x (a band on category axes) and a valid candle.
+        // As drawn: a placed x (a band on category axes) a log axis can
+        // place, out of the axis' breaks, and a valid candle.
         if (this.categorical ? position < 0 : !Number.isFinite(position)) continue;
-        if (!candleOf(prices, row, log, candle)) continue;
+        if (!candleOf(prices, row, log, candle) || (logX && position <= 0)) continue;
+        if (along?.hides(position)) continue;
         count++;
         low = Math.min(low, candle[2]!);
         high = Math.max(high, candle[1]!);

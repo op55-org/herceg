@@ -48,6 +48,7 @@ import type {
   Viewport,
   ViewReport,
 } from "./model.ts";
+import { Tally } from "./omissions.ts";
 import type { LayoutConfig, LayoutOptions, PanelItem, PanelSplit } from "./panel-layout.ts";
 import type { SelectionOwner } from "./selected-rows.ts";
 import { STATE_SCOPES } from "./state-scopes.ts";
@@ -144,6 +145,8 @@ interface ItemView extends ItemPanel {
   marks: readonly ChartMark[];
   /** The key of the panel's state: "" for the chart's one, a subplot's id for its own. */
   state: string;
+  /** The rows of the mark's table it drew there: all of them when undefined. */
+  rows: Uint32Array | undefined;
 }
 
 /** A panel of a scene: its key, its name, and its room. */
@@ -1054,6 +1057,7 @@ export class ItemViews {
           : (frame.features?.fields?.of(mark.table, mark.measureField)?.label ?? mark.measure),
       marks,
       state: key,
+      rows,
     });
     // Every panel of a state draws the same root and layout: the first says what they are.
     if (this.#views.findIndex((view) => view.state === key) === this.#views.length - 1)
@@ -1793,6 +1797,33 @@ export class ItemViews {
     const text = item ?? this.summary(panel);
     const name = this.#views.find(({ key }) => key === panel)?.label;
     return arrives && name ? `${name}: ${text}` : (text ?? "");
+  }
+
+  /**
+   * What each layout mark left out as last drawn, by its index among the
+   * chart's marks: over the panels facets split its rows into, and once
+   * for a mark drawing all its rows in several panels; null for a mark
+   * that counts none of it (`LayoutResult.omissions`).
+   */
+  omissions(): Map<number, Tally | null> {
+    const tallies = new Map<number, Tally | null>();
+    const seen = new Map<number, Set<Uint32Array | undefined>>();
+    for (const { result, index, rows } of this.#views) {
+      const drawn = seen.get(index) ?? new Set();
+      seen.set(index, drawn);
+      if (drawn.has(rows)) continue;
+      drawn.add(rows);
+      const tally = tallies.get(index);
+      if (tally === null) continue;
+      if (!result.omissions) {
+        tallies.set(index, null);
+        continue;
+      }
+      const counts = tally ?? new Tally();
+      tallies.set(index, counts);
+      counts.addAll(result.omissions());
+    }
+    return tallies;
   }
 
   /**

@@ -6,7 +6,9 @@
 import type { Fonts } from "../fonts/registry.ts";
 import type { MeasureText } from "../layout/text.ts";
 import type { ChartModel } from "../model/model.ts";
+import type { OmissionReport } from "../model/omissions.ts";
 import type { Scene } from "../scene/scene.ts";
+import { ChartError } from "../spec/errors.ts";
 
 export const EXPORT_SCENE: unique symbol = Symbol("herceg.exportScene");
 export const EXPORT_FONTS: unique symbol = Symbol("herceg.exportFonts");
@@ -15,11 +17,36 @@ export const EXPORT_FONTS: unique symbol = Symbol("herceg.exportFonts");
 export interface ExportsScene {
   /**
    * Draws what is pending, as `toSVG` does, and calls `use` with a scene of
-   * the chart's current state (size, zoom, hidden series), its model, and
-   * what it measures text with, for exports that draw the scene again (with
-   * titles). They read its page with `readPage(chart.root, ...)`.
+   * the chart's current state (size, zoom, hidden series), its model, what
+   * it measures text with, and the revision drawn, for exports that draw
+   * the scene again (with titles). They read its page with
+   * `readPage(chart.root, ...)`.
    */
-  [EXPORT_SCENE]<T>(use: (scene: Scene, model: ChartModel, measure: MeasureText) => T): T;
+  [EXPORT_SCENE]<T>(
+    use: (scene: Scene, model: ChartModel, measure: MeasureText, revision: number) => T,
+  ): T;
   /** The fonts the chart measures its text with, which an export draws it in. */
   readonly [EXPORT_FONTS]: Fonts | undefined;
+}
+
+/** What an export with `report: true` gives: its output, and what each chart's marks left out, in page order. */
+export interface ReportedOutput<T> {
+  readonly output: T;
+  readonly reports: readonly OmissionReport[];
+}
+
+/** What `model`'s last scene left out, drawn at `revision` (0 for static options). */
+export function reportOf(model: ChartModel, revision = 0): OmissionReport {
+  return { revision, marks: model.omissions() };
+}
+
+/** Refuses a `report` setting of export `where` that is not true or false. */
+export function checkReport(where: string, settings: { readonly report?: unknown }): void {
+  const { report } = settings;
+  if (report !== undefined && typeof report !== "boolean")
+    throw new ChartError({
+      code: "invalid-option",
+      path: "report",
+      message: `${where} report: is true or false; received ${JSON.stringify(report)}`,
+    });
 }

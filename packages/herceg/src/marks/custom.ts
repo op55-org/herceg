@@ -493,6 +493,8 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
   readonly identity: MarkSources | undefined;
   readonly wide: boolean;
   readonly featured: boolean;
+  /** What `draw` leaves out of its rows is its own: the chart reports none, and says so. */
+  readonly unreported = true;
   readonly shapeLayout: Layout;
   /** The channels `draw` reads per row (see `encoded`). */
   readonly channels: readonly DrawChannel[];

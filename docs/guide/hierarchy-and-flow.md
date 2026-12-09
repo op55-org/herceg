@@ -251,12 +251,12 @@ hg.funnel(signups, "stage", "users", color="stage")
 ## Radars
 
 ```ts
-radar(scores, { category: "skill", value: "score", series: "player" });
+radar(scores, { category: "skill", value: "score", series: "player", reduce: "mean" });
 radar(players, { fields: ["speed", "power", "range", "stamina"], series: "name" });
 ```
 
 ```python
-hg.radar(scores, "skill", "score", series="player")
+hg.radar(scores, "skill", "score", series="player", reduce="mean")
 hg.radar(players, fields=["speed", "power", "range"], series="name")
 ```
 
@@ -267,14 +267,21 @@ hg.radar(players, fields=["speed", "power", "range"], series="name")
 
 - A polygon per series, filled at `fillOpacity` (0.15 by default), with a
   dot at each value (`points: false` leaves them out). 3 to 100 spokes.
-- Values are measurements, not counts: a later row replaces an earlier one
-  for the same series and spoke. Without `series`, all rows are one
-  polygon named `label`.
+- A series' rows on one spoke combine by `reduce`: `"last"` (the default)
+  keeps the last with a value, and `"mean"`, `"sum"`, `"min"`, and `"max"`
+  combine those with one, as a heatmap's cells do. The combined value is
+  what the polygon, the scale, the key, tooltips, keyboard readings, and descriptions
+  show; the rows `"last"` replaces are counted as `replaced`, and those of a
+  sum too large to represent as `overflow` ([What charts
+  leave out](data.md#what-charts-leave-out)). A vertex stands for the row
+  whose value it shows (the last, the least, or the greatest), as tooltips'
+  fields read it, and for none where it sums or averages several. Without `series`, all rows
+  are one polygon named `label`.
 - Every spoke shares one linear scale from the center (0, or the least
   value, to a round number above the largest shown), or `domain`. Values
   beyond it sit at the rim or center, and tooltips say so.
-- Missing values leave their vertex out; the outline breaks and the polygon
-  goes unfilled.
+- A spoke with no value in any of a series' rows leaves its vertex out; the
+  outline breaks and the polygon goes unfilled.
 - Spoke names go outside the rim; the radar shrinks to 60% to fit them,
   then shortens or drops names.
 - In facet panels every radar has the table's spokes and series, each

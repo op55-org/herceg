@@ -55,6 +55,7 @@ type Option<K extends keyof Options> = PropType<NonNullable<Options[K]>>;
 const optionProps = {
   title: [String, Object] as Option<"title">,
   description: String,
+  omissionCaption: { type: Boolean, default: undefined },
   fields: [Object, Array] as Option<"fields">,
   width: Number,
   height: Number,

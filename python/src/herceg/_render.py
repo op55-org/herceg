@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
 from ._data import listlike
 from ._errors import ChartError, Hint, check_hints, is_number, shown, unknown_option
 from ._export import ExportPlan, plan_export
+from ._omissions import ReportedOutput, report_of
 
 if TYPE_CHECKING:
     from ._chart import Chart
@@ -205,8 +206,10 @@ def svg(
     preserve_aspect_ratio: str | None = None,
     stroke_scaling: StrokeScaling | None = None,
     location: str = "to_svg",
-) -> str:
-    """Standalone SVG, rendered by herceg's DOM-free renderer in an embedded V8."""
+    report: bool = False,
+) -> str | ReportedOutput[str]:
+    """Standalone SVG, rendered by herceg's DOM-free renderer in an embedded V8;
+    with ``report``, beside what the chart's marks left out."""
     _plan(location, spec, format="svg", size=size, unit=unit, tooltip=tooltip)
     if sizing not in (None, "fixed", "fluid"):
         raise ChartError(
@@ -224,6 +227,7 @@ def svg(
             f'{location} stroke_scaling: expected "scale" or "fixed"; '
             f"received {shown(stroke_scaling)}"
         )
+    _check_report(report, location)
     options = {
         "size": _plain(size),
         "unit": unit if unit != "px" else None,
@@ -231,14 +235,30 @@ def svg(
         "sizing": sizing,
         "preserveAspectRatio": preserve_aspect_ratio,
         "strokeScaling": stroke_scaling,
+        "report": report or None,
     }
-    return _svg(
+    drawn = _svg(
         spec,
         buffers,
         _font_faces(fonts, location),
         location=location,
         settings={key: value for key, value in options.items() if value is not None},
     )
+    if not report:
+        return drawn
+    reported = json.loads(drawn)
+    return ReportedOutput(
+        reported["output"], tuple(report_of(item) for item in reported["reports"])
+    )
+
+
+def _check_report(report: Any, location: str) -> None:
+    """Refuses a ``report`` that is not True or False."""
+    if not isinstance(report, bool):
+        raise ChartError(
+            f"{location} report: expected True or False; received {shown(report)}",
+            path="report",
+        )
 
 
 def snapshot(
@@ -394,8 +414,10 @@ def pdf(
     title: str | None = None,
     subject: str | None = None,
     language: str | None = None,
-) -> bytes:
-    """Vector PDF, with one chart per page, rendered in embedded V8."""
+    report: bool = False,
+) -> bytes | ReportedOutput[bytes]:
+    """Vector PDF, with one chart per page, rendered in embedded V8; with
+    ``report``, beside what each page's marks left out."""
     if page_size is not None and page_size not in ("A4", "Letter"):
         raise ChartError(
             'to_pdf page_size: expected "A4" or "Letter"; omit it for chart-sized pages'
@@ -429,9 +451,12 @@ def pdf(
         raise ChartError(
             f"to_pdf {option}: chooses among embedded fonts; supply fonts, or leave {option} out"
         )
+    _check_report(report, "to_pdf")
     options: dict[str, Any] = {"fonts": faces, "fallback": list(fallback)}
     if missing_glyph is not None:
         options["missingGlyph"] = missing_glyph
+    if report:
+        options["report"] = True
     options.update(
         {
             key: value
@@ -475,7 +500,12 @@ def pdf(
             .replace("pageSize", "page_size")
             .replace("missingGlyph", "missing_glyph"),
         ) from None
-    return base64.b64decode(encoded)
+    if not report:
+        return base64.b64decode(encoded)
+    written = json.loads(encoded)
+    return ReportedOutput(
+        base64.b64decode(written["output"]), tuple(report_of(item) for item in written["reports"])
+    )
 
 
 def image(
@@ -490,10 +520,12 @@ def image(
     background: str | None = None,
     fonts: Fonts | None = None,
     location: str = "to_image",
-) -> bytes:
+    report: bool = False,
+) -> bytes | ReportedOutput[bytes]:
     """A PNG, JPEG, or WebP of the chart: laid out at ``size`` (or its own),
     drawn by resvg at ``dpi`` image pixels per inch, and encoded by Pillow
-    with that resolution recorded (requires the ``export`` extra)."""
+    with that resolution recorded (requires the ``export`` extra); with
+    ``report``, beside what the chart's marks left out."""
     if format == "svg":
         raise ChartError(
             f'{location} format: writes "png", "jpeg", or "webp" images; to_svg writes SVG',
@@ -517,8 +549,10 @@ def image(
         raise ImportError(
             "Image export needs the `export` extra: pip install 'herceg[export]'"
         ) from error
+    _check_report(report, location)
     faces = _font_faces(fonts, location)
     settings = {
+        "report": report or None,
         "format": format,
         "size": _plain(size),
         "unit": unit,
@@ -551,7 +585,10 @@ def image(
         picture.alpha_composite(Image.new("RGBA", (width, height), tuple(color)))
     picture.alpha_composite(drawn)
     del drawn
-    return _encode(picture, plan)
+    encoded = _encode(picture, plan)
+    if not report:
+        return encoded
+    return ReportedOutput(encoded, tuple(report_of(item) for item in rendered["reports"]))
 
 
 def _resvg(resvg_py: Any, rendered: dict[str, Any], faces: list[dict[str, str]]) -> bytes:

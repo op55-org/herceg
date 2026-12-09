@@ -2386,6 +2386,11 @@
           "description": "Longer description for assistive technology.",
           "type": "string"
         },
+        "omissionCaption": {
+          "title": "Omission caption",
+          "description": "Text under the plots saying what the marks left out (`chart.getOmissions()`): rows without a category or a value, rows a later one replaced, flows closing cycles. Wrapped to the chart's width, or counted in short where it has no room; it takes none when nothing was left out. False by default.",
+          "type": "boolean"
+        },
         "width": {
           "title": "Width",
           "description": "CSS pixels. In the browser, omitted sizes follow the container.",
@@ -7187,6 +7192,12 @@
           "title": "Series",
           "description": "Category field: a polygon per value. Without it, every row belongs to one polygon.",
           "type": "string"
+        },
+        "reduce": {
+          "title": "Reduce",
+          "description": "How a polygon's rows with a value on one spoke combine into it: \"last\" (the default), the last of them with a value, or their \"mean\", \"sum\", \"min\", or \"max\".",
+          "$ref": "#/$defs/CellReduce",
+          "default": "last"
         },
         "domain": {
           "title": "Domain",

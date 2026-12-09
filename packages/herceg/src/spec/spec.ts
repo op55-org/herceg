@@ -127,6 +127,14 @@ export interface ChartSpec extends StateSpec {
   title?: string | TitleSpec;
   /** Longer description for assistive technology. */
   description?: string;
+  /**
+   * Text under the plots saying what the marks left out
+   * (`chart.getOmissions()`): rows without a category or a value, rows a
+   * later one replaced, flows closing cycles. Wrapped to the chart's
+   * width, or counted in short where it has no room; it takes none when
+   * nothing was left out. False by default.
+   */
+  omissionCaption?: boolean;
   /** CSS pixels. In the browser, omitted sizes follow the container. @exclusiveMinimum 0 */
   width?: number;
   /** @exclusiveMinimum 0 */
@@ -2768,6 +2776,12 @@ export interface RadarSpec extends RowTooltip {
   fields?: readonly Field[];
   /** Category field: a polygon per value. Without it, every row belongs to one polygon. */
   series?: Field;
+  /**
+   * How a polygon's rows with a value on one spoke combine into it: "last"
+   * (the default), the last of them with a value, or their "mean", "sum",
+   * "min", or "max". @default "last"
+   */
+  reduce?: CellReduce;
   /** Values at the center and at the rim; from 0 (or the smallest value) to a round number above the largest by default. */
   domain?: readonly [number, number];
   /** Opacity of the polygons' fill; 0.15 by default. @minimum 0 @maximum 1 @default 0.15 */

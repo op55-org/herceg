@@ -256,7 +256,7 @@ describe("what a raster export draws", () => {
     const scale = thrown(() => checkRaster("renderToImage", { scale: 2 }));
     expect([scale.path, scale.message]).toEqual([
       "scale",
-      "renderToImage scale: is not a setting of image exports, which take format, size, unit, dpi, quality, background, and fonts",
+      "renderToImage scale: is not a setting of image exports, which take format, size, unit, dpi, quality, background, fonts, and report",
     ]);
     const tooltip = thrown(() =>
       staticRaster("renderToImage", options, { tooltip: "title" } as never, undefined),

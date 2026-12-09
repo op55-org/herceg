@@ -33,6 +33,7 @@ import {
   heldCoverage,
   heldItems,
   heldText,
+  hiddenBy,
   holdRow,
   type ItemInfo,
   type ItemSources,
@@ -45,8 +46,17 @@ import {
   SelectionCache,
   SoleRows,
   secondOf,
+  sizedOmissions,
 } from "./layout-mark.ts";
-import { CATEGORY, type ChartMark, DIM, frozen, type MARK, requireField } from "./mark.ts";
+import {
+  CATEGORY,
+  type ChartMark,
+  DIM,
+  frozen,
+  type MARK,
+  type MarkKey,
+  requireField,
+} from "./mark.ts";
 import type { CountedRows } from "./selected-counts.ts";
 import { countedBytes, SUMMARY_BUDGET } from "./summary-budget.ts";
 import { type Followers, Following } from "./summary-following.ts";
@@ -269,6 +279,11 @@ export class PieMark implements LayoutMark {
     return this.#slices(id).map(({ key, label }) => ({ key, label, color: color(key) }));
   }
 
+  /** Rows of a category the legend hides with its item. */
+  hides(hidden: ReadonlySet<string>, id: MarkKey): ((row: number) => boolean) | undefined {
+    return hiddenBy(this.table, this.spec.category, hidden, id);
+  }
+
   draw(frame: LayoutFrame): LayoutResult {
     const { bounds, theme, measure, hidden, locale } = frame;
     const font = `${theme.fontSize}px ${theme.font}`;
@@ -488,6 +503,18 @@ export class PieMark implements LayoutMark {
         return slice && this.#solesOf(frame.rows).of(slice.code);
       },
       summary: () => this.#summary(slices, largest * relative, share, percent, amount, fieldText),
+      omissions: () => {
+        const sums = this.#sums(frame.rows);
+        const { dictionary } = this.table.categories(this.spec.category);
+        return sizedOmissions(
+          this.table,
+          this.spec.category,
+          this.spec.value,
+          frame.rows,
+          (code) => hidden.has(JSON.stringify([frame.id, dictionary[code]])),
+          (code) => sums[code] === Number.POSITIVE_INFINITY,
+        );
+      },
     };
   }
 

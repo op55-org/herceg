@@ -60,6 +60,20 @@ describe("patched heatmaps equal rebuilt ones", () => {
     oracle({ columns: 40, rows: 30, reduce: "last", crowd: 1, size: sizes.whole, seed: 11 });
   });
 
+  // The key spans the cells' reduced values, which the image's colors follow.
+  for (const reduce of ["last", "sum", "mean", "max"] as const)
+    it(`with reduce "${reduce}", cells of several rows, and an automatic domain`, () => {
+      const patched = oracle({
+        columns: 30,
+        rows: 20,
+        reduce,
+        crowd: 3,
+        size: sizes.whole,
+        seed: 13,
+      });
+      expect(patched.cells).toBeGreaterThan(20);
+    });
+
   it("reducing blocks of cells into pixels", () => {
     for (const reduce of ["mean", "max"] as const)
       oracle(

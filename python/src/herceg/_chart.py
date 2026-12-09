@@ -169,6 +169,7 @@ from ._marks.common import (
 from ._marks.maps import _JoinedShapes
 from ._marks.networks import remaining_moves
 from ._marks.tooltips import Tooltip
+from ._omissions import ReportedOutput
 from ._rows import RowSelection, SelectionBinding
 from ._rows import bindings as bindings_of
 from ._series import series_of
@@ -866,6 +867,7 @@ class _SharedButWidth(TypedDict, total=False):
 
     title: str | Title | dict[str, Any] | None
     description: str | None
+    omission_caption: bool | None
     height: int | None
     y_right: AxisOptions | dict[str, Any] | None
     legend: bool | LegendOptions | dict[str, Any] | None
@@ -1068,6 +1070,7 @@ class Chart:
         *,
         title: str | Title | dict[str, Any] | None = None,
         description: str | None = None,
+        omission_caption: bool | None = None,
         fields: FieldDisplays | None = None,
         width: int | None = None,
         height: int | None = None,
@@ -1232,6 +1235,7 @@ class Chart:
         self._settings: dict[str, Any] = {
             "title": title,
             "description": description,
+            "omission_caption": omission_caption,
             "fields": fields,
             "width": width,
             "height": height,
@@ -1824,6 +1828,48 @@ class Chart:
         _flag(full_page, "to_html full_page")
         return _render.html(*self.to_spec(), full_page=full_page)
 
+    @overload
+    def to_svg(
+        self,
+        *,
+        fonts: _render.Fonts | None = None,
+        size: tuple[float, float] | None = None,
+        unit: _render.LengthUnit = "px",
+        tooltip: Literal["title"] | None = None,
+        sizing: _render.SvgSizing | None = None,
+        preserve_aspect_ratio: str | None = None,
+        stroke_scaling: _render.StrokeScaling | None = None,
+        report: Literal[False] = False,
+    ) -> str: ...
+
+    @overload
+    def to_svg(
+        self,
+        *,
+        fonts: _render.Fonts | None = None,
+        size: tuple[float, float] | None = None,
+        unit: _render.LengthUnit = "px",
+        tooltip: Literal["title"] | None = None,
+        sizing: _render.SvgSizing | None = None,
+        preserve_aspect_ratio: str | None = None,
+        stroke_scaling: _render.StrokeScaling | None = None,
+        report: Literal[True],
+    ) -> ReportedOutput[str]: ...
+
+    @overload
+    def to_svg(
+        self,
+        *,
+        fonts: _render.Fonts | None = None,
+        size: tuple[float, float] | None = None,
+        unit: _render.LengthUnit = "px",
+        tooltip: Literal["title"] | None = None,
+        sizing: _render.SvgSizing | None = None,
+        preserve_aspect_ratio: str | None = None,
+        stroke_scaling: _render.StrokeScaling | None = None,
+        report: bool = False,
+    ) -> str | ReportedOutput[str]: ...
+
     @_output_settings
     def to_svg(
         self,
@@ -1835,7 +1881,8 @@ class Chart:
         sizing: _render.SvgSizing | None = None,
         preserve_aspect_ratio: str | None = None,
         stroke_scaling: _render.StrokeScaling | None = None,
-    ) -> str:
+        report: bool = False,
+    ) -> str | ReportedOutput[str]:
         """Standalone SVG, measured with supplied fonts and referencing their families.
 
         Requires the ``export`` extra. Font files are not embedded in the SVG.
@@ -1852,7 +1899,9 @@ class Chart:
         ``preserve_aspect_ratio`` says how it fits a box of another shape
         (``"none"`` stretches it), and ``stroke_scaling="fixed"`` keeps lines
         their width in pixels however it scales. Scaling an SVG scales its
-        text and geometry as laid out at the chart's size.
+        text and geometry as laid out at the chart's size. ``report=True``
+        returns ``hg.ReportedOutput``: the SVG as ``.output``, and as
+        ``.reports`` what the chart's marks left out (``hg.OmissionReport``).
         """
         return _render.svg(
             *self.to_spec(),
@@ -1863,6 +1912,7 @@ class Chart:
             sizing=sizing,
             preserve_aspect_ratio=preserve_aspect_ratio,
             stroke_scaling=stroke_scaling,
+            report=report,
         )
 
     @_output_settings
@@ -1896,6 +1946,48 @@ class Chart:
             time_zone=time_zone,
         )
 
+    @overload
+    def to_image(
+        self,
+        *,
+        format: _render.ImageFormat = "png",
+        size: tuple[float, float] | None = None,
+        unit: _render.LengthUnit = "px",
+        dpi: float = 96,
+        quality: float | None = None,
+        background: str | None = None,
+        fonts: _render.Fonts | None = None,
+        report: Literal[False] = False,
+    ) -> bytes: ...
+
+    @overload
+    def to_image(
+        self,
+        *,
+        format: _render.ImageFormat = "png",
+        size: tuple[float, float] | None = None,
+        unit: _render.LengthUnit = "px",
+        dpi: float = 96,
+        quality: float | None = None,
+        background: str | None = None,
+        fonts: _render.Fonts | None = None,
+        report: Literal[True],
+    ) -> ReportedOutput[bytes]: ...
+
+    @overload
+    def to_image(
+        self,
+        *,
+        format: _render.ImageFormat = "png",
+        size: tuple[float, float] | None = None,
+        unit: _render.LengthUnit = "px",
+        dpi: float = 96,
+        quality: float | None = None,
+        background: str | None = None,
+        fonts: _render.Fonts | None = None,
+        report: bool = False,
+    ) -> bytes | ReportedOutput[bytes]: ...
+
     @_output_settings
     def to_image(
         self,
@@ -1907,7 +1999,8 @@ class Chart:
         quality: float | None = None,
         background: str | None = None,
         fonts: _render.Fonts | None = None,
-    ) -> bytes:
+        report: bool = False,
+    ) -> bytes | ReportedOutput[bytes]:
         """A PNG, JPEG, or WebP image of the chart, for documents (requires the
         ``export`` extra).
 
@@ -1924,7 +2017,8 @@ class Chart:
         otherwise drawn on the chart's background, or under a transparent one
         on black (light text) or white. ``fonts`` measure and draw the text,
         as ``to_svg`` takes them. Images are at most 16,384 pixels a side and
-        16.7 million pixels in all.
+        16.7 million pixels in all. ``report=True`` returns the image with what
+        the chart's marks left out, as ``to_svg`` does.
         """
         return _render.image(
             *self.to_spec(),
@@ -1935,7 +2029,44 @@ class Chart:
             quality=quality,
             background=background,
             fonts=fonts,
+            report=report,
         )
+
+    @overload
+    def to_png(
+        self,
+        *,
+        size: tuple[float, float] | None = None,
+        unit: _render.LengthUnit = "px",
+        dpi: float = 96,
+        background: str | None = None,
+        fonts: _render.Fonts | None = None,
+        report: Literal[False] = False,
+    ) -> bytes: ...
+
+    @overload
+    def to_png(
+        self,
+        *,
+        size: tuple[float, float] | None = None,
+        unit: _render.LengthUnit = "px",
+        dpi: float = 96,
+        background: str | None = None,
+        fonts: _render.Fonts | None = None,
+        report: Literal[True],
+    ) -> ReportedOutput[bytes]: ...
+
+    @overload
+    def to_png(
+        self,
+        *,
+        size: tuple[float, float] | None = None,
+        unit: _render.LengthUnit = "px",
+        dpi: float = 96,
+        background: str | None = None,
+        fonts: _render.Fonts | None = None,
+        report: bool = False,
+    ) -> bytes | ReportedOutput[bytes]: ...
 
     @_output_settings
     def to_png(
@@ -1946,7 +2077,8 @@ class Chart:
         dpi: float = 96,
         background: str | None = None,
         fonts: _render.Fonts | None = None,
-    ) -> bytes:
+        report: bool = False,
+    ) -> bytes | ReportedOutput[bytes]:
         """A PNG of the chart: ``to_image(format="png", ...)`` (requires the
         ``export`` extra)."""
         return _render.image(
@@ -1958,7 +2090,56 @@ class Chart:
             background=background,
             fonts=fonts,
             location="to_png",
+            report=report,
         )
+
+    @overload
+    def to_pdf(
+        self,
+        *,
+        fonts: _render.Fonts | None = None,
+        fallback: Sequence[str] = (),
+        missing_glyph: str | None = None,
+        page_size: _render.PdfPageSize | None = None,
+        orientation: _render.PdfOrientation | None = None,
+        margin: float | None = None,
+        title: str | None = None,
+        subject: str | None = None,
+        language: str | None = None,
+        report: Literal[False] = False,
+    ) -> bytes: ...
+
+    @overload
+    def to_pdf(
+        self,
+        *,
+        fonts: _render.Fonts | None = None,
+        fallback: Sequence[str] = (),
+        missing_glyph: str | None = None,
+        page_size: _render.PdfPageSize | None = None,
+        orientation: _render.PdfOrientation | None = None,
+        margin: float | None = None,
+        title: str | None = None,
+        subject: str | None = None,
+        language: str | None = None,
+        report: Literal[True],
+    ) -> ReportedOutput[bytes]: ...
+
+    @overload
+    def to_pdf(
+        self,
+        *,
+        fonts: _render.Fonts | None = None,
+        fallback: Sequence[str] = (),
+        missing_glyph: str | None = None,
+        page_size: _render.PdfPageSize | None = None,
+        orientation: _render.PdfOrientation | None = None,
+        margin: float | None = None,
+        title: str | None = None,
+        subject: str | None = None,
+        language: str | None = None,
+        report: bool = False,
+    ) -> bytes | ReportedOutput[bytes]: ...
 
     @_output_settings
     def to_pdf(
@@ -1973,8 +2154,11 @@ class Chart:
         title: str | None = None,
         subject: str | None = None,
         language: str | None = None,
-    ) -> bytes:
-        """Vector PDF on chart-sized or named paper (requires the ``export`` extra)."""
+        report: bool = False,
+    ) -> bytes | ReportedOutput[bytes]:
+        """Vector PDF on chart-sized or named paper (requires the ``export`` extra).
+        ``report=True`` returns the PDF with what the chart's marks left out,
+        as ``to_svg`` does."""
         return _render.pdf(
             *self.to_spec(),
             fonts=fonts,
@@ -1986,6 +2170,7 @@ class Chart:
             title=title,
             subject=subject,
             language=language,
+            report=report,
         )
 
     @_output_settings
@@ -2050,16 +2235,20 @@ class Chart:
         if chosen == "html":
             content = self.to_html()
         elif chosen == "svg":
-            content = _render.svg(
-                *self.to_spec(),
-                fonts=fonts,
-                size=size,
-                unit="px" if unit is None else unit,
-                tooltip=tooltip,
-                sizing=sizing,
-                preserve_aspect_ratio=preserve_aspect_ratio,
-                stroke_scaling=stroke_scaling,
-                location="save",
+            # Without report, the renderers return the output alone.
+            content = cast(
+                "str",
+                _render.svg(
+                    *self.to_spec(),
+                    fonts=fonts,
+                    size=size,
+                    unit="px" if unit is None else unit,
+                    tooltip=tooltip,
+                    sizing=sizing,
+                    preserve_aspect_ratio=preserve_aspect_ratio,
+                    stroke_scaling=stroke_scaling,
+                    location="save",
+                ),
             )
         elif chosen == "pdf":
             try:
@@ -2077,16 +2266,19 @@ class Chart:
             except ChartError as error:
                 raise renamed(error, "to_pdf", "save") from None
         else:
-            content = _render.image(
-                *self.to_spec(),
-                format=cast("_render.ImageFormat", chosen),
-                size=size,
-                unit="px" if unit is None else unit,
-                dpi=dpi if dpi is not None else 96,
-                quality=quality,
-                background=background,
-                fonts=fonts,
-                location="save",
+            content = cast(
+                "bytes",
+                _render.image(
+                    *self.to_spec(),
+                    format=cast("_render.ImageFormat", chosen),
+                    size=size,
+                    unit="px" if unit is None else unit,
+                    dpi=dpi if dpi is not None else 96,
+                    quality=quality,
+                    background=background,
+                    fonts=fonts,
+                    location="save",
+                ),
             )
         if isinstance(content, bytes):
             with open(path, "wb") as binary:
@@ -3825,7 +4017,8 @@ _NODE_FIELDS = ("node", "color", "size")
 _CHART = Role("Chart")
 
 OPTIONS = (
-    *("title", "description", "fields", "width", "height", "x", "y", "y_right", "legend"),
+    *("title", "description", "omission_caption", "fields", "width", "height"),
+    *("x", "y", "y_right", "legend"),
     "padding",
     *("scales", "guides"),
     *("inspection", "tooltip"),
@@ -4010,6 +4203,7 @@ def spec_options(settings: dict[str, Any], table_name: TableName = _any_table) -
     _flag(settings.get("rotate"), "Chart rotate")
     _flag(settings.get("drag"), "Chart drag")
     _flag(settings.get("toolbar"), "Chart toolbar")
+    _flag(settings.get("omission_caption"), "Chart omission_caption")
     interaction: dict[str, Any] = {
         key: value
         for key, value in {
@@ -4051,6 +4245,7 @@ def spec_options(settings: dict[str, Any], table_name: TableName = _any_table) -
     options = {
         "title": title_spec(settings["title"], "Chart title", placed=True),
         "description": settings["description"],
+        "omissionCaption": settings.get("omission_caption") or None,
         "fields": located(
             None, lambda: fields_spec(settings.get("fields"), "Chart fields", table_name), "Chart"
         ),

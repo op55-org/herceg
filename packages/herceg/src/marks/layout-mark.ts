@@ -18,6 +18,7 @@ import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import type { RowsCoverage } from "../model/lineage-kit.ts";
 import type { Membership } from "../model/memberships.ts";
 import type { ChartConfig } from "../model/model.ts";
+import { type Omission, Tally } from "../model/omissions.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { Geometry, Rect } from "../scene/scene.ts";
 import type { CameraSpec, InteractionSpec } from "../spec/spec.ts";
@@ -294,8 +295,16 @@ export interface LayoutResult {
   item(index: number): LayoutItem;
   /** The place in reading order of the item keyed `key`; -1 when it was not drawn. */
   indexOf(key: string): number;
-  /** A sentence or two describing what was drawn, for screen readers. */
+  /**
+   * A sentence or two describing what was drawn, for screen readers; what
+   * the mark left out, the chart says after it (`omissions`).
+   */
   summary(): string;
+  /**
+   * What the mark left out of the rows it laid out (model/omissions.ts):
+   * none where undefined.
+   */
+  omissions?(): readonly Omission[];
   /**
    * The rows of `table` the item keyed `key` stands for (a region's row, a
    * node's subtree's rows), for row selection; undefined when it stands for
@@ -419,6 +428,12 @@ export interface LayoutMark extends ChartMark {
   readonly legendScales?: readonly LegendScale[];
   draw(frame: LayoutFrame): LayoutResult;
   /**
+   * Which of its table's rows the legend hides with their items (a slice's,
+   * a series'), keyed `[id, value]`, where any: rows no facet panel holds
+   * are counted as left out only when shown (model/omissions.ts).
+   */
+  hides?(hidden: ReadonlySet<string>, id: MarkKey): ((row: number) => boolean) | undefined;
+  /**
    * Marks that can share a chart (maps' layers) give the one mark that draws
    * a chart's layout marks together, with the chart's options (a map's
    * projection): the chart's marks at `indices` (all of them by default), in
@@ -510,6 +525,63 @@ export function positive(field: string | undefined): ProvenanceGroup[] {
     : [{ field, from: Number.MIN_VALUE, to: Number.MAX_VALUE, closed: true }];
 }
 
+/**
+ * The rows of `table` whose `field` value the legend hides, as items keyed
+ * `[id, value]` (`LayoutMark.hides`); undefined where it hides none.
+ */
+export function hiddenBy(
+  table: Table,
+  field: string,
+  hidden: ReadonlySet<string>,
+  id: MarkKey,
+): ((row: number) => boolean) | undefined {
+  const { codes, dictionary } = table.categories(field as never);
+  const hides = dictionary.map((value) => hidden.has(JSON.stringify([id, value])));
+  return hides.includes(true) ? (row) => hides[codes[row]!] === true : undefined;
+}
+
+/**
+ * What a mark summing `value` (or counting rows) by category `category`
+ * leaves out of `rows` (all rows by default), as pies and funnels draw
+ * them: rows without a category, without a value, or of a negative one,
+ * which add nothing; and with `overflows`, the categories whose sums are
+ * too large to represent, as slices of the rows each sums. Rows of a
+ * category the legend hides (`hidden`, by code) are not counted.
+ */
+export function sizedOmissions(
+  table: Table,
+  category: string,
+  value: string | undefined,
+  rows: Uint32Array | undefined,
+  hidden: (code: number) => boolean,
+  overflows: (code: number) => boolean,
+): Omission[] {
+  const { codes, dictionary } = table.categories(category);
+  const values = value === undefined ? undefined : table.numbers(value);
+  let [noCategory, noValue, negative] = [0, 0, 0];
+  const summed = new Uint32Array(dictionary.length);
+  const count = rows ? rows.length : table.length;
+  for (let k = 0; k < count; k++) {
+    const row = rows ? rows[k]! : k;
+    const code = codes[row]!;
+    if (code < 0) noCategory++;
+    else if (!hidden(code)) {
+      const v = values ? values[row]! : 1;
+      if (!Number.isFinite(v)) noValue++;
+      else if (v < 0) negative++;
+      else summed[code]!++;
+    }
+  }
+  const tally = new Tally();
+  tally.add("missing-category", "row", noCategory, category);
+  tally.add("missing-value", "row", noValue, value);
+  tally.add("negative", "row", negative, value);
+  for (let code = 0; code < dictionary.length; code++)
+    if (summed[code]! > 0 && !hidden(code) && overflows(code))
+      tally.add("overflow", "slice", 1, undefined, summed[code]);
+  return tally.list();
+}
+
 export function isLayoutMark(mark: object): mark is LayoutMark {
   return (mark as Partial<LayoutMark>).layout === true;
 }
@@ -550,6 +622,8 @@ export function drawnHidden(
     },
     indexOf: () => -1,
     summary: () => "Hidden.",
+    // What a mark hidden whole would leave out is not counted: hiding it is a choice.
+    omissions: () => [],
     plane,
     drill,
     moves,

@@ -2689,3 +2689,29 @@ describe("capabilities: dragging", () => {
     );
   });
 });
+
+describe("capabilities: what marks leave out", () => {
+  // Marks that count nothing they leave out say so; the others count.
+  const uncounted = new Set(["histogram", "boxplot", "boxen", "violin", "histogram 2d"]);
+  for (const name of ["contour", "custom", "segment", "treemap", "sunburst", "gauge"])
+    uncounted.add(name);
+  for (const name of ["geoshape", "geopoint", "point3d", "line3d", "surface"]) uncounted.add(name);
+
+  it.each(all)("$name counts what it leaves out, or reports that it does not", (c) => {
+    const { model } = build({ marks: [c.make()] });
+    const [report] = model.omissions();
+    expect(report!.unreported ?? false).toBe(uncounted.has(c.name) || typeOf(c) === "graph");
+    expect(report!.omissions).toEqual([]);
+  });
+
+  it("annotations over a table report that they count nothing", () => {
+    const { model } = build({
+      marks: [
+        rule(samples, { x: "x" }),
+        region(samples, { y1: "low", y2: "high" }),
+        text(samples, { x: "x", y: "y", label: { field: "note" } }),
+      ],
+    });
+    expect(model.omissions().map((mark) => mark.unreported)).toEqual([true, true, true]);
+  });
+});

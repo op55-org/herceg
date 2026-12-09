@@ -11,6 +11,7 @@ import type { ChartConfig } from "../model/model.ts";
 import type { ScaleName } from "../model/scales.ts";
 import type { AxisTitleSpec } from "../spec/encoding.ts";
 import { compiledAxes, listedAxes } from "./axes.ts";
+import { layCaption } from "./caption.ts";
 import type { GuideFields } from "./fields.ts";
 import { compiledLegends, plannedLegends } from "./legends.ts";
 import type { Format } from "./options.ts";
@@ -288,6 +289,10 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
       return axes;
     },
     legends: legends && compiledLegends(kit, legends),
+    caption: config.omissionCaption
+      ? (sentences, marks, width, height, theme, measure) =>
+          layCaption(kit, sentences, marks, width, height, theme, measure)
+      : undefined,
     scales: ownScales(kit, read, context, scalePath),
     config: read,
     context,

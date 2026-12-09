@@ -13,6 +13,7 @@ import { oneLineText } from "../layout/text.ts";
 import { Polyline } from "../lod/polyline.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry } from "../model/legend.ts";
+import { type Omission, Tally } from "../model/omissions.ts";
 import { linearTicks, niceDomain } from "../scale/ticks.ts";
 import type {
   Geometry,
@@ -22,10 +23,11 @@ import type {
   ShapesGeometry,
   TextGeometry,
 } from "../scene/scene.ts";
-import type { Frozen, MarkTooltipSpec, RadarSpec } from "../spec/spec.ts";
+import type { CellReduce, Frozen, MarkTooltipSpec, RadarSpec } from "../spec/spec.ts";
 import type { Halo } from "../spec/style.ts";
 import { refuseColor } from "./colored.ts";
 import {
+  hiddenBy,
   type ItemSources,
   type LayoutFrame,
   type LayoutItem,
@@ -34,7 +36,7 @@ import {
   RowsCache,
   secondOf,
 } from "./layout-mark.ts";
-import { CATEGORY, type ChartMark, frozen, type MARK, requireField } from "./mark.ts";
+import { CATEGORY, type ChartMark, frozen, type MARK, type MarkKey, requireField } from "./mark.ts";
 import { refuseValues } from "./still.ts";
 import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
 
@@ -57,6 +59,12 @@ export type RadarOptions<S extends Schema> = (
   halo?: Halo;
   /** Category field: a polygon per value. With `fields`, the polygon takes its last row. */
   series?: CategoryField<S>;
+  /**
+   * How a polygon's rows with a value on one spoke combine into it: "last"
+   * (the default), the last of them with a value, or their "mean", "sum",
+   * "min", or "max".
+   */
+  reduce?: CellReduce;
   /** Values at the center and at the rim; from 0 (or the smallest value) to a round number above the largest by default. */
   domain?: readonly [number, number];
   /** Opacity of the polygons' fill, from 0 to 1; 0.15 by default. */
@@ -77,6 +85,7 @@ const START = -Math.PI / 2;
 const TAU = 2 * Math.PI;
 /** More spokes are unreadable, and could each hold a value of every series. */
 const MAX_SPOKES = 100;
+const REDUCERS: readonly string[] = ["last", "mean", "sum", "min", "max"];
 const POINT_RADIUS = 3;
 /** How far from a value the pointer finds it, in pixels. */
 const REACH = 24;
@@ -94,8 +103,16 @@ interface Values {
   /** Each entry's spoke (there are at most MAX_SPOKES) and its finite value. */
   spoke: Uint8Array;
   value: Float64Array;
-  /** Each entry's row: the last of its series to give its spoke a value. */
-  row: Uint32Array;
+  /**
+   * Each entry's row, whose value it shows: the last of its series to give
+   * its spoke a value, the least or greatest, or the one row summed; -1 for
+   * a sum or mean of several.
+   */
+  row: Int32Array;
+  /** What each series leaves out of its rows (model/omissions.ts). */
+  left: (readonly Omission[])[];
+  /** Rows without a series, which no polygon holds. */
+  unsplit: number;
 }
 
 /** Where a radar is drawn. */
@@ -153,6 +170,10 @@ export class RadarMark implements LayoutMark {
       checkSpokes(fields.length, "fields");
     }
     if (spec.series !== undefined) requireField(table, spec.series, CATEGORY, "radar series");
+    if (spec.reduce !== undefined && !REDUCERS.includes(spec.reduce))
+      throw new Error(
+        `radar reduce: expected "last", "mean", "sum", "min", or "max"; received ${JSON.stringify(spec.reduce)}`,
+      );
     checkTooltip(table, spec.tooltip, "radar");
     const [lo, hi] = spec.domain ?? [0, 1];
     if (!(Number.isFinite(lo) && Number.isFinite(hi) && lo < hi))
@@ -185,11 +206,11 @@ export class RadarMark implements LayoutMark {
 
   /**
    * The values per series and spoke of `rows` (all rows by default), rebuilt
-   * when the table changes. A later row replaces an earlier one's value for
-   * the same series and spoke, since radar values are measurements, not
-   * counts: with `fields`, each series is its last row, and without
-   * `series` every row is one series. The series and spokes are the
-   * table's, so that facet panels share them.
+   * when the table changes. A series' rows with a value on a spoke combine
+   * by `reduce`: by default the last of them, since radar values are
+   * measurements, not counts. With `fields`, each row gives every spoke a
+   * value; without `series` every row is one series. The series and spokes
+   * are the table's, so that facet panels share them.
    */
   #values(rows?: Uint32Array): Values {
     return this.#read.get(this.table, rows, () => this.#gather(rows));
@@ -205,6 +226,8 @@ export class RadarMark implements LayoutMark {
     const spoke: number[] = [];
     const value: number[] = [];
     const row: number[] = [];
+    const left: (readonly Omission[])[] = [];
+    let unsplit = 0;
     // Too many spokes are not drawn, so not read: that would cost time per series and spoke.
     if (spokes.length <= MAX_SPOKES) {
       const { offsets, order } = rowsBySeries(rows, table.length, names.length, (row) => {
@@ -212,32 +235,71 @@ export class RadarMark implements LayoutMark {
         const code = series.codes[row]!;
         return code < 0 ? -1 : series.place[code]!;
       });
+      unsplit = (rows ? rows.length : table.length) - offsets[names.length]!;
       const numbers = category ? table.numbers(spec.value!) : undefined;
       const columns = category ? [] : spokes.map((field) => table.numbers(field));
-      // One series at a time, its latest value per spoke.
-      const latest = new Float64Array(spokes.length);
-      const latestRow = new Uint32Array(spokes.length);
+      const reduce = spec.reduce ?? "last";
+      // One series at a time: per spoke, its values so far combined, how
+      // many, and the row whose value it is.
+      const combined = new Float64Array(spokes.length);
+      const counts = new Uint32Array(spokes.length);
+      const shownRow = new Uint32Array(spokes.length);
+      // Rows (or with fields, observations) without a value, per spoke.
+      const missing = new Uint32Array(spokes.length);
       for (let s = 0; s < names.length; s++) {
-        latest.fill(Number.NaN);
+        counts.fill(0);
+        missing.fill(0);
+        let uncategorized = 0;
+        const take = (k: number, v: number, at: number) => {
+          if (!Number.isFinite(v)) {
+            missing[k]!++;
+            return;
+          }
+          const n = ++counts[k]!;
+          const before = combined[k]!;
+          const wins =
+            n === 1 ||
+            reduce === "last" ||
+            (reduce === "min" && v < before) ||
+            (reduce === "max" && v > before);
+          if (wins) {
+            combined[k] = v;
+            shownRow[k] = at;
+          } else if (reduce === "sum") combined[k] = before + v;
+          // A running mean, whose steps no values' difference overflows.
+          else if (reduce === "mean") combined[k] = before + (v / n - before / n);
+        };
         for (let i = offsets[s]!; i < offsets[s + 1]!; i++) {
           const at = order[i]!;
           if (category) {
             const code = category.codes[at]!;
-            if (code < 0) continue;
-            const k = category.place[code]!;
-            latest[k] = numbers![at]!;
-            latestRow[k] = at;
-          } else {
-            for (let k = 0; k < columns.length; k++) latest[k] = columns[k]![at]!;
-            latestRow.fill(at);
-          }
+            if (code < 0) uncategorized++;
+            else take(category.place[code]!, numbers![at]!, at);
+          } else for (let k = 0; k < columns.length; k++) take(k, columns[k]![at]!, at);
         }
+        const tally = new Tally();
+        tally.add("missing-category", "row", uncategorized, spec.category);
         for (let k = 0; k < spokes.length; k++) {
-          if (!Number.isFinite(latest[k]!)) continue;
+          // A long table's row is one observation; a row of fields has one per field.
+          const [unit, field] = category
+            ? (["row", spec.value] as const)
+            : (["observation", spokes[k]] as const);
+          tally.add("missing-value", unit, missing[k]!, field);
+          if (reduce === "last")
+            tally.add("replaced", unit, counts[k]! - 1, category ? undefined : field);
+          if (counts[k] === 0) continue;
+          // A sum past the largest double has no value.
+          if (!Number.isFinite(combined[k]!)) {
+            tally.add("overflow", unit, counts[k]!, field);
+            continue;
+          }
           spoke.push(k);
-          value.push(latest[k]!);
-          row.push(latestRow[k]!);
+          value.push(combined[k]!);
+          // A sum or mean of several rows is none of theirs.
+          const one = counts[k] === 1 || reduce === "last" || reduce === "min" || reduce === "max";
+          row.push(one ? shownRow[k]! : -1);
         }
+        left.push(tally.list());
         starts[s + 1] = spoke.length;
       }
     }
@@ -247,7 +309,9 @@ export class RadarMark implements LayoutMark {
       starts,
       spoke: Uint8Array.from(spoke),
       value: Float64Array.from(value),
-      row: Uint32Array.from(row),
+      row: Int32Array.from(row),
+      left,
+      unsplit,
     };
   }
 
@@ -260,6 +324,13 @@ export class RadarMark implements LayoutMark {
       const key = this.#key(id, label);
       return { key, label, color: color(key) };
     });
+  }
+
+  /** Rows of a series the legend hides with its polygon. */
+  hides(hidden: ReadonlySet<string>, id: MarkKey): ((row: number) => boolean) | undefined {
+    const { series } = this.spec;
+    if (series !== undefined) return hiddenBy(this.table, series, hidden, id);
+    return hidden.has(this.#key(id, this.measure)) ? () => true : undefined;
   }
 
   draw(frame: LayoutFrame): LayoutResult {
@@ -288,6 +359,13 @@ export class RadarMark implements LayoutMark {
     const keys = data.series.map((name) => this.#key(frame.id, name));
     const shown = series.flatMap((_, s) => (hidden.has(keys[s]!) ? [] : [s]));
     if (count < 3 || count > MAX_SPOKES) return this.#empty(shown.length, count, fieldText);
+    // What the polygons shown leave out, and rows without a series, which none holds.
+    const omissions = () => {
+      const tally = new Tally();
+      tally.add("missing-category", "row", data.unsplit, spec.series);
+      for (const s of shown) tally.addAll(data.left[s]!);
+      return tally.list();
+    };
     const colors = keys.map((key) => frame.color(key));
     const font = `${theme.fontSize}px ${theme.font}`;
     const lineHeight = Math.round(theme.fontSize * 1.25);
@@ -367,7 +445,7 @@ export class RadarMark implements LayoutMark {
         px,
         py,
         outline: symbolPath("circle", px, py, POINT_RADIUS + 3),
-        row: data.row[entries[i]!]!,
+        ...(data.row[entries[i]!]! >= 0 && { row: data.row[entries[i]!]! }),
       };
     };
     let places: Map<string, number> | undefined;
@@ -393,6 +471,7 @@ export class RadarMark implements LayoutMark {
         return places.get(key) ?? -1;
       },
       summary: () => this.#summary({ ...data, spokes, series }, drawn, lo, hi, f, write, fieldText),
+      omissions,
     };
   }
 
@@ -618,6 +697,9 @@ export class RadarMark implements LayoutMark {
       },
       indexOf: () => -1,
       summary: () => why,
+      // A radar of a polygon's spokes draws them all, or none.
+      omissions: () =>
+        series === 0 || spokes === 0 ? [] : [{ reason: "limit", unit: "spoke", count: spokes }],
     };
   }
 
@@ -749,6 +831,7 @@ export function radar<S extends Schema>(
     spec.value = options.value;
   }
   if (options.series !== undefined) spec.series = options.series;
+  if (options.reduce !== undefined) spec.reduce = options.reduce;
   if (options.domain !== undefined) spec.domain = [options.domain[0], options.domain[1]];
   if (options.fillOpacity !== undefined) spec.fillOpacity = options.fillOpacity;
   if (options.points !== undefined) spec.points = options.points;

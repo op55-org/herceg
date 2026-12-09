@@ -89,8 +89,8 @@ describe("sankey", () => {
     expect(bands[0]!.d).toMatch(/^M[\d. ]+C[\d. ]+L[\d. ]+C[\d. ]+Z$/);
     // Nodes take palette colors in reading order.
     expect(nodes(scene)[0]!.fill).toBe(coal.points[0]!.color);
-    expect(model.layoutSummary()).toBe(
-      "Sankey of amount: 6 nodes in 3 columns and 7 flows; the largest flow is Coal → Electricity, 80. 1 flow closing a cycle is not drawn.",
+    expect(describeChart(model)).toBe(
+      "Sankey of amount: 6 nodes in 3 columns and 7 flows; the largest flow is Coal → Electricity, 80. Not drawn: 1 row missing to; 1 row with amount below zero; 1 flow closing a cycle (1 row).",
     );
   });
 
@@ -227,9 +227,12 @@ describe("sankey", () => {
     const { model } = build({
       marks: [sankey(loop, { source: "from", target: "to", value: "v" })],
     });
-    expect(model.layoutSummary()).toBe(
-      "Sankey of v: 3 nodes in 3 columns and 2 flows; the largest flow is a → b, 3. 1 flow closing a cycle is not drawn.",
+    expect(describeChart(model)).toBe(
+      "Sankey of v: 3 nodes in 3 columns and 2 flows; the largest flow is a → b, 3. Not drawn: 1 flow closing a cycle (1 row).",
     );
+    expect(model.omissions()).toEqual([
+      { mark: 0, omissions: [{ reason: "cycle", unit: "flow", count: 1, sourceRows: 1 }] },
+    ]);
     const empty = table({ from: category([]), to: category([]), v: [] as number[] });
     const blank = build({ marks: [sankey(empty, { source: "from", target: "to", value: "v" })] });
     expect(links(blank.scene).shapes).toEqual([]);
@@ -243,8 +246,8 @@ describe("sankey", () => {
     const { model } = build({
       marks: [sankey(huge, { source: "from", target: "to", value: "v" })],
     });
-    expect(model.layoutSummary()).toBe(
-      "Sankey of v: 2 nodes in 2 columns and 1 flow; the largest flow is a → c, 1. 1 flow whose total is too large to represent is not drawn.",
+    expect(describeChart(model)).toBe(
+      "Sankey of v: 2 nodes in 2 columns and 1 flow; the largest flow is a → c, 1. Not drawn: 1 flow whose total is too large to represent (2 rows).",
     );
   });
 

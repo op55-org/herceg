@@ -91,7 +91,9 @@ state = hst.chart(chart, key="latency", on_select="rerun")
   ones stream in.
 - **Output**: notebooks (Jupyter, JupyterLab, VS Code), HTML, SVG, PNG,
   JPEG, WebP, and PDF; live widgets (anywidget); Streamlit; fragments for
-  Flask, Django, and FastAPI pages.
+  Flask, Django, and FastAPI pages. Exports report what each chart left
+  out (`to_svg(report=True)`), and `omission_caption=True` writes it under
+  the plot.
 - **Errors** are `hg.ChartError`, raised as early as Python can check,
   naming the option and what was meant.
 - **Specs** are the portable chart format the TypeScript library loads;

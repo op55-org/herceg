@@ -20,6 +20,7 @@ import {
   refuseRamp,
   SequentialScale,
 } from "../scale/color.ts";
+import type { PositionScale } from "../scale/scale.ts";
 import { linearTicks } from "../scale/ticks.ts";
 import {
   CLOUD_POINTS,
@@ -313,6 +314,8 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
   readonly #indexes = new WeakMap<Frame, Map<string, GridIndex>>();
   /** Number fields points map themselves: sizes by area, opacities, a color ramp. */
   readonly #sizeField: string | undefined;
+  /** The fields it encodes (size, color, opacity), whose missing values leave a row undrawn. */
+  readonly requires: readonly string[] | undefined;
   readonly #opacityField: string | undefined;
   readonly #toneField: string | undefined;
   /** The shape of every point when no channel gives one. */
@@ -393,6 +396,10 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
     this.#fill = spec.fill ?? color.paint;
     this.#sizeField = size.own;
     this.#opacityField = opacity.own;
+    const requires = [this.#sizeField, this.#toneField, this.#opacityField].filter(
+      (field): field is string => field !== undefined,
+    );
+    if (requires.length > 0) this.requires = requires;
     if (color.given !== undefined && color.own === undefined)
       refuseRamp(
         spec,
@@ -1047,7 +1054,7 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
   summarize(
     parts: readonly Series[],
     name: string,
-    { format, bands, locale }: SummaryContext,
+    { format, bands, locale, x: xScale, y: yScale }: SummaryContext,
   ): string | undefined {
     const { x: bandX, y: bandY } = this.#banded;
     // Points of no encoded field are drawn wherever they are placed.
@@ -1057,6 +1064,13 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
       [this.#sizeField, this.#toneField, this.#opacityField].some((field) => field !== undefined);
     if (!bandX && !bandY && !encodes) return undefined;
     const radiusOf = this.#radiusScale();
+    // Values a log axis cannot place, and times its breaks leave out, are not drawn.
+    const placed = (value: number, banded: boolean, scale: PositionScale | undefined) =>
+      banded
+        ? value >= 0
+        : Number.isFinite(value) &&
+          !(scale?.type === "log" && value <= 0) &&
+          !scale?.breaks?.hides(value);
     // Parts hold the chart's band indices, which panels may place apart.
     const used = new Uint8Array(bandY ? (bands.y?.keys.length ?? 0) : 0);
     let [points, categories, low, high] = [0, 0, Infinity, -Infinity];
@@ -1071,9 +1085,8 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
         const row = rowOf(s, k);
         const x = s.x[row]!;
         const y = s.y[row]!;
-        const placed =
-          (bandX ? x >= 0 : Number.isFinite(x)) && (bandY ? y >= 0 : Number.isFinite(y));
-        if (!placed || (encodes && !(this.#reach(row, radiusOf, looks) > 0))) continue;
+        if (!placed(x, bandX, xScale) || !placed(y, bandY, yScale)) continue;
+        if (encodes && !(this.#reach(row, radiusOf, looks) > 0)) continue;
         points++;
         if (bandY && !used[y]) {
           used[y] = 1;

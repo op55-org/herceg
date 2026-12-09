@@ -27,6 +27,7 @@ import {
   heldCoverage,
   heldItems,
   heldText,
+  hiddenBy,
   holdRow,
   type ItemInfo,
   type ItemSources,
@@ -38,8 +39,17 @@ import {
   SelectionCache,
   SoleRows,
   secondOf,
+  sizedOmissions,
 } from "./layout-mark.ts";
-import { CATEGORY, type ChartMark, DIM, frozen, type MARK, requireField } from "./mark.ts";
+import {
+  CATEGORY,
+  type ChartMark,
+  DIM,
+  frozen,
+  type MARK,
+  type MarkKey,
+  requireField,
+} from "./mark.ts";
 import type { CountedRows } from "./selected-counts.ts";
 import { refuseValues } from "./still.ts";
 import { countedBytes, SUMMARY_BUDGET } from "./summary-budget.ts";
@@ -283,6 +293,11 @@ export class FunnelMark implements LayoutMark {
     return this.#stages(id, undefined).map(({ key, label }) => ({ key, label, color: color(key) }));
   }
 
+  /** Rows of a category the legend hides with its item. */
+  hides(hidden: ReadonlySet<string>, id: MarkKey): ((row: number) => boolean) | undefined {
+    return hiddenBy(this.table, this.spec.category, hidden, id);
+  }
+
   draw(frame: LayoutFrame): LayoutResult {
     refuseValues(frame.keyed, this.spec.type);
     const { bounds, theme, measure, locale, hidden } = frame;
@@ -506,6 +521,18 @@ export class FunnelMark implements LayoutMark {
         return stage && this.#solesOf(frame.rows).of(stage.code);
       },
       summary: () => this.#summary(stages, percent, amount, fieldText),
+      omissions: () => {
+        const { sums } = this.#sums(frame.rows);
+        const { dictionary } = this.table.categories(this.spec.category);
+        return sizedOmissions(
+          this.table,
+          this.spec.category,
+          this.spec.value,
+          frame.rows,
+          (code) => hidden.has(JSON.stringify([frame.id, dictionary[code]])),
+          (code) => sums[code] === Number.POSITIVE_INFINITY,
+        );
+      },
     };
   }
 

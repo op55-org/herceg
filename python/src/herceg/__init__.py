@@ -219,6 +219,14 @@ from ._marks.common import SCHEMES, Dash
 from ._marks.matrices import matrix
 from ._marks.series import Jitter
 from ._marks.tooltips import Tooltip, TooltipField, TooltipTotal
+from ._omissions import (
+    MarkOmissions,
+    Omission,
+    OmissionReason,
+    OmissionReport,
+    OmissionUnit,
+    ReportedOutput,
+)
 from ._pdf import save, to_pdf
 from ._rows import RowSelection, SelectionBinding
 from ._schema import spec_schema
@@ -351,6 +359,7 @@ __all__ = [
     "Mapping",
     "MarkAnchor",
     "MarkerStyle",
+    "MarkOmissions",
     "MarkRef",
     "MarkStyle",
     "Match",
@@ -359,6 +368,10 @@ __all__ = [
     "Measure",
     "MoveItemAction",
     "Navigator",
+    "Omission",
+    "OmissionReason",
+    "OmissionReport",
+    "OmissionUnit",
     "OrbitAction",
     "OrderedTable",
     "ordered_table",
@@ -384,6 +397,7 @@ __all__ = [
     "radar",
     "RadarOptions",
     "Rank",
+    "ReportedOutput",
     "ResetAction",
     "RowGroups",
     "RowLink",

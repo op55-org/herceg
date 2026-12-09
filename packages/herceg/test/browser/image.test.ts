@@ -102,7 +102,7 @@ describe("renderToImage", () => {
   });
 
   it("writes WebP with its resolution where the browser writes WebP, and otherwise refuses", async () => {
-    const settings: ImageSettings = { format: "webp", dpi: 150, quality: 90 };
+    const settings = { format: "webp", dpi: 150, quality: 90 } satisfies ImageSettings;
     // Ask the browser as the export does: some builds' canvases (WebKit on macOS) write PNG
     // in place of WebP, others (WebKit on Linux) write WebP.
     const canvas = document.createElement("canvas");
@@ -140,7 +140,7 @@ describe("renderToImage", () => {
     });
     const measured = fonts.measure(title, "40px Fixture, monospace");
     /** The title's ink across its first rows, in CSS pixels: from its first dark column to its last. */
-    const ink = async (settings: ImageSettings) => {
+    const ink = async (settings: Omit<ImageSettings, "report">) => {
       const dpi = settings.dpi ?? 96;
       const { context, width } = await read(await renderToImage(chart, settings));
       const rows = context.getImageData(0, 0, width, Math.round((60 * dpi) / 96)).data;

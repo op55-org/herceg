@@ -1167,6 +1167,7 @@ function lineFeatures(
   let paintOf: PaintReader;
   return {
     ...(reach > 0 && { inset: { x: reach, y: reach }, clearDomain }),
+    drawn: topology && ((row) => topology.drawn(row)),
     displayColors: styles.displayColors,
     ...(styles.hasKeys && { listKeys: () => styles.keys() }),
     use(t, p) {
@@ -1784,6 +1785,7 @@ function areaFeatures(
   return {
     ...(reach > 0 && { inset: { x: reach, y: reach }, clearDomain }),
     continuity: breaks,
+    drawn: continuity && ((row) => continuity.drawn(row)),
     layer: unioned && filtered ? (rows, x) => continuity!.layer(rows, x) : undefined,
     kept: spec.stack && !unioned && filtered ? (s) => continuity!.kept(s) : undefined,
     displayColors: styles.displayColors,

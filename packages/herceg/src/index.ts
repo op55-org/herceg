@@ -254,6 +254,13 @@ export type {
   XAxisConfig,
 } from "./model/model.ts";
 export { type Navigator, rangeNavigator } from "./model/navigator.ts";
+export type {
+  MarkOmissions,
+  Omission,
+  OmissionReason,
+  OmissionReport,
+  OmissionUnit,
+} from "./model/omissions.ts";
 export { type Panels, panels } from "./model/panels.ts";
 export {
   type RowSelection,
@@ -261,6 +268,7 @@ export {
   rowSelection,
   type SelectionBinding,
 } from "./model/row-selection.ts";
+export type { ReportedOutput } from "./render/export-scene.ts";
 export {
   type ChartSnapshot,
   renderToSnapshot,

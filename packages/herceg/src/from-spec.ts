@@ -3,13 +3,23 @@
 
 import { type Chart, createChart, MountedChart } from "./dom/chart.ts";
 import { type PdfExportOptions, renderToPDF } from "./pdf.ts";
+import type { ReportedOutput } from "./render/export-scene.ts";
 import { type ChartSnapshot, renderToSnapshot, type SnapshotOptions } from "./render/snapshot.ts";
-import { type StaticOptions, type SvgSettings, svgFor } from "./render/static.ts";
+import {
+  type MaybeReported,
+  type Reported,
+  type StaticOptions,
+  type SvgSettings,
+  svgFor,
+  type Unreported,
+} from "./render/static.ts";
 import { type LoadedSpec, type LoadOptions, loadSpec, type SpecBuffer } from "./spec/load.ts";
 import type { ChartSpec } from "./spec/spec.ts";
 
 export type { Fonts } from "./fonts/registry.ts";
+export type { MarkOmissions, Omission, OmissionReport } from "./model/omissions.ts";
 export type { PdfExportOptions, PdfPageOptions } from "./pdf.ts";
+export type { ReportedOutput } from "./render/export-scene.ts";
 export type { ChartSnapshot, SnapshotOptions } from "./render/snapshot.ts";
 export type { SvgSettings } from "./render/static.ts";
 export { ChartError, type ChartErrorInfo, errorInfo } from "./spec/errors.ts";
@@ -57,9 +67,24 @@ export function carryNodePositions(from: Chart, to: Chart): void {
  */
 export function specToSVG(
   spec: ChartSpec,
+  buffers?: readonly SpecBuffer[],
+  settings?: Unreported<SvgSettings>,
+): string;
+export function specToSVG(
+  spec: ChartSpec,
+  buffers: readonly SpecBuffer[] | undefined,
+  settings: Reported<SvgSettings>,
+): ReportedOutput<string>;
+export function specToSVG(
+  spec: ChartSpec,
+  buffers?: readonly SpecBuffer[],
+  settings?: MaybeReported<SvgSettings>,
+): string | ReportedOutput<string>;
+export function specToSVG(
+  spec: ChartSpec,
   buffers: readonly SpecBuffer[] = [],
-  settings: SvgSettings = {},
-): string {
+  settings: MaybeReported<SvgSettings> = {},
+): string | ReportedOutput<string> {
   const { config } = loadSpec(spec, buffers);
   return svgFor(
     "specToSVG",
@@ -95,8 +120,20 @@ export interface PdfSpec {
 /** Vector PDF of one spec or a nonempty list, one chart per page. */
 export function specToPDF(
   input: ChartSpec | PdfSpec | readonly (ChartSpec | PdfSpec)[],
-  settings: PdfExportOptions = {},
-): Uint8Array {
+  settings?: Unreported<PdfExportOptions>,
+): Uint8Array;
+export function specToPDF(
+  input: ChartSpec | PdfSpec | readonly (ChartSpec | PdfSpec)[],
+  settings: Reported<PdfExportOptions>,
+): ReportedOutput<Uint8Array>;
+export function specToPDF(
+  input: ChartSpec | PdfSpec | readonly (ChartSpec | PdfSpec)[],
+  settings?: MaybeReported<PdfExportOptions>,
+): Uint8Array | ReportedOutput<Uint8Array>;
+export function specToPDF(
+  input: ChartSpec | PdfSpec | readonly (ChartSpec | PdfSpec)[],
+  settings: MaybeReported<PdfExportOptions> = {},
+): Uint8Array | ReportedOutput<Uint8Array> {
   if (Array.isArray(settings))
     throw new TypeError(
       "specToPDF settings: expected an options object; use { spec, buffers } for sidecars",

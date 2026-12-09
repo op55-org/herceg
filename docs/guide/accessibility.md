@@ -47,11 +47,14 @@ hg.line(latency, x="time", y=["api", "web"], title="Request latency",
 ```
 
 - **The summary** gives the series count and, per series, its point count,
-  range, and last value. Heatmaps, histograms, layout marks, and others
-  write their own; color scales and size and shape keys are described
-  because their legends are drawn. Marks also say here what they leave out
-  (links to missing nodes, spokes past a radar's limit), and Python's
-  statistical charts what they computed.
+  range, and last value, of the points drawn. Heatmaps, histograms, layout
+  marks, and others write their own; color scales and size and shape keys
+  are described because their legends are drawn. It ends with what the
+  marks left out ("Not drawn: 1 row missing region; 2 rows replaced by
+  later ones."), as `getOmissions()` counts it (see [What charts leave
+  out](data.md#what-charts-leave-out)); `omissionCaption: true` shows the
+  same under the plot, which is not read again. Python's statistical
+  charts say here what they computed.
 - **Values** reached with the keyboard are announced through a polite live
   region: the cursor's series and its value, and on request every series
   the tooltip lists. The tooltip and the drawing itself are hidden from

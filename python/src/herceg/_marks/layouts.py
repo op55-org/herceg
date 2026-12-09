@@ -15,6 +15,7 @@ from .._errors import ChartError, is_number, shown, tuplable, tupled
 from .._guides import _NUMBER_FORMAT, _TIME_FORMAT, FORMS, Format, _check_format, format_spec
 from .._style import HaloOption, Look, _built, _spec, built_spec
 from .common import _check_method_options, _finite, _flag, _halo, _part_fields, _range
+from .matrices import CellReduce
 from .tooltips import Tooltip
 
 if TYPE_CHECKING:
@@ -484,6 +485,7 @@ def radar(
     *,
     fields: Sequence[str] | None = None,
     series: str | None = None,
+    reduce: CellReduce | None = None,
     data: Any = None,
     domain: tuple[float, float] | None = None,
     fill_opacity: float | None = None,
@@ -499,9 +501,12 @@ def radar(
 
     Spokes are the values of the ``category`` column, with ``value`` the
     number on each, or the distinct number columns ``fields``, each row a
-    polygon named by its ``series`` value. A later row replaces an earlier
-    one's values for the same series (and spoke); without ``series``, all
-    rows are one polygon, so with ``fields`` the last row is drawn. A radar
+    polygon named by its ``series`` value. A series' rows with a value on
+    one spoke combine by ``reduce``: ``"last"`` (the default), the last of
+    them with a value, or their ``"mean"``, ``"sum"``, ``"min"``, or
+    ``"max"``, as a heatmap's cells do; without ``series``, all rows are
+    one polygon. The rows ``"last"`` replaces are counted in what the chart
+    leaves out (``Chart.to_svg(report=True)``). A radar
     draws 3 to 100 spokes. Every spoke shares one scale: from 0 (or the
     smallest value) to a round number above the largest, or ``domain``;
     values outside it are drawn at the rim or the center. A missing value
@@ -541,6 +546,11 @@ def radar(
         if spokes > 0:
             _check_spokes(spokes, "category", f"{category!r} has")
     self._require(table, series, ("category",), "radar series")
+    if reduce not in (None, "last", "mean", "sum", "min", "max"):
+        raise ChartError(
+            'radar reduce: expected "last", "mean", "sum", "min", or "max"; '
+            f"received {shown(reduce)}"
+        )
     if fill_opacity is not None and not (
         is_number(fill_opacity) and not isinstance(fill_opacity, bool) and 0 <= fill_opacity <= 1
     ):
@@ -555,6 +565,7 @@ def radar(
             "value": value,
             "fields": list(fields) if fields is not None else None,
             "series": series,
+            "reduce": reduce,
             "domain": _range(domain, "radar domain"),
             "fillOpacity": fraction_option(fill_opacity, "radar fill_opacity"),
             "points": _flag(points, "radar points"),

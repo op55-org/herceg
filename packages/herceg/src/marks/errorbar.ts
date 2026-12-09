@@ -290,6 +290,10 @@ export class ErrorBarMark implements Mark<Frozen<ErrorBarSpec>> {
     return this.#rows;
   }
 
+  get along(): "x" | "y" {
+    return this.horizontal ? "y" : "x";
+  }
+
   channelKind(axis: "x" | "y") {
     if (offAxis(this.bound, axis)) return undefined;
     if ((axis === "y") === this.horizontal) return this.table.kind(this.#position);

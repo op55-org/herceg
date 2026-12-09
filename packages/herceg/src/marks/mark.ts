@@ -17,6 +17,7 @@ import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendPart } from "../model/legend.ts";
 import type { Membership } from "../model/memberships.ts";
 import type { Nearest } from "../model/nearest.ts";
+import type { Tally } from "../model/omissions.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { TIME_UNIT_MS, type TimeUnit } from "../scale/time.ts";
 import type { Geometry, Rect } from "../scene/scene.ts";
@@ -145,6 +146,11 @@ export interface BandContext {
   paint: PaintReader;
   /** The marks' compiled features, when the chart draws any (see model/features.ts). */
   features?: CompiledFeatures | undefined;
+  /**
+   * The chart's breaks of a time x axis, in its zone: rows a mark places
+   * in cells along x leave out what they hide before any panel draws them.
+   */
+  breaks?: Breaks | undefined;
 }
 
 /**
@@ -327,7 +333,13 @@ export function rowBuffer(
 export interface SummaryContext {
   format: AxisFormat;
   locale: string | undefined;
-  log: boolean;
+  /**
+   * The scales the first panel drawing the mark places it with: which
+   * values a log axis cannot place, and times breaks leave out, are not
+   * represented, as what the mark leaves out counts them.
+   */
+  x: PositionScale | undefined;
+  y: PositionScale | undefined;
   /**
    * The chart's bands, which band indices in series name: summaries read
    * series' parts across panels, whose own categories place them apart,
@@ -616,6 +628,27 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
    * item, are not wide.
    */
   readonly wide?: boolean;
+  /**
+   * The axis of a series mark's positions where not x: bars and error
+   * bars along y, and lines and areas with `orient: "y"`. The chart reads their rows along
+   * it for the text alternative and what they leave out (model/omissions.ts).
+   */
+  readonly along?: "x" | "y";
+  /** Number fields of its table a row needs a value of to be drawn, besides its place and value (a point's size). */
+  readonly requires?: readonly string[] | undefined;
+  /**
+   * For marks whose series summarize rows or draw them other than
+   * `readRows` reads them (bins, boxes, cells, candles): counts into
+   * `tally` what its series' parts in a panel (`parts`) leave out, as
+   * drawn on `frame`.
+   */
+  omissions?(parts: readonly Series[], frame: Frame, tally: Tally): void;
+  /**
+   * For marks drawing rows their own way (custom marks): what they leave
+   * out is theirs to say, so a report of none is no promise that every
+   * row was drawn (`MarkOmissions.unreported`).
+   */
+  readonly unreported?: true;
   /**
    * For marks whose items aggregate rows (bins, boxes, cells, tree nodes):
    * what the item keyed `key` groups by on the mark's table (its position's
