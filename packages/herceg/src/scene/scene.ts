@@ -114,9 +114,42 @@ export interface Geometry {
   readonly of?: string | undefined;
 }
 
+/**
+ * The rectangles geometry cut to `panel`'s plot is cut to: with insets over
+ * it, the parts they leave visible; else its plot, with room for strokes.
+ */
+export function plotCuts(panel: Panel): readonly Rect[] {
+  return panel.visible ?? [panel.clip ?? panel.plot];
+}
+
 /** What a geometry is cut to: its mark's `clip`, or its drawing's default. */
 export function clipOf(geometry: Geometry): Clip {
   return geometry.clip ?? geometry.draw.defaultClip ?? "plot";
+}
+
+/**
+ * Half the widest stroke of `geometry` cut to the plot (lines and their
+ * runs, outlined areas, segments, rules, bars' edges): how far it reaches
+ * past the places of its rows.
+ */
+export function strokeReach(geometry: readonly Geometry[]): number {
+  let widest = 0;
+  for (const g of geometry) {
+    if (clipOf(g) !== "plot") continue;
+    const { kind } = g;
+    const stroked = g as Geometry & { stroke?: string | null; strokeWidth?: number };
+    const width =
+      kind === "line" ||
+      kind === "segments" ||
+      kind === "rule" ||
+      (kind === "area" && stroked.stroke)
+        ? stroked.strokeWidth!
+        : kind === "rect"
+          ? ((g as RectGeometry).edge?.width ?? 0)
+          : 0;
+    widest = Math.max(widest, width);
+  }
+  return widest / 2;
 }
 
 /** One SVG element: its tag and attribute values (unescaped). */
@@ -636,6 +669,22 @@ export interface RasterGeometry extends Geometry {
    * drew it.
    */
   source?: RasterSource | undefined;
+  /**
+   * The cells the image shows, as rectangles, where few enough stand in
+   * the plot (marks/heatmap-raster.ts `cellShapes`): what SVG and PDF draw
+   * in place of the image, found when first asked for. Canvas draws the
+   * image.
+   */
+  cells?: (() => RasterCells | undefined) | undefined;
+}
+
+/** A heatmap's cells as rectangles: each one's exact box and the color it shows. */
+export interface RasterCells {
+  readonly count: number;
+  /** x0, y0, x1, y1 of each cell, in CSS pixels. */
+  readonly boxes: Float64Array;
+  /** RGBA bytes of each cell's color. */
+  readonly colors: Uint8ClampedArray<ArrayBuffer>;
 }
 
 /**
@@ -1448,6 +1497,12 @@ export interface Panel {
   key: string;
   /** Area inside the axes, where data is clipped. */
   plot: Rect;
+  /**
+   * What geometry cut to the plot is cut to, where it differs from the
+   * plot: the plot reaching past its fitted axes' ends by half the widest
+   * stroke, so strokes on the data's extremes draw whole.
+   */
+  clip?: Rect | undefined;
   /**
    * The plot's background, drawn under the grid lines, and its border,
    * drawn over the data; undefined when it has neither.

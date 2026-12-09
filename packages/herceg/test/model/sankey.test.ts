@@ -2,11 +2,15 @@ import { describe, expect, it } from "vitest";
 import { category } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
+import { gauge } from "../../src/marks/gauge.ts";
+import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
 import { bandTop, sankey } from "../../src/marks/sankey.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { type ChartConfig, ChartModel, type ItemInspection } from "../../src/model/model.ts";
+import { panels } from "../../src/model/panels.ts";
 import { renderToPDF } from "../../src/pdf.ts";
+import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type {
   PathShape,
@@ -17,6 +21,7 @@ import type {
 } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
+import { LIGHT } from "../../src/theme.ts";
 import { legendOf } from "../helpers/guides.ts";
 
 // Coal and gas feed electricity, homes, and industry; electricity loses some.
@@ -305,5 +310,93 @@ describe("sankey", () => {
       "marks[0].nodeWidth: expected a positive number",
     );
     expect(bad({ source: "from", target: "to", sort: "size" })).toThrow('"input" or "value"');
+  });
+});
+
+describe("sankey colors", () => {
+  // Novi's example: the bars and the nodes of the same names, one color scale.
+  const color = {
+    type: "ordinal" as const,
+    domain: ["a", "b", "c"],
+    map: { a: "#111111", b: "#222222", c: "#333333" },
+  };
+  const flows = table({
+    from: category(["a", "a", "b"]),
+    to: category(["b", "c", "c"]),
+    n: [5, 3, 2],
+  });
+  const fillsOf = (config: ChartConfig) => {
+    const model = new ChartModel(config, undefined, staticCompilers());
+    model.setSize(480, 300, 1);
+    const scene = model.scene(estimateText);
+    const fills = nodes(scene).map((m) => m.fill);
+    return { fills, legend: legendOf(scene), model };
+  };
+
+  it("colors nodes by name through a declared color scale, a target-only node included", () => {
+    const { fills, legend } = fillsOf({
+      scales: { color },
+      marks: [sankey(flows, { source: "from", target: "to", value: "n" })],
+    });
+    expect(new Set(fills)).toEqual(new Set(["#111111", "#222222", "#333333"]));
+    // The scale lists nothing for the diagram: nodes are named beside them.
+    expect(legend).toEqual([]);
+  });
+
+  it("gives names outside the scale's map the palette, sources' first", () => {
+    const { fills } = fillsOf({
+      scales: { color: { type: "ordinal", map: { c: "#333333" } } },
+      marks: [sankey(flows, { source: "from", target: "to", value: "n" })],
+    });
+    // a and b are read first, from the sources, and take the palette's first colors.
+    expect(fills).toEqual(expect.arrayContaining([LIGHT.palette[0], LIGHT.palette[1], "#333333"]));
+  });
+
+  it("keeps the palette in reading order without a declared scale", () => {
+    const { fills } = fillsOf({
+      marks: [sankey(flows, { source: "from", target: "to", value: "n" })],
+    });
+    expect(fills).not.toContain("#111111");
+  });
+});
+
+describe("a color scale no mark reads", () => {
+  const color = { type: "ordinal" as const, map: { a: "#111111" } };
+  const flows = table({ from: category(["a"]), to: category(["b"]), n: [1] });
+  const dial = table({ v: [3] });
+  const config = (marks: ChartConfig["marks"]): ChartConfig => ({ scales: { color }, marks });
+
+  it("is refused, as a projection without maps is", () => {
+    const heat = table({ x: category(["a", "b"]), y: category(["c", "d"]), v: [1, 2] });
+    for (const marks of [
+      [heatmap(heat, { x: "x", y: "y", color: "v" })],
+      [gauge(dial, { value: "v" })],
+    ])
+      expect(() => renderToSVG({ width: 300, height: 200, ...config(marks) })).toThrow(
+        "chart scales.color: no mark of the chart colors by it",
+      );
+    let error: unknown;
+    try {
+      renderToSVG({ width: 300, height: 200, ...config([gauge(dial, { value: "v" })]) });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toMatchObject({ code: "invalid-option", path: "scales.color" });
+  });
+
+  it("is read by series, items, and nodes, beside marks that read none", () => {
+    const rows = table({ x: [0, 1], v: [1, 2] });
+    for (const marks of [
+      [line(rows, { x: "x", y: "v", panel: "main" }), gauge(dial, { value: "v", panel: "g" })],
+      [sankey(flows, { source: "from", target: "to", value: "n" })],
+    ])
+      expect(() =>
+        renderToSVG({
+          width: 300,
+          height: 200,
+          ...config(marks),
+          ...(marks.length > 1 && { panels: panels([{ id: "main" }, { id: "g" }]) }),
+        }),
+      ).not.toThrow();
   });
 });

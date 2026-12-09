@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { category } from "../src/data/column.ts";
+import { table } from "../src/data/table.ts";
+import { bar } from "../src/marks/bar.ts";
 import { NO_PAGE } from "../src/render/fallbacks.ts";
+import { renderToSVG } from "../src/render/static.ts";
 import { isLightColor } from "../src/scale/color.ts";
-import { resolveTheme, themeReadsPage } from "../src/theme.ts";
+import { resolveTheme, themePalettes, themeReadsPage } from "../src/theme.ts";
 
 describe("resolveTheme", () => {
   it("gives named themes surfaces of their own and keeps auto transparent", () => {
@@ -224,5 +228,40 @@ describe("role styles", () => {
     expect(theme.style.bar.radius).toBe(0);
     expect(theme.style.title.background).toEqual({ fill: "#fafafa" });
     expect(theme.style.title.padding).toEqual([0, 0, 0, 4]);
+  });
+});
+
+describe("themePalettes", () => {
+  it("are the colors charts of each built-in theme give their series, in order", () => {
+    // Nine series, so the palette's colors come round again.
+    const names = Array.from({ length: 9 }, (_, i) => `s${i}`);
+    const data = table({ x: names.map(() => 0), v: names.map((_, i) => i), s: category(names) });
+    for (const [name, palette] of Object.entries(themePalettes)) {
+      const svg = renderToSVG({
+        width: 400,
+        height: 200,
+        theme: name as keyof typeof themePalettes,
+        marks: [bar(data, { x: "s", y: "v", color: "s" })],
+      });
+      const swatches = [
+        ...svg.matchAll(
+          /<rect x="[^"]*" y="[^"]*" width="10" height="10" rx="2" fill="(#[0-9a-f]{6})"/g,
+        ),
+      ];
+      expect([name, swatches.map((m) => m[1])]).toEqual([
+        name,
+        names.map((_, i) => palette[i % palette.length]),
+      ]);
+      expect(resolveTheme(name as keyof typeof themePalettes).palette).toEqual(palette);
+    }
+    // "auto" takes light's or dark's, as the page is.
+    expect(resolveTheme("auto").palette).toEqual(themePalettes.light);
+    expect(resolveTheme("auto", { dark: true }).palette).toEqual(themePalettes.dark);
+  });
+
+  it("are read-only, so that no application changes every chart's colors", () => {
+    expect(Object.isFrozen(themePalettes)).toBe(true);
+    for (const palette of Object.values(themePalettes)) expect(Object.isFrozen(palette)).toBe(true);
+    expect(() => (themePalettes.light as string[]).push("#000000")).toThrow(TypeError);
   });
 });

@@ -134,7 +134,7 @@ it("category cache validity preserves row append fast paths", () => {
       totals?: Float64Array,
     ) => offsetLayers(tops, bases, "center", "input", positions, totals),
   );
-  const stack = new RowStack("sum", { offset: { resolve } });
+  const stack = new RowStack("area", { offset: { resolve } });
   const places = ["A", "B", "C"];
   const update = (mapping = places) =>
     stack.update(data, [data.numbers("a"), data.numbers("b")], "11", data.numbers("t"), mapping);

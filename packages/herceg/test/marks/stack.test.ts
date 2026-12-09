@@ -16,8 +16,8 @@ function expected(kind: StackKind, layers: (number[] | undefined)[], length: num
       const value = values ? values[row]! : 0;
       if (!Number.isFinite(value)) {
         tops[l]![row] = Number.NaN;
-        bases[l]![row] = kind === "signed" ? Number.NaN : up;
-      } else if (kind === "signed" && value < 0) {
+        bases[l]![row] = kind === "bar" ? Number.NaN : up;
+      } else if (value < 0) {
         bases[l]![row] = down;
         down += value;
         tops[l]![row] = down;
@@ -38,13 +38,13 @@ function check(kind: StackKind, stack: StackedLayers, layers: (number[] | undefi
     expect(Array.from(top)).toEqual(want.tops[l]);
   });
   stack.bases.forEach((base, l) => {
-    if (kind === "sum" && l === 0) expect(base).toBeUndefined();
+    if (kind === "area" && l === 0) expect(base).toBeUndefined();
     else expect(Array.from(base!)).toEqual(want.bases[l]);
   });
 }
 
 describe("row stacks", () => {
-  for (const kind of ["sum", "signed"] as const) {
+  for (const kind of ["area", "bar"] as const) {
     it(`stay equal to a fresh ${kind} stack through appends, drops, and changes`, () => {
       let next = 0;
       const value = (layer: number) => {
@@ -101,7 +101,7 @@ describe("row stacks", () => {
           i % 9973 === 0 ? Number.NaN : 1 + Math.sin(i / 50 + phase),
         );
       const data = table({ a: wave(length, 0), b: wave(length, 1) }, { maxRows: length });
-      const stack = new RowStack("sum", {
+      const stack = new RowStack("area", {
         indexed: true,
         ...(offset !== true && {
           offset: {
@@ -150,7 +150,7 @@ describe("row stacks", () => {
       };
       verify();
       // Stacks that do not ask for indexes get none.
-      expect(new RowStack("sum").update(data, layers(), "11").indexes).toBeUndefined();
+      expect(new RowStack("area").update(data, layers(), "11").indexes).toBeUndefined();
       // Appends that drop rows from the front, then enough to move the buffers.
       for (const count of [10, 5000, 100_000, 200_000]) {
         data.append({ a: wave(count, 2), b: wave(count, 3) });

@@ -171,7 +171,9 @@ describe("2D histograms", () => {
       ],
     });
     const svg = renderToSVG({ ...loaded.config, width: 300, height: 200 });
-    expect(svg).toContain("<image");
+    // Its few cells as rectangles.
+    expect(svg).toContain('<g shape-rendering="crispEdges"><rect ');
+    expect(svg).not.toContain("<image");
     // Bins for each axis may leave either, or both, to its default.
     const defaults = loadSpec({
       data: { t: { columns: { x: [1, 2, 3, 4], y: [4, 3, 2, 1] } } },

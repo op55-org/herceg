@@ -5,18 +5,18 @@ import type { fillLayers } from "./stack-offset.ts";
 import { INDEXED_POINTS } from "./trace.ts";
 
 /**
- * How layers stack: "sum" adds every value to the running total, a missing
- * value counting as zero for the layers above (areas); "signed" stacks
- * positive values up and negative ones down from zero, and missing values
- * leave no segment (bars).
+ * Whose layers stack. Both stack positive values up and negative ones down
+ * from zero, at each row. A missing value draws nothing: in an "area"
+ * stack it stands at the positive total, counting as zero there, so that
+ * the layer's edges break at it; in a "bar" stack it has no base.
  */
-export type StackKind = "sum" | "signed";
+export type StackKind = "area" | "bar";
 
 /** Each layer's tops and bases, row by row: views valid until the next update. */
 export interface StackedLayers {
   /** Top of each layer; NaN where the layer draws nothing. */
   tops: Float64Array[];
-  /** Bottom of each layer; for "sum" stacks the first has none (zero). */
+  /** Bottom of each layer; for "area" stacks the first has none (zero, as it always is). */
   bases: (Float64Array | undefined)[];
   /** Layer indices in geometric order. */
   order?: readonly number[];
@@ -233,7 +233,7 @@ export class RowStack {
     }
     this.#places = places;
     const view = (buffer: Float64Array) => buffer.subarray(this.#start, this.#start + this.#length);
-    const first = this.#kind === "sum" && !this.#offset ? 0 : -1;
+    const first = this.#kind === "area" && !this.#offset ? 0 : -1;
     return {
       order: this.#layerOrder,
       totals: this.#totals && view(this.#totals),
@@ -417,18 +417,15 @@ export class RowStack {
       );
       return;
     }
-    const signed = this.#kind === "signed";
+    const bar = this.#kind === "bar";
     // Rebuilds of long stacks use scratch as long as the table, which is
     // not kept; streaming ticks reuse a short one.
     const up = this.#up.length >= count ? this.#up.fill(0, 0, count) : new Float64Array(count);
-    const down = !signed
-      ? up
-      : this.#down.length >= count
-        ? this.#down.fill(0, 0, count)
-        : new Float64Array(count);
+    const down =
+      this.#down.length >= count ? this.#down.fill(0, 0, count) : new Float64Array(count);
     if (count <= RETAINED) {
       this.#up = up;
-      if (signed) this.#down = down;
+      this.#down = down;
     }
     layers.forEach((values, l) => {
       const top = this.#tops[l]!;
@@ -438,10 +435,10 @@ export class RowStack {
         const value = values ? values[from + i]! : 0;
         if (!Number.isFinite(value)) {
           top[p] = Number.NaN;
-          base[p] = signed ? Number.NaN : up[i]!;
+          base[p] = bar ? Number.NaN : up[i]!;
           continue;
         }
-        if (signed && value < 0) {
+        if (value < 0) {
           base[p] = down[i]!;
           down[i]! += value;
           top[p] = down[i]!;

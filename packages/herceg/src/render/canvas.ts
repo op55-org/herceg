@@ -10,6 +10,7 @@ import {
   type CloudOptions,
   clipOf,
   type Panel,
+  plotCuts,
   type RasterGeometry,
   type Rect,
   type Scene,
@@ -89,7 +90,7 @@ export function paintCanvas(
       const clip = clipOf(mark);
       // Cut to the plot (where insets over it leave it visible), or for
       // the rest, off those insets; the canvas' edges cut it anyway.
-      const rects = clip === "plot" ? (visible ?? [plot]) : keep;
+      const rects = clip === "plot" ? plotCuts(panel) : keep;
       context.save();
       if (rects) {
         context.beginPath();

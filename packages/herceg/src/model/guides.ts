@@ -197,6 +197,12 @@ export interface CompiledGuides {
     keys: readonly string[],
     labels: readonly string[],
   ) => readonly string[] | undefined;
+  /**
+   * `values` of category field `field` (a facet's) as the displays of the
+   * fields of that name write them, where they agree; undefined where
+   * values are written as they are.
+   */
+  readonly values: (field: string, values: readonly string[]) => readonly string[] | undefined;
   /** The chart's position scales of its own, where `scales` names any (guides/positions.ts). */
   readonly scales?: CompiledScales | undefined;
   /**
@@ -255,6 +261,8 @@ export interface MarkRoom {
 export interface OwnScales {
   /** Each panel's instance of scale `name`, as its scope says; undefined for a name the chart has no scale of. */
   groupOf(name: string): readonly number[] | undefined;
+  /** The names of those whose domain is given rather than fitted to what their marks draw. */
+  readonly set: readonly string[];
   /** Scale `name` along `axis` over panel `i`'s `plot`. */
   scale(name: string, axis: "x" | "y", i: number, plot: Rect): PositionScale;
   /**

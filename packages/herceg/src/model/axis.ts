@@ -51,6 +51,18 @@ export interface AxisPlan {
    * any of them are unpadded.
    */
   padded?: number | undefined;
+  /**
+   * Whether its domain was fitted to what its marks draw, neither set nor
+   * viewed: nothing drawn lies past its ends but strokes and glyphs
+   * reaching over them.
+   */
+  fitted?: boolean | undefined;
+  /**
+   * A band axis' every band as written, its fields' display text where
+   * they agree on it (`labels` holds its ticks'), for axes labeling every
+   * band.
+   */
+  texts?: readonly string[] | undefined;
 }
 
 export interface AxisContext {
@@ -485,5 +497,5 @@ export function planBandAxis(
   const every = Math.max(1, Math.ceil((size + 6) / Math.max(1e-9, Math.abs(scale.step))));
   const ticks: number[] = [];
   for (let i = 0; i < categories.length; i += every) ticks.push(i);
-  return { scale, ticks, labels: ticks.map((i) => bands.texts[i]!) };
+  return { scale, ticks, labels: ticks.map((i) => bands.texts[i]!), texts: bands.texts };
 }

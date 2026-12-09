@@ -431,6 +431,11 @@ export class Point3DMark implements Layer3D {
       const code = column ? column.codes[row]! : -1;
       return code >= 0 ? column!.dictionary[code]! : undefined;
     };
+    // Names as the fields' displays write them, where the chart has any.
+    const fieldText = frame.features?.fields?.items(table);
+    const [nameText, groupText] = [spec.labelField, spec.series].map((field) =>
+      field === undefined ? undefined : fieldText?.value(field),
+    );
     const item = (i: number): LayoutItem => {
       const row = rows[i]!;
       const values = [xs![row]!, ys![row]!, zs![row]!];
@@ -459,7 +464,10 @@ export class Point3DMark implements Layer3D {
       const [px, py] = [Math.fround(out[0]!), Math.fround(out[1]!)];
       return {
         key: JSON.stringify([id, table.identity(row)]),
-        label: name ?? group ?? `${spec.label ?? "Point"} ${offset + row + 1}`,
+        label:
+          (name !== undefined ? (nameText?.(name) ?? name) : undefined) ??
+          (group !== undefined ? (groupText?.(group) ?? group) : undefined) ??
+          `${spec.label ?? "Point"} ${offset + row + 1}`,
         color:
           tones && scale
             ? scale.color(tones[row]!)

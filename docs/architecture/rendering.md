@@ -380,6 +380,17 @@ Heatmaps and 2D histograms rasterize into an RGBA image (colors from a
 lookup table) that renderers stretch over the cells in view: Canvas with
 `drawImage`, SVG as an embedded PNG (the browser's canvas encodes it;
 `renderToSVG` uses a small bundled encoder only server bundles include).
+SVG and PDF draw a raster of at most `SHAPED_CELLS` (4,096) cells with a
+value in the plot as rectangles instead (`RasterGeometry.cells`,
+`cellShapes` in `marks/heatmap-raster.ts`): each cell between its exact
+edges, in the color the image gives it (its last row's value, through the
+same `write`), found when a renderer first asks and kept with the image.
+Selection looks recolor them as they recolor the pixels, dimming fades
+them as it fades the image, and value transitions blend their colors
+where both scenes draw the same rectangles (else their frames draw the
+image). SVG writes them in a `shape-rendering="crispEdges"` group, each
+edge rounded once so neighbors meet; PDF fills the cells of one color as
+one path.
 Placement is decided per frame along each axis
 (`marks/heatmap-raster.ts`), in buffers kept between frames, one value per
 band or cell, never per table row.

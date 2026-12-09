@@ -93,6 +93,19 @@ const ref = (dictionary: string, key: string): number => {
  * Reads a PDF strictly: header, cross-reference offsets, every object's
  * framing, stream lengths and compression, and the references between objects.
  */
+/**
+ * A heatmap's cells, 64 to a row, 0 and 1 in turn as a checkerboard's: more
+ * than 4,096 of them are drawn as an image, fewer as rectangles. `missing`
+ * leaves the value of the last cell of the first row out.
+ */
+function heatmapGrid(count: number, missing = false) {
+  const x = Array.from({ length: count }, (_, i) => i % 64);
+  const y = Array.from({ length: count }, (_, i) => Math.floor(i / 64));
+  const v: (number | null)[] = x.map((c, i) => (c + y[i]!) % 2);
+  if (missing) v[63] = null;
+  return { x, y, v };
+}
+
 function readPdf(bytes: Uint8Array): ParsedPdf {
   const text = Buffer.from(bytes).toString("latin1");
   expect(text.startsWith("%PDF-1.4\n%âãÏÓ\n")).toBe(true);
@@ -748,13 +761,7 @@ describe("renderToPDF", () => {
           width: 300,
           height: 200,
           title: "Heatmap (EMC)",
-          marks: [
-            heatmap(table({ x: [0, 1], y: [0, 0], v: [1, null] }), {
-              x: "x",
-              y: "y",
-              color: "v",
-            }),
-          ],
+          marks: [heatmap(table(heatmapGrid(64 * 65, true)), { x: "x", y: "y", color: "v" })],
           theme: { style: { text: { font: "Fixture" } } },
           ...(embedded && { fonts: prepareFonts(embeddedFonts) }),
         }),
@@ -1207,20 +1214,59 @@ describe("renderToPDF", () => {
     expect(pdf.content.match(/0 0 0 RG 1 w 0 J 1 j\n/g)).toHaveLength(2);
   });
 
+  it("draws heatmaps of at most 4,096 cells as rectangles, each in its color, and more as an image", () => {
+    const render = (count: number, missing = false) =>
+      readPdf(
+        renderToPDF({
+          width: 400,
+          height: 300,
+          locale: "en-US",
+          marks: [heatmap(table(heatmapGrid(count, missing)), { x: "x", y: "y", color: "v" })],
+        }),
+      );
+    // A path of four corners for each cell, those of one color filled together.
+    const corners = /[\d.-]+ [\d.-]+ m\n(?:[\d.-]+ [\d.-]+ l\n){3}h\n/g;
+    const shapes = render(4096);
+    expect(shapes.content).not.toContain(" Do");
+    expect(shapes.content.match(corners)).toHaveLength(4096);
+    // One past: an image, and no cell's path.
+    const image = render(4097);
+    expect(image.content).toContain("/Im1 Do");
+    expect(image.content.match(corners)).toBeNull();
+    // A missing cell draws nothing.
+    expect(render(4096, true).content.match(corners)).toHaveLength(4095);
+    // Each cell's color is the image's for it: the first cell (bottom left,
+    // as bands of numbers run up) in the ramp's first color.
+    const two = readPdf(
+      renderToPDF({
+        width: 300,
+        height: 200,
+        legend: false,
+        marks: [
+          heatmap(table({ x: [0, 1], y: [0, 0], v: [1, 2] }), { x: "x", y: "y", color: "v" }),
+        ],
+      }),
+    );
+    const [low] = cssColor(LIGHT.sequential[0]!)!;
+    expect(two.content).toContain(`${num(low / 255, 3)} `);
+    expect(two.content.match(corners)).toHaveLength(2);
+  });
+
   it("embeds heatmaps as compressed images, with a soft mask for missing cells", () => {
-    const render = (x: number[], y: number[], v: (number | null)[]) =>
+    // More cells than are drawn as rectangles.
+    const render = (cells: ReturnType<typeof heatmapGrid>) =>
       readPdf(
         renderToPDF({
           width: 300,
           height: 200,
           locale: "en-US",
-          marks: [heatmap(table({ x, y, v }), { x: "x", y: "y", color: "v" })],
+          marks: [heatmap(table(cells), { x: "x", y: "y", color: "v" })],
         }),
       );
     const size = (dictionary: string) =>
       /\/Width (\d+) \/Height (\d+)/.exec(dictionary)!.slice(1).map(Number) as [number, number];
 
-    const full = render([0, 1, 0, 1], [0, 0, 1, 1], [1, 2, 3, 4]);
+    const full = render(heatmapGrid(64 * 65));
     const image = full.objects.get(ref(full.page, "Im1"))!;
     expect(image.dictionary).toMatch(
       /\/Subtype \/Image \/Width \d+ \/Height \d+ \/BitsPerComponent 8 \/Interpolate false \/ColorSpace \/DeviceRGB \/Filter \/FlateDecode/,
@@ -1232,13 +1278,14 @@ describe("renderToPDF", () => {
     // Cells wider than a pixel repeat their pixel about twice per CSS pixel,
     // so viewers that smooth images blur only cell edges.
     const [width, height] = size(image.dictionary);
-    expect(width).toBe(2 * Math.ceil((Number(placed![1]) / 2) * 2));
-    expect(height).toBe(2 * Math.ceil((Number(placed![2]) / 2) * 2));
+    const across = Math.ceil((Number(placed![1]) / 64) * 2);
+    const down = Math.ceil((Number(placed![2]) / 65) * 2);
+    expect([width, height]).toEqual([64 * across, 65 * down]);
     expect(image.stream).toHaveLength(width * height * 3);
     const pixel = (x: number, y: number) =>
       [...image.stream!.subarray((y * width + x) * 3, (y * width + x) * 3 + 3)].join(",");
-    expect(pixel(0, 0)).toBe(pixel(width / 2 - 1, height / 2 - 1));
-    expect(pixel(0, 0)).not.toBe(pixel(width / 2, 0));
+    expect(pixel(0, 0)).toBe(pixel(across - 1, down - 1));
+    expect(pixel(0, 0)).not.toBe(pixel(across, 0));
     // The color legend's ramp is an axial shading clipped to a rounded rectangle.
     expect(full.content).toMatch(/W n \/Sh1 sh Q/);
     const shading = full.objects.get(ref(full.page, "Sh1"))!.dictionary;
@@ -1246,7 +1293,7 @@ describe("renderToPDF", () => {
     expect(shading).toContain("/FunctionType 3");
 
     // The missing cell is bottom right: bands of numbers run bottom to top.
-    const gaps = render([0, 1, 0, 1], [0, 0, 1, 1], [1, null, 3, 4]);
+    const gaps = render(heatmapGrid(64 * 65, true));
     const masked = gaps.objects.get(ref(gaps.page, "Im1"))!;
     const mask = gaps.objects.get(ref(masked.dictionary, "SMask"))!;
     expect(mask.dictionary).toContain("/ColorSpace /DeviceGray");
@@ -1258,18 +1305,18 @@ describe("renderToPDF", () => {
 
     // Cells narrower than a pixel stay one pixel each, up to two per CSS
     // pixel; past that, pixels show blocks of cells.
-    const imageWidth = (count: number) => {
-      const columns = Array.from({ length: count }, (_, i) => i);
-      const pdf = render(
-        columns,
-        columns.map(() => 0),
-        columns,
+    const widths = (count: number, rows: number) => {
+      const x = Array.from({ length: count * rows }, (_, i) => i % count);
+      const y = Array.from({ length: count * rows }, (_, i) => Math.floor(i / count));
+      const pdf = render({ x, y, v: x });
+      const plot = Number(
+        /q ([\d.]+) 0 0 -[\d.]+ [\d.]+ [\d.]+ cm \/Im1 Do Q/.exec(pdf.content)![1],
       );
-      return size(pdf.objects.get(ref(pdf.page, "Im1"))!.dictionary)[0];
+      return [size(pdf.objects.get(ref(pdf.page, "Im1"))!.dictionary)[0], plot];
     };
-    const plotWidth = Number(placed![1]);
-    expect(imageWidth(400)).toBe(400);
-    expect(imageWidth(1000)).toBe(Math.floor(plotWidth * 2));
+    expect(widths(400, 11)[0]).toBe(400);
+    const [wide, plotWidth] = widths(1000, 5);
+    expect(wide).toBe(Math.floor(plotWidth! * 2));
   });
 
   it("keeps repeated heatmap images within their pixel budget", () => {
@@ -1355,13 +1402,14 @@ describe("renderToPDF", () => {
     const svg = renderToSVG(options);
     const { content } = readPdf(renderToPDF(options));
     // The plot ends 30 px and the chart's 2 px of padding above the bottom, in
-    // both (across, PDF's Helvetica measures the y labels a little apart).
+    // both (across, PDF's Helvetica measures the y labels a little apart);
+    // its clip reaches past it by half the line's 2 px stroke.
     const [, top, , height] =
       /<clipPath[^>]*><rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/
         .exec(svg)!
         .slice(1)
         .map(Number);
-    expect(top! + height!).toBe(300 - 2 - 30);
+    expect(top! + height!).toBe(300 - 2 - 30 + 1);
     const plots = [...content.matchAll(/([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) re W n/g)].map(
       (match) => [Number(match[2]), Number(match[4])],
     );
@@ -1528,7 +1576,8 @@ describe("PDF embedded Unicode fonts", () => {
     const cids = shown[2]!.match(/.{4}/g)!.map((cid) => Number.parseInt(cid, 16));
     const drawnWidth =
       (cids.reduce((sum, cid) => sum + widths[cid - 1]!, 0) * Number(shown[1])) / 1000;
-    const room = Number(/q [\d.]+ [\d.]+ ([\d.]+) [\d.]+ re W n/.exec(pdf.content)![1]);
+    // The plot's width: its clip reaches 1 px past each side, for the line's stroke.
+    const room = Number(/q [\d.]+ [\d.]+ ([\d.]+) [\d.]+ re W n/.exec(pdf.content)![1]) - 2;
     expect(resolver().measure(label, "12px Fixture")).toBeLessThanOrEqual(room);
     expect(resolver().measure(label, "600 12px Fixture")).toBeGreaterThan(room);
     expect(drawnWidth).toBeLessThanOrEqual(room);
@@ -2746,9 +2795,7 @@ describe("PDF documents", () => {
       width: 300,
       height: 500,
       title: "Page two",
-      marks: [
-        heatmap(table({ x: [0, 1], y: [0, 0], v: [1, null] }), { x: "x", y: "y", color: "v" }),
-      ],
+      marks: [heatmap(table(heatmapGrid(64 * 65, true)), { x: "x", y: "y", color: "v" })],
     };
     const pdf = readPdf(renderToPDF([options, cells], { title: "Report", language: "fr-FR" }));
     expect(pdf.pages).toHaveLength(2);

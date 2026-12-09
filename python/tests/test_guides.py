@@ -295,12 +295,14 @@ def test_legend_room_lines_plots_up_and_is_refused_inside():
 
 
 def plot_of(chart: hg.Chart) -> tuple[float, float, float, float]:
-    """The first plot's clip rectangle in the chart's static SVG: x, y, width, height."""
+    """The first plot in the chart's static SVG, x, y, width, height: its clip
+    rectangle less the 1 px the clip keeps past each fitted end for half a
+    line's 2 px stroke."""
     root = ET.fromstring(chart.to_svg())
     rect = root.find(".//{http://www.w3.org/2000/svg}clipPath/{http://www.w3.org/2000/svg}rect")
     assert rect is not None
     x, y, width, height = (float(rect.attrib[name]) for name in ("x", "y", "width", "height"))
-    return x, y, width, height
+    return x + 1, y + 1, width - 2, height - 2
 
 
 @pytest.mark.contract("axis.short-forms.python")

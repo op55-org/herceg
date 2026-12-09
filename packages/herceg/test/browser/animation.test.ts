@@ -966,9 +966,10 @@ describe("value transitions", () => {
       const moving = await mount({ animation: VALUES, renderer, marks: marks() });
       const still = await mount({ animation: false, renderer, marks: marks() });
       await controlTime();
+      // SVG draws so few cells as rectangles, each in its color.
       const drawn = (chart: Chart) =>
         renderer === "svg"
-          ? (chart.root.querySelector('[data-kind="raster"]')?.getAttribute("href") ?? "")
+          ? (chart.root.querySelector('[data-kind="raster"]')?.innerHTML ?? "")
           : chart.root.querySelector("canvas")!.toDataURL();
       const before = drawn(moving);
       data.set("v", 0, 4);

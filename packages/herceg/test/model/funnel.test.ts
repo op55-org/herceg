@@ -6,6 +6,7 @@ import { funnel } from "../../src/marks/funnel.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { type ChartConfig, ChartModel, type ItemInspection } from "../../src/model/model.ts";
 import { renderToPDF } from "../../src/pdf.ts";
+import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type {
   PathShape,
@@ -15,6 +16,7 @@ import type {
   TextGeometry,
 } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
+import { LIGHT } from "../../src/theme.ts";
 import { legendOf } from "../helpers/guides.ts";
 
 const signups = table({
@@ -236,5 +238,77 @@ describe("funnel", () => {
     expect(load({ sort: "size" })).toThrow('marks[0].sort: expected "input" or "value"');
     expect(load({ category: undefined })).toThrow("marks[0].category: required");
     expect(load({ value: "stage" })).toThrow("marks[0]: funnel value");
+  });
+});
+
+describe("funnel colors", () => {
+  const stages = table({
+    stage: category(["Visit", "Cart", "Purchase"]),
+    users: [2000, 800, 300],
+  });
+  const colored = (config: Partial<ChartConfig> = {}) => {
+    const model = new ChartModel(
+      {
+        locale: "en-US",
+        marks: [funnel(stages, { category: "stage", value: "users", color: "stage" })],
+        ...config,
+      },
+      undefined,
+      staticCompilers(),
+    );
+    model.setSize(400, 300, 1);
+    return model;
+  };
+  const fills = (scene: Scene) =>
+    marks(scene)
+      .filter((m): m is RectGeometry => m.kind === "rect" && m.key.startsWith("funnel-bars"))
+      .flatMap((m) => Array.from({ length: m.count }, () => m.fill));
+
+  it("keeps one color without color", () => {
+    const { scene } = build({ marks: [funnel(stages, { category: "stage", value: "users" })] });
+    expect(new Set(fills(scene))).toEqual(new Set([LIGHT.palette[0]]));
+    expect(legendOf(scene)).toEqual([]);
+  });
+
+  it("colors each stage through the chart's color scale, with a legend entry per stage", () => {
+    const model = colored({
+      scales: { color: { type: "ordinal", map: { Visit: "#aa0000", Purchase: "#0000aa" } } },
+    });
+    const scene = model.scene(estimateText);
+    // Cart is not in the map: it takes the palette's color of its place among the values.
+    expect(fills(scene)).toEqual(["#aa0000", LIGHT.palette[1], "#0000aa"]);
+    expect(legendOf(scene).map(({ label, color }) => [label, color])).toEqual([
+      ["Visit", "#aa0000"],
+      ["Cart", LIGHT.palette[1]],
+      ["Purchase", "#0000aa"],
+    ]);
+    // Inspection reads each stage in its color.
+    expect(model.inspectItem(model.stepItem(undefined, 1)!)!.points[0]!.color).toBe("#aa0000");
+  });
+
+  it("takes the palette by category without a scale, and hides a stage from the legend", () => {
+    const model = colored();
+    const first = model.scene(estimateText);
+    expect(new Set(fills(first)).size).toBe(3);
+    const [visit] = legendOf(first);
+    model.hidden.add(visit!.key);
+    const scene = model.scene(estimateText);
+    expect(legendOf(scene).find((entry) => entry.label === "Visit")!.hidden).toBe(true);
+    // Two stages left, Cart now the widest.
+    expect(fills(scene)).toHaveLength(2);
+    expect(describeChart(model)).toContain("2 stages from 800 (Cart) to 300 (Purchase)");
+  });
+
+  it("refuses a color field other than its category, and loads from specs", () => {
+    expect(() => funnel(stages, { category: "stage", color: "users" } as never)).toThrow(
+      'funnel color: colors each stage by its category, "stage"; give color: "stage"',
+    );
+    const loaded = loadSpec({
+      version: 1,
+      data: { t: { columns: { stage: ["a", "b"], v: [2, 1] } } },
+      marks: [{ type: "funnel", data: "t", category: "stage", value: "v", color: "stage" }],
+    });
+    const svg = renderToSVG({ ...loaded.config, width: 300, height: 200 });
+    expect(svg).toContain(`fill="${LIGHT.palette[1]}"`);
   });
 });

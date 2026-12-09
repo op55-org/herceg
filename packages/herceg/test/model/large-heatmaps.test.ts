@@ -348,7 +348,8 @@ describe("reduced heatmaps", () => {
   });
 
   it("exports reduced heatmaps to SVG and PDF at two pixels per CSS pixel", () => {
-    const data = grid(1200, 3, (c, r) => (c + r) % 100, "number");
+    // More cells than static output draws as rectangles.
+    const data = grid(1200, 4, (c, r) => (c + r) % 100, "number");
     const options = {
       width: 400,
       height: 200,
@@ -362,7 +363,7 @@ describe("reduced heatmaps", () => {
     const [width, height] = [view.getUint32(16), view.getUint32(20)];
     const plotWidth = Number(/<image x="[\d.]+" y="[\d.]+" width="([\d.]+)"/.exec(svg)![1]);
     expect(width).toBe(Math.floor(plotWidth * 2));
-    expect(height).toBe(3);
+    expect(height).toBe(4);
     // PDF layout measures text in the PDF's fonts, so its plot is its own.
     const model = new ChartModel(options);
     model.setSize(400, 200, 1, STATIC_RASTER_RATIO);

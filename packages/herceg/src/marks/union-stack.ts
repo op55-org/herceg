@@ -141,10 +141,12 @@ export function stackedRows(rows: MarkRows): Rows {
 
 /**
  * Shown layers stacked on every x any of them has a row at, in layer order
- * (the first at the bottom). A layer without a row at such an x counts as
- * zero there, or with "interpolate" as the straight line between its rows
- * on either side (zero beyond its ends); a missing value draws nothing and
- * counts as zero above, as in stacks of fields. Several rows of a layer at
+ * (the first nearest zero): positive values up from zero and negative ones
+ * down, so a layer whose sign changes moves between the two stacks. A
+ * layer without a row at such an x counts as zero there, or with
+ * "interpolate" as the straight line between its rows on either side
+ * (zero beyond its ends); a missing value draws nothing and counts as zero
+ * above, as in stacks of fields. Several rows of a layer at
  * one x pair up with the others' by occurrence: the stack has as many
  * positions at that x as the layer with the most rows there, and a layer
  * with fewer holds its last one. Layers whose x does not ascend (or is
@@ -643,7 +645,10 @@ export class UnionStack {
         const w = written++;
         const p = this.#start + this.#length + w;
         xs[p] = at;
-        let total = 0;
+        // Positive values stack up from zero and negative ones down; a
+        // missing value stands at the positive total.
+        let up = 0;
+        let down = 0;
         for (let l = 0; l < layers; l++) {
           const order = orders[l]!;
           const rows = count[l]!;
@@ -656,11 +661,13 @@ export class UnionStack {
           } else if (interpolate && drawn) {
             value = between(x, y, order, cursor[l]!, at);
           }
-          const base = drawn ? total : Number.NaN;
+          const below = !shifted && value < 0;
+          const base = drawn ? (below ? down : up) : Number.NaN;
           let top = Number.NaN;
           if (drawn && Number.isFinite(value)) {
-            if (!shifted) total += value;
-            top = shifted ? value : total;
+            if (shifted) top = value;
+            else if (below) top = down += value;
+            else top = up += value;
           }
           buffers[1 + l]![p] = top;
           if (shifted) buffers[1 + layers + l]![p] = 0;

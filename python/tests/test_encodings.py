@@ -106,6 +106,20 @@ def test_channels_are_checked_in_python_names():
         hg.Chart(SITES).area(x="t", y="gain", encode=hg.Encodings(dash=hg.Channel(value="--")))
     with pytest.raises(ValueError, match="line markers: expected True, False, or a shape"):
         hg.Chart(SITES).line(x="t", y="gain", markers="hexagon")
+    with pytest.raises(ValueError, match="area markers: expected True, False, or a shape"):
+        hg.Chart(SITES).area(x="t", y="gain", markers="hexagon")
+
+
+def test_areas_take_markers_and_their_look_as_lines_do():
+    chart = hg.Chart(SITES).area(
+        x="t", y="gain", markers="square", style=hg.MarkStyle(marker=hg.MarkerStyle(radius=4))
+    )
+    mark = marks(chart)[0]
+    assert mark["markers"] == "square"
+    assert mark["style"] == {"marker": {"radius": 4}}
+    # An area of one observation draws its marker, inside the plot.
+    svg = hg.area({"m": ["Jan"], "v": [5]}, x="m", y="v", markers=True).to_svg()
+    assert svg.count("a3 3 0 1 1 6 0") == 1
 
 
 def test_styles_by_series_markers_and_conditions_send_the_columns_they_read():

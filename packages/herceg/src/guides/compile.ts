@@ -292,6 +292,7 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
     config: read,
     context,
     categories: (axis, keys, labels) => fields?.categories(axis, keys, labels),
+    values: (field, values) => fields?.values(field, values),
   };
 }
 

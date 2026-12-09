@@ -30,6 +30,7 @@ import type { TextPaint } from "../style/style.ts";
 import {
   AnnotationData,
   type AtThresholds,
+  categoryText,
   checkLegend,
   type Items,
   itemsIn,
@@ -323,11 +324,18 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
     // Places that are not values or categories (fractions, pixels) say
     // nothing of where the region is; bands at thresholds open at an end
     // say where they start or end.
-    const range = (places: [Place, Place] | undefined, f: Formatter, i: number) => {
+    const range = (
+      places: [Place, Place] | undefined,
+      f: Formatter,
+      i: number,
+      axis: "x" | "y",
+    ) => {
       if (!places || places.some((p) => p.kind === "frame" || p.kind === "item")) return "";
+      const written = (value: string | undefined) =>
+        value === undefined ? undefined : categoryText(format, axis, value);
       const [a, b] = places.map((p) =>
         p.kind === "category"
-          ? data.category(p, i)
+          ? written(data.category(p, i))
           : Number.isFinite(data.value(p, i))
             ? f(data.value(p, i))
             : undefined,
@@ -340,8 +348,8 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
       ["Region", "Regions"],
       locale,
       (i) => {
-        const across = range(x, format.x, i);
-        const down = range(y, format.y, i);
+        const across = range(x, format.x, i, "x");
+        const down = range(y, format.y, i, "y");
         if (across === undefined || down === undefined) return undefined;
         return [across && `x ${across}`, down && `y ${down}`].filter(Boolean).join(", ");
       },

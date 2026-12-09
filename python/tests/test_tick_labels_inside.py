@@ -25,10 +25,11 @@ def label_at(chart: hg.Chart, text: str) -> tuple[float, str]:
 
 
 def plot_x(chart: hg.Chart) -> float:
-    """Where the chart's plot starts: its clip's left edge."""
-    match = re.search(r'<clipPath [^>]*><rect x="([\d.]+)"', chart.to_svg())
+    """Where the chart's plot starts: 1 px inside its clip's left edge, which
+    keeps room for half the line's 2 px stroke."""
+    match = re.search(r'<clipPath [^>]*><rect x="([\d.-]+)"', chart.to_svg())
     assert match is not None
-    return float(match.group(1))
+    return float(match.group(1)) + 1
 
 
 @pytest.mark.contract("axis.tick-labels.inside.svg")

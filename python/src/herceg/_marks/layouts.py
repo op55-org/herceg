@@ -152,6 +152,7 @@ def funnel(
     value: str | None = None,
     *,
     data: Any = None,
+    color: str | None = None,
     sort: Literal["input", "value"] | None = None,
     labels: bool | None = None,
     tooltip: Tooltip | None = None,
@@ -167,7 +168,11 @@ def funnel(
     Stages keep the column's order unless ``sort="value"`` puts the
     largest first. ``labels=False`` leaves out the stage names and the
     values with their share of the first stage; ``tooltip=hg.Tooltip(fields=[...])``
-    shows more of the row of a stage that is one row. A funnel has its chart to
+    shows more of the row of a stage that is one row. ``color=`` the
+    category column again colors each stage through the chart's color
+    scale (``scales={"color": hg.OrdinalScale(map={...})}``), its field
+    displays' colors, or the palette, with a legend entry per stage;
+    without it, every stage takes one color. A funnel has its chart to
     itself; with facets, each panel, a funnel of the panel's rows; with
     panels, the one ``panel`` names.
     """
@@ -175,11 +180,17 @@ def funnel(
     table = self._mark_table(data)
     self._require(table, category, ("category",), "funnel category")
     self._require(table, value, ("number",), "funnel value")
+    if color is not None and color != category:
+        raise ChartError(
+            f"funnel color: colors each stage by its category, {shown(category)}; "
+            f"give color={shown(category)}, or leave it out for one color"
+        )
     return self._add(
         {
             "type": "funnel",
             "halo": _halo(halo, "funnel"),
             "category": category,
+            "color": color,
             "value": value,
             "sort": choice_option(sort, ("value", "input"), "funnel sort"),
             "labels": _flag(labels, "funnel labels"),

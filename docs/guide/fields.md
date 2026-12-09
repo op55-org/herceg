@@ -301,14 +301,15 @@ The y axis writes "1s 500ms", the legend and tooltips name the series
 | --- | --- |
 | Number axes | The format of the fields on the axis, where they agree: ticks, crosshair labels, tooltip headers, `chart.formatValue`. |
 | Time axes | The format of the fields on the axis for values; ticks keep their calendar labels. |
-| Category axes | Each category's mapped text, where the fields on the axis agree on their mappings; bands of numbers or times (a heatmap's `xBanded`) written from their values in the format and mappings their fields agree on. |
+| Category axes | Each category's mapped text, where the fields on the axis agree on their mappings, however `labels` lays them out (every band, with `overlap` or `rotation`); bands of numbers or times (a heatmap's `xBanded`) written from their values in the format and mappings their fields agree on. |
+| Facets | Headers and panels' names in descriptions and announcements: each facet value's mapped text, where the displays of the field's tables agree. |
 | Axis titles | `{ label }` parts: a field's label. |
 | Legends | Series' names; entries several series share through a color field, and a declared color domain's entries without rows, by the value's text (as the marks holding the value write it); keys of category fields, and color ramps, by the field's label and text. |
 | Tooltips | Series' names, each series' values through its value field (each end of a range through its own; a box plot's statistics through the field it summarizes), the fields points encode as size, color, opacity, and shape, a candle's prices and a cell's edges through their fields, and tooltip fields' labels and text. |
 | Labels | `{ field }` and `{ value: true }` parts; bars' value labels and annotations' labels of a field. |
 | Gauges | `label`, `format`, `min`, `max`; bands and the dial's color from `thresholds`. |
 | Color ramps | A number field's `min` and `max` as the ramp's default domain (points, heatmaps, contours), an end it does not give from the data; colorbars write the field's format, a time field's as times; contours name their levels through their color field. |
-| Text alternative | Series' names, their values, and a value field's `description`, once, after its first series. |
+| Text alternative | Series' names, their values, and a value field's `description`, once, after its first series; annotations placed on a category axis (text, rules, regions) name their places as the axis writes them. |
 
 From lowest to highest, a value is written by Herceg's default, then
 `fields`, then the surface's own option: an axis' `format` and
@@ -332,10 +333,13 @@ charts write them. A stack to its shares (`stack: "fill"`) writes the
 shares as its axis does, and each layer's value in its field's display;
 its value labels write the shares.
 
-Mappings and missing text apply whatever the format. Display text never
-keys anything: legend entries, colors, hidden series, selections, and
-events' values stay raw, so a series renamed by a display keeps its color
-and visibility.
+Mappings and missing text apply whatever the format, on every surface
+that writes a value for a person: a mapping that hides a key (an internal
+code, a private name) keeps it out of the drawing, static SVG and PDF,
+legends, tooltips, announcements, and the text alternative. Display text
+never keys anything: legend entries, colors, hidden series, selections,
+events' values, and links' substitutions stay raw, so a series renamed by
+a display keeps its color and visibility.
 
 A chart given `fields`, or a mark's `label` of parts, loads the code that
 writes displays before its first frame (`chart.loading` settles then), as

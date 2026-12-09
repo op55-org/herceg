@@ -520,6 +520,24 @@ def test_tick_labels_a_format_writes_in_lines_break_on_both_axes():
     assert re.search(r">Oct 21</tspan><tspan[^>]*>2026<", listed)
 
 
+@pytest.mark.parametrize("theme", ["light", "dark", "high-contrast", "high-contrast-dark"])
+def test_theme_palettes_are_the_colors_charts_give_their_series(theme):
+    # Nine series, so the palette's colors come round again.
+    names = [f"s{i}" for i in range(9)]
+    data = {"x": [0] * 9, "v": list(range(9)), "s": names}
+    svg = hg.Chart(data, width=400, height=200, theme=theme).bar(x="s", y="v", color="s").to_svg()
+    swatch = r'<rect x="[^"]*" y="[^"]*" width="10" height="10" rx="2" fill="(#[0-9a-f]{6})"'
+    palette = hg.THEME_PALETTES[theme]
+    assert re.findall(swatch, svg) == [palette[i % len(palette)] for i in range(9)]
+
+
+def test_theme_palettes_are_read_only():
+    assert set(hg.THEME_PALETTES) == {"light", "dark", "high-contrast", "high-contrast-dark"}
+    with pytest.raises(TypeError):
+        hg.THEME_PALETTES["light"] = ("#000000",)  # type: ignore[index]
+    assert all(isinstance(palette, tuple) for palette in hg.THEME_PALETTES.values())
+
+
 def test_a_categorical_color_field_gives_values_their_dictionary_slots():
     pd = pytest.importorskip("pandas")
     import herceg.express as hx

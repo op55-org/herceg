@@ -1744,8 +1744,13 @@ interface AreaStyle extends SeriesBase, RowItems {
    * series (style runs), outside stacks.
    */
   encode?: Pick<EncodingsSpec, "color" | "fill" | "stroke" | "opacity">;
-  /** Looks by series (`by`). */
-  style?: Pick<MarkStyleSpec, "by">;
+  /** Looks by series (`by`) and the markers' look. */
+  style?: Pick<MarkStyleSpec, "by" | "marker">;
+  /**
+   * A marker at each observation on the areas' value edges (a stack's
+   * layer at its top), a lone one included: a circle (`true`) or the shape named.
+   */
+  markers?: boolean | SymbolName;
   /** Which observations the areas connect; a series field's stack breaks where a layer's runs do. */
   continuity?: ContinuitySpec;
   /**
@@ -1784,9 +1789,10 @@ export type StackOrder = "input" | "inside-out";
 
 /**
  * Filled areas, along x or (with `orient: "y"`, or a category y) along y.
- * Each series' values are filled to zero (or stacked on the previous series
- * with `stack`: several value fields row by row, or the series of a
- * `series` field on the positions any of them has). With `y1` and `y2`
+ * Each series' values are filled to zero, or stacked with `stack`: several
+ * value fields row by row, or the series of a `series` field on the
+ * positions any of them has, positive values up from zero and negative
+ * ones down. With `y1` and `y2`
  * (along y, `x1` and `x2`), the band between two fields is filled.
  */
 export type AreaSpec = AreaStyle &
@@ -2717,6 +2723,12 @@ export interface FunnelSpec extends RowTooltip {
   id?: string;
   /** Category field: a stage per value. */
   category: Field;
+  /**
+   * The category field again, to color each stage through the chart's
+   * color scale, with a legend entry per stage; without it, every stage
+   * takes one color.
+   */
+  color?: Field;
   /** Number field summed per stage; without it, stages count rows. */
   value?: Field;
   /**

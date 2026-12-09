@@ -223,6 +223,7 @@ from ._pdf import save, to_pdf
 from ._rows import RowSelection, SelectionBinding
 from ._schema import spec_schema
 from ._style import (
+    THEME_PALETTES,
     BarStyle,
     Halo,
     LineStyle,
@@ -425,6 +426,7 @@ __all__ = [
     "TextBox",
     "TextStyle",
     "Theme",
+    "THEME_PALETTES",
     "Thresholds",
     "Tick",
     "TickLabels",

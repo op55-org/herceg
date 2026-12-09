@@ -1,19 +1,28 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { time } from "../../src/data/column.ts";
+import { category, time } from "../../src/data/column.ts";
+import { RowSet } from "../../src/data/row-set.ts";
+import { selectionStore, selectRows } from "../../src/data/selection.ts";
 import { table } from "../../src/data/table.ts";
 import { prepareFonts } from "../../src/fonts.ts";
+import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { custom } from "../../src/marks/custom.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
+import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { text } from "../../src/marks/text.ts";
+import { ChartModel } from "../../src/model/model.ts";
+import { rowSelection } from "../../src/model/row-selection.ts";
 import { renderToPDF } from "../../src/pdf.ts";
+import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSnapshot } from "../../src/render/snapshot.ts";
 import { renderToSVG } from "../../src/render/static.ts";
+import type { RasterGeometry } from "../../src/scene/scene.ts";
+import { xScale, yScale } from "../helpers/scales.ts";
 
 const start = Date.UTC(2026, 9, 7, 8);
 const metrics = table({
@@ -74,6 +83,26 @@ describe("renderToSVG", () => {
         marks: [area(metrics, { x: "t", y: ["api", "db"], stack: true })],
       },
       { idPrefix: "stacked" },
+    );
+    expect(svg).toMatchSnapshot();
+  });
+
+  it("renders stacked areas of both signs from zero, one changing sign", () => {
+    const flows = table({
+      t: time(metrics.numbers("t").slice(0, 4)),
+      inflow: [30, 40, 35, 50],
+      outflow: [-20, -25, -30, -10],
+      net: [10, -15, 5, 40],
+    });
+    const svg = renderToSVG(
+      {
+        width: 480,
+        height: 240,
+        timeZone: "UTC",
+        locale: "en-US",
+        marks: [area(flows, { x: "t", y: ["inflow", "outflow", "net"], stack: true })],
+      },
+      { idPrefix: "signed" },
     );
     expect(svg).toMatchSnapshot();
   });
@@ -172,20 +201,199 @@ describe("renderToSVG for bars and heatmaps", () => {
     expect(rgba).toMatch(/(<circle [^>]+\/>){3}/);
   });
 
-  it("embeds heatmaps as a PNG image with a color legend", () => {
-    const cells = table({ x: [0, 1, 0, 1], y: [0, 0, 1, 1], v: [1, 2, 3, 4] });
+  it("embeds heatmaps of many cells as a PNG image with a color legend", () => {
+    // More cells than are drawn as rectangles.
     const svg = renderToSVG(
       {
         width: 300,
         height: 200,
         locale: "en-US",
-        marks: [heatmap(cells, { x: "x", y: "y", color: "v" })],
+        marks: [heatmap(cellGrid(64 * 65), { x: "x", y: "y", color: "v" })],
       },
       { idPrefix: "cells" },
     );
     expect(svg).toContain("<image");
     expect(svg).toContain("data:image/png;base64,iVBOR");
     expect(svg).toContain('<linearGradient id="cells-ramp-0">');
+  });
+});
+
+/** Cells, 64 to a row, valued by their place, with `missing` ones' values left out. */
+function cellGrid(count: number, missing: readonly number[] = []) {
+  const x = Array.from({ length: count }, (_, i) => i % 64);
+  const y = Array.from({ length: count }, (_, i) => Math.floor(i / 64));
+  const v: (number | null)[] = Array.from({ length: count }, (_, i) => i);
+  for (const i of missing) v[i] = null;
+  return table({ x, y, v });
+}
+
+/** The cells a static SVG draws as rectangles: each one's box and its fill. */
+function drawnCells(svg: string) {
+  const group = /<g shape-rendering="crispEdges">(.*?)<\/g>/.exec(svg)?.[1] ?? "";
+  return [
+    ...group.matchAll(
+      /<rect x="([\d.e+-]+)" y="([\d.e+-]+)" width="([\d.e+-]+)" height="([\d.e+-]+)" fill="(#[0-9a-f]{6})"\/>/g,
+    ),
+  ].map((m) => ({ box: m.slice(1, 5).map(Number), fill: m[5]! }));
+}
+
+describe("heatmaps of few cells in static SVG", () => {
+  it("draw up to 4,096 cells as a rectangle each, and more as an image", () => {
+    const draw = (count: number, missing?: number[]) =>
+      renderToSVG({
+        width: 600,
+        height: 400,
+        marks: [heatmap(cellGrid(count, missing), { x: "x", y: "y", color: "v" })],
+      });
+    const shapes = draw(4096);
+    expect(drawnCells(shapes)).toHaveLength(4096);
+    expect(shapes).not.toContain("<image");
+    const image = draw(4097);
+    expect(drawnCells(image)).toHaveLength(0);
+    expect(image).toContain("<image");
+    // Cells without a value are not drawn, nor counted.
+    expect(drawnCells(draw(4098, [0, 1]))).toHaveLength(4096);
+  });
+
+  it("keep cells of any width their size", () => {
+    // Cells a billionth of a unit wide.
+    const svg = renderToSVG({
+      width: 300,
+      height: 200,
+      marks: [
+        heatmap(table({ x: [0, 1], y: [0, 0], v: [1, 2] }), {
+          x: "x",
+          y: "y",
+          color: "v",
+          xStep: 1e-9,
+        }),
+      ],
+    });
+    const cells = drawnCells(svg);
+    expect(cells).toHaveLength(2);
+    for (const { box } of cells) expect(box[2]).toBeGreaterThan(0);
+  });
+
+  it("keep cells thinner than a tenth of a pixel their size", () => {
+    // 4,096 cells in one row of a 300 px chart: each about 0.06 px wide.
+    const row = table({
+      x: Array.from({ length: 4096 }, (_, i) => i),
+      y: category(Array.from({ length: 4096 }, () => "r")),
+      v: Array.from({ length: 4096 }, (_, i) => i),
+    });
+    const svg = renderToSVG({
+      width: 300,
+      height: 200,
+      marks: [heatmap(row, { x: "x", y: "y", color: "v" })],
+    });
+    const cells = drawnCells(svg);
+    expect(cells).toHaveLength(4096);
+    for (const { box } of cells) expect(box[2]).toBeGreaterThan(0);
+    // Neighbors still share their edges.
+    const sorted = cells.map(({ box }) => box).sort((a, b) => a[0]! - b[0]!);
+    for (let k = 1; k < sorted.length; k++)
+      expect(sorted[k]![0]).toBeCloseTo(sorted[k - 1]![0]! + sorted[k - 1]![2]!, 6);
+  });
+
+  it("draw each cell between its edges, in the color its image shows it", () => {
+    const data = table({
+      x: category(["a", "b", "c", "a", "b"]),
+      y: category(["p", "p", "p", "q", "q"]),
+      v: [1, 5, 2, 8, 3],
+    });
+    const config = {
+      width: 300,
+      height: 200,
+      marks: [heatmap(data, { x: "x", y: "y", color: "v" })],
+    };
+    const model = new ChartModel(config, undefined, staticCompilers());
+    model.setSize(300, 200, 1);
+    const raster = model.scene(estimateText).panels[0]!.marks[0] as RasterGeometry;
+    const cells = raster.cells!()!;
+    expect(cells.count).toBe(5);
+    const [x, y] = [xScale(model)!, yScale(model)!];
+    const half = [Math.abs(x.bandwidth!) / 2, Math.abs(y.bandwidth!) / 2];
+    const drawn = drawnCells(renderToSVG(config));
+    for (let k = 0; k < cells.count; k++) {
+      const [x0, y0, x1, y1] = cells.boxes.subarray(k * 4, k * 4 + 4);
+      // Its band along each axis.
+      const [cx, cy] = [(x0! + x1!) / 2, (y0! + y1!) / 2];
+      expect(x1! - x0!).toBeCloseTo(2 * half[0]!, 6);
+      expect(y1! - y0!).toBeCloseTo(2 * half[1]!, 6);
+      // The image's pixel at its center, in the same bytes.
+      const column = Math.floor(((cx - raster.x) / raster.width) * raster.columns);
+      const row = Math.floor(((cy - raster.y) / raster.height) * raster.rows);
+      const at = (row * raster.columns + column) * 4;
+      expect(Array.from(cells.colors.subarray(k * 4, k * 4 + 4))).toEqual(
+        Array.from(raster.pixels.subarray(at, at + 4)),
+      );
+      const hex = Array.from(cells.colors.subarray(k * 4, k * 4 + 3))
+        .map((byte) => byte.toString(16).padStart(2, "0"))
+        .join("");
+      // Written to a tenth of a pixel, edge by edge, so that neighbors meet.
+      const tenth = (value: number) => Math.round(value * 10) / 10;
+      const [left, top, right, bottom] = [x0!, y0!, x1!, y1!].map(tenth) as [
+        number,
+        number,
+        number,
+        number,
+      ];
+      expect(drawn[k]).toEqual({
+        box: [left, top, tenth(right - left), tenth(bottom - top)],
+        fill: `#${hex}`,
+      });
+    }
+  });
+
+  it("draw a sparse heatmap's two cells over a wide range as two rectangles", () => {
+    // Two cells far apart on a lattice of a million slots, and a row of no value.
+    const sparse = table({ x: [0, 1_000_000, 500], y: [0, 0, 0], v: [1, 2, Number.NaN] });
+    const svg = renderToSVG({
+      width: 300,
+      height: 200,
+      marks: [heatmap(sparse, { x: "x", y: "y", color: "v" })],
+    });
+    expect(drawnCells(svg)).toHaveLength(2);
+  });
+
+  it("draw calendars and 2D histograms of few cells as rectangles too", () => {
+    const day = 86_400_000;
+    const days = table({
+      day: time(Array.from({ length: 60 }, (_, i) => Date.UTC(2026, 0, 1) + i * day)),
+      n: Array.from({ length: 60 }, (_, i) => i % 9),
+    });
+    const calendar = renderToSVG({
+      width: 600,
+      height: 200,
+      timeZone: "UTC",
+      marks: [heatmap(days, { date: "day", color: "n", calendar: "weeks" })],
+    });
+    expect(drawnCells(calendar)).toHaveLength(60);
+    const pairs = table({ x: [0, 1, 2, 3, 3], y: [3, 2, 1, 0, 0] });
+    const binned = renderToSVG({
+      width: 300,
+      height: 200,
+      marks: [histogram(pairs, { x: "x", y: "y", bins: 2 })],
+    });
+    expect(drawnCells(binned).length).toBeGreaterThan(0);
+    expect(binned).not.toContain("<image");
+  });
+
+  it("draw a selection over cells as rectangles: the cells dimmed, and the selected ones lit", () => {
+    const data = table({ x: [0, 1, 0, 1], y: [0, 0, 1, 1], v: [1, 2, 3, 4] });
+    const store = selectionStore(data);
+    store.set("focus", selectRows(new RowSet(data).add(3)));
+    const svg = renderToSVG({
+      width: 300,
+      height: 200,
+      marks: [heatmap(data, { x: "x", y: "y", color: "v" })],
+      rowSelection: rowSelection({ store, channel: "focus" }),
+    });
+    expect(svg).not.toContain("<image");
+    // The whole drawn dimmed, then the selected cell over it.
+    expect(svg).toMatch(
+      /<g opacity="[\d.]+"><g shape-rendering="crispEdges">(<rect [^>]+\/>){4}<\/g><\/g>/,
+    );
   });
 });
 

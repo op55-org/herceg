@@ -227,6 +227,12 @@ export type BarOptions<S extends Schema> = VerticalBarOptions<S> | HorizontalBar
 
 /** Gap between grouped bars, as a fraction of each bar's slot. */
 const GROUP_GAP = 0.1;
+/**
+ * The least width, in CSS pixels, of bars on a number or time axis sized
+ * by the gaps between their positions: rows closer than that overlap
+ * rather than vanish.
+ */
+const MIN_WIDTH = 2;
 
 /** Where a bar is drawn: its position, its center along the position axis, and its tip and root across, in pixels. */
 export interface BarEnds {
@@ -419,7 +425,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       "leader" in labels ||
       "priority" in labels;
     this.#rowStack = new RowStack(
-      "signed",
+      "bar",
       spec.stack === "fill" ? { offset: { resolve: fillLayers, fill: true } } : {},
     );
     this.#positionStack = new PositionStack(spec.stack === "fill");
@@ -1047,8 +1053,12 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     const shares = this.#shares;
     const groups = stack || !visible[0] ? 1 : shares.slotOf(visible[0]).count;
     const share = slot / groups;
-    // A width of the bars' own, whatever their share; else their share, less a gap between groups.
-    const width = this.spec.width?.px ?? (groups > 1 ? share * (1 - GROUP_GAP) : share);
+    // A width of the bars' own, whatever their share; else their share, less
+    // a gap between groups, and on a number or time axis at least the least
+    // width a bar keeps to stay visible.
+    const width =
+      this.spec.width?.px ??
+      Math.max(this.#categorical ? 0 : MIN_WIDTH, groups > 1 ? share * (1 - GROUP_GAP) : share);
     return {
       slot,
       share,

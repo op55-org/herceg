@@ -377,6 +377,11 @@ export class Line3DMark implements Layer3D {
     const series = spec.series === undefined ? undefined : table.categories(spec.series as never);
     const radius = (spec.strokeWidth ?? WIDTH) / 2 + 2;
     const out = new Float64Array(2);
+    // Series named as the field's display writes them, where the chart has one.
+    const groupText =
+      spec.series === undefined
+        ? undefined
+        : frame.features?.fields?.items(table).value(spec.series);
     const item = (index: number): LayoutItem => {
       const i = readable[index]!;
       const row = rows[i]!;
@@ -392,7 +397,7 @@ export class Line3DMark implements Layer3D {
       const [px, py] = [Math.fround(out[0]!), Math.fround(out[1]!)];
       return {
         key: JSON.stringify([id, table.identity(row)]),
-        label: groups[g]!.label,
+        label: groupText?.(groups[g]!.label) ?? groups[g]!.label,
         color: palette[g]!,
         value: values[2]!,
         text: parts.join(", "),

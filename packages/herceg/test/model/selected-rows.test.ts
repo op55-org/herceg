@@ -857,7 +857,7 @@ describe("lassos and clicks as rows", () => {
       cursorRows(bars, new Set([ranges]), { panel: "", key: e!.key, position });
     expect(reached(0)).toBeUndefined();
     expect(Array.from(reached(1)!.rows)).toEqual([1]);
-    // A stack of areas on a log axis: zeros drawn at its low end, layers on a base it cannot place not drawn.
+    // A stack of areas on a log axis: zeros drawn at its low end, values it cannot place not drawn.
     const parts = table({ x: [0, 1, 2], a: [1, 0, 2], b: [-1, 3, 3] });
     const stacks = (y: readonly string[]) =>
       drawn({
@@ -886,11 +886,14 @@ describe("lassos and clicks as rows", () => {
         cursorRows(along, new Set([parts]), { panel: "", key: as!.key, position: 1 })!.rows,
       ),
     ).toEqual([1]);
+    // b's -1 has no place on a log axis; a's 1 above it stands on zero, as
+    // stacks of both signs do, and so is drawn from the axis' low end.
     const based = stacks(["b", "a"]);
-    const [, upper] = panelSeries(based, "");
-    const onTop = (position: number) =>
-      cursorRows(based, new Set([parts]), { panel: "", key: upper!.key, position });
-    expect(onTop(0)).toBeUndefined();
+    const [lower, upper] = panelSeries(based, "");
+    const cursor = (key: string, position: number) =>
+      cursorRows(based, new Set([parts]), { panel: "", key, position });
+    expect(cursor(lower!.key, 0)).toBeUndefined();
+    expect(Array.from(cursor(upper!.key, 0)!.rows)).toEqual([0]);
     // A series hidden since the cursor reached it selects nothing.
     model.hidden.add(s!.key);
     model.scene(estimateText);

@@ -125,6 +125,65 @@ const DIVERGING = [
   "#d6604d",
   "#b2182b",
 ];
+
+// The built-in themes' categorical palettes: series and categories take
+// their colors in order. High contrast: each at least 4.5:1 against the
+// page (checked with OKLab color-vision simulation for adjacent series).
+const LIGHT_PALETTE: readonly string[] = [
+  "#3266d6",
+  "#ec6a2c",
+  "#109e7f",
+  "#7651d8",
+  "#e0464f",
+  "#1f8fc8",
+  "#c18300",
+  "#c4489b",
+];
+const DARK_PALETTE: readonly string[] = [
+  "#5b8def",
+  "#dc6f3a",
+  "#20a181",
+  "#9478ec",
+  "#e0555d",
+  "#3497cd",
+  "#bf8a12",
+  "#cb5da3",
+];
+const HIGH_CONTRAST_PALETTE: readonly string[] = [
+  "#0057b8",
+  "#b84a00",
+  "#b3176f",
+  "#7a5c00",
+  "#007c99",
+  "#c41e2a",
+  "#6a3fc0",
+  "#007a4d",
+];
+const HIGH_CONTRAST_DARK_PALETTE: readonly string[] = [
+  "#6cb6ff",
+  "#4fd18b",
+  "#b49cff",
+  "#ff9a4d",
+  "#42d6e8",
+  "#ff6b6b",
+  "#e8c547",
+  "#ff7ac6",
+];
+
+/**
+ * The categorical palettes of the built-in themes, by name: the colors
+ * series and categories take in order, for drawing beside a chart in its
+ * colors. "auto" takes "light"'s or "dark"'s, as the page is. Read-only:
+ * a theme's `tokens.palette` sets a chart's own.
+ */
+export const themePalettes: Readonly<Record<Exclude<ThemeName, "auto">, readonly string[]>> =
+  /* @__PURE__ */ Object.freeze({
+    light: /* @__PURE__ */ Object.freeze(LIGHT_PALETTE),
+    dark: /* @__PURE__ */ Object.freeze(DARK_PALETTE),
+    "high-contrast": /* @__PURE__ */ Object.freeze(HIGH_CONTRAST_PALETTE),
+    "high-contrast-dark": /* @__PURE__ */ Object.freeze(HIGH_CONTRAST_DARK_PALETTE),
+  });
+
 // Named themes paint a surface of their own, so they read the same on any
 // page and in exports; "auto" is transparent, taking the page's.
 const LIGHT_BASE: Base = {
@@ -134,16 +193,7 @@ const LIGHT_BASE: Base = {
     muted: "#5d6677",
     grid: "#e8ebf0",
     axis: "#cfd5de",
-    palette: [
-      "#3266d6",
-      "#ec6a2c",
-      "#109e7f",
-      "#7651d8",
-      "#e0464f",
-      "#1f8fc8",
-      "#c18300",
-      "#c4489b",
-    ],
+    palette: LIGHT_PALETTE,
     sequential: SEQUENTIAL,
     diverging: DIVERGING,
     rise: "#109e7f",
@@ -166,16 +216,7 @@ const DARK_BASE: Base = {
     muted: "#9aa3b4",
     grid: "#252a34",
     axis: "#3a4150",
-    palette: [
-      "#5b8def",
-      "#dc6f3a",
-      "#20a181",
-      "#9478ec",
-      "#e0555d",
-      "#3497cd",
-      "#bf8a12",
-      "#cb5da3",
-    ],
+    palette: DARK_PALETTE,
     sequential: SEQUENTIAL_DARK,
     rise: "#20a181",
     fall: "#e0555d",
@@ -185,7 +226,7 @@ const DARK_BASE: Base = {
 
 // High contrast: text and axes in black or white, grid lines at 4.5:1, wider
 // lines, larger text, and categorical colors each at least 4.5:1 against the
-// page (checked with OKLab color-vision simulation for adjacent series).
+// page.
 const HIGH_CONTRAST_BASE: Base = {
   ...LIGHT_BASE,
   tokens: {
@@ -195,16 +236,7 @@ const HIGH_CONTRAST_BASE: Base = {
     muted: "#1f1f1f",
     grid: "#767676",
     axis: "#000000",
-    palette: [
-      "#0057b8",
-      "#b84a00",
-      "#b3176f",
-      "#7a5c00",
-      "#007c99",
-      "#c41e2a",
-      "#6a3fc0",
-      "#007a4d",
-    ],
+    palette: HIGH_CONTRAST_PALETTE,
     sequential: ["#7d9ee6", "#4a76d6", "#2d58b6", "#20438d", "#152f66", "#0b1c40"],
     rise: "#007a4d",
     fall: "#c41e2a",
@@ -226,16 +258,7 @@ const HIGH_CONTRAST_DARK_BASE: Base = {
     muted: "#e6e6e6",
     grid: "#8c8c8c",
     axis: "#ffffff",
-    palette: [
-      "#6cb6ff",
-      "#4fd18b",
-      "#b49cff",
-      "#ff9a4d",
-      "#42d6e8",
-      "#ff6b6b",
-      "#e8c547",
-      "#ff7ac6",
-    ],
+    palette: HIGH_CONTRAST_DARK_PALETTE,
     sequential: ["#3561ad", "#4f82d9", "#7ca3ea", "#a1bdf2", "#c6d8f8", "#f2f6fe"],
     rise: "#4fd18b",
     fall: "#ff6b6b",

@@ -149,7 +149,8 @@ describe("heatmaps patched on canvas", () => {
 
 describe("heatmaps patched in SVG", () => {
   it("encode the image a chart drawn afresh encodes", async () => {
-    const data = cells(64, 32, 64 * 32);
+    // More cells than SVG draws as rectangles.
+    const data = cells(64, 65, 64 * 65);
     const chart = chartOf(data, "svg");
     await frame();
     data.replace(9, { v: [12] });
@@ -158,6 +159,20 @@ describe("heatmaps patched in SVG", () => {
     const href = (svg: ReturnType<typeof createChart>) =>
       svg.root.querySelector("image")!.getAttribute("href");
     expect(href(chart)).toBe(href(afresh(data, "svg")));
+    chart.destroy();
+  });
+
+  it("draw the rectangles of few cells a chart drawn afresh draws", async () => {
+    const data = cells(16, 8, 16 * 8);
+    const chart = chartOf(data, "svg");
+    await frame();
+    data.replace(9, { v: [12] });
+    data.append({ x: [16], y: [0], v: [50] });
+    await frame();
+    const rects = (svg: ReturnType<typeof createChart>) =>
+      svg.root.querySelector('[data-kind="raster"]')!.innerHTML;
+    expect(rects(chart)).toContain("<rect ");
+    expect(rects(chart)).toBe(rects(afresh(data, "svg")));
     chart.destroy();
   });
 });

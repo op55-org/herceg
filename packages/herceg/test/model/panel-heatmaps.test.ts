@@ -342,7 +342,8 @@ describe("heatmaps split by facets", () => {
     expect(categories(model, "x")).toEqual([["b", "d"], ["a"]]);
     expect(categories(model, "y")).toEqual([["p", "q"], ["q"]]);
     const svg = renderToSVG({ ...config, width: 600, height: 300 });
-    expect(svg.match(/<image /g)).toHaveLength(2);
+    // Each panel's few cells as rectangles.
+    expect(svg.match(/<g shape-rendering="crispEdges">/g)).toHaveLength(2);
     for (const label of ["a", "b", "d", "p", "q"]) expect(svg).toContain(`>${label}</text>`);
   });
 });

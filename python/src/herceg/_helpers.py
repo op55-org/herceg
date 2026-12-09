@@ -269,6 +269,7 @@ def area(
     stroke_opacity: float | None = None,
     encode: Encodings | Mapping[str, Any] | None = None,
     style: MarkStyle | Mapping[str, Any] | None = None,
+    markers: bool | SymbolName | None = None,
     continuity: Continuity | Mapping[str, Any] | None = None,
     where: Expr | None = None,
     curve: Curve | None = None,
@@ -317,6 +318,7 @@ def area(
         stroke_opacity=stroke_opacity,
         encode=encode,
         style=style,
+        markers=markers,
         continuity=continuity,
         where=where,
         curve=curve,
@@ -872,6 +874,7 @@ def funnel(
     category: str,
     value: str | None = None,
     *,
+    color: str | None = None,
     sort: Literal["input", "value"] | None = None,
     labels: bool | None = None,
     panel: str | None = None,
@@ -879,11 +882,13 @@ def funnel(
     id: str | None = None,
     **options: Unpack[HelperOptions],
 ) -> Chart:
-    """A funnel of ``value`` (or row counts) per stage of ``category``, top to bottom."""
+    """A funnel of ``value`` (or row counts) per stage of ``category``, top to
+    bottom; ``color=`` the category again colors each stage (see ``Chart.funnel``)."""
     chart, tooltip = _rows_chart_of(data, options)
     return chart.funnel(
         category,
         value,
+        color=color,
         sort=sort,
         labels=labels,
         tooltip=tooltip,

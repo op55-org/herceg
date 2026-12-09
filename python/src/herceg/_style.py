@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import KW_ONLY, MISSING, dataclass, fields, is_dataclass
+from types import MappingProxyType
 from typing import Any, Literal, TypedDict
 
 from ._data import listlike
@@ -17,6 +18,31 @@ from ._errors import ChartError, Role, is_number, listed, placed, refuses, shown
 
 ThemeName = Literal["light", "dark", "high-contrast", "high-contrast-dark", "auto"]
 THEME_NAMES = ("light", "dark", "high-contrast", "high-contrast-dark", "auto")
+
+#: The categorical palettes of the built-in themes, by name: the colors
+#: series and categories take in order, for drawing beside a chart in its
+#: colors. ``"auto"`` takes ``"light"``'s or ``"dark"``'s, as the page is.
+#: Read-only: a theme's ``hg.Tokens(palette=...)`` sets a chart's own.
+THEME_PALETTES: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        "light": (
+            *("#3266d6", "#ec6a2c", "#109e7f", "#7651d8"),
+            *("#e0464f", "#1f8fc8", "#c18300", "#c4489b"),
+        ),
+        "dark": (
+            *("#5b8def", "#dc6f3a", "#20a181", "#9478ec"),
+            *("#e0555d", "#3497cd", "#bf8a12", "#cb5da3"),
+        ),
+        "high-contrast": (
+            *("#0057b8", "#b84a00", "#b3176f", "#7a5c00"),
+            *("#007c99", "#c41e2a", "#6a3fc0", "#007a4d"),
+        ),
+        "high-contrast-dark": (
+            *("#6cb6ff", "#4fd18b", "#b49cff", "#ff9a4d"),
+            *("#42d6e8", "#ff6b6b", "#e8c547", "#ff7ac6"),
+        ),
+    }
+)
 Align = Literal["start", "center", "end"]
 Side = Literal["top", "right", "bottom", "left"]
 Inside = Literal[

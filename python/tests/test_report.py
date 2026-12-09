@@ -345,11 +345,12 @@ class Text:
 
 
 class Drawing:
-    """An exported SVG as the checks read it: plots (the clip rectangle of
-    each panel), texts, and paths and rectangles by their paint."""
+    """An exported SVG as the checks read it: plots (from the clip rectangle
+    of each panel), texts, and paths and rectangles by their paint."""
 
-    def __init__(self, svg: str) -> None:
+    def __init__(self, svg: str, room: float = 1) -> None:
         self.root = ET.fromstring(svg)
+        self.room = room
         # Exports draw at absolute coordinates, but for rotated text (axis
         # titles); a transform elsewhere would move what these checks read.
         assert all(
@@ -364,7 +365,12 @@ class Drawing:
 
     @property
     def plots(self) -> list[Box]:
-        return [_box(rect) for clip in self.all("clipPath") for rect in clip.iter(_SVG + "rect")]
+        """Each panel's plot: its clip rectangle, less the room the clip
+        keeps past fitted axes' ends for half the widest stroke drawn
+        (`room`: 1 for the marks' 2 px lines, 0 where nothing is stroked)."""
+        r = self.room
+        boxes = [_box(rect) for clip in self.all("clipPath") for rect in clip.iter(_SVG + "rect")]
+        return [Box(b.left + r, b.top + r, b.right - r, b.bottom - r) for b in boxes]
 
     @property
     def texts(self) -> list[Text]:
@@ -493,8 +499,8 @@ def markers(path: ET.Element) -> list[Box]:
     ]
 
 
-def _svg(chart: hg.Chart) -> Drawing:
-    return Drawing(chart.to_svg(fonts=BRAND))
+def _svg(chart: hg.Chart, room: float = 1) -> Drawing:
+    return Drawing(chart.to_svg(fonts=BRAND), room)
 
 
 # The report as documents take it -----------------------------------------
@@ -697,7 +703,8 @@ def test_the_colorbar_stands_beside_the_heatmap_panel_only():
 
 @pytest.mark.contract("report.bars.stacked.python")
 def test_stacked_bars_pile_the_sites_in_order_to_each_days_total():
-    drawing = _svg(stacked())
+    # Bars without outlines stroke nothing: their plot's clip keeps no room.
+    drawing = _svg(stacked(), room=0)
     (plot,) = drawing.plots
     to_y = drawing.axis(plot)
     days = DAILY.pivot(index="day", columns="site", values="kwh")

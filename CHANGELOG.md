@@ -12,9 +12,65 @@ release may change.
 
 ## Unreleased
 
-- Sums without finite contributors are missing across groups, totals, pivots, derived and rolling data, selections, and remote grids. Recorded and cancelling zeros remain zero; counts are unchanged.
-- Grid models take `totalsLabel` to choose a totals label's column and text, or suppress it, including exports.
-- Grids and their React, Vue, and Svelte components take `ariaDescription`, with updates and cleanup.
+### Added
+
+- **The themes' palettes.** `themePalettes` (Python `hg.THEME_PALETTES`)
+  holds the categorical palette of each built-in theme, read-only, for
+  drawing beside a chart in its colors. ([Themes](docs/guide/styling.md#themes))
+- **Markers on areas.** `markers` and `style.marker` draw a point at each
+  observation on an area's value edge, as on lines, an area of one
+  observation included. ([Areas and stacks](docs/guide/marks.md#areas-and-stacks))
+- **Funnel colors.** `color`, the funnel's `category` field again, colors
+  each stage through the chart's color scale, field display colors, or the
+  palette, with a legend entry per stage (Python `color=`).
+  ([Funnels](docs/guide/hierarchy-and-flow.md#funnels))
+- **Grid descriptions.** Grids and their React, Vue, and Svelte components
+  take `ariaDescription`, visually hidden text the grid points to with
+  `aria-describedby`. ([Grids](docs/guide/grids.md#accessibility))
+- **The totals row's label.** Grid models take `totalsLabel` to choose the
+  label's column and text, or to leave it out, in the grid and its exports.
+  ([Grids](docs/guide/grids.md))
+
+### Changed
+
+- **Small heatmaps in SVG and PDF.** Heatmaps, calendars, and 2D histograms
+  of at most 4,096 cells are drawn as one rectangle per cell, in its color,
+  in static SVG, PDF, and the live SVG renderer; larger ones stay images.
+  ([Export](docs/guide/export.md#exporting-a-chart))
+- **A color scale no mark reads is refused.** A chart declaring
+  `scales.color` whose marks color nothing by it (a heatmap or a gauge
+  alone) throws a `ChartError` at `scales.color`; before, the scale was
+  dropped in silence. Drop the scale from such charts.
+  ([Styling](docs/guide/styling.md#colors-follow-what-series-stand-for))
+
+### Fixed
+
+- **Stacked areas of both signs** stack as bars do: at each position,
+  positive values up from zero and negative values down, for `series` and
+  for several `y` fields alike. Before, every layer stood on the one
+  before it, whatever its sign. ([Areas and stacks](docs/guide/marks.md#areas-and-stacks))
+- **Bars on a number or time axis** are at least 2 px wide. Before, two
+  rows a second apart among daily ones made every bar zero pixels wide.
+  ([Bars](docs/guide/marks.md#bars))
+- **Strokes at a plot's edge** draw whole: the plot's cut reaches past the
+  ends of fitted axes by half the widest stroke drawn, so a line at its
+  highest value or a bar's outline on the baseline is no longer halved,
+  and picking reaches as far; a navigator's overview does the same. Ends a
+  domain or a zoom sets still cut at the plot. ([Options marks share](docs/guide/marks.md#options-marks-share))
+- **Field displays' text everywhere.** A mapped category is written as its
+  text by axes whose `labels` set `overlap` or `rotation`, by facet
+  headers and panels' names, in the descriptions of text, rules, and
+  regions placed on a category axis, and by 3D points' and lines' items.
+  Before, these wrote the raw key.
+  ([Field displays](docs/guide/fields.md#charts))
+- **Sankey diagrams follow `scales.color`**: each node takes the scale's
+  color for its name. Before, nodes kept the palette whatever the scale
+  said. ([Sankey diagrams](docs/guide/hierarchy-and-flow.md#sankey-diagrams))
+- **Sums over no values are missing.** A sum with no finite values to add
+  (no rows, or only missing ones) is missing in groups, totals, pivots,
+  derived and rolling data, selections, and remote grids, as a mean is.
+  Before, it was 0, which a recorded zero also is. Counts are unchanged.
+  ([Data](docs/guide/data.md))
 
 ## 0.1.0
 

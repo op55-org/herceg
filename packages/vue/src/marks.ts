@@ -195,7 +195,7 @@ export const Area = /* @__PURE__ */ markComponent(
   "Area",
   ({ data, ...options }: WithRows<AreaOptions<Schema>, Schema>) =>
     area(data, options as AreaOptions<Schema>),
-  ["stack", "line", "dodge", "pick", "inspect"],
+  ["stack", "line", "dodge", "markers", "pick", "inspect"],
 ) as unknown as <S extends Schema>(props: WithRows<AreaOptions<S>, S>) => null;
 
 /** Bars: vertical, or horizontal when `y` is a category. */

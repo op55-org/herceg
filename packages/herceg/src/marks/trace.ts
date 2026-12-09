@@ -341,7 +341,8 @@ const RETAINED = 1 << 16;
  * Traces bands or stack layers as monotone curves through the rows `range`
  * (from `curveRows`). Each boundary between layers is one curve, shared by
  * the layers on either side: in a stack, a layer's top where its value is
- * missing is its base, as stacking counts it. Every boundary is sampled at
+ * missing is its base, as stacking counts it, and a layer stands on the
+ * last boundary of its sign below it. Every boundary is sampled at
  * the same steps, and a segment where curving would let two boundaries
  * cross is straight for all of them, so layers never overlap. Sorted rows
  * are reduced jointly: each device-pixel column keeps its first and last
@@ -404,7 +405,8 @@ export function traceCurvedLayers(
     const { series, top } = layers[j]!;
     return !stacked || Number.isFinite(top[rowOf(series, rows[i]!)]!);
   };
-  curveLayers(xs, positions, tangents, curves, edges, drawn, kept);
+  const lowers = stacked ? signedLowers(layers, rows, positions, yMap) : undefined;
+  curveLayers(xs, positions, tangents, curves, edges, drawn, kept, lowers);
   // From the steps the points stand at to the rows they are.
   for (const points of kept ?? []) {
     if (!points) continue;
@@ -417,15 +419,59 @@ export function traceCurvedLayers(
 }
 
 /**
+ * Which boundary each layer of a signed stack stands on at each step, as
+ * `lowers[layer * n + step]`: the top of the last layer below it whose
+ * value has its sign, or zero (boundary 0); undefined where every layer
+ * stands on the one below, as stacks of one sign do. A missing value
+ * stands on the positive side, as stacking counts it.
+ */
+function signedLowers(
+  layers: readonly Layer[],
+  rows: Int32Array,
+  positions: readonly Float64Array[],
+  yMap: Mapping,
+): Int32Array | undefined {
+  const n = rows.length;
+  let lowers: Int32Array | undefined;
+  for (let i = 0; i < n; i++) {
+    let up = 0;
+    let down = 0;
+    layers.forEach(({ series, top, bottom }, j) => {
+      const row = rowOf(series, rows[i]!);
+      const value = top[row]!;
+      const base = bottom ? bottom[row]! : 0;
+      let lower = value < base ? down : up;
+      // Values too small to move a total stand where their base is.
+      const other = lower === up ? down : up;
+      const at = placeable(yMap, base) ? mapValue(yMap, base) : Number.NaN;
+      if (positions[lower]![i] !== at && positions[other]![i] === at) lower = other;
+      if (Number.isFinite(value)) {
+        if (lower === down) down = j + 1;
+        else up = j + 1;
+      }
+      if (lower !== j && !lowers) {
+        lowers = new Int32Array(layers.length * n);
+        for (let l = 0; l < layers.length; l++) lowers.fill(l, l * n, (l + 1) * n);
+      }
+      if (lowers) lowers[j * n + i] = lower;
+    });
+  }
+  return lowers;
+}
+
+/**
  * Curves layers' edges through x positions `xs` and their boundaries'
  * `positions` (boundary 0 the lowest, boundary j + 1 layer j's top; NaN
  * where one has none), into each layer's `edges`: monotone tangents per
  * boundary, written to `tangents`; each segment curved for every boundary,
- * or (too narrow, or where two boundaries could cross) straight for all of
+ * or (too narrow, or where a layer's edges could cross) straight for all of
  * them, as `curves` records (1 or 0); and each layer's edges drawn over the
  * runs where it has both boundaries and `drawn(layer, i)` holds, the steps
- * of its points written to its list in `kept`, where it has one. Value
- * transitions curve the layers between two scenes with it too.
+ * of its points written to its list in `kept`, where it has one. A layer
+ * stands on boundary j, or on the boundary `lowers` names at each step (see
+ * `signedLowers`); a segment where some layer changes boundaries is
+ * straight. Value transitions curve the layers between two scenes with it
+ * too.
  */
 export function curveLayers(
   xs: Float64Array,
@@ -435,9 +481,11 @@ export function curveLayers(
   edges: readonly { upper: Polyline; lower: Polyline }[],
   drawn: (layer: number, i: number) => boolean,
   kept?: readonly (number[] | undefined)[],
+  lowers?: Int32Array,
 ): void {
   const n = xs.length;
   const count = positions.length;
+  const lowerOf = (j: number, i: number) => (lowers ? lowers[j * n + i]! : j);
   for (let b = 0; b < count; b++) {
     const ys = positions[b]!;
     const ts = tangents[b]!;
@@ -449,20 +497,26 @@ export function curveLayers(
   }
   for (let i = 0; i < n - 1; i++) {
     let curved = Math.abs(xs[i + 1]! - xs[i]!) >= MIN_CURVE_WIDTH;
-    for (let b = 1; b < count && curved; b++) {
-      curved = !crosses(xs, positions[b - 1]!, tangents[b - 1]!, positions[b]!, tangents[b]!, i);
+    for (let j = 0; j < count - 1 && curved; j++) {
+      const b = lowerOf(j, i);
+      curved =
+        b === lowerOf(j, i + 1) &&
+        !crosses(xs, positions[b]!, tangents[b]!, positions[j + 1]!, tangents[j + 1]!, i);
     }
     curves[i] = curved ? 1 : 0;
   }
-  const edge = (out: Polyline, y: Float64Array, t: Float64Array, a: number, z: number) => {
-    out.push(xs[a]!, y[a]!);
+  // An edge along boundary `b(i)` at each step i.
+  const edge = (out: Polyline, b: (i: number) => number, a: number, z: number) => {
+    out.push(xs[a]!, positions[b(a)]![a]!);
     for (let i = a; i < z - 1; i++) {
       const x0 = xs[i]!;
       const x1 = xs[i + 1]!;
+      const y = positions[b(i + 1)]!;
       if (!curves[i]) {
         out.push(x1, y[i + 1]!);
         continue;
       }
+      const t = tangents[b(i)]!;
       const third = (x1 - x0) / 3;
       out.curveTo(
         x0 + third,
@@ -480,13 +534,15 @@ export function curveLayers(
     const points = kept?.[j];
     if (points) points.length = 0;
     const above = positions[j + 1]!;
-    const below = positions[j]!;
-    const shown = (i: number) => !Number.isNaN(xs[i]! + above[i]! + below[i]!) && drawn(j, i);
+    const top = () => j + 1;
+    const bottom = (i: number) => lowerOf(j, i);
+    const shown = (i: number) =>
+      !Number.isNaN(xs[i]! + above[i]! + positions[bottom(i)]![i]!) && drawn(j, i);
     forEachRun(n, shown, (a, z) => {
       upper.break();
       lower.break();
-      edge(upper, above, tangents[j + 1]!, a, z);
-      edge(lower, below, tangents[j]!, a, z);
+      edge(upper, top, a, z);
+      edge(lower, bottom, a, z);
       if (points) for (let i = a; i < z; i++) points.push(i);
     });
   });

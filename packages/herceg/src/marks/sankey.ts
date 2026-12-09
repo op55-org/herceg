@@ -130,6 +130,8 @@ export class SankeyMark implements LayoutMark {
    * of them is drawn as a share of each link.
    */
   readonly selects = true;
+  /** Nodes are named in both fields: a declared color scale reads the sources', then the targets'. */
+  readonly colorFields: readonly string[];
   /** The flows of all rows and of each facet panel's. */
   readonly #flows = new RowsCache<Flows>();
   /** What highlighted selections hold of each flows' links and nodes. */
@@ -151,6 +153,7 @@ export class SankeyMark implements LayoutMark {
     const spec = this.spec;
     requireField(table, spec.source, CATEGORY, "sankey source");
     requireField(table, spec.target, CATEGORY, "sankey target");
+    this.colorFields = [spec.source, spec.target];
     if (spec.value !== undefined) requireField(table, spec.value, ["number"], "sankey value");
     checkTooltip(table, spec.tooltip, "sankey");
     const width = spec.nodeWidth ?? NODE_WIDTH;
@@ -392,9 +395,12 @@ export class SankeyMark implements LayoutMark {
     const { source, target } = graph;
 
     const nodeKey = (node: number) => JSON.stringify([frame.id, names[node]]);
-    // Colors are given in reading order, so the palette runs down the columns.
+    // A declared color scale colors nodes by name; else colors are given in
+    // reading order, so the palette runs down the columns.
+    const scaled = frame.features?.items?.(this as never);
     const colors: string[] = [];
-    for (const node of order) colors[node] = frame.color(nodeKey(node));
+    for (const node of order)
+      colors[node] = scaled?.color(names[node]!) ?? frame.color(nodeKey(node));
     const place = new Int32Array(graph.nodes).fill(-1);
     order.forEach((node, i) => {
       place[node] = i;

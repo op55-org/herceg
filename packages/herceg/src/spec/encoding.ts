@@ -170,7 +170,7 @@ export interface OrdinalScaleSpec {
   unknown?: string | number | Dash;
 }
 
-/** A point drawn at each observation of a line: its shape, radius, and paint (the line's color by default). */
+/** A point drawn at each observation of a line or an area: its shape, radius, and paint (the series' color by default). */
 export interface MarkerStyle {
   symbol?: SymbolName;
   /** In pixels; 3 by default. @exclusiveMinimum 0 @default 3 */
@@ -183,7 +183,7 @@ export interface MarkerStyle {
   opacity?: number;
 }
 
-/** How one series (or, for marks of rows, one row) looks: its paint, and a line's markers. */
+/** How one series (or, for marks of rows, one row) looks: its paint, and a line's or an area's markers. */
 export interface SeriesStyle extends PaintStyle {
   marker?: MarkerStyle;
 }

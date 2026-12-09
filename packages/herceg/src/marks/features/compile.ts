@@ -48,6 +48,7 @@ import type {
   ChannelsSpec,
   LabelContent,
   MarkAnchorSpec,
+  MarkerStyle,
   OrdinalScaleSpec,
   SymbolName,
   TrackPlaceSpec,
@@ -233,6 +234,8 @@ function compile(
     if (ordinal.scope === "panel") ofPanels.set(name, ordinal);
     else scaleOf(name, ordinal);
   }
+  // Whether a mark reads the "color" scale: one declared that none reads is refused.
+  let colorRead = false;
   // The chart's palette slots of identity keys, which each scene hands over first.
   const chart: { slot: ((key: string) => number) | undefined } = { slot: undefined };
   // Labels shortened to their room, as fitted for the chart.
@@ -244,6 +247,7 @@ function compile(
    * panel have no one subplot.
    */
   const scaleIn = (name: string, panel: string | undefined, path: string) => {
+    if (name === "color") colorRead = true;
     const spec = ofPanels.get(name);
     if (!spec) return scales.get(name);
     if (config.facet || panel === "*")
@@ -637,6 +641,10 @@ function compile(
   if (declared)
     for (const mark of config.marks as readonly Mark[]) {
       const identity = mark.identity as { field?: string; table?: Table } | undefined;
+      // Items colored by fields' values they do not stand for: the scale reads them, unlisted.
+      const colored = (mark as unknown as LayoutMark).colorFields;
+      if (!marks.includes(mark) && colored && mark.table)
+        for (const field of colored) colorOf(mark)!.read(mark.table, field);
       if (!marks.includes(mark) && identity?.field !== undefined && mark.table) {
         const scale = colorOf(mark)!;
         scale.read(identity.table ?? mark.table, identity.field);
@@ -649,6 +657,14 @@ function compile(
         );
       }
     }
+  // A chart-level option no mark reads is refused, as a projection without maps is.
+  if (declared && !colorRead)
+    throw new kit.ChartError({
+      code: "invalid-option",
+      path: "scales.color",
+      message:
+        "chart scales.color: no mark of the chart colors by it; color a mark by a category field or its series, or drop the scale",
+    });
   const compiled: Compiled = {
     scales,
     scopes: prefixes,
@@ -1036,6 +1052,87 @@ function resolved<T extends { series?: string | false }>(
   return field === undefined ? spec : { ...spec, series: field };
 }
 
+/**
+ * What a line's or an area's `markers` and marker looks ask: the symbol,
+ * whether any series has markers, and how far the furthest reaches past
+ * its observations (its symbol's radius and half its outline).
+ */
+function markerLooks(spec: Pick<LineSpec, "markers" | "style">): {
+  symbol: SymbolName;
+  marked: boolean;
+  reach: number;
+} {
+  const symbol: SymbolName = typeof spec.markers === "string" ? spec.markers : "circle";
+  const looks = Object.values(spec.style?.by?.map ?? {}).flatMap((style) =>
+    style.marker ? [style.marker] : [],
+  );
+  const marked = spec.markers !== false && (spec.markers !== undefined || looks.length > 0);
+  let reach = 0;
+  if (marked)
+    for (const look of [{}, ...looks]) {
+      const style = { ...spec.style?.marker, ...look };
+      const outlined = style.stroke !== undefined || style.strokeWidth !== undefined;
+      const r = (style.radius ?? MARKER_RADIUS) * symbolReach(style.symbol ?? symbol);
+      reach = Math.max(reach, r + (outlined ? (style.strokeWidth ?? 1) / 2 : 0));
+    }
+  return { symbol, marked, reach };
+}
+
+/** A series' markers' look, where the mark asks for markers or its look by series gives them. */
+function seriesMarker(
+  spec: Pick<LineSpec, "markers" | "style">,
+  paint: SeriesPaint,
+  paintOf: PaintReader,
+  path: string,
+): MarkerStyle | undefined {
+  if (!spec.markers && !paint.style?.marker) return undefined;
+  const marker = { ...spec.style?.marker, ...paint.style?.marker };
+  if (marker.fill !== undefined) marker.fill = paintOf(marker.fill, `${path} style.marker.fill`);
+  if (marker.stroke !== undefined)
+    marker.stroke = paintOf(marker.stroke, `${path} style.marker.stroke`);
+  return marker;
+}
+
+/**
+ * Markers at an area's observations: where the rows of `s` stand on its
+ * value edge (a stack's layer at its top), as `frame` places them and
+ * `mark` displaces them (dodged series), with the table row and the
+ * position of each; rows `drawn` leaves out, rows a break of the x axis
+ * hides, and missing values have none.
+ */
+function edgeMarkers(
+  mark: Mark,
+  s: Series,
+  frame: Frame,
+  drawn: ((row: number) => boolean) | undefined,
+): { coords: Float32Array; rows: Float64Array; positions: Float64Array; count: number } {
+  const coords = frame.floats(s.key, "markers", s.length * 2);
+  const rows = frame.doubles(s.key, "marker-rows", s.length);
+  const positions = frame.doubles(s.key, "marker-positions", s.length);
+  const at = (axis: "x" | "y", row: number) => {
+    const value = s[axis][row]!;
+    const places = s.places?.[axis];
+    return places && value >= 0 ? places.at(value) : value;
+  };
+  let count = 0;
+  for (let k = 0; k < s.length; k++) {
+    const source = tableRow(s, k);
+    if (drawn && !drawn(source)) continue;
+    const row = s.rows === undefined ? k : s.rows[k]!;
+    const [vx, vy] = [at("x", row), at("y", row)];
+    if (frame.x.breaks?.hides(vx)) continue;
+    const [dx, dy] = mark.displace?.(s, row, frame) ?? [0, 0];
+    const x = frame.x.map(vx) + dx;
+    const y = frame.y.map(vy) + dy;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    coords[count * 2] = x;
+    coords[count * 2 + 1] = y;
+    positions[count] = k;
+    rows[count++] = source;
+  }
+  return { coords, rows, positions, count };
+}
+
 /** Lines' looks by series, markers, and continuity. */
 function lineFeatures(
   kit: FeatureKit,
@@ -1064,21 +1161,7 @@ function lineFeatures(
       ? new Topology(kit, table, spec, { field, log }, zone, path)
       : undefined;
   topology?.check(table.kind(field), typeof spec.continuity?.maxGap === "object", path);
-  const symbol: SymbolName = typeof spec.markers === "string" ? spec.markers : "circle";
-  const looks = Object.values(spec.style?.by?.map ?? {}).flatMap((style) =>
-    style.marker ? [style.marker] : [],
-  );
-  const marked = spec.markers !== false && (spec.markers !== undefined || looks.length > 0);
-  // Markers reach their symbol's radius and half their outline past their
-  // observations, the furthest of the mark's and its series' looks.
-  let reach = 0;
-  if (marked)
-    for (const look of [{}, ...looks]) {
-      const style = { ...spec.style?.marker, ...look };
-      const outlined = style.stroke !== undefined || style.strokeWidth !== undefined;
-      const r = (style.radius ?? MARKER_RADIUS) * symbolReach(style.symbol ?? symbol);
-      reach = Math.max(reach, r + (outlined ? (style.strokeWidth ?? 1) / 2 : 0));
-    }
+  const { symbol, marked, reach } = markerLooks(spec);
   let theme: Theme | undefined;
   let paintOf: PaintReader;
   return {
@@ -1101,15 +1184,7 @@ function lineFeatures(
     attach(s) {
       const paint = styles.paint(s, sourceOf(s.key));
       identify(s, scope, paint.value);
-      // Markers where the mark asks for them, or the series' style gives them.
-      const marker =
-        marked && (spec.markers || paint.style?.marker)
-          ? { ...spec.style?.marker, ...paint.style?.marker }
-          : undefined;
-      if (marker?.fill !== undefined)
-        marker.fill = paintOf(marker.fill, `${path} style.marker.fill`);
-      if (marker?.stroke !== undefined)
-        marker.stroke = paintOf(marker.stroke, `${path} style.marker.stroke`);
+      const marker = marked ? seriesMarker(spec, paint, paintOf, path) : undefined;
       // The observations the last trace kept, which markers stand at, the
       // row of each, and with runs, the run of each.
       let kept: Float32Array = new Float32Array(0);
@@ -1702,8 +1777,11 @@ function areaFeatures(
   const topology = unioned ? undefined : continuity;
   // The stack's breaks: none for a condition on the series field alone, which picks layers.
   const breaks = unioned && (spec.continuity || !continuity?.picks) ? continuity : undefined;
+  const { symbol, marked, reach } = markerLooks(spec);
   let theme: Theme | undefined;
+  let paintOf: PaintReader;
   return {
+    ...(reach > 0 && { inset: { x: reach, y: reach }, clearDomain }),
     continuity: breaks,
     layer: unioned && filtered ? (rows, x) => continuity!.layer(rows, x) : undefined,
     kept: spec.stack && !unioned && filtered ? (s) => continuity!.kept(s) : undefined,
@@ -1711,6 +1789,7 @@ function areaFeatures(
     ...(styles.hasKeys && { listKeys: () => styles.keys() }),
     use(t, p) {
       theme = t;
+      paintOf = p;
       styles.use(t, p);
     },
     palette: (base) =>
@@ -1723,6 +1802,8 @@ function areaFeatures(
       ),
     attach(s) {
       const paint = styles.paint(s, sourceOf(s.key));
+      const marker = marked ? seriesMarker(spec, paint, paintOf, path) : undefined;
+      const rowsOf = new WeakMap<Geometry, ArrayLike<number>>();
       // A stack's layers share edges, which looks along a layer would have to follow too.
       if (paint.runs && spec.stack)
         throw new kit.ChartError({
@@ -1753,26 +1834,75 @@ function areaFeatures(
         }),
         geometry(geometry, series, frame) {
           const area = geometry as AreaGeometry;
+          const out: Geometry[] = runs && marks ? [] : [area];
           if (runs && marks) {
             drawn = area;
-            return runAreas(styles, area, series, frame, paint, marks, reduced, spec, banded);
+            out.push(...runAreas(styles, area, series, frame, paint, marks, reduced, spec, banded));
+          } else {
+            // A stack's layer whose rows all take one look keeps the series' color
+            // for its legend; an outline in the series' color follows the look.
+            if (paint.color !== undefined) {
+              if (area.stroke && spec.stroke === undefined) area.stroke = paint.color;
+              area.fill = paint.color;
+            }
+            if (paint.stroke !== undefined) area.stroke = paint.stroke;
+            if (paint.strokeWidth !== undefined) area.strokeWidth = paint.strokeWidth;
+            if (paint.fillOpacity !== undefined) area.fillOpacity = paint.fillOpacity;
+            // Opacity is the fill's and the outline's: canvases draw areas at their own alphas.
+            area.fillOpacity *= paint.opacity;
+            if (paint.opacity !== 1 || paint.strokeOpacity !== undefined)
+              area.strokeOpacity = (paint.strokeOpacity ?? 1) * paint.opacity;
           }
-          // A stack's layer whose rows all take one look keeps the series' color
-          // for its legend; an outline in the series' color follows the look.
-          if (paint.color !== undefined) {
-            if (area.stroke && spec.stroke === undefined) area.stroke = paint.color;
-            area.fill = paint.color;
+          if (marker) {
+            const drawnRow = continuity && ((row: number) => continuity.drawn(row));
+            const found = edgeMarkers(mark, series, frame, drawnRow);
+            const { coords, rows, count } = found;
+            if (runs && count > 0) {
+              // Each marker in the look of its observation's run, a geometry per look.
+              const ends = tracedEnds(s, series, runs.ends);
+              const byLook = new Map<number, { at: number[]; rows: number[] }>();
+              for (let i = 0; i < count; i++) {
+                const index = runs.looks[runAt(ends, found.positions[i]!)]!;
+                const group =
+                  byLook.get(index) ?? byLook.set(index, { at: [], rows: [] }).get(index)!;
+                group.at.push(coords[i * 2]!, coords[i * 2 + 1]!);
+                group.rows.push(rows[i]!);
+              }
+              for (const [index, group] of byLook) {
+                const look = styles.look(index, paint);
+                const dots = markers(
+                  kit,
+                  series.key,
+                  Float32Array.from(group.at),
+                  group.rows.length,
+                  marker,
+                  symbol,
+                  look.color ?? series.color,
+                  look.opacity ?? 1,
+                );
+                const made = { ...dots, key: `${dots.key}${index}` };
+                rowsOf.set(made, group.rows);
+                out.push(made);
+              }
+            } else if (count > 0) {
+              const dots = markers(
+                kit,
+                series.key,
+                coords,
+                count,
+                marker,
+                symbol,
+                paint.color ?? series.color,
+                paint.opacity,
+              );
+              rowsOf.set(dots, rows.subarray(0, count));
+              out.push(dots);
+            }
           }
-          if (paint.stroke !== undefined) area.stroke = paint.stroke;
-          if (paint.strokeWidth !== undefined) area.strokeWidth = paint.strokeWidth;
-          if (paint.fillOpacity !== undefined) area.fillOpacity = paint.fillOpacity;
-          // Opacity is the fill's and the outline's: canvases draw areas at their own alphas.
-          area.fillOpacity *= paint.opacity;
-          if (paint.opacity !== 1 || paint.strokeOpacity !== undefined)
-            area.strokeOpacity = (paint.strokeOpacity ?? 1) * paint.opacity;
-          return [area];
+          return out;
         },
       };
+      if (marker) features.markerRows = (markers) => rowsOf.get(markers);
       // A layer of a series field's stack stops where the stack's edges break.
       if (breaks) features.pathEnds = (series) => stackEnds(series, along);
       if (runs)

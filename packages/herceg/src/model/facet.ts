@@ -411,6 +411,30 @@ export class Facet implements PanelLayout {
     return annotations(views, marks, describe, false, panel);
   }
 
+  /**
+   * `split` with its facet values as `write` writes each field's (through
+   * its display), for headers, panels' labels, and the description; keys
+   * stay raw. Undefined where every value is written as it is.
+   */
+  named(
+    split: PanelSplit,
+    write: (field: string, values: readonly string[]) => readonly string[] | undefined,
+  ): PanelSplit | undefined {
+    const fields = this.field !== undefined ? [this.field] : [this.row, this.column];
+    const named = (fields.filter((field) => field !== undefined) as string[]).map((field, d) => {
+      const raw = split.dimensions[d] ?? [];
+      const texts = write(field, raw);
+      return texts && new Map(raw.map((value, k) => [value, texts[k]!]));
+    });
+    if (!named.some(Boolean)) return undefined;
+    const text = (value: string, d: number) => named[d]?.get(value) ?? value;
+    return {
+      ...split,
+      values: split.values.map((values) => values.map(text)),
+      dimensions: split.dimensions.map((values, d) => values.map((value) => text(value, d))),
+    };
+  }
+
   /** A sentence naming the fields and, up to `max`, the panels by their labels. */
   describe(labels: readonly string[], max: number): string {
     const { field, row, column } = this;

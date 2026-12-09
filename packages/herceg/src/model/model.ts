@@ -70,6 +70,7 @@ import {
   type Panel,
   type Rect,
   type Scene,
+  strokeReach,
   tickLabelGap,
 } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
@@ -1621,7 +1622,9 @@ export class ChartModel {
         bands[axis] = this.#bandList(axis, context);
     this.#bands = bands;
     const base = this.#resolveSeries(bands, context);
-    const split = this.#split(base, context);
+    const raw = this.#split(base, context);
+    const write = this.#compiled?.values;
+    const split = (write && config.facet?.named(raw, write)) || raw;
     // Each panel's bands on a band axis: the chart's, or its group's own (see PanelBands).
     const bandsOf = (axis: "x" | "y", panel: number) =>
       (split.bands?.[axis]?.[panel] ?? bands[axis])!;
@@ -1995,7 +1998,7 @@ export class ChartModel {
               count,
               plan.within,
             );
-            return { ...sized, padded: plan.padded };
+            return { ...sized, padded: plan.padded, fitted: plan.fitted };
           });
           // Whether a group shows categories, which may be none.
           const banded = (i: number) => contexts[groupOf[i]!]!.type === "band";
@@ -2287,6 +2290,7 @@ export class ChartModel {
       const turn = (d: readonly [number, number]) => (down ? ([d[1], d[0]] as const) : d);
       const plan = planAxis(context, turn(domain), range, count, turn(ticksIn));
       if (padding) plan.padded = pixels;
+      if (source === "fit") plan.fitted = true;
       return plan;
     };
     /** A continuous y axis for the marks on one side, from `base`, found as `source` says. */
@@ -2487,7 +2491,7 @@ export class ChartModel {
       if (context.type === "band") return planCategoriesX(h, range);
       const [d0, d1] = plan.scale.domain;
       const sized = planAxis(context, [d0!, d1!], range, xTicks(context, size), plan.within);
-      return { ...sized, padded: plan.padded };
+      return { ...sized, padded: plan.padded, fitted: plan.fitted };
     };
     const labelEnds = (h: number, size: number, i: number) => {
       // Panels' labels differ only by their paints' font and box; where the
@@ -3078,9 +3082,31 @@ export class ChartModel {
           paint: styles.axisStroke("grid", axis, i),
         });
       }
+      // An axis is fitted where the scales of the chart's own that the
+      // panel's marks place along it on (rows bound to them, annotations'
+      // places) are too.
+      const set = ownScales?.set ?? [];
+      const fits = (axis: "x" | "y") =>
+        panelMarks.every(({ mark }, m) => {
+          if (members?.[m] === false) return true;
+          const bound = mark.bound?.[axis];
+          if (bound?.kind === "scale" && set.includes(bound.scale)) return false;
+          return (
+            !mark.scaled ||
+            set.every((name) => !mark.scaleExtent?.(name, axis, false, undefined, this.#featured))
+          );
+        });
+      const cut = plotCut(
+        plot,
+        !!xAt.fitted && fits("x"),
+        !!yAt.fitted && (!rightAt || !!rightAt.fitted) && fits("y"),
+        xContexts[h]!.type === "band",
+        drawnReach(drawn),
+      );
       return {
         key,
         plot,
+        ...(cut && { clip: cut }),
         frame: plotPaint,
         grids,
         axes: placing
@@ -3163,6 +3189,9 @@ export class ChartModel {
     // Then the order each panel paints in where zIndex values change it,
     // indicators included (on top).
     this.#compiled?.paint(panels);
+    // Strokes past a plot's fitted ends are picked where they show: not under insets.
+    const cuts = new Map(panels.flatMap((p) => (p.clip && !p.visible ? [[p.key, p.clip]] : [])));
+    for (const record of records) if (record.frame) record.frame.cut = cuts.get(record.panel);
 
     let vertices = 0;
     for (const panel of panels) for (const item of panel.marks) vertices += item.draw.size(item);
@@ -3726,6 +3755,7 @@ export class ChartModel {
       y: last?.axisOf(mark).formatY ?? fallback,
       value: last?.formatValue ?? fallback,
       content: mark && this.#featured?.of(mark)?.content,
+      bands: this.#bands,
     };
   }
 
@@ -3902,6 +3932,44 @@ function insideBox(legends: Furniture["inside"], box: Rect, surface?: string): G
     const { x, y } = insideAt(place.inside, box, measured.width, measured.height, place.inset ?? 8);
     return measured.place(x, y, surface);
   });
+}
+
+/**
+ * Where geometry cut to `plot` is cut: the plot, reaching past the ends
+ * of its fitted axes by `reach`, so strokes on the data's extremes (a
+ * line at its highest value, an outline on the baseline) draw whole. Ends
+ * set or viewed cut at the plot, where data past them is left out, as do
+ * the ends along y while x is: y fits what is drawn within x. Undefined
+ * where no end reaches past.
+ */
+function plotCut(
+  plot: Rect,
+  xFitted: boolean,
+  yFitted: boolean,
+  banded: boolean,
+  reach: number,
+): Rect | undefined {
+  const across = xFitted ? reach : 0;
+  const along = (xFitted || banded) && yFitted ? reach : 0;
+  if (!across && !along) return undefined;
+  return {
+    x: plot.x - across,
+    y: plot.y - along,
+    width: plot.width + 2 * across,
+    height: plot.height + 2 * along,
+  };
+}
+
+/**
+ * How far what `drawn` draws cut to the plot reaches past the places of
+ * its rows: its geometry's strokes, or as far as its mark says it drew (a
+ * segment mark's widths and caps).
+ */
+function drawnReach(drawn: readonly { of: Mark; geometry: readonly Geometry[] }[]): number {
+  let reach = 0;
+  for (const { of: mark, geometry } of drawn)
+    reach = Math.max(reach, mark.inkReach?.() ?? 0, strokeReach(geometry));
+  return reach;
 }
 
 /** Whether a side runs across the chart, above or below the plots. */

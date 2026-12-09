@@ -635,6 +635,27 @@ describe("segments changing values", () => {
     expect(done[1]!.d).toContain(`L${at(20, y.map(2))}L`);
   });
 
+  it("keep the plot's cut wide enough for both scenes' widths while they move", () => {
+    const data = table({ id: ["a", "b"], a: [0, 2], b: [1, 3], y: [1, 2], w: [20, 20] });
+    const model = chart({
+      marks: [
+        segment(data, {
+          x: ["a", "b"],
+          y: "y",
+          itemKey: "id",
+          width: { field: "w", scale: { type: "identity" } },
+        }),
+      ],
+    });
+    const before = model.scene(estimateText).panels[0]!.clip!;
+    const tween = change(model, () => data.setColumn("w", [2, 2]));
+    expect(tween).toBeDefined();
+    // The new scene keeps less room; frames keep the wider cut until it is drawn.
+    expect(tween!.scene.panels[0]!.clip!.y).toBeGreaterThan(before.y);
+    expect(frameAt(tween!, 0).panels[0]!.clip).toEqual(before);
+    expect(frameAt(tween!, 100).panels[0]!.clip).toEqual(before);
+  });
+
   it('move a pair\'s first field named "" as any other', () => {
     const data = table({ id: ["a"], "": [10], end: [90], t: [5] });
     const model = chart({

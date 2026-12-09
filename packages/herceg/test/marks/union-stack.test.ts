@@ -63,7 +63,9 @@ function reference(
     });
     for (let j = 0; j < occurrences; j++) {
       union.push(at);
-      let total = 0;
+      // Positive values stack up from zero, negative ones down.
+      let up = 0;
+      let down = 0;
       shown.forEach((_, l) => {
         const own = here[l]!;
         let value = 0;
@@ -78,9 +80,13 @@ function reference(
           }
         }
         if (!supported) value = Number.NaN;
-        const base = supported ? total : Number.NaN;
-        if (Number.isFinite(value)) total += value;
-        const top = Number.isFinite(value) ? total : Number.NaN;
+        const negative = value < 0;
+        const base = !supported ? Number.NaN : negative ? down : up;
+        let top = Number.NaN;
+        if (Number.isFinite(value)) {
+          if (negative) top = down += value;
+          else top = up += value;
+        }
         tops[l]!.push(top);
         bottoms[l]!.push(base);
         if (j < own.length) {
@@ -199,7 +205,8 @@ describe("union stacks", () => {
       "interpolate",
     );
     expect(Array.from(stack.edges[0]!.top)).toEqual([-1e308, 0, 1e308]);
-    expect(Array.from(stack.edges[1]!.top)).toEqual([-1e308, 1, 1e308]);
+    // b stacks up from zero where a is negative.
+    expect(Array.from(stack.edges[1]!.top)).toEqual([0, 1, 1e308]);
     // And between x too far apart for their difference.
     const wide = stackOf(
       { t: [-1e308, 1e308, 0, 9e307], v: [10, 20, 1, 1], s: [..."aabb"] },

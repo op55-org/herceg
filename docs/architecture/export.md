@@ -90,10 +90,12 @@ canvas.
 - Marks, axes, and legends are vector paths (circles as Béziers; custom
   marks' SVG path data converted, arcs included).
 - Opacities are graphics states.
-- Heatmaps are RGB images with a soft mask for missing cells, each cell
-  repeated to about two image pixels per CSS pixel (at most 4,194,304
-  pixels), because some viewers (macOS Preview) smooth images regardless
-  and would blur cells together.
+- Heatmaps of at most 4,096 cells are rectangles, those of one color one
+  path ([Heatmap rasters](rendering.md#heatmap-rasters)). Larger ones are
+  RGB images with a soft mask for missing cells, each cell repeated to
+  about two image pixels per CSS pixel (at most 4,194,304 pixels), because
+  some viewers (macOS Preview) smooth images regardless and would blur
+  cells together.
 - The color legend's ramp is an axial shading.
 
 **The writer** (`render/pdf-document.ts`, `PdfWriter`) owns objects,
