@@ -24,7 +24,7 @@ import type { Geometry, Rect } from "../scene/scene.ts";
 import type { NameSpec } from "../spec/encoding.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { AnyTooltipSpec, Clip, Frozen } from "../spec/spec.ts";
-import type { ItemReference, SeriesReference } from "../spec/state.ts";
+import type { ItemReference, SeriesPair, SeriesReference } from "../spec/state.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import type { AtThresholds } from "./annotation.ts";
 import type { DrawnMark, DrawnPart, PartBuilders, PickQuery, PickResult } from "./drawn.ts";
@@ -58,8 +58,25 @@ export function litOverSeries(mark: Mark): boolean {
  */
 export type MarkKey = string | number;
 
-export function seriesKey(mark: MarkKey, source: string | null): string {
-  return JSON.stringify([mark, source]);
+/**
+ * A series' key: its mark's, and its source, a value field or a series
+ * field's value, or a pair of the two (`{ field, value }`, always in that
+ * order, so a reference written either way names one key).
+ */
+export function seriesKey(mark: MarkKey, source: string | null | SeriesPair): string {
+  return JSON.stringify([
+    mark,
+    source === null || typeof source === "string"
+      ? source
+      : { field: source.field, value: source.value },
+  ]);
+}
+
+/** Whether `source` (a reference's `series`) names a pair: `{ field, value }`. */
+export function isPair(source: unknown): source is SeriesPair {
+  if (typeof source !== "object" || source === null || Array.isArray(source)) return false;
+  const { field, value } = source as { field?: unknown; value?: unknown };
+  return typeof field === "string" && (typeof value === "string" || value === null);
 }
 
 /**
@@ -80,7 +97,8 @@ export function keyOwner(key: string): MarkKey | undefined {
 
 /**
  * What a series' key (`kind` "series") or an item's names as references
- * name it (spec/state.ts): `{ mark, series }` of a key `[mark, source]`,
+ * name it (spec/state.ts): `{ mark, series }` of a key `[mark, source]`
+ * (a pair's source `{ field, value }`),
  * `{ mark, item }` of a key `[mark, ...parts]`; undefined for a key of no
  * mark of `marks` with an `id` (keys name marks without one by index), and
  * for any other string (groups' JSON objects).
@@ -98,9 +116,13 @@ export function referenceOf(
   }
   if (!Array.isArray(parts) || !marks.some(({ spec }) => spec.id === parts[0])) return undefined;
   const [mark, ...named] = parts as [string, ...ItemReference["item"]];
-  if (kind === "item") return named.length > 0 ? { mark, item: named } : undefined;
-  return named.length === 1 && (typeof named[0] === "string" || named[0] === null)
-    ? { mark, series: named[0] }
+  if (kind === "item")
+    return named.length > 0 && named.every((part) => !isPair(part))
+      ? { mark, item: named }
+      : undefined;
+  const [source] = named as unknown[];
+  return named.length === 1 && (typeof source === "string" || source === null || isPair(source))
+    ? { mark, series: isPair(source) ? { field: source.field, value: source.value } : source }
     : undefined;
 }
 
@@ -508,6 +530,57 @@ export type LegendScale = "series" | "ramp" | "key" | "size" | "symbol";
 export interface MarkSources {
   readonly field?: string | undefined;
   readonly values: readonly string[];
+  /**
+   * For several value fields split by `field`, a series per pair of the two
+   * (`Series.pair`): what their colors and legend entries follow (`color`),
+   * and their slots in a band (`slot`).
+   */
+  readonly pairs?: { readonly color: PairPart; readonly slot: PairPart } | undefined;
+}
+
+/** What a pair's identity is of: the pair, its value field, or its series field's value. */
+export type PairPart = "pair" | "field" | "series";
+
+/**
+ * How a mark's pairs of several value fields (along `axis`) and a series
+ * field's values are told apart (see `MarkSources.pairs`), undefined for a
+ * mark without them. Their colors follow each pair; the part
+ * `encode.color: { seriesPart }` names; or the series value where the
+ * color names the series field (which a series may be inferred from).
+ */
+export function pairsOf(
+  spec: {
+    readonly color?: string | object | undefined;
+    readonly encode?: { readonly color?: unknown } | undefined;
+  },
+  mark: string,
+  axis: string,
+  series: string | undefined,
+  values: readonly string[],
+  slot: PairPart = "pair",
+): MarkSources["pairs"] {
+  const given = (spec.encode?.color ?? spec.color) as
+    | string
+    | { field?: string; seriesPart?: PairPart }
+    | undefined;
+  const part = typeof given === "object" ? given.seriesPart : undefined;
+  if (series === undefined || values.length < 2) {
+    if (part === undefined) return undefined;
+    throw new ChartError({
+      code: "invalid-option",
+      path: "encode.color.seriesPart",
+      message: `${mark} encode.color.seriesPart: colors the series of several ${axis} fields split by a series field by a part of them; give both, or another color`,
+    });
+  }
+  const color =
+    part ?? ((typeof given === "object" ? given.field : given) === series ? "series" : "pair");
+  return { color, slot };
+}
+
+/** The pair a series key names (see `seriesKey`); undefined for keys of other series. */
+export function pairOf(key: string): SeriesPair | undefined {
+  const source = (JSON.parse(key) as unknown[])[1];
+  return isPair(source) ? source : undefined;
 }
 
 /**
@@ -1190,6 +1263,8 @@ export interface SeriesSource {
   id: string | null;
   label: string;
   y: string;
+  /** The series is of the pair of its value field `y` and its series field's value `id` (`SeriesPair`). */
+  paired?: boolean | undefined;
   rows: Uint32Array | undefined;
   /** x ascends over the source's rows. */
   sorted: boolean;
@@ -1252,31 +1327,12 @@ export function ownColor(color: string | undefined, table: Table): string | unde
   return color === undefined || table.has(color) ? undefined : color;
 }
 
-/**
- * Checks whether fields identify separate series or values within one
- * grouped series; `inferred` says the series field came from the color.
- */
-export function requireSeriesFields(
+/** Refuses value fields listed twice, which would draw one series twice. */
+export function requireDistinctFields(
   fields: readonly string[],
-  series: string | undefined,
   role = "y",
   correction = false,
-  inferred = false,
 ): void {
-  if (series !== undefined && fields.length > 1) {
-    // Placed at the option that splits series, which the correction changes.
-    const space = role.lastIndexOf(" ");
-    const path = inferred ? "color" : "series";
-    throw new ChartError({
-      code: "series-with-values",
-      path,
-      message: `${role.slice(0, space + 1)}${path}: several ${role.slice(space + 1)} fields${
-        inferred
-          ? `, and series by "${series}" from color; give one field per mark, or series: false`
-          : " or a series field, not both; drop one"
-      }`,
-    });
-  }
   const repeated = fields.find((field, i) => fields.indexOf(field) !== i);
   if (repeated !== undefined)
     throw new Error(
@@ -1290,9 +1346,13 @@ let splitRows: Promise<typeof import("./split.ts")> | undefined;
 let split: typeof import("./split.ts") | undefined;
 
 /**
- * Splits a mark's rows into series sources: one per y field, or one per
- * category of the `series` field. Cached until the rows change. Without
- * an x field (or with a categorical one) sources are reported unsorted.
+ * Splits a mark's rows into series sources: one per y field, one per
+ * category of the `series` field, or with several y fields and a series
+ * field, one per pair of the two, in field order and then the field's
+ * category order. Rows are grouped once by category, and each y field reads
+ * its own column through the same rows (and stream): no table of pairs is
+ * made. Cached until the rows change. Without an x field (or with a
+ * categorical one) sources are reported unsorted.
  */
 export class SeriesSplitter {
   readonly #rows: () => MarkRows;
@@ -1325,7 +1385,7 @@ export class SeriesSplitter {
     this.yFields = yFields;
     this.#seriesField = seriesField;
     this.#label = label as string | undefined;
-    requireSeriesFields(yFields, seriesField);
+    requireDistinctFields(yFields);
   }
 
   /**
@@ -1360,16 +1420,7 @@ export class SeriesSplitter {
     // Groups follow one policy for the missing category; a new one regroups.
     if (!shown && split && this.#groups?.keep !== keep)
       this.#groups = new split.SplitRows(table, field, xField, keep);
-    if (!shown && this.#groups) {
-      return this.#groups.groups().map(({ name, rows, sorted, stream }) => ({
-        id: name,
-        label: name ?? MISSING_TEXT,
-        y: this.yFields[0]!,
-        rows,
-        sorted,
-        stream,
-      }));
-    }
+    if (!shown && this.#groups) return this.#pairs(this.#groups.groups());
     if (!shown && !this.#loading) {
       this.#loading = true;
       splitRows ??= import("./split.ts");
@@ -1388,12 +1439,49 @@ export class SeriesSplitter {
     const groups = rowsByCode(codes, dictionary.length, shown, keep);
     // Categories with no remaining rows (for example after a rolling
     // window moved past them) produce no series; the missing one comes last.
-    return groups.flatMap((rows, code) => {
-      if (rows.length === 0) return [];
-      const name = dictionary[code] ?? null;
-      const sorted = x !== undefined && isSortedSubset(x, rows);
-      return [{ id: name, label: name ?? MISSING_TEXT, y: this.yFields[0]!, rows, sorted }];
-    });
+    return this.#pairs(
+      groups.flatMap((rows, code) =>
+        rows.length === 0
+          ? []
+          : [
+              {
+                name: dictionary[code] ?? null,
+                rows,
+                sorted: x !== undefined && isSortedSubset(x, rows),
+                stream: undefined,
+              },
+            ],
+      ),
+    );
+  }
+
+  /**
+   * The sources of a series field's categories: one each, or with several
+   * y fields one per field and category, every field's through the
+   * category's rows.
+   */
+  #pairs(
+    groups: readonly {
+      name: string | null;
+      rows: Uint32Array;
+      sorted: boolean;
+      stream: SeriesStream | undefined;
+    }[],
+  ): SeriesSource[] {
+    const fields = this.yFields;
+    const paired = fields.length > 1;
+    return fields.flatMap((y) =>
+      groups.map(({ name, rows, sorted, stream }) => ({
+        id: name,
+        // A pair's name until the feature compiler names it by the fields' displays.
+        label: paired ? `${y}, ${name ?? MISSING_TEXT}` : (name ?? MISSING_TEXT),
+        y,
+        paired: paired || undefined,
+        rows,
+        sorted,
+        stream,
+      })),
+    );
   }
 }
 
@@ -1430,11 +1518,13 @@ export function buildSeries(
 ): Series[] {
   return sources.map((source) => {
     const y = positions ?? table.numbers(source.y as never);
-    const id = seriesKey(key, source.id);
+    const pair = source.paired ? { field: source.y, value: source.id } : undefined;
+    const id = seriesKey(key, pair ?? source.id);
     const missing = source.id === null;
     return {
       key: id,
       label: source.label,
+      pair,
       missing,
       // The palette returns `stroke` when it is set, unless a series style overrides it.
       color: palette(id, missing ? null : source.label, stroke),

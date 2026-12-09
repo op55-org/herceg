@@ -7,6 +7,7 @@ import type { RangeExtremes, RangeIndex } from "../lod/minmax-index.ts";
 import type { TraceBuffers, TraceColumns, TraceSource } from "../lod/point-view.ts";
 import type { PointSink } from "../lod/polyline.ts";
 import type { SeriesFeatures } from "../model/features.ts";
+import type { SeriesPair } from "../spec/state.ts";
 import type { AxisFormat } from "./mark.ts";
 
 /**
@@ -35,6 +36,12 @@ export interface Series {
    * that the series is, which marks dodging by that field place by.
    */
   partition?: string | undefined;
+  /**
+   * For a series of a mark of several value fields split by a series field:
+   * the pair it is of, its value field (`field` too) and its series field's
+   * value (null for rows missing one, `missing`).
+   */
+  pair?: SeriesPair | undefined;
   /** Geometric rank in an inside-out stack, independent of legend order. */
   stackIndex?: number;
   /** Indexes of a wide stack's boundaries, owned by that resolved copy. */

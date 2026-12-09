@@ -12,7 +12,7 @@
 import type { Table } from "../../data/table.ts";
 import type { FeatureKit } from "../../model/features.ts";
 import type { TableName } from "../../model/identity.ts";
-import type { Mark } from "../mark.ts";
+import type { Mark, PairPart } from "../mark.ts";
 
 /** What a mark's series and rows stand for, as prefixes of identity keys. */
 export interface MarkScope {
@@ -30,14 +30,40 @@ export interface MarkScope {
   readonly named?: boolean | undefined;
   /** The field whose values color the series or rows, which a declared scale reads. */
   readonly field?: string | undefined;
+  /** For pairs of value fields and series values, the part their colors follow. */
+  readonly pairs?: PairPart | undefined;
+}
+
+/**
+ * What a series stands for through a declared scale: a pair's value field
+ * or series value, where its colors follow that part, else its name (its
+ * source where it has none; null, the missing category's).
+ */
+export function scaledName(
+  scope: MarkScope | undefined,
+  key: string,
+  label: string | null | undefined,
+): string | null {
+  const source = (JSON.parse(key) as unknown[])[1];
+  if (scope?.pairs && source !== null && typeof source === "object") {
+    const pair = source as { field: string; value: string | null };
+    if (scope.pairs === "field") return pair.field;
+    if (scope.pairs === "series") return pair.value;
+    // Pairs of the missing category stay apart by their value fields.
+    if (pair.value === null) return JSON.stringify([pair.field, null]);
+  }
+  return label === undefined ? sourceOf(key) : label;
 }
 
 /**
  * A series' source, from its key (see `seriesKey`): a y field, or a series
- * field's value, raw; null for the series of a missing category.
+ * field's value (a pair's too, which looks by series follow), raw; null for
+ * the series of a missing category.
  */
 export function sourceOf(key: string): string | null {
   const source = (JSON.parse(key) as unknown[])[1];
+  if (source !== null && typeof source === "object")
+    return (source as { value: string | null }).value;
   return source === null ? null : String(source);
 }
 
@@ -61,6 +87,19 @@ export function scopeOfMark(
 ): MarkScope | undefined {
   const identity = mark.identity;
   if (own === undefined || !identity || !mark.table) return undefined;
+  const scope = scopeOf(mark, own, by, declared, prefixOf);
+  return scope && identity.pairs ? { ...scope, pairs: identity.pairs.color } : scope;
+}
+
+function scopeOf(
+  mark: Mark,
+  own: string,
+  by: (field: string) => string,
+  declared: boolean,
+  prefixOf: (scale: string) => string | undefined,
+): MarkScope | undefined {
+  const identity = mark.identity!;
+  if (!mark.table) return undefined;
   const field = identity.field;
   type Channel = { field?: string; scale?: string | object; series?: boolean };
   type Given = Channel | readonly Channel[];

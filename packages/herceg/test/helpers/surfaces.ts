@@ -7,6 +7,7 @@ import { type Table, table } from "../../src/data/table.ts";
 import { MountedChart } from "../../src/dom/chart.ts";
 import type { Chart } from "../../src/dom/handle.ts";
 import { chartFromSpec } from "../../src/from-spec.ts";
+import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import type { ChartMark } from "../../src/marks/mark.ts";
@@ -54,6 +55,7 @@ export function chartOptions({ marks: _, panels: list, layout, ...options }: Dra
 
 /** The mark functions, by the mark type of the spec. */
 const FACTORIES: Record<string, (data: Table, options: never) => ChartMark> = {
+  area: area as never,
   bar: bar as never,
   line: line as never,
   point: point as never,

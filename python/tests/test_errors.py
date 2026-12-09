@@ -420,7 +420,7 @@ READ |= {"SelectEvent", "SelectionOwner", "VisibilityState", "PanelVisibility"}
 READ |= {"InputEvent", "Pointer", "Box", "ItemTarget", "AxisLabelTarget"}
 READ |= {"LegendEntryTarget", "PlotTarget", "RowLink"}
 # Selections, which events report and charts and widgets take.
-READ |= {"ItemSelection", "SeriesSelection", "ItemReference", "SeriesReference"}
+READ |= {"ItemSelection", "SeriesSelection", "ItemReference", "SeriesReference", "SeriesPair"}
 # Pins, which events report and widgets take, and moves of items.
 READ |= {"PinTarget", "ItemMove", "ItemPosition"}
 # What a clicked item stands for, which click events report.
@@ -435,7 +435,8 @@ READ |= {"OmissionReport", "MarkOmissions", "Omission", "ReportedOutput"}
 # Fields that replace what an object is given above, which are refused together.
 REPLACING = {("Ticks", "every"), ("Ticks", "values"), ("Place", "inside"), ("Label", "content")}
 # And fields of which an object takes one, given one above.
-REPLACING |= {("Channel", "value"), ("Channel", "series"), ("LabelPart", "field")}
+REPLACING |= {("Channel", "value"), ("Channel", "series"), ("Channel", "series_part")}
+REPLACING |= {("LabelPart", "field")}
 REPLACING |= {("LabelPart", "series"), ("LabelPart", "label")}
 REPLACING |= {("Mapping", "between"), ("Mapping", "regex")}
 REPLACING |= {("Break", "start"), ("Break", "end"), ("Label", "field"), ("ScaleRef", "scale")}

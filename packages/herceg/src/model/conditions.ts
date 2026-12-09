@@ -119,11 +119,17 @@ function brushed(mark: Mark, frame: Frame, selection: BrushSelection): Expressio
 
 /**
  * The rows a series of `mark` named `source` holds: those of its value of
- * the series field, or missing it (null, the missing category's series).
+ * the series field, or missing it (null, the missing category's series);
+ * a pair's, those of its series value.
  */
 function of(mark: Mark, source: unknown): Expression | undefined {
   const split = mark.identity?.field;
   if (split === undefined) return undefined;
-  if (source === null) return ["in", field(split), null];
-  return typeof source === "string" ? ["==", field(split), source] : undefined;
+  // A pair is `{ field, value }` (see `seriesKey`).
+  const value =
+    typeof source === "object" && source !== null
+      ? (source as { value: string | null }).value
+      : source;
+  if (value === null) return ["in", field(split), null];
+  return typeof value === "string" ? ["==", field(split), value] : undefined;
 }

@@ -42,7 +42,7 @@ from .._encoding import (
     pixels_option,
     segment_width_spec,
 )
-from .._errors import ChartError, is_integer, is_number, listed, python_path, refuses, shown
+from .._errors import ChartError, Role, is_integer, is_number, listed, python_path, refuses, shown
 from .._guides import _NUMBER_FORMAT, FORMS, _check_format
 from .._style import HaloOption, Look, Side, _built, _camel, _spec, built_spec, look_spec
 from .common import (
@@ -74,7 +74,7 @@ if TYPE_CHECKING:
 
 
 Curve = Literal["linear", "step", "step-before", "step-after", "monotone"]
-BarStack = bool | Literal["fill"]
+BarStack = bool | Literal["fill"] | Stack | Mapping[str, Any]
 AreaStack = bool | Literal["fill", "center", "wiggle"] | Stack | Mapping[str, Any]
 Orient = Literal["x", "y"]
 
@@ -190,7 +190,14 @@ def line(
     self._check_colors(table, color, channels, "line")
     split = self._series_of(table, series, color, channels, stroke, "stroke", "line")
     values = y_spec if along == "x" else x_spec
-    self._single_or_series(values, split, "line", inferred=series is None)
+    self._distinct_values(values, f"line {'y' if along == 'x' else 'x'}")
+    _check_pairs(
+        "line",
+        "y" if along == "x" else "x",
+        split is not None and not isinstance(values, str),
+        channels,
+        None,
+    )
     self._check_dodge(
         table, "line", dodge, along, x_spec if along == "x" else y_spec, split, values
     )
@@ -331,10 +338,19 @@ def area(
     if isinstance(stacking, Stack):
         offset = stacking.offset or "zero"
         spread: Any = True if offset == "zero" else offset
-        gaps, support = stacking.gaps, stacking.support
+        gaps, support, group_by = stacking.gaps, stacking.support, stacking.group_by
+        # A series value's columns share its rows, and stack row by row.
+        if group_by == "series" and (
+            offset in ("center", "wiggle") or stacking.order == "inside-out"
+        ):
+            raise Role("area stack group_by", "stack.group_by").error(
+                '"series" stacks each series value\'s columns apart, row by row, and streams '
+                'and the inside-out order lay out one stack; give offset "zero" or "fill", or '
+                'group_by="field"'
+            )
     else:
         _check_stack(stack, "area")
-        spread, gaps, support = stack, None, None
+        spread, gaps, support, group_by = stack, None, None, None
     if stroke_width is not None and not (_finite(stroke_width) and stroke_width >= 0):
         raise ChartError(
             f"area stroke_width: expected 0 or more pixels; received {shown(stroke_width)}"
@@ -391,7 +407,7 @@ def area(
         x_spec, y_spec = x_values, y_values
         _left_along_y("area", runs, axis)
         values = y_values if runs == "x" else x_values
-        self._single_or_series(values, split, "area", inferred=series is None)
+        self._distinct_values(values, f"area {'y' if runs == 'x' else 'x'}")
         if isinstance(spread, str):
             _check_stack_values(
                 self._tables[table][1], y_values if runs == "x" else x_values, "area"
@@ -403,6 +419,9 @@ def area(
         self._check_dodge(
             table, "area", dodge, runs, x_spec if runs == "x" else y_spec, split, values
         )
+    across = "y" if runs == "x" else "x"
+    paired = not (along_x or along_y) and split is not None and not isinstance(values, str)
+    _check_pairs("area", across, paired, channels, group_by)
     positions = x_spec if runs == "x" else y_spec
     style_spec = mark_style_spec(style, ("by", "marker"), "area")
     self._check_series_style(table, split, style_spec, "area", positions)
@@ -535,9 +554,25 @@ def bar(
     names each row's item, which selections and transitions follow across
     replaced data.
     """
-    _check_stack(stack, "bar")
+    stacking = _built(stack, Stack, "bar stack") if isinstance(stack, Mapping) else stack
+    if isinstance(stacking, Stack):
+        for part in ("order", "gaps", "support"):
+            if getattr(stacking, part) is not None:
+                raise Role(f"bar stack {part}", f"stack.{part}").error(
+                    f"bars stack at their positions; drop {part}"
+                )
+        if stacking.offset not in (None, "zero", "fill"):
+            raise Role("bar stack offset", "stack.offset").error(
+                f'expected "zero" or "fill"; received {shown(stacking.offset)}; use an area '
+                'for "center" or "wiggle"'
+            )
+        fills = stacking.offset == "fill"
+        group_by = stacking.group_by
+    else:
+        _check_stack(stack, "bar")
+        fills, group_by = stack == "fill", None
     grouped = isinstance(_dodge(dodge, "bar dodge"), dict)
-    if dodge is True and stack:
+    if dodge is True and stack and group_by is None:
         raise ChartError("bar dodge: stacked bars pile up in one slot; drop dodge or stack")
     # A width's pixels at their own path, as the spec's validator says
     # (pixels of a column, or offset, `length_spec` refuses as no length).
@@ -614,7 +649,7 @@ def bar(
             )
         self._require(table, y, ("number", "time", "category"), "bar y")
         xs = self._require_many(table, x, _NUMERIC, "bar x")
-        self._single_or_series(xs, split, "bar", inferred=series is None)
+        self._distinct_values(xs, "bar x")
         ys: str | list[str] = y
     else:
         if not isinstance(x, str):
@@ -624,15 +659,23 @@ def bar(
         self._require(table, x, ("number", "time", "category"), "bar x")
         xs = x
         ys = self._require_many(table, y, _NUMERIC, "bar y")
-        self._single_or_series(ys, split, "bar", inferred=series is None)
+        self._distinct_values(ys, "bar y")
     position = cast(str, y if horizontal else xs)
     if grouped and self._kind(table, position) != "category":
         raise ChartError(
             f'bar dodge["group"]: shares a slot in the bands of a category axis; '
             f"column {position!r} holds {self._kind(table, position)} values"
         )
-    if stack == "fill":
+    if fills:
         _check_stack_values(self._tables[table][1], xs if horizontal else ys, "bar")
+    lengths = xs if horizontal else ys
+    _check_pairs(
+        "bar",
+        "x" if horizontal else "y",
+        split is not None and not isinstance(lengths, str),
+        channels,
+        group_by,
+    )
     return self._add(
         {
             "type": "bar",
@@ -640,7 +683,7 @@ def bar(
             "x": places.spec("x", xs),
             "y": places.spec("y", ys),
             "series": series,
-            "stack": stack or None,
+            "stack": _spec(stacking) if isinstance(stacking, Stack) else stack or None,
             "dodge": _dodge(dodge, "bar dodge"),
             "color": color,
             "fill": fill,
@@ -1380,22 +1423,20 @@ def candlestick(
     )
 
 
-def _single_or_series(
+def _distinct_values(
     self,  # type: Chart
     fields: str | list[str],
-    series: str | None,
     role: str,
-    inferred: bool = False,
 ) -> None:
-    if series is not None and not isinstance(fields, str):
-        raise ChartError(
-            f"{role} color: several value columns, and series by {series!r} from color; give "
-            "one value column per mark, or series=False"
-            if inferred
-            else f"{role} series: several value columns or a series column, not both; drop one",
-            code="series-with-values",
-            path=self._path(role, "color" if inferred else "series"),
-        )
+    """Refuses a value column listed twice, which would draw one series twice."""
+    if isinstance(fields, str):
+        return
+    for i, name in enumerate(fields):
+        if name in fields[:i]:
+            raise ChartError(
+                f"{role}: column {name!r} is listed twice; list it once",
+                path=self._path(role),
+            )
 
 
 def _series_labels(
@@ -1673,6 +1714,26 @@ def _continuity(value: Any, mark: str) -> Any:
     if value is None:
         return None
     return built_spec(value, Continuity, f"{mark} continuity")
+
+
+def _check_pairs(
+    mark: str, axis: str, paired: bool, channels: dict[str, Any] | None, group_by: str | None
+) -> None:
+    """Refuses what reads the pairs of several value columns and a series
+    column (``series_part``, ``group_by``) on a mark without them."""
+    if paired:
+        return
+    color = (channels or {}).get("color")
+    if isinstance(color, Mapping) and "seriesPart" in color:
+        raise Role(f"{mark} encode color", "encode.color.series_part").error(
+            f"series_part colors the series of several {axis} columns split by a series "
+            "column by a part of them; give both, or another color"
+        )
+    if group_by is not None:
+        raise Role(f"{mark} stack group_by", "stack.group_by").error(
+            f"stacks the series of several {axis} columns split by a series column apart; "
+            "give both, or drop group_by"
+        )
 
 
 def _check_stack(stack: AreaStack, mark: str) -> None:

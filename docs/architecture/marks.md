@@ -25,7 +25,8 @@ see the [marks guide](../guide/marks.md).
 ## Series keys
 
 Each series has a key built from its mark's `id` (or index) and its source
-(a y field or a category) as JSON, so no combination of names can collide.
+(a y field, a category, or a pair of both, `{"field","value"}` always in
+that order) as JSON, so no combination of names can collide.
 Series keys identify what is drawn: geometry buffers, caches, inspection,
 and the keyboard, so two marks never write into each other's buffers.
 
@@ -49,6 +50,7 @@ in a scope with a JSON key:
 | A category field's value | `{"field":"region","value":"eu"}` |
 | A value field or band label in a table | `{"table":"data","value":"p99"}` |
 | A value through a named scale | `{"scale":"regions","value":"eu"}` (with `"panel"` for a scale of each panel's own) |
+| A pair of a value field and a series field's value | `{"table":"data","field":"region","value":["revenue","eu"]}` |
 
 - **One name, one meaning.** A category field is named by its name alone
   within a chart, so `site`'s values take one color and legend entry in
@@ -66,6 +68,13 @@ in a scope with a JSON key:
   chunk small.
 - **Value identities are tagged apart** from category values, so a measure
   named `eu` never meets a site called `eu`.
+- **Pairs.** A line, area, or bar of several value fields split by a series
+  field draws a series per pair (`SeriesSplitter.pairs`, field by field,
+  the region's rows read once for every field). A pair's color and entry
+  follow its own identity, its value field's (the table's), or its series
+  value's (the field's), as `encode.color.seriesPart` or a `color` naming
+  the series field says (`Pairing`); its slot in a band follows the pair,
+  or a stack's part with `stack.groupBy`.
 - **Layout marks** report their items' sources (`LayoutMark.identity`,
   `ItemSources`), so pie slices, tree branches, radar series, map regions,
   network groups, and 3D groups take their values' colors and entries.

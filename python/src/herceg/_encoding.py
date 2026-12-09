@@ -102,18 +102,38 @@ class Channel:
     naming one scale share colors, legend entries, and dodged places by
     their series' names, as a line and the band around it do, whatever data
     each reads), or a constant ``value``. For a condition on each row, give
-    ``hg.when(condition, then, otherwise)`` instead."""
+    ``hg.when(condition, then, otherwise)`` instead.
+
+    A line's, area's, or bar's ``color`` may also be ``series_part``: for
+    several value columns split by a ``series`` column (a series per pair of
+    the two), the part of each series' pair its color follows, its value
+    column (``"field"``: every series of revenue one color, of cost another)
+    or its series value (``"series"``, as ``color=`` naming the series
+    column does). A column named ``"field"`` is no part of it."""
 
     _: KW_ONLY
     field: str | None = None
     scale: str | IdentityScale | Mapping[str, str] | None = None
     value: Any = None
     series: bool | None = None
+    series_part: Literal["field", "series"] | None = None
 
     def __post_init__(self) -> None:
-        given = [name for name in ("field", "value", "series") if getattr(self, name) is not None]
+        given = [
+            name
+            for name in ("field", "value", "series", "series_part")
+            if getattr(self, name) is not None
+        ]
         if len(given) != 1:
-            raise ChartError("Channel: give field, value, or series=True, one of them")
+            raise ChartError(
+                "Channel: give field, value, or series=True, one of them (or a color's series_part)"
+            )
+        if self.series_part is not None:
+            _choice(self.series_part, ("field", "series"), "Channel series_part")
+            if self.scale is not None:
+                raise ChartError(
+                    "Channel scale: series_part takes the chart's colors of its values; drop scale"
+                )
         if self.field is not None and (not isinstance(self.field, str) or not self.field):
             raise ChartError(f"Channel field: expected a column name; received {shown(self.field)}")
         if self.series is not None and self.series is not True:
@@ -153,6 +173,8 @@ class Channel:
                 )
 
     def _spec(self) -> dict[str, Any]:
+        if self.series_part is not None:
+            return {"seriesPart": self.series_part}
         if self.series:
             return {"series": True, "scale": self.scale}
         if self.field is not None:
@@ -199,10 +221,11 @@ def output_problem(
     return None if number and 0 <= float(value) <= 1 else "a number from 0 to 1"
 
 
-def channel_spec(value: Any, role: str) -> Any:
+def channel_spec(value: Any, role: str, *, part: bool = False) -> Any:
     """A channel as the spec takes it; ``hg.when`` becomes a condition, and
     a list channels tried in order, none after one always giving an output
-    (a constant, the series' names, a condition with ``otherwise``)."""
+    (a constant, the series' names, a condition with ``otherwise``). Only
+    an ``encode`` color (``part``) takes a part of the series' pairs."""
     if value is None:
         return None
     if listlike(value) and not isinstance(value, Mapping):
@@ -224,7 +247,16 @@ def channel_spec(value: Any, role: str) -> Any:
                     f"{at}: expected a channel; a list's entries are channels, so give them "
                     "in one list"
                 )
-            spec = channel_spec(entry, at) if entry is not None else built_spec(None, Channel, at)
+            spec = (
+                channel_spec(entry, at, part=part)
+                if entry is not None
+                else built_spec(None, Channel, at)
+            )
+            if isinstance(spec, Mapping) and "seriesPart" in spec:
+                raise ChartError(
+                    f"{at}: series_part colors every series of it, alone; give it as the "
+                    "channel, not in a list"
+                )
             if out and _always(out[-1]):
                 raise ChartError(
                     f"{at}: the channel before it always gives an output (a constant, the "
@@ -256,7 +288,13 @@ def channel_spec(value: Any, role: str) -> Any:
                     "for a column's values give hg.Channel(field=...)"
                 )
         return {"condition": {"when": when, "then": then, "otherwise": otherwise}}
-    return built_spec(value, Channel, role)
+    spec = built_spec(value, Channel, role)
+    if not part and "seriesPart" in spec:
+        raise ChartError(
+            f"{role}: series_part colors the series of a line, area, or bar; give it as "
+            "their encode color"
+        )
+    return spec
 
 
 def _always(spec: Mapping[str, Any]) -> bool:
@@ -301,7 +339,8 @@ class Encodings:
         for f in fields(self):
             value = getattr(self, f.name)
             if value is not None:
-                out[_camel(f.name)] = channel_spec(value, f"Encodings {f.name}")
+                spec = channel_spec(value, f"Encodings {f.name}", part=f.name == "color")
+                out[_camel(f.name)] = spec
         return out
 
     def _names(self) -> list[str]:
@@ -316,7 +355,17 @@ def encodings_spec(value: Any, takes: Sequence[str], role: str) -> Any:
     for name in built._names():
         if name not in takes:
             raise ChartError(f"{role} encode: has no {name} channel; give {listed(takes)}")
-    return placed(f"{role} encode", built._spec)
+    spec = placed(f"{role} encode", built._spec)
+    color = spec.get("color")
+    if isinstance(color, Mapping) and "seriesPart" in color and role not in _SERIES_MARKS:
+        raise Role(f"{role} encode color", "color.series_part").error(
+            "series_part colors the series of a line, area, or bar; give another color"
+        )
+    return spec
+
+
+# The marks whose encode color may be a part of their series' pairs.
+_SERIES_MARKS = ("line", "area", "bar")
 
 
 @refuses
@@ -1812,8 +1861,8 @@ def choice_option(value: Any, choices: Sequence[Any], role: str) -> Any:
 @refuses
 @dataclass
 class Stack:
-    """How an area stack piles its series: ``offset`` (``"zero"``,
-    ``"fill"`` for shares of each position's total, ``"center"`` or
+    """How a stack piles its series: ``offset`` (``"zero"``, ``"fill"``
+    for shares of each position's total, and for areas ``"center"`` or
     ``"wiggle"`` for streams), the layers' ``order`` (``"input"``, or
     ``"inside-out"``, the largest in the middle, for the nonnegative
     offsets), ``gaps``: what a series of a ``series`` column counts as
@@ -1822,13 +1871,21 @@ class Stack:
     where the stack stands, wherever any series has rows (``"union"``, the
     default) or only where every shown series has a row or runs across
     (``"intersection"``). A series' run that its ``continuity`` breaks is a
-    gap in the whole stack."""
+    gap in the whole stack. Bars take ``offset`` and ``group_by``.
+
+    ``group_by`` says what one stack holds for several value columns split
+    by a ``series`` column (a series per pair of the two): each value
+    column's series (``"field"``: revenue's regions in one stack, cost's in
+    another) or each series value's (``"series"``). Without it, every
+    series stands in one stack per position. Stacked bars of several stacks
+    stand side by side."""
 
     _: KW_ONLY
     offset: Literal["zero", "fill", "center", "wiggle"] | None = None
     order: Literal["input", "inside-out"] | None = None
     gaps: Literal["zero", "interpolate"] | None = None
     support: Literal["union", "intersection"] | None = None
+    group_by: Literal["field", "series"] | None = None
 
     def __post_init__(self) -> None:
         if self.offset is not None:
@@ -1844,3 +1901,5 @@ class Stack:
             _choice(self.gaps, ("zero", "interpolate"), "Stack gaps")
         if self.support is not None:
             _choice(self.support, ("union", "intersection"), "Stack support")
+        if self.group_by is not None:
+            _choice(self.group_by, ("field", "series"), "Stack group_by")

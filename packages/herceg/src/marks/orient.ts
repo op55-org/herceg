@@ -8,7 +8,7 @@ import type { Schema, Table } from "../data/table.ts";
 import type { Polyline } from "../lod/polyline.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { Orient } from "../spec/spec.ts";
-import { CATEGORY, type Frame, NUMERIC, requireField, requireSeriesFields } from "./mark.ts";
+import { CATEGORY, type Frame, NUMERIC, requireDistinctFields, requireField } from "./mark.ts";
 import { type Series, xExtent } from "./series.ts";
 import type { TraceFrame } from "./trace.ts";
 
@@ -38,8 +38,6 @@ export function rolesOf(
   x: string | readonly string[],
   y: string | readonly string[],
   orient: unknown,
-  series: string | undefined,
-  inferred = false,
 ): Roles {
   if (orient !== undefined && orient !== "x" && orient !== "y")
     throw new RangeError(`${type} orient: expected "x" or "y"; received ${JSON.stringify(orient)}`);
@@ -62,7 +60,7 @@ export function rolesOf(
   requireField(table, position, POSITION, `${type} ${along}`);
   const fields = typeof values === "string" ? [values] : values;
   for (const field of fields) requireField(table, field, NUMERIC, `${type} ${across}`);
-  requireSeriesFields(fields, series, `${type} ${across}`, true, inferred);
+  requireDistinctFields(fields, `${type} ${across}`, true);
   return {
     orient: along,
     position,

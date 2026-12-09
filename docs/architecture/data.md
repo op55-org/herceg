@@ -181,6 +181,8 @@ their own and drop rows from the front by row identity and
 everything. From 262,144 rows they keep min/max indexes over tops and
 bases, so extents and tracing read a few blocks per pixel column. Bars of
 several fields stack incrementally only when positions strictly increase.
+Bars of several fields split by a series field stack from scratch on each
+change, into a stack per part with `stack.groupBy`.
 
 **Bars stacked by a series field** (`marks/position-stack.ts`) link each row
 to the next at its position (positions numbered through a `Map` and a free
@@ -192,7 +194,10 @@ are renumbered so arrays shrink. Ten series over 10,000 positions take
 about 0.09 ms per appended position (`npm run bench:core`).
 
 **Areas stacked by a series field** (`marks/union-stack.ts`) stack on the
-union of their x positions: each shown layer has a top and base at every x
+union of their x positions (several value fields split by a series field
+too: a layer is a pair, reading its own field, and `stack.groupBy:
+"field"` keeps a union per field; `"series"` stacks each series value's
+fields row by row, as stacks of fields do): each shown layer has a top and base at every x
 any layer has, and each row also keeps its layer's top and base, so
 tooltips and the keyboard read real rows while geometry and extents read
 the edges (`Series.edges`). A layer with no row at an x counts as zero there

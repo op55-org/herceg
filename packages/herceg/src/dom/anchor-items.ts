@@ -549,13 +549,21 @@ function testsOf(mark: Mark, key: string, table: Table): Test[] | undefined {
   const { identity } = mark;
   const wide = mark.wide === true;
   const field = (mark.spec as { itemKey?: string }).itemKey;
-  const named = wide ? 3 : 2;
+  // A pair's items name its value field and series value before their names.
+  const paired = identity?.pairs !== undefined;
+  const named = paired ? 4 : wide ? 3 : 2;
+  const ofPair: [string, KeyPart][] = paired ? [[identity!.field!, parts[2]!]] : [];
   // What each pair of a field and a value says, where the key names rows by them.
   let held: [string, KeyPart][] | undefined;
   if ((wide && !identity?.values.includes(parts[1] as string)) || mark.groupsOf?.(key))
     held = undefined;
   else if (field !== undefined)
-    held = parts.length === named ? [[field, parts[named - 1]!]] : undefined;
+    held = parts.length === named ? [[field, parts[named - 1]!], ...ofPair] : undefined;
+  else if (paired)
+    held =
+      mark.itemPosition !== undefined && parts.length === 4
+        ? [[mark.itemPosition, parts[3]!], ...ofPair]
+        : undefined;
   else if (mark.itemPosition !== undefined && parts.length === 3) {
     const split = identity?.field;
     // Its series is a value field the mark draws now, or a series field's value.

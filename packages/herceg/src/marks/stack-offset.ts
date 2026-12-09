@@ -5,8 +5,14 @@ import type { Series } from "./series.ts";
 
 export function stackError(stack: unknown, area: boolean): string | undefined {
   if (stack === undefined || typeof stack === "boolean" || stack === "fill") return;
-  if (!area && typeof stack === "object" && stack !== null && "support" in stack)
-    return "bar stack support: bars stack at their positions; drop support";
+  if (!area && typeof stack === "object" && stack !== null) {
+    for (const part of ["order", "gaps", "support"])
+      if (part in stack) return `bar stack.${part}: bars stack at their positions; drop ${part}`;
+    const { offset } = stack as { offset?: unknown };
+    if (offset !== undefined && offset !== "zero" && offset !== "fill")
+      return `bar stack.offset: expected "zero" or "fill"; received ${JSON.stringify(offset)}; use an area for "center" or "wiggle"`;
+    return;
+  }
   if (area && (stack === "center" || stack === "wiggle")) return;
   return `${area ? "area" : "bar"} stack: expected true, false, or "fill"${area ? ', "center", or "wiggle"; choose a supported stack' : '; use an area for "center" or "wiggle"'}`;
 }

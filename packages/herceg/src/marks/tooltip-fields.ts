@@ -182,7 +182,9 @@ export interface WrittenMark {
 
 /** A mark that totals readings, as tooltip writers read it: its value fields (`Mark.identity`) and how it is read besides. */
 export type TotalingMark = WrittenMark & {
-  readonly identity?: { readonly values: readonly string[] } | undefined;
+  readonly identity?:
+    | { readonly field?: string | undefined; readonly values: readonly string[] }
+    | undefined;
   readonly tooltip: string;
   /** For marks the custom mark's core draws: how their rows make series (see `Mark.shapeLayout`). */
   readonly shapeLayout?: string | undefined;

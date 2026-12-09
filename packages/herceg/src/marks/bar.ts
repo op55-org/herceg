@@ -28,7 +28,7 @@ import {
   type RectGeometry,
   type TextGeometry,
 } from "../scene/scene.ts";
-import type { BarLabelPlaceSpec } from "../spec/encoding.ts";
+import type { BarLabelPlaceSpec, BarStackSpec, StackGroup } from "../spec/encoding.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { Side } from "../spec/place.ts";
 import type { BarLabelsSpec, BarSpec, BarStack, Clip, Dash, Dodge, Frozen } from "../spec/spec.ts";
@@ -42,10 +42,10 @@ import { BandShares, dodgeGroup, type Slot, STILL } from "./dodge.ts";
 import type {
   BarLabels,
   CssColor,
-  Encodings,
   FieldCoordinate,
   ItemKeyed,
   MarkStyle,
+  SeriesEncodings,
   SeriesName,
 } from "./encoding.ts";
 import type { ContentWriter } from "./features/content.ts";
@@ -79,8 +79,9 @@ import {
   ownColor,
   type Palette,
   painted,
+  pairsOf,
+  requireDistinctFields,
   requireField,
-  requireSeriesFields,
   rowBuffer,
   SeriesSplitter,
   seriesOf,
@@ -122,8 +123,12 @@ interface BarStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
    * `color` field then colors each bar.
    */
   series?: CategoryField<S> | false;
-  /** Pile series up at each position. */
-  stack?: BarStack;
+  /**
+   * Pile series up at each position: `true` (signed), "fill" (shares of
+   * each position's total), or their parts, with what each stack holds for
+   * several value fields split by `series` (`{ offset, groupBy }`).
+   */
+  stack?: BarStack | BarStackSpec;
   /**
    * On a category axis, where the bars stand in each band beside other
    * marks' (see `Dodge`): series side by side in a slot of their own by
@@ -164,7 +169,7 @@ interface BarStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
    */
   color?: CategoryField<S> | CssColor;
   /** Channels per bar: color, fill, stroke, strokeWidth, opacity. */
-  encode?: Pick<Encodings<S>, "color" | "fill" | "stroke" | "strokeWidth" | "opacity">;
+  encode?: SeriesEncodings<S, "color" | "fill" | "stroke" | "strokeWidth" | "opacity">;
   /** Looks by value: by series, or with `field`, by each bar's value. */
   style?: Pick<MarkStyle<S>, "by">;
   label?: SeriesName<S>;
@@ -265,8 +270,9 @@ export interface BarPlacement {
   offset(series: Series): number;
 }
 
+/** Bars stacked from scratch: each series' tops and bases, and with `fill`, its stack's totals, by row. */
 interface Stack {
-  totals?: Float64Array | undefined;
+  totals?: Float64Array[] | undefined;
   tops: Float64Array[];
   bases: Float64Array[];
 }
@@ -305,6 +311,10 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
   readonly #dodges: boolean;
   /** The value labels' settings, when the bars have labels. */
   readonly #labelOptions: LabelOptions;
+  /** Stacks of shares of their totals (`stack: "fill"`, or `{ offset: "fill" }`). */
+  readonly #fill: boolean;
+  /** What a stack of several value fields' pairs with a series field's values gathers (`stack.groupBy`). */
+  readonly #groupBy: StackGroup | undefined;
   /** Categories on y, lengths on x. */
   readonly #horizontal: boolean;
   /** The field bars are placed by: x for vertical bars, y for horizontal ones. */
@@ -333,7 +343,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       signature: string;
       rows: (Uint32Array | undefined)[];
       stacks: Map<string, readonly [Float64Array, Float64Array]>;
-      totals: Float64Array | undefined;
+      totals: Map<string, Float64Array>;
     }
   >();
   /** Slots of bars on a number or time position axis. */
@@ -367,8 +377,11 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     this.#sides = sides === ALL_SIDES ? undefined : sides;
     const problem = stackError(spec.stack, false);
     if (problem) throw new Error(problem);
+    const stacking = typeof spec.stack === "object" ? spec.stack : undefined;
+    this.#fill = spec.stack === "fill" || stacking?.offset === "fill";
+    this.#groupBy = stacking?.groupBy;
     const group = dodgeGroup(spec.dodge, "bar");
-    if (spec.dodge === true && spec.stack)
+    if (spec.dodge === true && spec.stack && !this.#groupBy)
       throw new Error("bar dodge: stacked bars pile up in one slot; drop dodge or stack");
     for (const [name, value] of [
       ["strokeWidth", spec.strokeWidth],
@@ -438,9 +451,9 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       "priority" in labels;
     this.#rowStack = new RowStack(
       "bar",
-      spec.stack === "fill" ? { offset: { resolve: fillLayers, fill: true } } : {},
+      this.#fill ? { offset: { resolve: fillLayers, fill: true } } : {},
     );
-    this.#positionStack = new PositionStack(spec.stack === "fill");
+    this.#positionStack = new PositionStack(this.#fill);
     const { fields, bound } = bindRows(spec, table, "bar", ["x", "y"]);
     this.bound = bound;
     const xs = typeof fields.x === "string" ? [fields.x] : fields.x!;
@@ -476,14 +489,37 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       this.#position = xs[0]!;
       lengths = ys;
     }
-    requireSeriesFields(
-      lengths,
-      series,
-      this.#horizontal ? "bar x" : "bar y",
-      false,
-      spec.series === undefined,
-    );
-    this.identity = { field: series, values: lengths };
+    const axis = this.#horizontal ? "x" : "y";
+    requireDistinctFields(lengths, `bar ${axis}`);
+    const paired = series !== undefined && lengths.length > 1;
+    if (this.#groupBy !== undefined) {
+      checkOption(
+        this.#groupBy === "field" || this.#groupBy === "series",
+        "bar",
+        "stack.groupBy",
+        '"field" or "series"',
+        this.#groupBy,
+      );
+      if (!paired)
+        throw new ChartError({
+          code: "invalid-option",
+          path: "stack.groupBy",
+          message: `bar stack.groupBy: stacks the series of several ${axis} fields split by a series field apart; give both, or drop groupBy`,
+        });
+    }
+    this.identity = {
+      field: series,
+      values: lengths,
+      // A band of each series value holds only that value's pairs: they stand apart by field.
+      pairs: pairsOf(
+        spec,
+        "bar",
+        axis,
+        series,
+        lengths,
+        this.#groupBy ?? (series === this.#position ? "field" : "pair"),
+      ),
+    };
     this.wide = lengths.length > 1;
     this.itemPosition = this.#position;
     // A field other than the series' coloring rows has a key of its colors
@@ -504,7 +540,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
         : ["series"];
     this.zero = this.#horizontal ? "x" : "y";
     this.tooltip = this.#horizontal ? "y" : "x";
-    if (spec.stack === "fill")
+    if (this.#fill)
       this.pointText = (s, row, format) => stackPointText(s, row, this.tooltip, format);
     this.#categorical = table.kind(this.#position) === "category";
     // Bars of a width of their own reach half of it past their positions
@@ -519,7 +555,13 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       series,
       spec.label,
     );
-    this.#dodges = !spec.stack && spec.dodge !== false && series !== this.#position;
+    // Stacks grouped apart stand side by side, as series do unstacked; bars
+    // in bands of their own series values only where several stand there.
+    const slot = this.identity.pairs?.slot;
+    this.#dodges =
+      (!spec.stack || this.#groupBy !== undefined) &&
+      spec.dodge !== false &&
+      (series !== this.#position || (slot !== undefined && slot !== "series"));
     if (group !== undefined && !this.#categorical)
       throw new Error(
         `bar dodge.group: shares a slot in the bands of a category axis; "${this.#position}" is not a category field`,
@@ -540,6 +582,21 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     this.#rows = rowsOf(this.view ?? this.table, this.#rows);
     return this.#rows;
   }
+
+  /** The stack a series stands in: every series' one, or its pair's value field's or series value's. */
+  #groupOf = (s: Series): string =>
+    this.#groupBy === "field"
+      ? s.pair!.field
+      : this.#groupBy === "series"
+        ? JSON.stringify(s.pair!.value)
+        : "";
+
+  /**
+   * Which series share an array of their stacks' totals by row: all of them,
+   * but stacks by value field, whose series of different fields read the same
+   * rows in different stacks.
+   */
+  #totalsKey = (s: Series): string => (this.#groupBy === "field" ? s.pair!.field : "");
 
   get along(): "x" | "y" {
     return this.#horizontal ? "y" : "x";
@@ -596,7 +653,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       const rowWise =
         series.every((s) => s.rows === undefined) &&
         this.#increasing.check(table, positions, !this.#categorical);
-      let stack: Pick<StackedLayers, "tops" | "bases" | "totals">;
+      let stack: Pick<StackedLayers, "tops" | "bases" | "totals"> | Stack;
       // Only the stack in use keeps its buffers.
       if (rowWise) {
         this.#stacks = new MarkRowsCache();
@@ -606,7 +663,11 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
           series.map((s, i) => (shown[i] ? s.values : undefined)),
           signature,
         );
-      } else if (this.identity.field !== undefined && !this.rows().positions) {
+      } else if (
+        this.identity.field !== undefined &&
+        !this.identity.pairs &&
+        !this.rows().positions
+      ) {
         // It follows a whole table as it streams; some of its rows stack below.
         this.#stacks = new MarkRowsCache();
         this.#rowStack.clear();
@@ -625,19 +686,14 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
         const cache = this.#stacks.get(this.rows(), () => new Map());
         let byPosition = cache.get(signature);
         if (!byPosition || byPosition.tops[0]?.length !== positions.length) {
-          byPosition = stackBars(
-            series,
-            shown,
-            spec.stack === "fill",
-            this.identity.field !== undefined,
-          );
+          byPosition = stackBars(series, shown, this.#fill, this.#groupOf, this.#totalsKey);
           if (cache.size >= 4) cache.clear();
           cache.set(signature, byPosition);
         }
         stack = byPosition;
       }
       series.forEach((s, i) => {
-        s.stackTotals = stack.totals;
+        s.stackTotals = Array.isArray(stack.totals) ? stack.totals[i] : stack.totals;
         s.y = stack.tops[i]!;
         s.y0 = stack.bases[i];
       });
@@ -655,7 +711,8 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
   /**
    * Stacks each panel's bars apart, as `series` stacks a whole table's:
    * panels hold disjoint rows, and series of one field disjoint rows too, so
-   * each field's tops and bases fill one pair of table-sized arrays.
+   * each field's tops and bases fill one pair of table-sized arrays, as
+   * their stacks' totals fill one (one per field, for stacks by field).
    */
   stackPanels(panels: readonly (readonly Series[])[], hidden: ReadonlySet<string>): void {
     if (!this.spec.stack) return;
@@ -671,66 +728,46 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       cached.rows.length === rows.length &&
       cached.rows.every((r, i) => r === rows[i]);
     const stacks = kept ? cached.stacks : new Map<string, readonly [Float64Array, Float64Array]>();
-    const rowTotals = kept
-      ? cached.totals
-      : this.spec.stack === "fill"
-        ? new Float64Array(table.length)
-        : undefined;
+    const totals = kept ? cached.totals : new Map<string, Float64Array>();
+    const ends = (s: Series) => {
+      const field = s.field ?? s.key;
+      let stack = stacks.get(field);
+      if (!stack) {
+        stack = [nans(s.values.length), nans(s.values.length)];
+        stacks.set(field, stack);
+      }
+      return stack;
+    };
+    const totalsOf = (s: Series) => {
+      const field = this.#totalsKey(s);
+      let rowTotals = totals.get(field);
+      if (!rowTotals) {
+        rowTotals = new Float64Array(table.length);
+        totals.set(field, rowTotals);
+      }
+      return rowTotals;
+    };
     for (const series of panels) {
-      const totals =
-        this.spec.stack === "fill" && !kept
-          ? positionTotals(
-              series,
-              series.map((s) => !hidden.has(s.key)),
-              horizontal,
-            )
-          : undefined;
-      // Positive values stack up and negative ones down, per panel and position.
-      const positive = new Map<number, number>();
-      const negative = new Map<number, number>();
+      // Positive values stack up and negative ones down, per panel, stack, and position.
+      if (!kept)
+        stackInto(
+          series,
+          series.map((s) => !hidden.has(s.key)),
+          horizontal,
+          this.#groupOf,
+          ends,
+          this.#fill ? totalsOf : undefined,
+        );
       for (const s of series) {
-        s.stackTotals = rowTotals;
-        const field = s.field ?? s.key;
-        let stack = stacks.get(field);
-        if (!stack) {
-          stack = [nans(s.values.length), nans(s.values.length)];
-          stacks.set(field, stack);
-        }
-        const [top, base] = stack;
-        if (!kept) {
-          const shown = !hidden.has(s.key);
-          for (let k = 0; k < s.length; k++) {
-            const row = rowOf(s, k);
-            const raw = shown ? s.values[row]! : 0;
-            const at = (horizontal ? s.y : s.x)[row]!;
-            if (rowTotals) rowTotals[row] = totals?.get(at) ?? 0;
-            const value =
-              totals && Number.isFinite(raw)
-                ? totals.get(at)! > 0
-                  ? raw / totals.get(at)!
-                  : 0
-                : raw;
-            if (!Number.isFinite(value)) continue;
-            const sums = value >= 0 ? positive : negative;
-            const below = sums.get(at) ?? 0;
-            base[row] = below;
-            top[row] = below + value;
-            sums.set(at, below + value);
-          }
-        }
+        s.stackTotals = this.#fill ? totalsOf(s) : undefined;
+        const [top, base] = ends(s);
         // Horizontal stack ends on x no longer ascend as the lengths may have.
         if (horizontal) [s.x, s.x0, s.sorted] = [top, base, false];
         else [s.y, s.y0] = [top, base];
       }
     }
     if (key && !kept)
-      this.#panelStacks.set(key, {
-        version: table.version,
-        signature,
-        rows,
-        stacks,
-        totals: rowTotals,
-      });
+      this.#panelStacks.set(key, { version: table.version, signature, rows, stacks, totals });
   }
 
   xExtent(series: readonly Series[], log: boolean, breaks?: Breaks) {
@@ -746,7 +783,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
   }
 
   #lengthDomain(series: readonly Series[], lo: number, hi: number, log: boolean, breaks?: Breaks) {
-    if (this.spec.stack === "fill" && !log) return [0, 1] as [number, number];
+    if (this.#fill && !log) return [0, 1] as [number, number];
     // Rows without a band (missing categories, index -1) are not drawn.
     if (this.#categorical) lo = 0;
     return unionExtent(
@@ -782,7 +819,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
           this.#format(frame),
           frame,
           horizontal,
-          spec.stack === "fill" ? "fill" : !!spec.stack,
+          this.#fill ? "fill" : !!spec.stack,
           spec.halo,
           this.#labelOptions,
           this.table,
@@ -893,7 +930,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
         if (labeled) {
           const look = looks?.paints[part];
           const middle = center + offset + width / 2;
-          const value = spec.stack === "fill" ? stackShare(s, row) : s.values[row]!;
+          const value = this.#fill ? stackShare(s, row) : s.values[row]!;
           const alpha = look ? fillOpacityOf(look) : opacity;
           const cap =
             rounding && !square[part] ? Math.min(radius, width / 2, Math.abs(root - tip)) : 0;
@@ -1901,21 +1938,75 @@ class IncreasingRows {
 }
 
 /**
- * Stacks bars that share a position (x, before horizontal bars swap axes).
- * Positive values stack away from zero in one direction and negative values
- * in the other, each series on top of the previous ones.
+ * Stacks bars that share a position within each stack `groupOf` names (one
+ * for every series by default): at each position, positive values away
+ * from zero one way and negative values the other, each series on top of
+ * the previous ones of its stack, a hidden one counting as zero. Writes
+ * each series' rows' tops and bases into the arrays `ends` gives it, and
+ * with `fill`, values as shares of their stack's total at their position,
+ * whose totals each row takes in the array `totals` gives. Positions are
+ * x, or y for horizontal bars (`horizontal`, once they swapped axes).
  */
-function positionTotals(
+function stackInto(
   series: readonly Series[],
   shown: readonly boolean[],
-  horizontal = false,
-): Map<number, number> {
-  const totals = new Map<number, number>();
-  series.forEach((s, l) => {
-    if (!shown[l]) return;
+  horizontal: boolean,
+  groupOf: (s: Series) => string,
+  ends: (s: Series) => readonly [Float64Array, Float64Array],
+  totals?: (s: Series) => Float64Array,
+): void {
+  const sums = fillTotals(series, shown, horizontal, groupOf, !!totals);
+  const positive = new Map<string, Map<number, number>>();
+  const negative = new Map<string, Map<number, number>>();
+  series.forEach((s, i) => {
+    const group = groupOf(s);
+    const own = sums?.get(group);
+    const up = positive.get(group) ?? new Map<number, number>();
+    const down = negative.get(group) ?? new Map<number, number>();
+    positive.set(group, up);
+    negative.set(group, down);
+    const [top, base] = ends(s);
+    const rowTotals = totals?.(s);
+    const positions = horizontal ? s.y : s.x;
     for (let k = 0; k < s.length; k++) {
       const row = rowOf(s, k);
-      const at = (horizontal ? s.y : s.x)[row]!;
+      const at = positions[row]!;
+      const total = own?.get(at) ?? 0;
+      if (rowTotals) rowTotals[row] = total;
+      const raw = shown[i] ? s.values[row]! : 0;
+      const value = own && Number.isFinite(raw) ? (total > 0 ? raw / total : 0) : raw;
+      if (!Number.isFinite(value)) continue;
+      const stack = value >= 0 ? up : down;
+      const below = stack.get(at) ?? 0;
+      base[row] = below;
+      top[row] = below + value;
+      stack.set(at, below + value);
+    }
+  });
+}
+
+/**
+ * Each stack's totals at its positions, by stack (see `stackInto`), for
+ * stacks of shares (`fill`); undefined otherwise.
+ */
+function fillTotals(
+  series: readonly Series[],
+  shown: readonly boolean[],
+  horizontal: boolean,
+  groupOf: (s: Series) => string,
+  fill: boolean,
+): Map<string, Map<number, number>> | undefined {
+  if (!fill) return undefined;
+  const out = new Map<string, Map<number, number>>();
+  series.forEach((s, l) => {
+    const group = groupOf(s);
+    const totals = out.get(group) ?? new Map<number, number>();
+    out.set(group, totals);
+    if (!shown[l]) return;
+    const positions = horizontal ? s.y : s.x;
+    for (let k = 0; k < s.length; k++) {
+      const row = rowOf(s, k);
+      const at = positions[row]!;
       const raw = s.values[row]!;
       requireContribution(raw, `bar stack "fill" row ${row}`);
       if (Number.isFinite(raw)) {
@@ -1928,52 +2019,48 @@ function positionTotals(
       }
     }
   });
-  return totals;
+  return out;
 }
 
+/**
+ * Bars stacked from scratch: in arrays by row, which series of one value
+ * field share (they hold disjoint rows of it), and with `fill`, the
+ * totals of their stacks by row, which every series of one array of
+ * totals shares (see `totalsKey`).
+ */
 function stackBars(
   series: readonly Series[],
   shown: readonly boolean[],
   fill: boolean,
-  split: boolean,
+  groupOf: (s: Series) => string,
+  totalsKey: (s: Series) => string,
 ): Stack {
-  const totals = fill ? positionTotals(series, shown) : undefined;
-  const positive = new Map<number, number>();
-  const negative = new Map<number, number>();
-  const tops: Float64Array[] = [];
-  const bases: Float64Array[] = [];
-  const allocate = (length: number) => [nans(length), nans(length)] as const;
-  // Series split by a category field cover disjoint rows of one field, so
-  // they share table-sized arrays; series of different fields (which may
-  // read the same rows) need their own.
-  let shared: readonly [Float64Array, Float64Array] | undefined;
-  series.forEach((s, i) => {
-    if (split && !shared) shared = allocate(s.values.length);
-    const [top, base] = split && shared ? shared : allocate(s.values.length);
-    for (let k = 0; k < s.length; k++) {
-      const row = rowOf(s, k);
-      const raw = shown[i] ? s.values[row]! : 0;
-      const value =
-        totals && Number.isFinite(raw)
-          ? totals.get(s.x[row]!)! > 0
-            ? raw / totals.get(s.x[row]!)!
-            : 0
-          : raw;
-      if (!Number.isFinite(value)) continue;
-      const at = s.x[row]!;
-      const sums = value >= 0 ? positive : negative;
-      const below = sums.get(at) ?? 0;
-      base[row] = below;
-      top[row] = below + value;
-      sums.set(at, below + value);
+  const byField = new Map<string, readonly [Float64Array, Float64Array]>();
+  const byTotals = new Map<string, Float64Array>();
+  const ends = (s: Series) => {
+    // A series without a field of the table (positions of its own) has its own arrays.
+    const key = s.field ?? s.key;
+    let arrays = byField.get(key);
+    if (!arrays) {
+      arrays = [nans(s.values.length), nans(s.values.length)];
+      byField.set(key, arrays);
     }
-    tops.push(top);
-    bases.push(base);
-  });
+    return arrays;
+  };
+  const totalsOf = (s: Series) => {
+    const key = totalsKey(s);
+    let totals = byTotals.get(key);
+    if (!totals) {
+      totals = new Float64Array(s.values.length);
+      byTotals.set(key, totals);
+    }
+    return totals;
+  };
+  stackInto(series, shown, false, groupOf, ends, fill ? totalsOf : undefined);
   return {
-    tops,
-    bases,
-    totals: totals && Float64Array.from(series[0]?.x ?? [], (at) => totals.get(at) ?? 0),
+    tops: series.map((s) => ends(s)[0]),
+    bases: series.map((s) => ends(s)[1]),
+    totals: fill ? series.map(totalsOf) : undefined,
   };
 }
 

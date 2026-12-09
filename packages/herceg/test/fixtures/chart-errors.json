@@ -34,19 +34,6 @@
       "python": "bar x: column 'region' holds category values; expected number or time"
     },
     {
-      "name": "several value fields with a series inferred from color",
-      "mark": {
-        "type": "line",
-        "x": "t",
-        "y": ["v", "w"],
-        "color": "region"
-      },
-      "code": "series-with-values",
-      "path": "marks[0].color",
-      "message": "series by \"region\" from color",
-      "python": "series by 'region' from color"
-    },
-    {
       "name": "a style map's field changing within a series of another field",
       "mark": {
         "type": "line",

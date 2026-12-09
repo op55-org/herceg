@@ -92,8 +92,13 @@ hand against `herceg/spec.schema.json`.
 A covered spec loads in every later release and means the same chart:
 
 - the same tables, with their values read the same way;
-- the same marks and encodings;
-- the same state and interaction it declares.
+- the same marks and encodings, and the same series in the same order (a
+  mark of several value fields split by a series field draws a series per
+  pair, field by field, stacked as its `stack.groupBy` says and colored as
+  its `encode.color.seriesPart` says);
+- the same state and interaction it declares, its references naming the
+  same series and items: `{ mark, series }` by a value field, a series
+  value, or a pair of both (`{ field, value }`), and `{ mark, item }`.
 
 What a spec leaves out keeps its meaning where that meaning selects,
 filters, groups, counts, or identifies rows: a view by channels with no

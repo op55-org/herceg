@@ -601,7 +601,13 @@ class Route implements LineageRoute {
         parts = JSON.parse(key as string) as unknown[];
       } catch {}
       const drawn = this.#fieldsBy.get(parts[0] as MarkKey) ?? this.fields;
-      const fields = drawn.includes(parts[1] as string) ? [parts[1] as string] : drawn;
+      // A pair's series names its value field in its pair, `{ field, value }` (its items, first).
+      const source = parts[1];
+      const named =
+        typeof source === "object" && source !== null
+          ? (source as { field: string }).field
+          : (source as string);
+      const fields = drawn.includes(named) ? [named] : drawn;
       const id = JSON.stringify(fields);
       const entry = byFields.get(id) ?? { fields, of: [] };
       entry.of.push(key);
@@ -820,7 +826,9 @@ class Route implements LineageRoute {
     const split: { s: Series; rows: Record<Part, number[]>; middle?: Float64Array }[] = [];
     const statistics: Float64Array[] = [];
     // Bars stacked as shares of each position's total.
-    const normalized = (mark.spec as { stack?: unknown }).stack === "fill";
+    const { stack } = mark.spec as { stack?: unknown };
+    const normalized =
+      stack === "fill" || (stack as { offset?: unknown } | undefined)?.offset === "fill";
     for (const s of series) {
       const field = valueFieldOf(s);
       const coverage = this.#coverage(field);

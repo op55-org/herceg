@@ -79,6 +79,24 @@ export type ChannelsSpec<V> = ChannelSpec<V> | ChannelList<V>;
 /** Channels tried in order (see `ChannelsSpec`). @minItems 1 */
 export type ChannelList<V> = readonly ChannelSpec<V>[];
 
+/**
+ * The color of the series of a mark of several value fields split by a
+ * series field (a series per pair, see `SeriesPair`) by one part of their
+ * pairs: their value field ("field": every series of revenue one color,
+ * of cost another) or their series field's value ("series", as a `color`
+ * naming the series field does). The part's values take the colors and
+ * legend entries, and an entry hides every series of its value. A table's
+ * field named "field" is no part: parts are the series'.
+ */
+export interface SeriesPartSpec {
+  seriesPart: "field" | "series";
+}
+
+/** The color of a mark of series, which may be a part of its series' pairs (`SeriesPartSpec`). */
+export interface SeriesColorSpec {
+  color?: ChannelsSpec<string> | SeriesPartSpec;
+}
+
 /** A channel of each row's own look: any but the series' names, for what has no series (regions). */
 export type RowChannelSpec<V> = Exclude<ChannelSpec<V>, { series: true }>;
 
@@ -251,6 +269,28 @@ export interface StackSpec {
   order?: "input" | "inside-out";
   gaps?: "zero" | "interpolate";
   support?: "union" | "intersection";
+  groupBy?: StackGroup;
+}
+
+/**
+ * What one stack of a mark of several value fields split by a series field
+ * holds (a series per pair, see `SeriesPair`): each value field's series
+ * ("field": revenue's regions in one stack, cost's in another) or each
+ * series value's ("series": North's fields in one). Without it, every
+ * series stands in one stack per position. Stacked bars of several stacks
+ * stand side by side in their positions, in the order of the fields or
+ * the series values.
+ */
+export type StackGroup = "field" | "series";
+
+/**
+ * A bar stack's parts: `offset` "zero" (signed, `true`'s) or "fill"
+ * (shares of each stack's total, `"fill"`'s), and what each stack holds
+ * (`groupBy`, see `StackGroup`).
+ */
+export interface BarStackSpec {
+  offset?: "zero" | "fill";
+  groupBy?: StackGroup;
 }
 
 /**

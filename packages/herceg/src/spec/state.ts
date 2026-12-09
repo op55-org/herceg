@@ -24,13 +24,25 @@ export interface ItemReference {
 }
 
 /**
- * A series named by the application: a mark's `id`, and a value field or a
+ * A series named by the application: a mark's `id`, and a value field, a
  * series field's value (null for the series of rows missing one, where a
- * field display includes the missing category).
+ * field display includes the missing category), or for a mark of several
+ * value fields split by a series field, the pair of the two:
+ * `{ mark: "money", series: { field: "revenue", value: "North" } }`.
  */
 export interface SeriesReference {
   readonly mark: string;
-  readonly series: string | null;
+  readonly series: string | null | SeriesPair;
+}
+
+/**
+ * The series of a value field and a series field's value, of a mark of
+ * several value fields split by a series field (`y: ["revenue", "cost"]`
+ * with `series: "region"`): `value` null for rows missing the category.
+ */
+export interface SeriesPair {
+  readonly field: string;
+  readonly value: string | null;
 }
 
 /**

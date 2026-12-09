@@ -11,7 +11,6 @@
  * - "unknown-field": a field the mark's table does not have.
  * - "field-type": a field whose values a channel cannot take.
  * - "series-varies": a line's or area's color changes within one of its series.
- * - "series-with-values": several value fields together with a series field.
  * - "unknown-reference": a panel, scale, or mark id the chart does not have.
  * - "unsupported": a well-formed option or combination the chart cannot
  *   draw, such as a nonzero `zIndex` on a 3D mark; the message names what
@@ -26,7 +25,6 @@ export type ChartErrorCode =
   | "unknown-field"
   | "field-type"
   | "series-varies"
-  | "series-with-values"
   | "unknown-reference"
   | "unsupported"
   | "layout-failed"

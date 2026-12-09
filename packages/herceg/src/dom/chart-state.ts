@@ -7,7 +7,7 @@
 // every event through `report`.
 
 import { unmappable } from "../lod/m4.ts";
-import { DIM, type Mark } from "../marks/mark.ts";
+import { DIM, type Mark, seriesKey } from "../marks/mark.ts";
 import { placeAt, rowOf } from "../marks/series.ts";
 import { conditionsOf } from "../model/conditions.ts";
 import { GUIDE_KIT } from "../model/guides.ts";
@@ -338,10 +338,10 @@ export class ChartState {
         path: `${path}.mark`,
         message: `${where}: no mark has the id ${JSON.stringify(entry?.mark)}; give a mark's id, or a key from an event`,
       });
-    return JSON.stringify([
-      entry.mark,
-      ...("item" in entry ? entry.item : [(entry as SeriesReference).series]),
-    ]);
+    // A pair's key holds its parts in one order, as the mark keys it.
+    return "item" in entry
+      ? JSON.stringify([entry.mark, ...entry.item])
+      : seriesKey(entry.mark, (entry as SeriesReference).series);
   }
 
   /**

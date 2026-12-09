@@ -22,6 +22,7 @@ import type {
   PointText,
   TooltipWriter,
   TooltipWriters,
+  TotalingMark,
 } from "./tooltip-fields.ts";
 
 const DATE_TIME = { dateStyle: "medium", timeStyle: "short" } as const;
@@ -282,29 +283,54 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, features, repo
   const totals: TooltipWriter["totals"] = (marks, inspection) => {
     const out: InspectedTotal[] = [];
     for (const { mark, index, text } of marks) {
-      // From 0, so that a sum of zeros is 0, never -0.
-      let value = 0;
-      let count = 0;
-      for (const point of inspection.points)
-        if (point.mark === index) {
-          value += point.value;
-          count++;
-        }
-      // A sum past what numbers hold has none to write.
-      if (!count || !Number.isFinite(value)) continue;
       const { spec } = mark;
+      // Pairs stacked apart (`stack.groupBy`) have a total per stack, which names its stack.
+      const { stack } = spec as { stack?: { groupBy?: "field" | "series" } | string | boolean };
+      const groupBy = typeof stack === "object" ? stack.groupBy : undefined;
+      const sums = new Map<string, { value: number; count: number; name: string | undefined }>();
+      for (const point of inspection.points) {
+        if (point.mark !== index) continue;
+        const pair = groupBy && pairIn(point.key);
+        const stackOf = !pair ? "" : groupBy === "field" ? pair.field : JSON.stringify(pair.value);
+        // From 0, so that a sum of zeros is 0, never -0.
+        const sum = sums.get(stackOf) ?? {
+          value: 0,
+          count: 0,
+          name: pair ? stackName(mark, groupBy!, pair) : undefined,
+        };
+        sum.value += point.value;
+        sum.count++;
+        sums.set(stackOf, sum);
+      }
       const asked = spec.tooltip!.total!;
-      out.push({
-        mark: index,
-        markId: spec.id,
-        label: (asked === true ? undefined : asked.label) ?? "Total",
-        value,
-        text: text(value),
-        count,
-      });
+      const label = (asked === true ? undefined : asked.label) ?? "Total";
+      for (const { value, count, name } of sums.values()) {
+        // A sum past what numbers hold has none to write.
+        if (!count || !Number.isFinite(value)) continue;
+        out.push({
+          mark: index,
+          markId: spec.id,
+          label: name === undefined ? label : `${label}, ${name}`,
+          value,
+          text: text(value),
+          count,
+        });
+      }
     }
     if (out.length) inspection.totals = out;
     else delete inspection.totals;
+  };
+  /** A stack of pairs' name: its value field's label, or its series value as written. */
+  const stackName = (
+    mark: TotalingMark,
+    groupBy: "field" | "series",
+    pair: { field: string; value: string | null },
+  ): string => {
+    const fields = features?.fields;
+    if (groupBy === "field") return fields?.of(mark.table, pair.field)?.label ?? pair.field;
+    const series = mark.identity?.field;
+    const writer = series === undefined ? undefined : fields?.of(mark.table, series)?.writer();
+    return writer ? writer(pair.value) : (pair.value ?? "–");
   };
   const writer = (
     mark: Parameters<TooltipWriter>[0],
@@ -348,3 +374,11 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, features, repo
   };
   return Object.assign(writer, { total, totals });
 };
+
+/** The pair a series key names (`[mark, { field, value }]`, see marks/mark.ts `seriesKey`), if any. */
+function pairIn(key: string): { field: string; value: string | null } | undefined {
+  const source = (JSON.parse(key) as unknown[])[1] as { field?: string; value?: string | null };
+  return typeof source === "object" && source !== null && typeof source.field === "string"
+    ? { field: source.field, value: source.value ?? null }
+    : undefined;
+}

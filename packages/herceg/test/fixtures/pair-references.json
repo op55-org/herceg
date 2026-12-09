@@ -1,0 +1,29 @@
+{
+  "about": "A bar of two value fields split by a region field, each field's stack apart, with one pair's series selected by reference, as Python writes it (python/tests/test_pairs.py checks that it does), but for its table's columns, which \"columns\" holds. The browser test (test/browser/state.test.ts) loads it over those columns and checks that the reference names the pair's series, as the chart keys and names it.",
+  "columns": {
+    "month": ["Jan", "Jan", "Feb", "Feb"],
+    "region": ["North", "South", "North", "South"],
+    "revenue": [10, 12, 14, 9],
+    "cost": [6, 7, 8, 5]
+  },
+  "python": {
+    "version": 1,
+    "tooltip": true,
+    "selection": {
+      "kind": "series",
+      "series": [{ "mark": "money", "series": { "field": "cost", "value": "South" } }]
+    },
+    "data": { "data": { "columns": {} } },
+    "marks": [
+      {
+        "type": "bar",
+        "x": "month",
+        "y": ["revenue", "cost"],
+        "series": "region",
+        "stack": { "groupBy": "field" },
+        "id": "money",
+        "data": "data"
+      }
+    ]
+  }
+}

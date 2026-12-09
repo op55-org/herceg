@@ -203,7 +203,7 @@ a series, code that fails to load, and a frame that fails to draw are
 
 | Field | Holds |
 | --- | --- |
-| `code` | `"invalid-option"`, `"unknown-field"`, `"field-type"`, `"series-varies"`, `"series-with-values"`, `"unknown-reference"`, `"unsupported"` (a valid option the chart does not draw, saying what to give instead), `"layout-failed"`, `"load-failed"`, `"render-failed"` |
+| `code` | `"invalid-option"`, `"unknown-field"`, `"field-type"`, `"series-varies"`, `"unknown-reference"`, `"unsupported"` (a valid option the chart does not draw, saying what to give instead), `"layout-failed"`, `"load-failed"`, `"render-failed"` |
 | `phase` | `"validate"`, `"compile"`, `"load"`, `"layout"`, `"render"` |
 | `path` | Where: `"marks[1].color"`, in the caller's spelling (snake_case in Python) |
 | `mark`, `panel` | The mark's `id` (else its index) and the panel, where known |

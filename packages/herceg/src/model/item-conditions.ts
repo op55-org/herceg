@@ -134,17 +134,24 @@ export function groupsOf(
 ): readonly ProvenanceGroup[] | undefined {
   const groups = mark.groupsOf?.(key);
   if (groups) return groups;
-  const wide = mark.wide ? 1 : 0;
-  const name = parts[1 + wide] as string | number;
+  // An item of a pair names its value field and series value first (see
+  // model/items.ts), and holds that value's rows: no group says those of
+  // the missing category's.
+  const pair = mark.identity?.pairs !== undefined;
+  if (pair && typeof parts[2] !== "string") return undefined;
+  const ofPair = pair ? [{ field: mark.identity!.field!, value: parts[2] as string }] : [];
+  const lead = pair ? 2 : mark.wide ? 1 : 0;
+  const name = parts[1 + lead] as string | number;
   const itemKey = (mark.spec as { itemKey?: string }).itemKey;
   if (itemKey !== undefined)
-    return parts.length === 2 + wide ? [{ field: itemKey, value: name }] : undefined;
+    return parts.length === 2 + lead ? [{ field: itemKey, value: name }, ...ofPair] : undefined;
   // A bar by its position's value, in its series.
   const position = mark.itemPosition;
-  if (position === undefined || parts.length !== 3) return undefined;
-  const split = wide ? undefined : mark.identity?.field;
+  if (position === undefined || parts.length !== 2 + Math.max(lead, 1)) return undefined;
+  const split = mark.wide ? undefined : mark.identity?.field;
   return [
-    { field: position, value: parts[2] as string | number },
+    { field: position, value: parts.at(-1) as string | number },
+    ...ofPair,
     ...(split !== undefined && typeof parts[1] === "string"
       ? [{ field: split, value: parts[1] }]
       : []),
