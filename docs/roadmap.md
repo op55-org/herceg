@@ -111,8 +111,12 @@ The long-term target covers the major chart families. Not yet available:
 - Raster images (PNG, JPEG, WebP) from Node without a browser.
 - Fonts shipped with the package, for Unicode PDF text without supplying
   font files; CFF fonts, bidirectional ordering, and shaping in PDF.
-- Pages under a Content Security Policy that restricts styles by nonce,
-  without allowing inline style attributes.
+- Server-rendered charts that lay out before their scripts run in pages
+  whose Content Security Policy refuses style attributes: the snapshot's
+  chart and legend drawn in SVG at their places, sized by the SVG, and
+  the adapters' and Python's server markup (`to_html`, notebook output,
+  `web.fragment`) without style attributes or elements. Static SVG of a
+  chart with supplied fonts still turns kerning off in a style attribute.
 
 ## Accessibility
 

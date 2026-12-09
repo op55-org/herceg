@@ -134,19 +134,20 @@ describe("renderToSVG sizing", () => {
     );
   });
 
-  it("keeps strokes their width in pixels when asked", () => {
+  it("keeps strokes their width in pixels when asked, on each element that strokes", () => {
     const svg = renderToSVG(sparkline, {
       sizing: "fluid",
       strokeScaling: "fixed",
       idPrefix: "spark 1",
     });
-    // Scoped to this document, so an SVG inlined in a page leaves the page's own alone.
-    expect(svg).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" id="spark 1"/);
-    expect(svg).toContain('<style>[id="spark 1"] *{vector-effect:non-scaling-stroke}</style>');
-    // Any prefix selects its document: quotes and backslashes are escaped in the selector.
-    expect(renderToSVG(sparkline, { strokeScaling: "fixed", idPrefix: '9"\\' })).toContain(
-      '<style>[id="9\\22 \\5c "] *{',
-    );
+    // An attribute of each, since vector-effect is not inherited: no style element,
+    // which a page's policy may refuse where the SVG is inlined.
+    expect(svg).not.toContain("<style");
+    const stroking = [...svg.matchAll(/<(path|line|rect|circle|text)\b[^>]*>/g)];
+    expect(stroking.length).toBeGreaterThan(3);
+    for (const [element] of stroking)
+      expect(element).toContain('vector-effect="non-scaling-stroke"');
+    expect(renderToSVG(sparkline, { sizing: "fluid" })).not.toContain("vector-effect");
   });
 
   it("refuses fonts that were not prepared", () => {
@@ -215,6 +216,53 @@ describe("renderToSVG for bars and heatmaps", () => {
     expect(svg).toContain("<image");
     expect(svg).toContain("data:image/png;base64,iVBOR");
     expect(svg).toContain('<linearGradient id="cells-ramp-0">');
+    // Drawn pixel by pixel, by a presentation attribute.
+    expect(svg).toContain('image-rendering="pixelated"');
+  });
+});
+
+describe("renderToSVG under a page's style policy", () => {
+  // Inlined into a page whose policy refuses style elements and attributes, it draws alike.
+  it("writes no style element or attribute, only presentation attributes", () => {
+    const charts = [
+      { title: "Latency", marks: [line(metrics, { x: "t", y: ["api", "db"] })] },
+      { marks: [heatmap(cellGrid(64 * 65), { x: "x", y: "y", color: "v" })] },
+      { marks: [bar(metrics, { x: "t", y: "api" }), rule({ y: 150, label: "SLO" })] },
+    ];
+    for (const options of charts)
+      for (const sizing of [{}, { sizing: "fluid", strokeScaling: "fixed" }] as const) {
+        const svg = renderToSVG({ width: 480, height: 240, locale: "en-US", ...options }, sizing);
+        expect(svg).not.toMatch(/<style|\sstyle=/);
+        expect(svg).toMatch(/^<svg [^>]* direction="ltr">/);
+        expect(svg).toContain('<g font-variant="tabular-nums">');
+      }
+  });
+
+  it("turns kerning off in the root's style alone for supplied fonts", () => {
+    const fonts = prepareFonts([
+      {
+        family: "Fixture",
+        data: new Uint8Array(
+          readFileSync(new URL("../fixtures/pdf-fonts/sans.ttf", import.meta.url)),
+        ),
+      },
+    ]);
+    const svg = renderToSVG({
+      width: 480,
+      height: 240,
+      locale: "en-US",
+      theme: { style: { text: { font: "Fixture" } } },
+      marks: [line(metrics, { x: "t", y: "api" })],
+      fonts,
+    });
+    expect(svg.match(/\sstyle="[^"]*"/g)).toEqual([' style="font-kerning:none"']);
+    expect(svg).toMatch(
+      /^<svg [^>]* direction="ltr" font-variant="none" style="font-kerning:none">/,
+    );
+    // Axes' numerals tabular, their ligatures still off.
+    expect(svg).toContain(
+      '<g font-variant="no-common-ligatures no-discretionary-ligatures no-historical-ligatures no-contextual tabular-nums">',
+    );
   });
 });
 

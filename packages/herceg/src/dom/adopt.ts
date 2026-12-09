@@ -81,10 +81,13 @@ export function adopt(
   );
   // What the layers would keep is what the snapshot says they drew: the
   // markup must be the snapshot's as written, its text and attributes too,
-  // which the snapshot's own, parsed inertly, tells.
-  const written = host.ownerDocument.createElement("template");
-  written.innerHTML = snapshot.html;
-  if (!root?.isEqualNode(written.content.firstElementChild)) throw unlike();
+  // which the snapshot's own, parsed inertly, tells: in a document of its
+  // own, which a page's policy does not check (Chrome reports a template's
+  // style attributes). A style attribute the policy refused (which Firefox
+  // empties) is the snapshot's, its styles written again once it is taken.
+  const markup = new DOMParser().parseFromString(snapshot.html, "text/html").body.firstElementChild;
+  const unapplied: [ElementCSSInlineStyle, string][] = [];
+  if (!root || !markup || !sameMarkup(root, markup, unapplied)) throw unlike();
   // The pointer's overlay is not there: it is made when something first draws in it.
   const [svg, legend, description, live, ...rest] = root.children;
   if (!(svg instanceof SVGSVGElement) || rest.length) throw unlike();
@@ -152,6 +155,8 @@ export function adopt(
       drawn: { guide: { panel, action }, item: { key, label: name, targets, selects } },
     });
   });
+  // Through the CSSOM, which a policy refusing style attributes allows.
+  for (const [element, css] of unapplied) element.style.cssText = css;
   return {
     id,
     root,
@@ -206,4 +211,35 @@ function retained(
   }
   if (at !== nodes.length) throw unlike();
   return [marks, grids];
+}
+
+/**
+ * Whether the page's `a` is the snapshot's `b` (as `isEqualNode` says),
+ * where a style attribute whose styles a page's policy refused (kept but
+ * not applied, or emptied) is `b`'s: each such element is added to
+ * `unapplied` with the snapshot's styles.
+ */
+function sameMarkup(a: Node, b: Node, unapplied: [ElementCSSInlineStyle, string][]): boolean {
+  if (a.nodeType !== 1) return a.isEqualNode(b);
+  const [x, y] = [a as Element, b as Element];
+  if (
+    b.nodeType !== 1 ||
+    x.namespaceURI !== y.namespaceURI ||
+    x.localName !== y.localName ||
+    x.attributes.length !== y.attributes.length ||
+    a.childNodes.length !== b.childNodes.length
+  )
+    return false;
+  for (const { namespaceURI, localName, name, value } of x.attributes) {
+    // By namespace and qualified name, as `isEqualNode` compares them.
+    const node = y.getAttributeNodeNS(namespaceURI, localName);
+    const written = node?.name === name ? node.value : null;
+    const style = namespaceURI === null && localName === "style";
+    if (written === value && (!style || (x as HTMLElement).style.length > 0)) continue;
+    if (!style || written === null || (value !== "" && value !== written)) return false;
+    unapplied.push([x as HTMLElement, written]);
+  }
+  for (let i = 0; i < a.childNodes.length; i++)
+    if (!sameMarkup(a.childNodes[i]!, b.childNodes[i]!, unapplied)) return false;
+  return true;
 }

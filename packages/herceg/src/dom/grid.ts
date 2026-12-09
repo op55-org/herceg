@@ -47,6 +47,7 @@ import { arrange, placeCell, setAttribute, setText } from "./grid-place.ts";
 import { contrastOf, faintOf, GRID_CSS, PAGE_INKS, themeProperties } from "./grid-style.ts";
 import { readPage, watchPage } from "./page-theme.ts";
 import { observeVisibility, report, type Scheduled, schedule, unschedule } from "./scheduler.ts";
+import { adoptSheet, type StyleScope, scopeOf } from "./sheets.ts";
 
 export interface GridOptions<S extends Schema = Schema, M extends BaseGridModel<S> = GridModel<S>> {
   /** What the grid shows; the application owns it, and destroying the grid leaves it be. */
@@ -245,6 +246,8 @@ export interface GridExtras {
   row?(element: HTMLElement, row: ShownRow): void;
   /** Called after each frame drawn, with the grid's scroller (in its root) and its live region. */
   drawn?(scroller: HTMLElement, say: (text: string) => void): void;
+  /** Style rules for what it adds, adopted with the grid's own. */
+  readonly css?: string;
   /** What makes the grid, in messages ("createRemoteGrid"); refuses `cells` where it says why. */
   readonly maker?: string;
   readonly refuseCells?: string;
@@ -340,6 +343,10 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
   #pageChanged = false;
   #press: { x: number; y: number } | null = null;
   readonly #listeners = new Map<keyof GridEvents, Set<(event: never) => void>>();
+  /** The style rules of the grid, its maker's (pivot, remote), and its cells' kinds as they mount. */
+  readonly #rules = new Set<string>();
+  /** The document or shadow root they are adopted in: where the grid was last made or drawn. */
+  #styled: StyleScope | null = null;
   readonly #stops: (() => void)[] = [];
   #unwatchPage: (() => void) | undefined;
 
@@ -351,8 +358,8 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     this.#options = options;
     this.#extras = extras;
     this.root = element(document, "herceg-grid");
-    const style = document.createElement("style");
-    style.textContent = GRID_CSS;
+    this.#rules.add(GRID_CSS);
+    if (extras.css) this.#rules.add(extras.css);
     this.#scroller = element(document, "hg-scroller");
     this.#scroller.setAttribute("role", "grid");
     this.#scroller.tabIndex = 0;
@@ -381,10 +388,15 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     this.#live.setAttribute("aria-live", "polite");
     this.#live.setAttribute("aria-atomic", "true");
     this.#live.style.cssText = HIDDEN_TEXT;
-    this.root.append(style, this.#scroller, description, this.#live);
+    this.root.append(this.#scroller, description, this.#live);
     container.append(this.root);
+    this.#adopt();
     this.#host = new CellHost(
-      this.root,
+      (rules) => {
+        if (this.#rules.has(rules)) return;
+        this.#rules.add(rules);
+        if (this.#styled) adoptSheet(this.#styled, rules);
+      },
       "grid",
       (cell) => this.#shown(cell as Cell),
       () => this.#active,
@@ -656,6 +668,17 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     this.model.setViewport(width, Math.max(0, height - this.#headerHeight * this.#levels - footer));
   }
 
+  /**
+   * Adopts the grid's rules where its root is now, once it is in a
+   * document or a shadow root: as it is made, and as a frame finds it
+   * moved (made in an element not yet attached, or moved into a shadow root).
+   */
+  #adopt() {
+    const scope = scopeOf(this.root);
+    this.#styled = scope;
+    if (scope) for (const rules of this.#rules) adoptSheet(scope, rules);
+  }
+
   #draw() {
     // A subscriber told of a scroll in this frame may have destroyed the grid.
     if (this.#destroyed) return;
@@ -695,6 +718,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       const shown = model.visibleRange(OVERSCAN);
       const focus = model.focus;
       const root = this.root.getRootNode() as Document | ShadowRoot;
+      if (root !== this.#styled) this.#adopt();
       const holding = this.#scroller.contains(root.activeElement) || requested;
       // While it holds the page's focus, the focused cell stays mounted wherever it is scrolled.
       const keep = holding ? focus : null;

@@ -215,11 +215,25 @@ function show(
   swatch.style.width = `${sample?.width ?? 10}px`;
   swatch.style.height = `${sample?.height ?? 10}px`;
   swatch.style.background = glyph || sample ? "none" : item.color;
-  swatch.innerHTML = sample
-    ? `<svg width="${sample.width}" height="${sample.height}" style="display:block;overflow:visible"><g transform="translate(0 ${sample.height / 2})">${itemsMarkup(sample.items, theme, () => "")}</g></svg>`
-    : glyph
-      ? `<svg width="10" height="10" style="display:block;overflow:visible">${shapeMarkup({ type: "shape", d: glyph, at: [5, 5], fill: item.color, stroke: item.stroke })}</svg>`
-      : "";
+  swatch.innerHTML = "";
+  if (sample || glyph) {
+    const svg = swatch.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("width", String(sample?.width ?? 10));
+    svg.setAttribute("height", String(sample?.height ?? 10));
+    // Through the CSSOM: a policy refusing style attributes refuses parsed ones.
+    svg.style.display = "block";
+    svg.style.overflow = "visible";
+    svg.innerHTML = sample
+      ? `<g transform="translate(0 ${sample.height / 2})">${itemsMarkup(sample.items, theme, () => "")}</g>`
+      : shapeMarkup({
+          type: "shape",
+          d: glyph!,
+          at: [5, 5],
+          fill: item.color,
+          stroke: item.stroke,
+        });
+    swatch.append(svg);
+  }
   // Lines a line height apart, as static output draws them.
   label.style.cssText = `${box};white-space:pre-line;line-height:${paint.lineHeight}px`;
   text.textContent = item.label;

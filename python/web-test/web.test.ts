@@ -310,14 +310,15 @@ describe.each(engines)("web pages in %s", (engine) => {
     },
   );
 
-  it("draw under a policy of styles by nonce, saying what it refuses", async () => {
+  it("draw under a policy of styles by nonce and no style attributes, refusing nothing", async () => {
     const { context, page } = await open(browser);
-    await page.goto(`${origin}/test/page?kinds=line,bar,layout&csp=styles`);
-    await events(page, "herceg:ready", 3);
+    await page.goto(`${origin}/test/page?kinds=line,bar,layout,heatmap&csp=styles`);
+    await events(page, "herceg:ready", 4);
     await page.hover("#line-0 [data-herceg-runtime]");
     await nextFrame(page);
-    const violations = await page.evaluate(() => window.violations);
-    console.log(`${engine} style-src violations:`, violations);
+    await page.hover("#layout-0 [data-herceg-runtime]");
+    await nextFrame(page);
+    expect(await page.evaluate(() => window.violations)).toEqual([]);
     // Hosts are sized through the CSSOM, which a policy does not restrict.
     expect(
       await page.locator("#line-0").evaluate((host) => host.getBoundingClientRect().height),

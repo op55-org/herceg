@@ -1,0 +1,27 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "jsx": "react-jsx",
+    "types": ["node"],
+    "paths": {
+      "herceg": ["../../packages/herceg/src/index.ts"],
+      "herceg/fonts": ["../../packages/herceg/src/fonts.ts"],
+      "herceg/grid": ["../../packages/herceg/src/grid.ts"],
+      "herceg/grid/memory": ["../../packages/herceg/src/grid-memory.ts"],
+      "herceg/grid/pivot": ["../../packages/herceg/src/grid-pivot.ts"],
+      "herceg/grid/remote": ["../../packages/herceg/src/grid-remote.ts"],
+      "herceg/internal": ["../../packages/herceg/src/internal.ts"],
+      "herceg/pivot": ["../../packages/herceg/src/pivot.ts"],
+      "herceg/web": ["../../packages/herceg/src/web.ts"],
+      "@herceg/react": ["../../packages/react/src/index.ts"],
+      "@herceg/react/grid": ["../../packages/react/src/grid.tsx"],
+      "@herceg/vue": ["../../packages/vue/src/index.ts"],
+      "@herceg/vue/grid": ["../../packages/vue/src/grid.ts"],
+      "@herceg/svelte": ["../../packages/svelte/src/index.ts"],
+      "@herceg/svelte/grid": ["../../packages/svelte/src/grid.ts"]
+    }
+  },
+  "include": ["*.ts", "*.tsx"]
+}

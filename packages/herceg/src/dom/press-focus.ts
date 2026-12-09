@@ -16,38 +16,18 @@
 // chart focuses for a press it holds with `focusVisible: false`, which
 // draws no ring for that focus; the input held is not read for rings.
 
+import { adoptSheet } from "./sheets.ts";
+
 const FOCUS = "data-herceg-focus";
 const MODIFIERS = ["Shift", "Control", "Alt", "AltGraph", "Meta"];
 const RULES = `[${FOCUS}=pointer]:focus{outline-style:none}[${FOCUS}=keyboard]:focus:where(:not(:focus-visible)){outline:auto}`;
 
-/**
- * The rules, made for each document a chart is pressed in (a document
- * adopts only sheets its own window made, and a frame's window outlives
- * the documents it navigates through), adopted by it or the shadow roots
- * in it, and left there: they match nothing without the attribute. Sheets
- * of their own, as a policy forbidding style elements allows.
- */
-const sheets = new WeakMap<Document, CSSStyleSheet>();
-
 /** Marks `element`, which a press focused or kept focused, as drawing no ring until a key. */
 export function pressed(element: HTMLElement): void {
   const scope = element.getRootNode() as Document | ShadowRoot;
-  const document = element.ownerDocument;
-  const view = document.defaultView;
-  if (scope.activeElement !== element || !view) return;
-  try {
-    let sheet = sheets.get(document);
-    if (!sheet) {
-      sheet = new view.CSSStyleSheet();
-      sheet.replaceSync(RULES);
-      sheets.set(document, sheet);
-    }
-    if (!scope.adoptedStyleSheets.includes(sheet))
-      scope.adoptedStyleSheets = [...scope.adoptedStyleSheets, sheet];
+  // Without constructed sheets, the browser's ring shows.
+  if (scope.activeElement === element && adoptSheet(scope, RULES))
     element.setAttribute(FOCUS, "pointer");
-  } catch {
-    // A browser without constructed sheets: the browser's ring shows.
-  }
 }
 
 /**

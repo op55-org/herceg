@@ -105,12 +105,34 @@ release may change.
   and overflows moved from their summary into that sentence.
   ([Accessibility](docs/guide/accessibility.md#what-every-chart-has))
 
+- **Static SVG without style elements or attributes.** Static SVG says how
+  it looks in presentation attributes (`direction`, `font-variant`,
+  `image-rendering`), and `strokeScaling: "fixed"` writes
+  `vector-effect="non-scaling-stroke"` on each element that strokes instead
+  of a style element and an `id` on the root. It draws as before, also
+  inlined into a page whose content security policy refuses inline styles.
+  A chart with supplied fonts still turns kerning off in a style attribute.
+  ([SVG size and scaling](docs/guide/export.md#svg-size-and-scaling))
+
 ### Fixed
 
 - **A radar without `series`** reads `scales.color` by its `label`, else
   its value field's name (`"Value"` for `fields`), as a bar of one series
   does, and takes a constant `color`. Before, the scale and `color` were
   refused. ([Radars](docs/guide/hierarchy-and-flow.md#radars))
+- **Grids under a strict style policy.** Grids, their cells' kinds, pivot
+  notices, and remote grids' status bars style themselves with constructed
+  stylesheets, adopted by the document or shadow root they are in, instead
+  of style elements that a Content Security Policy of styles by nonce
+  refused, which left a grid one column of text. No other part of a
+  mounted chart or grid parses a style attribute, so a page needs only
+  `style-src 'self'` (and its own nonce) with `style-src-attr 'none'`.
+  ([Content security policies](docs/guide/getting-started.md#content-security-policies))
+- **Hydration under a strict style policy.** `hydrateChart` and the
+  adapters' `initial` take over server markup whose style attributes the
+  page's policy refused (Firefox refused the markup as not the
+  snapshot's), and lay the chart out as without the policy.
+
 - **Python `hg.OrdinalScale(map={None: ...})` is refused.** Before, the
   key was written as the category "None"; the missing category is placed
   by `None` in `domain` or colored by its column's `missing` color.

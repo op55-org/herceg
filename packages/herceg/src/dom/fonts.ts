@@ -39,7 +39,8 @@ export function fallbackMeasure(document: Document): MeasureText {
     // in a document, laid out, then removed.
     const shaped: MeasureText = (run, css) => {
       const svg = document.createElementNS(SVG, "svg");
-      svg.setAttribute("style", "position:absolute;visibility:hidden");
+      svg.style.position = "absolute";
+      svg.style.visibility = "hidden";
       const text = svg.appendChild(document.createElementNS(SVG, "text"));
       // The shorthand resets kerning and ligatures, so they are set after it.
       text.style.font = css;

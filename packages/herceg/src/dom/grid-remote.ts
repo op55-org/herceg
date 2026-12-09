@@ -54,6 +54,7 @@ export function createRemoteGrid<S extends Schema>(
 /** What loading adds to the DOM grid: busy and failed rows, the notice, and announcements. */
 class LoadingRows implements GridExtras {
   readonly maker = "createRemoteGrid";
+  readonly css = CSS;
   readonly #model: RemoteGridModel;
   readonly #notice: HTMLDivElement;
   readonly #text: Text;
@@ -129,11 +130,7 @@ class LoadingRows implements GridExtras {
   drawn(scroller: HTMLElement, say: (text: string) => void): void {
     const root = scroller.parentElement!;
     const notice = this.#notice;
-    if (notice.parentElement !== root) {
-      const style = root.ownerDocument.createElement("style");
-      style.textContent = CSS;
-      root.append(style, notice);
-    }
+    if (notice.parentElement !== root) root.append(notice);
     this.#scroller = scroller;
     const model = this.#model;
     const status = model.status;

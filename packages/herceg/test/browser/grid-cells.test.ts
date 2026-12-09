@@ -2439,7 +2439,11 @@ describe("grids without cells", () => {
     expect(
       cells.some((cell) => cell.hasAttribute("aria-label") || cell.hasAttribute("data-cell")),
     ).toBe(false);
-    // The grid's stylesheet alone: kinds bring theirs as their cells mount.
-    expect(grid.root.querySelectorAll("style")).toHaveLength(1);
+    // The grid's rules are in a sheet the document adopts, not a style element.
+    expect(grid.root.querySelectorAll("style")).toHaveLength(0);
+    const rules = document.adoptedStyleSheets.flatMap((sheet) =>
+      [...sheet.cssRules].map((rule) => rule.cssText),
+    );
+    expect(rules.some((rule) => rule.includes(".hg-scroller"))).toBe(true);
   });
 });

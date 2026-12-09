@@ -253,8 +253,11 @@ row and a spacer as tall as the rows.
   header's first cell holds a checkbox, since `aria-selected` has no mixed
   value.
 - **Styling.** Theme tokens become custom properties on the grid's root,
-  read by one stylesheet each grid carries, so grids in shadow roots are
-  styled. A cell's look is custom properties and `data-look`, written
+  read by rules in constructed stylesheets (`dom/sheets.ts`): one sheet
+  per document and set of rules, adopted by the document or shadow root
+  the grid is in, as it is made and again when a frame finds it moved. A
+  content security policy refusing style elements leaves them be, so grids
+  take no nonce. A cell's look is custom properties and `data-look`, written
   only where they differ. Text over a fill takes black or white by WCAG's
   relative luminance of what it lands on (the fill composited over the
   surface, under the selection's tint in selected rows) against the
@@ -298,9 +301,9 @@ row and a spacer as tall as the rows.
   changes, without a revision. Chips' text
   takes black or white as cells' text over fills does, over the chip on
   the cell's fill, in plain and selected rows. A kind's
-  stylesheet, and the host's for links and renderers, are added to the
-  grid's root as the first such cell mounts, so grids without them match
-  none of their rules.
+  rules, and the host's for links and renderers, are adopted with the
+  grid's as the first such cell mounts, so pages without them hold none of
+  their rules.
 - **Sparklines** (`grid/sparklines.ts`) describe a column without a field
   through their kind's `describe` hook: the column's content gets a
   `Sparkline` of the grid and the data, which checks the key, x, and y

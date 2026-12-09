@@ -149,8 +149,9 @@ describe("fonts", () => {
       fonts,
     });
     expect(chart.root.style.fontKerning).toBe("none");
+    // Ligatures by a presentation attribute; kerning has none.
     expect(chart.toSVG()).toContain(
-      'style="direction:ltr;font-kerning:none;font-variant-ligatures:none"',
+      'direction="ltr" font-variant="none" style="font-kerning:none"',
     );
     // The same file again is the same face; another file for the family is refused.
     const again = createChart(host.appendChild(document.createElement("div")), {

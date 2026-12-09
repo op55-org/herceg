@@ -54,6 +54,7 @@ class Notice implements GridExtras {
   readonly maker = "createPivotGrid";
   readonly refuseCells =
     "pivot grids take no custom renderers (their rows are combinations, not records)";
+  readonly css = CSS;
   readonly #model: GridModel;
   #notice: HTMLDivElement | null = null;
   /** The height the notice was last given under the rows, in CSS pixels. */
@@ -67,14 +68,11 @@ class Notice implements GridExtras {
     const root = scroller.parentElement!;
     let notice = this.#notice;
     if (!notice) {
-      const document = root.ownerDocument;
-      const style = document.createElement("style");
-      style.textContent = CSS;
-      notice = document.createElement("div");
+      notice = root.ownerDocument.createElement("div");
       notice.className = "hg-notice";
       notice.setAttribute("role", "status");
       notice.hidden = true;
-      root.append(style, notice);
+      root.append(notice);
       this.#notice = notice;
     }
     const failure = pivotOfModel(this.#model)?.failure ?? null;

@@ -118,7 +118,7 @@ An SVG is the chart's size by default. Settings are the second argument of
 | --- | --- |
 | `sizing: "fluid"` | Leaves out width and height, so CSS or the container sizes it and the viewBox scales the chart. |
 | `preserveAspectRatio` (`preserve_aspect_ratio`) | `"none"` stretches to any box; or an alignment such as `"xMidYMid meet"`. |
-| `strokeScaling: "fixed"` (`stroke_scaling`) | Keeps lines their width in pixels however it scales. |
+| `strokeScaling: "fixed"` (`stroke_scaling`) | Keeps lines their width in pixels however it scales (`vector-effect` on each element that strokes). |
 | `size`, `unit` | Lays it out at a size in `"px"`, `"in"`, `"cm"`, `"mm"`, or `"pt"`, and says so in its width and height. |
 | `tooltip: "title"` | Gives each bar, point, and line observation its tooltip text as a `<title>` (up to 5,000; charts whose other marks have tooltips are refused). |
 
@@ -138,6 +138,12 @@ const figure = renderToSVG(options, { size: [160, 100], unit: "mm", tooltip: "ti
 svg = chart.to_svg(sizing="fluid", preserve_aspect_ratio="none", stroke_scaling="fixed")
 svg = chart.to_svg(size=(160, 100), unit="mm", tooltip="title")
 ```
+
+Static SVG says how it looks in presentation attributes, without style
+elements or attributes, so it draws alike inlined into a page whose content
+security policy refuses inline styles; only a chart with supplied fonts
+turns kerning off in a style attribute
+([Content security policies](getting-started.md#content-security-policies)).
 
 A file cannot lay itself out again, so no export keeps text at its pixel
 size while the rest scales. Choose a fixed size, a fluid SVG that scales as
@@ -340,6 +346,10 @@ snapshot = chart.to_snapshot(id_prefix="latency")
   with `hydrateChart(host, loadSpec(spec, buffers).config, initial)`.
 - Adapters take the snapshot as `initial={hydration(snapshot)}` (see
   [Frameworks](frameworks.md#server-rendering)).
+- The markup lays the chart out with style attributes. Under a content
+  security policy that refuses them, the chart shows unsized, its legend
+  under it, until `hydrateChart` takes it over and lays it out as without
+  the policy ([Content security policies](getting-started.md#content-security-policies)).
 
 ## Charts from specs
 

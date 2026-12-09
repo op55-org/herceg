@@ -650,6 +650,15 @@ thrown, as its others are. Tested with React's `renderToString` and
 `renderToString` and `createSSRApp` (as Nuxt does), and Svelte's server
 render and `hydrate` (as SvelteKit does).
 
+Server markup sizes the container and lays the chart out with style
+attributes. A page whose content security policy refuses them shows the
+chart unsized, its legend under it, until hydration lays it out, and the
+container may keep no size of its own: give it a class (`className` in React,
+`class` in Vue and Svelte) whose rule in the page's stylesheet gives it the
+size its `width` and `height` would (its container's width by 320 px by
+default). The server's markup carries the class
+([Content security policies](getting-started.md#content-security-policies)).
+
 ## Grids
 
 Each adapter has `<Grid>` in `/grid` (`@herceg/react/grid`,
