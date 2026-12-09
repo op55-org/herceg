@@ -1,0 +1,132 @@
+{
+  "about": "Aggregates of a category and a time field. A groups table's records (byMonth), none and several held alike as missing (null); then a pivot (herceg/pivot's pivotRows over a row view of the table, with these options) whose crosstab has these values, in column order, and whose result(row, index, aggregate) is as listed, -1 standing for a row's total, the totals row, and the grand total: one with its value, none, several, or absent. Result states keep their meaning in every release; a minor may add states.",
+  "items": [
+    {
+      "name": "groups of only, first, and last",
+      "spec": {
+        "data": {
+          "tasks": {
+            "columns": {
+              "team": ["A","A","A","A","B"],
+              "month": ["Jan","Jan","Feb","Feb","Jan"],
+              "owner": ["Ann","Ann","Ann","Bob",null],
+              "opened": {"type":"time","values":["2026-01-05","2026-01-07","2026-02-02","2026-02-09",null]}
+            }
+          },
+          "byMonth": {
+            "source": "tasks",
+            "groups": {
+              "by": ["team","month"],
+              "ops": {
+                "owner": {"op":"only","field":"owner"},
+                "firstOwner": {"op":"first","field":"owner"},
+                "lastOpened": {"op":"last","field":"opened"}
+              }
+            }
+          }
+        },
+        "marks": []
+      },
+      "byMonth": [
+        {"team":"A","month":"Jan","owner":"Ann","firstOwner":"Ann","lastOpened":1767744000000},
+        {"team":"A","month":"Feb","owner":null,"firstOwner":"Ann","lastOpened":1770595200000},
+        {"team":"B","month":"Jan","owner":null,"firstOwner":null,"lastOpened":null}
+      ]
+    },
+    {
+      "name": "a pivot's results of only, first, and last",
+      "data": {
+        "tasks": {
+          "columns": {
+            "team": ["A","A","A","A","B"],
+            "month": ["Jan","Jan","Feb","Feb","Jan"],
+            "owner": ["Ann","Ann","Ann","Bob",null],
+            "opened": {"type":"time","values":["2026-01-05","2026-01-07","2026-02-02","2026-02-09",null]}
+          }
+        }
+      },
+      "pivot": {
+        "rows": "team",
+        "pivot": "month",
+        "ops": {
+          "owner": {"op":"only","field":"owner"},
+          "firstOwner": {"op":"first","field":"owner"},
+          "lastOpened": {"op":"last","field":"opened"}
+        },
+        "totals": true
+      },
+      "values": ["Jan","Feb"],
+      "results": [
+        [
+          0,
+          0,
+          {
+            "owner": {"state":"one","value":"Ann"},
+            "firstOwner": {"state":"one","value":"Ann"},
+            "lastOpened": {"state":"one","value":1767744000000}
+          }
+        ],
+        [
+          0,
+          1,
+          {
+            "owner": {"state":"several"},
+            "firstOwner": {"state":"one","value":"Ann"},
+            "lastOpened": {"state":"one","value":1770595200000}
+          }
+        ],
+        [
+          0,
+          -1,
+          {
+            "owner": {"state":"several"},
+            "firstOwner": {"state":"one","value":"Ann"},
+            "lastOpened": {"state":"one","value":1770595200000}
+          }
+        ],
+        [1,0,{"owner":{"state":"none"},"firstOwner":{"state":"none"},"lastOpened":{"state":"none"}}],
+        [
+          1,
+          1,
+          {
+            "owner": {"state":"absent"},
+            "firstOwner": {"state":"absent"},
+            "lastOpened": {"state":"absent"}
+          }
+        ],
+        [
+          1,
+          -1,
+          {"owner":{"state":"none"},"firstOwner":{"state":"none"},"lastOpened":{"state":"none"}}
+        ],
+        [
+          -1,
+          0,
+          {
+            "owner": {"state":"one","value":"Ann"},
+            "firstOwner": {"state":"one","value":"Ann"},
+            "lastOpened": {"state":"none"}
+          }
+        ],
+        [
+          -1,
+          1,
+          {
+            "owner": {"state":"several"},
+            "firstOwner": {"state":"one","value":"Ann"},
+            "lastOpened": {"state":"one","value":1770595200000}
+          }
+        ],
+        [
+          -1,
+          -1,
+          {
+            "owner": {"state":"several"},
+            "firstOwner": {"state":"one","value":"Ann"},
+            "lastOpened": {"state":"none"}
+          }
+        ]
+      ]
+    }
+  ]
+}

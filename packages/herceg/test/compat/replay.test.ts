@@ -10,18 +10,24 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { compileExpression, type Expression } from "../../src/data/expression.ts";
+import { pivotRows } from "../../src/data/pivot.ts";
 import { RowSet } from "../../src/data/row-set.ts";
+import { rowView } from "../../src/data/row-view.ts";
 import { type SelectionStore, selectRows, selectWhere } from "../../src/data/selection.ts";
 import type { Table } from "../../src/data/table.ts";
 import { specToSVG } from "../../src/from-spec.ts";
+import { createGridModel } from "../../src/grid/model.ts";
 import { estimateText } from "../../src/layout/text.ts";
+import { type Mark, referenceOf } from "../../src/marks/mark.ts";
 import { chartDescription } from "../../src/model/describe.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
+import type { RectGeometry } from "../../src/scene/scene.ts";
 import { guidesOf } from "../../src/scene/scene.ts";
 import { chartError, errorInfo } from "../../src/spec/errors.ts";
 import { type LoadedSpec, loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
+import { VERSION } from "../../src/version.ts";
 import { loadPayloadSpec } from "../../src/web/load.ts";
 import { decodePayload, readInline } from "../../src/web/payload.ts";
 
@@ -315,4 +321,149 @@ describe("page fragments (experimental at 0.1, frozen for reference)", () => {
     expect(buffers.map(base64)).toEqual(expected.buffers);
     drawn(loadSpec(spec, buffers).config);
   });
+});
+
+describe("raw references and missing keys", () => {
+  for (const { name, spec, series, panels, bands, omissions } of read("keys.json").items)
+    it(`${name}: name the same series, panels, and bands`, () => {
+      const { config } = loadSpec(spec);
+      const { model } = drawn(config);
+      const marks = config.marks as readonly Mark[];
+      if (series)
+        expect(model.series().map((s) => [referenceOf("series", s.key, marks), s.label])).toEqual(
+          series,
+        );
+      if (panels) expect(model.panels().map(({ key, label }) => [key, label])).toEqual(panels);
+      if (bands) expect(model.panels()[0]!.x.categories).toEqual(bands);
+      if (omissions) expect(model.omissions()).toEqual(omissions);
+    });
+});
+
+describe("aggregate states", () => {
+  const [groups, pivot] = read("aggregates.json").items;
+
+  it(`${groups.name}: hold none and several as missing`, () => {
+    const loaded = loadSpec(groups.spec);
+    expect(records(loaded.tables.get("byMonth")!, Object.keys(groups.byMonth[0]))).toEqual(
+      groups.byMonth,
+    );
+  });
+
+  it(`${pivot.name}: one, none, several, and absent`, () => {
+    const tasks = loadSpec({ data: pivot.data, marks: [] }).tables.get("tasks")!;
+    const crosstab = pivotRows(rowView(tasks), pivot.pivot).read();
+    expect(crosstab.values).toEqual(pivot.values);
+    for (const [row, index, results] of pivot.results)
+      for (const [aggregate, want] of Object.entries(results))
+        expect(
+          crosstab.result(row, index, aggregate as never),
+          `${row}, ${index}, ${aggregate}`,
+        ).toEqual(want);
+  });
+});
+
+describe("slots in a band", () => {
+  /** Each series' bar in the first band: [label, slot, from, to], its ends in data values. */
+  function barsOf(spec: ChartSpec) {
+    const { model, scene } = drawn(loadSpec(spec).config);
+    const { y } = model.panels()[0]!;
+    const zero = y.map(0);
+    const value = (py: number) => Math.round(((zero - py) / (zero - y.map(1))) * 1000) / 1000 || 0;
+    const labels = new Map(model.series().map((s) => [s.key, s.label]));
+    const bars = scene.panels[0]!.marks.filter((g): g is RectGeometry => g.kind === "rect");
+    const centers = bars.map(({ rects }) => Math.round(rects[0]! + rects[2]! / 2));
+    const places = [...new Set(centers)].sort((a, b) => a - b);
+    return bars.map(({ key, rects }, i) => [
+      labels.get(key),
+      places.indexOf(centers[i]!),
+      value(rects[1]! + rects[3]!),
+      value(rects[1]!),
+    ]);
+  }
+
+  for (const { name, spec, bars } of read("slots.json").items)
+    it(`${name}: stand and stack as frozen`, () => {
+      expect(barsOf(spec)).toEqual(bars);
+    });
+});
+
+describe("omission reports", () => {
+  const { release } = read("corpus.json");
+  interface Omission {
+    reason: string;
+    unit: string;
+    count: number;
+    field?: string;
+    sourceRows?: number;
+    panel?: string;
+  }
+  interface Report {
+    revision: number;
+    marks: { mark: number | string; omissions: Omission[]; unreported?: true }[];
+  }
+  const counts = (value: unknown) => Number.isInteger(value) && (value as number) >= 1;
+
+  for (const { reason, spec, reports } of read("omissions.json").items as {
+    reason: string;
+    spec: ChartSpec;
+    reports: Report[];
+  }[])
+    it(`${reason}: an export's report says what its marks left out`, () => {
+      const exported = specToSVG(spec, [], { idPrefix: "o", report: true }).reports as Report[];
+      // The report's shape holds in every release: a report per chart, an entry per mark in
+      // order, and omissions of a reason, a unit, and a count of at least one.
+      expect(exported).toHaveLength(reports.length);
+      for (const [r, frozen] of reports.entries()) {
+        const report = exported[r]!;
+        expect(typeof report.revision).toBe("number");
+        expect(report.marks.map(({ mark }) => mark)).toEqual(frozen.marks.map(({ mark }) => mark));
+        for (const [m, { omissions, unreported }] of frozen.marks.entries()) {
+          const entry = report.marks[m]!;
+          // A mark that counts keeps counting; one reported unreported may start.
+          if (!unreported) expect(entry.unreported, `mark ${m} unreported`).toBeUndefined();
+          for (const counted of entry.omissions) {
+            expect(typeof counted.reason).toBe("string");
+            expect(typeof counted.unit).toBe("string");
+            expect(counts(counted.count), `${counted.reason} count`).toBe(true);
+            // A reason keeps its unit, field, and panel. A later release may add reasons, and
+            // counts less where it draws more.
+            const before = omissions.find((o) => o.reason === counted.reason);
+            if (!before) continue;
+            expect([counted.unit, counted.field, counted.panel]).toEqual([
+              before.unit,
+              before.field,
+              before.panel,
+            ]);
+            expect(counted.count).toBeLessThanOrEqual(before.count);
+            if (before.sourceRows !== undefined)
+              expect(counts(counted.sourceRows), "sourceRows").toBe(true);
+          }
+        }
+      }
+      // The release that froze them reports exactly these.
+      if (VERSION === release) expect(exported).toEqual(reports);
+    });
+});
+
+describe("defaults of APIs no spec holds", () => {
+  for (const item of read("api-defaults.json").items)
+    it(`${item.name}: left out, ${JSON.stringify(item.value)}`, () => {
+      const tasks = loadSpec({ data: item.data, marks: [] }).tables.get("tasks")!;
+      const rowsWith = (setting?: string) => {
+        const model = createGridModel({
+          data: rowView(tasks),
+          columns: item.columns,
+          ...(setting !== undefined && { [item.option]: setting }),
+        } as never);
+        model.setSort(item.sort);
+        return {
+          setting: model[item.option as "sortMode"],
+          rows: Array.from({ length: model.rowCount }, (_, i) => model.rowAt(i)),
+        };
+      };
+      const expected = (setting: string) => ({ setting, rows: item.rows[setting] });
+      expect(rowsWith()).toEqual(expected(item.value));
+      expect(rowsWith(item.value)).toEqual(expected(item.value));
+      expect(rowsWith(item.other)).toEqual(expected(item.other));
+    });
 });

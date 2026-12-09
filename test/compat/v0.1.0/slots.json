@@ -1,0 +1,88 @@
+{
+  "about": "Marks of several value fields split by a series field, stacked by value field or by series value, and marks of one dodge group. bars: each bar of the first category's band as [series label, slot, from, to]: its slot counts the distinct places in the band from the left, and from and to are its ends in data values. Where slots stand and how wide they are is look.",
+  "items": [
+    {
+      "name": "pairs stacked by value field",
+      "spec": {
+        "data": {
+          "money": {
+            "columns": {
+              "month": ["Jan","Jan","Feb","Feb"],
+              "region": ["North","South","North","South"],
+              "revenue": [5,6,7,8],
+              "cost": [2,3,4,5]
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "bar",
+            "data": "money",
+            "x": "month",
+            "y": ["revenue","cost"],
+            "series": "region",
+            "stack": {"groupBy":"field"}
+          }
+        ],
+        "locale": "en-US"
+      },
+      "bars": [["revenue, North",0,0,5],["revenue, South",0,5,11],["cost, North",1,0,2],["cost, South",1,2,5]]
+    },
+    {
+      "name": "pairs stacked by series value",
+      "spec": {
+        "data": {
+          "money": {
+            "columns": {
+              "month": ["Jan","Jan","Feb","Feb"],
+              "region": ["North","South","North","South"],
+              "revenue": [5,6,7,8],
+              "cost": [2,3,4,5]
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "bar",
+            "data": "money",
+            "x": "month",
+            "y": ["revenue","cost"],
+            "series": "region",
+            "stack": {"groupBy":"series"}
+          }
+        ],
+        "locale": "en-US"
+      },
+      "bars": [["revenue, North",0,0,5],["revenue, South",1,0,6],["cost, North",0,5,7],["cost, South",1,6,9]]
+    },
+    {
+      "name": "marks of a dodge group in one slot",
+      "spec": {
+        "data": {
+          "plan": {"columns":{"month":["Jan","Feb"],"target":[10,12],"actual":[9,13],"forecast":[11,12]}}
+        },
+        "marks": [
+          {
+            "type": "bar",
+            "id": "target",
+            "data": "plan",
+            "x": "month",
+            "y": "target",
+            "dodge": {"group":"sales"}
+          },
+          {
+            "type": "bar",
+            "id": "actual",
+            "data": "plan",
+            "x": "month",
+            "y": "actual",
+            "dodge": {"group":"sales"}
+          },
+          {"type":"bar","id":"forecast","data":"plan","x":"month","y":"forecast"}
+        ],
+        "locale": "en-US"
+      },
+      "bars": [["target",0,0,10],["actual",0,0,9],["forecast",1,0,11]]
+    }
+  ]
+}

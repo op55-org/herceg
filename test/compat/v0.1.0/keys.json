@@ -1,0 +1,77 @@
+{
+  "about": "What a spec names series, panels, and bands by. series: each series the chart draws, in order, as [the reference naming it, its label]; selected: the references the spec's selection of series resolves to in a mounted chart; panels: each facet panel's key (what state names a panel by) and its header; bands: a category axis' bands in order, null for the missing category; omissions: the chart's report.",
+  "items": [
+    {
+      "name": "a pair's series",
+      "spec": {
+        "data": {
+          "money": {
+            "columns": {
+              "month": ["Jan","Jan","Feb","Feb"],
+              "region": ["North","South","North","South"],
+              "revenue": [5,6,7,8],
+              "cost": [2,3,4,5]
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "bar",
+            "id": "money",
+            "data": "money",
+            "x": "month",
+            "y": ["revenue","cost"],
+            "series": "region"
+          }
+        ],
+        "selection": {"kind":"series","series":[{"mark":"money","series":{"field":"cost","value":"South"}}]},
+        "locale": "en-US"
+      },
+      "series": [
+        [{"mark":"money","series":{"field":"revenue","value":"North"}},"revenue, North"],
+        [{"mark":"money","series":{"field":"revenue","value":"South"}},"revenue, South"],
+        [{"mark":"money","series":{"field":"cost","value":"North"}},"cost, North"],
+        [{"mark":"money","series":{"field":"cost","value":"South"}},"cost, South"]
+      ],
+      "selected": [{"mark":"money","series":{"field":"cost","value":"South"}}]
+    },
+    {
+      "name": "a missing category's series",
+      "spec": {
+        "data": {"latency":{"columns":{"t":[0,1,2,3],"region":["North",null,"South",null],"v":[1,2,3,4]}}},
+        "fields": [{"match":"region","includeMissingCategory":true,"missing":"(none)"}],
+        "marks": [{"type":"line","id":"l","data":"latency","x":"t","y":"v","series":"region"}],
+        "selection": {"kind":"series","series":[{"mark":"l","series":null}]},
+        "locale": "en-US"
+      },
+      "series": [
+        [{"mark":"l","series":"North"},"North"],
+        [{"mark":"l","series":"South"},"South"],
+        [{"mark":"l","series":null},"(none)"]
+      ],
+      "selected": [{"mark":"l","series":null}]
+    },
+    {
+      "name": "facet panels of a missing category beside its text",
+      "spec": {
+        "data": {"d":{"columns":{"x":[0,1,2,3],"g":["a","[null]",null,"a"],"v":[1,2,3,4]}}},
+        "fields": [{"match":"g","includeMissingCategory":true,"missing":"(none)"}],
+        "facet": {"field":"g"},
+        "marks": [{"type":"point","data":"d","x":"x","y":"v"}],
+        "locale": "en-US"
+      },
+      "panels": [["a","a"],["[\"[null]\"]","[null]"],["[null]","(none)"]]
+    },
+    {
+      "name": "a missing category in a category order",
+      "spec": {
+        "data": {"d":{"columns":{"region":["North",null,"South"],"v":[1,2,3]}}},
+        "x": {"domain":["South",null,"North"]},
+        "marks": [{"type":"bar","data":"d","x":"region","y":"v"}],
+        "locale": "en-US"
+      },
+      "bands": ["South",null,"North"],
+      "omissions": [{"mark":0,"omissions":[]}]
+    }
+  ]
+}

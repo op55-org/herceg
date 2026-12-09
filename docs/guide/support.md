@@ -27,7 +27,8 @@ the generated [capability matrix](../capabilities.md).
 | pie | ✓ | ✓ | ✓ | · | · | — | — | — | ✓ | ✓ | ✓ | · | ✓ | ✓ | ◐ | ✓ | ✓ |
 | treemap, sunburst | ✓ | ✓ | ✓ | · | · | drilling | — | — | ✓ | ✓ | ✓ | · | ✓ | ✓ | ◐ | ◐ | — |
 | radar | ✓ | ✓ | ✓ | · | · | — | — | — | — | — | ✓ | · | ✓ | ✓ | ✓ | — | ✓ |
-| funnel, sankey | ✓ | ✓ | ✓ | · | · | — | — | — | ✓ | ✓ | · | · | · | ✓ | ◐ | — | ✓ |
+| funnel | ✓ | ✓ | ✓ | · | · | — | — | — | ✓ | ✓ | ✓ | · | ✓ | ✓ | ◐ | — | ✓ |
+| sankey | ✓ | ✓ | ✓ | · | · | — | — | — | ✓ | ✓ | · | · | ◐ | ✓ | ◐ | — | ✓ |
 | gauge | ✓ | ✓ | ✓ | · | · | — | — | — | — | — | · | · | · | ✓ | ✓ | ✓ | — |
 | graph (force, circular, layered) | ✓ | ✓ | ✓ | · | · | ✓ | ◐ | — | ✓ | ✓ | ◐ | · | ✓ | ✓ | — | — | — |
 | geoshape, geopoint | ✓ | ✓ | ✓ | · | · | ✓ | ◐ | — | ✓ | ✓ | ✓ | ◐ | ✓ | ✓ | ✓ | — | — |
@@ -77,8 +78,10 @@ the generated [capability matrix](../capabilities.md).
   segments, map points, and 3D points; candlesticks color by rise and fall, and
   `line3d` takes `series` only. [Styling](styling.md#colors)
 - **Colors by identity.** A field's value has one color and legend entry
-  in every mark and panel, layout marks' items included; candlesticks,
-  funnels, and Sankey nodes color by their own rules.
+  in every mark and panel, layout marks' items included, and a funnel's
+  stages with `color` (without it, a funnel is one color and lists no
+  legend). Sankey nodes take a declared `scales.color` by name but list no
+  legend entries; candlesticks color by rise and fall.
   [Styling](styling.md#colors-follow-what-series-stand-for)
 - **Tooltip and keyboard.** Summaries on log axes have no stop for groups
   whose median is not positive; annotations are read in the chart's

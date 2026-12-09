@@ -4176,8 +4176,11 @@
         "placement.nested",
         "placement.span",
         "placement.inset",
+        "legend.categorical",
         "export.pdf",
         "legend.entry",
+        "legend.toggle",
+        "legend.panel-toggle",
         "selection.click",
         "selection.receive",
         "selection.highlight",
@@ -4391,10 +4394,7 @@
         }
       },
       "na": {
-        "legend.categorical": "A funnel draws its stages in one color, labeled in place.",
-        "legend.colorbar": "A funnel draws its stages in one color (fill), labeled in place.",
-        "legend.toggle": "A funnel draws its stages in one color, labeled in place, listed in no legend.",
-        "legend.panel-toggle": "A funnel draws its stages in one color, labeled in place, listed in no legend.",
+        "legend.colorbar": "A funnel colors its stages by their category (color), not by numbers.",
         "lifecycle.view-animation": "It has no axes or view of its own to move.",
         "selection.series": "Its items are laid out, not drawn in series: with interaction.select \"series\", a click on one selects nothing."
       }
@@ -4911,8 +4911,8 @@
         }
       },
       "na": {
-        "legend.categorical": "A Sankey diagram labels its nodes in place; their colors tell nodes apart within it, of no category of the chart.",
-        "legend.colorbar": "A Sankey diagram colors its nodes to tell them apart within it, by no field.",
+        "legend.categorical": "A Sankey diagram labels its nodes in place and lists none in a legend; scales.color colors them by name.",
+        "legend.colorbar": "A Sankey diagram colors its nodes by name, by no number field.",
         "legend.toggle": "A Sankey diagram labels its nodes in place, and lists none in a legend.",
         "legend.panel-toggle": "A Sankey diagram labels its nodes in place, and lists none in a legend.",
         "lifecycle.view-animation": "It has no axes or view of its own to move.",

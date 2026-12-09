@@ -31,15 +31,15 @@ function entriesOf(scene: ReturnType<typeof build>["scene"]) {
 const wordsOf = (text: unknown) => String(text ?? "").split(/[^\p{L}\p{N}]+/u);
 
 /**
- * What a chart draws with every legend key but `shown` hidden: the colors
- * its marks paint, and the words naming each drawn thing in `color`: a
- * series' label (its scene marks are keyed by series, a custom mark's
- * noted as it draws them), and an item's inspected label and text and,
- * where it is a row, that row's values, and the keyboard's reading of
- * each row of marks drawn as shapes.
+ * What a chart draws (with the options listing it, `toggle`) with every
+ * legend key but `shown` hidden: the colors its marks paint, and the words
+ * naming each drawn thing in `color`: a series' label (its scene marks are
+ * keyed by series, a custom mark's noted as it draws them), and an item's
+ * inspected label and text and, where it is a row, that row's values, and
+ * the keyboard's reading of each row of marks drawn as shapes.
  */
 function showing(row: string, keys: string[], shown: string, color: string) {
-  const chart = { marks: [markOf(row)] };
+  const chart = { marks: [markOf(row, fixtureOf(row).toggle)] };
   const { model } = build(chart);
   for (const key of keys) if (key !== shown) model.hidden.add(key);
   customDrew.clear();
@@ -92,9 +92,10 @@ describe("legend.categorical", () => {
         expect(entriesOf(scene).slice(0, 2)).toEqual(entriesOf(line));
         return;
       }
-      const { categories } = fixtureOf(cell.row);
+      // Listed with the options that list it (a funnel's color), where it is not by default.
+      const { categories, toggle } = fixtureOf(cell.row);
       if (!categories) throw new Error(`rows.json gives ${cell.row} no categories to list`);
-      const { scene } = build(chart);
+      const { scene } = build({ marks: [markOf(cell.row, toggle)] });
       const entries = entriesOf(scene);
       expect(entries.map((e) => e.label)).toEqual(categories);
       // Each swatch is the color of what its entry names: shown alone, it paints that color, and

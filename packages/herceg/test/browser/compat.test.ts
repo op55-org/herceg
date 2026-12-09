@@ -3,13 +3,15 @@
 // replayed by this release: the pointer reads the same data, the arrow keys
 // announce the same, and each gesture selects the same rows. Each chart is
 // the frozen spec itself, its top-level options replaced as a check says,
-// so that nothing of this release's fixtures fills it in. The corpus' other
-// items replay in Node (test/compat/replay.test.ts); fragment.html is
+// so that nothing of this release's fixtures fills it in. The references
+// of keys.json's selections resolve here, in a mounted chart. The corpus'
+// other items replay in Node (test/compat/replay.test.ts); fragment.html is
 // mounted here as a page holds it.
 
 import "./interactive.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands } from "vitest/browser";
+import keys from "../../../../test/compat/v0.1.0/keys.json";
 import corpus from "../../../../test/compat/v0.1.0/rows.json";
 import { compileExpression } from "../../src/data/expression.ts";
 import type { SelectionStore } from "../../src/data/selection.ts";
@@ -269,6 +271,17 @@ describe("herceg 0.1.0's capability rows, in the page", () => {
       for (const check of row.checks!)
         it(`${check.capability}: ${check.check}`, () =>
           RUN[check.check]({ ...row.spec!, ...check.with } as ChartSpec, check, row));
+    });
+});
+
+describe("herceg 0.1.0's references, in the page", () => {
+  for (const { name, spec, selected } of keys.items.filter((item) => "selected" in item))
+    it(`${name}: the spec's selection names the same series`, async () => {
+      const { chart } = await mount(spec as unknown as ChartSpec);
+      const selection = chart.selection;
+      expect(selection?.kind).toBe("series");
+      const series = selection?.kind === "series" ? selection.series : [];
+      expect(series.map((key) => chart.referenceOf("series", key as string))).toEqual(selected);
     });
 });
 

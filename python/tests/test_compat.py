@@ -75,6 +75,15 @@ def promised_specs() -> list[tuple[str, dict[str, Any]]]:
     specs += [
         (f"additions {item['name']}", item["spec"]) for item in read("additions.json")["items"]
     ]
+    for name in ("keys.json", "aggregates.json", "slots.json"):
+        specs += [
+            (f"{name} {item['name']}", item["spec"])
+            for item in read(name)["items"]
+            if "spec" in item
+        ]
+    specs += [
+        (f"omissions {item['reason']}", item["spec"]) for item in read("omissions.json")["items"]
+    ]
     specs += [(f"payloads {item['name']}", item["spec"]) for item in read("payloads.json")["items"]]
     return specs
 
