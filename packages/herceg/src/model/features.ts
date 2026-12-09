@@ -151,8 +151,8 @@ export interface CompiledFeatures {
   /**
    * Legend entries with the declared domain of each of the chart's scales
    * that series and layout items stand for in place of the entries of its
-   * values: an entry per value in the domain's order, drawn or not. A
-   * `plain` legend (no guides to name marks left out of legends) lists none
+   * values: in domain order, drawn or not. Pairs reading the same lookup
+   * name retain an entry per structured identity. A `plain` legend (no guides to name marks left out of legends) lists none
    * of the scales only those read. With field displays, entries layout
    * items stand for are named as the marks sharing them write their value
    * alike, and layout marks' `parts` are written through the displays, in

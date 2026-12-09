@@ -1422,7 +1422,7 @@ function chosenIn(
   // A source comparable by value: a pair (`{ field, value }`, see `seriesKey`)
   // as the text of its parts. (This lazily loaded module imports no values of the chart's.)
   const one = (source: unknown) => {
-    if (source === null || typeof source !== "object") return source;
+    if (!isPair(source)) return source;
     const { field, value } = source as { field: string; value: string | null };
     return JSON.stringify([field, value]);
   };
@@ -1612,4 +1612,11 @@ export function inLook(geometry: Geometry, look: Look, frame: Frame): Geometry {
       (g as Record<string, unknown>).draw = faded(opaque(geometry.draw), strokeOpacity);
   }
   return copiedFrom(g, geometry);
+}
+
+/** Local copy of marks/mark.ts's predicate: keep lazy modules independent of its runtime. */
+export function isPair(source: unknown): source is { field: string; value: string | null } {
+  if (typeof source !== "object" || source === null || Array.isArray(source)) return false;
+  const { field, value } = source as { field?: unknown; value?: unknown };
+  return typeof field === "string" && (typeof value === "string" || value === null);
 }

@@ -126,10 +126,14 @@ function of(mark: Mark, source: unknown): Expression | undefined {
   const split = mark.identity?.field;
   if (split === undefined) return undefined;
   // A pair is `{ field, value }` (see `seriesKey`).
-  const value =
-    typeof source === "object" && source !== null
-      ? (source as { value: string | null }).value
-      : source;
+  const value = isPair(source) ? source.value : source;
   if (value === null) return ["in", field(split), null];
   return typeof value === "string" ? ["==", field(split), value] : undefined;
+}
+
+/** Local copy of marks/mark.ts's predicate: keep lazy modules independent of its runtime. */
+export function isPair(source: unknown): source is { field: string; value: string | null } {
+  if (typeof source !== "object" || source === null || Array.isArray(source)) return false;
+  const { field, value } = source as { field?: unknown; value?: unknown };
+  return typeof field === "string" && (typeof value === "string" || value === null);
 }

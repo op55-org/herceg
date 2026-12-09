@@ -182,6 +182,57 @@ describe("value fields with a series field", () => {
       ]);
     });
 
+    it("keeps identical joined pair labels distinct through declared scales", () => {
+      for (const make of [line, area, bar]) {
+        const t = table({
+          x: category(["p", "p"]),
+          region: category(["b, c", "c"]),
+          a: [1, 2],
+          "a, b": [3, 4],
+        });
+        const { model } = build({
+          scales: { color: { type: "ordinal", map: { "a, b, c": "#123456" } } },
+          marks: [make(t, { x: "x", y: ["a", "a, b"], series: "region" })],
+        });
+        const entries = model.legendEntries();
+        expect(entries.map(({ label }) => label)).toEqual([
+          "a, b, c",
+          "a, c",
+          "a, b, b, c",
+          "a, b, c",
+        ]);
+        expect(new Set(entries.map(({ key }) => key)).size).toBe(4);
+        expect(model.series().filter((s) => s.color === "#123456")).toHaveLength(2);
+        model.hidden.add(entries[0]!.key);
+        model.scene(estimateText);
+        expect(model.series().filter((s) => model.hidden.has(s.entry!))).toHaveLength(1);
+        expect(model.hidden.has(entries[3]!.key)).toBe(false);
+      }
+    });
+
+    it("lists explicit scale domains with their structured pair targets", () => {
+      for (const make of [line, area, bar]) {
+        const { model } = build({
+          scales: { color: { type: "ordinal", domain: ["b, S", "a, N", "unobserved"] } },
+          marks: [make(money(), { id: "money", x: "team", y: ["a", "b"], series: "region" })],
+        });
+        const entries = model.legendEntries();
+        expect(entries.map((e) => e.label)).toEqual(["b, S", "a, N", "unobserved", "a, S", "b, N"]);
+        expect(entries.slice(0, 2).map((e) => JSON.parse(e.key).value)).toEqual([
+          ["b", "S"],
+          ["a", "N"],
+        ]);
+        model.hidden.add(entries[0]!.key);
+        model.scene(estimateText);
+        expect(
+          model
+            .series()
+            .filter((s) => model.hidden.has(s.key))
+            .map((s) => s.pair),
+        ).toEqual([{ field: "b", value: "S" }]);
+      }
+    });
+
     it("gives the pairs of one series value one color and entry with color: the series field", () => {
       for (const options of [
         { series: "region", color: "region" },
@@ -492,6 +543,51 @@ describe("value fields with a series field", () => {
       for (const bars of rects(scene)) expect(barsOf(model, bars)[0]!.slice(1, 3)).toEqual([0, 1]);
     });
 
+    it("ignores fill contributions with no category band", () => {
+      for (const viewed of [false, true])
+        for (const horizontal of [false, true])
+          for (const groupBy of [undefined, "field", "series"] as const) {
+            const options = {
+              ...(horizontal
+                ? ({ x: ["a", "b"], y: "g" } as const)
+                : ({ x: "g", y: ["a", "b"] } as const)),
+              series: "r" as const,
+              stack: { ...(groupBy && { groupBy }), offset: "fill" as const },
+            };
+            const t = table({
+              g: category(["p", null]),
+              r: category(["N", "N"]),
+              a: [2, -100],
+              b: [3, -200],
+            });
+            const { model, scene } = build({
+              marks: [bar(viewed ? rowView(t, { filter: ["==", 1, 1] }) : t, options)],
+            });
+            const fresh = build({
+              marks: [
+                bar(table({ g: category(["p"]), r: category(["N"]), a: [2], b: [3] }), options),
+              ],
+            });
+            expect(rects(scene).map((g) => Array.from(g.rects))).toEqual(
+              rects(fresh.scene).map((g) => Array.from(g.rects)),
+            );
+            const ends = model
+              .series()
+              .map((s) => (horizontal ? [s.x0?.[0], s.x[0]] : [s.y0?.[0], s.y[0]]));
+            expect(ends).toEqual(
+              groupBy === "field"
+                ? [
+                    [0, 1],
+                    [0, 1],
+                  ]
+                : [
+                    [0, 0.4],
+                    [0.4, 1],
+                  ],
+            );
+          }
+    });
+
     it("stacks each field's regions in a slot of its own with groupBy: field", () => {
       const { model, scene } = build({
         marks: [
@@ -750,6 +846,46 @@ describe("value fields with a series field", () => {
         [2, 5],
         [4, 9],
       ]);
+    });
+
+    it("remasks hidden pairs when a view changes without a table update", () => {
+      for (const horizontal of [false, true]) {
+        const t = table({
+          t: [0, 0, 1, 1],
+          region: category(["N", "S", "N", "S"]),
+          a: [1, 2, 10, 20],
+          b: [3, 4, 30, 40],
+        });
+        const view = rowView(t, { filter: ["<", ["field", "t"], 1] });
+        const options = {
+          id: "m",
+          ...(horizontal
+            ? ({ x: ["a", "b"], y: "t", orient: "y" } as const)
+            : ({ x: "t", y: ["a", "b"] } as const)),
+          series: "region" as const,
+          stack: { groupBy: "series" as const },
+        };
+        const { model } = build({ marks: [area(view, options)] });
+        model.hidden.add(model.series()[0]!.key);
+        model.scene(estimateText);
+        const version = t.version;
+        view.setQuery({ filter: [">=", ["field", "t"], 1] });
+        model.scene(estimateText);
+        const fresh = build({ marks: [area(view, options)] }).model;
+        fresh.hidden.add(fresh.series()[0]!.key);
+        fresh.scene(estimateText);
+        const ends = (m: ChartModel) =>
+          m
+            .series()
+            .map((s) =>
+              Array.from(s.rows!.subarray(0, s.length), (row) =>
+                horizontal ? [s.x0?.[row] ?? 0, s.x[row]] : [s.y0?.[row] ?? 0, s.y[row]],
+              ),
+            );
+        expect(t.version).toBe(version);
+        expect(ends(model)).toEqual(ends(fresh));
+        expect(ends(model)[2]).toEqual([[0, 30]]);
+      }
     });
 
     it("takes shares of each series value's stack of the rows where keeps", () => {

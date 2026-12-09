@@ -55,6 +55,20 @@ export function scaledName(
   return label === undefined ? sourceOf(key) : label;
 }
 
+/** A declared scale's identity, independent of its label-based color lookup. */
+export function scaledIdentity(
+  scope: MarkScope,
+  key: string,
+  label: string | null | undefined,
+): string {
+  const source = (JSON.parse(key) as unknown[])[1];
+  const value =
+    scope.pairs === "pair" && source !== null && typeof source === "object"
+      ? [(source as { field: string }).field, (source as { value: string | null }).value]
+      : scaledName(scope, key, label);
+  return `${scope.color}${JSON.stringify(value)}}`;
+}
+
 /**
  * A series' source, from its key (see `seriesKey`): a y field, or a series
  * field's value (a pair's too, which looks by series follow), raw; null for

@@ -6,6 +6,7 @@ import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import type { ChartEvents } from "../../src/dom/events.ts";
 import { legend } from "../../src/guides/options.ts";
+import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 
@@ -175,5 +176,80 @@ describe("a legend that hides", () => {
       expect(hiding("api"), String(action)).toEqual(["true", "Hide api", ""]);
       expect(hiding("auth"), String(action)).toEqual(["true", "Hide auth", ""]);
     }
+  });
+});
+
+describe("paired legend entries", () => {
+  it("hides and selects only one pair when joined labels coincide on a color scale", async () => {
+    for (const domain of [undefined, ["a, b, c", "a, c", "a, b, b, c"]])
+      for (const action of ["hide", "select"] as const) {
+        const chart = await mount({
+          scales: { color: { type: "ordinal", ...(domain && { domain }) } },
+          legend: { action },
+          marks: [
+            bar(table({ x: ["p", "p"], r: ["b, c", "c"], a: [1, 2], "a, b": [3, 4] }), {
+              id: "m",
+              x: "x",
+              y: ["a", "a, b"],
+              series: "r",
+            }),
+          ],
+        });
+        expect(chart.getLegend()).toHaveLength(4);
+        expect(chart.getLegend().every((entry) => entry.references.length === 1)).toBe(true);
+        const buttons = [...chart.root.querySelectorAll("button")].filter(
+          (b) => b.textContent === "a, b, c",
+        );
+        expect(buttons).toHaveLength(2);
+        buttons[0]!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+        chart.render();
+        if (action === "select") {
+          expect(chart.selection).toEqual({
+            kind: "series",
+            series: ['["m",{"field":"a","value":"b, c"}]'],
+          });
+        } else {
+          const states = [...chart.root.querySelectorAll("button")]
+            .filter((b) => b.textContent === "a, b, c")
+            .map((b) => b.getAttribute("aria-pressed"));
+          expect(states).toEqual(["false", "true"]);
+        }
+        chart.destroy();
+      }
+  });
+  it("targets all structured pairs reading an explicit scale lookup name", async () => {
+    const data = table({ x: ["p"], r: ["b, c"], a: [1], "a, b": [3] });
+    const chart = await mount({
+      scales: { color: { type: "ordinal", domain: ["a, b, c"] } },
+      legend: {
+        include: [],
+        entries: [
+          { key: "both", label: "Both", targets: [{ scale: "color", values: ["a, b, c"] }] },
+        ],
+      },
+      marks: [
+        bar(data, {
+          id: "m",
+          x: "x",
+          y: ["a", "a, b"],
+          series: "r",
+        }),
+      ],
+    });
+    const clicks = heard(chart, "click");
+    press(chart, "Both");
+    const target = clicks.at(-1)?.target;
+    expect(target?.kind).toBe("legendEntry");
+    if (target?.kind === "legendEntry") expect(target.references).toHaveLength(1);
+    expect(
+      chart.getHiddenKeys().filter((key) => Array.isArray(JSON.parse(key).value)),
+    ).toHaveLength(1);
+    data.append({ x: ["p"], r: ["c"], a: [2], "a, b": [4] });
+    chart.render();
+    expect(entry(chart, "Both").getAttribute("aria-pressed")).toBe("false");
+    press(chart, "Both");
+    const shown = clicks.at(-1)?.target;
+    if (shown?.kind === "legendEntry") expect(shown.references).toHaveLength(2);
+    expect(chart.getHiddenKeys()).toEqual([]);
   });
 });

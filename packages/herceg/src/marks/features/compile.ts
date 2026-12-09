@@ -70,6 +70,7 @@ import { bandRuns, indexedBand, Topology } from "./continuity.ts";
 import { type DrawChannel, encodedChannels } from "./encoded.ts";
 import {
   type MarkScope,
+  scaledIdentity,
   scaledName,
   scalePrefix,
   scopeOfMark,
@@ -375,6 +376,7 @@ function compile(
     if (source) readers.reads.push(source);
     listed.set(prefix, readers);
   };
+  const listedKeys = new Map<string, string[]>();
   /** The keys of a declared domain's values, in its order; none without one. */
   const domainKeys = (prefix: string, scale: CategoryScale) =>
     (scale.spec?.domain ?? []).map((value) => `${prefix}${JSON.stringify(value)}}`);
@@ -634,6 +636,20 @@ function compile(
       );
     return scope;
   }
+  // Pair entries belong to readers, even when several read the same scale.
+  const pairEntries = new Map<ChartMark, Set<string>>();
+  for (const [mark, features] of byMark) {
+    if (!mark.identity?.pairs) continue;
+    const keys = new Set<string>();
+    pairEntries.set(mark, keys);
+    byMark.set(mark, {
+      ...features,
+      attach(s) {
+        features.attach?.(s);
+        if (s.entry) keys.add(s.entry);
+      },
+    });
+  }
   // Layout marks' items follow a declared color scale too, reading their fields' values into it.
   let theme: Theme | undefined;
   let paint: PaintReader | undefined;
@@ -711,6 +727,7 @@ function compile(
     labels: (drawings) => panelLabels(kit, drawings, (mark) => byMark.get(mark), fitted),
     listDomains: (entries, plain, parts) => {
       let out = itemNames?.write(entries, parts, theme, paint) ?? [...entries];
+      listedKeys.clear();
       // Marks colored by display colors show a key of them, which they own
       // as marks own their own keys (points theirs): marks left out of
       // legends only where guides name them.
@@ -748,14 +765,31 @@ function compile(
         const look = out[at];
         const keys = domainKeys(prefix, scale);
         const drawn = new Map(out.map((entry) => [entry.key, entry]));
-        const listing = domain.map((value, i): LegendEntry => {
+        // A domain orders color lookup names. Several structured pairs can
+        // read one name, and each keeps its own active legend entry.
+        const pairs = new Map<string, LegendEntry[]>();
+        for (const entry of out) {
+          if (!entry.key.startsWith(prefix)) continue;
+          const value = (JSON.parse(entry.key) as { value: unknown }).value;
+          if (!Array.isArray(value)) continue;
+          const name = value[1] === null ? JSON.stringify(value) : `${value[0]}, ${value[1]}`;
+          pairs.set(name, [...(pairs.get(name) ?? []), entry]);
+        }
+        const listing = domain.flatMap((value, i): LegendEntry[] => {
+          const matches = [
+            ...(drawn.has(keys[i]!) ? [drawn.get(keys[i]!)!] : []),
+            ...(pairs.get(value!) ?? []),
+          ];
+          if (matches.length) return matches;
           const color = paint!(scale.output(value, theme!.palette, theme!.muted), path);
           const glyph = look?.glyph;
           // Named as the marks reading the scale write the value, where they all write it alike.
           const label = fields?.entry(reads, value) ?? value ?? "–";
-          return drawn.get(keys[i]!) ?? { key: keys[i]!, label, color, ...(glyph && { glyph }) };
+          return [{ key: keys[i]!, label, color, ...(glyph && { glyph }) }];
         });
-        const outside = out.filter(({ key }) => key.startsWith(prefix) && !keys.includes(key));
+        const included = new Set(listing.map(({ key }) => key));
+        listedKeys.set(prefix, [...included]);
+        const outside = out.filter(({ key }) => key.startsWith(prefix) && !included.has(key));
         out = out.filter(({ key }) => !key.startsWith(prefix));
         out.splice(at < 0 ? out.length : at, 0, ...listing, ...outside);
       }
@@ -772,7 +806,13 @@ function compile(
     },
     domainKeys: (mark) =>
       [...listed].flatMap(([prefix, { scale, marks }]) =>
-        marks.has(mark) ? domainKeys(prefix, scale) : [],
+        marks.has(mark)
+          ? (listedKeys.get(prefix) ?? domainKeys(prefix, scale)).filter(
+              (key) =>
+                !Array.isArray((JSON.parse(key) as { value: unknown }).value) ||
+                pairEntries.get(mark)?.has(key),
+            )
+          : [],
       ),
     frame: (frame, bound) => boundFrame(kit, frame, bound),
     slot: bandSlot,
@@ -780,6 +820,7 @@ function compile(
     update(t, slot, p) {
       theme = t;
       paint = p;
+      for (const keys of pairEntries.values()) keys.clear();
       fitted.use(t);
       itemNames?.scene();
       chart.slot = slot;
@@ -982,9 +1023,7 @@ function scaledPalette(
       own ?? (scale && t ? scale.output(name, t.palette, t.muted) : own),
       // A series its rows color (by another field) stands for their value, which the
       // chart keeps from the last scene; others for their name through the scale.
-      scope?.scale === undefined || own === ""
-        ? undefined
-        : `${scope.color}${JSON.stringify(name)}}`,
+      scope?.scale === undefined || own === "" ? undefined : scaledIdentity(scope, key, label),
     );
   };
 }
@@ -1024,7 +1063,7 @@ function identify(s: Series, scope: MarkScope | undefined, value: string | null 
     s.entryLabel = value;
   } else if (scope.scale !== undefined)
     // The missing category's series stands for null; a pair for its part its colors follow.
-    s.entry = `${scope.color}${JSON.stringify(scaledName(scope, s.key, s.missing ? null : s.label))}}`;
+    s.entry = scaledIdentity(scope, s.key, s.missing ? null : s.label);
   // Pairs keep the slots their stacks give them (`stack.groupBy`), whatever colors them.
   if (scope.named && !s.pair) s.partition = s.entry;
 }

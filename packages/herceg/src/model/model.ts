@@ -1492,6 +1492,16 @@ export class ChartModel {
               hidden.groups.get(key) ??
               identityOf(scope, label === undefined ? key : label);
             hidden.join(key, identity);
+            if (pair && entry && Array.isArray((JSON.parse(entry) as { value: unknown }).value))
+              hidden.aliases.set(
+                identity,
+                identityOf(
+                  keyPrefix(entry)!,
+                  pair.value === null
+                    ? JSON.stringify([pair.field, null])
+                    : `${pair.field}, ${pair.value}`,
+                ),
+              );
             return this.#palette(identity, label, own(color));
           }
         : (key, label, color) => this.#palette(key, label, own(color));
@@ -1517,6 +1527,7 @@ export class ChartModel {
             if (pairing.color !== "pair")
               s.entryLabel = pairing.color === "field" ? s.pair.field : s.pair.value;
             s.partition = pairIdentity(pairing, pairing.slot, s.pair);
+            s.splitScope = pairing.series;
           } else if (scope) {
             // The missing category's series stands for null, whatever its label writes.
             s.entry = identityOf(scope, s.missing ? null : s.label);

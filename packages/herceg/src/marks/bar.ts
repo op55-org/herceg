@@ -330,6 +330,12 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
   readonly #rowStack: RowStack;
   /** Stacks of series split by a field, kept current as rows stream. */
   readonly #positionStack: PositionStack;
+  readonly #fieldStacks = new Map<string, PositionStack>();
+
+  #clearPositionStacks(): void {
+    this.#positionStack.clear();
+    for (const stack of this.#fieldStacks.values()) stack.clear();
+  }
   readonly #increasing = new IncreasingRows();
   /**
    * Each chart's stacks of its panels' bars, by the rows of its first panel
@@ -642,7 +648,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     if (spec.stack && split) {
       this.#stacks = new MarkRowsCache();
       this.#rowStack.clear();
-      this.#positionStack.clear();
+      this.#clearPositionStacks();
     }
     if (spec.stack && !split) {
       const shown = series.map((s) => !hidden.has(s.key));
@@ -657,36 +663,77 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       // Only the stack in use keeps its buffers.
       if (rowWise) {
         this.#stacks = new MarkRowsCache();
-        this.#positionStack.clear();
+        this.#clearPositionStacks();
         stack = this.#rowStack.update(
           table,
           series.map((s, i) => (shown[i] ? s.values : undefined)),
           signature,
         );
-      } else if (
-        this.identity.field !== undefined &&
-        !this.identity.pairs &&
-        !this.rows().positions
-      ) {
-        // It follows a whole table as it streams; some of its rows stack below.
+      } else if (this.identity.field !== undefined && !this.rows().positions) {
         this.#stacks = new MarkRowsCache();
         this.#rowStack.clear();
-        const { tops, bases, totals } = this.#positionStack.update(
-          table,
-          positions,
-          table.numbers(this.#split.yFields[0] as never),
-          series.map((s, i) => ({ name: s.key, rows: s.rows!, shown: shown[i]! })),
-          this.#categorical,
-          this.#categorical ? (this.#horizontal ? bands.y : bands.x)?.keys : undefined,
-        );
-        stack = { tops: series.map(() => tops), bases: series.map(() => bases), totals };
+        const places = this.#categorical ? (this.#horizontal ? bands.y : bands.x)?.keys : undefined;
+        const fields = this.#split.yFields;
+        const columnOf = (s: Series) => fields.indexOf(s.field!);
+        if (this.#groupBy === "field") {
+          this.#positionStack.clear();
+          const outputs = fields.map((field) => {
+            let stack = this.#fieldStacks.get(field);
+            if (!stack) {
+              stack = new PositionStack(this.#fill);
+              this.#fieldStacks.set(field, stack);
+            }
+            return stack.update(
+              table,
+              positions,
+              table.numbers(field as never),
+              series
+                .filter((s) => s.field === field)
+                .map((s) => ({ name: s.key, rows: s.rows!, shown: !hidden.has(s.key) })),
+              this.#categorical,
+              places,
+            );
+          });
+          stack = {
+            tops: series.map((s) => outputs[columnOf(s)]!.tops),
+            bases: series.map((s) => outputs[columnOf(s)]!.bases),
+            totals: this.#fill ? series.map((s) => outputs[columnOf(s)]!.totals!) : undefined,
+          };
+        } else {
+          const out = this.#positionStack.updateColumns(
+            table,
+            positions,
+            fields.map((field) => table.numbers(field as never)),
+            series.map((s, i) => ({
+              name: s.key,
+              rows: s.rows!,
+              shown: shown[i]!,
+              column: columnOf(s),
+              group: this.#groupOf(s),
+            })),
+            this.#categorical,
+            places,
+          );
+          stack = {
+            tops: series.map((s) => out.tops[columnOf(s)]!),
+            bases: series.map((s) => out.bases[columnOf(s)]!),
+            totals: out.totals && series.map((s) => out.totals![columnOf(s)]!),
+          };
+        }
       } else {
         this.#rowStack.clear();
-        this.#positionStack.clear();
+        this.#clearPositionStacks();
         const cache = this.#stacks.get(this.rows(), () => new Map());
         let byPosition = cache.get(signature);
         if (!byPosition || byPosition.tops[0]?.length !== positions.length) {
-          byPosition = stackBars(series, shown, this.#fill, this.#groupOf, this.#totalsKey);
+          byPosition = stackBars(
+            series,
+            shown,
+            this.#fill,
+            this.#categorical,
+            this.#groupOf,
+            this.#totalsKey,
+          );
           if (cache.size >= 4) cache.clear();
           cache.set(signature, byPosition);
         }
@@ -754,6 +801,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
           series,
           series.map((s) => !hidden.has(s.key)),
           horizontal,
+          this.#categorical,
           this.#groupOf,
           ends,
           this.#fill ? totalsOf : undefined,
@@ -1951,11 +1999,12 @@ function stackInto(
   series: readonly Series[],
   shown: readonly boolean[],
   horizontal: boolean,
+  bands: boolean,
   groupOf: (s: Series) => string,
   ends: (s: Series) => readonly [Float64Array, Float64Array],
   totals?: (s: Series) => Float64Array,
 ): void {
-  const sums = fillTotals(series, shown, horizontal, groupOf, !!totals);
+  const sums = fillTotals(series, shown, horizontal, bands, groupOf, !!totals);
   const positive = new Map<string, Map<number, number>>();
   const negative = new Map<string, Map<number, number>>();
   series.forEach((s, i) => {
@@ -1971,6 +2020,7 @@ function stackInto(
     for (let k = 0; k < s.length; k++) {
       const row = rowOf(s, k);
       const at = positions[row]!;
+      if (!(bands ? at >= 0 : Number.isFinite(at))) continue;
       const total = own?.get(at) ?? 0;
       if (rowTotals) rowTotals[row] = total;
       const raw = shown[i] ? s.values[row]! : 0;
@@ -1993,6 +2043,7 @@ function fillTotals(
   series: readonly Series[],
   shown: readonly boolean[],
   horizontal: boolean,
+  bands: boolean,
   groupOf: (s: Series) => string,
   fill: boolean,
 ): Map<string, Map<number, number>> | undefined {
@@ -2007,6 +2058,7 @@ function fillTotals(
     for (let k = 0; k < s.length; k++) {
       const row = rowOf(s, k);
       const at = positions[row]!;
+      if (!(bands ? at >= 0 : Number.isFinite(at))) continue;
       const raw = s.values[row]!;
       requireContribution(raw, `bar stack "fill" row ${row}`);
       if (Number.isFinite(raw)) {
@@ -2032,6 +2084,7 @@ function stackBars(
   series: readonly Series[],
   shown: readonly boolean[],
   fill: boolean,
+  bands: boolean,
   groupOf: (s: Series) => string,
   totalsKey: (s: Series) => string,
 ): Stack {
@@ -2056,7 +2109,7 @@ function stackBars(
     }
     return totals;
   };
-  stackInto(series, shown, false, groupOf, ends, fill ? totalsOf : undefined);
+  stackInto(series, shown, false, bands, groupOf, ends, fill ? totalsOf : undefined);
   return {
     tops: series.map((s) => ends(s)[0]),
     bases: series.map((s) => ends(s)[1]),

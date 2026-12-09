@@ -560,10 +560,28 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
             }),
           );
           return target.values.flatMap((value) => [
-            ...within.map(
-              (p) =>
-                `{"scale":${scale},${p === undefined ? "" : `"panel":${JSON.stringify(p)},`}"value":${JSON.stringify(value)}}`,
-            ),
+            ...within.flatMap((p) => {
+              const prefix = `{"scale":${scale},${p === undefined ? "" : `"panel":${JSON.stringify(p)},`}"value":`;
+              // Lookup names can color several pairs; target their structured
+              // identities beside the scalar key reserved for future values.
+              const paired = marks.flatMap(({ series }) =>
+                series.flatMap((s) => {
+                  if (
+                    !s.pair ||
+                    !s.entry?.startsWith(prefix) ||
+                    !Array.isArray((JSON.parse(s.entry) as { value: unknown }).value)
+                  )
+                    return [];
+                  const pair = s.pair;
+                  const name =
+                    pair.value === null
+                      ? JSON.stringify([pair.field, null])
+                      : `${pair.field}, ${pair.value}`;
+                  return name === value ? [s.entry] : [];
+                }),
+              );
+              return [`${prefix}${JSON.stringify(value)}}`, ...paired];
+            }),
             ...readers.map((key) => key(value)),
           ]);
         }
