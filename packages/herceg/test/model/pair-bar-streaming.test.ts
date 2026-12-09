@@ -37,6 +37,33 @@ for (const horizontal of [false, true])
                 : [s.y0?.[r], s.y[r], s.stackTotals?.[r]],
             ),
           }));
+        it("equals a fresh build when dense and sparse updates alternate", () => {
+          const data = table(batch(0, 1000, fill, true), { maxRows: 3000 });
+          const model = new ChartModel({ marks: [bar(data, options)] });
+          model.setSize(480, 300, 1);
+          model.scene(estimateText);
+          let from = 1000;
+          for (const [count, repeat] of [
+            [10, true],
+            [10, false],
+            [10, true],
+            [10, false],
+          ] as const) {
+            const before = model.series().map((s) => (horizontal ? s.x : s.y) as Float64Array);
+            data.append(batch(from, count, fill, repeat));
+            from += count;
+            model.scene(estimateText);
+            model.series().forEach((s, i) => {
+              expect(((horizontal ? s.x : s.y) as Float64Array).buffer).toBe(before[i]!.buffer);
+            });
+            const view = rowView(data, { filter: ["==", 1, 1] });
+            const fresh = new ChartModel({ marks: [bar(view, options)] });
+            fresh.setSize(480, 300, 1);
+            fresh.scene(estimateText);
+            expect(snapshot(model.series())).toEqual(snapshot(fresh.series()));
+            view.dispose();
+          }
+        });
         it("reuses boundaries on append and equals a fresh position stack through repeated positions, rolling, hiding and edits", () => {
           const data = table(batch(0, 100, fill), { maxRows: 180 });
           const model = new ChartModel({ marks: [bar(data, options)] });

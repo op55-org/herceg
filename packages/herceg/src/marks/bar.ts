@@ -330,12 +330,6 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
   readonly #rowStack: RowStack;
   /** Stacks of series split by a field, kept current as rows stream. */
   readonly #positionStack: PositionStack;
-  readonly #fieldStacks = new Map<string, PositionStack>();
-
-  #clearPositionStacks(): void {
-    this.#positionStack.clear();
-    for (const stack of this.#fieldStacks.values()) stack.clear();
-  }
   readonly #increasing = new IncreasingRows();
   /**
    * Each chart's stacks of its panels' bars, by the rows of its first panel
@@ -648,7 +642,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     if (spec.stack && split) {
       this.#stacks = new MarkRowsCache();
       this.#rowStack.clear();
-      this.#clearPositionStacks();
+      this.#positionStack.clear();
     }
     if (spec.stack && !split) {
       const shown = series.map((s) => !hidden.has(s.key));
@@ -663,7 +657,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       // Only the stack in use keeps its buffers.
       if (rowWise) {
         this.#stacks = new MarkRowsCache();
-        this.#clearPositionStacks();
+        this.#positionStack.clear();
         stack = this.#rowStack.update(
           table,
           series.map((s, i) => (shown[i] ? s.values : undefined)),
@@ -675,54 +669,40 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
         const places = this.#categorical ? (this.#horizontal ? bands.y : bands.x)?.keys : undefined;
         const fields = this.#split.yFields;
         const columnOf = (s: Series) => fields.indexOf(s.field!);
-        if (this.#groupBy === "field") {
-          this.#positionStack.clear();
-          const outputs = fields.map((field) => {
-            let stack = this.#fieldStacks.get(field);
-            if (!stack) {
-              stack = new PositionStack(this.#fill);
-              this.#fieldStacks.set(field, stack);
-            }
-            return stack.update(
-              table,
-              positions,
-              table.numbers(field as never),
-              series
-                .filter((s) => s.field === field)
-                .map((s) => ({ name: s.key, rows: s.rows!, shown: !hidden.has(s.key) })),
+        const out = this.#positionStack.updateColumns(
+          table,
+          positions,
+          fields.map((field) => table.numbers(field as never)),
+          series.map((s, i) => ({
+            name: s.key,
+            rows: s.rows!,
+            shown: shown[i]!,
+            column: columnOf(s),
+            group: this.#groupOf(s),
+          })),
+          this.#categorical,
+          places,
+          (out, rows) =>
+            stackInto(
+              rows
+                ? series.map((s, i) => ({ ...s, rows: rows[i]!, length: rows[i]!.length }))
+                : series,
+              shown,
+              false,
               this.#categorical,
-              places,
-            );
-          });
-          stack = {
-            tops: series.map((s) => outputs[columnOf(s)]!.tops),
-            bases: series.map((s) => outputs[columnOf(s)]!.bases),
-            totals: this.#fill ? series.map((s) => outputs[columnOf(s)]!.totals!) : undefined,
-          };
-        } else {
-          const out = this.#positionStack.updateColumns(
-            table,
-            positions,
-            fields.map((field) => table.numbers(field as never)),
-            series.map((s, i) => ({
-              name: s.key,
-              rows: s.rows!,
-              shown: shown[i]!,
-              column: columnOf(s),
-              group: this.#groupOf(s),
-            })),
-            this.#categorical,
-            places,
-          );
-          stack = {
-            tops: series.map((s) => out.tops[columnOf(s)]!),
-            bases: series.map((s) => out.bases[columnOf(s)]!),
-            totals: out.totals && series.map((s) => out.totals![columnOf(s)]!),
-          };
-        }
+              this.#groupOf,
+              (s) => [out.tops[columnOf(s)]!, out.bases[columnOf(s)]!],
+              out.totals && ((s) => out.totals![columnOf(s)]!),
+            ),
+        );
+        stack = {
+          tops: series.map((s) => out.tops[columnOf(s)]!),
+          bases: series.map((s) => out.bases[columnOf(s)]!),
+          totals: out.totals && series.map((s) => out.totals![columnOf(s)]!),
+        };
       } else {
         this.#rowStack.clear();
-        this.#clearPositionStacks();
+        this.#positionStack.clear();
         const cache = this.#stacks.get(this.rows(), () => new Map());
         let byPosition = cache.get(signature);
         if (!byPosition || byPosition.tops[0]?.length !== positions.length) {
