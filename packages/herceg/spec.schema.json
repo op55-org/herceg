@@ -100,8 +100,8 @@
         "orient": { "title": "Orient", "$ref": "#/$defs/Orient" },
         "dodge": {
           "title": "Dodge",
-          "description": "On a category position axis, with `series` and no stack: the series side by side in each band.",
-          "type": "boolean"
+          "description": "On a category position axis, with no stack: `true`, with `series` or several value fields, the series side by side in each band (see `Dodge`); `{ group }`, in the slot of that group.",
+          "$ref": "#/$defs/Dodge"
         },
         "fill": { "title": "Fill", "type": "string" },
         "fillOpacity": { "title": "Fill opacity", "type": "number", "minimum": 0, "maximum": 1 },
@@ -679,8 +679,8 @@
         },
         "dodge": {
           "title": "Dodge",
-          "description": "Place series side by side in each position, as grouped bars: true by default for series that do not stack; false overlaps them.",
-          "type": "boolean"
+          "description": "On a category axis, where the bars stand in each band beside other marks' (see `Dodge`): series side by side in a slot of their own by default, a stack whole in one; `false` overlaps them over the whole band; `{ group }` shares a slot. On number and time axes, `false` overlaps series that stand side by side otherwise.",
+          "$ref": "#/$defs/Dodge"
         },
         "fill": { "title": "Fill", "type": "string" },
         "fillOpacity": { "title": "Fill opacity", "type": "number", "minimum": 0, "maximum": 1 },
@@ -1116,6 +1116,11 @@
           "description": "Category field: a box per value in each category, side by side.",
           "type": "string"
         },
+        "dodge": {
+          "title": "Dodge",
+          "description": "Where the shapes stand in each band beside other marks' (see `Dodge`): in a slot of their own by default, series side by side; `false` over the whole band, taking no slot; `{ group }`, in the slot of that group.",
+          "$ref": "#/$defs/Dodge"
+        },
         "color": {
           "title": "Color",
           "description": "A category field naming the series, whose values color them (as `series` does, which must then name it too), or a color for every shape, as `fill` sets it.",
@@ -1199,6 +1204,11 @@
           "title": "Series",
           "description": "Category field: a box per value in each category, side by side.",
           "type": "string"
+        },
+        "dodge": {
+          "title": "Dodge",
+          "description": "Where the shapes stand in each band beside other marks' (see `Dodge`): in a slot of their own by default, series side by side; `false` over the whole band, taking no slot; `{ group }`, in the slot of that group.",
+          "$ref": "#/$defs/Dodge"
         },
         "color": {
           "title": "Color",
@@ -3122,6 +3132,18 @@
       "type": "string",
       "enum": ["number", "time", "category"]
     },
+    "Dodge": {
+      "description": "Where a mark stands in the bands of a category axis beside the other marks there: `true`, its series side by side in a slot of its own (or, for points, lines, areas, and error bars, of the one mark whose series they describe); `false`, over the whole band, taking no slot; `{ group }`, in one slot with the marks naming the same group, its series by their values beside theirs.",
+      "anyOf": [
+        { "type": "boolean" },
+        {
+          "type": "object",
+          "properties": { "group": { "title": "Group", "type": "string" } },
+          "required": ["group"],
+          "additionalProperties": false
+        }
+      ]
+    },
     "DoubleClickGesture": {
       "description": "A double click on the plot.",
       "type": "object",
@@ -3244,8 +3266,8 @@
         },
         "dodge": {
           "title": "Dodge",
-          "description": "With `series` and category positions, the series side by side in each band, as grouped bars are, so each interval stands on its bar.",
-          "type": "boolean"
+          "description": "On a category axis: `true`, with `series`, the series side by side in each band, on the bars (or box plots) splitting rows by that field; `{ group }`, in the slot of the marks naming that group (see `Dodge`).",
+          "$ref": "#/$defs/Dodge"
         },
         "stroke": { "title": "Stroke", "type": "string" },
         "strokeWidth": { "title": "Stroke width", "type": "number", "minimum": 0 },
@@ -5703,8 +5725,8 @@
         },
         "dodge": {
           "title": "Dodge",
-          "description": "On a category position axis, with `series`: the series side by side in each band, as grouped bars are, instead of at its center.",
-          "type": "boolean"
+          "description": "On a category position axis: `true`, with `series` or several value fields, the series side by side in each band, on the bars splitting rows alike (see `Dodge`); `{ group }`, in the slot of that group.",
+          "$ref": "#/$defs/Dodge"
         },
         "stroke": {
           "title": "Stroke",
@@ -6985,8 +7007,8 @@
         },
         "dodge": {
           "title": "Dodge",
-          "description": "With `series` and a category `x` or `y`, the series side by side in each band, as grouped bars are.",
-          "type": "boolean"
+          "description": "With a category `x` or `y`: `true`, with `series`, the series side by side in each band, on the bars splitting rows by that field (see `Dodge`); `{ group }`, in the slot of the marks naming that group.",
+          "$ref": "#/$defs/Dodge"
         },
         "jitter": {
           "title": "Jitter",
@@ -10502,6 +10524,11 @@
           "title": "Series",
           "description": "Category field: a violin per value in each category, side by side.",
           "type": "string"
+        },
+        "dodge": {
+          "title": "Dodge",
+          "description": "Where the shapes stand in each band beside other marks' (see `Dodge`): in a slot of their own by default, series side by side; `false` over the whole band, taking no slot; `{ group }`, in the slot of that group.",
+          "$ref": "#/$defs/Dodge"
         },
         "color": {
           "title": "Color",

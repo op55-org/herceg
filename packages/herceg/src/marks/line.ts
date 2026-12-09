@@ -5,10 +5,10 @@ import type { Breaks } from "../lod/m4.ts";
 import type { Polyline } from "../lod/polyline.ts";
 import { asksFeatures } from "../model/features.ts";
 import type { Geometry, LineGeometry } from "../scene/scene.ts";
-import type { Clip, Curve, Dash, Frozen, LineSpec, SymbolName } from "../spec/spec.ts";
+import type { Clip, Curve, Dash, Dodge, Frozen, LineSpec, SymbolName } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import { dashPattern } from "../style/dash.ts";
-import { BandShares, STILL } from "./dodge.ts";
+import { dodgeGroup, STILL } from "./dodge.ts";
 import type {
   Condition,
   Continuity,
@@ -29,6 +29,7 @@ import {
   categoryBands,
   categoryIndices,
   checkItemKey,
+  type Dodging,
   type Frame,
   frozen,
   type MARK,
@@ -74,10 +75,11 @@ interface LineStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
    */
   series?: CategoryField<S> | false;
   /**
-   * On a category position axis, with `series`: each series' line through
-   * its share of the bands, as grouped bars and dodged points stand.
+   * On a category position axis: `true`, with `series`, each series' line
+   * through its share of the bands, on the bars splitting rows by that field
+   * (see `Dodge`); `{ group }`, through the slot of the marks naming that group.
    */
-  dodge?: boolean;
+  dodge?: Dodge;
   /** Constant color for every line of the mark. */
   stroke?: string;
   strokeWidth?: number;
@@ -190,8 +192,7 @@ export class LineMark implements Mark<Frozen<LineSpec>> {
   readonly #roles: Roles;
   readonly #split: SeriesSplitter;
   readonly #indexes = new IndexUse();
-  /** With `dodge`, each series' slot in the bands, as last drawn. */
-  readonly #shares: BandShares | undefined;
+  readonly dodging: Dodging | undefined;
 
   constructor(input: LineSpec, table: Table<Schema>, view?: RowView) {
     this.spec = frozen(input);
@@ -219,15 +220,25 @@ export class LineMark implements Mark<Frozen<LineSpec>> {
     this.tooltip = roles.orient;
     this.identity = { field: series, values: roles.values };
     this.wide = roles.values.length > 1;
+    const group = dodgeGroup(spec.dodge, "line");
     if (spec.dodge) {
       if (!roles.banded)
         throw new Error(
           `line dodge: places series side by side in the bands of a category ${roles.orient}; give a category field as ${roles.orient}, or drop dodge`,
         );
-      if (series === undefined)
+      if (series === undefined && !this.wide && group === undefined)
         throw new Error("line dodge: places series side by side; give a series field");
-      this.#shares = new BandShares();
     }
+    // Its slots are the feature compiler's to read (band-slots.ts).
+    this.dodging = spec.dodge
+      ? {
+          along: roles.orient,
+          owner: false,
+          group,
+          apart: series !== undefined || this.wide,
+          lazy: true,
+        }
+      : undefined;
     // Lines over categories run in band order, which their series sort by.
     const position = roles.banded ? undefined : roles.position;
     this.#split = new SeriesSplitter(() => this.rows(), position, roles.values, series, spec.label);
@@ -321,8 +332,6 @@ export class LineMark implements Mark<Frozen<LineSpec>> {
     const { spec } = this;
     const out: Geometry[] = [];
     this.#indexes.drew(frame.owner, frame.scene, this.table);
-    // Parts of series (a highlight's selected rows) stand in their wholes' slots.
-    if (!series.every((s) => s.whole)) this.#shares?.split(series, frame, true);
     const strokeWidth = spec.strokeWidth ?? frame.theme.style.line.strokeWidth;
     const dash = dashPattern(spec.dash, strokeWidth);
     for (const s of series) {
@@ -348,7 +357,7 @@ export class LineMark implements Mark<Frozen<LineSpec>> {
    */
   #trace(s: Series, frame: Frame): Polyline {
     const { orient, banded } = this.#roles;
-    const shift = this.#shares ? this.#shift(s, frame) : 0;
+    const shift = this.#shift(s, frame);
     const view = traceFrame(frame, orient, shift);
     // Rows over categories are in band order.
     const sorted = banded || (orient === "x" ? s.sorted : (s.ySorted ?? false));
@@ -360,15 +369,14 @@ export class LineMark implements Mark<Frozen<LineSpec>> {
     return path;
   }
 
-  /** How far a dodged series stands from its bands' centers, in pixels. */
+  /** How far a dodged series stands from its bands' centers, in pixels (parts in their wholes' slots). */
   #shift(s: Series, frame: Frame): number {
-    const scale = this.#roles.orient === "x" ? frame.x : frame.y;
-    return this.#shares!.of(s, scale.bandwidth ?? 0).center;
+    return (this.dodging && frame.features?.share(this, s, frame).center) || 0;
   }
 
   /** Where a dodged series' points are drawn, from their bands' centers. */
   displace(s: Series, _row: number, frame: Frame): readonly [number, number] {
-    if (!this.#shares) return STILL;
+    if (!this.dodging) return STILL;
     const shift = this.#shift(s, frame);
     return this.#roles.orient === "x" ? [shift, 0] : [0, shift];
   }
@@ -388,7 +396,7 @@ export class LineMark implements Mark<Frozen<LineSpec>> {
 
   /** Dodged series stand within their bands: at most half a band off along x. */
   maxDisplacement(_s: Series, frame: Frame): number {
-    return this.#shares && this.#roles.orient === "x" ? Math.abs(frame.x.bandwidth ?? 0) / 2 : 0;
+    return this.dodging && this.#roles.orient === "x" ? Math.abs(frame.x.bandwidth ?? 0) / 2 : 0;
   }
 }
 

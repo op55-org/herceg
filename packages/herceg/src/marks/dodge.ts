@@ -2,25 +2,52 @@
 // histogram): dodged, side by side, as grouped bars are (marks/bar.ts), and
 // jittered, each point moved across its share by a hash of its row's
 // identity, so redrawing, resizing, and streaming leave it where it was.
+// Marks sharing a category axis plan their slots together (band-slots.ts);
+// bars on number and time axes and histograms' bins split their own.
 
 import { keyPrefix } from "../model/identity.ts";
 import type { MarkSeries } from "../model/inspect.ts";
-import type { Frame } from "./mark.ts";
+import type { Dodge } from "../spec/spec.ts";
+import { checkOption, type Frame, type GroupSeries } from "./mark.ts";
 import type { Series } from "./series.ts";
 
-/** A series' slot in each band: its place among `count` side by side. */
+/**
+ * A series' slot in each band: its place among `count` side by side in its
+ * mark's share of the band, which starts `start` into it and spans `size`
+ * of it (fractions of the band).
+ */
 export interface Slot {
   index: number;
   count: number;
+  start: number;
+  size: number;
 }
 
-const WHOLE: Slot = { index: 0, count: 1 };
+export const WHOLE: Slot = { index: 0, count: 1, start: 0, size: 1 };
 
 /** No displacement: a row drawn where its values place it. */
 export const STILL: readonly [number, number] = [0, 0];
 
 /**
- * The slots of a mark's visible series, in order: each its own, or for a
+ * The group a mark's `dodge` names, checked: a name, or undefined for
+ * `true`, `false`, or none.
+ */
+export function dodgeGroup(dodge: Dodge | undefined, type: string): string | undefined {
+  if (dodge === undefined || typeof dodge === "boolean") return undefined;
+  const group = (dodge as { group?: unknown } | null)?.group;
+  checkOption(
+    typeof group === "string" && group !== "",
+    type,
+    "dodge.group",
+    'a name, such as "sales"',
+    group,
+  );
+  return group as string;
+}
+
+/**
+ * The slots of the visible series of a mark that splits its positions
+ * alone (bars on number and time axes, histograms), in order: each its own, or for a
  * series standing for a value of a partition (`Series.partition`), the
  * value's place among the visible values of the chart's series of that
  * partition, so marks splitting rows by one field (bars and their error
@@ -35,10 +62,8 @@ export function slotsOf(
   visible.forEach((s, i) => {
     const roster = s.partition && rostersOf(frame)?.get(keyPrefix(s.partition)!);
     const at = roster ? roster.indexOf(s.partition!) : -1;
-    out.set(
-      s,
-      at >= 0 ? { index: at, count: roster!.length } : { index: i, count: visible.length },
-    );
+    const [index, count] = at >= 0 ? [at, roster!.length] : [i, visible.length];
+    out.set(s, { index, count, start: 0, size: 1 });
   });
   return out;
 }
@@ -101,10 +126,12 @@ export function jitterOf(identity: number, seed: number): number {
  * Each partition's visible values (by the scope prefix of their keys), in
  * the order of the marks and their series, which marks dodge by.
  */
-function rosters(base: readonly MarkSeries[], hidden: ReadonlySet<string>): Map<string, string[]> {
+function rosters(context: GroupSeries): Map<string, string[]> {
   const out = new Map<string, string[]>();
-  for (const { series } of base)
+  for (const { mark, series } of context.series as readonly MarkSeries[])
     for (const s of series) {
+      // Marks of every panel follow the chart's visibility.
+      const hidden = mark.spec.panel === "*" ? context.shared : context.hidden;
       if (!s.partition || hidden.has(s.key)) continue;
       const prefix = keyPrefix(s.partition)!;
       const values = out.get(prefix) ?? [];
@@ -114,7 +141,7 @@ function rosters(base: readonly MarkSeries[], hidden: ReadonlySet<string>): Map<
   return out;
 }
 
-const ROSTERS = new WeakMap<NonNullable<Frame["groupSeries"]>, Map<string, string[]>>();
+const ROSTERS = new WeakMap<GroupSeries, Map<string, string[]>>();
 
 /** Rosters are made when a mark first dodges in a scene; its frames share one visibility snapshot. */
 function rostersOf(frame: Pick<Frame, "groupSeries">): Map<string, string[]> | undefined {
@@ -122,7 +149,7 @@ function rostersOf(frame: Pick<Frame, "groupSeries">): Map<string, string[]> | u
   if (!source) return undefined;
   let made = ROSTERS.get(source);
   if (!made) {
-    made = rosters(...source);
+    made = rosters(source);
     ROSTERS.set(source, made);
   }
   return made;

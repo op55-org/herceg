@@ -33,10 +33,10 @@ import {
 import { type ChannelName, outputProblem } from "../spec/channels.ts";
 import type { ChannelSpec } from "../spec/encoding.ts";
 import { ChartError } from "../spec/errors.ts";
-import type { Clip, Frozen, PointSpec } from "../spec/spec.ts";
+import type { Clip, Dodge, Frozen, PointSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import { type PaintReader, surface, type Theme } from "../theme.ts";
-import { BandShares, jitterOf, STILL } from "./dodge.ts";
+import { dodgeGroup, jitterOf, type Slot, STILL, WHOLE } from "./dodge.ts";
 import type {
   Channel,
   Channels,
@@ -63,6 +63,7 @@ import {
   type ChartMark,
   type ColorRamp,
   checkItemKey,
+  type Dodging,
   type Frame,
   fieldBands,
   frozen,
@@ -235,10 +236,11 @@ interface PointStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
    */
   sampling?: "none" | "pixel";
   /**
-   * With a `series` field and a category `x` or `y`: place the series side
-   * by side in each band, as grouped bars are, instead of at its center.
+   * With a category `x` or `y`: `true`, with a `series` field, the series
+   * side by side in each band, on the bars (or box plots) splitting rows by
+   * that field (see `Dodge`); `{ group }`, in the slot of that group.
    */
-  dodge?: boolean;
+  dodge?: Dodge;
   /**
    * With a category `x` or `y`: spread points across their band (or, with
    * `dodge`, their series' share of it) over `width`, a fraction of it, by a
@@ -333,8 +335,9 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
   readonly #reaches = SYMBOLS.map(symbolReach);
   /** The field splitting series: `series`, or a category `color` field (see `seriesOf`). */
   readonly #series: string | undefined;
-  /** The banded axis points spread along (dodge, jitter, swarm), and their series' shares of its bands. */
-  readonly #spread: { axis: "x" | "y"; shares: BandShares } | undefined;
+  readonly dodging: Dodging | undefined;
+  /** The banded axis points spread along (dodge, jitter, swarm). */
+  readonly #spread: { axis: "x" | "y" } | undefined;
   /** With `swarm`, the layout of each panel's swarms. */
   readonly #swarms: Swarms | undefined;
 
@@ -375,7 +378,7 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
       const option = dodge ? "dodge" : jitter ? "jitter" : "swarm";
       if (this.#banded.x === this.#banded.y)
         throw new Error(`point ${option}: needs one category position, x or y`);
-      if (dodge && series === undefined)
+      if (dodge && series === undefined && dodgeGroup(dodge, "point") === undefined)
         throw new Error("point dodge: places series side by side; give a series field");
       if (jitter && !(jitter.width >= 0 && jitter.width <= 1))
         throw new RangeError(
@@ -383,9 +386,15 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
         );
       if (jitter?.seed !== undefined && !Number.isInteger(jitter.seed))
         throw new RangeError(`point jitter.seed: expected a whole number; received ${jitter.seed}`);
-      this.#spread = { axis: this.#banded.x ? "x" : "y", shares: new BandShares() };
+      this.#spread = { axis: this.#banded.x ? "x" : "y" };
       if (swarm) this.#swarms = new Swarms();
     }
+    // Its slots are the feature compiler's to read (band-slots.ts).
+    const group = dodgeGroup(dodge, "point");
+    this.dodging =
+      dodge && this.#spread
+        ? { along: this.#spread.axis, owner: false, group, apart: series !== undefined, lazy: true }
+        : undefined;
     // Points in bands are in no x order.
     const xField = this.#banded.x ? undefined : position.x;
     this.#split = new SeriesSplitter(() => this.rows(), xField, [position.y], series, spec.label);
@@ -573,7 +582,6 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
     const keyKind = keyField === undefined ? undefined : this.table.kind(keyField);
     const keyLabels = keyKind === "category" ? this.table.categories(keyField as never) : undefined;
     const keyNumbers = keyLabels ? undefined : read(keyField);
-    this.#spread?.shares.split(series, frame, Boolean(this.spec.dodge));
     // Swarms are laid out for the panel's scales before any point is placed.
     if (this.#swarms) {
       const radiusOf = this.#radiusScale();
@@ -584,7 +592,7 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
         series,
         frame,
         this.#spread!.axis,
-        this.#spread!.shares,
+        (s) => this.#slot(s, frame),
         (row) => this.#reach(row, radiusOf, looks),
         values,
         this.table.version,
@@ -1180,11 +1188,19 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
     };
   }
 
+  /** A series' slot in its bands: its share when dodged (parts in their wholes'), else the band. */
+  #slot(s: Series, frame: Frame): Slot {
+    return (this.dodging && frame.features?.slot(this, s, frame)) || WHOLE;
+  }
+
   /** How far a row stands from its band's center along the banded axis, in pixels. */
   #shift(s: Series, row: number, frame: Frame): number {
     const spread = this.#spread!;
     const band = spread.axis === "x" ? frame.x : frame.y;
-    const { center, width } = spread.shares.of(s, band.bandwidth ?? 0);
+    const { center, width } = (this.dodging && frame.features?.share(this, s, frame)) || {
+      center: 0,
+      width: Math.abs(band.bandwidth ?? 0),
+    };
     // A swarm's offsets are its panel's last layout, which geometry made.
     if (this.#swarms) {
       const layout = this.#swarms.last(frame);

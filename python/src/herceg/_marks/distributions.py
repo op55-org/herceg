@@ -13,9 +13,11 @@ from .._style import Look, look_spec
 from .common import (
     _NUMERIC,
     Clip,
+    Dodge,
     _check_method_options,
     _clip,
     _colors,
+    _dodge,
     _flag,
     _mark_facet,
     _mark_legend,
@@ -274,6 +276,7 @@ def boxplot(
     notch: bool | None = None,
     outliers: bool | None = None,
     series: str | None = None,
+    dodge: Dodge | None = None,
     color: str | None = None,
     fill: str | None = None,
     fill_opacity: float | None = None,
@@ -308,6 +311,10 @@ def boxplot(
     IQR multiple; precomputed boxes already give their whisker ends.
     ``outliers=False`` draws no dots beyond the whiskers (tooltips still
     count them), and leaves them out of the value axis' extent.
+    Beside other marks on the category axis, the shapes take a slot of
+    their own, as bars do; ``dodge={"group": name}`` shares one with the
+    marks naming that group (a box plot over a violin), and ``dodge=False``
+    overlays the whole band.
     """
     statistics = {"low": low, "q1": q1, "median": median, "q3": q3, "high": high}
     precomputed = any(value is not None for value in statistics.values()) or count is not None
@@ -359,6 +366,7 @@ def boxplot(
     return self._distribution(
         {
             "type": "boxplot",
+            "dodge": _dodge(dodge, "boxplot dodge"),
             "color": color,
             "fill": fill,
             **statistics,
@@ -396,6 +404,7 @@ def boxen(
     *,
     data: Any = None,
     series: str | None = None,
+    dodge: Dodge | None = None,
     color: str | None = None,
     depth: Literal["tukey", "proportion", "trustworthy", "full"] | int | None = None,
     outlier_proportion: float | None = None,
@@ -435,7 +444,10 @@ def boxen(
     default), by equal steps ("linear"), or to its share of the values
     over its height ("area"). ``series`` puts a group per value of a
     category column side by side (``color`` names it too); ``fill`` gives
-    every box one color.
+    every box one color. Beside other marks on the category axis, the
+    boxes take a slot of their own, as bars do; ``dodge={"group": name}``
+    shares one with the marks naming that group, and ``dodge=False``
+    overlays the whole band.
     """
     if depth is not None and depth not in ("tukey", "proportion", "trustworthy", "full"):
         if not (is_integer(depth) and not isinstance(depth, bool) and depth >= 1):
@@ -464,6 +476,7 @@ def boxen(
     return self._distribution(
         {
             "type": "boxen",
+            "dodge": _dodge(dodge, "boxen dodge"),
             "color": color,
             "fill": fill,
             "depth": depth,
@@ -501,6 +514,7 @@ def violin(
     *,
     data: Any = None,
     series: str | None = None,
+    dodge: Dodge | None = None,
     color: str | None = None,
     bandwidth: float | None = None,
     split: bool | None = None,
@@ -536,6 +550,10 @@ def violin(
     center between two series (first left, or below horizontally); a
     missing partner leaves its half empty. ``inner`` selects the default
     "box", dashed "quartiles" with a solid median, or "none".
+    Beside other marks on the category axis, the shapes take a slot of
+    their own, as bars do; ``dodge={"group": name}`` shares one with the
+    marks naming that group (a box plot over a violin), and ``dodge=False``
+    overlays the whole band.
     """
     if bandwidth is not None and not (
         is_number(bandwidth)
@@ -555,6 +573,7 @@ def violin(
     return self._distribution(
         {
             "type": "violin",
+            "dodge": _dodge(dodge, "violin dodge"),
             "color": color,
             "bandwidth": bandwidth,
             "fill": fill,

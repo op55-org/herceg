@@ -25,7 +25,7 @@ export function overviewBars(
     return mark.geometry(series, frame);
 
   const { x, y, plot } = frame;
-  const { width, offset } = mark.placement(visible, x, frame);
+  const { width, offset } = mark.placement(visible, x, frame, true);
   // Keep only a bounded prefix of exact rectangles while determining density.
   // A missing-heavy source is walked once, without table-sized output buffers.
   const exact = visible.map(() => [] as number[]);

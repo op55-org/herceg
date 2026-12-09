@@ -15,10 +15,11 @@ import {
 import { clearDomain } from "../model/clearance.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { Geometry, Rect } from "../scene/scene.ts";
-import type { BoxenSpec, BoxPlotSpec, Clip, Frozen, ViolinSpec } from "../spec/spec.ts";
+import type { BoxenSpec, BoxPlotSpec, Clip, Dodge, Frozen, ViolinSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
+import { bandShare } from "./band-slots.ts";
 import { colored } from "./colored.ts";
-import { BandShares } from "./dodge.ts";
+import { dodgeGroup } from "./dodge.ts";
 import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
 import type { CssColor, SeriesName } from "./encoding.ts";
 import {
@@ -29,6 +30,7 @@ import {
   bandIndices,
   buildSeries,
   CATEGORY,
+  type Dodging,
   type Frame,
   fieldBands,
   frozen,
@@ -69,6 +71,13 @@ export type DistributionOptions<S extends Schema> = (
 ) & {
   /** Category field: a shape per value in each category, side by side. */
   series?: CategoryField<S>;
+  /**
+   * Where the shapes stand in each band beside other marks' (see `Dodge`):
+   * in a slot of their own by default, their series side by side; `false`
+   * over the whole band, series overlapping, taking no slot; `{ group }`, in
+   * the slot of the marks naming that group (a box plot over a violin).
+   */
+  dodge?: Dodge;
   /**
    * A category field naming the series, whose values color them (as
    * `series` does, which must then name it too), or a color for every
@@ -146,6 +155,11 @@ export interface Placement {
   offset: number;
   /** Width of the room each series has in a slot, in pixels. */
   share: number;
+  /**
+   * For a split violin's half, pixels from a category's center to where
+   * its flat side runs, and the side it is drawn on: -1 or 1.
+   */
+  half?: { center: number; side: number };
 }
 
 const NO_ROWS = new Uint32Array(0);
@@ -200,8 +214,7 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
   readonly #positions = new WeakMap<Summary<G>, WeakMap<Int32Array, Int32Array>>();
   /** The series one chart's summary has, in its order, as of the mark's rows. */
   #roster: { rows: MarkRows; ids: string[] } | undefined;
-  /** Each drawn series' slot in its bands, as geometry last placed it. */
-  readonly #shares = new BandShares();
+  readonly dodging: Dodging | undefined;
   /** Each summary's rows in order, made the first time a selection of them is drawn. */
   readonly #orders = new WeakMap<Summary<G>, Order>();
   /** The summaries of selections' rows, by membership, then by the whole summary. */
@@ -235,6 +248,13 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
     this.tooltip = this.horizontal ? "y" : "x";
     // Shapes stand for their series field's values, or for the value field.
     this.identity = { field: spec.series, values: [this.value] };
+    // A slot in the bands beside other marks', which series split (but a split violin's halves).
+    const group = dodgeGroup(spec.dodge, type);
+    const apart = spec.series !== undefined && !(spec as { split?: boolean }).split;
+    this.dodging =
+      spec.dodge === false
+        ? undefined
+        : { along: this.horizontal ? "y" : "x", owner: true, group, apart };
   }
 
   /**
@@ -850,23 +870,25 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
   /**
    * Where each visible series' shapes go in their slots, as geometry draws
    * them: side by side when several series share a category, as grouped
-   * bars are, at their field's values' places (see dodge.ts).
-   * The slots are kept for picking and inspection, which see only some of
-   * the series (the visible ones with groups).
+   * bars are, at their field's values' places, in the mark's share of the
+   * band beside other marks' (see band-slots.ts).
    */
   protected placements(series: readonly Series[], frame: Frame): Map<Series, Placement> {
     // Drawn so, no selection is drawn with the series.
     for (const s of series) this.#selected.delete(s);
-    this.#shares.split(series, frame, true);
     const out = new Map<Series, Placement>();
     for (const s of series) if (!frame.hidden.has(s.key)) out.set(s, this.placement(s, frame));
     return out;
   }
 
-  /** Where a series' shapes go in their slots, as geometry last placed them. */
+  /** Where a series' shapes go in their slots, as its panel's marks share the bands. */
   placement(s: Series, frame: Frame): Placement {
-    const along = this.horizontal ? frame.y : frame.x;
-    const { center, width } = this.#shares.of(s, along.bandwidth ?? 0);
+    const { center, width } = bandShare(
+      this,
+      s,
+      frame,
+      this.horizontal ? (frame.y.bandwidth ?? 0) : (frame.x.bandwidth ?? 0),
+    );
     return { offset: center, share: width };
   }
 

@@ -30,7 +30,7 @@ from ._encoding import (
 )
 from ._errors import ChartError, Role, UnknownOption, refusing
 from ._guides import Format
-from ._marks.common import Clip, Dash, _own_options, _unknown_option
+from ._marks.common import Clip, Dash, Dodge, _own_options, _unknown_option
 from ._marks.distributions import BinsByAxis, HistogramElement, HistogramNormalize
 from ._marks.matrices import CellReduce, HeatmapSampling
 from ._marks.networks import GraphLayout
@@ -179,7 +179,7 @@ def line(
     *,
     orient: Orient | None = None,
     series: str | Literal[False] | None = None,
-    dodge: bool = False,
+    dodge: Dodge = False,
     color: str | None = None,
     stroke: str | None = None,
     stroke_width: float | None = None,
@@ -258,7 +258,7 @@ def area(
     orient: Orient | None = None,
     series: str | Literal[False] | None = None,
     stack: AreaStack = False,
-    dodge: bool = False,
+    dodge: Dodge = False,
     color: str | None = None,
     fill: str | None = None,
     fill_opacity: float | None = None,
@@ -347,7 +347,7 @@ def bar(
     *,
     series: str | Literal[False] | None = None,
     stack: BarStack = False,
-    dodge: bool | None = None,
+    dodge: Dodge | None = None,
     color: str | None = None,
     fill: str | None = None,
     fill_opacity: float | None = None,
@@ -438,7 +438,7 @@ def scatter(
     symbol: str | ChannelOption | None = None,
     encode: Encodings | Mapping[str, Any] | None = None,
     sampling: Literal["none", "pixel"] | None = None,
-    dodge: bool = False,
+    dodge: Dodge = False,
     jitter: float | Jitter | None = None,
     swarm: bool = False,
     label: str | Sequence[str | LabelPart] | None = None,
@@ -914,6 +914,7 @@ def boxplot(
     notch: bool | None = None,
     outliers: bool | None = None,
     series: str | None = None,
+    dodge: Dodge | None = None,
     color: str | None = None,
     fill: str | None = None,
     fill_opacity: float | None = None,
@@ -944,6 +945,7 @@ def boxplot(
         notch=notch,
         outliers=outliers,
         series=series,
+        dodge=dodge,
         color=color,
         fill=fill,
         fill_opacity=fill_opacity,
@@ -968,6 +970,7 @@ def boxen(
     y: str,
     *,
     series: str | None = None,
+    dodge: Dodge | None = None,
     color: str | None = None,
     depth: Literal["tukey", "proportion", "trustworthy", "full"] | int | None = None,
     outlier_proportion: float | None = None,
@@ -994,6 +997,7 @@ def boxen(
         x,
         y,
         series=series,
+        dodge=dodge,
         color=color,
         depth=depth,
         outlier_proportion=outlier_proportion,
@@ -1023,6 +1027,7 @@ def violin(
     y: str,
     *,
     series: str | None = None,
+    dodge: Dodge | None = None,
     color: str | None = None,
     bandwidth: float | None = None,
     split: bool | None = None,
@@ -1047,6 +1052,7 @@ def violin(
         x,
         y,
         series=series,
+        dodge=dodge,
         color=color,
         bandwidth=bandwidth,
         split=split,

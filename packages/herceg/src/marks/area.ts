@@ -11,6 +11,7 @@ import type {
   AreaStack,
   Clip,
   Curve,
+  Dodge,
   Frozen,
   StackGaps,
   StackOrder,
@@ -19,7 +20,7 @@ import type {
   SymbolName,
 } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
-import { BandShares, STILL } from "./dodge.ts";
+import { dodgeGroup, STILL } from "./dodge.ts";
 import type {
   AreaLabels,
   Condition,
@@ -42,6 +43,7 @@ import {
   categoryBands,
   categoryIndices,
   checkItemKey,
+  type Dodging,
   type Frame,
   frozen,
   keepsMissing,
@@ -110,10 +112,11 @@ interface AreaCommon<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
   /** With the chart's `panels`, the id of the panel to draw in, or "*" for every panel. */
   panel?: string;
   /**
-   * On a category position axis, with `series` and no stack: each series'
-   * area through its share of the bands, as grouped bars stand.
+   * On a category position axis, with no stack: `true`, with `series`, each
+   * series' area through its share of the bands, on the bars splitting rows
+   * by that field (see `Dodge`); `{ group }`, through the slot of that group.
    */
-  dodge?: boolean;
+  dodge?: Dodge;
   /** Constant fill color for every area of the mark. */
   fill?: string;
   fillOpacity?: number;
@@ -390,8 +393,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
   /** The mark's compiled features, as last drawn: what a stack breaks by, and which rows `where` keeps. */
   #features: MarkFeatures | undefined;
   readonly #indexes = new IndexUse();
-  /** With `dodge`, each series' slot in the bands, as last drawn. */
-  readonly #shares: BandShares | undefined;
+  readonly dodging: Dodging | undefined;
   readonly zero: "x" | "y" | undefined;
   readonly bound: RowBindings | undefined;
   readonly featured: boolean;
@@ -477,19 +479,21 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
         throw new Error(
           `area stack.${option}: for stacks by a series field; give series, or drop ${option}`,
         );
-    if (spec.dodge && series === undefined)
-      throw new Error("area dodge: places series side by side; give a series field");
     this.identity = { field: series, values: this.#roles.values };
     // A band's two fields bound one item.
     this.wide = !edges && this.#roles.values.length > 1;
+    const group = dodgeGroup(spec.dodge, "area");
+    if (spec.dodge && series === undefined && !this.wide && group === undefined)
+      throw new Error("area dodge: places series side by side; give a series field");
     const { orient, banded } = this.#roles;
-    if (spec.dodge) {
-      if (!banded)
-        throw new Error(
-          `area dodge: places series side by side in the bands of a category ${orient}; give a category field as ${orient}, or drop dodge`,
-        );
-      this.#shares = new BandShares();
-    }
+    if (spec.dodge && !banded)
+      throw new Error(
+        `area dodge: places series side by side in the bands of a category ${orient}; give a category field as ${orient}, or drop dodge`,
+      );
+    // Its slots are the feature compiler's to read (band-slots.ts).
+    this.dodging = spec.dodge
+      ? { along: orient, owner: false, group, apart: series !== undefined || this.wide, lazy: true }
+      : undefined;
     this.tooltip = orient;
     if (this.#stacking.mode === "fill")
       this.pointText = (s, row, format) => stackPointText(s, row, orient, format);
@@ -937,8 +941,6 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     const out: Geometry[] = [];
     const style = { baseline, fillOpacity, outline, strokeWidth };
     this.#indexes.drew(frame.owner, frame.scene, this.table);
-    // Parts of series (a highlight's selected rows) stand in their wholes' slots.
-    if (!series.every((s) => s.whole)) this.#shares?.split(series, frame, true);
     const visible = series.filter((s) => !frame.hidden.has(s.key));
     if (this.#stacking.order === "inside-out")
       visible.sort(
@@ -989,7 +991,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     const linear = view.x.type !== "log" && !log;
     for (const [i, s] of drawn.entries()) {
       // A dodged series stands at its share of the bands.
-      const at = this.#shares ? traceFrame(frame, orient, this.#shift(visible[i]!, frame)) : view;
+      const at = this.dodging ? traceFrame(frame, orient, this.#shift(visible[i]!, frame)) : view;
       // Areas filled to zero read their field's index, and long stacks their
       // own; bands scan, as do a panel's copies of its points, renumbered.
       const { edges } = visible[i]!;
@@ -1038,15 +1040,14 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     return traceSeries(s, frame, orient, sorted, hides);
   }
 
-  /** How far a dodged series stands from its bands' centers, in pixels. */
+  /** How far a dodged series stands from its bands' centers, in pixels (parts in their wholes' slots). */
   #shift(s: Series, frame: Frame): number {
-    const scale = this.#roles.orient === "x" ? frame.x : frame.y;
-    return this.#shares!.of(s, scale.bandwidth ?? 0).center;
+    return (this.dodging && frame.features?.share(this, s, frame).center) || 0;
   }
 
   /** Where a dodged series' points are drawn, from their bands' centers. */
   displace(s: Series, _row: number, frame: Frame): readonly [number, number] {
-    if (!this.#shares) return STILL;
+    if (!this.dodging) return STILL;
     const shift = this.#shift(s, frame);
     return this.#roles.orient === "x" ? [shift, 0] : [0, shift];
   }
@@ -1066,7 +1067,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
 
   /** Dodged series stand within their bands: at most half a band off along x. */
   maxDisplacement(_s: Series, frame: Frame): number {
-    return this.#shares && this.#roles.orient === "x" ? Math.abs(frame.x.bandwidth ?? 0) / 2 : 0;
+    return this.dodging && this.#roles.orient === "x" ? Math.abs(frame.x.bandwidth ?? 0) / 2 : 0;
   }
 
   /**

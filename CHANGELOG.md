@@ -19,7 +19,15 @@ release may change.
   `setSort` acknowledges arrows without reordering supplied rows. Remote
   applications accept through the query; React, Vue, and Svelte forward
   the event. ([Grids](docs/guide/grids.md#sorting-and-selecting))
-
+- **`dodge` groups.** `dodge: { group }` (Python `dodge={"group": name}`)
+  on bars, box plots, boxen plots, violins, points, lines, areas, and error
+  bars stands the marks naming one group in one slot of each category's
+  band, their series aligned by value: target and actual in one slot
+  beside a forecast, an error bar on one of two bar marks, a box plot over
+  a violin. Box plots, boxen plots, and violins take `dodge` (`false`
+  overlays the whole band), and lines and areas of several value fields
+  take `dodge: true` without `series`, each field on a bar of the same
+  fields. ([Marks sharing a band](docs/guide/marks.md#marks-sharing-a-band))
 - **The themes' palettes.** `themePalettes` (Python `hg.THEME_PALETTES`)
   holds the categorical palette of each built-in theme, read-only, for
   drawing beside a chart in its colors. ([Themes](docs/guide/styling.md#themes))
@@ -83,6 +91,15 @@ release may change.
 
 ### Changed
 
+- **Marks share a category axis' bands.** Bars, box plots, boxen plots,
+  and violins of several marks on one category axis stand side by side,
+  each mark in a share of the band, as the series of one mark do, whichever
+  value axis each measures against; dodged points, lines, areas, and error
+  bars stand on the one mark splitting rows by their series field. Before,
+  each mark took the whole band, so one hid another. To overlay a mark
+  across the whole band as before, give it `dodge: false`; to keep a box
+  plot over a violin, name one `dodge` group on both.
+  ([Marks sharing a band](docs/guide/marks.md#marks-sharing-a-band))
 - **Category lists may hold null**, the missing category: a scale's and
   an axis' `categories`, pointer events' and selections' categories, a
   category axis' viewport ends, and layout items' `names` in inspections.
@@ -116,6 +133,9 @@ release may change.
 
 ### Fixed
 
+- **Two bar marks on one category axis** no longer draw over each other:
+  a bar on the left axis and one on the right stand side by side in each
+  band. ([Marks sharing a band](docs/guide/marks.md#marks-sharing-a-band))
 - **A radar without `series`** reads `scales.color` by its `label`, else
   its value field's name (`"Value"` for `fields`), as a bar of one series
   does, and takes a constant `color`. Before, the scale and `color` were

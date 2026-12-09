@@ -123,9 +123,11 @@ describe("architecture", () => {
   // padding's solver (for lines' markers), the guide compiler's pattern
   // formats, what channels draw (`outputProblem`), the placement of labels
   // following series, of text blocks, and of text by its baseline, and the
-  // boxes bars' labels that hide keep apart by (layout/label-boxes.ts), and
-  // keys' layout. Charts that import these themselves (grids the first two,
-  // points symbols, padding, and keys) get them in a chunk of their own.
+  // boxes bars' labels that hide keep apart by (layout/label-boxes.ts),
+  // keys' layout, and the slots marks sharing a category axis stand in.
+  // Charts that import these themselves (grids the first two, points
+  // symbols, padding, and keys, bars and box plots the slots) get them in a
+  // chunk of their own.
   // Colors are told from names through the kit (FeatureKit.isColor).
   it("the feature compiler imports only types from the line chart's modules", () => {
     const features = join(SRC, "marks/features");
@@ -146,6 +148,7 @@ describe("architecture", () => {
       "layout/block.ts",
       "layout/label-boxes.ts",
       "draw/text-items.ts",
+      "marks/band-slots.ts",
     ].map((path) => join(SRC, path));
     // Its modules of the display code import the rest of it (see below).
     const displays = DISPLAYS.map((path) => join(SRC, path));

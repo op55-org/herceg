@@ -6,13 +6,19 @@ import { point } from "../../src/marks/point.ts";
 import { MAX_NEIGHBORS, packSwarm } from "../../src/marks/swarm.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { staticCompilers } from "../../src/render/compilers.ts";
 import type { PointGeometry, Scene } from "../../src/scene/scene.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
 import layouts from "../fixtures/swarm-layout.json";
 import { xScale, yScale } from "../helpers/scales.ts";
 
 function build(config: ChartConfig, width = 600, height = 300) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
+  // Dodged points and lines read their slots through the compilers charts load for them.
+  const model = new ChartModel(
+    { locale: "en-US", timeZone: "UTC", ...config },
+    undefined,
+    staticCompilers(),
+  );
   model.setSize(width, height, 1);
   return { model, scene: model.scene(estimateText) };
 }

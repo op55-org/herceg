@@ -89,13 +89,13 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
     const horizontal = this.horizontal;
     const along = horizontal ? frame.y : frame.x;
     const across = horizontal ? frame.x : frame.y;
-    const { offset, share } = this.placement(s, frame);
+    const { offset, share, half: own } = this.placement(s, frame);
     const split = this.spec.split ?? false;
     const inner = this.spec.inner ?? "box";
     const half = share * VIOLIN * (split ? 1 : 0.5);
-    const center = along.map(placeAt(s, horizontal ? "y" : "x", row)) + (split ? 0 : offset);
+    const center = along.map(placeAt(s, horizontal ? "y" : "x", row)) + (own?.center ?? offset);
     // The sides drawn out from the center: a split violin's own, else both, mirrored.
-    const side = offset < 0 ? -1 : 1;
+    const side = own?.side ?? 1;
     const sides = split ? [side] : [1, -1];
     /** A point `w` out from the center on `side`, at `c` across, on screen. */
     const at = (w: number, c: number, side: number) =>
@@ -290,14 +290,23 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
     return super.summarizeRows(rows);
   }
 
-  /** Split halves stand on either side of the category's center; others in their slots. */
+  /**
+   * Split halves stand on either side of the center of the violin's slot
+   * (its share of the band), each in half of it, as inspection reads them
+   * (`offset`); others in their slots.
+   */
   override placement(s: Series, frame: Frame): Placement {
-    if (!this.spec.split) return super.placement(s, frame);
+    const placed = super.placement(s, frame);
+    if (!this.spec.split) return placed;
     this.#checkSplit();
-    const share = Math.abs((this.horizontal ? frame.y : frame.x).bandwidth ?? 0) / 2;
+    const share = placed.share / 2;
     // The first series' half is on the left (vertical) or the top (horizontal).
     const side = (this.rosterIds().indexOf(s.label) === 0 ? -1 : 1) * (this.horizontal ? -1 : 1);
-    return { offset: (side * share * VIOLIN) / 2, share };
+    return {
+      offset: placed.offset + (side * share * VIOLIN) / 2,
+      share,
+      half: { center: placed.offset, side },
+    };
   }
 
   protected describeGroup(sorted: Float64Array, stats: BoxStats): Shape {
@@ -435,13 +444,14 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
     const split = this.spec.split ?? false;
     const inner = this.spec.inner ?? "box";
     const ok = Number.isFinite;
-    for (const [s, { offset, share }] of this.placements(series, frame)) {
+    for (const [s, { offset, share, half: own }] of this.placements(series, frame)) {
       // A series without groups in a panel draws nothing there, but keeps its slot.
       if (s.length === 0) continue;
       const { stats, groups: shapes } = this.summaryOf(s);
       const { q1, median, q3, low, high } = stats;
       const half = share * VIOLIN * (split ? 1 : 0.5);
-      const side = split ? (offset < 0 ? -1 : 1) : 0;
+      const side = own?.side ?? 0;
+      const middle = own?.center ?? offset;
       const box = this.#box(share, half);
       // The violin's two edges as an area, and its outline as one closed line each.
       const upper = frame.polyline(s.key, "violin-upper");
@@ -467,7 +477,7 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
         // A panel's own categories are read at their places.
         const position = placeAt(s, horizontal ? "y" : "x", row);
         if (position < 0) continue;
-        const center = along.map(position) + (split ? 0 : offset);
+        const center = along.map(position) + middle;
         if (!ok(center)) continue;
         const shape = shapes[row]!;
         const density = shape.density;
@@ -675,6 +685,7 @@ export function violin<S extends Schema>(
     y: options.y,
     ...definedFields(options, [
       "series",
+      "dodge",
       "color",
       "bandwidth",
       "split",

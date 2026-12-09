@@ -5,7 +5,7 @@
 // the rows by value is kept while the data stays the same.
 
 import type { NumericArray } from "../data/column.ts";
-import type { BandShares } from "./dodge.ts";
+import type { Slot } from "./dodge.ts";
 import type { Frame } from "./mark.ts";
 import { placeAt, rowOf, type Series } from "./series.ts";
 
@@ -207,7 +207,7 @@ export class Swarms {
     series: readonly Series[],
     frame: Frame,
     axis: "x" | "y",
-    shares: BandShares,
+    seriesSlot: (s: Series) => Slot,
     reachOf: (row: number) => number,
     values: NumericArray,
     version: number,
@@ -229,8 +229,8 @@ export class Swarms {
       mapping.offset,
       mapping.factor,
       wholes.map((s, i) => {
-        const { index, count } = shares.slotOf(s);
-        return `${s.key}:${shown[i]}:${index}/${count}`;
+        const { index, count, start, size } = seriesSlot(s);
+        return `${s.key}:${shown[i]}:${index}/${count}:${start}/${size}`;
       }),
     ].join("|");
     const kept = this.#layouts.get(frame.plot);
@@ -245,7 +245,7 @@ export class Swarms {
       shown,
       axis,
       frame,
-      shares,
+      seriesSlot,
       reachOf,
       values,
       offsets,
@@ -271,7 +271,7 @@ export class Swarms {
     shown: readonly boolean[],
     axis: "x" | "y",
     frame: Frame,
-    shares: BandShares,
+    seriesSlot: (s: Series) => Slot,
     reachOf: (row: number) => number,
     values: NumericArray,
     out: Float64Array,
@@ -281,8 +281,10 @@ export class Swarms {
     const breaks = across.breaks;
     const { plot } = frame;
     const [lo, hi] = axis === "x" ? [plot.y, plot.y + plot.height] : [plot.x, plot.x + plot.width];
-    const slots = wholes.map((s) => shares.slotOf(s));
-    const count = slots[0]?.count ?? 1;
+    // A mark's shown series stand in one share of the band, split alike
+    // (a hidden one's slot is the whole band).
+    const slots = wholes.map(seriesSlot);
+    const { count, size } = slots[shown.indexOf(true)] ?? { count: 1, size: 1 };
     // Pixels ascend with values on x, descend on y (either way reversed):
     // swarms read them ascending.
     const [from, to] = [Math.min(...across.domain), Math.max(...across.domain)];
@@ -320,7 +322,7 @@ export class Swarms {
     const sortedPixels = Float64Array.from(by, (i) => pixels[i]!);
     const sortedRadii = Float64Array.from(by, (i) => radii[i]!);
     const offsets = new Float64Array(m);
-    const width = Math.abs(band.bandwidth ?? 0) / count;
+    const width = (Math.abs(band.bandwidth ?? 0) * size) / count;
     let edged = 0;
     for (let start = 0; start < m; ) {
       let end = start + 1;

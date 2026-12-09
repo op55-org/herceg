@@ -348,6 +348,7 @@ export function boxen<S extends Schema>(
     y: options.y,
     ...definedFields(options, [
       "series",
+      "dodge",
       "color",
       "depth",
       "outlierProportion",

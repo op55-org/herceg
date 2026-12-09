@@ -31,13 +31,14 @@ import {
 import type { BarLabelPlaceSpec } from "../spec/encoding.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { Side } from "../spec/place.ts";
-import type { BarLabelsSpec, BarSpec, BarStack, Clip, Dash, Frozen } from "../spec/spec.ts";
+import type { BarLabelsSpec, BarSpec, BarStack, Clip, Dash, Dodge, Frozen } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import type { Halo, TextStyle } from "../spec/style.ts";
 import { dashPattern } from "../style/dash.ts";
 import { type TextPaint, textPaint } from "../style/style.ts";
 import { surface, type Theme } from "../theme.ts";
-import { BandShares, STILL } from "./dodge.ts";
+import { bandSlot } from "./band-slots.ts";
+import { BandShares, dodgeGroup, type Slot, STILL } from "./dodge.ts";
 import type {
   BarLabels,
   CssColor,
@@ -63,6 +64,7 @@ import {
   type ChartMark,
   checkItemKey,
   checkOption,
+  type Dodging,
   type Frame,
   fieldBands,
   frozen,
@@ -123,10 +125,13 @@ interface BarStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
   /** Pile series up at each position. */
   stack?: BarStack;
   /**
-   * Place series side by side in each position, as grouped bars: true by
-   * default for series that do not stack; false overlaps them.
+   * On a category axis, where the bars stand in each band beside other
+   * marks' (see `Dodge`): series side by side in a slot of their own by
+   * default, a stack whole in one; `false` overlaps them over the whole
+   * band; `{ group }` shares a slot. On number and time axes, `false`
+   * overlaps series that stand side by side otherwise.
    */
-  dodge?: boolean;
+  dodge?: Dodge;
   fill?: string;
   fillOpacity?: number;
   /** Edges: an outline of every bar in this color (`strokeWidth` 1 by default). */
@@ -254,7 +259,7 @@ export interface BarPlacement {
   width: number;
   /** Pixels from the position center to the group's outer painted edge. */
   reach: number;
-  /** How many bars share a slot side by side. */
+  /** How many shares as wide as a bar's stand across a slot: more than 1 for bars side by side. */
   groups: number;
   /** Pixels from a position's center to the near edge of a shown series' bars. */
   offset(series: Series): number;
@@ -292,6 +297,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
   readonly itemPosition: string;
   readonly legendScales: readonly LegendScale[];
   readonly bound: RowBindings | undefined;
+  readonly dodging: Dodging | undefined;
   /**
    * Series stand side by side: unless `dodge: false` or a stack piles them,
    * or the series field is the position field (one series a position).
@@ -307,7 +313,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
   /** The sides outlines draw (draw/rect.ts), where not all of them. */
   readonly #sides: number | undefined;
   readonly #split: SeriesSplitter;
-  /** Each grouped series' slot in its positions, as geometry last placed it. */
+  /** On a number or time axis, each grouped series' slot in its positions, as geometry last placed it. */
   readonly #shares = new BandShares();
   #stacks = new MarkRowsCache<Map<string, Stack>>();
   /** Stacks of fields over positions that never repeat, kept current as rows stream. */
@@ -361,7 +367,8 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     this.#sides = sides === ALL_SIDES ? undefined : sides;
     const problem = stackError(spec.stack, false);
     if (problem) throw new Error(problem);
-    if (spec.dodge && spec.stack)
+    const group = dodgeGroup(spec.dodge, "bar");
+    if (spec.dodge === true && spec.stack)
       throw new Error("bar dodge: stacked bars pile up in one slot; drop dodge or stack");
     for (const [name, value] of [
       ["strokeWidth", spec.strokeWidth],
@@ -512,7 +519,18 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       series,
       spec.label,
     );
-    this.#dodges = (spec.dodge ?? !spec.stack) && series !== this.#position;
+    this.#dodges = !spec.stack && spec.dodge !== false && series !== this.#position;
+    if (group !== undefined && !this.#categorical)
+      throw new Error(
+        `bar dodge.group: shares a slot in the bands of a category axis; "${this.#position}" is not a category field`,
+      );
+    // Bars on a category axis take a slot in its bands beside other marks',
+    // which their series split, where there are several.
+    const apart = this.#dodges && (series !== undefined || this.wide);
+    this.dodging =
+      this.#categorical && spec.dodge !== false
+        ? { along: this.along, owner: true, group, apart }
+        : undefined;
   }
 
   #rows: MarkRows | undefined;
@@ -752,11 +770,12 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     // `along` places bars; `across` measures their lengths.
     const along = horizontal ? frame.y : frame.x;
     const across = horizontal ? frame.x : frame.y;
-    // Dodged series take their slots (by their field's values, which other
-    // marks splitting rows by it share), which picking, inspection, and
-    // selections read back.
-    this.#shares.split(series, frame, this.#dodges);
-    const { share, width, groups, offset: offsetOf } = this.placement(visible, along);
+    // On a number or time axis, dodged series take their slots (by their
+    // field's values, which other marks splitting rows by it share), which
+    // picking, inspection, and selections read back; on a category axis,
+    // they read the slots the panel's marks share (band-slots.ts).
+    if (!this.#categorical) this.#shares.split(series, frame, this.#dodges);
+    const { share, width, groups, offset: offsetOf } = this.placement(visible, along, frame);
     const out: Geometry[] = [];
     const labels = spec.labels
       ? new ValueLabels(
@@ -972,10 +991,10 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     };
   }
 
-  /** Where a grouped series' bar stands off its position's center, for inspection. */
+  /** Where a series' bar stands off its position's center, for inspection. */
   displace(s: Series, _row: number, frame: Frame): readonly [number, number] {
-    if (!this.#dodges) return STILL;
-    const { width, offset } = this.placement([s], this.#horizontal ? frame.y : frame.x);
+    if (this.#categorical ? !this.dodging : !this.#dodges) return STILL;
+    const { width, offset } = this.placement([s], this.#horizontal ? frame.y : frame.x, frame);
     const center = offset(s) + width / 2;
     return this.#horizontal ? [0, center] : [center, 0];
   }
@@ -992,7 +1011,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     const horizontal = this.#horizontal;
     const [along, across] = horizontal ? [frame.y, frame.x] : [frame.x, frame.y];
     const [pa, pc] = horizontal ? [py, px] : [px, py];
-    const { width, offset } = this.placement(series, along);
+    const { width, offset } = this.placement(series, along, frame);
     const lit = frame.highlighted?.(this.table);
     const { x, width: plotWidth } = frame.plot;
     for (const s of series) {
@@ -1040,27 +1059,37 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
 
   /**
    * How bars of the `visible` series fill their positions' slots along
-   * `along`, as geometry last split them: each position gets a slot, which
-   * grouped series split (by their field's values, see dodge.ts) and
-   * stacked ones share. Also what selections read of the bars drawn.
-   * With a frame, resolve its roster without changing the slots last drawn.
+   * `along`: each position gets a slot, a category's band or a number's
+   * group, which grouped series split (by their field's values, see
+   * dodge.ts) and stacked ones share; on a category axis, the bars' share
+   * of the band beside other marks' (band-slots.ts). Also what selections
+   * read of the bars drawn. On a number or time axis, the slots geometry
+   * last split, or `fresh`, those of `frame`'s roster, leaving those alone.
    */
   placement(
     visible: readonly Series[],
     along: PositionScale,
-    frame?: Pick<Frame, "hidden" | "groupSeries">,
+    frame: Pick<Frame, "hidden" | "groupSeries">,
+    fresh = false,
   ): BarPlacement {
-    const shares = frame ? new BandShares() : this.#shares;
-    if (frame) shares.split(visible, frame, this.#dodges);
+    const shares = this.#categorical ? undefined : fresh ? new BandShares() : this.#shares;
+    if (fresh) shares?.split(visible, frame, this.#dodges);
     const slot = this.#categorical
       ? Math.abs(along.bandwidth ?? 0)
       : Math.max(this.spec.width ? 0 : MIN_WIDTH, this.#slotsOf().width(along));
-    const groups = visible[0] ? shares.slotOf(visible[0]).count : 1;
+    const shown = visible.find((s) => !frame.hidden.has(s.key));
+    const first = shown ? this.#slotOf(shown, frame, shares) : undefined;
+    // How many shares as wide as each bar's stand across a slot.
+    const groups = first ? first.count / first.size : 1;
     const share = slot / groups;
     // The floor belongs to the group, before its side-by-side shares.
     // An explicit width remains per bar, centered in that bar's share.
     const width = this.spec.width?.px ?? (groups > 1 ? share * (1 - GROUP_GAP) : share);
-    const offset = (s: Series) => shares.of(s, slot).center - width / 2;
+    // The center of a series' share (see `Slot`), allocating nothing per bar.
+    const offset = (s: Series) => {
+      const { index, count, start, size } = this.#slotOf(s, frame, shares);
+      return slot * (start - 0.5 + (size * (index + 0.5)) / count) - width / 2;
+    };
     let reach = 0;
     for (const s of visible) {
       const near = offset(s);
@@ -1075,6 +1104,15 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       // Centered in the series' share of the slot (stacks fill the slot).
       offset,
     };
+  }
+
+  /**
+   * A series' slot: on a category axis, the one the panel's marks share;
+   * otherwise of `shares`. A method, not a closure per placement, so that
+   * drawing loops keep one call target.
+   */
+  #slotOf(s: Series, frame: Pick<Frame, "groupSeries">, shares: BandShares | undefined): Slot {
+    return shares ? shares.slotOf(s) : bandSlot(this, s, frame);
   }
 
   /** Bar-specific clearance, carried by bars so other marks do not load it. */
@@ -1103,14 +1141,16 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       const name = bound?.kind === "scale" ? bound.scale : undefined;
       if (name !== fit.name || bound?.kind === "frame") continue;
       const groups = fit.groups(mark.spec.panel);
-      const visible = series.filter((s) => s.length > 0 && !groups[1].has(s.key));
+      const visible = series.filter((s) => s.length > 0 && !groups.hidden.has(s.key));
       const extent = mark.#positionExtent(visible, type === "log", fit.context.breaks);
       if (!extent) continue;
       scale ??= createScale(fit.context, padded, [0, pixels]);
-      const { reach } = mark.placement(visible, scale, {
-        hidden: groups[1],
-        groupSeries: groups,
-      });
+      const { reach } = mark.placement(
+        visible,
+        scale,
+        { hidden: groups.hidden, groupSeries: groups },
+        true,
+      );
       // Keep ordinary clearance's tiny-plot behavior when the group cannot fit.
       if (pixels > 4 * reach) {
         const d = Math.max(half - scale.map(extent[0]), scale.map(extent[1]) - half);
@@ -1179,7 +1219,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     const { x } = frame;
     if (this.#categorical || !this.spec.width?.px) return visibleRange(s, x.domain[0], x.domain[1]);
     // As far as a bar's far edge from its position: its width, beside half a slot.
-    const { reach } = this.placement([s], x);
+    const { reach } = this.placement([s], x, frame);
     const [a, b] = x.range;
     return visibleRange(s, x.invert(Math.min(a, b) - reach), x.invert(Math.max(a, b) + reach));
   }

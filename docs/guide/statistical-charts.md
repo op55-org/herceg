@@ -116,6 +116,21 @@ Quartiles interpolate linearly, as NumPy and pandas compute them. `series`
 a sort per group when the table changes; precomputed input reads columns.
 On log axes, parts that cannot be placed are left out.
 
+Box plots, boxen plots, and violins take a slot in each band beside other
+marks on the axis, as bars do ([Marks sharing a
+band](marks.md#marks-sharing-a-band)). To draw a box plot over a violin,
+name one `dodge` group on both; `dodge: false` overlays the whole band.
+
+```ts
+violin(requests, { x: "region", y: "latency", dodge: { group: "latency" } });
+boxplot(requests, { x: "region", y: "latency", dodge: { group: "latency" }, outliers: false });
+```
+
+```python
+chart = hg.Chart(requests).violin("region", "latency", dodge={"group": "latency"})
+chart.boxplot("region", "latency", dodge={"group": "latency"}, outliers=False)
+```
+
 ## Letter-value plots
 
 `boxen` draws Hofmann, Wickham, and Kafadar's letter values, as Seaborn's
@@ -152,7 +167,7 @@ hg.violin(requests, x="region", y="latency", series="version", split=True, inner
 | --- | --- |
 | `bandwidth` | In data units for all groups. Default: each group's Silverman rule, 0.9 min(sd, IQR / 1.34) n^-1/5. |
 | `inner` | `"box"` (default: whisker line, quartile box, median dot), `"quartiles"` (dashed Q1 and Q3, solid median), `"none"`. |
-| `split` | Two series as halves, first left (or below), second right (or above). Needs a `series` with at most two observed values; more is an error naming the field. |
+| `split` | Two series as halves either side of the violin's slot's center, first left (or below), second right (or above). Needs a `series` with at most two observed values; more is an error naming the field. |
 
 A group whose values do not vary is a line across the violin. Densities
 are of the values, not their logarithms: on a log axis the same density is
@@ -173,7 +188,23 @@ hg.Chart(stats).bar(x="group", y="mean").errorbar(x="group", y="mean", y_error="
 
 Marks whose series stand for the same values share them: one color, one
 legend entry, one visibility. Error bars dodged with grouped bars of the
-same series field stand on their bars, and hiding a series regroups both.
+same series field stand on their bars, slot for slot even where they have
+only some of the values, and hiding a series regroups both. Beside a second
+bar mark (on the right axis, say), name the bars' group on the error bars
+to stand them on those bars ([Marks sharing a
+band](marks.md#marks-sharing-a-band)):
+
+```ts
+bar(stats, { x: "day", y: "mean", dodge: { group: "mean" } });
+errorbar(stats, { x: "day", y1: "low", y2: "high", dodge: { group: "mean" } });
+bar(stats, { x: "day", y: "count", axis: "right" });
+```
+
+```python
+chart = hg.Chart(stats).bar("day", "mean", dodge={"group": "mean"})
+chart.errorbar(x="day", y1="low", y2="high", dodge={"group": "mean"})
+chart.bar("day", "count", axis="right")
+```
 
 ## Rugs
 

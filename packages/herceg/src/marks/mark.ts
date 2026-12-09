@@ -223,6 +223,45 @@ export interface CellShares {
   color(cell: number): string;
 }
 
+/**
+ * The marks sharing a panel's bands, as one scene draws them (one per
+ * subplot, and one for a chart's facet panels, which keep their series'
+ * slots in every panel): slots are planned once per such object.
+ */
+export interface GroupSeries {
+  /** The chart's series before panel splits, by mark. */
+  readonly series: readonly MarkSeries[];
+  /** The panel's visibility. */
+  readonly hidden: ReadonlySet<string>;
+  /** The chart's visibility, which marks of every panel (`panel: "*"`) follow. */
+  readonly shared: ReadonlySet<string>;
+  /** The subplot whose marks these are; undefined for every mark (a chart without subplots). */
+  readonly panel?: string | undefined;
+  /** The scope of an identity key (model/identity.ts `keyPrefix`): a partition's field. */
+  readonly scopeOf: (key: string) => string | undefined;
+}
+
+/**
+ * How a mark stands in the bands of a category axis beside other marks
+ * (marks/band-slots.ts): undefined for a mark taking no slot.
+ */
+export interface Dodging {
+  /** The axis of the bands. */
+  readonly along: "x" | "y";
+  /**
+   * Owners (bars, box plots) take a slot of their own; companions (dodged
+   * points, lines, areas, error bars) stand on the one owner splitting rows
+   * by their series field, else in a slot of their own.
+   */
+  readonly owner: boolean;
+  /** The slot it shares with the marks naming the same group (`dodge: { group }`). */
+  readonly group: string | undefined;
+  /** Its series stand side by side in its slot; otherwise each spans it (stacks, split violins). */
+  readonly apart: boolean;
+  /** Its slots are read through the feature compiler, which charts then load (lines, areas, points). */
+  readonly lazy?: boolean;
+}
+
 /** Everything a mark needs to produce geometry for one frame. */
 export interface Frame {
   x: PositionScale;
@@ -241,8 +280,8 @@ export interface Frame {
   /** Locale for numbers the mark formats as text; undefined uses the runtime's. */
   locale: string | undefined;
   hidden: ReadonlySet<string>;
-  /** Scene-owned series before panel splits, from which dodging marks make partitions' rosters. */
-  groupSeries?: readonly [series: readonly MarkSeries[], hidden: ReadonlySet<string>] | undefined;
+  /** What the panel's marks share their bands and partitions' rosters among (marks/band-slots.ts). */
+  groupSeries?: GroupSeries | undefined;
   /** The chart drawing this frame, for caches that count each chart's redraws. */
   owner: object;
   /** The panel's key, which labels following series name (marks/attachments.ts). */
@@ -537,6 +576,8 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
    * channels, styles by value, markers, continuity.
    */
   readonly featured?: boolean;
+  /** How the mark shares the bands of its category axis with other marks, where it takes a slot. */
+  readonly dodging?: Dodging | undefined;
   /**
    * For marks the custom mark's core draws (custom marks, segments): how
    * their rows make series, which says how they are read and selected:

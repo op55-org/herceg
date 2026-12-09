@@ -3,14 +3,14 @@
 // or bar labels. Marks that ask for room carry this solver (`Mark.clearDomain`),
 // so charts of marks that ask for none do not load it.
 
-import type { Frame } from "../marks/mark.ts";
+import type { GroupSeries } from "../marks/mark.ts";
 import type { AxisContext, AxisType } from "./axis.ts";
 import type { MarkSeries } from "./inspect.ts";
 
 export interface DomainFit {
   axis: "x" | "y";
   marks: readonly MarkSeries[];
-  groups(panel: string | undefined): NonNullable<Frame["groupSeries"]>;
+  groups(panel: string | undefined): GroupSeries;
   context: AxisContext;
   name?: string;
 }
