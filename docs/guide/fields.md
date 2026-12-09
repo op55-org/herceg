@@ -157,13 +157,14 @@ createChart(element, {
   changing `missing` keeps what is selected or hidden. Series keys hold
   null (`["bars",null]`), legend entries name `{"field":"region","value":null}`,
   series references take `{ mark, series: null }`, and a facet's panel is
-  keyed `[null]` (a real category "[null]" beside it is refused).
+  keyed `[null]`. String facet values starting with `[` use a JSON array
+  key (the real category "[null]" is keyed `["[null]"]`), keeping them distinct.
 - **Orders.** `null` in a category axis' `domain` places its band, and
   keeps it with rows or without: `x: { domain: ["South", null, "North"] }`.
   Listing null gives that axis the band, and places the rows missing the
   category of every mark drawn on it, whatever the displays say; subplots
-  with scales of their own take their own lists (a mark repeated in every
-  subplot takes any of them). An
+  with scales of their own take their own lists, including each copy of a
+  repeated mark. An
   ordinal scale's `domain` places it as it places categories, null taking
   its place in the range; the key `"null"` in `map` is the category of that
   name ([Scales of categories](styling.md#scales-of-categories)).

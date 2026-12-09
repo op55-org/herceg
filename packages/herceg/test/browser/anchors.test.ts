@@ -127,6 +127,32 @@ const values = () =>
   table({ x: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], y: [1, 3, 2, 8, 4, 5, 2, 6, 3, 4] });
 
 describe("anchor", () => {
+  it("anchors bars in a missing series separately from the literal null series", async () => {
+    const data = table({ x: ["A", "B"], g: [null, "null"], v: [1, 2] });
+    const chart = await mount({
+      fields: [{ match: "g", includeMissingCategory: true }],
+      marks: [bar(data, { id: "bars", x: "x", y: "v", series: "g" })],
+    });
+    const missing = button("Missing");
+    const literal = button("Literal");
+    const first = anchor(chart, missing, {
+      at: { item: { mark: "bars", item: [null, "A"] } },
+      side: "center",
+    });
+    const second = anchor(chart, literal, {
+      at: { item: { mark: "bars", item: ["null", "B"] } },
+      side: "center",
+    });
+    await settle(chart);
+    expect(first.shown).toBe(true);
+    expect(second.shown).toBe(true);
+    for (const [i, element] of [missing, literal].entries()) {
+      const box = boxIn(chart, element);
+      const found = chart.inspect(box.x + box.width / 2, box.y + box.height / 2)!;
+      expect(found.points[0]!.row).toBe(i);
+    }
+  });
+
   it("holds A3's button 8 px above its point within a pixel through zoom, pan, resize, and streaming", async () => {
     const data = values();
     const into = host();

@@ -37,6 +37,8 @@ export interface Series {
   partition?: string | undefined;
   /** Geometric rank in an inside-out stack, independent of legend order. */
   stackIndex?: number;
+  /** Indexes of a wide stack's boundaries, owned by that resolved copy. */
+  stackIndexes?: { top: RangeIndex; bottom: RangeIndex | undefined } | undefined;
   label: string;
   /**
    * The series of rows missing their series field's category, where the

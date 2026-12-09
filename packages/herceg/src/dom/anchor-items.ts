@@ -572,7 +572,7 @@ function testsOf(mark: Mark, key: string, table: Table): Test[] | undefined {
       return [table.numbers(name as never), typeof value === "number" ? value : Number.NaN];
     const { codes, dictionary } = table.categories(name as never);
     const code = typeof value === "string" ? dictionary.indexOf(value) : -1;
-    return [codes, code < 0 ? Number.NaN : code];
+    return [codes, code < 0 && value !== null ? Number.NaN : code];
   });
 }
 

@@ -2,24 +2,36 @@
 // hold only the categories each panel, row, or column of panels draws.
 import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
+import { legend } from "../../src/guides/options.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { grid } from "../../src/layout.ts";
+import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { candlestick } from "../../src/marks/candlestick.ts";
 import { errorbar } from "../../src/marks/errorbar.ts";
+import { heatmap } from "../../src/marks/heatmap.ts";
+import { rowKey } from "../../src/marks/hidden.ts";
+import { line } from "../../src/marks/line.ts";
+import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
+import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
-import type { RectGeometry, Scene, SegmentGeometry } from "../../src/scene/scene.ts";
+import type { AreaGeometry, RectGeometry, Scene, SegmentGeometry } from "../../src/scene/scene.ts";
+import { guidesOf } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ScaleScope } from "../../src/spec/spec.ts";
 import { positionOf, stopsOf } from "../helpers/keyboard.ts";
 import { panelSeries } from "../helpers/scales.ts";
 
 function build(config: ChartConfig, width = 600, height = 400) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
+  const model = new ChartModel(
+    { locale: "en-US", timeZone: "UTC", ...config },
+    undefined,
+    staticCompilers(),
+  );
   model.setSize(width, height, 1);
   return { model, scene: model.scene(estimateText) };
 }
@@ -38,7 +50,7 @@ const sales = () =>
 
 interface Bar {
   key: string;
-  category: string;
+  category: string | null;
   from: number;
   to: number;
 }
@@ -108,6 +120,329 @@ const ticks = (scene: Scene, panel: number, orient: "bottom" | "left") =>
   scene.panels[panel]!.axes.find((a) => a.side === orient)?.ticks.map((t) => t.label);
 
 describe("categories resolved per panel", () => {
+  it.each([
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ])(
+    "repeated bars use each scale's missing reservation (horizontal: %s, reversed: %s)",
+    (horizontal, reversed) => {
+      const t = table({ g: ["A", null, "B"], v: [1, 2, 3] });
+      const axis = horizontal ? "y" : "x";
+      const { model, scene } = build({
+        [axis]: { scope: "panel" },
+        panels: panels(
+          reversed
+            ? [{ id: "q" }, { id: "p", [axis]: { domain: ["A", null] } }]
+            : [{ id: "p", [axis]: { domain: ["A", null] } }, { id: "q" }],
+        ),
+        marks: [
+          bar(
+            t,
+            horizontal
+              ? { x: "v", y: "g", orient: "y", panel: "*" }
+              : { x: "g", y: "v", panel: "*" },
+          ),
+        ],
+      });
+      expect(
+        categories(model, axis)
+          .slice()
+          .sort((a, b) => b!.length - a!.length),
+      ).toEqual([
+        ["A", null, "B"],
+        ["A", "B"],
+      ]);
+      const bars = (panel: number) =>
+        barsOf(model, scene, panel, horizontal).map(({ category, to }) => [category, to]);
+      expect(bars(reversed ? 1 : 0)).toEqual([
+        ["A", 1],
+        [null, 2],
+        ["B", 3],
+      ]);
+      expect(bars(reversed ? 0 : 1)).toEqual([
+        ["A", 1],
+        ["B", 3],
+      ]);
+      expect(model.factsOf(model.series()[0]!)?.count).toBe(3);
+      expect(model.omissions()).toEqual([
+        {
+          mark: 0,
+          omissions: [
+            { reason: "missing-category", unit: "row", count: 1, field: "g", panel: "q" },
+          ],
+        },
+      ]);
+    },
+  );
+
+  it.each([false, true])(
+    "keeps repeated stacked areas correct in either panel order (%s)",
+    (reverse) => {
+      const data = table({
+        x: ["A", null, "B", "A", null, "B"],
+        g: ["a", "a", "a", "b", "b", "b"],
+        v: [1, 20, 3, 4, 50, 6],
+      });
+      const list = [{ id: "p", x: { domain: ["A", null] } }, { id: "q" }];
+      const { model } = build({
+        x: { scope: "panel" },
+        panels: panels(reverse ? list.reverse() : list),
+        marks: [area(data, { x: "x", y: "v", series: "g", stack: true, panel: "*" })],
+      });
+      const edges = (scene: Scene, key: string) => {
+        const { x, y } = model.panels().find((p) => p.key === key)!;
+        return scene.panels
+          .find((p) => p.key === key)!
+          .marks.filter((g): g is AreaGeometry => g.kind === "area")
+          .map(({ upper }) =>
+            Array.from({ length: upper.count }, (_, k) => [
+              Math.round(x.invert(upper.coords[k * 2]!)) + 0,
+              Math.round(y.invert(upper.coords[k * 2 + 1]!)),
+            ]),
+          );
+      };
+      for (const append of [false, true]) {
+        if (append) data.append({ x: ["A"], g: ["a"], v: [7] });
+        const scene = model.scene(estimateText);
+        expect(edges(scene, "p")).toEqual(
+          append
+            ? [
+                [
+                  [0, 1],
+                  [0, 7],
+                  [1, 20],
+                  [2, 3],
+                ],
+                [
+                  [0, 5],
+                  [0, 11],
+                  [1, 70],
+                  [2, 9],
+                ],
+              ]
+            : [
+                [
+                  [0, 1],
+                  [1, 20],
+                  [2, 3],
+                ],
+                [
+                  [0, 5],
+                  [1, 70],
+                  [2, 9],
+                ],
+              ],
+        );
+        expect(edges(scene, "q")).toEqual(
+          append
+            ? [
+                [
+                  [0, 1],
+                  [0, 7],
+                  [1, 3],
+                ],
+                [
+                  [0, 5],
+                  [0, 11],
+                  [1, 9],
+                ],
+              ]
+            : [
+                [
+                  [0, 1],
+                  [1, 3],
+                ],
+                [
+                  [0, 5],
+                  [1, 9],
+                ],
+              ],
+        );
+      }
+    },
+  );
+
+  it("keeps wide area offsets in separate caches for missing positions", () => {
+    const data = table({ x: ["A", null, "B"], a: [1, 20, 3], b: [4, 50, 6] });
+    const mark = (panel?: string) =>
+      area(data, {
+        x: "x",
+        y: ["a", "b"],
+        stack: "wiggle",
+        ...(panel === undefined ? {} : { panel }),
+      });
+    const repeated = build({
+      x: { scope: "panel" },
+      panels: panels([{ id: "p", x: { domain: ["A", null] } }, { id: "q" }]),
+      marks: [mark("*")],
+    });
+    const edges = ({ model, scene }: ReturnType<typeof build>, p: number) => {
+      const { x, y } = model.panels()[p]!;
+      const round = (value: number) => Math.round(value * 1000) / 1000 + 0;
+      return scene.panels[p]!.marks.filter((g): g is AreaGeometry => g.kind === "area").map(
+        ({ upper }) =>
+          Array.from({ length: upper.count }, (_, k) => [
+            round(x.invert(upper.coords[k * 2]!)),
+            round(y.invert(upper.coords[k * 2 + 1]!)),
+          ]),
+      );
+    };
+    expect(edges(repeated, 0)).toEqual(
+      edges(build({ x: { domain: ["A", null] }, marks: [mark()] }), 0),
+    );
+    expect(edges(repeated, 1)).toEqual(edges(build({ marks: [mark()] }), 0));
+  });
+
+  it("repeated marks retain chart visibility when a panel hides rows or stack layers", () => {
+    const data = table({ x: ["A", "A"], g: ["eu", "us"], v: [1, 3] });
+    const layout = panels([{ id: "p", x: { domain: ["A", null] } }, { id: "q" }]);
+    const { model, scene } = build({
+      x: { scope: "panel" },
+      panels: layout,
+      guides: [legend({ panel: "p" })],
+      marks: [
+        line(data, { x: "x", y: "v", color: "g", panel: "p" }),
+        bar(data, { id: "repeat", x: "x", y: "v", color: "g", stack: true, panel: "*" }),
+      ],
+    });
+    const before = barsOf(model, scene, 0);
+    const entry = guidesOf(scene, "legend").find((g) => g.panel === "p")!.entries[0]!;
+    model.hidden.panels = layout.visibility(model.hidden, [entry.key], false, "p");
+    expect(barsOf(model, model.scene(estimateText), 0)).toEqual(before);
+    model.hidden.panels.set("p", new Map([[rowKey("repeat", "x", "A"), true]]));
+    expect(barsOf(model, model.scene(estimateText), 0)).toEqual(before);
+  });
+
+  it.each(["line", "area"] as const)(
+    "reports a repeated %s's removed rows in their panel",
+    (type) => {
+      const data = table({ g: ["A", null, "B"], v: [1, 2, 3] });
+      const { model } = build({
+        x: { scope: "panel" },
+        panels: panels([{ id: "p", x: { domain: ["A", null] } }, { id: "q" }]),
+        marks: [
+          type === "line"
+            ? line(data, { x: "g", y: "v", panel: "*" })
+            : area(data, { x: "g", y: "v", panel: "*" }),
+        ],
+      });
+      expect(model.omissions()).toEqual([
+        {
+          mark: 0,
+          omissions: [
+            { reason: "missing-category", unit: "row", count: 1, field: "g", panel: "q" },
+          ],
+        },
+      ]);
+    },
+  );
+
+  it.each([false, true])(
+    "counts the union of represented rows under different reservations and scales (%s)",
+    (reverse) => {
+      const data = table({ g: ["A", null, "B"], v: [-1, 2, 3] });
+      const p = { id: "p", x: { domain: ["A", null] }, y: { type: "log" } } as const;
+      const q = { id: "q" };
+      const { model } = build({
+        x: { scope: "panel" },
+        panels: panels(reverse ? [q, p] : [p, q]),
+        marks: [bar(data, { x: "g", y: "v", panel: "*" })],
+      });
+      expect(model.factsOf(model.series()[0]!)).toMatchObject({
+        count: 3,
+        min: -1,
+        max: 3,
+        last: 3,
+      });
+    },
+  );
+
+  it("counts repeated losses once when the field policy makes reservations equivalent", () => {
+    const data = table({ g: ["A", null, "B"], v: [1, NaN, 3] });
+    const { model } = build({
+      fields: [{ match: "g", includeMissingCategory: true }],
+      x: { scope: "panel" },
+      panels: panels([{ id: "p", x: { domain: ["A", null] } }, { id: "q" }]),
+      marks: [bar(data, { x: "g", y: "v", panel: "*" })],
+    });
+    expect(model.omissions()).toEqual([
+      { mark: 0, omissions: [{ reason: "missing-value", unit: "row", count: 1, field: "v" }] },
+    ]);
+  });
+
+  it.each(["point", "heatmap"] as const)(
+    "accounts for either categorical axis of repeated %s marks",
+    (type) => {
+      for (const axis of ["x", "y"] as const)
+        for (const reverse of [false, true]) {
+          const data = table({ x: [1, 2, 3], g: ["A", null, "B"], v: [1, 2, 3] });
+          const p = { id: "p", [axis]: { domain: ["A", null] } };
+          const q = { id: "q" };
+          const positions = {
+            x: axis === "x" ? "g" : "x",
+            y: axis === "y" ? "g" : "x",
+            panel: "*",
+          } as const;
+          const { model } = build({
+            [axis]: { scope: "panel" },
+            panels: panels(reverse ? [q, p] : [p, q]),
+            marks: [
+              type === "point"
+                ? point(data, positions)
+                : heatmap(data, { ...positions, color: "v" }),
+            ],
+          });
+          expect(model.omissions(), `${axis}, reverse: ${reverse}`).toEqual([
+            {
+              mark: 0,
+              omissions: [
+                { reason: "missing-category", unit: "row", count: 1, field: "g", panel: "q" },
+              ],
+            },
+          ]);
+          if (type === "point") expect(model.factsOf(model.series()[0]!)?.count).toBe(3);
+        }
+    },
+  );
+
+  it.each(["bar", "line", "area"] as const)(
+    "reuses both policies' category buffers on unchanged %s redraws",
+    (type) => {
+      const data = table({ g: ["A", null, "B"], v: [1, 2, 3] });
+      const options = { x: "g", y: "v", panel: "*" } as const;
+      const { model } = build({
+        x: { scope: "panel" },
+        panels: panels([{ id: "p", x: { domain: ["A", null] } }, { id: "q" }]),
+        marks: [
+          type === "bar"
+            ? bar(data, options)
+            : type === "line"
+              ? line(data, options)
+              : area(data, options),
+        ],
+      });
+      const columns = () =>
+        ["p", "q"].map((panel) => {
+          const s = model.inspectorOf(panel)!.marks[0]!.series[0]!;
+          return { x: s.x, rows: s.rows };
+        });
+      const before = columns();
+      model.setSize(620, 420, 1);
+      model.scene(estimateText);
+      columns().forEach((s, i) => {
+        expect(s.x).toBe(before[i]!.x);
+        expect(s.rows).toBe(before[i]!.rows);
+      });
+      data.replace(0, { g: ["B"] });
+      model.scene(estimateText);
+      columns().forEach((s, i) => {
+        expect(s.x).not.toBe(before[i]!.x);
+      });
+    },
+  );
+
   it("give each panel the categories its rows hold, in the chart's order", () => {
     const { model, scene } = build({
       marks: [bar(sales(), { x: "product", y: "units" })],
