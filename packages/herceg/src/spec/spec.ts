@@ -2764,6 +2764,8 @@ export interface FunnelSpec extends RowTooltip {
  * scale from the center.
  */
 export interface RadarSpec extends RowTooltip {
+  /** Constant paint for the polygons' fill, outline, points, and legend swatches. */
+  color?: string;
   /**
    * The outline that keeps the mark's text readable over what it is drawn
    * on: "auto" (the default), false for none, or a color of its own. @default "auto"

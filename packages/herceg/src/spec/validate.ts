@@ -3527,6 +3527,7 @@ const MARKS: MarkChecks = {
   radar: {
     required: [],
     checks: {
+      color: string,
       halo,
       panel: string,
       category: field,

@@ -37,17 +37,15 @@ export interface ItemNames {
  * its `fields`: an entry their items stand for, named by its value or a
  * display's text of it (whichever mark listed it first), takes the text
  * every mark naming it writes alike (`ChartFields.entry`), unless a series'
- * own label parts name it; a radar's one polygon without a series field
- * takes its value field's label; ramps and keys are written through the
+ * own label parts name it; ramps and keys are written through the
  * marks' fields, keeping their keys (subplots' legends own parts by key),
  * and a part several marks share only where they all write it alike.
  * `prefixOf` gives the prefix of the identity keys a mark's items stand
- * for, and `indexOf` its place among the chart's marks.
+ * for.
  */
 export function itemLegends(
   layouts: readonly LayoutMark[],
   prefixOf: (mark: LayoutMark) => string,
-  indexOf: (mark: LayoutMark) => number,
   fields: ChartFields,
   locale: string | undefined,
 ): ItemNames {
@@ -57,19 +55,13 @@ export function itemLegends(
     namers.set(prefix, [...(namers.get(prefix) ?? []), [table, field]]);
   };
   const prefixes: string[] = [];
-  // A radar's one polygon, by its legend key.
-  const measured = new Map<string, string>();
   for (const mark of layouts) {
-    const { identity, measureField } = mark;
-    if (identity) {
+    const { identity } = mark;
+    if (identity?.field !== undefined) {
       const prefix = prefixOf(mark);
       prefixes.push(prefix);
       series(prefix, identity.table ?? mark.table, identity.field);
     }
-    const label =
-      measureField === undefined ? undefined : fields.of(mark.table, measureField)?.label;
-    if (mark.spec.type === "radar" && !identity && label !== undefined)
-      measured.set(JSON.stringify([mark.spec.id ?? indexOf(mark), mark.measure]), label);
   }
   const owned = new Set<string>();
   // What a written part shows: its sentence, and a ramp's field's format
@@ -85,8 +77,6 @@ export function itemLegends(
     scene: () => owned.clear(),
     write: (entries, parts, theme, paint) => {
       const out = entries.map((entry) => {
-        const label = measured.get(entry.key);
-        if (label !== undefined) return { ...entry, label };
         const prefix = prefixes.find((prefix) => entry.key.startsWith(prefix));
         if (prefix === undefined || owned.has(entry.key)) return entry;
         // A missing category (null) is named by the missing text until written.

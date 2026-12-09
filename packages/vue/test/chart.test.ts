@@ -477,13 +477,14 @@ describe("<Chart>", () => {
     const dots = (attribute: string) => {
       mount(
         `<Chart>
-          <Radar :data="players" :fields="['speed', 'power', 'range']" series="name" ${attribute} />
+          <Radar :data="players" :fields="['speed', 'power', 'range']" series="name" color="#111111" ${attribute} />
         </Chart>`,
         () => ({ players }),
       );
       expect(host.textContent).toContain("power");
       const fills = [...paths()].filter((path) => path.getAttribute("fill-opacity") === "0.15");
       expect(fills).toHaveLength(2);
+      expect(fills.map((path) => path.getAttribute("fill"))).toEqual(["#111111", "#111111"]);
       // Dots are circles of two arcs each.
       const count = [...paths()].filter((path) => /a3 3/.test(path.getAttribute("d") ?? "")).length;
       app!.unmount();

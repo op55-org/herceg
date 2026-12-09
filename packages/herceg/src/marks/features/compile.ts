@@ -359,12 +359,11 @@ function compile(
     prefix: string,
     scale: CategoryScale,
     mark: ChartMark,
-    table: Table | undefined,
-    field: string | undefined,
+    source?: [Table | undefined, string | undefined],
   ) => {
     const readers = listed.get(prefix) ?? { scale, marks: new Set<ChartMark>(), reads: [] };
     readers.marks.add(mark);
-    readers.reads.push([table, field]);
+    if (source) readers.reads.push(source);
     listed.set(prefix, readers);
   };
   /** The keys of a declared domain's values, in its order; none without one. */
@@ -417,7 +416,6 @@ function compile(
       ) as unknown as LayoutMark[],
       // As `#itemColor` (model.ts) keys what items stand for.
       (mark) => (declared ? prefixIn("color", mark.spec.panel) : itemPrefix(mark as never)),
-      (mark) => config.marks.indexOf(mark as never),
       fields,
       config.locale,
     );
@@ -537,7 +535,7 @@ function compile(
       // The scale reads the values that color the mark, not series it colors otherwise.
       if (scope!.field !== undefined) scale.read(mark.table!, scope!.field);
       const prefix = scalePrefix(scale.name, ofPanels.has(scale.name) ? (panel ?? "") : undefined);
-      if (scope!.color === prefix) list(prefix, scale, mark, mark.table, scope!.field);
+      if (scope!.color === prefix) list(prefix, scale, mark, [mark.table, scope!.field]);
     }
     // Series of lines and areas labels follow record what they draw.
     const labels = (mark.spec as { labels?: AreaLabelsSpec }).labels;
@@ -637,26 +635,30 @@ function compile(
   // Layout marks' items stand for their field's values, which take its display colors.
   if (mapped)
     for (const mark of config.marks as readonly Mark[]) {
-      const identity = mark.identity as { field?: string; table?: Table } | undefined;
+      const identity = mark.identity as
+        | { field?: string; value?: string; table?: Table }
+        | undefined;
       if (!marks.includes(mark) && identity?.field !== undefined && mark.table)
         mapped.read(itemPrefix(mark), identity.table ?? mark.table, identity.field);
     }
   if (declared)
     for (const mark of config.marks as readonly Mark[]) {
-      const identity = mark.identity as { field?: string; table?: Table } | undefined;
+      const identity = mark.identity as
+        | { field?: string; value?: string; table?: Table }
+        | undefined;
       // Items colored by fields' values they do not stand for: the scale reads them, unlisted.
       const colored = (mark as unknown as LayoutMark).colorFields;
       if (!marks.includes(mark) && colored && mark.table)
         for (const field of colored) colorOf(mark)!.read(mark.table, field);
-      if (!marks.includes(mark) && identity?.field !== undefined && mark.table) {
+      if (!marks.includes(mark) && identity && mark.table) {
         const scale = colorOf(mark)!;
-        scale.read(identity.table ?? mark.table, identity.field);
+        if (identity.field !== undefined) scale.read(identity.table ?? mark.table, identity.field);
+        else if (identity.value !== undefined) scale.place(identity.value);
         list(
           prefixIn("color", mark.spec.panel),
           scale,
           mark,
-          identity.table ?? mark.table,
-          identity.field,
+          identity.field === undefined ? undefined : [identity.table ?? mark.table, identity.field],
         );
       }
     }

@@ -2417,7 +2417,6 @@ describe("capabilities: color identity in every family", () => {
   });
 
   it.each([
-    ["radar", { type: "radar", category: "day", value: "v" }, "give series"],
     ["funnel", { type: "funnel", category: "day" }, 'by its category, "day"; give color: "day"'],
     ["gauge", { type: "gauge", value: "v" }, "chooses its colors itself"],
     ["sankey", { type: "sankey", source: "day", target: "region" }, "chooses its colors itself"],
@@ -2439,9 +2438,6 @@ describe("capabilities: color identity in every family", () => {
     const data = rows();
     expect(() => funnel(data, { category: "day", color: "region" } as never)).toThrow(
       'funnel color: colors each stage by its category, "day"',
-    );
-    expect(() => radar(data, { category: "city", value: "v", color: "region" } as never)).toThrow(
-      "radar color: the mark colors by series; give series",
     );
     // A string neither a field nor a color, in static output as in the
     // browser: refused as the mark is made, as static output tells colors.

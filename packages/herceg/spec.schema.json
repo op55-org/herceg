@@ -7191,6 +7191,11 @@
       "description": "A radar: spokes from a center, evenly spaced clockwise from the top, and a polygon per series joining its value on each spoke. Spokes are the values of `category` (with `value` the number on each) or the number `fields`; one of the two forms, with 3 to 100 spokes. Every spoke shares one linear scale from the center.",
       "type": "object",
       "properties": {
+        "color": {
+          "title": "Color",
+          "description": "Constant paint for the polygons' fill, outline, points, and legend swatches.",
+          "type": "string"
+        },
         "halo": {
           "title": "Halo",
           "description": "The outline that keeps the mark's text readable over what it is drawn on: \"auto\" (the default), false for none, or a color of its own.",

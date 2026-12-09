@@ -42,6 +42,7 @@ import Parent from "./Parent.svelte";
 import Pies from "./Pies.svelte";
 import Pins from "./Pins.svelte";
 import Prices from "./Prices.svelte";
+import Radars from "./Radars.svelte";
 import RowTips from "./RowTips.svelte";
 import Segments from "./Segments.svelte";
 import Solids from "./Solids.svelte";
@@ -382,6 +383,15 @@ describe("<Chart>", () => {
     render(Nodes, network);
     network.chart!.setItemPosition('[0,"a"]', { x: 1, y: 2 });
     expect(moves).toEqual([{ x: 1, y: 2 }]);
+  });
+
+  it("passes a radar's constant paint to its polygon and swatch", () => {
+    render(Radars, {});
+    const fills = [...paths()].filter((path) => path.getAttribute("fill-opacity") === "0.15");
+    expect(fills.map((path) => path.getAttribute("fill"))).toEqual(["#111111"]);
+    expect(host.querySelector<HTMLElement>("button span")?.style.backgroundColor).toBe(
+      "rgb(17, 17, 17)",
+    );
   });
 
   it("renders gauges and funnels from their components", () => {

@@ -11,6 +11,7 @@ import { formatNumber, numberTickLabels } from "../format/format.ts";
 import { fitTickLabels, placeSpokeLabels, type SpokeLabel } from "../layout/radar-labels.ts";
 import { oneLineText } from "../layout/text.ts";
 import { Polyline } from "../lod/polyline.ts";
+import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import { type Omission, Tally } from "../model/omissions.ts";
@@ -25,7 +26,7 @@ import type {
 } from "../scene/scene.ts";
 import type { CellReduce, Frozen, MarkTooltipSpec, RadarSpec } from "../spec/spec.ts";
 import type { Halo } from "../spec/style.ts";
-import { refuseColor } from "./colored.ts";
+import type { PaintReader, Theme } from "../theme.ts";
 import {
   hiddenBy,
   type ItemSources,
@@ -33,6 +34,7 @@ import {
   type LayoutItem,
   type LayoutMark,
   type LayoutResult,
+  ownOr,
   RowsCache,
   secondOf,
 } from "./layout-mark.ts";
@@ -59,6 +61,8 @@ export type RadarOptions<S extends Schema> = (
   halo?: Halo;
   /** Category field: a polygon per value. With `fields`, the polygon takes its last row. */
   series?: CategoryField<S>;
+  /** Constant paint for the polygons' fill, outline, points, and legend swatches. */
+  color?: string;
   /**
    * How a polygon's rows with a value on one spoke combine into it: "last"
    * (the default), the last of them with a value, or their "mean", "sum",
@@ -143,7 +147,7 @@ export class RadarMark implements LayoutMark {
   readonly table: Table;
   readonly measure: string;
   readonly measureField: string | undefined;
-  readonly identity: ItemSources | undefined;
+  readonly identity: ItemSources;
   /** The series and spokes the table names, every facet panel's, and the table version. */
   #named: { version: number; series: Used | undefined; spokes: Used | undefined } | undefined;
   /** The values of all rows and of each facet panel's. */
@@ -188,7 +192,10 @@ export class RadarMark implements LayoutMark {
     // A label of its own names it, not a field.
     this.measureField = spec.label === undefined ? spec.value : undefined;
     // Polygons of a series field stand for its values, as series of it do.
-    this.identity = spec.series === undefined ? undefined : { field: spec.series, read: secondOf };
+    this.identity =
+      spec.series === undefined
+        ? { value: this.measure, values: spec.fields ?? [spec.value!], read: secondOf }
+        : { field: spec.series, read: secondOf };
     // The spokes of a long table are its data: with rows, too few or too many is a mistake now.
     if (long && table.length > 0) checkSpokes(this.#values().spokes.length, "category");
   }
@@ -319,10 +326,25 @@ export class RadarMark implements LayoutMark {
     return JSON.stringify([id, series]);
   }
 
-  legend(id: string | number, color: (key: string) => string): LegendEntry[] {
-    return this.#values().series.map((label) => {
+  legend(
+    id: string | number,
+    color: (key: string) => string,
+    _theme: Theme,
+    paint: PaintReader,
+    features?: Pick<CompiledFeatures, "fields">,
+  ): LegendEntry[] {
+    const series = this.spec.series === undefined ? [this.measure] : this.#values().series;
+    return series.map((label) => {
       const key = this.#key(id, label);
-      return { key, label, color: color(key) };
+      const title =
+        this.spec.series === undefined && this.measureField !== undefined
+          ? features?.fields?.of(this.table, this.measureField)?.label
+          : undefined;
+      return {
+        key,
+        label: title ?? label,
+        color: ownOr(this.spec.color, color(key), paint, "radar color"),
+      };
     });
   }
 
@@ -366,7 +388,9 @@ export class RadarMark implements LayoutMark {
       for (const s of shown) tally.addAll(data.left[s]!);
       return tally.list();
     };
-    const colors = keys.map((key) => frame.color(key));
+    const colors = keys.map((key) =>
+      ownOr(spec.color, frame.color(key), frame.paint, "radar color"),
+    );
     const font = `${theme.fontSize}px ${theme.font}`;
     const lineHeight = Math.round(theme.fontSize * 1.25);
     const angles = Float64Array.from({ length: count }, (_, k) => START + (k * TAU) / count);
@@ -823,7 +847,6 @@ export function radar<S extends Schema>(
   table: Table<S>,
   options: RadarOptions<S>,
 ): ChartMark<Frozen<RadarSpec>> {
-  refuseColor(options, "radar", true);
   const spec: RadarSpec = { type: "radar" };
   if (options.fields !== undefined) spec.fields = [...options.fields];
   else {
@@ -831,6 +854,7 @@ export function radar<S extends Schema>(
     spec.value = options.value;
   }
   if (options.series !== undefined) spec.series = options.series;
+  if (options.color !== undefined) spec.color = options.color;
   if (options.reduce !== undefined) spec.reduce = options.reduce;
   if (options.domain !== undefined) spec.domain = [options.domain[0], options.domain[1]];
   if (options.fillOpacity !== undefined) spec.fillOpacity = options.fillOpacity;
