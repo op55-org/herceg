@@ -256,7 +256,26 @@ export class PointStyles {
       this.#symbol &&
       this.#outputs(rows, this.#symbol, SHAPES, undefined as unknown as SymbolName, shapeOf, -1);
     const symbol = this.#symbol?.channel;
+    const fieldOf = (channel: Channel<unknown>): string | undefined =>
+      "field" in channel
+        ? channel.field
+        : channel.kind === "list"
+          ? channel.entries.map(fieldOf).find((field) => field !== undefined)
+          : undefined;
+    const required = [
+      [this.#size, area],
+      [this.#color, color],
+      [this.#opacity, opacity],
+      [this.#symbol, shape],
+    ] as const;
+    const checks = required.flatMap(([compiled, output]) => {
+      const field = compiled && fieldOf(compiled.channel);
+      return field !== undefined && output ? [[field, output] as const] : [];
+    });
     const looks = {
+      missing: checks.length
+        ? (row: number) => checks.find(([, output]) => !(output(row) >= 0))?.[0]
+        : undefined,
       color,
       bySeries: this.#tail,
       colors,

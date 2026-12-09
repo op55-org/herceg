@@ -523,6 +523,8 @@ export interface PointChannel<V> {
  * value: nothing is made per row.
  */
 export interface PointLooks {
+  /** First field whose resolved channel output leaves a row undrawn; fallbacks that draw are eligible. */
+  readonly missing?: ((row: number) => string | undefined) | undefined;
   /** A row's color, an index into `colors`; -1 where it has none, which leaves it undrawn. */
   readonly color?: ((row: number) => number) | undefined;
   /**

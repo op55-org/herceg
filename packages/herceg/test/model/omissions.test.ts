@@ -1,7 +1,8 @@
 import { inflateSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { category, time } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
+import { rowView } from "../../src/data/row-view.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
@@ -21,6 +22,7 @@ import { panels } from "../../src/model/panels.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { renderToSVG, type StaticOptions } from "../../src/render/static.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
+import type { RasterGeometry } from "../../src/scene/scene.ts";
 
 const size = { width: 480, height: 300 };
 const desc = (svg: string) => svg.match(/<desc[^>]*>([\s\S]*?)<\/desc>/)?.[1] ?? "";
@@ -66,6 +68,26 @@ describe("what a chart leaves out", () => {
     expect(description).toContain("Color shows c from 1 to 5.");
     expect(description).toContain("Not drawn: 1 row replaced by a later one.");
   });
+
+  it.each(["last", "sum", "mean", "min", "max"] as const)(
+    "a faceted row view's heatmap key spans each panel's reduced cells (%s)",
+    (reduce) => {
+      const cells = table({
+        x: category(["a", "a", "a"]),
+        y: category(["u", "u", "u"]),
+        c: [1, 9, 99],
+        f: category(["p", "q", "q"]),
+      });
+      const view = rowView(cells, { filter: col("c").lt(99) });
+      const { report, description } = reported({
+        marks: [heatmap(view, { x: "x", y: "y", color: "c", reduce })],
+        facet: facet("f"),
+      });
+      expect(report.marks[0]!.omissions).toEqual([]);
+      expect(description).toContain("2 cells");
+      expect(description).toContain("Color shows c from 1 to 9.");
+    },
+  );
 
   it("sankey: one flow closing a cycle, summed from three rows", () => {
     const flows = table({
@@ -179,9 +201,9 @@ describe("which rows count", () => {
     expect(model.omissions()[0]!.omissions).toEqual([]);
   });
 
-  it("rows the legend hides by a value count nothing", () => {
+  it.each([bar, line])("rows the legend hides by a value count nothing (%#)", (mark) => {
     const rows = table({ g: category(["A", null]), v: [1, 2], kind: category(["k", "x"]) });
-    const model = drawn({ marks: [bar(rows, { x: "g", y: "v", id: "b" })] });
+    const model = drawn({ marks: [mark(rows, { x: "g", y: "v", id: "b" })] });
     expect(model.omissions()[0]!.omissions).toEqual([missing("g")]);
     model.hidden.add(JSON.stringify({ mark: "b", field: "kind", equals: "x" }));
     model.scene(estimateText);
@@ -240,19 +262,49 @@ describe("which rows count", () => {
 
     it("count a pie's rows in no panel, of the slices shown, as the rows change", () => {
       const slices = table({ k: category(["a", "a"]), n: [1, 2], f: category(["p", null]) });
-      const model = drawn({
+      const config = {
         marks: [pie(slices, { category: "k", value: "n" })],
         facet: facet("f"),
-      });
+      };
+      const model = drawn(config);
       expect(model.omissions()[0]!.omissions).toEqual([missing("f")]);
       model.hidden.add(JSON.stringify([0, "a"]));
       model.scene(estimateText);
       expect(model.omissions()[0]!.omissions).toEqual([]);
       model.hidden.clear();
+      model.scene(estimateText);
+      expect(model.omissions()[0]!.omissions).toEqual([missing("f")]);
       slices.replace(1, { f: ["p"] });
       model.scene(estimateText);
+      expect(model.omissions()).toEqual(drawn(config).omissions());
       expect(model.omissions()[0]!.omissions).toEqual([]);
     });
+
+    it.each(["series", "layout"] as const)(
+      "do not scan a %s mark's rows again when every facet value exists",
+      (kind) => {
+        const rows = table({ x: [1, 2], v: [1, 2], f: category(["p", "q"]) });
+        const facets = facet("f");
+        const lost = vi.spyOn(facets, "lost");
+        try {
+          const model = drawn({
+            marks: [
+              kind === "series"
+                ? line(rows, { x: "x", y: "v" })
+                : pie(rows, { category: "f", value: "v" }),
+            ],
+            facet: facets,
+          });
+          expect(model.omissions()[0]!.omissions).toEqual([]);
+          rows.replace(1, { v: [3] });
+          model.scene(estimateText);
+          expect(model.omissions()[0]!.omissions).toEqual([]);
+          expect(lost).not.toHaveBeenCalled();
+        } finally {
+          lost.mockRestore();
+        }
+      },
+    );
 
     it("count a pie's rows in no panel", () => {
       const slices = table({
@@ -320,6 +372,42 @@ describe("descriptions say what the marks drew", () => {
     expect(description).toContain("y: 1 point, from 1 to 1, last 1.");
   });
 
+  it.each(["size", "color", "fillOpacity"] as const)(
+    "points count a missing resolved %s channel, naming its field",
+    (channel) => {
+      const rows = table({ x: [1, 2], y: [1, 99], s: [3, Number.NaN] });
+      const { report, description } = reported({
+        marks: [point(rows, { x: "x", y: "y", [channel]: { field: "s", scale: "mapped" } })],
+        scales: {
+          mapped:
+            channel === "color"
+              ? { type: "linear", range: ["#000000", "#ffffff"] }
+              : { type: "linear", range: channel === "size" ? [10, 100] : [0.2, 1] },
+        },
+      });
+      expect(report.marks[0]!.omissions).toEqual([
+        { reason: "missing-value", unit: "row", count: 1, field: "s" },
+      ]);
+      expect(description).toContain("y: 1 point, from 1 to 1, last 1.");
+    },
+  );
+
+  it("point channel lists keep rows their fallbacks draw", () => {
+    const rows = table({ x: [1, 2], y: [1, 99], s: [3, Number.NaN] });
+    const { report, description } = reported({
+      marks: [
+        point(rows, {
+          x: "x",
+          y: "y",
+          encode: { size: [{ field: "s", scale: "area" }, { value: 20 }] },
+        }),
+      ],
+      scales: { area: { type: "linear", range: [10, 100] } },
+    });
+    expect(report.marks[0]!.omissions).toEqual([]);
+    expect(description).toContain("y: 2 points, from 1 to 99, last 99.");
+  });
+
   it("points on a scale of the chart's own leave out what it cannot place", () => {
     const rows = table({ x: [1, 2], y: [1, -9], s: [3, 4] });
     const { report, description } = reported({
@@ -360,6 +448,79 @@ describe("descriptions say what the marks drew", () => {
     expect(candles.report.marks[0]!.omissions).toEqual([broken]);
     expect(candles.description).toContain("2 candles, prices from 0.5 to 6;");
   });
+
+  it("heatmaps classify a missing color before the scale's time break", () => {
+    const cells = table({ t: time(times), y: category(["u", "u", "u"]), c: [1, Number.NaN, 5] });
+    const { report, description } = reported({
+      marks: [heatmap(cells, { x: "t", y: "y", color: "c" })],
+      x: breaks,
+    });
+    expect(report.marks[0]!.omissions).toEqual([
+      { reason: "missing-value", unit: "row", count: 1, field: "c" },
+    ]);
+    expect(description).toContain("2 cells");
+  });
+
+  it.each(["last", "sum"] as const)(
+    "a heatmap's key uses its own panel's breaks, across shared-mark charts (%s)",
+    (reduce) => {
+      const cells = table({ t: time(times), y: category(["u", "u", "u"]), c: [1, 99, 5] });
+      const mark = heatmap(cells, { x: "t", y: "y", color: "c", reduce, panel: "b" });
+      for (const type of ["linear", "time", "linear"] as const) {
+        const { report, description } = reported({
+          marks: [line(cells, { x: "t", y: "c", panel: "a" }), mark],
+          x: breaks,
+          panels: panels([
+            { id: "a", x: { type: "time" } },
+            { id: "b", x: { type } },
+          ]),
+        });
+        const omitted = type === "time";
+        expect(report.marks[1]!.omissions).toEqual(omitted ? [broken] : []);
+        expect(description).toContain(`highest ${omitted ? 5 : 99} at`);
+        expect(description).toContain(`Color shows c from 1 to ${omitted ? 5 : 99}.`);
+      }
+    },
+  );
+
+  it.each(["last", "sum"] as const)(
+    "a repeated heatmap's key spans every panel's eligible cells, in either order (%s)",
+    (reduce) => {
+      const cells = table({ t: time(times), y: category(["u", "u", "u"]), c: [1, 99, 5] });
+      const mark = heatmap(cells, {
+        x: "t",
+        y: "y",
+        color: "c",
+        reduce,
+        panel: "*",
+        colors: ["#000000", "#ffffff"],
+      });
+      for (const types of [
+        ["linear", "time"],
+        ["time", "linear"],
+      ] as const) {
+        const model = drawn({
+          marks: [mark],
+          x: breaks,
+          panels: panels(types.map((type) => ({ id: type, x: { type } }))),
+        });
+        const scene = model.scene(estimateText);
+        expect(model.legendSummaries()).toEqual(["Color shows c from 1 to 99."]);
+        // The rightmost cell is value 5 in both panels. A shared legend
+        // gives it the same gray, even though only the linear panel draws 99.
+        const ends = scene.panels.map((panel) => {
+          const raster = panel.marks.find(
+            (mark): mark is RasterGeometry => mark.kind === "raster",
+          )!;
+          return Array.from(raster.pixels.slice(-4));
+        });
+        expect(ends).toEqual([
+          [10, 10, 10, 255],
+          [10, 10, 10, 255],
+        ]);
+      }
+    },
+  );
 
   it.each(["last", "sum"] as const)(
     "a heatmap's key spans the cells breaks leave (%s)",
