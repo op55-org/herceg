@@ -14,6 +14,7 @@ import { rowTotals } from "../../src/data/totals.ts";
 import { createGrid, type Grid } from "../../src/dom/grid.ts";
 import { createPivotGrid } from "../../src/dom/grid-pivot.ts";
 import { createRemoteGrid } from "../../src/dom/grid-remote.ts";
+import { exportGrid } from "../../src/grid/export.ts";
 import { memorySource } from "../../src/grid/memory.ts";
 import {
   createGridModel,
@@ -164,6 +165,55 @@ describe("totals rows", () => {
     expect(totalsRow(none.grid).getAttribute("aria-label")).toBe("Total");
   });
 
+  it("keeps one mounted grid while the label follows hiding, moving, pinning, replacement and totals toggles", async () => {
+    const { model, grid, totals } = mount(30, COLUMNS);
+    const root = grid.root;
+    model.setSort([{ field: "ms", order: "descending" }]);
+    model.select(0);
+    model.scrollTo({ top: 56 });
+    await frame();
+    const top = model.top;
+    const sort = model.sort;
+    let notified = 0;
+    const stop = model.subscribe(() => notified++);
+    model.update({ totalsLabel: { column: ["service", "region"], text: "Gesamt" } });
+    expect(notified).toBe(1);
+    stop();
+    await frame();
+    expect(grid.root).toBe(root);
+    expect(model.top).toBe(top);
+    expect(model.sort).toEqual(sort);
+    expect(model.selectionState(0)).toBe("all");
+    expect(totalsRow(grid).getAttribute("aria-label")).toBe("Gesamt");
+    expect(totalsText(grid).slice(0, 2)).toEqual(["Gesamt", ""]);
+    model.setColumnVisible("service", false);
+    await frame();
+    expect(totalsText(grid)[0]).toBe("Gesamt");
+    expect(model.columnLayout[model.totalsRow!.label]!.id).toBe("region");
+    model.setColumnVisible("service", true);
+    model.moveColumn("region", "service");
+    await frame();
+    expect(model.columnLayout[model.totalsRow!.label]!.id).toBe("region");
+    model.pinColumn("service", "left");
+    await frame();
+    expect(model.columnLayout[model.totalsRow!.label]!.id).toBe("service");
+    model.setColumns([{ field: "region" }, { field: "ms", aggregate: "ms" }]);
+    await frame();
+    expect(totalsText(grid)[0]).toBe("Gesamt");
+    model.update({ totals: null });
+    await frame();
+    expect(footer(grid).hidden).toBe(true);
+    model.update({ totalsLabel: { column: ["region"], text: "Later" } });
+    model.update({ totals: totals as never });
+    await frame();
+    expect(footer(grid).hidden).toBe(false);
+    expect(totalsText(grid)[0]).toBe("Later");
+    model.update({ totalsLabel: { text: "" } });
+    await frame();
+    expect(totalsText(grid)[0]).toBe("");
+    expect(totalsRow(grid).getAttribute("aria-label")).toBe("Total");
+  });
+
   it("draw a footer row of each column's total and the label, read as a row after the rows", async () => {
     const { model, grid } = mount(30, COLUMNS);
     await frame();
@@ -286,6 +336,53 @@ describe("totals rows of other grids", () => {
     expect(totalsText(grid)).toEqual(["Total", "6", "12.67", "6", "12.5", "12", "12.58"]);
     expect(totalsRow(grid).getAttribute("aria-rowindex")).toBe(String(model.rowCount + 3));
   });
+
+  for (const several of [false, true]) {
+    it(`updates a mounted pivot's ${several ? "grouped" : "single"} total heading, accessible names and CSV together`, async () => {
+      const model = createPivotGridModel({
+        data: pivotRows(rowView(requests(12)), {
+          rows: "service",
+          pivot: "region",
+          ops: several ? { ms: mean("ms"), n: count() } : { ms: mean("ms") },
+          totals: true,
+        }),
+        totalsLabel: { text: "Gesamt" },
+      });
+      const grid = createPivotGrid(hostOf(1100), { model, ariaLabel: "Requests" });
+      grids.push(grid);
+      const root = grid.root;
+      const check = async (word: string, footer: string) => {
+        await frame();
+        const headers = [...grid.root.querySelectorAll(".hg-header [role=columnheader]")];
+        if (several) {
+          expect(
+            [...grid.root.querySelectorAll(".hg-band [role=columnheader]")].map(
+              (cell) => cell.textContent,
+            ),
+          ).toContain(word);
+          expect(headers.at(-1)!.getAttribute("aria-label")).toBe(`${word}, n`);
+        } else {
+          expect(headers.at(-1)!.textContent).toBe(word);
+        }
+        expect(totalsRow(grid).getAttribute("aria-label")).toBe(word);
+        expect(totalsText(grid)[0]).toBe(footer);
+        const csv = await (await exportGrid(model)).text();
+        expect(csv.split("\r\n")[0]).toContain(several ? `"${word}, n"` : word);
+        expect(grid.root).toBe(root);
+      };
+      await check("Gesamt", "Gesamt");
+      const ids = model.columnLayout.map((column) => column.id);
+      grid.focusCell(-1, ids.at(-1)!);
+      model.update({ totalsLabel: { text: "Ensemble" } });
+      await check("Ensemble", "Ensemble");
+      expect(model.focus?.column).toBe(ids.at(-1));
+      expect(model.columnLayout.map((column) => column.id)).toEqual(ids);
+      model.update({ totalsLabel: { text: "Gesamt", column: null } });
+      await check("Gesamt", "");
+      model.update({ totalsLabel: { text: "" } });
+      await check("Total", "");
+    });
+  }
 
   it("say a remote grid's totals are loading, show them, and say when they failed", async () => {
     const data = requests(300);

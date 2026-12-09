@@ -265,6 +265,13 @@ describe("<Grid>", () => {
     expect(totals.getAttribute("aria-label")).toBe("Gesamt");
     expect(totals.textContent).toContain("Gesamt");
     expect(totals.textContent).toContain("210");
+    const element = grid();
+    model.update({ totalsLabel: { column: ["service"], text: "Next" } });
+    await frames();
+    expect(grid()).toBe(element);
+    expect(host.querySelector(".hg-totals")).toBe(totals);
+    expect(totals.getAttribute("aria-label")).toBe("Next");
+    expect(totals.textContent).toContain("Next");
     const headers = [...host.querySelectorAll("[role=columnheader]")].map((one) => one.textContent);
     expect(headers).toEqual(expect.arrayContaining(["Who", "Speed", "Latency"]));
     // Ctrl+C on a cell copies it, formulas escaped.
@@ -284,7 +291,7 @@ describe("<Grid>", () => {
 });
 
 describe("<PivotGrid>", () => {
-  it("draws a pivot's grid, as of its model, and exposes it", () => {
+  it("draws a pivot's grid, as of its model, and exposes it", async () => {
     const view = rowView(
       table({
         region: ["eu", "us", "eu", "us"],
@@ -293,7 +300,12 @@ describe("<PivotGrid>", () => {
       }),
     );
     const model = createPivotGridModel({
-      data: pivotRows(view, { rows: "region", pivot: "service", ops: { n: count() } }),
+      data: pivotRows(view, {
+        rows: "region",
+        pivot: "service",
+        ops: { n: count() },
+        totals: true,
+      }),
     });
     const exposed = mount(
       `<PivotGrid ref="grid" :model="model" aria-label="By region" style="height: 300px" />`,
@@ -303,6 +315,14 @@ describe("<PivotGrid>", () => {
     expect(firstCells()).toEqual(["eu", "us"]);
     expect(exposed.grid().model).toBe(model);
     expect(host.querySelector(".hg-host")).toBeNull();
+    const element = grid();
+    model.update({ totalsLabel: { text: "Gesamt" } });
+    await frames();
+    expect(grid()).toBe(element);
+    expect([...host.querySelectorAll(".hg-header [role=columnheader]")].at(-1)!.textContent).toBe(
+      "Gesamt",
+    );
+    expect(host.querySelector(".hg-totals")!.getAttribute("aria-label")).toBe("Gesamt");
   });
 });
 

@@ -363,7 +363,7 @@ describe("grid looks", () => {
       'grid columns[0].encode.fill.scale: no scale "heat"; the grid has no scales; add it to scales',
     );
     expect(() => model.update({ rowHeight: 20 } as never)).toThrow(
-      "grid update.rowHeight: unknown option; use fields, scales, encode, or totals",
+      "grid update.rowHeight: unknown option; use fields, scales, encode, totalsLabel, or totals",
     );
     expect(fills(model)).toEqual(before);
     expect(model.looksRevision).toBe(revision);
