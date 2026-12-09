@@ -27,7 +27,8 @@ whose data is large or changes often.
   of groups and derived tables follow through their rows), row groups,
   totals, and pivots. Charts count the rows they could not draw (a missing
   category, a value on a log axis at zero) and say so in their description,
-  in an optional caption, and in exports' reports.
+  in an optional caption, and in exports' reports; a field display can give
+  rows missing a category a band, series, and legend entry of their own.
 - **Large data.** Level-of-detail reduction for lines and areas, Canvas for
   dense marks, and WebGL for large point clouds, networks, and 3D, chosen
   per chart.

@@ -318,8 +318,9 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     split = false,
   ): Series[] {
     this.#binnings.clear();
-    // Facets count each panel's rows (summarizePanels), so need no rows by series.
-    const sources = split ? this.#present().sources : this.#split.sources();
+    // Facets count each panel's rows (summarizePanels), so need no rows by
+    // series. Histograms give the missing category no series of its own.
+    const sources = split ? this.#present().sources : this.#split.sources(undefined);
     const roster = sources.map((source) => {
       const id = seriesKey(key, source.id);
       const color = palette(id, source.label, this.spec.fill);
@@ -1251,7 +1252,7 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     // the counting loop about a tenth more time.
     const weights = this.#weights();
     const counted: Counted[] = [];
-    for (const { rows } of this.#split.sources()) {
+    for (const { rows } of this.#split.sources(undefined)) {
       const counts = new Float64Array(bins);
       let total = 0;
       let finite = 0;

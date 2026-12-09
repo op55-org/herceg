@@ -45,8 +45,12 @@ export interface InstanceOf {
 }
 
 /** The categories a position `domain` lists, in their bands' order; undefined for two ends, or none. */
-export function listedCategories(domain: AxisSpec["domain"]): readonly string[] | undefined {
-  return typeof domain?.[0] === "string" ? (domain as readonly string[]) : undefined;
+export function listedCategories(
+  domain: AxisSpec["domain"],
+): readonly (string | null)[] | undefined {
+  return domain?.length && typeof domain[0] !== "number"
+    ? (domain as readonly (string | null)[])
+    : undefined;
 }
 
 /** A position `domain`'s two ends; undefined for none, or for categories. */

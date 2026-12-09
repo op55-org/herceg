@@ -19,7 +19,7 @@ export class IdentityColors implements CategoryScale {
   /** A value's display color (null: missing values'), which it takes over the palette's (fields/colors.ts). */
   readonly #shown: ((value: string | null) => string | undefined) | undefined;
   /** Values in the order first colored, which keys of colors list them in. */
-  readonly #places = new Map<string, number>();
+  readonly #places = new Map<string | null, number>();
 
   constructor(
     prefix: string,
@@ -33,7 +33,7 @@ export class IdentityColors implements CategoryScale {
 
   read(): void {}
 
-  place(value: string): number {
+  place(value: string | null): number {
     let place = this.#places.get(value);
     if (place === undefined) {
       place = this.#places.size;
@@ -42,12 +42,17 @@ export class IdentityColors implements CategoryScale {
     return place;
   }
 
-  /** The identity key of a value. */
-  key(value: string): string {
+  /** The identity key of a value (null: the missing category's). */
+  key(value: string | null): string {
     return `${this.#prefix}${JSON.stringify(value)}}`;
   }
 
-  output<V>(value: string, defaults: Defaults<V>, fallback: V): V {
+  /**
+   * A value's color: its display color, else its palette slot's; the
+   * missing category (null, where a display includes it) takes its missing
+   * color, else a slot as a value would.
+   */
+  output<V>(value: string | null, defaults: Defaults<V>, fallback: V): V {
     this.place(value);
     const shown = this.#shown?.(value);
     if (shown !== undefined) return shown as V;

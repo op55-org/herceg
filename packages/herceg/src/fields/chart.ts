@@ -56,6 +56,8 @@ export interface ShownField {
   readonly formatKey: string;
   /** Its mappings and missing text normalized, which a category axis' fields agree on; "" without either. */
   readonly textKey: string;
+  /** Whether rows missing it take a category of their own (`includeMissingCategory`). */
+  readonly includeMissingCategory: boolean;
   /**
    * A writer of its values: the missing text (its own, else `missing`), a
    * mapping's text, or `own` (a surface's own format) or else its format
@@ -204,11 +206,12 @@ export interface ChartFields {
    * names (each mark's table and field, none for a mark naming entries by
    * value): what the displays of those holding the value (of every one,
    * where none does: a declared domain's value without rows) write it as,
-   * where they all write it alike; else `value`.
+   * where they all write it alike; else `value`. Null is the missing
+   * category, which fields including it hold.
    */
   entry(
     reads: readonly (readonly [Table | undefined, string | undefined])[],
-    value: string,
+    value: string | null,
   ): string;
   /**
    * Field `name`'s label and its value at row `row` of `table`, as its
@@ -328,6 +331,7 @@ export function chartFields(
       from: resolved.from,
       formatKey: format ? normalized(format) : "",
       textKey: textKey(mappings, own),
+      includeMissingCategory: display.includeMissingCategory === true,
       writer,
       text: writer(),
       color,
@@ -364,20 +368,24 @@ export function chartFields(
   // while their data is, so a redraw writes no names again.
   const trees = new WeakMap<TreeView, TreeView>();
   const entry: ChartFields["entry"] = (reads, value) => {
-    // A category field holds the values its dictionary does.
+    // A category field holds the values its dictionary does, and the
+    // missing category where its display includes it.
     const holding = reads.filter(
       ([table, name]) =>
         name === undefined ||
         !table?.has(name) ||
         table.kind(name) !== "category" ||
-        holds(table, name).has(value),
+        (value === null
+          ? !!of(table, name)?.includeMissingCategory
+          : holds(table, name).has(value)),
     );
+    const raw = value ?? "–";
     const texts = new Set(
       (holding.length > 0 ? holding : reads).map(([table, name]) =>
-        name === undefined ? value : (of(table, name)?.text(value) ?? value),
+        name === undefined ? raw : (of(table, name)?.text(value) ?? raw),
       ),
     );
-    return texts.size === 1 ? [...texts][0]! : value;
+    return texts.size === 1 ? [...texts][0]! : raw;
   };
   // Fields of no table, by name.
   const unbound = new Map<string, ShownField | undefined>();
@@ -495,7 +503,10 @@ export function chartFields(
       return {
         ...key,
         title: shown.label,
-        entries: key.entries.map((entry) => ({ ...entry, label: text(entry.label) })),
+        entries: key.entries.map((entry) => ({
+          ...entry,
+          label: text(entry.missing ? null : entry.label),
+        })),
       };
     },
   };

@@ -504,10 +504,10 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
     const fields = this.#fields;
     // A category position is each row's band index on the chart's axis.
     const banded = (axis: "x" | "y") =>
-      bandIndices(this.rows(), fields[axis], bands[axis]?.keys ?? [], context);
+      bandIndices(this.rows(), fields[axis], axis, bands[axis]?.keys ?? [], context);
     const series = buildSeries(
       table,
-      this.#split.sources(),
+      this.#split.sources(context),
       this.#banded.x ? banded("x") : table.numbers(fields.x as never),
       key,
       palette,

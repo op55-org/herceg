@@ -63,7 +63,7 @@ export class PointStyles {
   /** Whether the color channel is a list ending in the series' color, which rows without another take. */
   readonly #tail: boolean;
   /** With `#tail`: each series' color's index among the looks' colors, by its source, as series attach. */
-  readonly #seriesTones = new Map<string, number>();
+  readonly #seriesTones = new Map<string | null, number>();
   /** The looks' colors' indexes, made as rows (and series) take colors. */
   #tone: ((color: string) => number) | undefined;
   readonly #size: Compiled<number> | undefined;
@@ -159,14 +159,14 @@ export class PointStyles {
    * where the channel colors series; the theme's muted color where rows
    * have colors of their own (as legends list the series); else undefined.
    */
-  seriesColor(name: string, label: string | undefined): string | undefined {
+  seriesColor(name: string | null, label: string | null | undefined): string | undefined {
     const theme = this.#theme;
     const channel = this.#seriesColor;
     if (!channel) return this.#color ? theme?.muted : undefined;
     if (!theme) return undefined;
     if (channel.kind === "value") return channel.value;
     if (channel.kind !== "field" && channel.kind !== "series") return undefined;
-    const value = channel.kind === "series" ? (label ?? name) : name;
+    const value = channel.kind === "series" ? (label === undefined ? name : label) : name;
     return channel.scale.output(value, theme.palette, theme.muted);
   }
 
@@ -401,9 +401,16 @@ export class PointStyles {
             );
       return output === undefined ? none : of(output);
     });
+    // A field whose display keeps its missing category maps null too, where
+    // rows miss it (an unseen null takes no palette place).
+    let missing = none;
+    if (channel.kind === "field" && channel.missing && lacksCategory(rows, codes)) {
+      const output = channel.scale.output(null, defaults, fallback as V);
+      if (output !== undefined) missing = of(output);
+    }
     return (row) => {
       const code = codes[row]!;
-      return code < 0 ? none : outputs[code]!;
+      return code < 0 ? missing : outputs[code]!;
     };
   }
 
@@ -420,7 +427,7 @@ export class PointStyles {
       compiled: Compiled<V> | undefined,
       channel: GlyphKey["channel"],
       entry: (
-        value: string,
+        value: string | null,
         c: Extract<Channel<V>, { kind: "field" }>,
       ) => GlyphKey["entries"][number],
     ) => {
@@ -429,40 +436,47 @@ export class PointStyles {
         const { codes, dictionary } = this.#table.categories(c.field as never);
         const held = heldCodes(rows, codes, dictionary.length) ?? new Uint8Array(dictionary.length);
         if (!rows.positions) for (const code of codes) if (code >= 0) held[code] = 1;
-        const placeOf = (value: string) => c.scale.place(value) ?? Infinity;
-        let values = dictionary
-          .filter((_, code) => held[code])
-          .sort((a, b) => placeOf(a) - placeOf(b));
-        // A declared domain whole, then values held outside it.
-        const domain = c.scale.spec?.domain;
+        const placeOf = (value: string | null) => c.scale.place(value) ?? Infinity;
+        let values: (string | null)[] = dictionary.filter((_, code) => held[code]);
+        // The missing category, where kept and a row lacks one.
+        if (c.missing && lacksCategory(rows, codes)) values.push(null);
+        values.sort((a, b) => placeOf(a) - placeOf(b));
+        // A declared domain whole, then values held outside it; null only where kept.
+        const domain = c.scale.spec?.domain?.filter((value) => value !== null || c.missing);
         if (domain) values = [...domain, ...values.filter((value) => !domain.includes(value))];
         const raw: GlyphKey = {
           title: c.field,
           channel,
           scale: c.scale.name,
-          entries: values.map((value) => entry(value, c)),
+          entries: values.map((value) => ({
+            ...entry(value, c),
+            ...(value === null && { missing: true }),
+          })),
         };
         // Named and written as the field's display writes them.
         keys.push(this.#fields?.key(this.#table, c.field, raw) ?? raw);
       }
     };
     const circle = markerPath(kit, "circle", 0, 0, KEY_RADIUS);
-    key(this.#color, "color", (label, c) => {
+    // Entries are labeled by their values, the missing category's by its text.
+    key(this.#color, "color", (value, c) => {
       const theme = this.#theme;
-      const output = c.scale.output(label, theme?.palette ?? [], theme?.muted ?? "#999999");
-      return { label, glyph: circle, r: KEY_RADIUS, color: this.#paint(output, this.#color!.path) };
+      const output = c.scale.output(value, theme?.palette ?? [], theme?.muted ?? "#999999");
+      const color = this.#paint(output, this.#color!.path);
+      return { label: value ?? "–", glyph: circle, r: KEY_RADIUS, color };
     });
-    key(this.#symbol, "shape", (label, c) => {
-      const shape = c.scale.output(label, SHAPES, undefined as unknown as SymbolName);
+    key(this.#symbol, "shape", (value, c) => {
+      const label = value ?? "–";
+      const shape = c.scale.output(value, SHAPES, undefined as unknown as SymbolName);
       if (shape === undefined) return { label, glyph: "", r: 0 };
       const reach = symbolReach(shape);
       const r = Math.min(KEY_RADIUS, KEY_REACH / reach);
       return { label, glyph: markerPath(kit, shape, 0, 0, r), r: r * reach, shape };
     });
-    key(this.#size, "size", (label, c) => {
-      const area = c.scale.output(label, [], Math.PI * this.#own.radius ** 2);
+    key(this.#size, "size", (value, c) => {
+      const area = c.scale.output(value, [], Math.PI * this.#own.radius ** 2);
       const r = Math.sqrt(area / Math.PI);
-      return { label, glyph: markerPath(kit, "circle", 0, 0, r), r };
+      return { label: value ?? "–", glyph: markerPath(kit, "circle", 0, 0, r), r };
     });
     return keys;
   }
@@ -551,6 +565,13 @@ function heldCodes(rows: MarkRows, codes: Int32Array, count: number): Uint8Array
     if (code >= 0) held[code] = 1;
   }
   return held;
+}
+
+/** Whether a row a mark draws lacks a category (its code -1). */
+function lacksCategory({ positions }: MarkRows, codes: Int32Array): boolean {
+  const count = positions ? positions.length : codes.length;
+  for (let k = 0; k < count; k++) if (codes[positions ? positions[k]! : k]! < 0) return true;
+  return false;
 }
 
 /**

@@ -32,8 +32,9 @@ from ._errors import (
 #: axes (naive, in UTC, like the datetimes herceg reads), or a category label.
 Value = float | _dt.datetime | str
 
-#: A range on an axis: its two ends, ascending (category labels in axis order).
-Range = tuple[Value, Value]
+#: A range on an axis: its two ends, ascending (category labels in axis
+#: order, None for the band of rows missing a category).
+Range = tuple[Value, Value] | tuple[str | None, str | None]
 
 #: Item keys from the top level through a tree's current drill root.
 DrillRoot = tuple[str, ...]
@@ -79,10 +80,12 @@ class ItemReference:
 
 @dataclass(frozen=True)
 class SeriesReference:
-    """A series of the mark whose ``id`` is ``mark``, by its name."""
+    """A series of the mark whose ``id`` is ``mark``, by its name: None
+    for the series of rows missing its category (see
+    ``hg.FieldDisplay(include_missing_category=True)``)."""
 
     mark: str
-    series: str
+    series: str | None
 
 
 @dataclass(frozen=True)
@@ -362,7 +365,8 @@ class Pointer:
     numbers, datetimes on time axes, and on category axes a fractional band
     position. ``categories`` names, on category axes, the band nearest it
     along the axis: the band it is in, the nearer of two it is between, or
-    the first or last beside them; only
+    the first or last beside them (None for the band of rows missing a
+    category); only
     within the plot's span along the axis (in a chart of one panel, under
     the plot too, over its x axis' labels), none beyond it. Axes the panel
     lacks are left out."""
@@ -372,7 +376,7 @@ class Pointer:
     panel: str | None
     in_plot: bool
     values: Mapping[str, float | _dt.datetime]
-    categories: Mapping[str, str]
+    categories: Mapping[str, str | None]
 
 
 @dataclass(frozen=True)
@@ -572,7 +576,9 @@ def _pointer(payload: Any) -> Pointer | None:
         isinstance(values, dict)
         and all(axis in _SCALES and _finite(v) for axis, v in values.items())
         and isinstance(categories, dict)
-        and all(axis in _SCALES and isinstance(c, str) for axis, c in categories.items())
+        and all(
+            axis in _SCALES and (c is None or isinstance(c, str)) for axis, c in categories.items()
+        )
     ):
         raise ValueError(f"expected values and categories by axis, not {payload!r}")
     return Pointer(
@@ -1357,8 +1363,10 @@ def reference_of(
         return None
     mark, *named = parts
     if kind == "series":
-        series = named[0] if len(named) == 1 else None
-        return SeriesReference(mark, series) if isinstance(series, str) else None
+        # One name, or null for the missing category's series.
+        if len(named) != 1 or not (named[0] is None or isinstance(named[0], str)):
+            return None
+        return SeriesReference(mark, named[0])
     return ItemReference(mark, tuple(_item_part(value) for value in named)) if named else None
 
 
@@ -1663,9 +1671,12 @@ def _checked_range(ends: Any) -> list[Any] | None:
         return None
     if not (isinstance(ends, list) and len(ends) == 2):
         raise ValueError(f"a range is two ends, not {ends!r}")
-    if all(isinstance(end, str) for end in ends) or all(_finite(end) for end in ends):
+    if all(end is None or isinstance(end, str) for end in ends) or all(map(_finite, ends)):
         return ends
-    raise ValueError(f"a range's ends are finite numbers or category labels, not {ends!r}")
+    raise ValueError(
+        "a range's ends are finite numbers or category labels (null for the missing "
+        f"category), not {ends!r}"
+    )
 
 
 def _checked_lasso(points: Any) -> list[Any] | None:
@@ -1770,11 +1781,12 @@ def _fields_taken(value: _Set) -> tuple[_Set, dict[str, Hint]]:
 def _range(ends: Any, time: bool) -> Range | None:
     if ends is None:
         return None
-    start, end = (_value(value, time) for value in ends)
-    # A range has both ends; the browser never sends a half.
-    if start is None or end is None:
-        return None
-    return start, end
+    start, end = ends
+    # Ends of categories are labels, or None for the missing category's
+    # band; numbers and times are never missing.
+    if any(end is None or isinstance(end, str) for end in ends):
+        return start, end
+    return _time(start, time), _time(end, time)
 
 
 def _encode_range(value: Any, role: str) -> tuple[list[Any] | None, bool]:
@@ -1790,10 +1802,12 @@ def _encode_range(value: Any, role: str) -> tuple[list[Any] | None, bool]:
         raise ChartError(
             f"{role}: expected a (start, end) pair or None; received {shown(value)}"
         ) from None
-    if isinstance(start, str) or isinstance(end, str):
-        if not (isinstance(start, str) and isinstance(end, str)):
+    # Categories by label, None for the band of rows missing a category.
+    if any(end is None or isinstance(end, str) for end in (start, end)):
+        if not all(end is None or isinstance(end, str) for end in (start, end)):
             raise ChartError(
-                f"{role}: a range of categories needs two category labels; received {value!r}"
+                f"{role}: a range of categories needs two category labels (None for the "
+                f"missing category's band); received {value!r}"
             )
         return [start, end], False
     ends = [_milliseconds(start, role), _milliseconds(end, role)]

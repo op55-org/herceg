@@ -208,14 +208,17 @@ export interface CompiledGuides {
   readonly categories: (
     axis: "x" | "y",
     keys: readonly string[],
-    labels: readonly string[],
+    labels: readonly (string | null)[],
   ) => readonly string[] | undefined;
   /**
    * `values` of category field `field` (a facet's) as the displays of the
    * fields of that name write them, where they agree; undefined where
    * values are written as they are.
    */
-  readonly values: (field: string, values: readonly string[]) => readonly string[] | undefined;
+  readonly values: (
+    field: string,
+    values: readonly (string | null)[],
+  ) => readonly string[] | undefined;
   /** The chart's position scales of its own, where `scales` names any (guides/positions.ts). */
   readonly scales?: CompiledScales | undefined;
   /**

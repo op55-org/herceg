@@ -433,7 +433,9 @@ class AxisOptions:
     axis), or on an axis of categories, the categories in the order their
     bands take. Each listed category keeps its band whether rows hold it or
     not, so bars stay in place as filters come and go; categories the list
-    leaves out follow, in the order they take without it::
+    leaves out follow, in the order they take without it. None places the
+    band of rows missing a category, and keeps it (see
+    ``hg.FieldDisplay(include_missing_category=True)``)::
 
         hg.Chart(sales, x=hg.AxisOptions(domain=["North", "South", "East", "West"]))
 
@@ -483,7 +485,7 @@ class AxisOptions:
 
     _: KW_ONLY
     type: Literal["linear", "log", "time"] | None = None
-    domain: tuple[float | _dt.datetime, float | _dt.datetime] | Sequence[str] | None = None
+    domain: tuple[float | _dt.datetime, float | _dt.datetime] | Sequence[str | None] | None = None
     title: str | Sequence[str | LabelPart] | None = None
     nice: bool | None = None
     zero: bool | None = None

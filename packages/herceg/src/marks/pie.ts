@@ -14,6 +14,7 @@ import type { ItemText } from "../fields/chart.ts";
 import { formatNumber, numberFormatter } from "../format/format.ts";
 import { ELBOW, placePieLabels, RUN } from "../layout/pie-labels.ts";
 import { fitText, oneLineText } from "../layout/text.ts";
+import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
@@ -27,6 +28,7 @@ import type {
   TextGeometry,
 } from "../scene/scene.ts";
 import type { Frozen, MarkTooltipSpec, PieSpec } from "../spec/spec.ts";
+import type { PaintReader, Theme } from "../theme.ts";
 import { refuseColor } from "./colored.ts";
 import {
   type HeldItems,
@@ -53,6 +55,7 @@ import {
   type ChartMark,
   DIM,
   frozen,
+  keepsMissing,
   type MARK,
   type MarkKey,
   requireField,
@@ -113,16 +116,22 @@ export class PieMark implements LayoutMark {
   readonly summaryBudget = SUMMARY_BUDGET;
   /** Each row's item and each item's counts, kept once a store selection changes (see `countedBytes`). */
   selectionIndexes(): number {
-    const items = this.table.categories(this.spec.category).dictionary.length;
+    const items = this.table.categories(this.spec.category).dictionary.length + 1;
     return countedBytes(this.table.length, items);
   }
   /** The one row each category's slice stands for, of all rows and of each facet panel's. */
   readonly #soles = new RowsCache<SoleRows>();
 
-  /** What the slice keyed `key` groups by: its category, and with a value, rows of a positive one. */
+  /**
+   * What the slice keyed `key` groups by: its category (null, the missing
+   * category's), and with a value, rows of a positive one.
+   */
   groupsOf(key: string): ProvenanceGroup[] {
     const { category, value } = this.spec;
-    return [{ field: category, value: (JSON.parse(key) as string[])[1]! }, ...positive(value)];
+    return [
+      { field: category, value: (JSON.parse(key) as (string | null)[])[1]! },
+      ...positive(value),
+    ];
   }
 
   constructor(input: PieSpec, table: Table) {
@@ -145,22 +154,18 @@ export class PieMark implements LayoutMark {
 
   /**
    * The sum of the value (or the row count) per category code over `rows`
-   * (all rows by default); negative, missing, and infinite values count as 0.
+   * (all rows by default), and past the codes, of rows missing a category,
+   * whose slice the chart draws where it keeps them; negative, missing, and
+   * infinite values count as 0.
    */
   #sums(rows: Uint32Array | undefined): Float64Array {
     const table = this.table;
     return this.#totals.get(table, rows, () => {
-      const { codes, dictionary } = table.categories(this.spec.category);
-      const values = this.spec.value === undefined ? undefined : table.numbers(this.spec.value);
-      const sums = new Float64Array(dictionary.length);
-      const count = rows ? rows.length : table.length;
-      for (let k = 0; k < count; k++) {
-        const row = rows ? rows[k]! : k;
-        const code = codes[row]!;
-        if (code < 0) continue;
-        const value = values ? values[row]! : 1;
-        if (value > 0 && value < Number.POSITIVE_INFINITY) sums[code]! += value;
-      }
+      const { dictionary } = table.categories(this.spec.category);
+      const sums = new Float64Array(dictionary.length + 1);
+      this.#eachRow(rows, (_row, code, value) => {
+        sums[code]! += value;
+      });
       return sums;
     });
   }
@@ -177,7 +182,7 @@ export class PieMark implements LayoutMark {
     return followers.countedRows(
       this,
       table.version,
-      dictionary.length,
+      dictionary.length + 1,
       (visit) => this.#eachRow(undefined, (row, code) => visit(code, row), codes, values),
       values && ((position) => values[position]!),
     );
@@ -213,7 +218,7 @@ export class PieMark implements LayoutMark {
       const { codes, dictionary } = this.table.categories(this.spec.category);
       const values =
         this.spec.value === undefined ? undefined : this.table.numbers(this.spec.value);
-      const held = heldItems(dictionary.length, covered, this.spec.value, membership?.channel);
+      const held = heldItems(dictionary.length + 1, covered, this.spec.value, membership?.channel);
       this.#eachRow(
         rows,
         (row, code, value) => holdRow(held, code, row, value, selected, covered, this.spec.value),
@@ -224,7 +229,11 @@ export class PieMark implements LayoutMark {
     });
   }
 
-  /** Calls `each` with every row among `rows` (all rows by default) a slice counts, its code, and its value. */
+  /**
+   * Calls `each` with every row among `rows` (all rows by default) a slice
+   * counts, its code (a row missing a category, the dictionary's length),
+   * and its value.
+   */
   #eachRow(
     rows: Uint32Array | undefined,
     each: (row: number, code: number, value: number) => void,
@@ -232,12 +241,13 @@ export class PieMark implements LayoutMark {
     values = this.spec.value === undefined ? undefined : this.table.numbers(this.spec.value),
   ): void {
     const count = rows ? rows.length : this.table.length;
+    const missing = this.table.categories(this.spec.category).dictionary.length;
     for (let k = 0; k < count; k++) {
       const row = rows ? rows[k]! : k;
       const code = codes[row]!;
-      if (code < 0) continue;
       const value = values ? values[row]! : 1;
-      if (value > 0 && value < Number.POSITIVE_INFINITY) each(row, code, value);
+      if (value > 0 && value < Number.POSITIVE_INFINITY)
+        each(row, code < 0 ? missing : code, value);
     }
   }
 
@@ -245,7 +255,7 @@ export class PieMark implements LayoutMark {
   #solesOf(rows: Uint32Array | undefined): SoleRows {
     return this.#soles.get(this.table, rows, () => {
       const { codes, dictionary } = this.table.categories(this.spec.category);
-      const soles = new SoleRows(dictionary.length);
+      const soles = new SoleRows(dictionary.length + 1);
       this.#eachRow(rows, (row, code) => soles.add(code, row), codes);
       return soles;
     });
@@ -254,19 +264,25 @@ export class PieMark implements LayoutMark {
   /**
    * Every category with rows among `rows` (all rows by default), in slice
    * order, keyed by the category and labeled as `name` writes it (its
-   * display, where the chart has field displays).
+   * display, where the chart has field displays); with `keep`, the missing
+   * category's too, keyed by null, after the others unless sorted by value.
    */
-  #slices(id: string | number, rows?: Uint32Array, name?: (value: string) => string): Slice[] {
+  #slices(
+    id: string | number,
+    keep: boolean,
+    rows?: Uint32Array,
+    name?: (value: string | null) => string,
+  ): Slice[] {
     const sums = this.#sums(rows);
     const { dictionary } = this.table.categories(this.spec.category);
     const slices: Slice[] = [];
-    for (let code = 0; code < dictionary.length; code++) {
+    for (let code = 0; code < dictionary.length + +keep; code++) {
       // A category whose sum overflows a double has no slice.
       if (!(sums[code]! > 0 && sums[code]! < Number.POSITIVE_INFINITY)) continue;
-      const value = dictionary[code]!;
+      const value = dictionary[code] ?? null;
       slices.push({
         key: JSON.stringify([id, value]),
-        label: name?.(value) ?? value,
+        label: name?.(value) ?? value ?? "–",
         value: sums[code]!,
         code,
       });
@@ -275,13 +291,32 @@ export class PieMark implements LayoutMark {
     return slices;
   }
 
-  legend(id: string | number, color: (key: string) => string): LegendEntry[] {
-    return this.#slices(id).map(({ key, label }) => ({ key, label, color: color(key) }));
+  legend(
+    id: string | number,
+    color: (key: string) => string,
+    _theme?: Theme,
+    _paint?: PaintReader,
+    features?: Pick<CompiledFeatures, "fields">,
+  ): LegendEntry[] {
+    return this.#slices(id, this.#keeps(features)).map(({ key, label }) => ({
+      key,
+      label,
+      color: color(key),
+    }));
   }
 
   /** Rows of a category the legend hides with its item. */
-  hides(hidden: ReadonlySet<string>, id: MarkKey): ((row: number) => boolean) | undefined {
-    return hiddenBy(this.table, this.spec.category, hidden, id);
+  hides(
+    hidden: ReadonlySet<string>,
+    id: MarkKey,
+    features?: Pick<CompiledFeatures, "fields">,
+  ): ((row: number) => boolean) | undefined {
+    return hiddenBy(this.table, this.spec.category, hidden, id, this.#keeps(features));
+  }
+
+  /** Whether the chart of `features` keeps the category field's missing category (see `keepsMissing`). */
+  #keeps(features: Pick<CompiledFeatures, "fields"> | undefined): boolean {
+    return keepsMissing(features, this.table, this.spec.category);
   }
 
   draw(frame: LayoutFrame): LayoutResult {
@@ -292,9 +327,13 @@ export class PieMark implements LayoutMark {
     const fieldText = frame.features?.fields?.items(this.table);
     const { value } = this.spec;
     const amount = fieldText?.amount(value) ?? ((sum: number) => formatNumber(sum, locale));
-    const slices = this.#slices(frame.id, frame.rows, fieldText?.value(this.spec.category)).filter(
-      ({ key }) => !hidden.has(key),
-    );
+    const keep = this.#keeps(frame.features);
+    const slices = this.#slices(
+      frame.id,
+      keep,
+      frame.rows,
+      fieldText?.value(this.spec.category),
+    ).filter(({ key }) => !hidden.has(key));
     // Each slice's share, through fractions of the largest, so a total of
     // huge values does not overflow.
     const largest = Math.max(0, ...slices.map(({ value }) => value));
@@ -511,8 +550,9 @@ export class PieMark implements LayoutMark {
           this.spec.category,
           this.spec.value,
           frame.rows,
-          (code) => hidden.has(JSON.stringify([frame.id, dictionary[code]])),
+          (code) => hidden.has(JSON.stringify([frame.id, dictionary[code] ?? null])),
           (code) => sums[code] === Number.POSITIVE_INFINITY,
+          keep,
         );
       },
     };

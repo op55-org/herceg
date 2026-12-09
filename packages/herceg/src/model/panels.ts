@@ -120,7 +120,10 @@ export class Panels implements PanelLayout {
   readonly #compiled: CompiledLayout;
   /** `listed`'s last order of each axis, with the chart settings and marks it was merged for. */
   #listed: Partial<
-    Record<"x" | "y", [AxisOptions | undefined, readonly Mark[], readonly string[] | undefined]>
+    Record<
+      "x" | "y",
+      [AxisOptions | undefined, readonly Mark[], readonly (string | null)[] | undefined]
+    >
   > = {};
   /** Where its panels go, scene after scene, in the one chart drawing them (see `forChart`). */
   readonly #cells: Cells;
@@ -617,7 +620,7 @@ export class Panels implements PanelLayout {
   /** A panel's title above it (and its legends there), at the start of its plot's width unless its paint's `align` says. */
   headers(
     index: number,
-    _values: readonly string[],
+    _values: readonly (string | null)[],
     _row: number,
     _column: number,
     plot: Rect,
@@ -638,6 +641,28 @@ export class Panels implements PanelLayout {
   }
 
   /**
+   * Whether the scale of `axis` that marks of subplot `panel` draw on lists
+   * null, reserving the missing category's band there (see
+   * `BandContext.reserves`): the list of any subplot sharing that instance
+   * of it under `scope`, as each subplot sets it over the chart's (`chart`);
+   * for marks repeated in every subplot, any subplot's.
+   */
+  reserves(
+    axis: "x" | "y",
+    panel: string | undefined,
+    scope: ScaleScope,
+    chart: AxisOptions | undefined,
+  ): boolean {
+    const groups = this.groupsOf(scope, axis);
+    const at = this.list.findIndex(({ id }) => id === panel);
+    return this.list.some(
+      (_, i) =>
+        (at < 0 || groups[i] === groups[at]) &&
+        !!listedCategories(this.panelAxis(axis, i, chart)?.domain)?.includes(null),
+    );
+  }
+
+  /**
    * The categories the `domain`s of `axis` list, in one order: the chart's
    * (`chart`), then those the own axes of panels drawing `axis` add (of
    * `marks`). The order keeps each list's, taking the category listed first
@@ -648,7 +673,7 @@ export class Panels implements PanelLayout {
     axis: "x" | "y",
     chart: AxisOptions | undefined,
     marks: readonly Mark[],
-  ): readonly string[] | undefined {
+  ): readonly (string | null)[] | undefined {
     const kept = this.#listed[axis];
     if (kept && kept[0] === chart && kept[1] === marks) return kept[2];
     const lists = [
@@ -659,14 +684,14 @@ export class Panels implements PanelLayout {
     ]
       .map((spec) => listedCategories(spec?.domain))
       .filter((list) => list !== undefined);
-    let order: readonly string[] | undefined = lists[0];
+    let order: readonly (string | null)[] | undefined = lists[0];
     if (lists.length > 1) {
       // Each category, in order of first appearance, with those listed right
       // after it and how many distinct ones are listed right before it.
-      const next = new Map<string, Set<string>>();
-      const before = new Map<string, number>();
+      const next = new Map<string | null, Set<string | null>>();
+      const before = new Map<string | null, number>();
       for (const list of lists) {
-        let last: string | undefined;
+        let last: string | null | undefined;
         for (const category of new Set(list)) {
           if (!next.has(category)) {
             next.set(category, new Set());
@@ -680,7 +705,7 @@ export class Panels implements PanelLayout {
           last = category;
         }
       }
-      const merged: string[] = [];
+      const merged: (string | null)[] = [];
       const pending = [...next.keys()];
       while (pending.length > 0) {
         const at = pending.findIndex((category) => before.get(category) === 0);
@@ -690,7 +715,7 @@ export class Panels implements PanelLayout {
             `panels: the ${axis} domains list ${JSON.stringify(first)} before ${JSON.stringify(second)} and after it; list the categories in one order`,
           );
         }
-        const [category] = pending.splice(at, 1) as [string];
+        const [category] = pending.splice(at, 1) as [string | null];
         merged.push(category);
         for (const after of next.get(category)!) before.set(after, before.get(after)! - 1);
       }
@@ -807,8 +832,11 @@ class PanelKeys extends Set<string> {
  * which has one of them listed right before it (see `Panels.listed`): the
  * first is listed right before the second, which the cycle lists before it.
  */
-function conflict(pending: readonly string[], next: Map<string, Set<string>>): [string, string] {
-  const before = new Map<string, string>();
+function conflict(
+  pending: readonly (string | null)[],
+  next: Map<string | null, Set<string | null>>,
+): [string | null, string | null] {
+  const before = new Map<string | null, string | null>();
   let at = pending[0]!;
   while (!before.has(at)) {
     const previous = pending.find((category) => next.get(category)!.has(at))!;

@@ -28,7 +28,10 @@
 // same place takes after it, as when a framework renders again. A table
 // left out of a configuration is named anew when it comes back.
 //
-// The value is a series' name: its series field's value, or its label.
+// The value is a series' name: its series field's value, or its label; a
+// field's missing category, where a display includes it, is the value null
+// (`{"field":"region","value":null}`), never its text, so it stays apart
+// from a category of that name ("null" or the missing text).
 // Identity keys are JSON, scope first, then the value:
 // `{"field":"region","value":"eu"}`, `{"table":"data","value":"p99"}`,
 // `{"scale":"region","value":"eu"}`. They name legend entries, which hide
@@ -55,13 +58,13 @@ export function prefixOf(scope: IdentityScope): string {
   return `${JSON.stringify(scope).slice(0, -1)},"value":`;
 }
 
-/** The key of `value` in `scope`. */
-export function identityKey(scope: IdentityScope, value: string): string {
+/** The key of `value` in `scope` (null: the missing category). */
+export function identityKey(scope: IdentityScope, value: string | null): string {
   return identityOf(prefixOf(scope), value);
 }
 
-/** The key of `value` in the scope `prefix` starts. */
-export function identityOf(prefix: string, value: string): string {
+/** The key of `value` in the scope `prefix` starts (null: the missing category). */
+export function identityOf(prefix: string, value: string | null): string {
   return `${prefix}${JSON.stringify(value)}}`;
 }
 

@@ -569,7 +569,11 @@ function keysOr(reference: "item" | "series"): Check {
         mark: string,
         [reference]:
           reference === "series"
-            ? string
+            ? // Null names the series of rows missing its category.
+              (name: unknown, where: string) => {
+                if (name !== null && typeof name !== "string")
+                  fail(where, "a string, or null", name);
+              }
             : (parts: unknown, where: string) => {
                 if (!Array.isArray(parts))
                   fail(where, "the parts of the item's name after its mark's", parts);
@@ -872,8 +876,8 @@ function format(type: unknown): Check {
  */
 function positionDomain(type: unknown): Check {
   return (d, p) => {
-    if (type === undefined && Array.isArray(d) && typeof d[0] === "string") {
-      strings(d, p);
+    if (type === undefined && Array.isArray(d) && d.length > 0 && typeof d[0] !== "number") {
+      categories(d, p);
       if (new Set(d).size !== d.length) fail(p, "each category once", d);
       return;
     }
@@ -1185,6 +1189,7 @@ const DISPLAY: ChecksOf<FieldDisplay> = {
   max: orFalse(finite),
   mappings: orFalse(valueMappings),
   thresholds: orFalse(thresholds),
+  includeMissingCategory: boolean,
   link: orFalse((v, path) => {
     object(v, path);
     checkProperties(v as Record<string, unknown>, path, ["url"], {
@@ -2105,6 +2110,13 @@ const namedScale: Check = (v, path) => {
   ordinalScale(v, path);
 };
 
+/** Categories in order: text, and null for the missing category's place (see `includeMissingCategory`). */
+const categories: Check = (v, path) => {
+  if (!Array.isArray(v)) fail(path, "an array of categories", v);
+  for (const [i, item] of (v as unknown[]).entries())
+    if (typeof item !== "string" && item !== null) fail(`${path}[${i}]`, "text, or null", item);
+};
+
 /** A scale of categories in `scales`: its domain, fixed outputs, and output for others. */
 const ordinalScale: Check = (v, path) => {
   object(v, path);
@@ -2125,7 +2137,7 @@ const ordinalScale: Check = (v, path) => {
   properties(v as Record<string, unknown>, path, {
     type,
     scope: oneOf("chart", "panel"),
-    domain: strings,
+    domain: categories,
     map: (m, at) => {
       object(m, at);
       for (const [key, value] of Object.entries(m as Record<string, unknown>))

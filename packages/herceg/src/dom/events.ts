@@ -70,11 +70,15 @@ export interface Pointer {
   /**
    * On category axes, the band nearest it along the axis, by name: the band
    * it is in, the nearer of two it is between, or the first or last beside
-   * them. Only within the plot's span
-   * along the axis (in a chart of one panel, under the plot too, over its x
-   * axis' labels); none beyond it.
+   * them; null for the band of rows missing a category. Only within the
+   * plot's span along the axis (in a chart of one panel, under the plot
+   * too, over its x axis' labels); none beyond it.
    */
-  readonly categories: { readonly x?: string; readonly y?: string; readonly yRight?: string };
+  readonly categories: {
+    readonly x?: string | null;
+    readonly y?: string | null;
+    readonly yRight?: string | null;
+  };
 }
 
 /** A box in CSS pixels from the chart root's top left corner. */
@@ -131,8 +135,8 @@ export interface AxisLabelTarget {
   readonly layer: string;
   /** The tick's value: epoch ms on time axes, a band index on category axes. */
   readonly value: number;
-  /** On category axes, the category. */
-  readonly category: string | undefined;
+  /** On category axes, the category (null: the band of rows missing one). */
+  readonly category: string | null | undefined;
   readonly text: string;
   readonly box: Box;
 }

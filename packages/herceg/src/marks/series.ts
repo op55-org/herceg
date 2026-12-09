@@ -24,8 +24,12 @@ export interface Series {
    * which its color and legend entry follow; the model sets it.
    */
   entry?: string | undefined;
-  /** What its legend entry says, where not its `label`: a series colored by another field, that field's value. */
-  entryLabel?: string | undefined;
+  /**
+   * What its legend entry says, where not its `label`: a series colored by
+   * another field, that field's value (null: its missing category, which
+   * the field's display names).
+   */
+  entryLabel?: string | null | undefined;
   /**
    * The identity key of the value of the field splitting the mark's rows
    * that the series is, which marks dodging by that field place by.
@@ -34,6 +38,12 @@ export interface Series {
   /** Geometric rank in an inside-out stack, independent of legend order. */
   stackIndex?: number;
   label: string;
+  /**
+   * The series of rows missing their series field's category, where the
+   * chart keeps them (`includeMissingCategory`): it stands for the missing
+   * value, null, whatever its label writes.
+   */
+  missing?: boolean | undefined;
   color: string;
   x: NumericArray;
   /** Drawn position: the value, or the top of a stack or band. */
@@ -243,21 +253,32 @@ export function xAt(series: Series, position: number): number {
   return series.x[rowOf(series, position)]!;
 }
 
-/** Splits rows by category code. Missing values (-1) belong to no group. */
-export function rowsByCode(codes: Int32Array, groups: number, rows?: Uint32Array): Uint32Array[] {
-  // Every row, or only `rows` (a row view's), in their order.
+/**
+ * Splits rows by category code. Missing values (-1) belong to no group,
+ * or with `missing`, to one more after the others.
+ */
+export function rowsByCode(
+  codes: Int32Array,
+  groups: number,
+  rows?: Uint32Array,
+  missing = false,
+): Uint32Array[] {
+  // Every row, or only `rows` (a row view's), in their order; a missing
+  // code in group `groups` with `missing`, else in none.
   const length = rows ? rows.length : codes.length;
   const rowAt = (k: number) => (rows ? rows[k]! : k);
-  const counts = new Uint32Array(groups);
+  const none = missing ? groups : -1;
+  const counts = new Uint32Array(missing ? groups + 1 : groups);
   for (let k = 0; k < length; k++) {
     const code = codes[rowAt(k)]!;
     if (code >= 0) counts[code]!++;
+    else if (missing) counts[none]!++;
   }
   const out = Array.from(counts, (count) => new Uint32Array(count));
   counts.fill(0);
   for (let k = 0; k < length; k++) {
     const row = rowAt(k);
-    const code = codes[row]!;
+    const code = codes[row]! < 0 ? none : codes[row]!;
     if (code >= 0) out[code]![counts[code]!++] = row;
   }
   return out;

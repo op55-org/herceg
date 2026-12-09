@@ -277,7 +277,9 @@ and items hidden by the legend, and which panel a row is in. Zoom and pan,
 values clipped at a scale's ends, and sampling to pixels leave nothing out:
 they decide what is in view. A facet's or subplot's panels do not multiply
 counts; a row without a facet value is in no panel and counts as
-`missing-category`. A mark drawn whole in subplots whose scales differ (a
+`missing-category`. Rows of a field whose display includes the missing
+category ([Missing categories](fields.md#missing-categories)) take a
+category of their own, and are not counted. A mark drawn whole in subplots whose scales differ (a
 log y in one) counts in each what that one leaves out, and those entries
 name the subplot as `panel`. Each observation counts once, at the first test it
 fails, in this order: its place (a category, a position), its value, the

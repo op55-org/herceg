@@ -18,6 +18,7 @@ export const SETTINGS = [
   "min",
   "max",
   "missing",
+  "includeMissingCategory",
   "mappings",
   "thresholds",
   "link",
@@ -72,6 +73,11 @@ export function misfit(
   }
   if ((setting === "min" || setting === "max") && kind !== "number")
     return problem("", (s) => `${s}; bounds are for numbers; drop ${setting}`);
+  if (setting === "includeMissingCategory" && kind !== "category")
+    return problem(
+      "",
+      (s) => `${s}; only categories take a missing category; drop includeMissingCategory`,
+    );
   if (setting === "thresholds" && kind !== "number")
     return problem(
       "",
@@ -192,6 +198,8 @@ export function checkDisplay(display: unknown, at: string, kit: FormatKit, rule:
       if (problem) throw new Error(`${where}.url: ${problem}`);
     } else if (key === "min" || key === "max") {
       if (!Number.isFinite(value)) expected(where, "a number", value);
+    } else if (key === "includeMissingCategory") {
+      if (value !== true) expected(where, "true or false", value);
     } else if (typeof value !== "string") expected(where, "text", value);
   }
   const { min, max } = settings;

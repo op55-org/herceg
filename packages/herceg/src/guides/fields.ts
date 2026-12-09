@@ -31,7 +31,7 @@ export interface GuideFields {
   categories(
     axis: "x" | "y",
     keys: readonly string[],
-    labels: readonly string[],
+    labels: readonly (string | null)[],
   ): readonly string[] | undefined;
   /** `title` as text: its `{ label }` parts written as the fields of that name are labeled. */
   title(title: AxisTitleSpec | undefined): string | undefined;
@@ -39,9 +39,9 @@ export interface GuideFields {
    * `values` of category field `field` (a facet's), as the displays of the
    * marks' tables holding it write them, where every such display maps or
    * names missing values and they agree; undefined where values are
-   * written as they are.
+   * written as they are. Null is the missing category.
    */
-  values(field: string, values: readonly string[]): readonly string[] | undefined;
+  values(field: string, values: readonly (string | null)[]): readonly string[] | undefined;
 }
 
 /** Keys of marks' specs placing fields on position scales: x's, and y's (or yRight's). */
@@ -143,10 +143,11 @@ function categories(
   axis: "x" | "y",
   fields: ChartFields,
   keys: readonly string[],
-  labels: readonly string[],
+  labels: readonly (string | null)[],
 ): readonly string[] | undefined {
   // By the kind of band key, "c:" for categories and "n:" for numbers and
   // times: the display the fields marks place in bands agree on, else null.
+  // The missing category's band is written as categories are.
   const agreed = new Map<string, ShownField | null>();
   for (const mark of marks) {
     const table = mark.table;
@@ -171,12 +172,16 @@ function categories(
   }
   if (![...agreed.values()].some(Boolean)) return undefined;
   return keys.map((key, i) => {
-    const kind = key.slice(0, 2);
-    const raw = key.slice(2);
+    // The missing category's band ("m:", `MISSING_BAND`) is written as its field's missing value.
+    const missing = key === "m:";
+    const kind = missing ? "c:" : key.slice(0, 2);
     const shown = agreed.get(kind);
-    const label = labels[i]!;
+    const label = labels[i] ?? "–";
+    const raw = key.slice(2);
     // Values it neither maps nor formats keep their labels.
-    return shown ? shown.writer(undefined, () => label)(kind === "n:" ? Number(raw) : raw) : label;
+    return shown
+      ? shown.writer(undefined, () => label)(kind === "n:" ? Number(raw) : missing ? null : raw)
+      : label;
   });
 }
 

@@ -47,9 +47,12 @@ import {
   type ChartMark,
   checkOption,
   type Frame,
+  keepsMissing,
   keyOwner,
   type Mark,
   type MarkKey,
+  MISSING_BAND,
+  MISSING_TEXT,
   numericBands,
   type Palette,
   type RowParts,
@@ -255,7 +258,8 @@ function counted(mark: Mark): boolean {
  * a category of the band placing them or of the field splitting them into
  * series; and where `facet` splits its rows, rows of its series without a
  * value of a facet field. Rows of series the legend hides (`shown` false
- * for their keys), or hides by a value, are not counted.
+ * for their keys), or hides by a value, are not counted. A field whose
+ * missing category the chart keeps (`keeps`) places every row.
  */
 function lostRows(
   mark: Mark,
@@ -266,13 +270,17 @@ function lostRows(
   drawn: ((row: number) => boolean) | undefined,
   facet: Facet | undefined,
   tally: Tally,
+  keeps: (table: Table, field: string) => boolean,
 ): void {
   const rows = mark.rows?.();
   if (!rows) return;
   const reading = readingOf(mark);
   const { table } = rows;
-  const category = (field: string | false | undefined): field is string =>
+  const categorical = (field: string | false | undefined): field is string =>
     !!field && table.has(field) && table.kind(field) === "category";
+  // Fields whose missing category the chart leaves out.
+  const category = (field: string | false | undefined): field is string =>
+    categorical(field) && !keeps(table, field);
   const band = reading.banded[reading.along] && reading.position;
   const fields = [band, reading.split].filter(category);
   // Each row of a wide mark is in every series; rows the legend hides by
@@ -285,17 +293,19 @@ function lostRows(
     const inSeries = new Uint8Array(table.length);
     for (const s of all) for (let k = 0; k < s.length; k++) inSeries[s.rows ? s.rows[k]! : k] = 1;
     // The series a row is of, though not in it (a line's row without a
-    // band), hidden or not; without a split field, the mark's every series.
-    const split = category(reading.split) ? table.categories(reading.split) : undefined;
-    const hides = split?.dictionary.map((name) => !shown(seriesKey(id, name)));
+    // band), hidden or not, the missing category's last; without a split
+    // field, the mark's every series.
+    const split = categorical(reading.split) ? table.categories(reading.split) : undefined;
+    const hides = split && [...split.dictionary, null].map((name) => !shown(seriesKey(id, name)));
     const hidden = !split && series.length > 0 && !series.some((s) => shown(s.key));
     const byValue = hiddenRows(visibility, id, table);
     const codes = fields.map((field) => table.categories(field).codes);
     const missing = new Uint32Array(fields.length);
     for (let k = 0; k < length && !hidden; k++) {
       const row = rows.positions ? rows.positions[k]! : k;
-      if (inSeries[row] || (drawn && !drawn(row)) || hides?.[split!.codes[row]!] || byValue?.(row))
-        continue;
+      const code = split ? split.codes[row]! : 0;
+      const off = hides?.[code < 0 ? hides.length - 1 : code];
+      if (inSeries[row] || (drawn && !drawn(row)) || off || byValue?.(row)) continue;
       const at = codes.findIndex((field) => field[row]! < 0);
       if (at >= 0) missing[at]!++;
     }
@@ -313,6 +323,7 @@ function lostRows(
       }
     },
     tally,
+    keeps,
     // A band's field is tested first, as above.
     category(band) ? band : undefined,
   );
@@ -457,7 +468,7 @@ export interface ScaleInstance {
   /** Its type as last drawn: a plane's axes are "linear". */
   readonly type: AxisType;
   /** On a category axis, its categories in band index order (as `AxisInfo.categories`). */
-  readonly categories?: readonly string[] | undefined;
+  readonly categories?: readonly (string | null)[] | undefined;
   /** The keys of the panels drawing with it, in reading order; panels without the axis are not among them. */
   readonly panels: readonly string[];
 }
@@ -1337,31 +1348,38 @@ export class ChartModel {
    */
   #bandList(axis: "x" | "y", context: BandContext): AxisBands {
     const seen = new Set<string>();
-    const labels: string[] = [];
-    const add = (key: string, label: string) => {
+    const labels: (string | null)[] = [];
+    const add = (key: string, label: string | null) => {
       if (seen.has(key)) return;
       seen.add(key);
       labels.push(label);
     };
     const spec = this.#config[axis];
+    // Null in the list reserves the missing category's band.
     for (const category of this.#config.panels?.listed(axis, spec, this.#marks) ??
       listedCategories(spec?.domain) ??
       [])
-      add(`c:${category}`, category);
+      add(category === null ? MISSING_BAND : `c:${category}`, category);
     // Bands of numbers or times run in their own order, which no list of
     // categories sets. Checked here where one scale holds the axis' bands;
     // panels with scales of their own check theirs (`PanelBands`).
     const checked = seen.size > 0 && this.#scope(axis) === "chart" && !this.#config.panels?.insets;
+    // The missing category's band comes after every mark's others, unless listed.
+    let missing = false;
     for (const mark of this.#marks) {
       const bands = mark.bands?.(axis, context);
       if (!bands) continue;
-      if (checked && bands.keys.some((key) => !key.startsWith("c:")))
-        throw unsuitedDomain(`chart ${axis}`, true, true);
-      for (let i = 0; i < bands.keys.length; i++) add(bands.keys[i]!, bands.labels[i]!);
+      if (checked && numericBands(bands)) throw unsuitedDomain(`chart ${axis}`, true, true);
+      for (let i = 0; i < bands.keys.length; i++)
+        if (bands.keys[i] === MISSING_BAND) missing = true;
+        else add(bands.keys[i]!, bands.labels[i]!);
     }
+    if (missing) add(MISSING_BAND, null);
     const keys = [...seen];
     // Categories as the displays of the fields on the axis write them, where they agree.
-    const texts = this.#compiled?.categories(axis, keys, labels) ?? labels;
+    const texts =
+      this.#compiled?.categories(axis, keys, labels) ??
+      labels.map((label) => label ?? MISSING_TEXT);
     const previous = this.#bands[axis];
     const same =
       previous?.keys.length === keys.length &&
@@ -1373,10 +1391,27 @@ export class ChartModel {
     return same ? previous : { keys, labels: Object.freeze(labels), texts };
   }
 
+  /**
+   * Which category axes list null for the marks of a subplot (the chart's
+   * own without one): the chart's list, or in subplots, those of the
+   * subplots sharing the scale (`Panels.reserves`); none where the chart
+   * has no missing band (see `BandContext.reserves`).
+   */
+  #reserves(bands: Bands): ((panel: string | undefined) => BandContext["reserves"]) | undefined {
+    if (!bands.x?.keys.includes(MISSING_BAND) && !bands.y?.keys.includes(MISSING_BAND)) return;
+    const { panels, x, y } = this.#config;
+    const on = (axis: "x" | "y", panel: string | undefined) =>
+      panels
+        ? panels.reserves(axis, panel, this.#scope(axis), axis === "x" ? x : y)
+        : !!listedCategories((axis === "x" ? x : y)?.domain)?.includes(null);
+    return (panel) => ({ x: on("x", panel), y: on("y", panel) });
+  }
+
   #resolveSeries(bands: Bands, context: BandContext): MarkSeries[] {
     const layout = this.#panels;
     const { hidden } = this;
     this.#featured?.update(this.#theme, this.#slot, this.#readings.color);
+    const reserves = this.#reserves(bands);
     return this.#marks.map((mark, index) => {
       const scope = this.#scopes[this.#positions[index]!];
       const partition = mark.identity?.field !== undefined;
@@ -1395,7 +1430,10 @@ export class ChartModel {
       };
       let palette: Palette = scope
         ? (key, label, color, entry) => {
-            const identity = entry ?? hidden.groups.get(key) ?? identityOf(scope, label ?? key);
+            const identity =
+              entry ??
+              hidden.groups.get(key) ??
+              identityOf(scope, label === undefined ? key : label);
             hidden.join(key, identity);
             return this.#palette(identity, label, own(color));
           }
@@ -1412,12 +1450,13 @@ export class ChartModel {
           palette,
           used,
           bands,
-          context,
+          reserves ? { ...context, reserves: reserves(panel) } : context,
           layout?.splits(mark),
         );
         for (const s of series) {
           if (scope) {
-            s.entry = identityOf(scope, s.label);
+            // The missing category's series stands for null, whatever its label writes.
+            s.entry = identityOf(scope, s.missing ? null : s.label);
             if (partition) s.partition = s.entry;
           }
           // The feature compiler finds what a series colored by another field stands for.
@@ -1502,7 +1541,7 @@ export class ChartModel {
   /** A layout mark's legend entries, named by what their items stand for. */
   #itemEntries(mark: LayoutMark, id: MarkKey, theme: Theme): LegendEntry[] {
     return mark
-      .legend(id, this.#itemColor, theme, this.#readings.color)
+      .legend(id, this.#itemColor, theme, this.#readings.color, this.#featured)
       .map((item) => ({ ...item, key: this.hidden.groups.get(item.key) ?? item.key }));
   }
 
@@ -1835,8 +1874,7 @@ export class ChartModel {
     this.#bands = bands;
     const base = this.#resolveSeries(bands, context);
     const raw = this.#split(base, context);
-    const write = this.#compiled?.values;
-    const split = (write && config.facet?.named(raw, write)) || raw;
+    const split = config.facet?.named(raw, this.#compiled?.values) ?? raw;
     // Each panel's bands on a band axis: the chart's, or its group's own (see PanelBands).
     const bandsOf = (axis: "x" | "y", panel: number) =>
       (split.bands?.[axis]?.[panel] ?? bands[axis])!;
@@ -4236,6 +4274,7 @@ export class ChartModel {
     // Rows in no panel's series: without the category splitting them, or a
     // facet value. Rows of a mark hidden whole are not counted.
     const { facet } = config;
+    const keeps = (table: Table, field: string) => keepsMissing(this.#featured, table, field);
     const whole = (mark: ChartMark) =>
       this.hidden.hiddenIn(markKey(mark.spec.id ?? config.marks.indexOf(mark)), mark.spec.panel);
     for (const { mark, series } of this.#base ?? []) {
@@ -4252,7 +4291,7 @@ export class ChartModel {
       const hidden =
         (mark.spec.panel !== undefined && config.panels?.snapshot(this.hidden, mark.spec.panel)) ||
         this.hidden;
-      lostRows(mark, id, series, shown, hidden, drawn, split ? facet : undefined, tally);
+      lostRows(mark, id, series, shown, hidden, drawn, split ? facet : undefined, tally, keeps);
     }
     // A layout mark's rows facets place in no panel (what panels lay out,
     // they count), of the items the legend shows.
@@ -4261,13 +4300,18 @@ export class ChartModel {
         if (isLayoutMark(mark) && mark.table && mark.spec.facet === undefined && !whole(mark)) {
           const { table } = mark;
           if ((this.#splitter?.splitter.placed?.(table) ?? 0) >= table.length) continue;
-          const hides = mark.hides?.(this.hidden, mark.spec.id ?? config.marks.indexOf(mark));
+          const hides = mark.hides?.(
+            this.hidden,
+            mark.spec.id ?? config.marks.indexOf(mark),
+            this.#featured,
+          );
           facet.lost(
             table,
             (each) => {
               for (let row = 0; row < table.length; row++) if (!hides?.(row)) each(row);
             },
             tallyOf(mark),
+            keeps,
           );
         }
     this.#tallied = { key, tallies, facts };

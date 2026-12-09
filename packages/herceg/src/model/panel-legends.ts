@@ -167,7 +167,7 @@ export class PanelLegends {
         // Its items' keys, and it as an owner, take its id or its place in the chart.
         const id = item.mark.spec.id ?? item.index;
         drawn.add(id);
-        for (const entry of item.mark.legend(id, color, theme, paint)) {
+        for (const entry of item.mark.legend(id, color, theme, paint, content.features)) {
           const identity = groups?.get(entry.key) ?? entry.key;
           add(identity, entry.key, id);
           also.push({ ...entry, key: identity });

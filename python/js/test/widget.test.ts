@@ -1166,7 +1166,9 @@ describe("notebook widget", () => {
     const [, zoomed] = model.messages("viewport") as ViewsReport[];
     const { x, y, yRight, time } = zoomed!.views.axes.view!;
     expect(time).toEqual(["x"]);
-    expect([x, y, yRight].every((ends) => ends !== null && ends[0] < ends[1])).toBe(true);
+    expect([x, y, yRight].every((ends) => ends !== null && Number(ends[0]) < Number(ends[1]))).toBe(
+      true,
+    );
     // Python's change sets every axis: the right one no longer zoomed.
     const ticks = () =>
       [...figure(host!).querySelectorAll("svg text")].map((t) => t.textContent).join(" ");

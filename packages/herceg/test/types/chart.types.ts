@@ -62,7 +62,8 @@ createChart(element, { marks: [{ spec: { type: "line" } }] });
 
 // Panels and axes are read-only snapshots, mapped by panel and axis.
 const [panel] = chart.getPanels();
-panel?.x?.categories satisfies readonly string[] | undefined;
+// Null is the band of rows missing a category.
+panel?.x?.categories satisfies readonly (string | null)[] | undefined;
 // @ts-expect-error snapshots are read-only
 panel!.plot.x = 0;
 chart.toPixel(1, { axis: "yRight", panel: "a" }) satisfies number | undefined;

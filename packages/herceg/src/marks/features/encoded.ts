@@ -87,7 +87,7 @@ export function encodedChannels(
     frame?: ReadonlyTable,
     resolved?: number,
   ): string | number | undefined;
-  seriesColor(name: string, label: string | undefined): string | undefined;
+  seriesColor(name: string | null, label: string | null | undefined): string | undefined;
   keys(rows: MarkRows): GlyphKey[];
   /** Resolved numbers and color-ramp steps, owned by a value-transition snapshot. */
   copyEncoded(): ReadonlyMap<string, Float64Array>;
@@ -194,7 +194,7 @@ export function encodedChannels(
       if (!channel || !theme) return undefined;
       if (channel.kind === "value") return channel.value;
       if (channel.kind === "series")
-        return channel.scale.output(label ?? name, theme.palette, theme.muted);
+        return channel.scale.output(label === undefined ? name : label, theme.palette, theme.muted);
       if (channel.kind === "field" && channel.field === series)
         return channel.scale.output(name, theme.palette, theme.muted);
       return undefined;

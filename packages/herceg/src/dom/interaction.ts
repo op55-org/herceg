@@ -1694,7 +1694,7 @@ export class Interaction {
     const panel =
       over ?? (panels.length === 1 && model.allPanels().length === 1 ? panels[0] : undefined);
     const values: Record<string, number> = {};
-    const categories: Record<string, string> = {};
+    const categories: Record<string, string | null> = {};
     if (panel)
       for (const axis of ["x", "y", "yRight"] as const) {
         const scale = axis === "y" && !panel.drawsY ? undefined : panel[axis];
@@ -2690,7 +2690,8 @@ export class Interaction {
     );
     const { categories } = from[axis];
     const value = categories ? categories[active.value] : active.value;
-    return value === undefined ? [] : this.#cursorAt(value, axis, show.snap, others, true);
+    // The missing category's band is shared by no name.
+    return value == null ? [] : this.#cursorAt(value, axis, show.snap, others, true);
   }
 
   /** The axis the chart's data is placed along, which its cursor follows (see `cursorAxis`). */

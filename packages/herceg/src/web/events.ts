@@ -24,7 +24,8 @@ import { ChartError } from "../spec/errors.ts";
 import type { Expression, PartStyle } from "../spec/spec.ts";
 import type { ItemReference, Phase, PinTarget, SeriesReference } from "../spec/state.ts";
 
-type Ends = [number, number] | [string, string];
+/** A range's ends: numbers, or on category axes, categories (null: the missing category's band). */
+type Ends = [number, number] | [string | null, string | null];
 type Range = readonly [number, number];
 
 /**
@@ -60,7 +61,7 @@ export interface SelectionPayload {
 }
 
 /** The categories of a selection's x and y axes; null for an axis of other values. */
-type Categories = [string[] | null, string[] | null];
+type Categories = [(string | null)[] | null, (string | null)[] | null];
 
 /**
  * A scale instance (`ScaleInstance`), with whether its values are times rather than its type.
@@ -292,7 +293,7 @@ export interface InspectionPayload {
     value: number | null;
     text: string;
     /** A layout item's names from the top (pies, funnels, treemaps, sunbursts). */
-    names?: string[];
+    names?: (string | null)[];
     /** The fields of the row its mark's tooltip shows (`tooltip.fields`), times in epoch ms. */
     fields?: {
       field: string;
@@ -787,11 +788,9 @@ export function chartSelection(
  * data: its ranges name them, or its lasso outlines them.
  */
 export function namesCategories(payload: SelectionPayload | null): boolean {
-  return (
-    typeof payload?.x?.[0] === "string" ||
-    typeof payload?.y?.[0] === "string" ||
-    payload?.categories !== undefined
-  );
+  // Ends of categories are names, or null for the missing category's band.
+  const named = (ends: Ends | null | undefined) => !!ends && typeof ends[0] !== "number";
+  return named(payload?.x) || named(payload?.y) || payload?.categories !== undefined;
 }
 
 /** The categories of the axes a selection is on; undefined when neither is a category axis. */
@@ -969,13 +968,16 @@ function chartRange(range: Ends | null, scale: AxisInfo | undefined): Range | nu
   const [start, end] = range;
   if (typeof start === "number" && typeof end === "number") return [start, end];
   const categories = scale?.categories ?? [];
-  const from = categories.indexOf(String(start));
-  const to = categories.indexOf(String(end));
+  const at = (end: string | number | null) => categories.indexOf(end === null ? null : String(end));
+  const from = at(start);
+  const to = at(end);
   return from >= 0 && to >= 0 ? [from, to] : null;
 }
 
-function label(categories: readonly string[], index: number): string {
-  return categories[Math.round(index)] ?? String(index);
+/** The category at a band index (null: the missing category's band); the index as text past the bands. */
+function label(categories: readonly (string | null)[], index: number): string | null {
+  const at = Math.round(index);
+  return at >= 0 && at < categories.length ? categories[at]! : String(index);
 }
 
 /** JSON has no NaN or infinities; missing values travel as null. */

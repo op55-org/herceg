@@ -65,6 +65,7 @@ by name, regular expression, kind, and table.
 | `format` | How values are written, in any [format](axes-and-legends.md#formats) form: number forms for number fields, time forms for times. Categories take none. |
 | `min`, `max` | A number field's bounds, for surfaces that show a value against them (gauges, color ramps, grids' bar cells). Never an axis' domain. |
 | `missing` | The text of missing values (null, NaN, and missing times): "–" by default; or `{ text, color }`, either or both. |
+| `includeMissingCategory` | `true`: a category field's rows missing a value take a category of their own (see [Missing categories](#missing-categories)). |
 | `mappings` | Values written as given text, colored in a given color, or both (see [Mappings](#mappings)). |
 | `thresholds` | A number field's colors by step (see [Colors](#colors)). |
 | `link` | A link from each value, made of the row's values (see [Links](#links)). |
@@ -131,6 +132,53 @@ Every surface writes a value in the same order:
 3. Otherwise, the format writes it; without one, numbers are written as
    charts write numbers, times as dates with times of day, and categories
    as they are.
+
+## Missing categories
+
+A row missing a category field's value belongs to no category: charts
+leave it out and count it ([What charts leave out](data.md#what-charts-leave-out)).
+`includeMissingCategory: true` gives such rows a category of their own,
+written as `missing` writes missing values:
+
+```ts
+createChart(element, {
+  fields: [{ match: "region", includeMissingCategory: true, missing: "(none)" }],
+  marks: [bar(sales, { x: "region", y: "revenue" })],
+});
+```
+
+- **Where it goes.** Marks on a category axis (bars, points, lines,
+  heatmap cells) give it a band after the others; a field splitting series
+  gives it a series, and the legend an entry; pies give it a slice,
+  funnels a stage, facets a panel. Its rows are drawn, so they are no
+  longer counted as left out.
+- **Its key is the missing value, null, never its text.** A real category
+  "(none)" beside it keeps a band, a series, and an entry of its own, and
+  changing `missing` keeps what is selected or hidden. Series keys hold
+  null (`["bars",null]`), legend entries name `{"field":"region","value":null}`,
+  series references take `{ mark, series: null }`, and a facet's panel is
+  keyed `[null]` (a real category "[null]" beside it is refused).
+- **Orders.** `null` in a category axis' `domain` places its band, and
+  keeps it with rows or without: `x: { domain: ["South", null, "North"] }`.
+  Listing null gives that axis the band, and places the rows missing the
+  category of every mark drawn on it, whatever the displays say; subplots
+  with scales of their own take their own lists (a mark repeated in every
+  subplot takes any of them). An
+  ordinal scale's `domain` places it as it places categories, null taking
+  its place in the range; the key `"null"` in `map` is the category of that
+  name ([Scales of categories](styling.md#scales-of-categories)).
+- **Colors.** A declared color scale colors it as it colors categories:
+  null's place in its `domain`, else its `unknown`. Without one, the
+  field's `missing` color, else the palette's next.
+- **`missing` alone changes no grouping**: it says how missing values
+  read, in tooltips, grids, and numbers alike.
+- **Grids and pivots** keep missing group keys whatever the displays say;
+  group headings, pivot columns, and cells write them with the same text,
+  and pivot columns are keyed by null ([Grids](#grids)).
+- **Not yet:** histograms, box plots, violins, letter-value plots,
+  radars, Sankey diagrams, networks, treemaps, and sunbursts leave such
+  rows out, as without the setting; so do legends' row targets declared by
+  value (`{ mark, field, equals }`).
 
 ## Mappings
 
@@ -586,6 +634,10 @@ p99 = hg.FieldDisplay(
   table name, or a spec table's name.
 - `hg.Mapping(color=...)` colors values, with or without `text`;
   `missing=` takes text, or a dict of `text` and `color`;
+  `include_missing_category=True` gives rows missing a categorical
+  column's value a category of their own ([Missing categories](#missing-categories)),
+  which `None` places in `hg.AxisOptions(domain=...)` and
+  `hg.OrdinalScale(domain=...)` and names in `hg.SeriesReference(mark, None)`;
   `hg.Thresholds(steps=[(value, color), ...], base=..., mode="percent")`
   takes steps as pairs or dicts.
 - `rule(y=hg.AtThresholds("p99"))` and `region(y=hg.AtThresholds("p99"))`

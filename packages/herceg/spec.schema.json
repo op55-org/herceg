@@ -1581,9 +1581,9 @@
       "additionalProperties": false
     },
     "CategoryOrder": {
-      "description": "The categories of an axis of categories, each once, in the order their bands take.",
+      "description": "The categories of an axis of categories, each once, in the order their bands take; null places the band of rows missing a category, which it reserves (see `includeMissingCategory` in field displays).",
       "type": "array",
-      "items": { "type": "string" },
+      "items": { "anyOf": [{ "type": "null" }, { "type": "string" }] },
       "minItems": 1,
       "uniqueItems": true
     },
@@ -3445,6 +3445,11 @@
           "description": "A link from each value: pinned tooltips draw it, and `displayOf` gives it.",
           "anyOf": [{ "$ref": "#/$defs/FieldLink" }, { "const": false }]
         },
+        "includeMissingCategory": {
+          "title": "Include missing category",
+          "description": "Rows missing a value take a category of their own (categories): a band, a series, a legend entry, a slice, a panel, written as `missing` writes it, after the others unless an order places it (null in a domain). Its key is the missing value, null, never its text. Without it, such rows have no category and are left out, as the chart's omissions report.",
+          "type": "boolean"
+        },
         "label": {
           "title": "Label",
           "description": "The field's name where surfaces name it; its name by default.",
@@ -3570,6 +3575,11 @@
           "title": "Link",
           "description": "A link from each value: pinned tooltips draw it, and `displayOf` gives it.",
           "anyOf": [{ "$ref": "#/$defs/FieldLink" }, { "const": false }]
+        },
+        "includeMissingCategory": {
+          "title": "Include missing category",
+          "description": "Rows missing a value take a category of their own (categories): a band, a series, a legend entry, a slice, a panel, written as `missing` writes it, after the others unless an order places it (null in a domain). Its key is the missing value, null, never its text. Without it, such rows have no category and are left out, as the chart's omissions report.",
+          "type": "boolean"
         }
       },
       "additionalProperties": false
@@ -6266,9 +6276,9 @@
         },
         "domain": {
           "title": "Domain",
-          "description": "The values in order, and only those; legends list every one, drawn or not.",
+          "description": "The values in order, and only those; legends list every one, drawn or not. Null is the missing category's place (see `includeMissingCategory`).",
           "type": "array",
-          "items": { "type": "string" }
+          "items": { "anyOf": [{ "type": "null" }, { "type": "string" }] }
         },
         "map": {
           "title": "Map",
@@ -8534,11 +8544,11 @@
       "additionalProperties": false
     },
     "SeriesReference": {
-      "description": "A series named by the application: a mark's `id`, and a value field or a series field's value.",
+      "description": "A series named by the application: a mark's `id`, and a value field or a series field's value (null for the series of rows missing one, where a field display includes the missing category).",
       "type": "object",
       "properties": {
         "mark": { "title": "Mark", "type": "string" },
-        "series": { "title": "Series", "type": "string" }
+        "series": { "title": "Series", "anyOf": [{ "type": "string" }, { "type": "null" }] }
       },
       "required": ["mark", "series"],
       "additionalProperties": false

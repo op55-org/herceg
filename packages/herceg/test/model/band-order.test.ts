@@ -533,7 +533,7 @@ describe("bands on category axes", () => {
       "x.domain: expected each category once; received an array",
     );
     expect(() => validateSpec(spec({ domain: ["a", 2] }))).toThrow(
-      "x.domain[1]: expected a string; received 2",
+      "x.domain[1]: expected text, or null; received 2",
     );
     // An axis of a continuous type takes two ends.
     expect(() => validateSpec(spec({ type: "linear", domain: ["a"] }))).toThrow(

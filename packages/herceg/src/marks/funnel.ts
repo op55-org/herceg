@@ -12,6 +12,7 @@ import { shapesDrawing } from "../draw/shapes.ts";
 import type { ItemText } from "../fields/chart.ts";
 import { formatNumber, numberFormatter } from "../format/format.ts";
 import { fitText, oneLineText } from "../layout/text.ts";
+import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
@@ -22,6 +23,7 @@ import type { Geometry, RectGeometry, ShapesGeometry, TextGeometry } from "../sc
 import { ChartError } from "../spec/errors.ts";
 import type { Frozen, FunnelSpec, MarkTooltipSpec } from "../spec/spec.ts";
 import type { Halo } from "../spec/style.ts";
+import type { PaintReader, Theme } from "../theme.ts";
 import {
   type HeldItems,
   heldCoverage,
@@ -46,6 +48,7 @@ import {
   type ChartMark,
   DIM,
   frozen,
+  keepsMissing,
   type MARK,
   type MarkKey,
   requireField,
@@ -93,8 +96,8 @@ const CONNECTOR_OPACITY = 0.15;
 
 interface Stage {
   key: string;
-  /** Its category, as the data holds it. */
-  name: string;
+  /** Its category, as the data holds it (null: the missing category's stage). */
+  name: string | null;
   /** Its category as written. */
   label: string;
   value: number;
@@ -124,15 +127,15 @@ export class FunnelMark implements LayoutMark {
   readonly summaryBudget = SUMMARY_BUDGET;
   /** Each row's item and each item's counts, kept once a store selection changes (see `countedBytes`). */
   selectionIndexes(): number {
-    const items = this.table.categories(this.spec.category).dictionary.length;
+    const items = this.table.categories(this.spec.category).dictionary.length + 1;
     return countedBytes(this.table.length, items);
   }
   /** The one row each stage stands for, of all rows and of each facet panel's. */
   readonly #soles = new RowsCache<SoleRows>();
 
-  /** What the stage keyed `key` groups by: its category. */
+  /** What the stage keyed `key` groups by: its category (null: the missing category's). */
   groupsOf(key: string): ProvenanceGroup[] {
-    return [{ field: this.spec.category, value: (JSON.parse(key) as string[])[1]! }];
+    return [{ field: this.spec.category, value: (JSON.parse(key) as (string | null)[])[1]! }];
   }
 
   constructor(input: FunnelSpec, table: Table) {
@@ -156,50 +159,52 @@ export class FunnelMark implements LayoutMark {
 
   /**
    * The sum of the value (or the row count) per category code over `of`
-   * (all rows by default), and its row count; missing, negative, and
-   * infinite values count as nothing.
+   * (all rows by default), and its row count; past the codes, of rows
+   * missing a category, whose stage the chart draws where it keeps them.
+   * Missing, negative, and infinite values count as nothing.
    */
   #sums(of: Uint32Array | undefined): { sums: Float64Array; rows: Uint32Array } {
     const table = this.table;
     return this.#totals.get(table, of, () => {
-      const { codes, dictionary } = table.categories(this.spec.category);
-      const values = this.spec.value === undefined ? undefined : table.numbers(this.spec.value);
-      const sums = new Float64Array(dictionary.length);
-      const rows = new Uint32Array(dictionary.length);
-      const count = of ? of.length : table.length;
-      for (let k = 0; k < count; k++) {
-        const row = of ? of[k]! : k;
-        const code = codes[row]!;
-        if (code < 0) continue;
+      const { dictionary } = table.categories(this.spec.category);
+      const sums = new Float64Array(dictionary.length + 1);
+      const rows = new Uint32Array(dictionary.length + 1);
+      this.#eachRow(of, (_row, code, value) => {
         rows[code]!++;
-        const value = values ? values[row]! : 1;
-        if (value > 0 && value < Number.POSITIVE_INFINITY) sums[code]! += value;
-      }
+        sums[code]! += value;
+      });
       return { sums, rows };
     });
   }
 
-  /** Calls `each` with every row among `of` (all rows by default) of a stage, its code, and what it adds to its sum. */
+  /**
+   * Calls `each` with every row among `of` (all rows by default) of a
+   * stage, its code (a row missing a category, the dictionary's length),
+   * and what it adds to its sum.
+   */
   #eachRow(
     of: Uint32Array | undefined,
     each: (row: number, code: number, value: number) => void,
   ): void {
-    const { codes } = this.table.categories(this.spec.category);
+    const { codes, dictionary } = this.table.categories(this.spec.category);
     const values = this.spec.value === undefined ? undefined : this.table.numbers(this.spec.value);
     const count = of ? of.length : this.table.length;
     for (let k = 0; k < count; k++) {
       const row = of ? of[k]! : k;
       const code = codes[row]!;
-      if (code < 0) continue;
       const value = values ? values[row]! : 1;
-      each(row, code, value > 0 && value < Number.POSITIVE_INFINITY ? value : 0);
+      each(
+        row,
+        code < 0 ? dictionary.length : code,
+        value > 0 && value < Number.POSITIVE_INFINITY ? value : 0,
+      );
     }
   }
 
   /** The one row each stage stands for among `of` (all rows by default). */
   #solesOf(of: Uint32Array | undefined): SoleRows {
     return this.#soles.get(this.table, of, () => {
-      const soles = new SoleRows(this.table.categories(this.spec.category).dictionary.length);
+      const soles = new SoleRows(this.table.categories(this.spec.category).dictionary.length + 1);
       this.#eachRow(of, (row, code) => soles.add(code, row));
       return soles;
     });
@@ -216,7 +221,7 @@ export class FunnelMark implements LayoutMark {
     return followers.countedRows(
       this,
       table.version,
-      table.categories(this.spec.category).dictionary.length,
+      table.categories(this.spec.category).dictionary.length + 1,
       (visit) => this.#eachRow(undefined, (row, code) => visit(code, row)),
       values &&
         ((position) => {
@@ -249,7 +254,7 @@ export class FunnelMark implements LayoutMark {
       };
     }
     return this.#held.get(selected, of, () => {
-      const size = this.table.categories(this.spec.category).dictionary.length;
+      const size = this.table.categories(this.spec.category).dictionary.length + 1;
       const held = heldItems(size, covered, this.spec.value, membership?.channel);
       this.#eachRow(of, (row, code, value) =>
         holdRow(held, code, row, value, selected, covered, this.spec.value),
@@ -261,24 +266,26 @@ export class FunnelMark implements LayoutMark {
   /**
    * Every category with rows among `of` (all rows by default), in stage
    * order, keyed by the category and labeled as `name` writes it (its
-   * display, where the chart has field displays).
+   * display, where the chart has field displays); with `keep`, the missing
+   * category's too, keyed by null, after the others unless sorted by value.
    */
   #stages(
     id: string | number,
+    keep: boolean,
     of: Uint32Array | undefined,
-    name?: (value: string) => string,
+    name?: (value: string | null) => string,
   ): Stage[] {
     const { sums, rows } = this.#sums(of);
     const { dictionary } = this.table.categories(this.spec.category);
     const stages: Stage[] = [];
-    for (let code = 0; code < dictionary.length; code++) {
+    for (let code = 0; code < dictionary.length + +keep; code++) {
       // A category whose sum overflows a double has no width to draw.
       if (rows[code] === 0 || !(sums[code]! < Number.POSITIVE_INFINITY)) continue;
-      const category = dictionary[code]!;
+      const category = dictionary[code] ?? null;
       stages.push({
         key: JSON.stringify([id, category]),
         name: category,
-        label: name?.(category) ?? category,
+        label: name?.(category) ?? category ?? "–",
         value: sums[code]!,
         code,
       });
@@ -288,14 +295,33 @@ export class FunnelMark implements LayoutMark {
   }
 
   /** With `color`, an entry per stage, as pies list their slices. */
-  legend(id: string | number, color: (key: string) => string): LegendEntry[] {
+  legend(
+    id: string | number,
+    color: (key: string) => string,
+    _theme?: Theme,
+    _paint?: PaintReader,
+    features?: Pick<CompiledFeatures, "fields">,
+  ): LegendEntry[] {
     if (!this.identity) return [];
-    return this.#stages(id, undefined).map(({ key, label }) => ({ key, label, color: color(key) }));
+    return this.#stages(id, this.#keeps(features), undefined).map(({ key, label }) => ({
+      key,
+      label,
+      color: color(key),
+    }));
   }
 
   /** Rows of a category the legend hides with its item. */
-  hides(hidden: ReadonlySet<string>, id: MarkKey): ((row: number) => boolean) | undefined {
-    return hiddenBy(this.table, this.spec.category, hidden, id);
+  hides(
+    hidden: ReadonlySet<string>,
+    id: MarkKey,
+    features?: Pick<CompiledFeatures, "fields">,
+  ): ((row: number) => boolean) | undefined {
+    return hiddenBy(this.table, this.spec.category, hidden, id, this.#keeps(features));
+  }
+
+  /** Whether the chart of `features` keeps the category field's missing category (see `keepsMissing`). */
+  #keeps(features: Pick<CompiledFeatures, "fields"> | undefined): boolean {
+    return keepsMissing(features, this.table, this.spec.category);
   }
 
   draw(frame: LayoutFrame): LayoutResult {
@@ -305,9 +331,13 @@ export class FunnelMark implements LayoutMark {
     const fieldText = frame.features?.fields?.items(this.table);
     const amount =
       fieldText?.amount(this.spec.value) ?? ((sum: number) => formatNumber(sum, locale));
-    const stages = this.#stages(frame.id, frame.rows, fieldText?.value(this.spec.category)).filter(
-      ({ key }) => !hidden.has(key),
-    );
+    const keep = this.#keeps(frame.features);
+    const stages = this.#stages(
+      frame.id,
+      keep,
+      frame.rows,
+      fieldText?.value(this.spec.category),
+    ).filter(({ key }) => !hidden.has(key));
     const count = stages.length;
     const font = `${theme.fontSize}px ${theme.font}`;
     const lineHeight = Math.round(theme.fontSize * 1.25);
@@ -529,8 +559,9 @@ export class FunnelMark implements LayoutMark {
           this.spec.category,
           this.spec.value,
           frame.rows,
-          (code) => hidden.has(JSON.stringify([frame.id, dictionary[code]])),
+          (code) => hidden.has(JSON.stringify([frame.id, dictionary[code] ?? null])),
           (code) => sums[code] === Number.POSITIVE_INFINITY,
+          keep,
         );
       },
     };

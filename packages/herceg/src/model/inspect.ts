@@ -67,10 +67,11 @@ export interface InspectedPoint {
   /**
    * A layout item's names from the top, as `getItems` gives them: a tree
    * node's path below the whole tree's root (drilled or not), a pie slice's
-   * or a funnel stage's category. Only items of pies, funnels, treemaps,
-   * and sunbursts have them.
+   * or a funnel stage's category (null: the missing category's, where a
+   * field display includes it). Only items of pies, funnels, treemaps, and
+   * sunbursts have them.
    */
-  names?: readonly string[];
+  names?: readonly (string | null)[];
   /**
    * What a row selection holds of the rows behind the point, for a mark of
    * a table its binding reaches through lineage (a bar of groups bound to

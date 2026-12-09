@@ -202,10 +202,10 @@ export class CandlestickMark implements Mark<Frozen<CandlestickSpec>> {
   ): Series[] {
     const { spec, table } = this;
     const positions = this.categorical
-      ? bandIndices(this.rows(), spec.x, bands.x?.keys ?? [], context)
+      ? bandIndices(this.rows(), spec.x, "x", bands.x?.keys ?? [], context)
       : table.numbers(spec.x as never);
     const color = painted(context.paint, spec.rise, "candlestick rise") ?? context.theme.rise;
-    const series = buildSeries(table, this.#split.sources(), positions, key, palette, color);
+    const series = buildSeries(table, this.#split.sources(context), positions, key, palette, color);
     // Its chart's displays, which write its prices.
     for (const s of series) s.fields = context.features?.fields;
     return series;

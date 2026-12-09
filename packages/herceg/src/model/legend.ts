@@ -43,7 +43,8 @@ export function entryOf(
   paint: PaintReader,
 ): LegendEntry | undefined {
   const entry = mark.legendEntry ? mark.legendEntry(s, theme, paint) : { color: s.color };
-  return entry ? { key: s.entry ?? s.key, label: s.entryLabel ?? s.label, ...entry } : undefined;
+  const label = s.entryLabel === undefined ? s.label : (s.entryLabel ?? "–");
+  return entry ? { key: s.entry ?? s.key, label, ...entry } : undefined;
 }
 
 /**
@@ -222,7 +223,7 @@ export interface LegendContent {
    * they list for a mark, and annotations' entries in the paint of their rows.
    */
   features?:
-    | Pick<CompiledFeatures, "domainKeys" | "ownParts" | "ownsKeys" | "labelLooks">
+    | Pick<CompiledFeatures, "domainKeys" | "ownParts" | "ownsKeys" | "labelLooks" | "fields">
     | undefined;
 }
 

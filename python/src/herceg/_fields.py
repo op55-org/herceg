@@ -438,9 +438,12 @@ class FieldDisplay:
     or Intl options: number forms for numbers, time forms for times),
     ``min`` and ``max`` (a number column's bounds, never an axis' domain),
     ``missing`` (the text of missing values, or a dict of their ``text``
-    and ``color``), ``mappings`` (a list of ``hg.Mapping``), ``thresholds``
-    (a number column's ``hg.Thresholds``), and ``link`` (an ``hg.Link``).
-    Each setting also takes False, which resets it.
+    and ``color``), ``include_missing_category`` (a categorical column's
+    rows missing a value take a category of their own: a band, series,
+    legend entry, slice, or panel, written as ``missing`` says, keyed by
+    None and never by its text), ``mappings`` (a list of ``hg.Mapping``),
+    ``thresholds`` (a number column's ``hg.Thresholds``), and ``link`` (an
+    ``hg.Link``). Each setting also takes False, which resets it.
 
     As a rule in a list, ``match`` says which columns it applies to: a
     column's name or an ``hg.Match``; without it, every column. Rules apply
@@ -465,6 +468,7 @@ class FieldDisplay:
     min: float | Reset | None = None
     max: float | Reset | None = None
     missing: str | MappingABC[str, str] | Reset | None = None
+    include_missing_category: bool | None = None
     mappings: Sequence[Mapping | dict[str, Any]] | Reset | None = None
     thresholds: Thresholds | dict[str, Any] | Reset | None = None
     link: Link | dict[str, Any] | Reset | None = None
@@ -502,6 +506,13 @@ class FieldDisplay:
             raise ChartError(
                 "FieldDisplay missing: expected text, a dict of text and color, or False; "
                 f"received {shown(missing)}"
+            )
+        if self.include_missing_category is not None and not isinstance(
+            self.include_missing_category, bool
+        ):
+            raise ChartError(
+                "FieldDisplay include_missing_category: expected True or False; "
+                f"received {shown(self.include_missing_category)}"
             )
         if _given(self.thresholds):
             self.thresholds = _built(self.thresholds, Thresholds, "FieldDisplay thresholds")
@@ -549,7 +560,7 @@ class FieldDisplay:
         """Refuses, for a rule matching kinds and naming no column, settings
         none of its kinds takes, with the first kind's reason."""
         matches = f"this rule matches kind {' or '.join(shown(kind) for kind in kinds)}"
-        for name in ("format", "min", "max", "mappings", "thresholds"):
+        for name in ("format", "min", "max", "include_missing_category", "mappings", "thresholds"):
             misfits = [self._misfit(kind, name) for kind in kinds]
             first = misfits[0]
             if first is not None and all(misfits):
@@ -570,6 +581,8 @@ class FieldDisplay:
                 return "", "give a number format"
         if name in ("min", "max") and kind != "number":
             return "", f"bounds are for numbers; drop {name}"
+        if name == "include_missing_category" and kind != "category":
+            return "", "only categories take a missing category; drop include_missing_category"
         if name == "thresholds" and kind != "number":
             fix = "color categories with mappings" if kind == "category" else "drop thresholds"
             return "", f"thresholds are for number fields; {fix}"
@@ -603,6 +616,7 @@ class FieldDisplay:
             "min": self.min,
             "max": self.max,
             "missing": dict(self.missing) if isinstance(self.missing, MappingABC) else self.missing,
+            "includeMissingCategory": self.include_missing_category,
             "mappings": mappings,
             "thresholds": thresholds,
             "link": link,

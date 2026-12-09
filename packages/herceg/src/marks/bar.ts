@@ -547,6 +547,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       ? bandIndices(
           this.rows(),
           this.#position,
+          this.#horizontal ? "y" : "x",
           (this.#horizontal ? bands.y : bands.x)?.keys ?? [],
           context,
         )
@@ -554,7 +555,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     // A color in CSS syntax the mark draws itself; the feature compiler, others.
     const fill = spec.fill ?? (this.featured ? undefined : ownColor(spec.color, table));
     // Rows the legend hides by value go, as hidden series do (stacks hide by series alone).
-    const built = buildSeries(table, this.#split.sources(), positions, key, palette, fill);
+    const built = buildSeries(table, this.#split.sources(context), positions, key, palette, fill);
     const series = spec.stack ? built : withoutHidden(built, hidden, key, table);
     // Rows facets split into panels stack within their panel (stackPanels):
     // the whole table's stacks let go of their buffers.

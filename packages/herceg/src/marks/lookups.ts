@@ -416,11 +416,15 @@ export function lookups(kit: LookupKit) {
         if (cells) return at >= 0 ? cells.values[at]! : null;
         const key = mark.bandKeys.get(s[axis])?.[at];
         if (key === undefined) return null;
+        // Calendars' bands are keyed by their own names ("weekday:mon"); the
+        // missing category's ("m:", `MISSING_BAND`) by null.
         return key.startsWith("c:")
           ? key.slice(2)
           : key.startsWith("n:")
             ? Number(key.slice(2))
-            : key;
+            : key === "m:"
+              ? null
+              : key;
       };
       // Along each axis: its band, or its cell's span.
       const span = (s: Series, row: number, axis: "x" | "y", scale: PositionScale) => {

@@ -1347,7 +1347,7 @@ export function layered(
         ? (plan.scale.categories ?? []).map((name, k) => ({
             position: plan.scale.map(k),
             value: k,
-            label: plan.texts?.[k] ?? name,
+            label: plan.texts?.[k] ?? name ?? "–",
           }))
         : own.ticks.map((t, k) => ({
             position: own.scale.map(t),
@@ -2139,7 +2139,7 @@ function rebuild(
   layers: Placed[],
   state: AxesState,
   i: number,
-  categories: readonly string[] | undefined,
+  categories: readonly (string | null)[] | undefined,
 ): AxisGuide {
   // The major layer shows what the default axis shows: none where the panel has nothing to label.
   if (guide.ticks.length === 0) layers[0]!.ticks = [];
@@ -2187,7 +2187,7 @@ function beyond(
   state: AxesState,
   i: number,
   plot: Rect,
-  categories: readonly string[] | undefined,
+  categories: readonly (string | null)[] | undefined,
 ): AxisGuide {
   const { styles, surface, measure } = state;
   const above = axis.side === "top";
@@ -2307,7 +2307,7 @@ export function drawn(
   line: StrokePaint | false,
   measure: MeasureText,
   { width }: { readonly width: number },
-  record?: { boxes: LabelBox[]; categories: readonly string[] | undefined },
+  record?: { boxes: LabelBox[]; categories: readonly (string | null)[] | undefined },
 ): GuideItem[] {
   const { side } = placement;
   const across = side === "top" || side === "bottom";

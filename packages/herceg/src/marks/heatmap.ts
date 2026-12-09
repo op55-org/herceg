@@ -506,7 +506,7 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
           ? this.#placedCalendar(context).days!
           : table.numbers(this.#field(axis) as never);
       if (this.#layout) return this.#calendarBands(axis, keys, context);
-      return bandIndices(this.rows(), this.#field(axis), keys, context);
+      return bandIndices(this.rows(), this.#field(axis), axis, keys, context);
     };
     // Its chart's displays, which name it and the ramp and write the cells' values.
     const fields = context.features?.fields;
