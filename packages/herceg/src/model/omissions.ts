@@ -202,6 +202,7 @@ export function readRows(
   wholeRows = true,
 ): SeriesFacts {
   const { along, banded, requires } = reading;
+  const missing = s.features?.points?.missing;
   const across = along === "x" ? "y" : "x";
   const positions = s[along];
   const others = s[across];
@@ -225,7 +226,16 @@ export function readRows(
   let noLow = 0;
   let logLows = 0;
   let facts: SeriesFacts;
-  if (!bandAlong && !bandAcross && !low && !requires && !logPosition && !logValue && !breaks) {
+  if (
+    !bandAlong &&
+    !bandAcross &&
+    !low &&
+    !requires &&
+    !missing &&
+    !logPosition &&
+    !logValue &&
+    !breaks
+  ) {
     const read = plainFacts(s, positions, reading.finite === positions);
     noPosition = read.noPosition;
     noValue = length - read.count - noPosition;
@@ -257,9 +267,10 @@ export function readRows(
         noLow++;
         continue;
       }
-      const lacking = requires?.find(([, column]) => !Number.isFinite(column[row]!));
-      if (lacking) {
-        tally?.add("missing-value", "row", 1, lacking[0]);
+      const lacking =
+        requires?.find(([, column]) => !Number.isFinite(column[row]!))?.[0] ?? missing?.(row);
+      if (lacking !== undefined) {
+        tally?.add("missing-value", "row", 1, lacking);
         continue;
       }
       if (logPosition && at <= 0) logPlace++;

@@ -30,7 +30,7 @@ import {
 import { stackTracks, type TrackRequest } from "../layout/tracks.ts";
 import { Polyline } from "../lod/polyline.ts";
 import type { DrawnMark } from "../marks/drawn.ts";
-import { markKey } from "../marks/hidden.ts";
+import { hiddenRows, markKey } from "../marks/hidden.ts";
 import {
   isLayoutMark,
   type LayoutFrame,
@@ -262,6 +262,7 @@ function lostRows(
   id: MarkKey,
   series: readonly Series[],
   shown: (key: string) => boolean,
+  visibility: Iterable<string>,
   drawn: ((row: number) => boolean) | undefined,
   facet: Facet | undefined,
   tally: Tally,
@@ -288,11 +289,13 @@ function lostRows(
     const split = category(reading.split) ? table.categories(reading.split) : undefined;
     const hides = split?.dictionary.map((name) => !shown(seriesKey(id, name)));
     const hidden = !split && series.length > 0 && !series.some((s) => shown(s.key));
+    const byValue = hiddenRows(visibility, id, table);
     const codes = fields.map((field) => table.categories(field).codes);
     const missing = new Uint32Array(fields.length);
     for (let k = 0; k < length && !hidden; k++) {
       const row = rows.positions ? rows.positions[k]! : k;
-      if (inSeries[row] || (drawn && !drawn(row)) || hides?.[split!.codes[row]!]) continue;
+      if (inSeries[row] || (drawn && !drawn(row)) || hides?.[split!.codes[row]!] || byValue?.(row))
+        continue;
       const at = codes.findIndex((field) => field[row]! < 0);
       if (at >= 0) missing[at]!++;
     }
@@ -324,16 +327,14 @@ interface PanelMark {
 
 /** What the marks left out and their series' facts (see `ChartModel.omissions`), and what they were read at. */
 interface Tallied {
-  config: ChartConfig;
   key: string;
   tallies: Map<ChartMark, Tally>;
   facts: Map<string, SeriesFacts>;
 }
 
-/** What the omission caption read the marks left out: its sentences and counts, of `config`, read `at`. */
+/** What the omission caption read the marks left out: its sentences and counts, read `at`. */
 interface CaptionRead {
   at: number;
-  config: ChartConfig;
   sentences: string[];
   marks: MarkOmissions[];
 }
@@ -1727,7 +1728,7 @@ export class ChartModel {
       const known = this.#captionRead;
       const held =
         this.captionHold > 0 &&
-        known?.config === this.#config &&
+        known !== undefined &&
         performance.now() - known.at < this.captionHold;
       const read = held ? known : this.#readCaption();
       const laid = lay(
@@ -1771,7 +1772,6 @@ export class ChartModel {
   #readCaption(): CaptionRead {
     const read = {
       at: 0,
-      config: this.#config,
       sentences: this.omissionText(),
       marks: this.omissions(),
     };
@@ -4167,11 +4167,11 @@ export class ChartModel {
       ]),
     ]);
     const known = this.#tallied;
-    if (known?.config === config && known.key === key) return known;
+    if (known?.key === key) return known;
     const tallies = new Map<ChartMark, Tally>();
     const tallyOf = (mark: ChartMark) =>
       tallies.get(mark) ?? tallies.set(mark, new Tally()).get(mark)!;
-    const facts = new Map<string, SeriesFacts & { mark: Mark }>();
+    const facts = new Map<string, SeriesFacts>();
     // A mark drawing all its rows in several panels (one facets do not
     // split) reads them once; where those panels' scales differ, each
     // counts what it leaves out, naming itself.
@@ -4222,7 +4222,7 @@ export class ChartModel {
         if (!fresh.has(s)) return;
         const before = facts.get(s.key);
         if (!before) {
-          facts.set(s.key, { ...read, mark });
+          facts.set(s.key, read);
           return;
         }
         before.count += read.count;
@@ -4249,7 +4249,10 @@ export class ChartModel {
       const drawn = this.#featured?.of(mark)?.drawn;
       // Facets read rows only where their panels hold fewer than the series do.
       const split = facet?.splits(mark) && series.some((s) => s.length > (placed.get(s.key) ?? 0));
-      lostRows(mark, id, series, shown, drawn, split ? facet : undefined, tally);
+      const hidden =
+        (mark.spec.panel !== undefined && config.panels?.snapshot(this.hidden, mark.spec.panel)) ||
+        this.hidden;
+      lostRows(mark, id, series, shown, hidden, drawn, split ? facet : undefined, tally);
     }
     // A layout mark's rows facets place in no panel (what panels lay out,
     // they count), of the items the legend shows.
@@ -4267,7 +4270,7 @@ export class ChartModel {
             tallyOf(mark),
           );
         }
-    this.#tallied = { config, key, tallies, facts };
+    this.#tallied = { key, tallies, facts };
     return this.#tallied;
   }
 

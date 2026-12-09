@@ -1040,8 +1040,7 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
       finite(this.#sizeField) &&
       finite(this.#toneField) &&
       finite(this.#opacityField) &&
-      (looks?.color?.(row) ?? 0) >= 0 &&
-      !Number.isNaN(looks?.opacity?.(row))
+      looks?.missing?.(row) === undefined
     );
   }
 

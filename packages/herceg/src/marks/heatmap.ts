@@ -29,7 +29,6 @@ import {
   bandOf,
   boundedCells,
   cellsAt,
-  distinct,
   heldCells,
   placeCells,
   stepCell,
@@ -300,6 +299,8 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
   readonly #axes: { x: PlacedCells[]; y: PlacedCells[] } = { x: [], y: [] };
   /** The x cells each series was drawn on, for summaries, which have no scale to say which. */
   readonly #drawnOn = new WeakMap<Series, AxisCells>();
+  /** Every x policy a series draws under: repeated panels share a ramp over all their eligible cells. */
+  readonly #extentAxes = new WeakMap<Series, Set<AxisCells>>();
   /** The breaks of its chart's time x (`BandContext.breaks`), which cells along it leave out. */
   #breaks: Breaks | undefined;
   /** The first and last cell along each axis that a facet panel's rows hold, by the rows. */
@@ -309,11 +310,6 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
   };
   /** Each x cell's lowest and highest y cell, by the rows they are of (or the whole x cell array). */
   readonly #columns = new WeakMap<object, Columns>();
-  /**
-   * With `reduce: "sum"`, the extent of the sums of each series' cells, by
-   * its rows (a facet panel's) or, for a whole table's, its x positions.
-   */
-  readonly #sums = new WeakMap<object, Sums>();
   /**
    * The extent of sums facet panels share, over every panel's (see
    * `splitPanels`), by the series facets split and their panels' rows.
@@ -649,6 +645,14 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
   xExtent(series: readonly Series[], log: boolean, breaks?: Breaks) {
     if (this.#banded.x) return undefined;
     const cells = this.#axisCells("x", breaks, series[0], log);
+    // Extents and legends precede painting: remember this mark's effective
+    // panel policy now, rather than falling back to the chart's time breaks.
+    for (const s of series) {
+      this.#drawnOn.set(s, cells);
+      const axes = this.#extentAxes.get(s) ?? new Set<AxisCells>();
+      axes.add(cells);
+      this.#extentAxes.set(s, axes);
+    }
     return unionExtent(series.map((s) => this.#heldExtent(cells, "x", s)));
   }
 
@@ -806,22 +810,35 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
       if (index.length === s.length) continue;
       const { values, rows, length } = s;
       const [columns, lines] = [across.ordinals, down.ordinals];
-      // Why a row has no place along `axis`, in the order rows are tested.
-      const unplaced = (axis: "x" | "y", row: number) => {
-        const field = this.#field(axis);
+      // Raw places and required values are tested before scale eligibility:
+      // an ordinal may be masked by a break even when its color is missing.
+      const unavailable = (axis: "x" | "y", row: number) => {
         const at = s[axis][row]!;
-        if (this.#banded[axis]) tally.add("missing-category", "row", 1, field);
-        else if (!Number.isFinite(at) || !this.shows(s, row))
-          tally.add("missing-value", "row", 1, field);
-        else if (frame[axis].breaks?.hides(at)) tally.add("time-break", "row", 1);
-        else tally.add("non-positive-log", "row", 1, field);
+        if (this.#banded[axis]) return !(at >= 0);
+        const upper = this.spec[`${axis}2`];
+        const high = upper === undefined ? undefined : this.table.numbers(upper as never)[row]!;
+        return (
+          !Number.isFinite(at) || (high !== undefined && !(Number.isFinite(high) && high > at))
+        );
+      };
+      const unplaced = (axis: "x" | "y", row: number) => {
+        if (frame[axis].breaks?.hides(s[axis][row]!)) tally.add("time-break", "row", 1);
+        else tally.add("non-positive-log", "row", 1, this.#field(axis));
       };
       let noColor = 0;
       for (let k = 0; k < length; k++) {
         const row = rows === undefined ? k : rows[k]!;
-        if (!(columns[row]! >= 0)) unplaced("x", row);
-        else if (!(lines[row]! >= 0)) unplaced("y", row);
+        const absent = unavailable("x", row) ? "x" : unavailable("y", row) ? "y" : undefined;
+        if (absent)
+          tally.add(
+            this.#banded[absent] ? "missing-category" : "missing-value",
+            "row",
+            1,
+            this.#field(absent),
+          );
         else if (!Number.isFinite(values[row]!)) noColor++;
+        else if (!(columns[row]! >= 0)) unplaced("x", row);
+        else if (!(lines[row]! >= 0)) unplaced("y", row);
       }
       tally.add("missing-value", "row", noColor, this.spec.color);
     }
@@ -909,17 +926,20 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
    * (but "mean") values combined away. With facets, of every panel's.
    */
   #valueExtent(s: Series): readonly [number, number] | undefined {
-    const shared = this.#shared.get(s.rows ?? s);
+    const shared = this.#shared.get(s) ?? (s.rows && this.#shared.get(s.rows));
     if (shared?.revision === this.rows().revision) return shared.extent ?? undefined;
-    return (this.spec.reduce === "sum" ? this.#sumsOf(s) : this.#cellExtent(s)) ?? undefined;
+    const axes = this.#extentAxes.get(s);
+    return axes
+      ? unionExtent([...axes].map((cells) => this.#cellExtent(s, cells) ?? undefined))
+      : (this.#cellExtent(s) ?? undefined);
   }
 
   /**
-   * The extent of the cells of `s` (but sums), on every band of the
+   * The extent of the reduced cells of `s`, on every band of the
    * chart's and every cell along a number or time axis: the cells drawn,
    * which charts reading them as they stream patch rather than build.
    */
-  #cellExtent(s: Series): readonly [number, number] | null {
+  #cellExtent(s: Series, xCells?: AxisCells): readonly [number, number] | null {
     const whole = (axis: "x" | "y"): ResolvedAxis =>
       this.#banded[axis]
         ? {
@@ -928,7 +948,9 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
             places: undefined,
             count: this.bandKeys.get(s[axis])?.length ?? 0,
           }
-        : this.resolve(s, axis);
+        : axis === "x" && xCells
+          ? { cells: xCells, ordinals: xCells.cells, places: undefined, count: xCells.length }
+          : this.resolve(s, axis);
     const cells = this.cellsOf(s, whole("x"), whole("y"));
     const rows = this.rows();
     // Every row of the table in a cell of its own: the field's extent,
@@ -939,38 +961,6 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
       return this.#extent.extent;
     }
     return extentOfCells(cells);
-  }
-
-  /** The extent of the sums of the cells of `s`, kept while the mark's rows and its positions are. */
-  #sumsOf(s: Series): readonly [number, number] | null {
-    const key = s.rows ?? s.x;
-    const { revision } = this.rows();
-    const found = this.#sums.get(key);
-    const breaks = this.#breaks;
-    if (
-      found?.revision === revision &&
-      found.x === s.x &&
-      found.y === s.y &&
-      found.breaks === breaks
-    )
-      return found.extent;
-    // The series' rows that have a cell: with a value, a band (not a missing
-    // category), out of the x axis' breaks, and between edges a usable pair of them.
-    const { rows } = s;
-    const n = rows ? rows.length : s.length;
-    const [x, y, values] = [new Float64Array(n), new Float64Array(n), new Float64Array(n)];
-    for (let k = 0; k < n; k++) {
-      const row = rows ? rows[k]! : k;
-      const has =
-        (!this.#banded.x || s.x[row]! >= 0) &&
-        (!this.#banded.y || s.y[row]! >= 0) &&
-        !breaks?.hides(s.x[row]!) &&
-        this.shows(s, row);
-      [x[k], y[k], values[k]] = [s.x[row]!, s.y[row]!, has ? s.values[row]! : Number.NaN];
-    }
-    const extent = sumExtent(x, y, values);
-    this.#sums.set(key, { revision, x: s.x, y: s.y, breaks, extent });
-    return extent;
   }
 
   /**
@@ -985,11 +975,10 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
     for (const panel of panels) for (const s of panel) if (s.rows) this.#splits.set(s.rows, buffer);
     // A domain given leaves the cells' values unread.
     if (this.spec.colorDomain) return;
-    const sums = this.spec.reduce === "sum";
     let [min, max] = [Infinity, -Infinity];
     for (const panel of panels)
       for (const s of panel) {
-        const extent = sums ? this.#sumsOf(s) : this.#cellExtent(s);
+        const extent = this.#cellExtent(s);
         if (extent) [min, max] = [Math.min(min, extent[0]), Math.max(max, extent[1])];
       }
     const shared = {
@@ -1762,36 +1751,6 @@ export function crowdedIn(index: CellIndex): number {
     if (to - from > 1) crowded++;
   });
   return crowded;
-}
-
-/** The least and greatest sum of the values of the rows sharing a place (`x` and `y`). */
-function sumExtent(
-  x: NumericArray,
-  y: NumericArray,
-  values: NumericArray,
-): readonly [number, number] | null {
-  const [xs, columns] = distinct(x);
-  const [ys, lines] = distinct(y);
-  const index = new CellIndex(columns, lines, values, xs.length, ys.length);
-  const sums = combine(index, "sum").values;
-  let [min, max] = [Infinity, -Infinity];
-  index.forEachRun((_c, _r, _from, to) => {
-    // Sums past the largest doubles are no value, as their cells draw none.
-    const value = sums[index.rowOf(index.positionAt(to - 1))]!;
-    if (!Number.isFinite(value)) return;
-    if (value < min) min = value;
-    if (value > max) max = value;
-  });
-  return min <= max ? [min, max] : null;
-}
-
-/** The extent of the sums of a series' cells, as of its table version and positions. */
-interface Sums {
-  revision: string;
-  x: NumericArray;
-  y: NumericArray;
-  breaks: Breaks | undefined;
-  extent: readonly [number, number] | null;
 }
 
 export interface ResolvedAxis {
