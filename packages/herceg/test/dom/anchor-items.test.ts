@@ -73,6 +73,18 @@ describe("anchors' rows", () => {
     expectAsResolved(wide, sales, ['["w","sales","N"]', '["w","cost","S"]', '["w","profit","N"]']);
   });
 
+  it("keeps null series distinct from the literal null category in bar references", () => {
+    const rows = new Table({ x: ["A", "B"], g: [null, "null"], v: [1, 2] });
+    const bars = bar(rows, { id: "b", x: "x", y: "v", series: "g" }) as unknown as Mark;
+    expectAsResolved(bars, rows, [
+      '["b",null,"A"]',
+      '["b","null","B"]',
+      '["b",null,"B"]',
+      '["b","absent","A"]',
+      '["b",3,"A"]',
+    ]);
+  });
+
   it("are those the resolver names, for a wide line's items keyed by a field", () => {
     const rows = new Table({ t: [1, 2, 3], auth: [5, 6, 7], api: [1, 2, 3] });
     const lines = line(rows, {

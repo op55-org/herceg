@@ -181,6 +181,8 @@ export type { InspectionMode };
 export interface MarkSeries {
   mark: Mark;
   series: Series[];
+  /** Repeated marks resolve missing-band eligibility on each destination scale. */
+  inPanel?: ((panel: string) => Series[]) | undefined;
   rows?: RowParts | undefined;
 }
 

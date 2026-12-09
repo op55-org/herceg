@@ -757,24 +757,16 @@ export class Splitter {
       panels = panels.flatMap((panel) =>
         values.map((value) => ({ key: "", values: [...panel.values, value] })),
       );
-    // A panel of one field is keyed by its value, the missing category's
-    // by `[null]`, as a grid keys its panels: a category of that name is
-    // refused beside it rather than share its key.
+    // Single strings keep their keys unless they start with the tuple tag.
+    // Escaping those strings makes every key distinct from the null tuple,
+    // including strings that already look like escaped keys.
     for (const panel of panels) {
       const [value] = panel.values;
       panel.key =
-        panel.values.length === 1 && value !== null ? value! : JSON.stringify(panel.values);
+        panel.values.length === 1 && value !== null && !value!.startsWith("[")
+          ? value!
+          : JSON.stringify(panel.values);
     }
-    if (
-      this.fields.length === 1 &&
-      dimensions[0]!.includes(null) &&
-      dimensions[0]!.includes("[null]")
-    )
-      throw new ChartError({
-        code: "invalid-option",
-        path: "facet",
-        message: `facet: field "${this.fields[0]}" holds the category "[null]", which would name its missing category's panel too; rename it, or drop includeMissingCategory`,
-      });
     this.#panels = dimensions.some((values) => values.length === 0) ? [] : panels;
   }
 

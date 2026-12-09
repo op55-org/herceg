@@ -3,7 +3,6 @@ import type { RowView } from "../data/row-view.ts";
 import type { CategoryField, NumericField, PositionField, Schema, Table } from "../data/table.ts";
 import { areaDrawing } from "../draw/area.ts";
 import type { Breaks } from "../lod/m4.ts";
-import type { RangeIndex } from "../lod/minmax-index.ts";
 import type { Polyline } from "../lod/polyline.ts";
 import { asksFeatures, type MarkFeatures } from "../model/features.ts";
 import type { AreaGeometry, Geometry } from "../scene/scene.ts";
@@ -45,6 +44,7 @@ import {
   checkItemKey,
   type Frame,
   frozen,
+  keepsMissing,
   type MARK,
   type Mark,
   type MarkKey,
@@ -365,8 +365,10 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
   /** For bands split by a series field. */
   readonly #bandSplit: SeriesSplitter | undefined;
   readonly #stack: RowStack;
-  /** Indexes of each stacked layer's edges, by series key, for long stacks of fields. */
-  #stackIndexes = new Map<string, { top: RangeIndex; bottom: RangeIndex | undefined }>();
+  // Missing positions can be kept in one copy and absent in another.
+  // Separate caches keep their buffers alive without restacking each frame.
+  #missingStack: RowStack | undefined;
+  #missingUnion: UnionStack | undefined;
   /** Series of a series field stack on the positions of all of them. */
   readonly #union: UnionStack | undefined;
   /** Owned panel buffers, keyed by the chart's facet planner. */
@@ -410,24 +412,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     if (typeof spec.series === "string") requireField(table, spec.series, CATEGORY, "area series");
     const series = seriesOf(spec, table, "fill");
     this.featured = asksFeatures(spec, FEATURES, table, series);
-    this.#stack = new RowStack("area", {
-      indexed: true,
-      ...(typeof this.#stacking.mode === "string" && {
-        offset: {
-          fill: this.#stacking.mode === "fill",
-          global: this.#stacking.mode === "wiggle" || this.#stacking.order === "inside-out",
-          resolve: (tops, bases, positions, totals) =>
-            offsetLayers(
-              tops,
-              bases,
-              this.#stacking.mode!,
-              this.#stacking.order,
-              positions,
-              totals,
-            ),
-        },
-      }),
-    });
+    this.#stack = this.#newStack();
     if (
       spec.strokeWidth !== undefined &&
       !(spec.strokeWidth >= 0 && Number.isFinite(spec.strokeWidth))
@@ -605,7 +590,16 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
       if (orient === "y")
         [s.x, s.y, s.x0, s.y0, s.ySorted, s.sorted] = [s.y, s.x, s.y0, undefined, s.sorted, false];
     }
-    if (this.#split) this.#stackSeries(series, positions, hidden, split, bands[orient]?.keys);
+    if (this.#split)
+      this.#stackSeries(
+        series,
+        positions,
+        hidden,
+        split,
+        bands[orient]?.keys,
+        banded &&
+          (!!context?.reserves?.[orient] || keepsMissing(context?.features, table, position)),
+      );
     // Areas over categories run through their rows in band order.
     if (banded) {
       for (const s of series) {
@@ -616,6 +610,27 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
       }
     }
     return series;
+  }
+
+  #newStack(): RowStack {
+    return new RowStack("area", {
+      indexed: true,
+      ...(typeof this.#stacking.mode === "string" && {
+        offset: {
+          fill: this.#stacking.mode === "fill",
+          global: this.#stacking.mode === "wiggle" || this.#stacking.order === "inside-out",
+          resolve: (tops, bases, positions, totals) =>
+            offsetLayers(
+              tops,
+              bases,
+              this.#stacking.mode!,
+              this.#stacking.order,
+              positions,
+              totals,
+            ),
+        },
+      }),
+    });
   }
 
   /** How a series field's stack counts layers without rows, where it stands, and where it breaks. */
@@ -630,17 +645,21 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     positions: NumericArray,
     hidden: ReadonlySet<string>,
     split: boolean,
-    places?: object,
+    places: object | undefined,
+    missing: boolean,
   ): void {
     if (this.#union) {
+      if (missing)
+        this.#missingUnion ??= new UnionStack(this.#stacking.mode!, this.#stacking.order);
+      const union = missing ? this.#missingUnion! : this.#union;
       // Rows facets split into panels stack within their panel
       // (stackPanels), and an empty table has nothing to stack: the stack
       // of the whole table lets go of its buffers.
       if (split || series.length === 0) {
-        this.#union.clear();
+        union.clear();
         return;
       }
-      const stack = this.#union.update(
+      const stack = union.update(
         stackedRows(this.rows()),
         positions,
         series[0]!.values,
@@ -662,7 +681,9 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
       const source = offset ? series[0] : undefined;
       let kept = source && this.#features?.kept?.(source);
       if (kept?.length === source?.length) kept = undefined;
-      const layers = this.#stack.update(
+      if (missing) this.#missingStack ??= this.#newStack();
+      const stack = missing ? this.#missingStack! : this.#stack;
+      const layers = stack.update(
         viewed ? stackedRows(rows) : this.table,
         series.map((s, i) => (shown[i] ? s.values : undefined)),
         shown.map(Number).join(""),
@@ -672,13 +693,12 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
         places,
         kept ?? (viewed ? rows.positions : undefined),
       );
-      this.#stackIndexes.clear();
       series.forEach((s, i) => {
         s.stackIndex = layers.order?.indexOf(i) ?? i;
         s.stackTotals = layers.totals;
         this.#stand(s, layers.tops[i]!, layers.bases[i]);
         const indexes = layers.indexes?.[i];
-        if (indexes) this.#stackIndexes.set(s.key, indexes);
+        if (indexes) s.stackIndexes = indexes;
       });
     }
   }
@@ -752,7 +772,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
         const stacked = source.edges
           ? source.edges.indexes
           : s.rows === undefined
-            ? this.#stackIndexes.get(s.key)
+            ? s.stackIndexes
             : undefined;
         const top = stacked?.top ?? this.#indexes.index(this.table, s);
         return [
@@ -974,7 +994,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
       // own; bands scan, as do a panel's copies of its points, renumbered.
       const { edges } = visible[i]!;
       const copied = copiesPoints(visible[i]!, frame, orient, !layered);
-      const indexes = copied ? undefined : edges ? edges.indexes : this.#stackIndexes.get(s.key);
+      const indexes = copied ? undefined : edges ? edges.indexes : s.stackIndexes;
       const both = indexes?.bottom && { top: indexes.top, bottom: indexes.bottom };
       // On a log axis, a stack's edges at zero run along the plot's bottom.
       const top = stacked && log ? atLow(s.y, low, at, s.key, "log-top") : s.y;

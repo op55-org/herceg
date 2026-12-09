@@ -68,7 +68,9 @@ hg.Chart(load, facet="site", facet_columns=1, facet_header=False, facet_gap=1, y
   headers take: pixels, or `{ row, column }` (Python `(row, column)`);
   panels are spaced to their labels by default.
 - **Keys.** Panels are keyed by their value, or in a grid by both as a JSON
-  array (`["North","A"]`), which inspections report as `panel`.
+  array (`["North","A"]`), which inspections report as `panel`. A single
+  missing value uses `[null]`; string values starting with `[` are escaped
+  as a one-string JSON array, so every category has its own key.
 - **Interaction.** Pointer, brush, and zoom act on the scales of the panel
   they start in; panels sharing them follow. Up and Down move the keyboard
   between series and on to the next panel.

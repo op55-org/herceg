@@ -35,6 +35,31 @@ function reported(options: Omit<StaticOptions, "width" | "height">) {
 }
 
 describe("what a chart leaves out", () => {
+  it.each(["line", "bar"] as const)(
+    "%s: reserved positions leave missing split and facet fields accountable",
+    (type) => {
+      const t = table({ x: category(["A", null]), g: category(["one", null]), v: [1, 2] });
+      const marks = (series: "g" | "x" | false) => [
+        type === "line" ? line(t, { x: "x", y: "v", series }) : bar(t, { x: "x", y: "v", series }),
+      ];
+      for (const split of ["g", "x"] as const) {
+        for (const faceted of [false, true]) {
+          const { report } = reported({
+            x: { domain: ["A", null] },
+            facet: faceted ? facet(split) : undefined,
+            marks: marks(faceted ? false : split),
+          });
+          expect(report.marks, `${split}, facet: ${faceted}`).toEqual([
+            {
+              mark: 0,
+              omissions: [{ reason: "missing-category", unit: "row", count: 1, field: split }],
+            },
+          ]);
+        }
+      }
+    },
+  );
+
   it("bars: a row without a category is out of the count, the range, and the last value", () => {
     // The missing category's row holds the largest and the last value.
     const t = table({ g: category(["A", "B", null]), v: [1, 2, 9] });

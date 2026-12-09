@@ -573,8 +573,11 @@ export class Panels implements PanelLayout {
         return [parent === undefined ? label : `${label}, inset of ${labels[parent]}`];
       }),
       dimensions: [],
-      panels: members.map((drawn) =>
-        base.map(({ mark, series }, m) => ({ mark, series: drawn[m] ? series : [] })),
+      panels: members.map((drawn, p) =>
+        base.map(({ mark, series, inPanel }, m) => ({
+          mark,
+          series: drawn[m] ? (inPanel?.(this.list[p]!.id) ?? series) : [],
+        })),
       ),
       members,
       all: [...base],
@@ -645,7 +648,8 @@ export class Panels implements PanelLayout {
    * null, reserving the missing category's band there (see
    * `BandContext.reserves`): the list of any subplot sharing that instance
    * of it under `scope`, as each subplot sets it over the chart's (`chart`);
-   * for marks repeated in every subplot, any subplot's.
+   * for the union of a repeated mark's series, any subplot's. Panel copies
+   * resolve their own eligibility before their bands are collected.
    */
   reserves(
     axis: "x" | "y",

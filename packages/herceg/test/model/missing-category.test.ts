@@ -29,6 +29,8 @@ import { panels } from "../../src/model/panels.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG, type StaticOptions } from "../../src/render/static.ts";
 import type { ArcGeometry, PointGeometry, RectGeometry, Scene } from "../../src/scene/scene.ts";
+import { positionOf } from "../helpers/keyboard.ts";
+import { panelSeries } from "../helpers/scales.ts";
 
 const size = { width: 480, height: 300 };
 const desc = (svg: string) => svg.match(/<desc[^>]*>([\s\S]*?)<\/desc>/)?.[1] ?? "";
@@ -537,13 +539,35 @@ describe("panels of a missing category", () => {
     ]);
   });
 
-  it("refuses a category named as the missing category's panel", () => {
-    const named = table({ x: [1, 2], g: category(["[null]", null]), v: [1, 2] });
-    expect(() =>
-      build({ fields: KEEP, facet: facet("g"), marks: [line(named, { x: "x", y: "v" })] }),
-    ).toThrow(
-      'facet: field "g" holds the category "[null]", which would name its missing category\'s panel too; rename it, or drop includeMissingCategory',
+  it("keeps missing facet panels apart from every escaped string identity", () => {
+    const values = ["[null]", '["[null]"]', "", "null", null];
+    const named = table({
+      x: values.map((_, i) => i),
+      g: category(values),
+      v: values.map((_, i) => i + 1),
+    });
+    const { model, scene } = build(
+      { fields: KEEP, facet: facet("g"), marks: [bar(named, { x: "x", y: "v" })] },
+      900,
+      1800,
     );
+    const keys = model.panels().map((p) => p.key);
+    expect(new Set(keys).size).toBe(values.length);
+    expect(keys).toEqual([
+      JSON.stringify([values[0]]),
+      JSON.stringify([values[1]]),
+      "",
+      "null",
+      "[null]",
+    ]);
+    for (const [i, key] of keys.entries()) {
+      const series = panelSeries(model, key)[0]!;
+      expect(Array.from(series.rows!)).toEqual([i]);
+      const found = positionOf(model, series.key, 0, key)!;
+      expect(found.panel).toBe(key);
+      const rects = scene.panels[i]!.marks.filter((m): m is RectGeometry => m.kind === "rect");
+      expect(rects.reduce((n, r) => n + r.count, 0)).toBe(1);
+    }
   });
 
   it("give each panel's own band scale the missing band only where the panel draws it", () => {

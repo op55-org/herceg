@@ -1450,12 +1450,12 @@ interface Ordinal extends BandList {
 
 /**
  * Ordinals by rows and field, each with the revision of the rows and
- * whether it gives the missing category a band (`keep`), which it was made for.
+ * missing-category policy: separate maps retain both policies across panel copies.
  */
-const ordinals = new WeakMap<
-  object,
-  Map<string, { revision: string; keep: boolean; ordinal: Ordinal }>
->();
+const ordinals: readonly WeakMap<object, Map<string, { revision: string; ordinal: Ordinal }>>[] = [
+  new WeakMap(),
+  new WeakMap(),
+];
 
 /**
  * What caches of bands are kept by: a table, for every row of it, which marks
@@ -1470,15 +1470,16 @@ function rowsKey(rows: MarkRows): object {
  * per policy for the missing category (`keep`).
  */
 function cachedOrdinal(rows: MarkRows, key: string, compute: () => Ordinal, keep = false): Ordinal {
-  let byField = ordinals.get(rowsKey(rows));
+  const cache = ordinals[+keep]!;
+  let byField = cache.get(rowsKey(rows));
   if (!byField) {
     byField = new Map();
-    ordinals.set(rowsKey(rows), byField);
+    cache.set(rowsKey(rows), byField);
   }
   const cached = byField.get(key);
-  if (cached && cached.revision === rows.revision && cached.keep === keep) return cached.ordinal;
+  if (cached && cached.revision === rows.revision) return cached.ordinal;
   const result = compute();
-  byField.set(key, { revision: rows.revision, keep, ordinal: result });
+  byField.set(key, { revision: rows.revision, ordinal: result });
   return result;
 }
 
@@ -1604,10 +1605,10 @@ export function categoryBands(
 
 // Keyed weakly by the axis' key list (one per chart while its bands are
 // unchanged), so charts sharing a table do not evict each other's mappings.
-const indexCache = new WeakMap<
+const indexCaches: readonly WeakMap<
   readonly string[],
-  WeakMap<object, Map<string, { revision: string; keep: boolean; indices: Int32Array }>>
->();
+  WeakMap<object, Map<string, { revision: string; indices: Int32Array }>>
+>[] = [new WeakMap(), new WeakMap()];
 
 /**
  * Each row's band index on axis `axis`, whose band keys are `keys` (which
@@ -1664,10 +1665,11 @@ function indicesOf(
   keep: boolean,
   ownBands: (keep: boolean) => Ordinal,
 ): Int32Array {
-  let byRows = indexCache.get(keys);
+  const cache = indexCaches[+keep]!;
+  let byRows = cache.get(keys);
   if (!byRows) {
     byRows = new WeakMap();
-    indexCache.set(keys, byRows);
+    cache.set(keys, byRows);
   }
   let byField = byRows.get(rowsKey(rows));
   if (!byField) {
@@ -1675,7 +1677,7 @@ function indicesOf(
     byRows.set(rowsKey(rows), byField);
   }
   const cached = byField.get(field);
-  if (cached && cached.revision === rows.revision && cached.keep === keep) return cached.indices;
+  if (cached && cached.revision === rows.revision) return cached.indices;
   const own = ownBands(keep);
   const position = new Map(keys.map((key, index) => [key, index]));
   const remap = Int32Array.from(own.keys, (key) => position.get(key) ?? -1);
@@ -1687,7 +1689,7 @@ function indicesOf(
     for (let i = 0; i < indices.length; i++)
       indices[i] = own.own[i]! >= 0 ? remap[own.own[i]!]! : -1;
   }
-  byField.set(field, { revision: rows.revision, keep, indices });
+  byField.set(field, { revision: rows.revision, indices });
   return indices;
 }
 

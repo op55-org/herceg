@@ -271,6 +271,8 @@ function lostRows(
   facet: Facet | undefined,
   tally: Tally,
   keeps: (table: Table, field: string) => boolean,
+  reserves: BandContext["reserves"],
+  positionOnly = false,
 ): void {
   const rows = mark.rows?.();
   if (!rows) return;
@@ -282,7 +284,8 @@ function lostRows(
   const category = (field: string | false | undefined): field is string =>
     categorical(field) && !keeps(table, field);
   const band = reading.banded[reading.along] && reading.position;
-  const fields = [band, reading.split].filter(category);
+  const missingBand = !reserves?.[reading.along] && category(band) ? band : undefined;
+  const fields = (positionOnly ? [missingBand] : [missingBand, reading.split]).filter(category);
   // Each row of a wide mark is in every series; rows the legend hides by
   // a value are in their series as they were before (`unhidden`).
   const all = (reading.wide ? series.slice(0, 1) : series).map((s) => s.unhidden ?? s);
@@ -304,6 +307,8 @@ function lostRows(
     for (let k = 0; k < length && !hidden; k++) {
       const row = rows.positions ? rows.positions[k]! : k;
       const code = split ? split.codes[row]! : 0;
+      // A split lost before any panel is accounted for once by the union.
+      if (positionOnly && code < 0 && !keeps(table, reading.split!)) continue;
       const off = hides?.[code < 0 ? hides.length - 1 : code];
       if (inSeries[row] || (drawn && !drawn(row)) || off || byValue?.(row)) continue;
       const at = codes.findIndex((field) => field[row]! < 0);
@@ -325,7 +330,7 @@ function lostRows(
     tally,
     keeps,
     // A band's field is tested first, as above.
-    category(band) ? band : undefined,
+    missingBand,
   );
 }
 
@@ -1439,10 +1444,10 @@ export class ChartModel {
           }
         : (key, label, color) => this.#palette(key, label, own(color));
       if (features) palette = features.palette(palette);
-      const resolve = () => {
+      const { panel } = mark.spec;
+      const resolve = (destination = panel) => {
         let moved = false;
         // A subplot's mark leaves out what its panel's legend hides there.
-        const { panel } = mark.spec;
         const used =
           (panel !== undefined && this.#config.panels?.snapshot(hidden, panel)) || hidden;
         const series = mark.series(
@@ -1450,7 +1455,7 @@ export class ChartModel {
           palette,
           used,
           bands,
-          reserves ? { ...context, reserves: reserves(panel) } : context,
+          reserves ? { ...context, reserves: reserves(destination) } : context,
           layout?.splits(mark),
         );
         for (const s of series) {
@@ -1471,10 +1476,17 @@ export class ChartModel {
         }
         return { series, moved };
       };
-      let { series, moved } = resolve();
-      // A series whose rows say it stands for something hidden, or no longer, is resolved again.
-      if (moved) ({ series } = resolve());
-      return { mark, series };
+      const inPanel = (panel = mark.spec.panel) => {
+        let { series, moved } = resolve(panel);
+        // A series whose rows say it stands for something hidden is resolved again.
+        if (moved) ({ series } = resolve(panel));
+        return series;
+      };
+      return {
+        mark,
+        series: inPanel(),
+        ...(reserves && mark.spec.panel === "*" && { inPanel }),
+      };
     });
   }
 
@@ -4206,6 +4218,8 @@ export class ChartModel {
     ]);
     const known = this.#tallied;
     if (known?.key === key) return known;
+    const reserves = this.#reserves(this.#bands);
+    const keeps = (table: Table, field: string) => keepsMissing(this.#featured, table, field);
     const tallies = new Map<ChartMark, Tally>();
     const tallyOf = (mark: ChartMark) =>
       tallies.get(mark) ?? tallies.set(mark, new Tally()).get(mark)!;
@@ -4214,10 +4228,27 @@ export class ChartModel {
     // split) reads them once; where those panels' scales differ, each
     // counts what it leaves out, naming itself.
     const scales = new Map<Mark, Set<string>>();
-    for (const { mark, frame } of this.#panelMarks)
+    const policies = new Map<Mark, Set<string>>();
+    for (const { mark, frame } of this.#panelMarks) {
+      const reading = readingOf(mark);
+      const reserved = reserves?.(frame.panel);
+      const kept = (["x", "y"] as const)
+        .map((axis) => {
+          const field = axis === reading.along ? reading.position : reading.value;
+          return +(
+            reading.banded[axis] &&
+            !!(reserved?.[axis] || (mark.table && field && keeps(mark.table, field)))
+          );
+        })
+        .join("");
+      (policies.get(mark) ?? policies.set(mark, new Set()).get(mark)!).add(kept);
       (scales.get(mark) ?? scales.set(mark, new Set()).get(mark)!).add(
-        `${frame.x.type} ${frame.y.type}`,
+        `${frame.x.type} ${frame.y.type} ${kept}`,
       );
+    }
+    // Only repeated copies under different policies need a row union for facts.
+    // One bit per source row and series; ordinary charts allocate none.
+    const accepted = new Map<string, Uint8Array>();
     const seen = new Map<string, Set<object>>();
     // How many of each series' rows the panels hold, over its parts.
     const placed = new Map<string, number>();
@@ -4227,6 +4258,7 @@ export class ChartModel {
       if (!counts && mark.summarizes) continue;
       const tally = counts ? tallyOf(mark) : undefined;
       const apart = scales.get(mark)!.size > 1;
+      const repeated = mark.spec.panel === "*" && reserves !== undefined;
       if (tally) tally.panel = apart ? frame.panel : undefined;
       const fresh = new Set(
         series.filter((s) => {
@@ -4244,10 +4276,31 @@ export class ChartModel {
         continue;
       }
       const reading = readingOf(mark);
+      if (repeated && policies.get(mark)!.size > 1 && tally) {
+        const id = mark.spec.id ?? config.marks.indexOf(mark);
+        lostRows(
+          mark,
+          id,
+          series,
+          (key) => !frame.hidden.has(key),
+          frame.hidden,
+          this.#featured?.of(mark)?.drawn,
+          undefined,
+          tally,
+          keeps,
+          reserves?.(frame.panel),
+          true,
+        );
+      }
       const rank = mark.rows?.().rank;
       parts.forEach((s) => {
         const drawn = s.features?.shown?.(s) ?? s;
         // Rows lost wholly lose every series of a wide mark: counted with the first shown.
+        const unique =
+          repeated && apart && mark.table
+            ? (accepted.get(s.key) ??
+              accepted.set(s.key, new Uint8Array(Math.ceil(mark.table.length / 8))).get(s.key))
+            : undefined;
         const read = readRows(
           drawn,
           reading,
@@ -4255,9 +4308,10 @@ export class ChartModel {
           frame.y,
           frame.hidden.has(s.key) ? undefined : tally,
           !reading.wide || s === shown[0],
+          unique,
         );
         // A series' facts are of each of its parts once.
-        if (!fresh.has(s)) return;
+        if (!fresh.has(s) && !unique) return;
         const before = facts.get(s.key);
         if (!before) {
           facts.set(s.key, read);
@@ -4274,7 +4328,6 @@ export class ChartModel {
     // Rows in no panel's series: without the category splitting them, or a
     // facet value. Rows of a mark hidden whole are not counted.
     const { facet } = config;
-    const keeps = (table: Table, field: string) => keepsMissing(this.#featured, table, field);
     const whole = (mark: ChartMark) =>
       this.hidden.hiddenIn(markKey(mark.spec.id ?? config.marks.indexOf(mark)), mark.spec.panel);
     for (const { mark, series } of this.#base ?? []) {
@@ -4291,7 +4344,18 @@ export class ChartModel {
       const hidden =
         (mark.spec.panel !== undefined && config.panels?.snapshot(this.hidden, mark.spec.panel)) ||
         this.hidden;
-      lostRows(mark, id, series, shown, hidden, drawn, split ? facet : undefined, tally, keeps);
+      lostRows(
+        mark,
+        id,
+        series,
+        shown,
+        hidden,
+        drawn,
+        split ? facet : undefined,
+        tally,
+        keeps,
+        reserves?.(mark.spec.panel),
+      );
     }
     // A layout mark's rows facets place in no panel (what panels lay out,
     // they count), of the items the legend shows.

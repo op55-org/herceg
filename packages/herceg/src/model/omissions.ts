@@ -191,7 +191,9 @@ export interface RowReading {
 /**
  * Reads the rows of `s` as drawn on `x` and `y`: what it represents, and
  * into `tally`, what it leaves out (rows lost wholly only with
- * `wholeRows`, as the first series of a wide mark counts them).
+ * `wholeRows`, as the first series of a wide mark counts them). A source-row
+ * bitset (`accepted`) counts facts once across overlapping repeated copies;
+ * omissions still count every copy.
  */
 export function readRows(
   s: Series,
@@ -200,6 +202,7 @@ export function readRows(
   y: PositionScale,
   tally: Tally | undefined,
   wholeRows = true,
+  accepted?: Uint8Array,
 ): SeriesFacts {
   const { along, banded, requires } = reading;
   const missing = s.features?.points?.missing;
@@ -218,6 +221,7 @@ export function readRows(
   const low = s.range ? (along === "x" ? s.y0 : s.x0) : undefined;
   // Rows lost wholly, by reason; observations of one field lost, by reason.
   let noBand = 0;
+  let noAcrossBand = 0;
   let noPosition = 0;
   let logPlace = 0;
   let broken = 0;
@@ -227,6 +231,7 @@ export function readRows(
   let logLows = 0;
   let facts: SeriesFacts;
   if (
+    !accepted &&
     !bandAlong &&
     !bandAcross &&
     !low &&
@@ -255,7 +260,7 @@ export function readRows(
         continue;
       }
       if (bandAcross && !(others[row]! >= 0)) {
-        noBand++;
+        noAcrossBand++;
         continue;
       }
       const v = values[row]!;
@@ -278,7 +283,12 @@ export function readRows(
       else if (logValue && low && low[row]! <= 0) logLows++;
       else if (breaks?.hides(at)) broken++;
       else {
-        count++;
+        if (accepted) {
+          const byte = row >>> 3;
+          const bit = 1 << (row & 7);
+          if (!(accepted[byte]! & bit)) count++;
+          accepted[byte]! |= bit;
+        } else count++;
         if (v < min) min = v;
         if (v > max) max = v;
         last = v;
@@ -292,7 +302,8 @@ export function readRows(
     const value = s.field ?? reading.value;
     const unit = reading.wide ? "observation" : "row";
     if (wholeRows) {
-      tally.add("missing-category", "row", noBand, bandAlong ? position : undefined);
+      tally.add("missing-category", "row", noBand, position);
+      tally.add("missing-category", "row", noAcrossBand, reading.value);
       tally.add("missing-value", "row", noPosition, position);
       tally.add("non-positive-log", "row", logPlace, position);
       tally.add("time-break", "row", broken);
