@@ -124,9 +124,9 @@ describe("bar overviews", () => {
         },
       }),
     );
-    // Bars at least 2 px wide reach a column past their positions.
+    // The 2 px group divides into two slots; the first ends inside column 5.
     expect(reduced.map((g) => [g.fill, g.fillOpacity, g.count])).toEqual([
-      [LIGHT.palette[0], 0.4, 6],
+      [LIGHT.palette[0], 0.4, 5],
     ]);
     // Short bars show under tall ones nothing draws.
     const pairs = table({

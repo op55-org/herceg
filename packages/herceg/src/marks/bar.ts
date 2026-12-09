@@ -13,13 +13,14 @@ import {
   textItem,
 } from "../layout/text.ts";
 import type { Breaks } from "../lod/m4.ts";
-import { clearDomain } from "../model/clearance.ts";
+import { type AxisType, createScale } from "../model/axis.ts";
+import { clearDomain, type DomainFit } from "../model/clearance.ts";
 import type { LabelBoxSet, MarkFeatures } from "../model/features.ts";
 import { asksFeatures, type RowPaint } from "../model/features.ts";
 import type { LegendPart } from "../model/legend.ts";
 import type { Nearest } from "../model/nearest.ts";
 import { contrastingText } from "../scale/color.ts";
-import type { PositionScale } from "../scale/scale.ts";
+import { LinearScale, LogScale, type PositionScale } from "../scale/scale.ts";
 import {
   type Geometry,
   type LabelsGeometry,
@@ -251,6 +252,8 @@ export interface BarPlacement {
   share: number;
   /** Each bar's thickness, in pixels. */
   width: number;
+  /** Pixels from the position center to the group's outer painted edge. */
+  reach: number;
   /** How many bars share a slot side by side. */
   groups: number;
   /** Pixels from a position's center to the near edge of a shown series' bars. */
@@ -263,6 +266,8 @@ interface Stack {
   bases: Float64Array[];
 }
 
+type PositionExtents = WeakMap<NumericArray, readonly [number, number] | undefined>;
+
 /** Options only the feature compiler draws (see model/features.ts). */
 const FEATURES = ["encode", "style"];
 
@@ -271,7 +276,6 @@ type LabelOptions = Frozen<BarLabelsSpec> & { pattern: boolean };
 
 export class BarMark implements Mark<Frozen<BarSpec>> {
   declare readonly [MARK]: true;
-  readonly clearDomain = clearDomain;
   /** Room automatic padding keeps for bars of a width of their own (see `Mark.inset`). */
   readonly inset: { x: number; y: number } | undefined;
   readonly spec: Frozen<BarSpec>;
@@ -328,6 +332,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
   >();
   /** Slots of bars on a number or time position axis. */
   #slots: Slots | undefined;
+  readonly #positionExtents = new MarkRowsCache<WeakMap<object, PositionExtents>>();
   #formatter:
     | { locale: string | undefined; features: Frame["features"]; format: Formatter }
     | undefined;
@@ -711,38 +716,32 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
   }
 
   xExtent(series: readonly Series[], log: boolean, breaks?: Breaks) {
-    if (this.#horizontal && this.spec.stack === "fill" && !log) return [0, 1] as [number, number];
-    if (this.#horizontal) {
-      return unionExtent(
-        series.flatMap((s) => [
-          lengthExtent(s, s.x, log, this.#categorical),
-          s.x0 ? lengthExtent(s, s.x0, log, this.#categorical) : undefined,
-        ]),
-      );
-    }
-    if (this.#categorical) return undefined;
-    const extent = unionExtent(series.map((s) => xExtent(s, log)));
-    // Leave half a bar slot of room at each end.
-    return extent && this.#slotsOf().pad(extent, log, breaks);
+    return this.#horizontal
+      ? this.#lengthDomain(series, -Number.MAX_VALUE, Number.MAX_VALUE, log)
+      : this.#positionDomain(series, log, breaks);
   }
 
   yExtent(series: readonly Series[], x0: number, x1: number, log: boolean, breaks?: Breaks) {
-    if (this.#horizontal) {
-      // Bands on y take their categories instead; positions on a number or
-      // time y leave half a bar slot of room at each end.
-      if (this.#categorical) return undefined;
-      const extent = unionExtent(series.map((s) => positionExtent(s, log)));
-      return extent && this.#slotsOf().pad(extent, log, breaks);
-    }
+    return this.#horizontal
+      ? this.#positionDomain(series, log, breaks)
+      : this.#lengthDomain(series, x0, this.#categorical ? Infinity : x1, log, breaks);
+  }
+
+  #lengthDomain(series: readonly Series[], lo: number, hi: number, log: boolean, breaks?: Breaks) {
     if (this.spec.stack === "fill" && !log) return [0, 1] as [number, number];
     // Rows without a band (missing categories, index -1) are not drawn.
-    const lo = this.#categorical ? 0 : x0;
-    const hi = this.#categorical ? Number.POSITIVE_INFINITY : x1;
+    if (this.#categorical) lo = 0;
     return unionExtent(
-      series.flatMap((s) => [
-        yExtent(s, lo, hi, s.y, log, undefined, false, breaks),
-        s.y0 ? yExtent(s, lo, hi, s.y0, log, undefined, false, breaks) : undefined,
-      ]),
+      series.flatMap((s) => {
+        // Horizontal lengths read finite positions without line interpolation
+        // or a feature's axis-specific extent, as vertical bars do.
+        const positions = this.#horizontal
+          ? { ...s, x: s.y, y: s.x, y0: s.x0, sorted: false, features: undefined }
+          : s;
+        return [positions.y, positions.y0].map((column) =>
+          column ? yExtent(positions, lo, hi, column, log, undefined, false, breaks) : undefined,
+        );
+      }),
     );
   }
 
@@ -973,16 +972,11 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     };
   }
 
-  /** Pixels a position's bars share. */
-  #slot(along: PositionScale): number {
-    return this.#categorical ? Math.abs(along.bandwidth ?? 0) : this.#slotsOf().width(along);
-  }
-
   /** Where a grouped series' bar stands off its position's center, for inspection. */
   displace(s: Series, _row: number, frame: Frame): readonly [number, number] {
     if (!this.#dodges) return STILL;
-    const along = this.#horizontal ? frame.y : frame.x;
-    const { center } = this.#shares.of(s, this.#slot(along));
+    const { width, offset } = this.placement([s], this.#horizontal ? frame.y : frame.x);
+    const center = offset(s) + width / 2;
     return this.#horizontal ? [0, center] : [center, 0];
   }
 
@@ -1040,8 +1034,8 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
   }
 
   /** Grouped bars stand within their position's slot: at most half of it off. */
-  maxDisplacement(_s: Series, frame: Frame): number {
-    return !this.#dodges || this.#horizontal ? 0 : this.#slot(frame.x) / 2;
+  maxDisplacement(s: Series, frame: Frame): number {
+    return Math.abs(this.displace(s, 0, frame)[0]);
   }
 
   /**
@@ -1049,29 +1043,130 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
    * `along`, as geometry last split them: each position gets a slot, which
    * grouped series split (by their field's values, see dodge.ts) and
    * stacked ones share. Also what selections read of the bars drawn.
-   * With a frame, prepare the visible series' slots before placing them.
+   * With a frame, resolve its roster without changing the slots last drawn.
    */
-  placement(visible: readonly Series[], along: PositionScale, frame?: Frame): BarPlacement {
-    if (frame) this.#shares.split(visible, frame, this.#dodges);
-    const slot = this.#slot(along);
-    const stack = this.spec.stack;
-    const shares = this.#shares;
-    const groups = stack || !visible[0] ? 1 : shares.slotOf(visible[0]).count;
+  placement(
+    visible: readonly Series[],
+    along: PositionScale,
+    frame?: Pick<Frame, "hidden" | "groupSeries">,
+  ): BarPlacement {
+    const shares = frame ? new BandShares() : this.#shares;
+    if (frame) shares.split(visible, frame, this.#dodges);
+    const slot = this.#categorical
+      ? Math.abs(along.bandwidth ?? 0)
+      : Math.max(this.spec.width ? 0 : MIN_WIDTH, this.#slotsOf().width(along));
+    const groups = visible[0] ? shares.slotOf(visible[0]).count : 1;
     const share = slot / groups;
-    // A width of the bars' own, whatever their share; else their share, less
-    // a gap between groups, and on a number or time axis at least the least
-    // width a bar keeps to stay visible.
-    const width =
-      this.spec.width?.px ??
-      Math.max(this.#categorical ? 0 : MIN_WIDTH, groups > 1 ? share * (1 - GROUP_GAP) : share);
+    // The floor belongs to the group, before its side-by-side shares.
+    // An explicit width remains per bar, centered in that bar's share.
+    const width = this.spec.width?.px ?? (groups > 1 ? share * (1 - GROUP_GAP) : share);
+    const offset = (s: Series) => shares.of(s, slot).center - width / 2;
+    let reach = 0;
+    for (const s of visible) {
+      const near = offset(s);
+      reach = Math.max(reach, -near, near + width);
+    }
     return {
       slot,
       share,
       width,
+      reach,
       groups,
       // Centered in the series' share of the slot (stacks fill the slot).
-      offset: (s) => -slot / 2 + (stack ? 0 : share * shares.slotOf(s).index) + (share - width) / 2,
+      offset,
     };
+  }
+
+  /** Bar-specific clearance, carried by bars so other marks do not load it. */
+  clearDomain(
+    domain: [number, number],
+    low: number,
+    high: number,
+    pixels: number,
+    type: AxisType,
+    fit?: DomainFit,
+  ): [number, number] {
+    const padded = clearDomain(domain, low, high, pixels, type, fit);
+    if (!fit) return padded;
+    let scale: PositionScale | undefined;
+    const half = pixels / 2;
+    let room = 0;
+    for (const { mark, series } of fit.marks) {
+      if (
+        !(mark instanceof BarMark) ||
+        mark.#categorical ||
+        mark.spec.width ||
+        fit.axis !== mark.tooltip
+      )
+        continue;
+      const bound = mark.bound?.[fit.axis];
+      const name = bound?.kind === "scale" ? bound.scale : undefined;
+      if (name !== fit.name || bound?.kind === "frame") continue;
+      const groups = fit.groups(mark.spec.panel);
+      const visible = series.filter((s) => s.length > 0 && !groups[1].has(s.key));
+      const extent = mark.#positionExtent(visible, type === "log", fit.context.breaks);
+      if (!extent) continue;
+      scale ??= createScale(fit.context, padded, [0, pixels]);
+      const { reach } = mark.placement(visible, scale, {
+        hidden: groups[1],
+        groupSeries: groups,
+      });
+      // Keep ordinary clearance's tiny-plot behavior when the group cannot fit.
+      if (pixels > 4 * reach) {
+        const d = Math.max(half - scale.map(extent[0]), scale.map(extent[1]) - half);
+        // Symmetric room for the expansion factor d / (half - reach).
+        room = Math.max(room, half * (1 - (half - reach) / d));
+      }
+    }
+    // Apply the largest expansion once, with the solver's coordinate and limit rules.
+    return room > 0 ? clearDomain(padded, room, room, pixels, type, fit) : padded;
+  }
+
+  /** Half-gap padding, keeping the raw extremes for painted-edge clearance. */
+  #positionDomain(series: readonly Series[], log: boolean, breaks?: Breaks) {
+    if (this.#categorical) return undefined;
+    const extent = this.#positionExtent(series, log);
+    return extent && this.#slotsOf().pad(extent, log, breaks);
+  }
+
+  #positionExtent(series: readonly Series[], log: boolean, breaks?: Breaks) {
+    // Row revisions and break sets own their extrema; facet row buffers
+    // remain stable across scenes.
+    const caches = this.#positionExtents.get(
+      this.rows(),
+      () => new WeakMap<object, PositionExtents>(),
+    );
+    const key = breaks ?? (log ? LogScale : LinearScale);
+    let cache = caches.get(key);
+    if (!cache) {
+      cache = new WeakMap();
+      caches.set(key, cache);
+    }
+    return unionExtent(
+      series.map((s) => {
+        const key = s.rows ?? (this.#horizontal ? s.y : s.x);
+        if (!cache.has(key)) {
+          const positions = this.#horizontal ? { ...s, x: s.y, sorted: s.ySorted ?? false } : s;
+          const extent = xExtent(positions, log);
+          cache.set(
+            key,
+            breaks && extent?.some(breaks.hides, breaks)
+              ? yExtent(
+                  { ...positions, sorted: false, features: undefined },
+                  -Infinity,
+                  Infinity,
+                  positions.x,
+                  log,
+                  undefined,
+                  false,
+                  breaks,
+                )
+              : extent,
+          );
+        }
+        return cache.get(key);
+      }),
+    );
   }
 
   /**
@@ -1082,10 +1177,9 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
   range(s: Series, frame: Frame): readonly [number, number] {
     if (this.#horizontal) return [0, s.length];
     const { x } = frame;
-    const px = this.#categorical ? undefined : this.spec.width?.px;
-    if (!px) return visibleRange(s, x.domain[0], x.domain[1]);
+    if (this.#categorical || !this.spec.width?.px) return visibleRange(s, x.domain[0], x.domain[1]);
     // As far as a bar's far edge from its position: its width, beside half a slot.
-    const reach = px / 2 + this.#slot(x) / 2;
+    const { reach } = this.placement([s], x);
     const [a, b] = x.range;
     return visibleRange(s, x.invert(Math.min(a, b) - reach), x.invert(Math.max(a, b) + reach));
   }
@@ -1169,44 +1263,6 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     this.#slots ??= new Slots(() => this.rows(), this.#position);
     return this.#slots;
   }
-}
-
-/** [min, max] of the usable positions of horizontal bars on a number or time y. */
-function positionExtent(s: Series, log: boolean): [number, number] | undefined {
-  let min = Infinity;
-  let max = -Infinity;
-  for (let k = 0; k < s.length; k++) {
-    const at = s.y[rowOf(s, k)]!;
-    if (!(log ? at > 0 && at < Infinity : Number.isFinite(at))) continue;
-    if (at < min) min = at;
-    if (at > max) max = at;
-  }
-  return min <= max ? [min, max] : undefined;
-}
-
-/**
- * [min, max] of the usable `values` (stack ends or bases) of horizontal bars;
- * rows without a band (missing categories, index -1, when `banded`) or a
- * position are not drawn.
- */
-function lengthExtent(
-  s: Series,
-  values: NumericArray,
-  log: boolean,
-  banded: boolean,
-): [number, number] | undefined {
-  let min = Infinity;
-  let max = -Infinity;
-  for (let k = 0; k < s.length; k++) {
-    const row = rowOf(s, k);
-    const value = values[row]!;
-    const at = s.y[row]!;
-    if ((banded ? at < 0 : !Number.isFinite(at)) || !Number.isFinite(value) || (log && value <= 0))
-      continue;
-    if (value < min) min = value;
-    if (value > max) max = value;
-  }
-  return min <= max ? [min, max] : undefined;
 }
 
 /** Pixels between a bar's end and its label (`place.offset`'s default), and between neighbors' labels. */

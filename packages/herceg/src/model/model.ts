@@ -1919,6 +1919,15 @@ export class ChartModel {
         clearDomain: mark.clearDomain ?? features?.clearDomain,
       };
     };
+    // One visibility snapshot and roster per panel for fitting and the frame it draws.
+    const hidden = this.hidden.snapshot();
+    const groupSeries: NonNullable<Frame["groupSeries"]> = [base, hidden];
+    const groupSources = new Map<string, NonNullable<Frame["groupSeries"]>>();
+    for (const key of this.hidden.panels.keys())
+      groupSources.set(key, [base, config.panels?.snapshot(this.hidden, key) ?? hidden]);
+    const groupsIn = (key = ""): NonNullable<Frame["groupSeries"]> =>
+      groupSources.get(key) ?? groupSeries;
+    const isHidden = (mark: Mark, s: Series) => groupsIn(mark.spec.panel)[1].has(s.key);
     // Automatic padding: room at each end for what marks draw past their
     // data there (glyphs at both, bar labels at ends away from zero, on log
     // axes the high end), the most any mark asks, by the solver they carry.
@@ -1926,9 +1935,10 @@ export class ChartModel {
       axis: "x" | "y",
       domain: [number, number],
       pixels: number,
-      type: AxisType,
+      axisContext: AxisContext,
       among = drawn,
     ): [number, number] => {
+      const { type } = axisContext;
       let [low, high] = [0, 0];
       let clear: Mark["clearDomain"];
       for (const { mark, series } of among) {
@@ -1938,15 +1948,22 @@ export class ChartModel {
         const room =
           standsOn(mark, axis) && mark.headroom
             ? mark.headroom(
-                series.filter((s) => !this.hidden.hiddenIn(s.key, mark.spec.panel)),
+                series.filter((s) => !isHidden(mark, s)),
                 context,
               )
             : 0;
-        if (inset || room) clear = past.clearDomain;
+        if (mark.spec.type === "bar" || ((inset || room) && !clear)) clear = past.clearDomain;
         low = Math.max(low, inset + (type !== "log" && domain[0] < 0 ? room : 0));
         high = Math.max(high, inset + (type === "log" || domain[1] > 0 ? room : 0));
       }
-      return clear?.(domain, low, high, pixels, type) ?? domain;
+      return (
+        clear?.(domain, low, high, pixels, type, {
+          axis,
+          marks: among,
+          context: axisContext,
+          groups: groupsIn,
+        }) ?? domain
+      );
     };
 
     // Panels fill a grid of `columns`; without facets, one cell.
@@ -1969,7 +1986,8 @@ export class ChartModel {
     // Position scales of the chart's own, from what each instance's panels draw on them.
     const ownScales = this.#compiled?.scales?.resolve({
       split,
-      hidden: (mark, s) => this.hidden.hiddenIn(s.key, mark.spec.panel),
+      hidden: isHidden,
+      groups: groupsIn,
       zone,
       locale,
       instances: (scope, path) => layout?.instances(scope, split, columns, path) ?? [0],
@@ -2574,7 +2592,7 @@ export class ChartModel {
         [plotTop + size, plotTop],
         tickCount(spec, size),
         source === "fit" && (spec?.nice ?? !sideDrawn.some(({ mark }) => mark.tight)),
-        (rounded) => padDomain("y", rounded, size, axisContext.type, sideDrawn),
+        (rounded) => padDomain("y", rounded, size, axisContext, sideDrawn),
         within,
         sideMarks,
         "y",
@@ -2703,11 +2721,9 @@ export class ChartModel {
       start = left,
     ): AxisPlan => {
       const context = xContexts[h]!;
-      const { type, spec, breaks } = context;
+      const { type, spec } = context;
       if (type === "band") return planCategoriesX(h, [start, start + plotWidth]);
       // Room at the ends is time shown: on axes with breaks, positions.
-      const room = (d: [number, number], as: AxisType) =>
-        padDomain("x", d, plotWidth, as, xDrawn[h]);
       return planRange(
         context,
         shown,
@@ -2716,8 +2732,7 @@ export class ChartModel {
         [start, start + plotWidth],
         xTicks(context, plotWidth),
         source === "fit" && (spec?.nice ?? xMeasures[h]!),
-        (rounded) =>
-          breaks ? breaks.inPositions(rounded, (d) => room(d, "linear")) : room(rounded, type),
+        (rounded) => padDomain("x", rounded, plotWidth, context, xDrawn[h]),
         within,
         xMarks[h]!,
         "x",
@@ -3025,16 +3040,6 @@ export class ChartModel {
     this.#used.clear();
     const scene = ++this.#scenes;
     const keyed = keyedBy(config);
-    // A copy for the frames and inspectors this scene keeps: what they find
-    // before the next scene is what was drawn, whatever has been hidden since;
-    // a panel's own where its legend shows or hides some.
-    const hidden = this.hidden.snapshot();
-    const hiddenIn = (key: string) => config.panels?.snapshot(this.hidden, key) ?? hidden;
-    // Highlight frames change their hidden keys; group placement keeps this scene's original ones.
-    const groupSeries: NonNullable<Frame["groupSeries"]> = [base, hidden];
-    // A panel whose legend hid or showed series of its own groups what it draws.
-    const groupsIn = (shown: ReadonlySet<string>): NonNullable<Frame["groupSeries"]> =>
-      shown === hidden ? groupSeries : [base, shown];
     const views: PanelView[] = [];
     const headers: HeaderGuide[] = [];
     const all: (ItemPanel & { items: boolean })[] = [];
@@ -3104,7 +3109,7 @@ export class ChartModel {
           read: styles.read,
           locale,
           measure,
-          hidden: hiddenIn(key),
+          hidden: groupsIn(key)[1],
           color: this.#itemColor,
           surface: plotSurface(paint?.fill),
           features: this.#featured,
@@ -3190,7 +3195,8 @@ export class ChartModel {
         : rightAt && (panelAxis(i, "yRight")?.grid ?? true) && rightAt;
 
       const plotPaint = styles.plot(i);
-      const panelHidden = hiddenIn(key);
+      const panelGroups = groupsIn(key);
+      const panelHidden = panelGroups[1];
       const frame: Frame = {
         x,
         y: yAt.scale,
@@ -3203,7 +3209,7 @@ export class ChartModel {
         surface: plotSurface(plotPaint?.fill),
         locale,
         hidden: panelHidden,
-        groupSeries: groupsIn(panelHidden),
+        groupSeries: panelGroups,
         owner: this,
         panel: key,
         scene,

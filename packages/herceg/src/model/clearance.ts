@@ -3,7 +3,17 @@
 // or bar labels. Marks that ask for room carry this solver (`Mark.clearDomain`),
 // so charts of marks that ask for none do not load it.
 
-import type { AxisType } from "./axis.ts";
+import type { Frame } from "../marks/mark.ts";
+import type { AxisContext, AxisType } from "./axis.ts";
+import type { MarkSeries } from "./inspect.ts";
+
+export interface DomainFit {
+  axis: "x" | "y";
+  marks: readonly MarkSeries[];
+  groups(panel: string | undefined): NonNullable<Frame["groupSeries"]>;
+  context: AxisContext;
+  name?: string;
+}
 
 /**
  * Widens an automatic domain so marks drawing `low` pixels past its low
@@ -19,7 +29,11 @@ export function clearDomain(
   high: number,
   pixels: number,
   type: AxisType,
+  fit?: DomainFit,
 ): [number, number] {
+  if (fit?.context.breaks)
+    return fit.context.breaks
+      .inPositions(domain, (d) => clearDomain(d, low, high, pixels, "linear"));
   if (!(low + high > 0) || pixels <= 2 * (low + high)) return domain;
   const log = type === "log";
   const lo = log ? Math.log10(domain[0]) : domain[0];

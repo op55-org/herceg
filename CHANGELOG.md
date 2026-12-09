@@ -89,8 +89,10 @@ release may change.
   positive values up from zero and negative values down, for `series` and
   for several `y` fields alike. Before, every layer stood on the one
   before it, whatever its sign. ([Areas and stacks](docs/guide/marks.md#areas-and-stacks))
-- **Bars on a number or time axis** are at least 2 px wide. Before, two
-  rows a second apart among daily ones made every bar zero pixels wide.
+- **Bars on a number or time axis** share at least 2 px per position,
+  divided among the position's side-by-side bars, and fitted axes keep room
+  for the outermost bars at that width. Before, two rows a second apart
+  among daily ones made every bar zero pixels wide.
   ([Bars](docs/guide/marks.md#bars))
 - **Strokes at a plot's edge** draw whole: the plot's cut reaches past the
   ends of fitted axes by half the widest stroke drawn, so a line at its

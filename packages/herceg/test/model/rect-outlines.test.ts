@@ -99,7 +99,7 @@ describe("bars on a number or time axis", () => {
     region: category(["N", "S", "N", "S"]),
   });
 
-  it("are never narrower than 2 pixels, however close two rows are", () => {
+  it("keep 2 pixels per position, divided among grouped bars", () => {
     const { model, scene } = build({ marks: [bar(close, { x: "at", y: "v" })] });
     const x = xScale(model)!;
     const drawn = boxes(rects(scene)[0]!);
@@ -111,10 +111,11 @@ describe("bars on a number or time axis", () => {
     const y = model.panels()[0]!.y;
     const at = x.map(start + 30 * DAY);
     expect(model.inspect(at + 0.9, y.map(1), "nearest")?.points[0]?.row).toBe(2);
-    // Grouped bars, each a share of a slot narrower than that, keep it too,
+    // Grouped bars divide the 2 px group, leaving a 10% gap in each share,
     // and a width of the bars' own is kept as given.
     const grouped = build({ marks: [bar(close, { x: "at", y: "v", series: "region" })] });
-    for (const g of rects(grouped.scene)) for (const [, , width] of boxes(g)) expect(width).toBe(2);
+    for (const g of rects(grouped.scene))
+      for (const [, , width] of boxes(g)) expect(width).toBeCloseTo(0.9, 6);
     const own = build({ marks: [bar(close, { x: "at", y: "v", width: { px: 0.5 } })] });
     for (const [, , width] of boxes(rects(own.scene)[0]!)) expect(width).toBe(0.5);
   });

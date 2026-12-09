@@ -85,7 +85,7 @@ export function ownScales(
   // Each instance's domain, by what it was found from, kept while that stays.
   const kept = new Map<string, readonly [string, [number, number]]>();
   return {
-    resolve({ split, hidden, zone, locale, instances, room, headroom, length, features }) {
+    resolve({ split, hidden, groups, zone, locale, instances, room, headroom, length, features }) {
       const contexts = new Map(
         [...own].map(([name, spec]) => [
           name,
@@ -209,12 +209,20 @@ export function ownScales(
                   series.filter((s) => !hidden(mark, s)),
                 )
               : 0;
-          if (inset || head) clear = drawn?.clearDomain;
+          if (mark.spec.type === "bar" || ((inset || head) && !clear)) clear = drawn?.clearDomain;
           const log = context.type === "log";
           low = Math.max(low, inset + (!log && fitted[0] < 0 ? head : 0));
           high = Math.max(high, inset + (log || fitted[1] > 0 ? head : 0));
         }
-        return clear?.(fitted, low, high, size, context.type) ?? fitted;
+        return (
+          clear?.(fitted, low, high, size, context.type, {
+            axis,
+            marks: among[g] ?? [],
+            groups,
+            name,
+            context,
+          }) ?? fitted
+        );
       };
       const numbers = (value: number) => kit.formatNumber(value, locale);
       const scales: OwnScales = {
