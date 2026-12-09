@@ -111,7 +111,7 @@ def position_domain(domain: Any, role: str, kind: str | None) -> list[Any] | Non
     """A position scale's ``domain`` as the spec takes it: its two ends
     (numbers, or times as epoch milliseconds), or on a scale of no ``type``
     (``kind``), the categories of an axis of categories in their bands'
-    order, each once."""
+    order, each once, None placing the missing category."""
     if domain is None:
         return None
     if isinstance(domain, str) or not listlike(domain):
@@ -120,25 +120,26 @@ def position_domain(domain: Any, role: str, kind: str | None) -> list[Any] | Non
             f"received {shown(domain)}"
         )
     values = list(domain)
-    if values and isinstance(values[0], str):
+    # None is the missing category, which a list of categories may place.
+    if values and (isinstance(values[0], str) or values[0] is None):
         if kind is not None:
             raise ChartError(
                 f"{role}: lists categories, which order an axis of categories; a "
                 f"{shown(kind)} axis takes (low, high), such as (0, 100)"
             )
-        seen: set[str] = set()
+        seen: set[str | None] = set()
         for i, value in enumerate(values):
-            if not isinstance(value, str):
+            if not (isinstance(value, str) or value is None):
                 raise ChartError(
-                    f"{role}[{i}]: expected a category's name, as the list's first is; "
-                    f"received {shown(value)}"
+                    f"{role}[{i}]: expected a category's name, or None for the missing "
+                    f"category; received {shown(value)}"
                 )
             if value in seen:
                 raise ChartError(
                     f"{role}[{i}]: {shown(value)} is listed twice; list each category once"
                 )
             seen.add(value)
-        return [str(value) for value in values]
+        return [None if value is None else str(value) for value in values]
     if len(values) != 2:
         raise ChartError(
             f"{role}: expected (low, high), or the categories in their order; "
@@ -789,11 +790,14 @@ class OrdinalScale:
     ``map`` fixes outputs by value; others take the theme's palette by
     their place in the ``domain``: the given values in that order (others
     take ``unknown``; legends list every one, drawn or not), or else the
-    columns' values, a categorical's own order first. With
+    columns' values, a categorical's own order first. None in the domain
+    places the missing category of columns whose display includes it
+    (``hg.FieldDisplay(include_missing_category=True)``); left out of a
+    domain, it takes ``unknown``, as other values do. With
     ``scope="panel"``, each panel maps its own values."""
 
     _: KW_ONLY
-    domain: Sequence[str] | None = None
+    domain: Sequence[str | None] | None = None
     map: Mapping[str, Any] | None = None
     unknown: Any = None
     scope: Literal["chart", "panel"] | None = None
@@ -802,16 +806,22 @@ class OrdinalScale:
         if self.scope is not None:
             _choice(self.scope, ("chart", "panel"), "OrdinalScale scope")
         if self.domain is not None and (
-            not listlike(self.domain) or any(not isinstance(v, str) for v in self.domain)
+            not listlike(self.domain)
+            or any(not (isinstance(v, str) or v is None) for v in self.domain)
         ):
             raise ChartError(
-                "OrdinalScale domain: a scale of categories' domain is their values, "
-                f'such as ["A", "B"]; received {shown(self.domain)}'
+                "OrdinalScale domain: a scale of categories' domain is their values, such as "
+                f'["A", "B"], and None for the missing category; received {shown(self.domain)}'
             )
         if self.map is not None and not isinstance(self.map, Mapping):
             raise ChartError(
                 'OrdinalScale map: expected a dict of outputs by value, such as {"A": "#00ab41"}; '
                 f"received {shown(self.map)}"
+            )
+        if self.map is not None and None in self.map:
+            raise ChartError(
+                "OrdinalScale map: None names no category; place the missing category with "
+                "None in domain, or give its column's display a missing color"
             )
 
     def _spec(self) -> dict[str, Any]:

@@ -21,6 +21,7 @@ import type {
   SeriesName,
 } from "./encoding.ts";
 import {
+  type BandContext,
   type Bands,
   buildSeries,
   CATEGORY,
@@ -250,21 +251,27 @@ export class LineMark implements Mark<Frozen<LineSpec>> {
     return axis === orient ? this.table.kind(position) : valueKind(this.table, values);
   }
 
-  bands(axis: "x" | "y") {
+  bands(axis: "x" | "y", context: BandContext) {
     const { orient, position, banded } = this.#roles;
-    return banded && axis === orient ? categoryBands(this.rows(), position) : undefined;
+    return banded && axis === orient ? categoryBands(this.rows(), position, context) : undefined;
   }
 
-  series(key: MarkKey, palette: Palette, _hidden?: ReadonlySet<string>, bands: Bands = {}) {
+  series(
+    key: MarkKey,
+    palette: Palette,
+    _hidden?: ReadonlySet<string>,
+    bands: Bands = {},
+    context?: BandContext,
+  ) {
     const { table } = this;
     const { orient, position, banded } = this.#roles;
     // A category position is each row's band index on the chart's axis.
     const positions = banded
-      ? categoryIndices(this.rows(), position, bands[orient]?.keys ?? [])
+      ? categoryIndices(this.rows(), position, orient, bands[orient]?.keys ?? [], context)
       : table.numbers(position as never);
     const series = buildSeries(
       table,
-      this.#split.sources(),
+      this.#split.sources(context),
       positions,
       key,
       palette,

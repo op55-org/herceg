@@ -211,7 +211,7 @@ export interface TooltipWriter {
     mark: WrittenMark | undefined,
     row: number | undefined,
     point: PointText,
-    names?: readonly string[],
+    names?: readonly (string | null)[],
   ): TooltipText | undefined;
   /**
    * How `mark`'s totals are written in a panel (see `tooltipWriters`),

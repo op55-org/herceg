@@ -12,7 +12,13 @@ import { aligned } from "../layout/place.ts";
 import { lineCount, type MeasureText } from "../layout/text.ts";
 import type { CustomSpec } from "../marks/custom.ts";
 import type { LayoutMark } from "../marks/layout-mark.ts";
-import type { BandContext, ChartBands, ChartMark, Mark } from "../marks/mark.ts";
+import {
+  type BandContext,
+  type ChartBands,
+  type ChartMark,
+  keepsMissing,
+  type Mark,
+} from "../marks/mark.ts";
 import type { MarkRows } from "../marks/rows.ts";
 import type { Series } from "../marks/series.ts";
 import type { HeaderGuide, Rect } from "../scene/scene.ts";
@@ -241,20 +247,27 @@ export class Facet implements PanelLayout {
    * Counts into `tally` the rows of `table` that `read` gives without a
    * value of a field, which no panel holds (model/omissions.ts), by the
    * field they lack first: `before`, a category placing them, tested
-   * first, then the fields in order.
+   * first, then the fields in order. A field whose missing category the
+   * chart keeps (`keeps`) has a panel for those rows, which lack nothing.
    */
   lost(
     table: Table,
     read: (each: (row: number) => void) => void,
     tally: Tally,
+    keeps: (table: Table, field: string) => boolean,
     before?: string,
   ): void {
     const { fields } = this;
-    const codes = fields.map((field) => table.categories(field as never).codes);
-    const first = before === undefined ? undefined : table.categories(before as never).codes;
+    const codes = fields.map((field) =>
+      keeps(table, field) ? undefined : table.categories(field as never).codes,
+    );
+    const first =
+      before === undefined || keeps(table, before)
+        ? undefined
+        : table.categories(before as never).codes;
     const missing = new Uint32Array(fields.length + 1);
     read((row) => {
-      const at = codes.findIndex((field) => field[row]! < 0);
+      const at = codes.findIndex((field) => field !== undefined && field[row]! < 0);
       if (at >= 0) missing[first && first[row]! < 0 ? 0 : at + 1]!++;
     });
     tally.add("missing-category", "row", missing[0]!, before);
@@ -359,9 +372,9 @@ export class Facet implements PanelLayout {
   /** How a split's panels are placed, with headers as tall as their values' lines. */
   grid(split: PanelSplit, lineHeight: number, step: number): PanelGrid {
     const { rows, columns } = this.shape(split.dimensions.map((values) => values.length));
-    const header = (texts: readonly string[]) => {
+    const header = (texts: readonly (string | null)[]) => {
       let lines = 1;
-      for (const text of texts) lines = Math.max(lines, lineCount(text));
+      for (const text of texts) lines = Math.max(lines, lineCount(text ?? "–"));
       return lineHeight + (lines - 1) * step + 4;
     };
     // Without headers, a facet keeps no room for them.
@@ -391,7 +404,7 @@ export class Facet implements PanelLayout {
    */
   headers(
     _index: number,
-    values: readonly string[],
+    values: readonly (string | null)[],
     row: number,
     column: number,
     plot: Rect,
@@ -414,12 +427,12 @@ export class Facet implements PanelLayout {
         out.push({ text, x: at, y: plot.y - header / 2, anchor, angle: 0 });
       }
       if (columnHeader && row === 0) {
-        const text = fit(values.at(-1)!, plot.width);
+        const text = fit(values.at(-1) ?? "–", plot.width);
         const { at, anchor } = aligned(align ?? "center", plot.x, plot.width);
         out.push({ text, x: at, y: plot.y - columnHeader / 2, anchor, angle: 0 });
       }
       if (rowHeader && column === grid.columns - 1) {
-        const text = fit(values[0]!, plot.height);
+        const text = fit(values[0] ?? "–", plot.height);
         const x = plot.x + plot.width + aside + rowHeader / 2 + HEADER_GAP;
         // Turned clockwise, the text's start is at the top.
         const { at, anchor } = aligned(align ?? "center", plot.y, plot.height);
@@ -441,20 +454,24 @@ export class Facet implements PanelLayout {
   /**
    * `split` with its facet values as `write` writes each field's (through
    * its display), for headers, panels' labels, and the description; keys
-   * stay raw. Undefined where every value is written as it is.
+   * stay raw. A missing category (null) is written as its display's
+   * missing text, else "–". Undefined where every value is written as it is.
    */
   named(
     split: PanelSplit,
-    write: (field: string, values: readonly string[]) => readonly string[] | undefined,
+    write:
+      | ((field: string, values: readonly (string | null)[]) => readonly string[] | undefined)
+      | undefined,
   ): PanelSplit | undefined {
     const fields = this.field !== undefined ? [this.field] : [this.row, this.column];
     const named = (fields.filter((field) => field !== undefined) as string[]).map((field, d) => {
       const raw = split.dimensions[d] ?? [];
-      const texts = write(field, raw);
+      const texts = write?.(field, raw);
       return texts && new Map(raw.map((value, k) => [value, texts[k]!]));
     });
-    if (!named.some(Boolean)) return undefined;
-    const text = (value: string, d: number) => named[d]?.get(value) ?? value;
+    if (!named.some(Boolean) && !split.dimensions.some((values) => values.includes(null)))
+      return undefined;
+    const text = (value: string | null, d: number) => named[d]?.get(value) ?? value ?? "–";
     return {
       ...split,
       values: split.values.map((values) => values.map(text)),
@@ -481,11 +498,16 @@ export class Facet implements PanelLayout {
   }
 }
 
-/** A table's codes of a field in order of first appearance, as of a version. */
+/**
+ * A table's codes of a field in order of first appearance, as of a
+ * version, and with `keep`, whether a row lacks one.
+ */
 interface Appearance {
   /** The table's version, or the revision of the rows a mark reads. */
   version: number | string;
+  keep: boolean;
   codes: number[];
+  missing: boolean;
 }
 
 /** Every row of a table, as a mark without rows of its own reads it. */
@@ -500,10 +522,14 @@ interface PanelRows {
   ySorted: boolean | undefined;
 }
 
-/** A series' rows split by panel, as of a table version, its rows, x, and y, and the panel list. */
+/**
+ * A series' rows split by panel, as of a table version, its rows, x, and
+ * y, the panel list, and which fields' missing categories have panels.
+ */
 interface Split {
   table: Table;
   version: number;
+  keeps: string;
   rows: Uint32Array | undefined;
   /** The x column, which decides whether each panel's rows are sorted. */
   x: Series["x"];
@@ -513,24 +539,30 @@ interface Split {
   byPanel: PanelRows[];
 }
 
-/** A field's codes per row, and each code's panel offset (-1 for none). */
+/** A field's codes per row, and each code's panel offset (-1 for none), and a missing code's. */
 interface Place {
   codes: ArrayLike<number>;
   place: Int32Array;
+  missing: number;
 }
 
-/** A panel: its key, and its value of each field that splits rows. */
+/** A panel: its key, and its value of each field that splits rows (null: the missing category). */
 interface PanelValues {
   key: string;
-  values: string[];
+  values: (string | null)[];
 }
 
 export class Splitter {
   readonly fields: readonly string[];
   readonly #facet: Pick<Facet, "fields" | "splits" | "scopes" | "remedy">;
   readonly #shape: (counts: readonly number[]) => { rows: number; columns: number };
-  /** Each field's values, in order of first appearance across the split tables. */
-  #dimensions: string[][];
+  /**
+   * Each field's values, in order of first appearance across the split
+   * tables, then null where rows of a table keeping the missing category lack one.
+   */
+  #dimensions: (string | null)[][];
+  /** Whether the chart keeps the missing category of a field of a table (see `keepsMissing`), as of the last split. */
+  #keeps: (table: Table, field: string) => boolean = () => false;
   /** Every combination of the fields' values, rows by columns. */
   #panels: readonly PanelValues[] = [];
   readonly #appearance = new WeakMap<object, Map<string, Appearance>>();
@@ -539,7 +571,7 @@ export class Splitter {
   /** Each table's rows in each panel, for marks that summarize them (see `#tableRows`). */
   readonly #rows = new WeakMap<
     Table,
-    { version: number; panels: readonly PanelValues[]; rows: Uint32Array[] }
+    { version: number; keeps: string; panels: readonly PanelValues[]; rows: Uint32Array[] }
   >();
   /** The rows of every panel together, for each list of panels' rows. */
   readonly #unions = new WeakMap<Uint32Array[], Uint32Array>();
@@ -563,8 +595,9 @@ export class Splitter {
   /**
    * A panel per facet value, or per pair of values of two fields, in which
    * marks over a table draw the rows with those values and other marks
-   * repeat. Rows without a value are in no panel; with no values at all,
-   * there is one empty panel. Marks whose drawing combines rows (stacks)
+   * repeat. Rows without a value are in no panel, unless the chart keeps
+   * the field's missing category (`includeMissingCategory`): then in its
+   * panel, after the others. With no values at all, there is one empty panel. Marks whose drawing combines rows (stacks)
    * combine each panel's apart; marks that summarize rows (histograms, box
    * plots) summarize each panel's rows of their table, as a layout mark
    * (a chart's only mark) does, and annotations over a table draw each
@@ -585,6 +618,7 @@ export class Splitter {
     // A map's layers each split their rows, unless they repeat.
     const layers = layout ? (layout.layers ?? [layout]) : [];
     for (const layer of layers) if (layer.spec.facet === undefined) sources.push(read(layer));
+    this.#keeps = (table, field) => keepsMissing(context.features, table, field);
     this.#update(sources, chart);
     const empty = this.#panels.length === 0;
     const keys = empty ? [""] : this.#panels.map(({ key }) => key);
@@ -692,16 +726,20 @@ export class Splitter {
     let changed = false;
     const dimensions = this.fields.map((field, f) => {
       const seen = new Set<string>();
-      const values: string[] = [];
+      const values: (string | null)[] = [];
+      let missing = false;
       for (const rows of sources) {
         const { dictionary } = rows.table.categories(field as never);
-        for (const code of this.#order(rows, field)) {
+        const order = this.#order(rows, field, this.#keeps(rows.table, field));
+        for (const code of order.codes) {
           const value = dictionary[code]!;
           if (seen.has(value)) continue;
           seen.add(value);
           values.push(value);
         }
+        missing ||= order.missing;
       }
+      if (missing) values.push(null);
       const before = this.#dimensions[f]!;
       if (values.length !== before.length || values.some((value, i) => value !== before[i]))
         changed = true;
@@ -719,13 +757,36 @@ export class Splitter {
       panels = panels.flatMap((panel) =>
         values.map((value) => ({ key: "", values: [...panel.values, value] })),
       );
-    for (const panel of panels)
-      panel.key = panel.values.length === 1 ? panel.values[0]! : JSON.stringify(panel.values);
+    // A panel of one field is keyed by its value, the missing category's
+    // by `[null]`, as a grid keys its panels: a category of that name is
+    // refused beside it rather than share its key.
+    for (const panel of panels) {
+      const [value] = panel.values;
+      panel.key =
+        panel.values.length === 1 && value !== null ? value! : JSON.stringify(panel.values);
+    }
+    if (
+      this.fields.length === 1 &&
+      dimensions[0]!.includes(null) &&
+      dimensions[0]!.includes("[null]")
+    )
+      throw new ChartError({
+        code: "invalid-option",
+        path: "facet",
+        message: `facet: field "${this.fields[0]}" holds the category "[null]", which would name its missing category's panel too; rename it, or drop includeMissingCategory`,
+      });
     this.#panels = dimensions.some((values) => values.length === 0) ? [] : panels;
   }
 
-  /** The codes of a field rows a mark reads use, in order of first appearance. */
-  #order({ table, positions, revision }: MarkRows, field: string): number[] {
+  /**
+   * The codes of a field rows a mark reads use, in order of first
+   * appearance, and with `keep`, whether a row lacks one.
+   */
+  #order(
+    { table, positions, revision }: MarkRows,
+    field: string,
+    keep: boolean,
+  ): { codes: number[]; missing: boolean } {
     const key = positions ?? table;
     let byField = this.#appearance.get(key);
     if (!byField) {
@@ -734,27 +795,38 @@ export class Splitter {
     }
     const version = positions ? revision : table.version;
     const cached = byField.get(field);
-    if (cached?.version === version) return cached.codes;
+    if (cached?.version === version && cached.keep === keep) return cached;
     const { codes, dictionary } = table.categories(field as never);
     const seen = new Uint8Array(dictionary.length);
     const order: number[] = [];
+    let missing = false;
     const length = positions ? positions.length : codes.length;
-    for (let k = 0; k < length && order.length < dictionary.length; k++) {
+    // Every value seen ends the pass, unless rows missing one are looked for too.
+    for (let k = 0; k < length && (order.length < dictionary.length || (keep && !missing)); k++) {
       const code = codes[positions ? positions[k]! : k]!;
+      if (code < 0) missing = keep;
       if (code < 0 || seen[code]) continue;
       seen[code] = 1;
       order.push(code);
     }
-    byField.set(field, { version, codes: order });
-    return order;
+    const found = { version, keep, codes: order, missing };
+    byField.set(field, found);
+    return found;
+  }
+
+  /** Which fields' missing categories the chart keeps for `table`, as a key of caches. */
+  #keepsOf(table: Table): string {
+    return this.fields.map((field) => +this.#keeps(table, field)).join("");
   }
 
   /** One series per panel holding the rows of `s` with that panel's values. */
   #split(s: Series, table: Table): Series[] {
     const y = s.ySorted === undefined ? undefined : s.y;
+    const keeps = this.#keepsOf(table);
     const current = (split: Split | undefined): split is Split =>
       split?.table === table &&
       split.version === table.version &&
+      split.keeps === keeps &&
       split.rows === s.rows &&
       split.x === s.x &&
       split.y === y &&
@@ -765,6 +837,7 @@ export class Splitter {
       split = [...this.#bySeries.values()].find(current) ?? {
         table,
         version: table.version,
+        keeps,
         rows: s.rows,
         x: s.x,
         y,
@@ -844,13 +917,19 @@ export class Splitter {
 
   #tableRows(table: Table): Uint32Array[] {
     const cached = this.#rows.get(table);
-    if (cached?.version === table.version && cached.panels === this.#panels) return cached.rows;
+    const keeps = this.#keepsOf(table);
+    if (
+      cached?.version === table.version &&
+      cached.keeps === keeps &&
+      cached.panels === this.#panels
+    )
+      return cached.rows;
     // Without facet values, the one panel is empty.
     const rows =
       this.#panels.length === 0
         ? [new Uint32Array(0)]
         : this.#bucket(table, undefined, table.length).map((panel) => panel.rows);
-    this.#rows.set(table, { version: table.version, panels: this.#panels, rows });
+    this.#rows.set(table, { version: table.version, keeps, panels: this.#panels, rows });
     return rows;
   }
 
@@ -872,6 +951,7 @@ export class Splitter {
     const rowOf = (k: number) => (rows ? rows[k]! : k);
     // Per field, each code's value's place among the field's values times
     // the field's stride: the last field varies fastest, as panels are listed.
+    // A missing code's place is the missing category's, where kept.
     const places = this.fields.map((field, f) => {
       const { codes, dictionary } = table.categories(field as never);
       const index = new Map(this.#dimensions[f]!.map((value, i) => [value, i]));
@@ -882,26 +962,27 @@ export class Splitter {
         const at = index.get(value);
         return at === undefined ? -1 : at * stride;
       });
-      return { codes, place };
+      const at = this.#keeps(table, field) ? index.get(null) : undefined;
+      return { codes, place, missing: at === undefined ? -1 : at * stride };
     });
     // Each row's panel, found once: this runs for every row of every split
     // series whenever its table changes, so one field's lookup is kept apart
     // from two fields'.
     const [first, second] = places as unknown as [Place, Place | undefined];
     const panelAt = new Int32Array(length);
-    const { codes: a, place: placeA } = first;
+    const { codes: a, place: placeA, missing: noA } = first;
     if (!second) {
       for (let k = 0; k < length; k++) {
         const code = a[rowOf(k)]!;
-        panelAt[k] = code >= 0 ? placeA[code]! : -1;
+        panelAt[k] = code >= 0 ? placeA[code]! : noA;
       }
     } else {
-      const { codes: b, place: placeB } = second;
+      const { codes: b, place: placeB, missing: noB } = second;
       for (let k = 0; k < length; k++) {
         const row = rowOf(k);
         const [codeA, codeB] = [a[row]!, b[row]!];
-        const pa = codeA >= 0 ? placeA[codeA]! : -1;
-        const pb = codeB >= 0 ? placeB[codeB]! : -1;
+        const pa = codeA >= 0 ? placeA[codeA]! : noA;
+        const pb = codeB >= 0 ? placeB[codeB]! : noB;
         panelAt[k] = pa >= 0 && pb >= 0 ? pa + pb : -1;
       }
     }

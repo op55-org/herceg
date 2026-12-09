@@ -709,9 +709,9 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
     return valueKind(this.table!, fields);
   }
 
-  bands(axis: "x" | "y") {
+  bands(axis: "x" | "y", context: BandContext) {
     return this.#banded[axis]
-      ? categoryBands(this.rows(), (axis === "x" ? this.#x : this.#y)[0]!)
+      ? categoryBands(this.rows(), (axis === "x" ? this.#x : this.#y)[0]!, context)
       : undefined;
   }
 
@@ -720,7 +720,7 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
     palette: Palette,
     _hidden?: ReadonlySet<string>,
     bands?: Bands,
-    _context?: BandContext,
+    context?: BandContext,
   ): Series[] {
     if (!this.#split) return [];
     // A category's place is its band's index on the chart's axis.
@@ -729,13 +729,15 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
         ? categoryIndices(
             this.rows(),
             (axis === "x" ? this.#x : this.#y)[0]!,
+            axis,
             bands?.[axis]?.keys ?? [],
+            context,
           )
         : undefined;
     const x = placed("x") ?? this.table!.numbers(this.#x[0] as never);
     return buildSeries(
       this.table!,
-      this.#split.sources(),
+      this.#split.sources(context),
       x,
       key,
       palette,

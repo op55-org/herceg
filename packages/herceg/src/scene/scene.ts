@@ -1312,8 +1312,8 @@ export interface LabelBox {
   readonly layer: string;
   /** The tick's value: epoch ms on time axes, a band index on category axes. */
   readonly value: number;
-  /** On category axes, the category. */
-  readonly category: string | undefined;
+  /** On category axes, the category (null: the band of rows missing one). */
+  readonly category: string | null | undefined;
   readonly text: string;
   /** The box it was laid out in, in CSS pixels of the chart. */
   readonly box: Rect;

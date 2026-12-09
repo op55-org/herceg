@@ -319,12 +319,20 @@ export class ErrorBarMark implements Mark<Frozen<ErrorBarSpec>> {
       ? bandIndices(
           this.rows(),
           this.#position,
+          this.horizontal ? "y" : "x",
           (this.horizontal ? bands.y : bands.x)?.keys ?? [],
           context,
         )
       : table.numbers(this.#position as never);
     const { low, high } = this.#endColumns();
-    const series = buildSeries(table, this.#split.sources(), positions, key, palette, spec.stroke);
+    const series = buildSeries(
+      table,
+      this.#split.sources(context),
+      positions,
+      key,
+      palette,
+      spec.stroke,
+    );
     for (const s of series) {
       s.y = high;
       s.y0 = low;

@@ -47,7 +47,7 @@ function written(model: ChartModel) {
     {
       content: string | undefined;
       heading: string | undefined;
-      names: readonly string[] | undefined;
+      names: readonly (string | null)[] | undefined;
     }
   >();
   for (let i = 0; i < result.count; i++) {

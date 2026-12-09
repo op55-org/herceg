@@ -283,7 +283,11 @@ model.update({ fields: { latency: { format: { duration: "second" } } } }); // ne
   written to the second, as grids write them without displays. A category
   value's text is written once, the first time a cell shows it.
 - **Group rows** write keys through their fields' displays ("(missing)"
-  where a display gives no missing text), and a column's `aggregate` by
+  where a display gives no missing text). Groups and pivots keep a missing
+  key as null whatever the displays say, so a group of rows missing the
+  field and a group of a real category written alike stay apart, as
+  charts given `includeMissingCategory` keep them
+  ([Missing categories](fields.md#missing-categories)). A column's `aggregate` by
   its operation and kind: the field's own `min`, `max`, `mean`, and `sum`
   in its format, without its mappings, which name single values; counts,
   and aggregates that change the kind (a sum of times), as plain numbers.

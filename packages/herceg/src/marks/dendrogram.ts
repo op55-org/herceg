@@ -18,6 +18,7 @@ import {
   type MARK,
   type Mark,
   type MarkKey,
+  MISSING_BAND,
   type Palette,
   painted,
   requireField,
@@ -75,7 +76,7 @@ export class DendrogramMark implements Mark<Frozen<DendrogramSpec>> {
   readonly #merges = new WeakMap<Geometry, Uint32Array>();
   // Scales retain these label lists; keys distinguish categories from numeric
   // bands with the same display label, across charts and panel resolutions.
-  readonly #bandKeys = new WeakMap<readonly string[], readonly string[]>();
+  readonly #bandKeys = new WeakMap<readonly (string | null)[], readonly string[]>();
 
   constructor(input: DendrogramSpec, table: Table) {
     this.spec = frozen(input);
@@ -210,7 +211,8 @@ export class DendrogramMark implements Mark<Frozen<DendrogramSpec>> {
     const scale = horizontal ? frame.x : frame.y;
     if (scale.type !== "band") throw new Error("dendrogram leaves: expected a category axis");
     const keys =
-      this.#bandKeys.get(scale.categories!) ?? scale.categories!.map((label) => `c:${label}`);
+      this.#bandKeys.get(scale.categories!) ??
+      scale.categories!.map((label) => (label === null ? MISSING_BAND : `c:${label}`));
     const positions = new Map(keys.map((key, i) => [key, scale.map(i)]));
     const n = spec.leaves.length;
     const centers = frame.doubles(JSON.stringify(key), "dendrogram-centers", n + table.length);

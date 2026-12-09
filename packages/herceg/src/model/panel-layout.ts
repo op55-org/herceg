@@ -21,6 +21,7 @@ import {
   type ChartBands,
   type ChartMark,
   type Mark,
+  MISSING_BAND,
   type RowParts,
   usesY,
 } from "../marks/mark.ts";
@@ -129,10 +130,13 @@ export interface PanelGrid {
 /** The panels of a scene: their keys, each one's marks and series, and every mark's across panels. */
 export interface PanelSplit {
   keys: string[];
-  /** What names each panel: its facet values, or a subplot's title. */
-  values: string[][];
+  /**
+   * What names each panel: its facet values (null for a missing category,
+   * until the facet writes them, `named`), or a subplot's title.
+   */
+  values: (string | null)[][];
   /** Each facet field's values in order of first appearance: a grid's rows, then its columns. */
-  dimensions: string[][];
+  dimensions: (string | null)[][];
   /** Per panel, every mark (in the chart's order) with its series there. */
   panels: MarkSeries[][];
   /** Per panel and mark, whether the mark draws there; every mark does, without it. */
@@ -791,7 +795,7 @@ export interface PanelLayout {
    */
   headers(
     index: number,
-    values: readonly string[],
+    values: readonly (string | null)[],
     row: number,
     column: number,
     plot: Rect,
@@ -1149,7 +1153,8 @@ interface GroupBands {
 
 /** The categories a panel's axis lists (its `domain`), and the path naming that domain ("chart x"). */
 export interface ListedBands {
-  categories: readonly string[];
+  /** In order; null is the missing category's band. */
+  categories: readonly (string | null)[];
   path: string;
 }
 
@@ -1282,7 +1287,8 @@ export class PanelBands {
         if (!own?.categories.length) continue;
         listing ??= own.path;
         index ??= new Map(chart.keys.map((key, i) => [key, i]));
-        for (const category of own.categories) found.push(index.get(`c:${category}`)!);
+        for (const category of own.categories)
+          found.push(index.get(category === null ? MISSING_BAND : `c:${category}`)!);
       }
       for (const p of panels)
         split.panels[p]!.forEach(({ mark, series }, m) => {
@@ -1299,7 +1305,7 @@ export class PanelBands {
           for (const s of series)
             for (const band of this.#rowBands(s, axis, count)) found.push(band);
         });
-      if (listing && found.some((band) => !chart.keys[band]!.startsWith("c:")))
+      if (listing && found.some((band) => chart.keys[band]!.startsWith("n:")))
         throw unsuitedDomain(listing, true, true);
       const members = JSON.stringify(panels.map((p) => split.keys[p]));
       const group = this.#group(last.get(members), chart, this.#distinct(found).sort());

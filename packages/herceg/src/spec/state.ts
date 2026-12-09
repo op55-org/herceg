@@ -23,10 +23,14 @@ export interface ItemReference {
   readonly item: readonly ItemPart[];
 }
 
-/** A series named by the application: a mark's `id`, and a value field or a series field's value. */
+/**
+ * A series named by the application: a mark's `id`, and a value field or a
+ * series field's value (null for the series of rows missing one, where a
+ * field display includes the missing category).
+ */
 export interface SeriesReference {
   readonly mark: string;
-  readonly series: string;
+  readonly series: string | null;
 }
 
 /**

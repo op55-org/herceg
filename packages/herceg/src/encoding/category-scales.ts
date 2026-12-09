@@ -5,7 +5,10 @@
 // output as data streams, leaves, and comes back, in every mark, panel, or
 // cell reading the scale. Without a declared "color", a chart's field
 // takes the chart's colors of what its values stand for
-// (marks/features/identity-colors.ts).
+// (marks/features/identity-colors.ts). A missing category, where a field
+// display includes it, is the value null: its place is null's in a given
+// domain, else after the values read before it; `map` names categories
+// only (its key "null" is the category "null").
 
 import type { Table } from "../data/table.ts";
 import type { OrdinalScaleSpec } from "../spec/encoding.ts";
@@ -23,10 +26,10 @@ export interface CategoryScale {
   readonly spec: OrdinalScaleSpec | undefined;
   /** Reads `field` of `table` into the domain from now on. */
   read(table: Table, field: string): void;
-  /** A value's place in the domain; undefined outside an explicit domain. */
-  place(value: string): number | undefined;
+  /** A value's place in the domain (null: the missing category's); undefined outside an explicit domain. */
+  place(value: string | null): number | undefined;
   /** A value's output, as `OrdinalScale.output`. */
-  output<V>(value: string, defaults: Defaults<V>, fallback: V): V;
+  output<V>(value: string | null, defaults: Defaults<V>, fallback: V): V;
   /** The output of missing values, where the scale gives them one. */
   missing?(): string | undefined;
 }
@@ -43,7 +46,7 @@ export class OrdinalScale implements CategoryScale {
   readonly name: string;
   readonly spec: OrdinalScaleSpec | undefined;
   /** Each value's place in the domain, in order: sticky once given. */
-  readonly #places = new Map<string, number>();
+  readonly #places = new Map<string | null, number>();
   readonly #sources: Source[] = [];
 
   /**
@@ -79,18 +82,18 @@ export class OrdinalScale implements CategoryScale {
     }
   }
 
-  #add(value: string): void {
+  #add(value: string | null): void {
     if (!this.#places.has(value)) this.#places.set(value, this.#places.size);
   }
 
   /** A value's place in the domain; undefined outside an explicit domain. */
-  place(value: string): number | undefined {
+  place(value: string | null): number | undefined {
     if (!this.spec?.domain) this.#add(value);
     return this.#places.get(value);
   }
 
   /** The domain's values, in order. */
-  get domain(): readonly string[] {
+  get domain(): readonly (string | null)[] {
     return [...this.#places.keys()];
   }
 
@@ -99,9 +102,9 @@ export class OrdinalScale implements CategoryScale {
    * `defaults` (cycled), else (outside an explicit domain, or with no
    * defaults) `unknown`, or `fallback` without one.
    */
-  output<V>(value: string, defaults: Defaults<V>, fallback: V): V {
+  output<V>(value: string | null, defaults: Defaults<V>, fallback: V): V {
     const map = this.spec?.map;
-    const mapped = map && Object.hasOwn(map, value) ? map[value] : undefined;
+    const mapped = map && value !== null && Object.hasOwn(map, value) ? map[value] : undefined;
     if (mapped !== undefined) return mapped as V;
     const place = this.place(value);
     const output = place === undefined ? undefined : defaultAt(defaults, place);

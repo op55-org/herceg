@@ -49,8 +49,11 @@ export interface SeriesPaint {
   strokeOpacity?: number | undefined;
   fillOpacity?: number | undefined;
   style?: SeriesStyle | undefined;
-  /** The value of the field coloring the series at every observation, where it is not the series field. */
-  value?: string | undefined;
+  /**
+   * The value of the field coloring the series at every observation, where
+   * it is not the series field (null: its missing category, where kept).
+   */
+  value?: string | null | undefined;
   /** Where its looks change along it, where they do. */
   runs?: Runs | undefined;
   /**
@@ -76,7 +79,8 @@ export interface SeriesStyleSpec {
 }
 
 /** A series' value of a channel: by its rows, its source, or its name. */
-type Reader<V> = (s: Series | undefined, id: string, label?: string) => V | undefined;
+/** A look of a series of source `id` (null: the missing category's), named `label`. */
+type Reader<V> = (s: Series | undefined, id: string | null, label?: string | null) => V | undefined;
 
 /**
  * A series' one value of something its rows each have, as last checked:
@@ -150,6 +154,8 @@ export class SeriesStyles {
   readonly #along: "x" | "y";
   /** The field the series' color is read from, where it is not the series field. */
   readonly #colorField: string | undefined;
+  /** Whether the color field's display keeps its missing category, which a series missing it throughout stands for. */
+  readonly #colorKeeps: boolean;
   /** The axis whose positions are bands, where rows without a band are no series' (see `#constant`). */
   readonly #bands: "x" | "y" | undefined;
   /** Each series' checked values, by series key and what they are of. */
@@ -214,6 +220,7 @@ export class SeriesStyles {
     let tailed = false;
     const listed: Channel<string>[] = [];
     let colorField: string | undefined;
+    let colorKeeps = false;
     const parts: RunPart[] = [];
     const scaled: Channel<unknown>[] = [];
     const reader = <V>(
@@ -258,7 +265,10 @@ export class SeriesStyles {
         if (compiled.kind === "list" && (paint || name === "stroke" || name === "fill"))
           listed.push(byRow as Channel<string>);
         // A field alone colors the series by its value where it has one (a list's does not).
-        if (paint && compiled.kind === "field") colorField = compiled.field;
+        if (paint && compiled.kind === "field") {
+          colorField = compiled.field;
+          colorKeeps = byRow.kind === "field" && !!byRow.missing;
+        }
         const shown = displayFields(byRow);
         if (shown.length > 0) this.displayColors = [...(this.displayColors ?? []), ...shown];
         // The series take the tail's output, which their rows without one fall back to.
@@ -307,13 +317,15 @@ export class SeriesStyles {
           field === undefined || field === spec.series
             ? id
             : s && this.#field(s, field, `${path} style.by.field`);
-        return key === undefined || !Object.hasOwn(by.map, key) ? undefined : by.map[key];
+        // The map names categories: the missing one has no entry ("null" is a category).
+        return key == null || !Object.hasOwn(by.map, key) ? undefined : by.map[key];
       };
     }
     this.#byRows = rows;
     this.#paintTail = tailed;
     this.#listed = listed;
     this.#colorField = colorField;
+    this.#colorKeeps = colorKeeps;
     this.#scaled = scaled;
     // Rows in band order are read whole each version; others as they are appended.
     this.#runs = parts.length
@@ -377,7 +389,11 @@ export class SeriesStyles {
     if (channel.kind === "value") return () => channel.value;
     if (channel.kind === "series")
       return (s, id, label) =>
-        channel.scale.output(label ?? s?.label ?? id, defaults(), fallback());
+        channel.scale.output(
+          label !== undefined ? label : s && !s.missing ? s.label : id,
+          defaults(),
+          fallback(),
+        );
     // The series field's: the series' own value.
     const { scale } = channel as Extract<Channel<V>, { kind: "field" }>;
     return (_s, id) => scale.output(id, defaults(), fallback());
@@ -489,12 +505,13 @@ export class SeriesStyles {
   /**
    * The value of the field coloring a series, where it is not the series
    * field, when every observation of the series has it: the value it
-   * stands for (see identity.ts). Undefined where it has two, a missing
+   * stands for (see identity.ts), null for a missing one where the field
+   * keeps its missing category. Undefined where it has two, a missing
    * value counting as one, or none. Read once, then as the table appends
    * rows over the new rows alone: the last change of value along the
    * series says it has two while a row before it is still there.
    */
-  #colorValue(s: Series): string | undefined {
+  #colorValue(s: Series): string | null | undefined {
     const field = this.#colorField;
     if (field === undefined || s.length === 0) return undefined;
     const table = this.#table;
@@ -541,7 +558,8 @@ export class SeriesStyles {
     // Every observation the series has now holds the last value read.
     const first = offset + rowAt(0);
     const one = ascending ? kept.since <= first : kept.since === first;
-    return one && kept.code >= 0 ? dictionary[kept.code] : undefined;
+    if (!one) return undefined;
+    return kept.code >= 0 ? dictionary[kept.code] : this.#colorKeeps ? null : undefined;
   }
 
   /**
@@ -549,14 +567,14 @@ export class SeriesStyles {
    * style map's, the mark's constant `given`, its channels', or the
    * palette's (undefined). Empty when its rows decide it (`attach` sets it).
    */
-  color(id: string, given: string | undefined, label?: string): string | undefined {
+  color(id: string | null, given: string | undefined, label?: string | null): string | undefined {
     if (this.#byRows && !this.#paintTail) return "";
     return (
       this.#by?.(undefined, id)?.[this.#primary] ?? given ?? this.#paintOf(undefined, id, label)
     );
   }
 
-  #paintOf(s: Series | undefined, id: string, label?: string): string | undefined {
+  #paintOf(s: Series | undefined, id: string | null, label?: string | null): string | undefined {
     return (
       (this.#primary === "stroke" ? this.#stroke : this.#fill)?.(s, id, label) ??
       this.#color?.(s, id, label)
@@ -567,7 +585,7 @@ export class SeriesStyles {
    * A series' paint, its color set on it where its rows decide it; read once
    * per data version and theme, since values within a series are checked.
    */
-  paint(s: Series, id: string): SeriesPaint {
+  paint(s: Series, id: string | null): SeriesPaint {
     const version = this.#table.version;
     const theme = this.#theme;
     const paint = this.#paint;
@@ -598,7 +616,7 @@ export class SeriesStyles {
     return look;
   }
 
-  #paintOfSeries(s: Series, id: string): SeriesPaint {
+  #paintOfSeries(s: Series, id: string | null): SeriesPaint {
     const style = this.#by?.(s, id);
     const { path } = this.#where;
     const read = (color: string | undefined, option: string) =>

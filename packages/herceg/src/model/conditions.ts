@@ -117,10 +117,13 @@ function brushed(mark: Mark, frame: Frame, selection: BrushSelection): Expressio
   return parts.length === 1 ? parts[0] : ["and", ...parts];
 }
 
-/** The rows a series of `mark` named `source` holds: those of its value of the series field. */
+/**
+ * The rows a series of `mark` named `source` holds: those of its value of
+ * the series field, or missing it (null, the missing category's series).
+ */
 function of(mark: Mark, source: unknown): Expression | undefined {
   const split = mark.identity?.field;
-  return split !== undefined && typeof source === "string"
-    ? ["==", field(split), source]
-    : undefined;
+  if (split === undefined) return undefined;
+  if (source === null) return ["in", field(split), null];
+  return typeof source === "string" ? ["==", field(split), source] : undefined;
 }

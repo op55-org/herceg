@@ -863,8 +863,8 @@ def test_viewports_and_selections_encode_for_the_browser():
         encode_viewport(5)
     with pytest.raises(
         ValueError,
-        match=r"BrushSelection x: a range of categories needs two category labels; "
-        r"received \('a', 1\)",
+        match=r"BrushSelection x: a range of categories needs two category labels \(None for "
+        r"the missing category's band\); received \('a', 1\)",
     ):
         encode_selection(("a", 1))
     with pytest.raises(ValueError, match="Viewport x: expected finite values; received nan"):

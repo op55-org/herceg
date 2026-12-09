@@ -87,7 +87,7 @@ function same(a: readonly unknown[], b: readonly unknown[]): boolean {
   return a.length === b.length && a.every((value, i) => value === b[i]);
 }
 
-function sameSet(a: readonly string[], b: readonly string[]): boolean {
+function sameSet(a: readonly (string | null)[], b: readonly (string | null)[]): boolean {
   const set = new Set(a);
   return a.length === b.length && set.size === a.length && b.every((value) => set.has(value));
 }

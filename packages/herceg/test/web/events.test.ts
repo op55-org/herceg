@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { selectionPayload } from "../../src/web/events.ts";
+import { namesCategories, selectionPayload } from "../../src/web/events.ts";
 
 describe("selection payloads", () => {
   it("mark a y range of a right axis of times as times", () => {
@@ -12,5 +12,17 @@ describe("selection payloads", () => {
       owner,
     );
     expect(payload).toMatchObject({ kind: "brush", y: [0, 86_400_000], time: ["y"] });
+  });
+});
+
+describe("selections naming categories", () => {
+  it("count a range ending at the missing category's band, null, as naming categories", () => {
+    const brush = (x: [string | null, string | null] | [number, number]) =>
+      ({ kind: "brush", x, y: null, lasso: null }) as const;
+    expect(namesCategories(brush([null, null]))).toBe(true);
+    expect(namesCategories(brush([null, "a"]))).toBe(true);
+    expect(namesCategories(brush(["a", "b"]))).toBe(true);
+    expect(namesCategories(brush([0, 1]))).toBe(false);
+    expect(namesCategories(null)).toBe(false);
   });
 });

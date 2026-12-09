@@ -223,12 +223,8 @@ export class RowStyles {
    * channel's, the theme's muted color where rows have colors of their own
    * (as legends list the series), or the palette's (undefined).
    */
-  color(name: string, given: string | undefined, label?: string): string | undefined {
-    const by = this.#spec.style?.by;
-    const mapped =
-      by && (by.field === undefined || by.field === this.#spec.series)
-        ? own(by.map, name)?.fill
-        : undefined;
+  color(name: string | null, given: string | undefined, label?: string | null): string | undefined {
+    const mapped = this.seriesStyle(name)?.fill;
     if (mapped !== undefined) return mapped;
     if (given !== undefined) return given;
     const fill = (this.#tails[0] ?? this.#fill) as Channel<string> | undefined;
@@ -245,13 +241,14 @@ export class RowStyles {
    */
   #seriesOutput<V>(
     channel: Channel<V> | undefined,
-    name: string,
-    label: string | undefined,
+    name: string | null,
+    label: string | null | undefined,
     defaults: readonly V[],
     fallback: V,
   ): V | undefined {
     if (channel?.kind === "value") return channel.value;
-    if (channel?.kind === "series") return channel.scale.output(label ?? name, defaults, fallback);
+    if (channel?.kind === "series")
+      return channel.scale.output(label === undefined ? name : label, defaults, fallback);
     if (channel?.kind === "field" && channel.field === this.#spec.series)
       return channel.scale.output(name, defaults, fallback);
     return undefined;
@@ -298,10 +295,10 @@ export class RowStyles {
     );
   }
 
-  /** A series' look by its name (`style.by` without a field), over the mark's. */
-  seriesStyle(name: string): SeriesStyle | undefined {
+  /** A series' look by its name (`style.by` without a field), over the mark's; none for the missing category's (null). */
+  seriesStyle(name: string | null): SeriesStyle | undefined {
     const by = this.#spec.style?.by;
-    return by && (by.field === undefined || by.field === this.#spec.series)
+    return by && name !== null && (by.field === undefined || by.field === this.#spec.series)
       ? own(by.map, name)
       : undefined;
   }
@@ -311,7 +308,7 @@ export class RowStyles {
    * (`{ series: true }`, by its label), and where rows have no looks of
    * their own, constants and outputs for its value (`name`).
    */
-  #seriesPaint(name: string, label: string): RowPaint | undefined {
+  #seriesPaint(name: string | null, label: string | null): RowPaint | undefined {
     const theme = this.#theme;
     const byRow = this.byRow;
     // A list's tail colors the series' rows other entries give no output.
@@ -339,10 +336,10 @@ export class RowStyles {
    */
   rows(
     s: Series,
-    name: string,
+    name: string | null,
   ): { paints: readonly RowPaint[]; of(row: number): number } | undefined {
     const looks = this.#read();
-    const all = this.#seriesPaint(name, s.label);
+    const all = this.#seriesPaint(name, s.missing ? null : s.label);
     const series = this.seriesStyle(name);
     if (!looks) {
       const paint = { ...all, ...(series && definedOf(series)) };
@@ -532,15 +529,17 @@ export function categoryKey(
 ): GlyphKey | undefined {
   const { table, positions } = rows;
   const { codes, dictionary } = table.categories(channel.field as never);
-  const held = new Uint8Array(dictionary.length);
+  // A place past the dictionary's for the missing category, an entry where kept.
+  const held = new Uint8Array(dictionary.length + 1);
   const count = positions ? positions.length : codes.length;
   for (let k = 0; k < count; k++) {
     const code = codes[positions ? positions[k]! : k]!;
-    if (code >= 0) held[code] = 1;
+    held[code < 0 ? dictionary.length : code] = 1;
   }
-  const values = dictionary.filter((_, code) => held[code]);
+  const values: (string | null)[] = dictionary.filter((_, code) => held[code]);
+  if (channel.missing && held[dictionary.length]) values.push(null);
   if (values.length === 0) return undefined;
-  const place = (value: string) => channel.scale.place(value) ?? Infinity;
+  const place = (value: string | null) => channel.scale.place(value) ?? Infinity;
   values.sort((a, b) => place(a) - place(b));
   const palette = theme?.palette ?? [];
   const muted = theme?.muted ?? "#999999";
@@ -548,11 +547,12 @@ export function categoryKey(
     title: channel.field,
     channel: "color",
     scale: channel.scale.name,
-    entries: values.map((label) => ({
-      label,
+    entries: values.map((value) => ({
+      label: value ?? "–",
       glyph: "M-4.5 -4.5h9v9h-9Z",
       r: 4.5,
-      color: paint(channel.scale.output(label, palette, muted), path),
+      color: paint(channel.scale.output(value, palette, muted), path),
+      ...(value === null && { missing: true }),
     })),
   };
   // Named and written as the field's display writes them.

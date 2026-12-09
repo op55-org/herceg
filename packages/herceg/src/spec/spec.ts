@@ -717,11 +717,12 @@ export interface GeometryColumnSpec {
 
 /**
  * The categories of an axis of categories, each once, in the order their
- * bands take.
+ * bands take; null places the band of rows missing a category, which it
+ * reserves (see `includeMissingCategory` in field displays).
  * @minItems 1
  * @uniqueItems
  */
-export type CategoryOrder = readonly string[];
+export type CategoryOrder = readonly (string | null)[];
 
 /** Scale and axis options for one position channel. */
 export interface AxisSpec {

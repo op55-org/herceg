@@ -663,7 +663,7 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
   /** Each table row's band index on the chart's category axis. */
   #bands(bands: Bands, context: BandContext): Int32Array {
     const keys = (this.horizontal ? bands.y : bands.x)?.keys ?? NO_KEYS;
-    return bandIndices(this.rows(), this.category, keys, context);
+    return bandIndices(this.rows(), this.category, this.horizontal ? "y" : "x", keys, context);
   }
 
   /**
@@ -712,8 +712,9 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
   }
 
   bands(axis: "x" | "y", context: BandContext): BandList | undefined {
+    // Summaries group rows by category: rows missing one have no shape, nor a band.
     return axis === (this.horizontal ? "y" : "x")
-      ? fieldBands(this.rows(), this.category, context)
+      ? fieldBands(this.rows(), this.category, context, false)
       : undefined;
   }
 
@@ -741,7 +742,7 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
     const positions = this.#placed(summary, this.#bands(bands, context));
     const series = buildSeries(
       summary.table,
-      summary.split.sources(),
+      summary.split.sources(undefined),
       positions,
       key,
       palette,
@@ -770,7 +771,9 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
     return this.#panelSummaries(rows).map((summary) => {
       const positions = this.#placed(summary, indices);
       const median = summary.stats.median;
-      const sources = new Map(summary.split.sources().map((source) => [source.id, source]));
+      const sources = new Map(
+        summary.split.sources(undefined).map((source) => [source.id, source]),
+      );
       const series = roster.map(({ key, label, color, write, fields, about }, i) => {
         // Without a series field, the one series has every summary row.
         const found = sources.get(ids[i]!);

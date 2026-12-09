@@ -663,9 +663,8 @@ def test_a_category_axis_takes_its_bands_order_from_its_domain():
         'AxisOptions domain[1]: "a" is listed twice; list each category once': {
             "domain": ["a", "a"]
         },
-        "AxisOptions domain[1]: expected a category's name, as the list's first is; received 2": {
-            "domain": ["a", 2]
-        },
+        "AxisOptions domain[1]: expected a category's name, or None for the missing category; "
+        "received 2": {"domain": ["a", 2]},
         'AxisOptions domain: lists categories, which order an axis of categories; a "linear" '
         "axis takes (low, high), such as (0, 100)": {"type": "linear", "domain": ["a"]},
     }

@@ -51,8 +51,11 @@ export interface AxisInfo {
   readonly domain: readonly [number, number];
   /** Where `domain` lies, in CSS pixels from the top left corner of `chart.root`. */
   readonly range: readonly [number, number];
-  /** Category axes: the categories, in band index order. */
-  readonly categories?: readonly string[] | undefined;
+  /**
+   * Category axes: the categories, in band index order; null for the band
+   * of rows missing a category (see `includeMissingCategory`).
+   */
+  readonly categories?: readonly (string | null)[] | undefined;
   /** Category axes: each band's width in pixels; 0 on other axes. */
   readonly bandwidth: number;
   /**

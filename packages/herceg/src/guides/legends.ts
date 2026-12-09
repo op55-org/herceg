@@ -443,7 +443,9 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
         places,
         planned.drawsOwn,
         (mark) =>
-          mark.legend(places.get(mark)!, content.color!, theme, paint).map(({ key }) => key),
+          mark
+            .legend(places.get(mark)!, content.color!, theme, paint, content.features)
+            .map(({ key }) => key),
         inPanels?.items(),
       ),
     );

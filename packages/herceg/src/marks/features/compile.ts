@@ -277,6 +277,8 @@ function compile(
       {
         // A number field's colors without a scale: its display's, where the chart's give some.
         colors: (field: string) => fields?.of(table, field)?.values,
+        // A missing category is a value of its own where the field's display includes it.
+        keeps: (field: string) => !!fields?.of(table, field)?.includeMissingCategory,
         // Over the rows the mark draws, before facets and the legend, as channel scales read them.
         rank: (field: string, count: number, top: boolean) => {
           const rank = new Rank(rows ?? (() => wholeTable(table!)), field, count, top);
@@ -734,7 +736,7 @@ function compile(
           const color = paint!(scale.output(value, theme!.palette, theme!.muted), path);
           const glyph = look?.glyph;
           // Named as the marks reading the scale write the value, where they all write it alike.
-          const label = fields?.entry(reads, value) ?? value;
+          const label = fields?.entry(reads, value) ?? value ?? "–";
           return drawn.get(keys[i]!) ?? { key: keys[i]!, label, color, ...(glyph && { glyph }) };
         });
         const outside = out.filter(({ key }) => key.startsWith(prefix) && !keys.includes(key));
@@ -945,12 +947,17 @@ function scaledPalette(
   scope: MarkScope | undefined,
   scale: CategoryScale | undefined,
   theme: () => Theme | undefined,
-  color: (key: string, label: string | undefined, given: string | undefined) => string | undefined,
+  color: (
+    key: string,
+    label: string | null | undefined,
+    given: string | undefined,
+  ) => string | undefined,
 ): Palette {
   return (key, label, given) => {
     const own = color(key, label, given);
     const t = theme();
-    const name = label ?? sourceOf(key);
+    // The missing category's series is null's (`label` null), its source too.
+    const name = label === undefined ? sourceOf(key) : label;
     return base(
       key,
       label,
@@ -991,13 +998,15 @@ function scaledFeatures(
  * core's default: a declared scale's value (its name), or the value of the
  * field a line or area is colored by (`value`, its rows' one).
  */
-function identify(s: Series, scope: MarkScope | undefined, value: string | undefined): void {
+function identify(s: Series, scope: MarkScope | undefined, value: string | null | undefined): void {
   if (!scope) return;
   // Series named through a scale stand for their names, whatever their rows' paint.
   if (value !== undefined && !scope.named) {
     s.entry = `${scope.color}${JSON.stringify(value)}}`;
     s.entryLabel = value;
-  } else if (scope.scale !== undefined) s.entry = `${scope.color}${JSON.stringify(s.label)}}`;
+  } else if (scope.scale !== undefined)
+    // The missing category's series stands for null.
+    s.entry = `${scope.color}${JSON.stringify(s.missing ? null : s.label)}}`;
   if (scope.named) s.partition = s.entry;
 }
 

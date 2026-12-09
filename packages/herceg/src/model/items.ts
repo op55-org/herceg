@@ -166,7 +166,7 @@ function rowsNamed(mark: Mark, key: string, parts: readonly KeyPart[], table: Ta
     const split = mark.identity?.field;
     // Its series is a value field the mark draws now, or a series field's value.
     if (split === undefined) return mark.identity?.values.includes(parts[1] as string) ? at : NONE;
-    const inSeries = positionsOf(table, split, parts[1] as string);
+    const inSeries = positionsOf(table, split, parts[1] as string | null);
     return at.filter((position) => binaryHas(inSeries, position));
   }
   return NONE;
@@ -200,10 +200,13 @@ function wide(mark: Mark): boolean {
   return mark.wide === true;
 }
 
-/** What a series is of: a value field, or a series field's value (the second part of its key). */
-function sourceOf(series: Series): string | undefined {
+/**
+ * What a series is of: a value field, or a series field's value (the
+ * second part of its key), null for the missing category's series.
+ */
+function sourceOf(series: Series): string | null | undefined {
   const parsed = JSON.parse(series.key) as unknown[];
-  return typeof parsed[1] === "string" ? parsed[1] : undefined;
+  return typeof parsed[1] === "string" || parsed[1] === null ? parsed[1] : undefined;
 }
 
 /** A row's name by `field`: a category, or a finite number; undefined where missing. */
@@ -217,15 +220,15 @@ function nameAt(table: Table, field: string, position: number): string | number 
 /**
  * The positions of rows whose `field` holds `value`: categories compared as
  * codes, and only to names (a number never names a category, as keys keep
- * the two apart).
+ * the two apart); null, a series' of rows missing its category, names them.
  */
-function positionsOf(table: Table, field: string, value: string | number): Uint32Array {
+function positionsOf(table: Table, field: string, value: string | number | null): Uint32Array {
   if (!table.has(field)) return NONE;
   const out: number[] = [];
   if (table.kind(field) === "category") {
     const { codes, dictionary } = table.categories(field as never);
     const code = typeof value === "string" ? dictionary.indexOf(value) : -1;
-    if (code < 0) return NONE;
+    if (code < 0 && value !== null) return NONE;
     for (let i = 0; i < codes.length; i++) if (codes[i] === code) out.push(i);
   } else {
     const values = table.numbers(field as never);

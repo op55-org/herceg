@@ -169,8 +169,8 @@ type Range = readonly [number, number];
  * scale, across it (for "xy"), and a lasso, with categories by name.
  */
 type SharedSelection = [
-  along: Range | readonly string[] | null,
-  across: Range | readonly string[] | null,
+  along: Range | readonly (string | null)[] | null,
+  across: Range | readonly (string | null)[] | null,
   lasso: BrushSelection["lasso"],
 ];
 
@@ -1292,7 +1292,7 @@ export class MountedChart implements Chart, ExportsScene {
       const categories = at?.[axis].categories;
       if (!values || !categories !== (typeof values[0] === "number")) return null;
       if (!categories) return values as Range;
-      const found = (values as readonly string[])
+      const found = (values as readonly (string | null)[])
         .map((name) => categories.indexOf(name))
         .filter((i) => i >= 0);
       return found.length ? [Math.min(...found), Math.max(...found)] : null;

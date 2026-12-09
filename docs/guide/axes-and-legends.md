@@ -164,6 +164,11 @@ hg.Chart(totals, x=hg.AxisOptions(domain=["North", "South", "East", "West"])).ba
   that keeps every list's, which each subplot's bands take (a category
   another subplot lists can fall between two of its own); lists ordering
   two categories both ways are refused.
+- **The missing category.** `null` (Python `None`) places the band of rows
+  missing a category, and keeps it with rows or without:
+  `["South", null, "North"]`. Every mark drawn on the axis puts its rows
+  missing the category there. Without null in the list, that band comes
+  last, where a field display gives it ([Missing categories](fields.md#missing-categories)).
 - **3D charts'** category axes take a list too.
 - **Refused:** a list on an axis of numbers or times (and on one where a
   heatmap bands numbers), and two ends on an axis of categories. Specs

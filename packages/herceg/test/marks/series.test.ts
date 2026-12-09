@@ -95,15 +95,24 @@ describe("yExtent", () => {
 });
 
 describe("row groups", () => {
-  /** What grouping the table from scratch gives, in dictionary order. */
-  function regrouped(t: ReturnType<typeof stream>) {
+  /**
+   * What grouping the table from scratch gives, in dictionary order; with
+   * `keep`, rows missing a category last, as the group of null.
+   */
+  function regrouped(t: ReturnType<typeof stream>, keep = false) {
     const { codes, dictionary } = t.categories("kind");
-    const groups = rowsByCode(codes, dictionary.length);
+    const groups = rowsByCode(codes, dictionary.length, undefined, keep);
     const x = t.numbers("x");
-    return dictionary.flatMap((name, code) =>
-      groups[code]!.length === 0
+    return groups.flatMap((rows, code) =>
+      rows.length === 0
         ? []
-        : [{ name, rows: Array.from(groups[code]!), sorted: isSortedSubset(x, groups[code]!) }],
+        : [
+            {
+              name: dictionary[code] ?? null,
+              rows: Array.from(rows),
+              sorted: isSortedSubset(x, rows),
+            },
+          ],
     );
   }
   const stream = (maxRows: number) =>
@@ -135,6 +144,38 @@ describe("row groups", () => {
       });
       expect(seen(groups)).toEqual(regrouped(t));
     }
+  });
+
+  it("keep rows missing a category as a group of their own, which leaves and returns with the window", () => {
+    let seed = 11;
+    const random = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    const t = stream(60);
+    const groups = new SplitRows(t as unknown as Table, "kind", "x", true);
+    let x = 0;
+    let missing = 0;
+    for (let tick = 0; tick < 200; tick++) {
+      const count = 1 + Math.floor(random() * 12);
+      // Stretches without missing categories let the window empty their group.
+      const lacking = Math.floor(tick / 15) % 2 === 0 ? 0.3 : 0;
+      const kinds = Array.from({ length: count }, () =>
+        random() < lacking
+          ? (null as unknown as string)
+          : `k${Math.floor(tick / 30) + Math.floor(random() * 3)}`,
+      );
+      missing += kinds.filter((kind) => kind === null).length;
+      t.append({ x: Float64Array.from({ length: count }, () => ++x), kind: kinds });
+      const seenNow = seen(groups);
+      expect(seenNow).toEqual(regrouped(t, true));
+      // The missing group is last, where it has rows.
+      expect(seenNow.findIndex(({ name }) => name === null)).toBeOneOf([-1, seenNow.length - 1]);
+    }
+    expect(missing).toBeGreaterThan(0);
+    // Without `keep`, rows missing a category are in no group, as before.
+    const plain = new SplitRows(t as unknown as Table, "kind", "x");
+    expect(seen(plain)).toEqual(regrouped(t));
   });
 
   it("count the rows each group lost, and keep one key while it follows the table", () => {

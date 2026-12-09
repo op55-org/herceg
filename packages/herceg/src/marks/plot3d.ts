@@ -768,9 +768,10 @@ function planAxis3D(
       throw new Error(`chart ${name}.type: the axis shows categories; drop "${spec.type}"`);
     if (domainEnds(spec?.domain)) throw unsuitedDomain(`chart ${name}`, false);
     // The categories listed first, in order, then the others as they come.
+    // 3D axes have no band for missing categories.
     const index = new Map<string, number>();
     for (const c of listedCategories(spec?.domain) ?? [])
-      if (!index.has(c)) index.set(c, index.size);
+      if (c !== null && !index.has(c)) index.set(c, index.size);
     for (const d of data)
       for (const c of d.categories ?? []) if (!index.has(c)) index.set(c, index.size);
     const labels = [...index.keys()];

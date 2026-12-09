@@ -90,12 +90,14 @@ export function naming(
       : (s.field ?? (s.range ? high : undefined));
   /**
    * A series' own name: its value field's label (a summary's field, of
-   * counts too), or its series value as written.
+   * counts too), or its series value as written (null, the missing
+   * category, as its missing text).
    */
-  const ownName = (s: Series, source: string): string => {
-    if (series !== undefined) return seriesText ? seriesText(source) : source;
-    const field = mark.summarizes ? low! : (s.field ?? source);
-    return of(field)?.label ?? (mark.summarizes ? field : source);
+  const ownName = (s: Series, source: string | null): string => {
+    if (series !== undefined) return seriesText ? seriesText(source) : (source ?? "–");
+    // Without a series field, sources are value fields.
+    const field = mark.summarizes ? low! : (s.field ?? source!);
+    return of(field)?.label ?? (mark.summarizes ? field : source!);
   };
   /** What a part of a series' identity reads, raw: its parts' text, a field's name for its label. */
   const raw = (source: string) =>
@@ -109,13 +111,13 @@ export function naming(
       const inner = palette(p);
       return single
         ? (key, given, paint, entry) =>
-            inner(key, Array.isArray(given) ? raw(sourceOf(key)) : given, paint, entry)
+            inner(key, Array.isArray(given) ? raw(sourceOf(key)!) : given, paint, entry)
         : inner;
     };
     base.attach = (s) => {
       const source = sourceOf(s.key);
       if (single && Array.isArray(s.label)) {
-        s.label = raw(source);
+        s.label = raw(source!);
         if (own !== undefined && s.entry?.startsWith(own))
           s.entry = `${own}${JSON.stringify(s.label)}}`;
       }
@@ -123,7 +125,7 @@ export function naming(
       // A value the series' color field holds throughout, which a part of its name may read.
       const held =
         color !== undefined && scope?.color !== undefined && s.entry?.startsWith(scope.color)
-          ? (JSON.parse(s.entry) as { value: string }).value
+          ? (JSON.parse(s.entry) as { value: string | null }).value
           : undefined;
       s.label = parts
         ? parts
@@ -131,7 +133,7 @@ export function naming(
               if (typeof part === "string") return part;
               if (part.series) return ownName(s, source);
               if (part.label !== undefined) return of(part.label)?.label ?? part.label;
-              if (part.field === series) return seriesText ? seriesText(source) : source;
+              if (part.field === series) return ownName(s, source);
               // Missing throughout the series, it is its missing text.
               if (held === undefined && missingIn(s, table!, part.field))
                 return colorText ? colorText(null) : "–";
@@ -142,7 +144,7 @@ export function naming(
                   mark: at.mark,
                   message: `${at.path} label[${i}].field: "${part.field}" changes within series "${ownName(s, source)}"; a name reads a field constant within each series`,
                 });
-              return colorText ? colorText(held) : held;
+              return colorText ? colorText(held) : (held ?? "–");
             })
             .join("")
         : // A single series' name the mark gives wins, its field's name too.
@@ -267,6 +269,7 @@ function missingIn(s: Series, table: Table, field: string): boolean {
 }
 
 /** A series' source, from its key (see `seriesKey`): a y field, or a series field's value. */
-function sourceOf(key: string): string {
-  return String((JSON.parse(key) as unknown[])[1]);
+function sourceOf(key: string): string | null {
+  const source = (JSON.parse(key) as unknown[])[1];
+  return source === null ? null : String(source);
 }

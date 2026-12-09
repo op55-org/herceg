@@ -33,7 +33,11 @@ const MISSING = "–";
 const told = new WeakMap<object, WeakSet<object>>();
 
 /** One part of a row's content, as it writes a point: of `row`, named by `names` (a layout item's). */
-type PartWriter = (row: number | undefined, point: PointText, names?: readonly string[]) => string;
+type PartWriter = (
+  row: number | undefined,
+  point: PointText,
+  names?: readonly (string | null)[],
+) => string;
 
 /**
  * Writes tooltips in a chart's locale and zone, through the chart's field
@@ -200,13 +204,15 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, features, repo
       // Which of a layout item's names the field is: a level of a tree's
       // path, a pie's or a funnel's category, a tree's node or its parent.
       const level = spec.path?.indexOf(field) ?? (field === spec.category ? 0 : -1);
+      // A missing category's name is null, which its display writes.
+      type Names = readonly (string | null)[];
       const named =
         level >= 0
-          ? (names: readonly string[]) => names[level]
+          ? (names: Names) => names[level]
           : field === spec.node
-            ? (names: readonly string[]) => names.at(-1)
+            ? (names: Names) => names.at(-1)
             : field === spec.parent
-              ? (names: readonly string[]) => names.at(-2)
+              ? (names: Names) => names.at(-2)
               : undefined;
       return [
         (row, _point, names) => {
@@ -228,7 +234,7 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, features, repo
     list: "content" | "heading",
     row: number | undefined,
     point: PointText,
-    names: readonly string[] | undefined,
+    names: readonly (string | null)[] | undefined,
   ) => {
     const given = mark.spec.tooltip![list];
     return (
@@ -304,7 +310,7 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, features, repo
     mark: Parameters<TooltipWriter>[0],
     row: number | undefined,
     point: PointText,
-    names?: readonly string[],
+    names?: readonly (string | null)[],
   ) => {
     const tooltip = mark?.spec.tooltip;
     if (!tooltip) return undefined;

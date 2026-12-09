@@ -43,12 +43,27 @@ release may change.
   `.reports`); snapshots carry the report; and `omissionCaption: true`
   (Python `omission_caption=True`) writes it under the plot.
   ([What charts leave out](docs/guide/data.md#what-charts-leave-out))
+- **Missing categories.** A field display's `includeMissingCategory: true`
+  (Python `include_missing_category=True`) gives rows missing a category
+  a category of their own: a band after the others, a series and legend
+  entry, a pie slice, a funnel stage, and a facet panel, written as
+  `missing` says. Its key is null, never its text, so a real category of
+  the same text stays apart and selections survive a text change. `null`
+  (Python `None`) in a category axis' or ordinal scale's `domain` places
+  it, and `SeriesReference` takes `{ mark, series: null }`.
+  ([Missing categories](docs/guide/fields.md#missing-categories))
 - **Radar `reduce`.** A series' rows on one spoke combine by `"last"` (the
   default), `"mean"`, `"sum"`, `"min"`, or `"max"`, as a heatmap's cells
   do (Python `reduce=`). ([Radars](docs/guide/hierarchy-and-flow.md#radars))
 
 ### Changed
 
+- **Category lists may hold null**, the missing category: a scale's and
+  an axis' `categories`, pointer events' and selections' categories, a
+  category axis' viewport ends, and layout items' `names` in inspections.
+  TypeScript types say `(string | null)[]`; code that reads them as text
+  handles null where a field display includes the missing category.
+  ([Missing categories](docs/guide/fields.md#missing-categories))
 - **Small heatmaps in SVG and PDF.** Heatmaps, calendars, and 2D histograms
   of at most 4,096 cells are drawn as one rectangle per cell, in its color,
   in static SVG, PDF, and the live SVG renderer; larger ones stay images.
@@ -67,6 +82,9 @@ release may change.
 
 ### Fixed
 
+- **Python `hg.OrdinalScale(map={None: ...})` is refused.** Before, the
+  key was written as the category "None"; the missing category is placed
+  by `None` in `domain` or colored by its column's `missing` color.
 - **Stacked areas of both signs** stack as bars do: at each position,
   positive values up from zero and negative values down, for `series` and
   for several `y` fields alike. Before, every layer stood on the one

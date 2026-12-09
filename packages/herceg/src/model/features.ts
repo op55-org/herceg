@@ -198,7 +198,7 @@ export interface CompiledFeatures {
    */
   items?(
     mark: Mark,
-  ): { readonly prefix: string; color(value: string): string | undefined } | undefined;
+  ): { readonly prefix: string; color(value: string | null): string | undefined } | undefined;
   /**
    * The chart's field displays (`fields`), which tooltip fields read;
    * undefined for a chart without them.

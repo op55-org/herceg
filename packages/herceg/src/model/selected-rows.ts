@@ -158,9 +158,13 @@ function drawnIn(model: ChartModel, panels: readonly DrawnPanel[], table?: Table
   return out;
 }
 
-/** The source a series key names: the field or category it was split by (see `seriesKey`). */
-function sourceOf(series: Series): string {
-  return String((JSON.parse(series.key) as unknown[])[1]);
+/**
+ * The source a series key names: the field or category it was split by
+ * (see `seriesKey`); null for the missing category's series.
+ */
+function sourceOf(series: Series): string | null {
+  const source = (JSON.parse(series.key) as unknown[])[1];
+  return source === null ? null : String(source);
 }
 
 const field = (name: string): Place => ({ field: name });
@@ -295,20 +299,24 @@ function valueAxis(mark: Mark): "x" | "y" {
   return mark.tooltip === "y" ? "x" : "y";
 }
 
-/** The values of bands `from` to `to` of an axis, as its field holds them: labels, numbers, or times. */
+/**
+ * The values of bands `from` to `to` of an axis, as its field holds them:
+ * labels, numbers, or times; null for the missing category's band.
+ */
 function bandValues(
   bands: BandList | undefined,
   places: BandPlaces | undefined,
   from: number,
   to: number,
-): (string | number)[] {
-  const values: (string | number)[] = [];
+): (string | number | null)[] {
+  const values: (string | number | null)[] = [];
   // Bands' centers inside the range: read through an offset, its ends fall between them.
   for (let place = Math.ceil(from); place <= Math.floor(to); place++) {
     const band = places ? places.band(place) : place;
     const key = bands?.keys[band];
     if (key === undefined) continue;
-    values.push(key.startsWith("c:") ? key.slice(2) : Number(key.slice(2)));
+    // "m:" is the missing category's band (`MISSING_BAND`), which `in` matches by null.
+    values.push(key.startsWith("n:") ? Number(key.slice(2)) : key === "m:" ? null : key.slice(2));
   }
   return values;
 }
@@ -318,7 +326,7 @@ function within(
   place: Place,
   range: readonly [number, number],
   scale: PositionScale,
-  bands: () => (string | number)[],
+  bands: () => (string | number | null)[],
 ): Expression {
   const [a, b] = range;
   if (scale.type === "band") {

@@ -32,9 +32,13 @@ export interface MarkScope {
   readonly field?: string | undefined;
 }
 
-/** A series' source, from its key (see `seriesKey`): a y field, or a series field's value, raw. */
-export function sourceOf(key: string): string {
-  return String((JSON.parse(key) as unknown[])[1]);
+/**
+ * A series' source, from its key (see `seriesKey`): a y field, or a series
+ * field's value, raw; null for the series of a missing category.
+ */
+export function sourceOf(key: string): string | null {
+  const source = (JSON.parse(key) as unknown[])[1];
+  return source === null ? null : String(source);
 }
 
 /** The prefix of identity keys of a scale's values; with `panel`, of its values in that panel. */

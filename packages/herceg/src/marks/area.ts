@@ -532,9 +532,9 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     return axis === orient ? this.table.kind(position) : valueKind(this.table, values);
   }
 
-  bands(axis: "x" | "y") {
+  bands(axis: "x" | "y", context: BandContext) {
     const { orient, position, banded } = this.#roles;
-    return banded && axis === orient ? categoryBands(this.rows(), position) : undefined;
+    return banded && axis === orient ? categoryBands(this.rows(), position, context) : undefined;
   }
 
   series(
@@ -542,15 +542,15 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     palette: Palette,
     hidden: ReadonlySet<string>,
     bands: Bands = {},
-    _context?: BandContext,
+    context?: BandContext,
     split = false,
   ) {
     const { spec, table } = this;
     const { orient, position, values, banded } = this.#roles;
-    this.#features = _context?.features?.of(this);
+    this.#features = context?.features?.of(this);
     // A category position is each row's band index on the chart's axis.
     const positions = banded
-      ? categoryIndices(this.rows(), position, bands[orient]?.keys ?? [])
+      ? categoryIndices(this.rows(), position, orient, bands[orient]?.keys ?? [], context)
       : table.numbers(position as never);
     let series: Series[];
     // A color in CSS syntax the mark draws itself; the feature compiler, others.
@@ -560,7 +560,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
       const [low, high] = values as [string, string];
       const name = `${low}–${high}`;
       const shown = this.rows().positions;
-      const sources = this.#bandSplit?.sources() ?? [
+      const sources = this.#bandSplit?.sources(context) ?? [
         {
           id: name,
           // A name of parts is the series' label until the feature compiler names it.
@@ -582,7 +582,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
         s.field = undefined;
       }
     } else {
-      series = buildSeries(table, this.#split.sources(), positions, key, palette, fill);
+      series = buildSeries(table, this.#split.sources(context), positions, key, palette, fill);
       // A stack's layers are the rows `where` keeps from the first to the
       // last along x; a series it leaves out wholly is no layer, nor series.
       const layer = this.#union && this.#features?.layer;

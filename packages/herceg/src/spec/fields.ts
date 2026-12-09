@@ -148,6 +148,7 @@ export interface TimeFieldDisplay<F extends string = string> extends DisplayBase
 export interface CategoryFieldDisplay<F extends string = string> extends DisplayBase {
   link?: FieldLinkOf<F> | false;
   mappings?: readonly CategoryMapping[] | false;
+  includeMissingCategory?: boolean;
 }
 
 /**
@@ -169,6 +170,15 @@ export interface FieldDisplay extends DisplayBase {
   mappings?: readonly ValueMapping[] | false;
   /** A link from each value: pinned tooltips draw it, and `displayOf` gives it. */
   link?: FieldLink | false;
+  /**
+   * Rows missing a value take a category of their own (categories): a
+   * band, a series, a legend entry, a slice, a panel, written as `missing`
+   * writes it, after the others unless an order places it (null in a
+   * domain). Its key is the missing value, null, never its text. Without
+   * it, such rows have no category and are left out, as the chart's
+   * omissions report.
+   */
+  includeMissingCategory?: boolean;
 }
 
 /**

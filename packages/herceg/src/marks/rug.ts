@@ -13,6 +13,8 @@ import type { CssColor, ItemKeyed, SeriesName } from "./encoding.ts";
 import { definedFields } from "./line.ts";
 import {
   type AxisFormat,
+  type BandContext,
+  type Bands,
   buildSeries,
   CATEGORY,
   type ChartMark,
@@ -27,10 +29,11 @@ import {
   NUMERIC,
   type Palette,
   requireField,
+  type SeriesSource,
   SeriesSplitter,
   type SummaryContext,
 } from "./mark.ts";
-import { isRowView, type MarkRows, MarkRowsCache, rowsOf } from "./rows.ts";
+import { isRowView, type MarkRows, rowsOf } from "./rows.ts";
 import { lowerPosition, rowOf, type Series, xExtent } from "./series.ts";
 import { boxOf, clipBox, distanceToCut, paintedLater } from "./shapes.ts";
 import { refuseValues } from "./still.ts";
@@ -97,7 +100,8 @@ export class RugMark implements Mark<Frozen<RugSpec>> {
   readonly clearDomain = clearDomain;
   readonly #field: string;
   readonly #split: SeriesSplitter;
-  readonly #ordered = new MarkRowsCache<ReturnType<SeriesSplitter["sources"]>>();
+  /** The sources as split, and their rows in order of value, while the split is the same. */
+  #ordered: { split: SeriesSource[]; sources: SeriesSource[] } | undefined;
   /** Repeated parts count a value when any panel's scale can show it. */
   readonly #positive = new WeakMap<Series, boolean>();
 
@@ -154,27 +158,37 @@ export class RugMark implements Mark<Frozen<RugSpec>> {
     return axis === this.tooltip ? this.table.kind(this.#field) : undefined;
   }
 
-  series(key: MarkKey, palette: Palette): Series[] {
+  series(
+    key: MarkKey,
+    palette: Palette,
+    _hidden?: ReadonlySet<string>,
+    _bands?: Bands,
+    context?: BandContext,
+  ): Series[] {
     const { table, spec } = this;
     const values = table.numbers(this.#field as never);
-    const sources = this.#ordered.get(this.rows(), () =>
-      this.#split.sources().map((source) => {
-        // Sort row positions, never the source column. Ties keep separate rows.
-        const length = source.rows?.length ?? values.length;
-        let count = 0;
-        for (let k = 0; k < length; k++)
-          if (Number.isFinite(values[source.rows?.[k] ?? k]!)) count++;
-        if (count === length && source.sorted) return source;
-        const rows = new Uint32Array(count);
-        let at = 0;
-        for (let k = 0; k < length; k++) {
-          const row = source.rows?.[k] ?? k;
-          if (Number.isFinite(values[row]!)) rows[at++] = row;
-        }
-        rows.sort((a, b) => values[a]! - values[b]!);
-        return { ...source, rows, sorted: true, stream: undefined };
-      }),
-    );
+    const split = this.#split.sources(context);
+    if (this.#ordered?.split !== split)
+      this.#ordered = {
+        split,
+        sources: split.map((source) => {
+          // Sort row positions, never the source column. Ties keep separate rows.
+          const length = source.rows?.length ?? values.length;
+          let count = 0;
+          for (let k = 0; k < length; k++)
+            if (Number.isFinite(values[source.rows?.[k] ?? k]!)) count++;
+          if (count === length && source.sorted) return source;
+          const rows = new Uint32Array(count);
+          let at = 0;
+          for (let k = 0; k < length; k++) {
+            const row = source.rows?.[k] ?? k;
+            if (Number.isFinite(values[row]!)) rows[at++] = row;
+          }
+          rows.sort((a, b) => values[a]! - values[b]!);
+          return { ...source, rows, sorted: true, stream: undefined };
+        }),
+      };
+    const { sources } = this.#ordered;
     // Both columns alias the observations for the existing series machinery;
     // only `tooltip` is a data coordinate. `place` supplies the pixel anchor.
     // Sorted, they are sorted along y too (inspections read rugs along y so).

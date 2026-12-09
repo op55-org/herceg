@@ -18,8 +18,11 @@ export interface PositionScale {
   mapping(): Mapping;
   /** Time scales with breaks: the time left out; values inside it are not drawn. */
   readonly breaks?: Breaks;
-  /** Band scales: category labels in index order. */
-  readonly categories?: readonly string[];
+  /**
+   * Band scales: categories in index order, raw (null: the band of rows
+   * missing a category, where the chart gives them one).
+   */
+  readonly categories?: readonly (string | null)[];
   /** Band scales: width of each band in pixels (negative for reversed ranges). */
   readonly bandwidth?: number;
   /** Band scales: the band's start edge. */
@@ -176,7 +179,7 @@ export { niceDomain };
  */
 export class BandScale implements PositionScale {
   readonly type = "band" as const;
-  readonly categories: readonly string[];
+  readonly categories: readonly (string | null)[];
   readonly domain: readonly [number, number];
   readonly range: readonly [number, number];
   readonly padding: number;
@@ -184,7 +187,11 @@ export class BandScale implements PositionScale {
   readonly bandwidth: number;
   readonly #start: number;
 
-  constructor(categories: readonly string[], range: readonly [number, number], padding = 0.2) {
+  constructor(
+    categories: readonly (string | null)[],
+    range: readonly [number, number],
+    padding = 0.2,
+  ) {
     this.categories = categories;
     this.domain = [-0.5, categories.length - 0.5];
     this.range = range;

@@ -22,7 +22,13 @@ import { Rank } from "./ranks.ts";
 
 export type Channel<V> =
   | { readonly kind: "value"; readonly value: V }
-  | { readonly kind: "field"; readonly field: string; readonly scale: CategoryScale }
+  | {
+      readonly kind: "field";
+      readonly field: string;
+      readonly scale: CategoryScale;
+      /** Rows missing a category read null through the scale (see `ScaleOf.keeps`). */
+      readonly missing?: boolean | undefined;
+    }
   /** A number field's values through a channel scale, kept within what the channel takes (`limits`). */
   | ScaledChannel
   /** A field's values as they are: a category field's by code, a number field's by row. */
@@ -69,6 +75,11 @@ export type ScaleOf = ((
   field?: string,
 ) => CategoryScale | ChannelScale) & {
   colors?(field: string): ValueColors | undefined;
+  /**
+   * Whether category field `field`'s missing category is a value the
+   * scale reads, null (a field display's `includeMissingCategory`).
+   */
+  keeps?(field: string): boolean;
   rank?(field: string, count: number, top: boolean): RankRead;
   owner?: string;
 };
@@ -372,7 +383,7 @@ export function compileChannel<V>(
     const field = categoryField(table, spec.field, `${path}.field`, "category", owner);
     checkOutputs(named, check, path, owner);
     if (named.name !== unread) named.read(table!, field);
-    return { kind: "field", field, scale: named };
+    return { kind: "field", field, scale: named, missing: scales.keeps?.(field) };
   }
   const { when, then, otherwise } = spec.condition;
   check(then, `${path}.condition.then`);
@@ -559,11 +570,16 @@ export function rowReader<V>(
     at: (row) => codes[row]! + 1,
     output(row) {
       const code = codes[row]!;
-      // Missing values take the color fields' displays give them, where they give one.
-      if (code < 0)
-        return channel.kind === "identity"
-          ? undefined
-          : ((channel.scale as { missing?(): string | undefined }).missing?.() as V | undefined);
+      // Missing values take the color fields' displays give them, where they
+      // give one; a missing category kept as a value, its output as one.
+      if (code < 0) {
+        if (channel.kind === "identity") return undefined;
+        if (channel.missing) {
+          outputs[dictionary.length] ??= channel.scale.output(null, defaults, fallback);
+          return outputs[dictionary.length];
+        }
+        return (channel.scale as { missing?(): string | undefined }).missing?.() as V | undefined;
+      }
       if (!(code in outputs)) {
         const value = dictionary[code]!;
         outputs[code] =

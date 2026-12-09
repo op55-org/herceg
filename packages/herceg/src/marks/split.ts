@@ -13,7 +13,8 @@ import type { SeriesStream } from "./series.ts";
 
 /** One category's rows in `SplitRows`: positions, ascending, in `buffer[0, count)`. */
 interface Group {
-  readonly name: string;
+  /** The category; null for rows missing one, which `keep` groups. */
+  readonly name: string | null;
   buffer: Uint32Array;
   count: number;
   /** Rows the group lost from its front since it was built, as the window moved. */
@@ -34,7 +35,7 @@ interface Group {
 
 /** One category's rows, as `SplitRows.groups` gives them. */
 export interface CategoryRows {
-  readonly name: string;
+  readonly name: string | null;
   readonly rows: Uint32Array;
   readonly sorted: boolean;
   /** The group as it follows the table: see `Series.stream`. */
@@ -48,32 +49,36 @@ export interface CategoryRows {
  * per group plus a pass over the rows that stay. Rows an ordered table
  * moves (`MovingRows`) are filed again from the first that moved; other
  * changes regroup. Groups are keyed by name, since a rolling window may
- * renumber codes.
+ * renumber codes. With `keep`, rows missing a category are one more group,
+ * after the others, which comes and goes with them as the window moves.
  */
 export class SplitRows {
+  /** Whether rows missing a category are a group of their own. */
+  readonly keep: boolean;
   readonly #table: Table;
   readonly #field: string;
   readonly #x: string | undefined;
-  #groups = new Map<string, Group>();
+  #groups = new Map<string | null, Group>();
   #version = -1;
   #modified = -1;
   #generation = -1;
   #offset = 0;
   #length = 0;
 
-  constructor(table: Table, field: string, x: string | undefined) {
+  constructor(table: Table, field: string, x: string | undefined, keep = false) {
     this.#table = table;
     this.#field = field;
     this.#x = x;
+    this.keep = keep;
   }
 
-  /** The groups with rows, in the order of the field's dictionary. */
+  /** The groups with rows, in the order of the field's dictionary, then the missing category's. */
   groups(): CategoryRows[] {
     const table = this.#table;
     if (table.version !== this.#version) this.#update();
     const { dictionary } = table.categories(this.#field as never);
     const out: CategoryRows[] = [];
-    for (const name of dictionary) {
+    for (const name of this.keep ? [...dictionary, null] : dictionary) {
       const group = this.#groups.get(name);
       if (!group || group.count === 0) continue;
       const rows = group.buffer.subarray(0, group.count);
@@ -171,14 +176,16 @@ export class SplitRows {
     if (from >= to) return;
     const { codes, dictionary } = this.#table.categories(this.#field as never);
     const x = this.#xs();
-    // Each code's group, found once per change rather than once per row.
-    const byCode: (Group | undefined)[] = new Array(dictionary.length);
+    // Each code's group, found once per change rather than once per row;
+    // the missing category's after the dictionary's, where it is kept.
+    const none = this.keep ? dictionary.length : -1;
+    const byCode: (Group | undefined)[] = new Array(dictionary.length + 1);
     for (let row = from; row < to; row++) {
-      const code = codes[row]!;
+      const code = codes[row]! < 0 ? none : codes[row]!;
       if (code < 0) continue;
       let group = byCode[code];
       if (!group) {
-        const name = dictionary[code]!;
+        const name = dictionary[code] ?? null;
         group = this.#groups.get(name);
         if (!group) {
           group = {

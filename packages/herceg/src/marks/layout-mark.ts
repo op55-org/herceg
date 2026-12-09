@@ -41,13 +41,17 @@ import type { Drill } from "./tree-data.ts";
 export interface ItemSources {
   readonly field: string;
   readonly table?: Table | undefined;
-  read(key: string): string | undefined;
+  /** What the item keyed `key` stands for: a value (null, a missing category), or undefined for nothing. */
+  read(key: string): string | null | undefined;
 }
 
-/** The value of an item key `[mark, value]`, as pies, radars, and trees key their items. */
-export function secondOf(key: string): string | undefined {
+/**
+ * The value of an item key `[mark, value]`, as pies, radars, and trees key
+ * their items: null for a missing category's item.
+ */
+export function secondOf(key: string): string | null | undefined {
   const value = (JSON.parse(key) as unknown[])[1];
-  return typeof value === "string" ? value : undefined;
+  return typeof value === "string" || value === null ? value : undefined;
 }
 
 /**
@@ -196,7 +200,7 @@ export interface LayoutItem {
   /** What the item is: a category, or a node's path. */
   label: string;
   /** Its names from the top, as `ItemInfo.names` holds them, for items of marks that publish them. */
-  names?: readonly string[];
+  names?: readonly (string | null)[];
   color: string;
   value: number;
   /** The value formatted, with its share where that means something. */
@@ -226,8 +230,11 @@ export interface LayoutItem {
 export interface ItemInfo {
   /** Its item key, as events name it. */
   readonly key: string;
-  /** Its names from the top: a tree node's path (drilled or not), a slice's or a stage's category. */
-  readonly names: readonly string[];
+  /**
+   * Its names from the top: a tree node's path (drilled or not), a slice's
+   * or a stage's category (null: the missing category's, where kept).
+   */
+  readonly names: readonly (string | null)[];
   readonly label: string;
   /** The value drawn (its share's measure). */
   readonly value: number;
@@ -271,7 +278,7 @@ export function copiesOf(items: readonly ItemInfo[]): ItemInfo[] {
  */
 export interface DrawnItems {
   readonly all: readonly ItemInfo[];
-  named(names: readonly string[]): ItemInfo | undefined;
+  named(names: readonly (string | null)[]): ItemInfo | undefined;
 }
 
 /** What a layout mark drew in one scene. */
@@ -407,12 +414,17 @@ export interface LayoutMark extends ChartMark {
    * reads them, in order, so names outside its map keep their places.
    */
   readonly colorFields?: readonly string[] | undefined;
-  /** Entries for the legend, which toggles items by key; `id` as in `LayoutFrame`. */
+  /**
+   * Entries for the legend, which toggles items by key; `id` as in
+   * `LayoutFrame`. `features` are the chart's compiled ones, whose field
+   * displays may keep a missing category as an item (see `keepsMissing`).
+   */
   legend(
     id: string | number,
     color: (key: string) => string,
     theme: Theme,
     paint: PaintReader,
+    features?: Pick<CompiledFeatures, "fields">,
   ): LegendEntry[];
   /**
    * Legends of color scales and size keys, for marks encoding values that
@@ -432,7 +444,11 @@ export interface LayoutMark extends ChartMark {
    * a series'), keyed `[id, value]`, where any: rows no facet panel holds
    * are counted as left out only when shown (model/omissions.ts).
    */
-  hides?(hidden: ReadonlySet<string>, id: MarkKey): ((row: number) => boolean) | undefined;
+  hides?(
+    hidden: ReadonlySet<string>,
+    id: MarkKey,
+    features?: Pick<CompiledFeatures, "fields">,
+  ): ((row: number) => boolean) | undefined;
   /**
    * Marks that can share a chart (maps' layers) give the one mark that draws
    * a chart's layout marks together, with the chart's options (a map's
@@ -534,10 +550,15 @@ export function hiddenBy(
   field: string,
   hidden: ReadonlySet<string>,
   id: MarkKey,
+  keep = false,
 ): ((row: number) => boolean) | undefined {
   const { codes, dictionary } = table.categories(field as never);
   const hides = dictionary.map((value) => hidden.has(JSON.stringify([id, value])));
-  return hides.includes(true) ? (row) => hides[codes[row]!] === true : undefined;
+  // Rows missing a category, with the item of their own where kept (keyed by null).
+  const none = keep && hidden.has(JSON.stringify([id, null]));
+  return hides.includes(true) || none
+    ? (row) => (codes[row]! < 0 ? none : hides[codes[row]!] === true)
+    : undefined;
 }
 
 /**
@@ -546,7 +567,9 @@ export function hiddenBy(
  * them: rows without a category, without a value, or of a negative one,
  * which add nothing; and with `overflows`, the categories whose sums are
  * too large to represent, as slices of the rows each sums. Rows of a
- * category the legend hides (`hidden`, by code) are not counted.
+ * category the legend hides (`hidden`, by code) are not counted. With
+ * `keep`, rows missing a category are their own (code: the dictionary's
+ * length), and none lacks one.
  */
 export function sizedOmissions(
   table: Table,
@@ -555,15 +578,17 @@ export function sizedOmissions(
   rows: Uint32Array | undefined,
   hidden: (code: number) => boolean,
   overflows: (code: number) => boolean,
+  keep = false,
 ): Omission[] {
   const { codes, dictionary } = table.categories(category);
   const values = value === undefined ? undefined : table.numbers(value);
   let [noCategory, noValue, negative] = [0, 0, 0];
-  const summed = new Uint32Array(dictionary.length);
+  const items = dictionary.length + +keep;
+  const summed = new Uint32Array(items);
   const count = rows ? rows.length : table.length;
   for (let k = 0; k < count; k++) {
     const row = rows ? rows[k]! : k;
-    const code = codes[row]!;
+    const code = codes[row]! < 0 && keep ? dictionary.length : codes[row]!;
     if (code < 0) noCategory++;
     else if (!hidden(code)) {
       const v = values ? values[row]! : 1;
@@ -576,7 +601,7 @@ export function sizedOmissions(
   tally.add("missing-category", "row", noCategory, category);
   tally.add("missing-value", "row", noValue, value);
   tally.add("negative", "row", negative, value);
-  for (let code = 0; code < dictionary.length; code++)
+  for (let code = 0; code < items; code++)
     if (summed[code]! > 0 && !hidden(code) && overflows(code))
       tally.add("overflow", "slice", 1, undefined, summed[code]);
   return tally.list();
@@ -596,11 +621,13 @@ export function isLayoutMark(mark: object): mark is LayoutMark {
 export function hiddenWhole(
   mark: LayoutMark,
   id: MarkKey,
-  frame: Pick<LayoutFrame, "hidden" | "color" | "theme" | "paint">,
+  frame: Pick<LayoutFrame, "hidden" | "color" | "theme" | "paint" | "features">,
 ): boolean {
   const { hidden } = frame;
   if (!hidden.has(markKey(id))) return false;
-  return mark.legend(id, frame.color, frame.theme, frame.paint).every(({ key }) => hidden.has(key));
+  return mark
+    .legend(id, frame.color, frame.theme, frame.paint, frame.features)
+    .every(({ key }) => hidden.has(key));
 }
 
 /**

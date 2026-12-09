@@ -8,7 +8,7 @@ declare const element: HTMLElement;
 // wherever they bubble to.
 element.addEventListener("herceg:select", (event) => {
   const { selection } = event.detail;
-  const range: [number, number] | [string, string] | null | undefined =
+  const range: [number, number] | [string | null, string | null] | null | undefined =
     selection?.kind === "brush" ? selection.x : undefined;
   const panels: string[] = event.detail.owner.panels;
   return [range, panels];

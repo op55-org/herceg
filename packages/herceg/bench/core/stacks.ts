@@ -56,7 +56,8 @@ export async function run(): Promise<void> {
   const long = table(positionRows(0, POSITIONS), { maxRows: POSITIONS * SERIES });
   // Grouped as charts group a streaming table's rows, which the times include.
   const split = new SplitRows(long as unknown as Table, "s", "t");
-  const groupsOf = () => split.groups().map(({ name, rows }) => ({ name, rows, shown: true }));
+  const groupsOf = () =>
+    split.groups().map(({ name, rows }) => ({ name: name!, rows, shown: true }));
   const bars = new PositionStack();
   const areas = new UnionStack();
   const stackSeries = (layers = groupsOf()) => {

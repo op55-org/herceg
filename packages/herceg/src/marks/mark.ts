@@ -58,7 +58,7 @@ export function litOverSeries(mark: Mark): boolean {
  */
 export type MarkKey = string | number;
 
-export function seriesKey(mark: MarkKey, source: string): string {
+export function seriesKey(mark: MarkKey, source: string | null): string {
   return JSON.stringify([mark, source]);
 }
 
@@ -99,7 +99,7 @@ export function referenceOf(
   if (!Array.isArray(parts) || !marks.some(({ spec }) => spec.id === parts[0])) return undefined;
   const [mark, ...named] = parts as [string, ...ItemReference["item"]];
   if (kind === "item") return named.length > 0 ? { mark, item: named } : undefined;
-  return named.length === 1 && typeof named[0] === "string"
+  return named.length === 1 && (typeof named[0] === "string" || named[0] === null)
     ? { mark, series: named[0] }
     : undefined;
 }
@@ -125,11 +125,17 @@ export function keepsKey(
  * Color for a series key. A chart assigns each series' identity (see
  * model/identity.ts) a palette slot the first time it appears and keeps it,
  * so colors follow what series stand for, not their order. Marks pass the
- * series' `label` too; the feature compiler, the identity key a series
- * stands for where it names one (`entry`). An explicit `color` still
+ * series' `label` too (null for the series of a missing category, which
+ * stands for the missing value); the feature compiler, the identity key a
+ * series stands for where it names one (`entry`). An explicit `color` still
  * registers the series but takes no palette slot.
  */
-export type Palette = (seriesKey: string, label?: string, color?: string, entry?: string) => string;
+export type Palette = (
+  seriesKey: string,
+  label?: string | null,
+  color?: string,
+  entry?: string,
+) => string;
 
 /** The band axes' bands, in index order. */
 export interface Bands {
@@ -146,6 +152,13 @@ export interface BandContext {
   paint: PaintReader;
   /** The marks' compiled features, when the chart draws any (see model/features.ts). */
   features?: CompiledFeatures | undefined;
+  /**
+   * The category axes whose scale, as the mark draws on it, lists null
+   * (its `domain`): the missing category's band is reserved there, and
+   * holds the mark's rows missing the category whatever its field displays
+   * say (see `bandIndices`).
+   */
+  reserves?: { readonly x: boolean; readonly y: boolean } | undefined;
   /**
    * The chart's breaks of a time x axis, in its zone: rows a mark places
    * in cells along x leave out what they hide before any panel draws them.
@@ -242,6 +255,13 @@ export interface Frame {
   measure: MeasureText;
   /** The marks' compiled features, when the chart draws any (see model/features.ts). */
   features?: CompiledFeatures | undefined;
+  /**
+   * The category axes whose scale, as the mark draws on it, lists null
+   * (its `domain`): the missing category's band is reserved there, and
+   * holds the mark's rows missing the category whatever its field displays
+   * say (see `bandIndices`).
+   */
+  reserves?: { readonly x: boolean; readonly y: boolean } | undefined;
   /** The chart's box, for places in its frame. */
   chart?: Rect | undefined;
   /**
@@ -401,8 +421,18 @@ export interface GlyphKey {
   channel: "size" | "shape" | "color";
   /** The scale of categories mapping the values, which legends include by name. */
   scale?: string | undefined;
-  /** For shapes, `shape` is the symbol's name. */
-  entries: { label: string; glyph: string; r: number; shape?: string; color?: string }[];
+  /**
+   * For shapes, `shape` is the symbol's name; `missing` marks the entry of
+   * a field's missing category (its value null, its label the missing text).
+   */
+  entries: {
+    label: string;
+    glyph: string;
+    r: number;
+    shape?: string;
+    color?: string;
+    missing?: boolean;
+  }[];
 }
 
 /**
@@ -1115,7 +1145,8 @@ export function checkOptionalItemKey(
 
 /** One y column per series before colors and keys are assigned. */
 export interface SeriesSource {
-  id: string;
+  /** What the series is of: a y field, or its series field's value; null for rows missing one (see `keepsMissing`). */
+  id: string | null;
   label: string;
   y: string;
   rows: Uint32Array | undefined;
@@ -1233,7 +1264,7 @@ export class SeriesSplitter {
    * marks/features/names.ts).
    */
   readonly #label: string | undefined;
-  #cache: { rows: MarkRows; sources: SeriesSource[] } | undefined;
+  #cache: { rows: MarkRows; keep: boolean; sources: SeriesSource[] } | undefined;
   /**
    * A whole table's rows by the series field, kept current as it streams;
    * until its code loads, rows are grouped again each change.
@@ -1256,13 +1287,21 @@ export class SeriesSplitter {
     requireSeriesFields(yFields, seriesField);
   }
 
-  sources(): SeriesSource[] {
+  /**
+   * The sources of the mark's rows, rows missing their series field's
+   * category in one of their own where `context`'s chart keeps them (see
+   * `keepsMissing`).
+   */
+  sources(context: BandContext | undefined): SeriesSource[] {
     const rows = this.#rows();
-    if (this.#cache?.rows !== rows) this.#cache = { rows, sources: this.#split(rows) };
+    const field = this.#seriesField;
+    const keep = field !== undefined && keepsMissing(context?.features, rows.table, field);
+    if (this.#cache?.rows !== rows || this.#cache.keep !== keep)
+      this.#cache = { rows, keep, sources: this.#split(rows, keep) };
     return this.#cache.sources;
   }
 
-  #split({ table, positions: shown }: MarkRows): SeriesSource[] {
+  #split({ table, positions: shown }: MarkRows, keep: boolean): SeriesSource[] {
     const xField = this.#xField;
     const field = this.#seriesField;
     if (field === undefined) {
@@ -1277,11 +1316,13 @@ export class SeriesSplitter {
         sorted,
       }));
     }
-    if (!shown && split) this.#groups ??= new split.SplitRows(table, field, xField);
+    // Groups follow one policy for the missing category; a new one regroups.
+    if (!shown && split && this.#groups?.keep !== keep)
+      this.#groups = new split.SplitRows(table, field, xField, keep);
     if (!shown && this.#groups) {
       return this.#groups.groups().map(({ name, rows, sorted, stream }) => ({
         id: name,
-        label: name,
+        label: name ?? MISSING_TEXT,
         y: this.yFields[0]!,
         rows,
         sorted,
@@ -1303,16 +1344,33 @@ export class SeriesSplitter {
     }
     const x = xField === undefined ? undefined : table.numbers(xField as never);
     const { codes, dictionary } = table.categories(field as never);
-    const groups = rowsByCode(codes, dictionary.length, shown);
+    const groups = rowsByCode(codes, dictionary.length, shown, keep);
     // Categories with no remaining rows (for example after a rolling
-    // window moved past them) produce no series.
-    return dictionary.flatMap((name, code) => {
-      const rows = groups[code]!;
+    // window moved past them) produce no series; the missing one comes last.
+    return groups.flatMap((rows, code) => {
       if (rows.length === 0) return [];
+      const name = dictionary[code] ?? null;
       const sorted = x !== undefined && isSortedSubset(x, rows);
-      return [{ id: name, label: name, y: this.yFields[0]!, rows, sorted }];
+      return [{ id: name, label: name ?? MISSING_TEXT, y: this.yFields[0]!, rows, sorted }];
     });
   }
+}
+
+/** What a missing value is written as where no field display writes it. */
+export const MISSING_TEXT = "–";
+
+/**
+ * Whether rows missing category field `field` of `table` take a place of
+ * their own (a band, a series, a panel) in the chart whose compiled
+ * `features` these are: where its field displays include the missing
+ * category (`includeMissingCategory`).
+ */
+export function keepsMissing(
+  features: Pick<CompiledFeatures, "fields"> | undefined,
+  table: ReadonlyTable,
+  field: string,
+): boolean {
+  return !!features?.fields?.of(table as Table, field)?.includeMissingCategory;
 }
 
 /**
@@ -1332,11 +1390,13 @@ export function buildSeries(
   return sources.map((source) => {
     const y = positions ?? table.numbers(source.y as never);
     const id = seriesKey(key, source.id);
+    const missing = source.id === null;
     return {
       key: id,
       label: source.label,
+      missing,
       // The palette returns `stroke` when it is set, unless a series style overrides it.
-      color: palette(id, source.label, stroke),
+      color: palette(id, missing ? null : source.label, stroke),
       x,
       y,
       y0: undefined,
@@ -1353,13 +1413,19 @@ export function buildSeries(
 
 /**
  * The bands of one axis, in order. `keys` identify bands by raw value (a
- * category, or a number's full-precision text), so values whose display
- * labels coincide stay distinct; `labels` are what the axis shows.
+ * category, `c:` and its name, or a number's full-precision text, `n:`
+ * and it), so values whose display labels coincide stay distinct, and the
+ * missing category's band (`MISSING_BAND`) stays apart from every name;
+ * `labels` are what the axis shows: names, numbers and times as written,
+ * and null for the missing category's band.
  */
 export interface BandList {
   keys: readonly string[];
-  labels: readonly string[];
+  labels: readonly (string | null)[];
 }
+
+/** The key of the band of a category field's missing value (see `keepsMissing`). */
+export const MISSING_BAND = "m:";
 
 /**
  * A chart's bands on a band axis, with their labels as the axis writes
@@ -1378,11 +1444,18 @@ export interface ChartBands {
 
 /** Ordered distinct values of a field as bands, with each row's band. */
 interface Ordinal extends BandList {
-  /** Band index of each row in `keys`, -1 for missing values. */
+  /** Band index of each row in `keys`, -1 for missing values (unless they have a band, `keep`). */
   own: Int32Array;
 }
 
-const ordinals = new WeakMap<object, Map<string, { revision: string; ordinal: Ordinal }>>();
+/**
+ * Ordinals by rows and field, each with the revision of the rows and
+ * whether it gives the missing category a band (`keep`), which it was made for.
+ */
+const ordinals = new WeakMap<
+  object,
+  Map<string, { revision: string; keep: boolean; ordinal: Ordinal }>
+>();
 
 /**
  * What caches of bands are kept by: a table, for every row of it, which marks
@@ -1392,56 +1465,66 @@ function rowsKey(rows: MarkRows): object {
   return rows.positions ?? rows.table;
 }
 
-/** An ordinal of a mark's rows, cached under `key` per revision of them. */
-function cachedOrdinal(rows: MarkRows, key: string, compute: () => Ordinal): Ordinal {
+/**
+ * An ordinal of a mark's rows, cached under `key` per revision of them and
+ * per policy for the missing category (`keep`).
+ */
+function cachedOrdinal(rows: MarkRows, key: string, compute: () => Ordinal, keep = false): Ordinal {
   let byField = ordinals.get(rowsKey(rows));
   if (!byField) {
     byField = new Map();
     ordinals.set(rowsKey(rows), byField);
   }
   const cached = byField.get(key);
-  if (cached && cached.revision === rows.revision) return cached.ordinal;
+  if (cached && cached.revision === rows.revision && cached.keep === keep) return cached.ordinal;
   const result = compute();
-  byField.set(key, { revision: rows.revision, ordinal: result });
+  byField.set(key, { revision: rows.revision, keep, ordinal: result });
   return result;
 }
 
 /**
  * Bands for a field: category fields give their categories that occur in
- * the mark's rows (in dictionary order); number and time fields give their
- * distinct values in ascending order, labeled for display. Cached per
- * revision of the rows.
+ * the mark's rows (in dictionary order), and with `keep`, the missing
+ * category's band after them where a row lacks one; number and time fields
+ * give their distinct values in ascending order, labeled for display.
+ * Cached per revision of the rows.
  */
-function ordinal(rows: MarkRows, field: string, context: BandContext): Ordinal {
-  if (rows.table.kind(field) === "category") return categoryBandsOf(rows, field);
+function ordinal(rows: MarkRows, field: string, context: BandContext, keep: boolean): Ordinal {
+  if (rows.table.kind(field) === "category") return categoryBandsOf(rows, field, keep);
   return cachedOrdinal(rows, `${field}|${context.zone}|${context.locale}`, () =>
     valueOrdinal(rows, field, context),
   );
 }
 
 /** A category field's bands, which no zone or locale labels. */
-function categoryBandsOf(rows: MarkRows, field: string): Ordinal {
-  return cachedOrdinal(rows, field, () => categoryOrdinal(rows, field));
+function categoryBandsOf(rows: MarkRows, field: string, keep: boolean): Ordinal {
+  return cachedOrdinal(rows, field, () => categoryOrdinal(rows, field, keep), keep);
 }
 
-function categoryOrdinal(rows: MarkRows, field: string): Ordinal {
+function categoryOrdinal(rows: MarkRows, field: string, keep: boolean): Ordinal {
   const { codes, dictionary } = rows.table.categories(field as never);
-  const band = new Int32Array(dictionary.length).fill(-1);
+  // The missing category's place, past the dictionary's: a band with `keep` alone.
+  const none = dictionary.length;
+  const band = new Int32Array(none + 1).fill(-1);
   const count = rowCount(rows);
   for (let k = 0; k < count; k++) {
     const code = codes[rowAt(rows, k)]!;
-    if (code >= 0) band[code] = 0;
+    band[code < 0 ? none : code] = 0;
   }
-  const labels: string[] = [];
-  for (let code = 0; code < dictionary.length; code++) {
+  if (!keep) band[none] = -1;
+  const labels: (string | null)[] = [];
+  for (let code = 0; code <= none; code++)
     if (band[code] === 0) {
       band[code] = labels.length;
-      labels.push(dictionary[code]!);
+      labels.push(dictionary[code] ?? null);
     }
-  }
   const own = new Int32Array(codes.length);
-  for (let i = 0; i < codes.length; i++) own[i] = codes[i]! >= 0 ? band[codes[i]!]! : -1;
-  return { keys: labels.map((label) => `c:${label}`), labels, own };
+  for (let i = 0; i < codes.length; i++) own[i] = band[codes[i]! < 0 ? none : codes[i]!]!;
+  return {
+    keys: labels.map((label) => (label === null ? MISSING_BAND : `c:${label}`)),
+    labels,
+    own,
+  };
 }
 
 function valueOrdinal(rows: MarkRows, field: string, context: BandContext): Ordinal {
@@ -1488,56 +1571,98 @@ export function numericBands(list: BandList): boolean {
   return list.keys.length > 0 && list.keys.every((key) => key.startsWith("n:"));
 }
 
-/** The bands a field of a mark's rows contributes to an axis. */
-export function fieldBands(rows: MarkRows, field: string, context: BandContext): BandList {
-  return ordinal(rows, field, context);
+/**
+ * The bands a field of a mark's rows contributes to an axis: with the
+ * missing category's where the chart keeps it, unless the mark draws
+ * nothing of rows missing a category (`missing` false).
+ */
+export function fieldBands(
+  rows: MarkRows,
+  field: string,
+  context: BandContext,
+  missing = true,
+): BandList {
+  return ordinal(
+    rows,
+    field,
+    context,
+    missing && keepsMissing(context?.features, rows.table, field),
+  );
 }
 
 /**
  * The bands a category field contributes to an axis, for marks that band
  * categories only (lines and areas), which need no labels of numbers or times.
  */
-export function categoryBands(rows: MarkRows, field: string): BandList {
-  return categoryBandsOf(rows, field);
+export function categoryBands(
+  rows: MarkRows,
+  field: string,
+  context: BandContext | undefined,
+): BandList {
+  return categoryBandsOf(rows, field, keepsMissing(context?.features, rows.table, field));
 }
 
 // Keyed weakly by the axis' key list (one per chart while its bands are
 // unchanged), so charts sharing a table do not evict each other's mappings.
 const indexCache = new WeakMap<
   readonly string[],
-  WeakMap<object, Map<string, { revision: string; indices: Int32Array }>>
+  WeakMap<object, Map<string, { revision: string; keep: boolean; indices: Int32Array }>>
 >();
 
 /**
- * Each row's band index on an axis whose band keys are `keys` (which may
- * include bands from other marks). Cached per revision of the rows and key
- * list; the chart keeps key lists stable while their contents do not
- * change. The array is shared with other callers and must not be modified.
+ * Each row's band index on axis `axis`, whose band keys are `keys` (which
+ * may include bands from other marks): a row missing a category is in the
+ * missing category's band where its field's display keeps it, or the
+ * scale lists null (`BandContext.reserves`). Cached per revision of the
+ * rows, key list, and policy; the chart keeps key lists stable while their
+ * contents do not change. The array is shared with other callers and must
+ * not be modified.
  */
 export function bandIndices(
   rows: MarkRows,
   field: string,
+  axis: "x" | "y",
   keys: readonly string[],
   context: BandContext,
 ): Int32Array {
-  return indicesOf(rows, field, keys, () => ordinal(rows, field, context));
+  return indicesOf(rows, field, keys, placesMissing(rows, field, axis, context), (keep) =>
+    ordinal(rows, field, context, keep),
+  );
 }
 
 /** `bandIndices` of a category field (see `categoryBands`). */
 export function categoryIndices(
   rows: MarkRows,
   field: string,
+  axis: "x" | "y",
   keys: readonly string[],
+  context: BandContext | undefined,
 ): Int32Array {
-  return indicesOf(rows, field, keys, () => categoryBandsOf(rows, field));
+  return indicesOf(rows, field, keys, placesMissing(rows, field, axis, context), (keep) =>
+    categoryBandsOf(rows, field, keep),
+  );
 }
 
-/** Each row's band index on an axis of `keys`, from the field's own bands (`own`). */
+/** Whether rows missing category `field` take the missing band on `axis` (see `bandIndices`). */
+function placesMissing(
+  rows: MarkRows,
+  field: string,
+  axis: "x" | "y",
+  context: BandContext | undefined,
+): boolean {
+  return !!context?.reserves?.[axis] || keepsMissing(context?.features, rows.table, field);
+}
+
+/**
+ * Each row's band index on an axis of `keys`, from the field's own bands
+ * (`ownBands`), with the missing category's where `keep` says.
+ */
 function indicesOf(
   rows: MarkRows,
   field: string,
   keys: readonly string[],
-  ownBands: () => Ordinal,
+  keep: boolean,
+  ownBands: (keep: boolean) => Ordinal,
 ): Int32Array {
   let byRows = indexCache.get(keys);
   if (!byRows) {
@@ -1550,8 +1675,8 @@ function indicesOf(
     byRows.set(rowsKey(rows), byField);
   }
   const cached = byField.get(field);
-  if (cached && cached.revision === rows.revision) return cached.indices;
-  const own = ownBands();
+  if (cached && cached.revision === rows.revision && cached.keep === keep) return cached.indices;
+  const own = ownBands(keep);
   const position = new Map(keys.map((key, index) => [key, index]));
   const remap = Int32Array.from(own.keys, (key) => position.get(key) ?? -1);
   // When the field's bands lead the axis in their own order, as with one
@@ -1562,7 +1687,7 @@ function indicesOf(
     for (let i = 0; i < indices.length; i++)
       indices[i] = own.own[i]! >= 0 ? remap[own.own[i]!]! : -1;
   }
-  byField.set(field, { revision: rows.revision, indices });
+  byField.set(field, { revision: rows.revision, keep, indices });
   return indices;
 }
 

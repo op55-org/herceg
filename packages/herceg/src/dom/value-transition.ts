@@ -215,7 +215,7 @@ interface ShownPanel {
 }
 
 /** Categories' places in pixels, by name, along the category axes they stand on. */
-export type Places = Partial<Record<Axis, ReadonlyMap<string, number>>>;
+export type Places = Partial<Record<Axis, ReadonlyMap<string | null, number>>>;
 
 /** A pie moving: the slices of both scenes in one order, with their widths and values at each end. */
 interface MovingPie {
@@ -305,7 +305,12 @@ export interface PanelTween {
   /** Category axes whose categories changed order: each axis' place among the panel's, and its ticks' places before. */
   bands: { index: number; from: Float64Array }[];
   /** On those axes, whether drawn or not: their categories, in the new order, and each one's place at both ends. */
-  places: { axis: Axis; names: readonly string[]; from: Float64Array; to: Float64Array }[];
+  places: {
+    axis: Axis;
+    names: readonly (string | null)[];
+    from: Float64Array;
+    to: Float64Array;
+  }[];
   points: MovingPoints[];
   traces: MovingTrace[];
   /** Layers of monotone bands and stacks, which frames curve together. */
@@ -1402,7 +1407,7 @@ function bandsOf(
  * Where `shown` drew each category along `axis` (its scale's place for
  * the category, or in a frame between two scenes, the place it had then).
  */
-function placeOf(shown: ShownPanel, axis: Axis): (name: string) => number {
+function placeOf(shown: ShownPanel, axis: Axis): (name: string | null) => number {
   const places = shown.places?.[axis];
   const scale = shown.panel![axis]!;
   const index = new Map(scale.categories?.map((name, i) => [name, i]));
