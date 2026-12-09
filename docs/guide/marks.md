@@ -322,9 +322,14 @@ hg.bar(sales, x="month", y="units", labels=hg.BarLabels(place=hg.LabelPlace(outs
   ranks, which a domain such as `[9.5, -0.5]` runs top to bottom), and
   `orient: "x"` on any x; the other axis' fields are the lengths, in
   numbers.
-- **Number and time x.** Bars are 80% as wide as the smallest gap between
-  neighboring values in view, at most 64 px and at least 2 px: rows closer
-  than that overlap. One pair of close rows narrows every bar, so for
+- **Number and time positions.** Each position's group is 80% as wide as
+  the smallest gap between neighboring values in view, at most 64 px and
+  at least 2 CSS px. Side-by-side bars divide that width equally, each
+  centered in its slot with a 10% gap; a single bar or stack fills it.
+  Neighboring positions closer than 2 px may overlap: their centers,
+  values, and paint order stay the same, and every eligible observation
+  is drawn and available to inspection. This overlap counts no omission.
+  One pair of close rows narrows every group, so for
   irregular data (a reading a second after another, among daily ones)
   give `width: { px: 8 }`, which makes every bar that many pixels thick,
   in either orientation, whatever the gaps. For bars a width in data

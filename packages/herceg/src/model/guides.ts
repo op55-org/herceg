@@ -69,7 +69,7 @@ import {
   wholeCount,
   writtenTicks,
 } from "./axis.ts";
-import type { clearDomain } from "./clearance.ts";
+import type { clearDomain, DomainFit } from "./clearance.ts";
 import type { CompiledFeatures, DisplayCode, FeatureCompiler } from "./features.ts";
 import type { MarkSeries } from "./inspect.ts";
 import {
@@ -269,6 +269,7 @@ export interface CompiledScales {
   resolve(scene: {
     split: Pick<PanelSplit, "panels" | "members">;
     hidden: (mark: Mark, series: Series) => boolean;
+    groups: DomainFit["groups"];
     zone: string;
     locale: string | undefined;
     instances: (scope: ScaleScope | undefined, path: string) => readonly number[];
