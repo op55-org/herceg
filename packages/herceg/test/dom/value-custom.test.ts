@@ -17,6 +17,7 @@ import {
   type Tween,
 } from "../../src/dom/value-transition.ts";
 import { estimateText, shapeOf } from "../../src/layout/text.ts";
+import { inset, panel } from "../../src/layout.ts";
 import { Polyline } from "../../src/lod/polyline.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { monotonePolyline } from "../../src/marks/curve.ts";
@@ -29,7 +30,8 @@ import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
-import type { Scene, ShapesGeometry } from "../../src/scene/scene.ts";
+import type { PathShape, Scene, ShapesGeometry } from "../../src/scene/scene.ts";
+import { plotCuts } from "../../src/scene/scene.ts";
 
 const clock = vi.hoisted(() => ({ frame: 0 }));
 vi.mock("../../src/dom/scheduler.ts", () => ({
@@ -128,6 +130,79 @@ const shapes = (scene: Scene) =>
   scene.panels.flatMap((panel) => panel.marks).find((m) => m.kind === "shapes") as ShapesGeometry;
 
 describe("custom marks changing values", () => {
+  it("moves numeric color ramps from their resolved colors when the domain shrinks", () => {
+    const data = table({ x: [0, 1, 2], y: [1, 2, 3], w: [0, 50, 100] });
+    const model = chart({
+      marks: [
+        custom(data, {
+          x: "x",
+          y: "y",
+          encode: { color: { field: "w", scale: "tones" } },
+          draw({ series, x, y, item, path, encoded }) {
+            for (const s of series)
+              for (let i = 0; i < s.length; i++) {
+                const row = s.rowAt(i);
+                item(s, row, () =>
+                  path(`M${x(s.x[row]!)} ${y(s.y[row]!)}h1`, { stroke: encoded("color", row) }),
+                );
+              }
+          },
+        }),
+      ],
+      scales: { tones: { type: "linear", range: ["#000000", "#ffffff"] } },
+    });
+    const tween = change(model, () => data.setColumn("w", [0, 1, 1]));
+    expect(tween).toBeDefined();
+    const colors = (ms: number) =>
+      (shapes(frameAt(tween!, ms)).shapes as PathShape[]).map((s) => s.stroke);
+    expect(colors(0)).toEqual(["#000000", "#808080", "#ffffff"]);
+    expect(colors(100)).toEqual(["#000000", "#c0c0c0", "#ffffff"]);
+    expect(colors(200)).toEqual(["#000000", "#ffffff", "#ffffff"]);
+  });
+
+  it("moves resolved widths by item key and continues from an interrupted frame", () => {
+    const data = forecasts();
+    data.setColumn("confidence", [0, 50, 100]);
+    const reads: Read[] = [];
+    const model = chart({
+      marks: [comets(data, reads)],
+      scales: { widths: { type: "linear", range: [2, 20] } },
+      x: { domain: [0, 100] },
+      y: { domain: ["a", "b", "c"] },
+    });
+    const tween = change(model, () =>
+      data.reset({
+        id: ["c", "a", "b"],
+        start: [20, 0, 10],
+        end: [60, 40, 50],
+        confidence: [0, 1, 0.5],
+        group: ["y", "x", "x"],
+      }),
+    );
+    expect(tween).toBeDefined();
+    const middle = frameAt(tween!, 100);
+    expect([...reads.at(-1)!.values()].map((r) => r.width)).toEqual([11, 11, 11]);
+    const shown = snapshot(middle, model.panels(), 100)!;
+    shown.custom = tween!.custom!.shown();
+    data.setColumn("confidence", [0, 2, 1]);
+    const next = plan(
+      shown,
+      model.scene(estimateText),
+      model.panels(),
+      200,
+      BUILDERS,
+      sidesOf(model.config),
+      followedOf(model.config),
+      positionsOf(model.config),
+    )!;
+    expect(next).toBeDefined();
+    next.ease = (t) => t;
+    frameAt(next, 0);
+    expect([...reads.at(-1)!.values()].map((r) => r.width)).toEqual([11, 11, 11]);
+    frameAt(next, 100);
+    expect([...reads.at(-1)!.values()].map((r) => r.width)).toEqual([6.5, 15.5, 11]);
+  });
+
   it("draw again with their declared fields between, encodings through the scales", () => {
     const data = forecasts();
     const reads: Read[] = [];
@@ -279,7 +354,8 @@ describe("custom marks changing values", () => {
     const kept = keepCustom(model.scene(estimateText), undefined, MOVING_ITEMS)!;
     // end, start, confidence as numbers; id as the key; one copy for both marks.
     expect(new Set(kept.columns.values()).size).toBe(1);
-    expect(kept.bytes).toBe(3 * 3 * 8 + 3 * 4);
+    // Each mark also keeps its three resolved widths, since its scale can change independently.
+    expect(kept.bytes).toBe(3 * 3 * 8 + 3 * 4 + 2 * 3 * 8);
     // Facets split the mark's rows: one copy still, each panel's rows drawn.
     const faceted = chart({
       marks: [comets(data, reads)],
@@ -593,6 +669,41 @@ describe("custom marks changing values", () => {
 });
 
 describe("segments changing values", () => {
+  it.each(["linear", "sqrt", "log"] as const)(
+    "interpolate resolved widths and opacities on %s scales whose domains shrink",
+    (type) => {
+      const data = table({ a: [0, 2], b: [1, 3], y: [1, 2], w: [type === "log" ? 1 : 0, 100] });
+      const model = chart({
+        scales: { widths: { type, range: [2, 20] }, alphas: { type, range: [0.2, 0.8] } },
+        marks: [
+          segment(data, {
+            x: ["a", "b"],
+            y: "y",
+            width: { field: "w", scale: "widths" },
+            encode: { opacity: { field: "w", scale: "alphas" } },
+          }),
+        ],
+      });
+      const tween = change(model, () => data.setColumn("w", type === "log" ? [1, 2] : [0, 1]));
+      expect(tween).toBeDefined();
+      for (const time of [0, 25, 50, 100, 150, 199, 200]) {
+        const scene = frameAt(tween!, time);
+        const paths = shapes(scene).shapes as PathShape[];
+        const widths = paths.map(({ d }) => {
+          const ys = [...d.matchAll(/[ML][\d.-]+ ([\d.-]+)/g)].map((m) => Number(m[1]));
+          return Math.max(...ys) - Math.min(...ys);
+        });
+        expect(widths).toEqual([expect.closeTo(2, 1), expect.closeTo(20, 1)]);
+        expect(paths.map((p) => p.opacity)).toEqual([
+          expect.closeTo(0.2, 6),
+          expect.closeTo(0.8, 6),
+        ]);
+        const { plot, clip } = scene.panels[0]!;
+        expect(plot.y - clip!.y).toBe(10);
+      }
+    },
+  );
+
   it("move both ends and their channels' fields, as the custom mark's core moves its own", () => {
     const data = table({
       id: ["a", "b"],
@@ -654,6 +765,53 @@ describe("segments changing values", () => {
     expect(tween!.scene.panels[0]!.clip!.y).toBeGreaterThan(before.y);
     expect(frameAt(tween!, 0).panels[0]!.clip).toEqual(before);
     expect(frameAt(tween!, 100).panels[0]!.clip).toEqual(before);
+  });
+
+  it("keeps stroke room around inset exclusions during shrinking widths and an interruption", () => {
+    const data = table({ a: [0, 2], b: [1, 3], y: [1, 2], w: [100, 100] });
+    const model = chart({
+      marks: [
+        segment(data, {
+          x: ["a", "b"],
+          y: "y",
+          panel: "main",
+          width: { field: "w", scale: "widths" },
+        }),
+      ],
+      scales: { widths: { type: "linear", domain: [0, 100], range: [2, 20] } },
+      panels: panels(panel("main", [inset({ id: "zoom" }, { place: { inside: "bottom-right" } })])),
+    });
+    const tween = change(model, () => data.setColumn("w", [1, 1]));
+    expect(tween).toBeDefined();
+    const check = (scene: Scene) => {
+      const parent = scene.panels.find((p) => p.key === "main")!;
+      const box = scene.panels.find((p) => p.key === "zoom")!.cover!;
+      const cuts = plotCuts(parent);
+      expect(Math.min(...cuts.map((r) => r.y))).toBe(parent.plot.y - 10);
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      expect(
+        cuts.some((r) => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height),
+      ).toBe(false);
+    };
+    check(frameAt(tween!, 0));
+    const middle = frameAt(tween!, 100);
+    check(middle);
+    const shown = snapshot(middle, model.panels(), 100)!;
+    shown.custom = tween!.custom!.shown();
+    data.setColumn("w", [50, 50]);
+    const next = plan(
+      shown,
+      model.scene(estimateText),
+      model.panels(),
+      200,
+      BUILDERS,
+      sidesOf(model.config),
+      followedOf(model.config),
+      positionsOf(model.config),
+    )!;
+    expect(next).toBeDefined();
+    check(frameAt(next, 0));
+    check(frameAt(next, 100));
   });
 
   it('move a pair\'s first field named "" as any other', () => {

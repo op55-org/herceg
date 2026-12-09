@@ -399,4 +399,33 @@ describe("a color scale no mark reads", () => {
         }),
       ).not.toThrow();
   });
+
+  it("is read when a mark takes its field's colors through an identity scale", () => {
+    const columns = {
+      x: [0, 1, 0, 1],
+      v: [1, 2, 2, 1],
+      g: ["#112233", "#112233", "#445566", "#445566"],
+    };
+    const options = {
+      x: "x",
+      y: "v",
+      series: "g",
+      encode: { color: { field: "g", scale: "color" } },
+    } as const;
+    const scales = { color: { type: "identity" } } as const;
+    const loaded = loadSpec({
+      version: 1,
+      data: { rows: { columns } },
+      scales,
+      marks: [{ type: "line", data: "rows", ...options }],
+    });
+    for (const config of [{ scales, marks: [line(table(columns), options)] }, loaded.config]) {
+      const model = new ChartModel(config, undefined, staticCompilers());
+      model.setSize(300, 200, 1);
+      expect(model.scene(estimateText).panels[0]!.marks).toEqual([
+        expect.objectContaining({ kind: "line", stroke: "#112233" }),
+        expect.objectContaining({ kind: "line", stroke: "#445566" }),
+      ]);
+    }
+  });
 });

@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
+import { inset, panel } from "../../src/layout.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
@@ -23,6 +24,7 @@ import { text } from "../../src/marks/text.ts";
 import { violin } from "../../src/marks/violin.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { panels } from "../../src/model/panels.ts";
 import { Picker } from "../../src/model/pick.ts";
 import type {
   LabelsGeometry,
@@ -32,6 +34,7 @@ import type {
   RectGeometry,
   RuleGeometry,
 } from "../../src/scene/scene.ts";
+import { plotCuts } from "../../src/scene/scene.ts";
 import { pickKit } from "../helpers/picker.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 import { setViewport } from "../helpers/views.ts";
@@ -79,6 +82,34 @@ describe("reach", () => {
     expect(pickAt(model, px, plot.y - 3, 0)?.mark).toBe(model.drawnMarks()[0]!.mark);
     // Past the stroke, nothing.
     expect(pickAt(model, px, plot.y - 6, 0)).toBeUndefined();
+  });
+
+  it("keeps an inset's parent stroke room for drawing and picking, with the inset excluded", () => {
+    const data = table({ x: [0, 1, 2], y: [1, 3, 1] });
+    const model = build({
+      marks: [
+        line(data, { x: "x", y: "y", strokeWidth: 10, panel: "main" }),
+        rule({ y: 1.5, panel: "main", clip: "plot" }),
+      ],
+      panels: panels(panel("main", [inset({ id: "zoom" }, { place: { inside: "bottom-right" } })])),
+      y: { nice: false },
+    });
+    const scene = model.scene(estimateText);
+    const main = scene.panels.find((p) => p.key === "main")!;
+    const zoom = scene.panels.find((p) => p.key === "zoom")!;
+    const view = model.panels().find((p) => p.key === "main")!;
+    const px = view.x.map(1);
+    const py = main.plot.y - 3;
+    const holds = (x: number, y: number) =>
+      plotCuts(main).some((r) => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height);
+    expect(holds(px, py)).toBe(true);
+    expect(pickAt(model, px, py, 0)?.mark).toBe(0);
+    expect(pickAt(model, px, main.plot.y - 6, 0)).toBeUndefined();
+    const coveredX = zoom.cover!.x + zoom.cover!.width / 2;
+    const coveredY = view.y.map(1.5);
+    expect(model.coveredAt("main", coveredX, coveredY)).toBe(true);
+    expect(holds(coveredX, coveredY)).toBe(false);
+    expect(pickAt(model, coveredX, coveredY, 0)).toBeUndefined();
   });
 
   it("reaches points within their radius plus 4 px, 8 px for touch", () => {

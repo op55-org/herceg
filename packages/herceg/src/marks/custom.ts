@@ -977,8 +977,15 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
         starts.push(start);
         ends.push(shapes.length);
       },
-      encoded: ((channel: CustomChannel, row: number, series?: CustomSeries) =>
-        features?.encoded?.(channel, row, series, values)) as DataDrawContext<Schema>["encoded"],
+      encoded: ((channel: CustomChannel, row: number, series?: CustomSeries) => {
+        return features?.encoded?.(
+          channel,
+          row,
+          series,
+          values,
+          between?.encoded?.get(channel)?.[row],
+        );
+      }) as DataDrawContext<Schema>["encoded"],
       items: (mark) => {
         const drawn = frame.items?.(mark);
         if (!drawn)
@@ -1030,10 +1037,17 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
         version: table?.version ?? 0,
         series: drawn,
         rows: drawn.reduce((count, { length }) => count + length, 0),
-        draw: (values, x, y) =>
+        copyEncoded: features?.copyEncoded,
+        draw: (values, x, y, encoded) =>
           this.geometry(
             series,
-            { ...frame, x: x ?? frame.x, y: y ?? frame.y, keyed: false, between: { values } },
+            {
+              ...frame,
+              x: x ?? frame.x,
+              y: y ?? frame.y,
+              keyed: false,
+              between: { values, encoded },
+            },
             key,
           )[0],
       };

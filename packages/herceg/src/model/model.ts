@@ -3087,13 +3087,18 @@ export class ChartModel {
       // places) are too.
       const set = ownScales?.set ?? [];
       const fits = (axis: "x" | "y") =>
-        panelMarks.every(({ mark }, m) => {
+        panelMarks.every(({ mark, series, rows }, m) => {
           if (members?.[m] === false) return true;
           const bound = mark.bound?.[axis];
-          if (bound?.kind === "scale" && set.includes(bound.scale)) return false;
+          if (
+            bound?.kind === "scale" &&
+            set.includes(bound.scale) &&
+            series.some((s) => s.length > 0 && !frameOf(mark).hidden.has(s.key))
+          )
+            return false;
           return (
             !mark.scaled ||
-            set.every((name) => !mark.scaleExtent?.(name, axis, false, undefined, this.#featured))
+            set.every((name) => !mark.scaleExtent?.(name, axis, false, rows, this.#featured))
           );
         });
       const cut = plotCut(
@@ -3190,7 +3195,7 @@ export class ChartModel {
     // indicators included (on top).
     this.#compiled?.paint(panels);
     // Strokes past a plot's fitted ends are picked where they show: not under insets.
-    const cuts = new Map(panels.flatMap((p) => (p.clip && !p.visible ? [[p.key, p.clip]] : [])));
+    const cuts = new Map(panels.flatMap((p) => (p.clip ? [[p.key, p.clip]] : [])));
     for (const record of records) if (record.frame) record.frame.cut = cuts.get(record.panel);
 
     let vertices = 0;

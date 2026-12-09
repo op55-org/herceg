@@ -1857,6 +1857,41 @@ describe("points changing values", () => {
     expect(middle.colors!.palette).toEqual(after.colors!.palette);
   });
 
+  it("keeps scaled point sizes and opacities between their resolved endpoints as domains shrink", () => {
+    const data = table({ x: [0, 1, 2], y: [1, 2, 3], w: [0, 50, 100] });
+    const model = chart({
+      marks: [
+        point(data, {
+          x: "x",
+          y: "y",
+          series: false,
+          encode: {
+            size: { field: "w", scale: "sizes" },
+            opacity: { field: "w", scale: "alphas" },
+          },
+        }),
+      ],
+      scales: {
+        sizes: { type: "linear", range: [4, 400] },
+        alphas: { type: "linear", range: [0.2, 0.8] },
+      },
+    });
+    const before = pointsOf(model.scene(estimateText))[0]!;
+    const radii = Array.from(before.radii!);
+    const { tween } = change(model, () => data.setColumn("w", [0, 1, 1]));
+    expect(tween).toBeDefined();
+    const after = pointsOf(tween!.scene)[0]!;
+    for (const ms of [0, 50, 100, 150, 200]) {
+      const g = pointsOf(frameAt(tween!, ms))[0]!;
+      for (let i = 0; i < g.count; i++) {
+        expect(g.radii![i]).toBeGreaterThanOrEqual(Math.min(radii[i]!, after.radii![i]!) - 1e-5);
+        expect(g.radii![i]).toBeLessThanOrEqual(Math.max(radii[i]!, after.radii![i]!) + 1e-5);
+        expect(g.opacities![i]).toBeGreaterThanOrEqual(0.2 - 1e-6);
+        expect(g.opacities![i]).toBeLessThanOrEqual(0.8 + 1e-6);
+      }
+    }
+  });
+
   it("move points colored by category, but not across a change of category", () => {
     const data = table({ x: [1, 2, 3], y: [10, 20, 30], kind: ["a", "b", "a"] });
     const model = chart({

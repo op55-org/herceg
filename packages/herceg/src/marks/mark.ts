@@ -240,8 +240,8 @@ export interface Frame {
   chart?: Rect | undefined;
   /**
    * What geometry cut to the plot is cut to, once its panel is drawn and
-   * where it reaches past the plot (`Panel.clip`, without insets over it):
-   * where strokes on fitted ends show, and so are picked.
+   * where it reaches past the plot (`Panel.clip`): where strokes on fitted
+   * ends show, and so are picked. The panel layout excludes inset boxes.
    */
   cut?: Rect | undefined;
   /** The chart's position scales of its own along x or y over this plot, where it has any. */
@@ -280,7 +280,12 @@ export interface Frame {
    * none for a mark without a table. Such frames record no shapes for input,
    * which reads the scene the transition goes to.
    */
-  between?: { values: ReadonlyTable | undefined } | undefined;
+  between?:
+    | {
+        values: ReadonlyTable | undefined;
+        encoded?: ReadonlyMap<string, ArrayLike<number>> | undefined;
+      }
+    | undefined;
   /**
    * With a selection highlighted, which of `table`'s rows it holds, 1 each:
    * drawn over the others (model/highlight.ts), so that of points equally

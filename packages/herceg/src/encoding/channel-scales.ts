@@ -179,6 +179,11 @@ export class ChannelScale {
     return (value) => ramp[step(value)];
   }
 
+  /** The ramp's color at an interpolated step, for value-transition frames. */
+  colorAt(step: number): string | undefined {
+    return this.#ramp[Math.round(step)];
+  }
+
   /** The least and greatest values `field` holds at `rows` that the scale can take. */
   extentOf(rows: MarkRows, field: string): readonly [number, number] | undefined {
     const { table, positions } = rows;

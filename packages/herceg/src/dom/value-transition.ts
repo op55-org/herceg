@@ -294,6 +294,8 @@ export interface PanelTween {
    * so strokes changing width show whole between (`Panel.clip`).
    */
   clip: Rect | undefined;
+  /** That clip with inset boxes subtracted, where the panel has them. */
+  cuts: readonly Rect[] | undefined;
   /** The axes moving, when any scale does. */
   axes: AxesMotion | undefined;
   /** With axes moving, how the panel lays out the axes its guides list (see `DrawnPanel.listed`). */
@@ -1096,9 +1098,12 @@ function planPanel(
   const reordered = places.length > 0;
   // Marks that cannot move show their new values, unless axes move: they would stand apart.
   const moving = scales || reordered;
+  const clip =
+    (shown.clip || drawn.clip) && union(shown.clip ?? shown.plot, drawn.clip ?? drawn.plot);
   const tween: PanelTween = {
     motions,
-    clip: (shown.clip || drawn.clip) && union(shown.clip ?? shown.plot, drawn.clip ?? drawn.plot),
+    clip,
+    cuts: clip && drawn.reclip?.(clip),
     axes: axes || undefined,
     listed: guided,
     bars: [],
@@ -1657,6 +1662,7 @@ function panelAt(
   return {
     ...panel,
     ...(tween.clip && { clip: tween.clip }),
+    ...(tween.cuts && { cuts: tween.cuts }),
     ...guides,
     marks: [...marks, ...gone],
     items,
