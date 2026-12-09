@@ -34,6 +34,55 @@ function reference(
   return { tops, bases };
 }
 
+/** Independent layer-order definition for grouped multi-column stacks. */
+function columnsReference(
+  positions: ArrayLike<number>,
+  values: readonly ArrayLike<number>[],
+  layers: readonly BarLayer[],
+  fill: boolean,
+) {
+  const sums = new Map<string, Map<number, number>>();
+  const totals = new Map<string, Map<number, number>>();
+  const out = values.map(() => ({
+    tops: new Float64Array(positions.length).fill(Number.NaN),
+    bases: new Float64Array(positions.length).fill(Number.NaN),
+    totals: new Float64Array(positions.length).fill(Number.NaN),
+  }));
+  for (const { rows, shown, column = 0, group = "" } of layers) {
+    let own = totals.get(group);
+    if (!own) {
+      own = new Map();
+      totals.set(group, own);
+    }
+    for (const row of rows) {
+      const value = shown ? values[column]![row]! : 0;
+      if (Number.isFinite(positions[row]) && Number.isFinite(value))
+        own.set(positions[row]!, (own.get(positions[row]!) ?? 0) + value);
+    }
+  }
+  for (const { rows, shown, column = 0, group = "" } of layers)
+    for (const row of rows) {
+      const at = positions[row]!;
+      if (!Number.isFinite(at)) continue;
+      const total = totals.get(group)!.get(at) ?? 0;
+      const raw = shown ? values[column]![row]! : 0;
+      const value = fill && Number.isFinite(raw) ? (total > 0 ? raw / total : 0) : raw;
+      const target = out[column]!;
+      target.totals[row] = total;
+      if (!Number.isFinite(value)) continue;
+      const key = JSON.stringify([group, value >= 0]);
+      let own = sums.get(key);
+      if (!own) {
+        own = new Map();
+        sums.set(key, own);
+      }
+      target.bases[row] = own.get(at) ?? 0;
+      target.tops[row] = target.bases[row]! + value;
+      own.set(at, target.tops[row]!);
+    }
+  return out;
+}
+
 function layersOf<S extends Schema>(data: Table<S>, hidden: readonly string[] = []): BarLayer[] {
   const { codes, dictionary } = data.categories("s" as never);
   const groups = rowsByCode(codes, dictionary.length);
@@ -156,23 +205,29 @@ describe("position stacks", () => {
               group: grouped ? layer.name : "",
             })),
           );
+          const values = [data.numbers("v"), data.numbers("w")];
           const now = stack.updateColumns(
             data,
             data.numbers("p"),
-            [data.numbers("v"), data.numbers("w")],
+            values,
             layers,
             false,
             undefined,
+            (out, rows) => {
+              const dirty = layers.map((layer, i) => ({ ...layer, rows: rows?.[i] ?? layer.rows }));
+              const expected = columnsReference(data.numbers("p"), values, dirty, fill);
+              for (const { rows, column = 0 } of dirty)
+                for (const row of rows) {
+                  out.tops[column]![row] = expected[column]!.tops[row]!;
+                  out.bases[column]![row] = expected[column]!.bases[row]!;
+                  if (out.totals) out.totals[column]![row] = expected[column]!.totals[row]!;
+                }
+            },
           );
-          const fresh = new PositionStack(fill).updateColumns(
-            data,
-            data.numbers("p"),
-            [data.numbers("v"), data.numbers("w")],
-            layers,
-            false,
-            undefined,
-          );
-          expect(now).toEqual(fresh);
+          const fresh = columnsReference(data.numbers("p"), values, layers, fill);
+          expect(now.tops).toEqual(fresh.map((column) => column.tops));
+          expect(now.bases).toEqual(fresh.map((column) => column.bases));
+          if (fill) expect(now.totals).toEqual(fresh.map((column) => column.totals));
         };
         check();
         const before = stack.byteLength;
