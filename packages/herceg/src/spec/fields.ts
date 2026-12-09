@@ -116,6 +116,12 @@ interface DisplayBase {
   description?: string | false;
   /** How missing values show: their text ("–" by default), or their text and color. */
   missing?: string | MissingDisplay | false;
+  /**
+   * The text of several different values where one is asked for: a grid's
+   * cell of `only` whose rows hold different values ("Several values" by
+   * default). Charts read tables, which hold several as missing.
+   */
+  several?: string | false;
 }
 
 /** A number field's display, its link's parts naming fields `F`. */

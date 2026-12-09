@@ -66,6 +66,7 @@ by name, regular expression, kind, and table.
 | `min`, `max` | A number field's bounds, for surfaces that show a value against them (gauges, color ramps, grids' bar cells). Never an axis' domain. |
 | `missing` | The text of missing values (null, NaN, and missing times): "–" by default; or `{ text, color }`, either or both. |
 | `includeMissingCategory` | `true`: a category field's rows missing a value take a category of their own (see [Missing categories](#missing-categories)). |
+| `several` | The text of several different values where one is asked for: a grid's cell of an [`only`](data.md#row-groups) whose rows hold different values ("Several values" by default). Charts read tables, which hold several values as missing, and write `missing`. |
 | `mappings` | Values written as given text, colored in a given color, or both (see [Mappings](#mappings)). |
 | `thresholds` | A number field's colors by step (see [Colors](#colors)). |
 | `link` | A link from each value, made of the row's values (see [Links](#links)). |
@@ -548,12 +549,18 @@ compiled.displayOf({ table: requests, field: "latency" }).text(66_000); // "1m 6
 
 - `displayOf(fields, of, settings?)` takes a table's field (`{ table,
   field }`, its kind the table's, typed by its schema) or a field by name
-  and kind (`{ field, kind, table? }`). `settings` gives the `locale`, the
-  `timeZone` times are written in ("local" by default), a surface's own
-  `format`, which replaces the field's while its mappings and missing text
-  still apply, and the surface's own `missing` text, for fields whose
-  displays give none ("–" by default).
-- A display's `text(value)` writes a value, and `color(value)` gives its
+  and kind (`{ field, kind, table? }`). With `reads: { table, field }`, a
+  field of the same kind its values are computed from (a group's or
+  pivot's aggregate reads one), the display takes each setting its own
+  rules leave out from that field's, as pivot grids write aggregates; its
+  own `false` resets one, and bounds and thresholds are checked once
+  merged. `settings` gives the `locale`, the `timeZone` times are written
+  in ("local" by default), a surface's own `format`, which replaces the
+  field's while its mappings and missing text still apply, and the
+  surface's own `missing` text, for fields whose displays give none ("–"
+  by default).
+- A display's `text(value)` writes a value, `several` is its text of
+  several values, and `color(value)` gives its
   display color (undefined for none); `link(table, row)` gives a row's
   link (undefined for none, a value its URL reads missing, or a scheme
   links do not take), its text written as `text` writes; `format(value)` writes a value

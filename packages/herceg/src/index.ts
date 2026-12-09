@@ -9,6 +9,7 @@ export {
   mean,
   median,
   min,
+  only,
   q1,
   q3,
   stdev,
@@ -38,6 +39,8 @@ export {
   geometry,
 } from "./data/geometry.ts";
 export {
+  type AggregateOf,
+  type AggregateResult,
   type GroupAggregate,
   type GroupKey,
   type GroupOp,
@@ -45,7 +48,9 @@ export {
   type GroupSchema,
   groupRows,
   type NamedAggregate,
+  type ResultValue,
   RowGroups,
+  type ValueOp,
 } from "./data/groups.ts";
 export { fromMatrix } from "./data/matrix.ts";
 export type { SortKey } from "./data/order.ts";

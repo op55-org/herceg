@@ -46,6 +46,8 @@ export interface DisplayedField<K extends DisplayedKind = DisplayedKind> {
   readonly kind: K;
   /** Its label, else its name. */
   readonly label: string;
+  /** The text of several different values where one is asked for: "Several values" unless its rules give one. */
+  readonly several: string;
   readonly description: string | undefined;
   /** Its bounds (number fields), where its rules give them. */
   readonly min: number | undefined;
@@ -92,14 +94,25 @@ export interface CompiledFields {
   readonly displays: FieldDisplays;
   /** A field's display, as `displayOf` gives it. */
   displayOf<K extends DisplayedKind>(
-    of: { field: string; kind: K; table?: string },
+    of: { field: string; kind: K; table?: string; reads?: ReadField },
     settings?: DisplaySettings,
   ): DisplayedField<K>;
   displayOf<S extends Schema, F extends PositionField<S>>(
-    of: { table: Table<S> | RowView<S>; field: F },
+    of: { table: Table<S> | RowView<S>; field: F; reads?: ReadField },
     settings?: DisplaySettings,
   ): DisplayedField<S[F] & DisplayedKind>;
 }
+
+/**
+ * The field a value is computed from (an aggregate's, in groups and
+ * pivots), of the same kind: a display asked for with it takes each
+ * setting its own rules do not give from that field's.
+ */
+// biome-ignore lint/suspicious/noExplicitAny: a table of any schema holding the field.
+export type ReadField = { table: Table<any> | RowView<any>; field: string };
+
+/** What several values of `only` read where no display says. */
+export const SEVERAL = "Several values";
 
 /** Whether `fields` were compiled (`compileFields`): rules and records hold no functions. */
 export function isCompiled(fields: FieldDisplays | CompiledFields): fields is CompiledFields {
@@ -165,7 +178,7 @@ export function displayed<K extends DisplayedKind>(
         ? kit.timeFormatter(DATE_TIME, timeZone, locale)
         : undefined;
   const mapped = display.mappings && mapper(display.mappings);
-  const { label = name, description, min, max } = display;
+  const { label = name, description, min, max, several = SEVERAL } = display;
   const missing = missingText(display.missing) ?? fallback;
   // A value not missing is a number or text.
   const format = (value: ReadValue<K>) =>
@@ -181,6 +194,7 @@ export function displayed<K extends DisplayedKind>(
     description,
     min,
     max,
+    several,
     text,
     format,
     color,

@@ -27,6 +27,7 @@ import {
   pinnedWidth,
   pinsHold,
   placeColumns,
+  resultText,
   widthOf,
 } from "./columns.ts";
 import {
@@ -118,6 +119,8 @@ export type GridCellState =
   | "missing"
   /** A pivot's combination no row holds. */
   | "absent"
+  /** An aggregate of `only` whose rows hold different values: written as its display's `several` text. */
+  | "several"
   /** Nothing to show: a group row's cell without a key or aggregate. */
   | "empty"
   /** A remote row still loading, or that failed to load. */
@@ -127,7 +130,7 @@ export type GridCellState =
 /** One cell read whole (`cellAt`): made when asked for, kept by no one. */
 export interface GridCellRead {
   readonly state: GridCellState;
-  /** The raw value: a number, a time's epoch milliseconds, or a label; null when missing; undefined where the cell has none. */
+  /** The raw value: a number, a time's epoch milliseconds, or a label; null when missing or several; undefined where the cell has none. */
   readonly value: number | string | null | undefined;
   /** The value's kind: its column's, or on group rows its aggregate's (a count in a time column is a number); null without a value. */
   readonly kind: "number" | "time" | "category" | null;
@@ -182,7 +185,7 @@ export interface TotalsSource {
   /** What the totals are: the writers are made again when it changes, or the columns do. */
   totals(): unknown;
   /** What writes column `column`'s total, as group rows write aggregates; null where it shows none. */
-  writer(column: PlacedColumn): ((value: number) => string) | null;
+  writer(column: PlacedColumn): ((value: number | string | null) => string) | null;
   /** Column `column`'s total, where it shows one: its value and kind, or why it has none. */
   read(column: PlacedColumn): Pick<GridCellRead, "state" | "value" | "kind">;
   look(column: PlacedColumn): CellLook | undefined;
@@ -202,7 +205,7 @@ export function totalsRow(
     layout: readonly GridColumnLayout[];
     totals: unknown;
     options: Readonly<GridTotalsLabel> | undefined;
-    texts: (((value: number) => string) | null)[];
+    texts: (((value: number | string | null) => string) | null)[];
     label: number;
   } | null = null;
   const writers = () => {
@@ -230,7 +233,7 @@ export function totalsRow(
       columnIndex === label
         ? (options()?.text ?? TOTAL)
         : write && read.kind
-          ? write((read.value as number | null) ?? Number.NaN)
+          ? resultText(read, column.content, write)
           : "";
     return { ...read, text, look: of.look(column), link: undefined };
   };
@@ -260,7 +263,7 @@ export function totalsRow(
 /** Where the configured totals label belongs, in the columns shown or exported. */
 export const labelColumn = (
   columns: readonly PlacedColumn[],
-  writers: readonly (((value: number) => string) | null)[],
+  writers: readonly (((value: number | string | null) => string) | null)[],
   column: GridTotalsLabel["column"],
 ): number =>
   columns.findIndex(

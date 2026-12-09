@@ -17,17 +17,22 @@ import {
   type DisplaySettings,
   displayed,
   isCompiled,
+  type ReadField,
 } from "./display.ts";
 import type { LinkRows, LinkWrite } from "./links.ts";
-import { type FieldDisplays, type FieldOf, lineOf, resolve, rulesOf } from "./rules.ts";
+import { applies, type FieldDisplays, type FieldOf, lineOf, resolve, rulesOf } from "./rules.ts";
 
 /** The formatters and zone arithmetic displays write with, where there is no chart to hand them. */
 export const KIT = { numberFormatter, timeFormatter, toWall, formatNumber };
 
-/** What a display is asked for: a table's field, or a field by name and kind, of a table by name. */
+/**
+ * What a display is asked for: a table's field, or a field by name and
+ * kind, of a table by name; with `reads`, the field its values are
+ * computed from.
+ */
 export type FieldAsked<S extends Schema, F extends PositionField<S>, K extends DisplayedKind> =
-  | { table: Table<S> | RowView<S>; field: F }
-  | { field: string; kind: K; table?: string };
+  | { table: Table<S> | RowView<S>; field: F; reads?: ReadField }
+  | { field: string; kind: K; table?: string; reads?: ReadField };
 
 /**
  * `fields` (displays by name, or rules) checked and compiled, to resolve
@@ -83,7 +88,25 @@ export function compile(displays: FieldDisplays, surface: string): CompiledField
       }
       return text as LinkWrite;
     };
-    return displayed(field, resolve(rules, field, surface), KIT, settings, surface, textOf);
+    // Settings its own rules leave out come from the field it reads, of its
+    // kind: that field's rules first, as rules of this one, which its own
+    // then override or reset, the merged bounds checked once.
+    const { reads } = of as { reads?: ReadField };
+    const read = reads && fieldOf(reads, surface);
+    const inherited =
+      read?.kind === field.kind
+        ? rules
+            .filter((rule) => applies(rule, read))
+            .map((rule) => ({
+              ...rule,
+              names: rule.names && [field.name],
+              regex: undefined,
+              kinds: undefined,
+              table: undefined,
+            }))
+        : [];
+    const resolved = resolve([...inherited, ...rules], field, surface);
+    return displayed(field, resolved, KIT, settings, surface, textOf);
   };
   return { displays, displayOf: displayOf as CompiledFields["displayOf"] };
 }

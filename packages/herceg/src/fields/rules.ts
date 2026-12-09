@@ -141,7 +141,7 @@ function tableOf(ref: unknown, at: string): Table | string {
 }
 
 /** Whether `rule` applies to `field`: every key of its match holds. */
-function applies(rule: Rule, field: FieldOf): boolean {
+export function applies(rule: Rule, field: FieldOf): boolean {
   const { table } = rule;
   return (
     (!rule.names || rule.names.includes(field.name)) &&

@@ -1,7 +1,7 @@
 // Compile-time tests of pivots: checked by `npm run typecheck`, never executed.
 // biome-ignore-all lint/suspicious/noThenProperty: conditions' branches, as specs name them.
 import { expectTypeOf } from "vitest";
-import { count, max, mean, median, sum } from "../../src/data/aggregations.ts";
+import { count, first, max, mean, median, only, sum } from "../../src/data/aggregations.ts";
 import { time } from "../../src/data/column.ts";
 import type { GroupAggregate } from "../../src/data/groups.ts";
 import { pivotRows } from "../../src/data/pivot.ts";
@@ -12,6 +12,7 @@ import { createPivotGrid } from "../../src/dom/grid-pivot.ts";
 import { exportGrid } from "../../src/grid/export.ts";
 import { createPivotGridModel, type PivotGridModel } from "../../src/grid/pivot.ts";
 import { bar } from "../../src/marks/bar.ts";
+import type { PivotResult, PivotScalar } from "../../src/pivot.ts";
 
 const requests = table({
   at: time(new Float64Array(3)),
@@ -36,6 +37,40 @@ expectTypeOf(pivot.rowTable.kind)
 bar(pivot.table, { x: "region", y: "avg", series: "host" });
 // @ts-expect-error the rows' table has no pivot field
 bar(pivot.rowTable, { x: "host", y: "n" });
+
+// Reads typed by the aggregate's name: a category's value is a label, a count a number.
+const owners = pivotRows(rowView(requests), {
+  rows: "region",
+  pivot: "host",
+  ops: { who: first("host"), team: only("region"), latest: max("at"), n: count() },
+  totals: true,
+});
+const crosstab = owners.read();
+expectTypeOf(crosstab.value(0, 0, "who")).toEqualTypeOf<string | null | undefined>();
+expectTypeOf(crosstab.value(0, 0, "n")).toEqualTypeOf<number | undefined>();
+expectTypeOf(crosstab.columnTotal(-1, "team")).toEqualTypeOf<string | null>();
+expectTypeOf(crosstab.result(0, 0, "who")).toEqualTypeOf<PivotResult<string>>();
+expectTypeOf(crosstab.result(0, -1, "latest")).toEqualTypeOf<PivotResult<number>>();
+expectTypeOf(crosstab.columnTotal(0, "who")).toEqualTypeOf<PivotScalar<"category">>();
+const read = crosstab.result(-1, -1, "team");
+if (read.state === "one") expectTypeOf(read.value).toEqualTypeOf<string>();
+// @ts-expect-error the pivot has no aggregate "nope"
+crosstab.value(0, 0, "nope");
+expectTypeOf(owners.table.kind)
+  .parameter(0)
+  .toEqualTypeOf<"region" | "host" | "who" | "team" | "latest" | "n">();
+createPivotGridModel({
+  data: owners,
+  // @ts-expect-error a category's value takes no format
+  aggregates: { who: { format: { number: ",.0f" } } },
+});
+createPivotGridModel({
+  data: owners,
+  fields: { host: { several: "Several hosts", missing: "None" } },
+  aggregates: { latest: { format: { time: "%b %d" } }, who: { title: "Host" } },
+});
+// @ts-expect-error a mean of a category
+pivotRows(rowView(requests), { rows: "region", pivot: "host", ops: { m: mean("host") } });
 
 // @ts-expect-error unknown fields
 pivotRows(rowView(requests), { rows: "missing", pivot: "host", ops: { n: count() } });

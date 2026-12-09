@@ -677,7 +677,10 @@ bar(traffic.tableOf("region"), { x: "region", y: "latency" }); // the same group
 
 - A header names its group and counts its rows ("api (1,204)"), indented
   by level. A grouping field's column shows the key; a column with an
-  `aggregate` shows the group's value.
+  `aggregate` shows the group's value: its field's missing text where the
+  rows hold none, and for an `only` whose rows hold different values its
+  display's `several` text ("Several values" by default), with `cellAt`'s
+  state `"several"`.
 - Groups start collapsed. `model.setExpanded(["eu", "api"], true)`,
   `expandAll()`, and `collapseAll()`; expansion is kept by key as rows
   stream and through resets.
@@ -764,7 +767,10 @@ model.update({ totals: null }); // and back with update({ totals })
   groups do.
 - Aggregates are written as group rows write them: in the column's format
   where it is an aggregate of the column's own field that keeps its kind
-  (a sum, mean, minimum, or maximum), plainly otherwise (counts). Where
+  (a sum, mean, minimum, or maximum of numbers or times), as its cells
+  write values where it is one of them (`first`, `last`, `only`, and a
+  category's `min` and `max`, mappings included), plainly otherwise
+  (counts); several values of an `only` as its `several` text. Where
   every shown column shows a total, no cell says "Total" and the row is
   named with its label text for assistive technology.
 - With groups, group rows are the subtotals and the totals row the grand
@@ -800,25 +806,39 @@ model.pinColumn("region", "left");
   aggregate, and the totals. With several aggregates, a header row of
   values spans their aggregates' columns.
 - **Field displays** (`fields`, as other grids take them) title the rows
-  column by its field's label and write its keys, head each pivot value's
-  columns by its text ("Unavailable"; the columns' ids keep the raw
-  value), and write an aggregate of a field that keeps its kind (a `min`,
-  `max`, `mean`, or `sum` of numbers; a `min`, `max`, or `mean` of times)
-  in the field's format, without its mappings. Counts and aggregates that
-  change the kind are plain numbers; aggregates' titles stay their `title`,
-  else their name. `model.update({ fields })` takes new ones.
+  column by its field's label and write its keys, and head each pivot
+  value's columns by its text ("Unavailable"; the columns' ids keep the
+  raw value). An aggregate is written through the display of its name
+  (`fields: { owner: { several: "Several owners" } }` for `ops: { owner:
+  only("owner") }`), which takes each setting its rules leave out from the
+  field it reads where it keeps that field's kind (its own `false` resets
+  one): one of the field's
+  values (`first`, `last`, `only`, a category's `min` or `max`) as its
+  cells write it, mappings included, and a `min`, `max`, `mean`, or `sum`
+  of numbers or times in its format, without mappings. Counts and
+  aggregates that change the kind take the display of their name alone.
+  Aggregates' titles stay their `title`, else their name.
+  `model.update({ fields })` takes new ones.
 - **Formats**: `rowColumn.format` and each aggregate's `format` take every
   form for their kind, over the field's display; `valueFormat` writes the
   pivot field's values (numbers or times) over their columns, over its
   display's format.
-- Absent combinations are blank; a missing value is empty unless its
-  field's display gives missing text, and a missing key reads "(missing)",
-  or its field's missing text.
+- **A cell writes what its combination holds** (`PivotSnapshot.result`):
+  a value; where its rows hold none, the display's missing text (empty by
+  default); where an `only`'s rows hold different values, its `several`
+  text ("Several values" by default); and nothing where no row has the
+  combination. Accessible cells, copy, and text exports write the same.
+  `cellAt` gives the state (`"value"`, `"missing"`, `"several"`,
+  `"absent"`); raw exports write several, like none, as an empty cell, a
+  missing value rather than recorded text. A missing key reads
+  "(missing)", or its field's missing text.
 - Generated columns take the usual commands by id, with full titles
   ("api, Latency") as their accessible names. A value streaming in later
   gets columns of its own without moving the columns in view.
-- Clicking a header sorts the rows by its column (absent and missing last),
-  without touching the view's order.
+- Clicking a header sorts the rows by its column: values in the order
+  asked for (numbers and times by value, labels by their text as views
+  sort them), then, in either order, several values, missing ones, and
+  absent combinations, ties in the rows' order. The view's order stays.
 - Selecting a row selects its rows of the view, so a chart restricted to
   them shows them; `select` reports those rows, and `selectedCount`
   counts them, not the pivot's rows.

@@ -393,7 +393,11 @@ hg.derive(prices).rolling(20, ma=("close", "mean"))
   finite values. A sum with no finite contributors is missing, including over
   no rows; recorded zero and values cancelling to zero still sum to 0.
   Quantiles interpolate as NumPy and pandas do. Ungrouped
-  aggregates give one row even for no rows.
+  aggregates give one row even for no rows. `first`, `last`, `min`, and
+  `max` also take a category field and give one of its labels (`min` and
+  `max` by the labels' text, as views sort them); the others read numbers
+  or times. `only` is groups' and totals' alone (below): a table holds
+  several values as missing, so a derived table cannot tell them apart.
 - **Rolling windows** are trailing windows of rows (within `by` groups) with
   `count`, `sum`, `mean`, `min`, `max`, and `stdev`.
 
@@ -616,10 +620,22 @@ bar(traffic.tableOf("region"), { x: "region", y: "n" });
 bar(traffic.table, { x: "service", y: "latency", series: "region" }); // the last level
 ```
 
-- **Aggregates** are `count`, `sum`, `mean`, `min`, and `max`, with derived
-  tables' semantics, leaving out missing and infinite values. A level's
-  aggregates are of its own rows: a region's mean is the mean of its
-  requests, not of its services' means.
+- **Aggregates.** `count`, `sum`, and `mean` read a number or time field,
+  leaving out missing and infinite values. The others read a number, time,
+  or category field and give one of its values, of its kind: `min` and
+  `max` (categories by their labels' text, as views sort them), `first`
+  and `last` (the value of the group's first or last row in the view's
+  order, missing where that row misses it), and `only`, the value every
+  row holding one shares. `min`, `max`, and `only` leave out missing
+  values. A level's aggregates are of its own rows: a region's mean is the
+  mean of its requests, not of its services' means.
+- **Results.** `result(group, aggregate, depth?)` reads an aggregate with
+  what it holds: `{ state: "one", value }`, `{ state: "none" }` where no
+  row holds a value (or a first or last row misses it), or
+  `{ state: "several" }` where rows of `only` hold different values. A sum
+  of ten rows is one result. Tables hold none and several alike, as
+  missing values, so a chart of an `only` draws neither; read `result` to
+  tell them apart, as grids do.
 - **Sums are compensated**, so a group's sum stays within about an ulp of
   the exact sum of its rows however rows came and went. It can differ from
   a derived table's plain sum in the last digits.
@@ -642,9 +658,11 @@ bar(traffic.table, { x: "service", y: "latency", series: "region" }); // the las
 
 **Following the view.** Appended rows update the groups they join, at every
 level, and add new groups. Rows a rolling window drops are taken away the
-same way, except that a group whose minimum or maximum left is computed
-again from its rows. Anything else (a value the groups read changed in
-place, a new filter, a reset) computes the groups again. Each level's table
+same way, except that a group whose minimum, maximum, first or last row,
+or one of several values left is computed again from its rows. Anything
+else (a value the groups read changed in place, a new filter, a reset, an
+edit of the field the view sorts by where `first` or `last` reads its
+order) computes the groups again. Each level's table
 changes only where values differ, and listeners hear one change once every
 level is written. `dispose()` stops following; the tables keep their last
 values.
@@ -656,12 +674,16 @@ values.
 | `indexOf(key)` | A group by its key. |
 | `groupOf(position, depth)`, `parentOf`, `childrenOf` | Move between rows and levels. |
 | `members(g, depth)`, `memberAt(g, i)` | A group's rows; the `i`th row of a last-level group in view order. |
+| `result(g, aggregate, depth?)` | An aggregate with its state: none, one value, or several (`only`). Typed by the aggregate's kind: a category's value is its label. |
 | `subscribe(listener)` | Told once the groups have followed a change. |
 | `byteLength` | The typed arrays the groups hold. |
 
 Memory: 4 bytes per table row for each row's group; about 6 more per shown
 row once a reader lists groups' rows; and, for tables that drop rows, 8
-bytes per row for each aggregated field (the values to take away). Grouping
+bytes per row for each aggregated field (the values to take away; a
+category's as ids of its labels, which groups keep apart from the table's
+codes, about 64 bytes per label). `first`, `last`, and `only` keep 8 more
+bytes per group each. Grouping
 a million rows into a thousand groups takes about 20 ms; 1,000 appended
 rows update them in about 0.1 ms (Node, Apple M6).
 
@@ -681,7 +703,8 @@ gauge(totals.table, { value: "latency" });
 ```
 
 - **Over no rows**, counts are 0, the others missing. A sum is also missing
-  when rows hold only missing or infinite values.
+  when rows hold only missing or infinite values. `result(aggregate)`
+  tells none, one value, and several (`only`) apart, as groups' does.
 - **The table** has one row, its fields named by the ops and typed as
   groups' tables are (a mean of times is a time); `aggregates` lists them.
   Reading `revision` (or the table, through a grid) brings the totals up to
@@ -1114,6 +1137,8 @@ crosstab.value(0, crosstab.indexOf("web"), "latency"); // first region's mean we
 
 The aggregates are row groups by the two fields:
 
+- Aggregates are groups', of any field their operation reads: `first`,
+  `last`, `min`, `max`, and `only` of a category give its labels.
 - Sums without finite contributors are missing (`NaN`), even in totals.
   Absent combinations stay `undefined`; `zeroFill: "count"` fills only absent counts.
 - `traffic.table` has a row per combination of region and service that some
@@ -1126,10 +1151,26 @@ The aggregates are row groups by the two fields:
 | Crosstab member | Gives |
 | --- | --- |
 | `cell(row, index)` | The combination's position in `table`, or -1 where it is absent. |
-| `value(row, index, aggregate)` | An aggregate; `undefined` where absent. With `zeroFill: "count"`, absent counts read 0. |
+| `value(row, index, aggregate)` | An aggregate, typed by its kind: a number (NaN where it holds none or several), or a category's label (null there); `undefined` where absent. With `zeroFill: "count"`, absent counts read 0. |
+| `result(row, index, aggregate)` | An aggregate with its state: `absent` (no row has the combination), `none`, `one` with its value, or `several` (`only`). With `index` -1, the row's total; with `row` -1, the totals row's (both -1: the grand total). Counts of absent combinations are absent whatever `zeroFill` says. |
 | `members(row)`, `cellMembers(row, value)` | The rows behind a row or a combination, to drill down. |
 | `columns` | The generated columns: each value's aggregates, then a total per aggregate with total columns. Ids are JSON of the field, the value with its kind, and the aggregate, so they stay stable as values come and go. |
 | `columnTotal(index, aggregate)` | With a totals row: an aggregate of every row with value `index` (-1: of every row). |
+
+A crosstab of text says whether a cell holds one value, several, or none:
+
+```ts
+import { first, only, rowView } from "herceg";
+import { pivotRows } from "herceg/pivot";
+
+const owners = pivotRows(rowView(tasks), {
+  rows: "team",
+  pivot: "month",
+  ops: { owner: only("owner"), opened: first("owner") },
+});
+owners.read().result(0, 0, "owner");
+// { state: "one", value: "Ann" }, { state: "several" }, { state: "none" }, or { state: "absent" }
+```
 
 **Totals.** `totals: true` gives both kinds; `{ columns: true }` or
 `{ row: true }` gives one:
@@ -1139,11 +1180,16 @@ The aggregates are row groups by the two fields:
 - **A totals row**: each value's aggregates over every row with that value,
   and every row's, folded from the pivot's own combinations and rows. A
   mean is the sum of its rows over their count, never a mean of means; a
-  sum folding left beyond its accuracy is summed again from its rows. It
-  holds nothing per row, is counted in the pivot's limits, and stops with
-  the pivot. Folded again when read after the pivot changed, in
-  O(combinations): 1,000 rows appended to a pivot of 200 × 20
-  combinations and its totals row read take about 0.5 ms.
+  sum folding left beyond its accuracy is summed again from its rows;
+  `first` and `last` take the row first or last in the view, whichever
+  combination holds it; `only` is several once two combinations hold
+  different values. It holds nothing per row, is counted in the pivot's
+  limits, and stops with the pivot. Folded again when read after the pivot
+  changed, in O(combinations): 1,000 rows appended to a pivot of 200 × 20
+  combinations and its totals row read take about 0.5 ms. With `first` or
+  `last` of a sorted view, it is folded with every change instead, so
+  that a pivot stopped at a limit keeps the rows first and last when it
+  stopped.
 
 The pivot follows its view as groups do; combinations and values left
 without rows go.

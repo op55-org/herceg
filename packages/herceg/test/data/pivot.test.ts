@@ -282,7 +282,10 @@ describe("row pivots", () => {
     const web = plain.indexOf("web");
     // us has api, all of whose latencies are missing, and no web at all.
     const missing = Object.fromEntries(
-      Object.keys(OPS).map((name) => [name, plain.value(1, plain.indexOf("api"), name)]),
+      Object.keys(OPS).map((name) => [
+        name,
+        plain.value(1, plain.indexOf("api"), name as keyof typeof OPS),
+      ]),
     );
     expect(missing).toEqual({
       n: 1,
@@ -293,7 +296,7 @@ describe("row pivots", () => {
       high: Number.NaN,
     });
     expect(plain.cell(1, web)).toBe(-1);
-    expect(Object.keys(OPS).map((name) => plain.value(1, web, name))).toEqual([
+    expect(Object.keys(OPS).map((name) => plain.value(1, web, name as keyof typeof OPS))).toEqual([
       undefined,
       undefined,
       undefined,
@@ -302,7 +305,7 @@ describe("row pivots", () => {
       undefined,
     ]);
     expect(filled.cell(1, web)).toBe(-1);
-    expect(Object.keys(OPS).map((name) => filled.value(1, web, name))).toEqual([
+    expect(Object.keys(OPS).map((name) => filled.value(1, web, name as keyof typeof OPS))).toEqual([
       0,
       0,
       undefined,
@@ -1115,7 +1118,9 @@ describe("a pivot's totals row", () => {
       "pivot columnTotal: the pivot has no totals row; give totals: { row: true }",
     );
     expect(() => crosstab.columnTotal(9, "n")).toThrow("pivot columnTotal: no value at 9");
-    expect(() => crosstab.columnTotal(0, "nope")).toThrow('The pivot has no aggregate "nope"');
+    expect(() => crosstab.columnTotal(0, "nope" as never)).toThrow(
+      'The pivot has no aggregate "nope"',
+    );
   });
 
   it("sum again exactly what folding the combinations left beyond its accuracy", () => {

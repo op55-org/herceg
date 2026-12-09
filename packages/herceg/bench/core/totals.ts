@@ -1,6 +1,6 @@
 // Totals of a view's rows kept as rows stream, by groups, and a pivot's totals row.
 
-import { count, max, mean, min, sum } from "../../src/data/aggregations.ts";
+import { count, first, last, max, mean, min, only, sum } from "../../src/data/aggregations.ts";
 import { col } from "../../src/data/expr.ts";
 import { groupRows } from "../../src/data/groups.ts";
 import { pivotRows } from "../../src/data/pivot.ts";
@@ -16,7 +16,9 @@ export async function run(): Promise<void> {
   // values drops its minimum on every append, which is found again from the
   // window; sums of values cancelling beyond their accuracy are summed again
   // exactly. Groups by a category of 20, and a pivot's totals row (folded from
-  // its 200 x 20 combinations), for scale.
+  // its 200 x 20 combinations), for scale; then first, last, only, and min of
+  // a category, in groups (a rolling window drops each group's first row on
+  // every append, found again from its rows) and in a pivot's totals row.
   {
     const OPS = { n: count(), total: sum("v"), avg: mean("v"), low: min("v"), high: max("v") };
     const values = (from: number, count: number, f: (i: number) => number) =>
@@ -149,5 +151,66 @@ export async function run(): Promise<void> {
       { warmup: 5, samples: 30 },
     );
     pivot.dispose();
+    const owners = Array.from({ length: 50 }, (_, i) => `owner-${i}`);
+    const ownersOf = (from: number, count: number) =>
+      Array.from({ length: count }, (_, i) => owners[(from + i) % owners.length]!);
+    const VALUE_OPS = {
+      lead: first("owner"),
+      tail: last("owner"),
+      sole: only("owner"),
+      low: min("owner"),
+    };
+    for (const rolling of [false, true]) {
+      const owned = table(
+        {
+          host: labels(0, 100_000, regions),
+          owner: ownersOf(0, 100_000),
+        },
+        rolling ? { maxRows: 100_000 } : {},
+      );
+      const valued = groupRows(rowView(owned), { by: ["host"], ops: VALUE_OPS });
+      let at = 100_000;
+      measure(
+        `groups: append 1,000 rows to 100k${rolling ? " (a rolling window)" : ""}, by 20 values, first, last, only, and min of a category`,
+        () => {
+          owned.append({
+            host: labels(at, 1000, regions),
+            owner: ownersOf(at, 1000),
+          });
+          at += 1000;
+          valued.revision;
+        },
+        { warmup: 5, samples: 30 },
+      );
+      valued.dispose();
+    }
+    const ownedCrossed = table({
+      host: labels(0, 100_000, hosts),
+      region: regionsOf(0, 100_000),
+      owner: ownersOf(0, 100_000),
+    });
+    const ownedPivot = pivotRows(rowView(ownedCrossed), {
+      rows: "host",
+      pivot: "region",
+      ops: VALUE_OPS,
+      totals: { row: true },
+    });
+    let owning = 100_000;
+    measure(
+      "pivot: append 1,000 rows, then its totals row of first, last, only, and min of a category",
+      () => {
+        ownedCrossed.append({
+          host: labels(owning, 1000, hosts),
+          region: regionsOf(owning, 1000),
+          owner: ownersOf(owning, 1000),
+        });
+        owning += 1000;
+        const crosstab = ownedPivot.read();
+        for (let index = -1; index < crosstab.values.length; index++)
+          crosstab.result(-1, index, "sole");
+      },
+      { warmup: 5, samples: 30 },
+    );
+    ownedPivot.dispose();
   }
 }

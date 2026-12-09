@@ -156,23 +156,69 @@ def test_totals_write_a_totals_entry():
     }
 
 
+def test_groups_and_totals_keep_a_columns_kind_through_its_values():
+    data = sales()
+    view = hg.row_view(data)
+    groups = hg.group_rows(
+        view,
+        by="region",
+        month=("month", "only"),
+        first=("month", "first"),
+        latest=("time", "max"),
+        least=("month", "min"),
+        n="count",
+    )
+    assert groups.columns == {
+        "region": "category",
+        "month": "category",
+        "first": "category",
+        "latest": "time",
+        "least": "category",
+        "n": "number",
+    }
+    totals = hg.row_totals(view, last=("month", "last"), month=("month", "only"))
+    assert totals.columns == {"last": "category", "month": "category"}
+    assert entries(hg.Chart(groups).bar(x="region", y="n"))["data3"]["groups"]["ops"] == {
+        "month": {"op": "only", "field": "month"},
+        "first": {"op": "first", "field": "month"},
+        "latest": {"op": "max", "field": "time"},
+        "least": {"op": "min", "field": "month"},
+        "n": {"op": "count"},
+    }
+    derived = hg.derive(data).aggregate(by="region", first=("month", "first"), top=("month", "max"))
+    assert derived.columns == {"region": "category", "first": "category", "top": "category"}
+    for call, message in [
+        (
+            lambda: hg.derive(data).aggregate(by="region", m=("month", "only")),
+            "aggregate m: 'only' is not one derived tables compute; give the rows to "
+            "hg.group_rows or hg.row_totals, which tell several values from none",
+        ),
+        (
+            lambda: hg.group_rows(view, by="region", s=("month", "sum")),
+            "group_rows s: column 'month' holds category values",
+        ),
+    ]:
+        with pytest.raises(hg.ChartError, match=re.escape(message)):
+            call()
+
+
 def test_groups_and_totals_refuse_in_pythons_words():
     data = sales()
     for call, message in [
         (
             lambda: hg.group_rows(data, by="region", p50=("revenue", "median")),
             'group_rows p50: "median" is not one groups keep; use "count", "sum", "mean", '
-            '"min", or "max", or hg.derive(data).aggregate(...)',
+            '"min", "max", "first", "last", or "only", or hg.derive(data).aggregate(...)',
         ),
         (
             lambda: hg.row_totals(data, p50=("revenue", "median")),
             'row_totals p50: "median" is not one totals keep; use "count", "sum", "mean", '
-            '"min", or "max", or hg.derive(data).aggregate(...)',
+            '"min", "max", "first", "last", or "only", or hg.derive(data).aggregate(...)',
         ),
         (
             lambda: hg.group_rows(data, by="region", x=("revenue", "mode")),
             'group_rows x: unknown operation "mode"; name one of "count", "sum", "mean", '
-            '"min", or "max"',
+            '"min", "max", "first", "last", or "only"',
         ),
         (
             lambda: hg.group_rows(data, by="region", revenue="sum"),

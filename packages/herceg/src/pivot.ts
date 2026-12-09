@@ -8,6 +8,8 @@ export {
   PivotLimitError,
   type PivotLimits,
   type PivotOptions,
+  type PivotResult,
+  type PivotScalar,
   type PivotSnapshot,
   type PivotTotalsOptions,
   type PivotValue,

@@ -12,6 +12,7 @@ import {
   type DisplaySettings,
   type FieldColumns,
   hasLink,
+  type ReadField,
 } from "./display.ts";
 import type { LinkRows, RowLink } from "./links.ts";
 
@@ -34,6 +35,8 @@ export interface ColumnDisplay {
   key(value: string | number | null): string;
   /** An aggregate of the field's values in its units (a sum, a mean) as text: its format, without mappings. */
   amount(value: number): string;
+  /** The text of several values, as the field's display gives it. */
+  readonly several: string;
   /**
    * A value's display color: the missing color for a missing value, its
    * mapping's, or its threshold step's; undefined where none gives one.
@@ -52,11 +55,12 @@ export interface ColumnDisplay {
   readonly reads: readonly string[];
 }
 
-/** A grid column's field, and its own settings that its display takes. */
+/** A grid column's field, and its own settings that its display takes; `reads`, the field an aggregate reads. */
 export interface GridColumnSettings {
   readonly field: string;
   readonly title?: string | undefined;
   readonly format?: FormatSpec | undefined;
+  readonly reads?: ReadField | undefined;
 }
 
 /**
@@ -69,12 +73,12 @@ export interface GridColumnSettings {
  */
 export function columnDisplay<S extends Schema>(
   fields: CompiledFields,
-  { field, title, format }: GridColumnSettings,
+  { field, title, format, reads }: GridColumnSettings,
   kind: DisplayedKind,
   table: Table<S> | string | undefined,
   { locale, timeZone }: Pick<DisplaySettings, "locale" | "timeZone">,
 ): ColumnDisplay {
-  const of = { field, kind, table } as { field: string; kind: DisplayedKind };
+  const of = { field, kind, table, reads } as { field: string; kind: DisplayedKind };
   const settings = { locale, timeZone, format, defaultFormat: FULL_TIME };
   const shown = fields.displayOf(of, { ...settings, missing: "" });
   const key = fields.displayOf(of, { ...settings, missing: "(missing)" }).text;
@@ -88,6 +92,7 @@ export function columnDisplay<S extends Schema>(
     format: text as ColumnDisplay["format"],
     key: key as ColumnDisplay["key"],
     amount: shown.format as ColumnDisplay["amount"],
+    several: shown.several,
     color: shown.color as ColumnDisplay["color"],
     min: shown.min,
     max: shown.max,

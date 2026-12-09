@@ -55,6 +55,25 @@ release may change.
 - **Radar `reduce`.** A series' rows on one spoke combine by `"last"` (the
   default), `"mean"`, `"sum"`, `"min"`, or `"max"`, as a heatmap's cells
   do (Python `reduce=`). ([Radars](docs/guide/hierarchy-and-flow.md#radars))
+- **Aggregates of text, and the value rows share.** Groups, totals, and
+  pivots take `first`, `last`, `min`, and `max` of number, time, and
+  category fields, keeping the field's kind (categories by their labels'
+  text), and `only`, the value every row holding one shares (in specs
+  `{ "op": "only" }`, Python `("owner", "only")`). Derived tables'
+  `first`, `last`, `min`, and `max` take categories too.
+  ([Row groups](docs/guide/data.md#row-groups))
+- **Result states.** `result()` on row groups, totals, and pivots' crosstabs
+  reads an aggregate with what it holds: none, one value, several (for
+  `only`), or for a pivot's combination no row has, absent; with -1 for a
+  pivot's row, column, and grand totals. `value()` and `columnTotal()` are
+  typed by the aggregate's kind. ([Row pivots](docs/guide/data.md#row-pivots))
+- **Several values in grids.** Field displays take `several` (Python
+  `hg.FieldDisplay(several=...)`), "Several values" by default, which
+  pivot, grouped, and totals cells write for an `only` whose rows
+  disagree, as do copy and text exports; `cellAt` says `"several"`. A
+  pivot's aggregate is written through the display of its name, taking
+  what its rules leave out from the field it reads, and its columns sort
+  values first, then several, missing, and absent. ([Pivots](docs/guide/grids.md#pivots))
 
 ### Changed
 

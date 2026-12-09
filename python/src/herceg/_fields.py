@@ -441,7 +441,10 @@ class FieldDisplay:
     and ``color``), ``include_missing_category`` (a categorical column's
     rows missing a value take a category of their own: a band, series,
     legend entry, slice, or panel, written as ``missing`` says, keyed by
-    None and never by its text), ``mappings`` (a list of ``hg.Mapping``),
+    None and never by its text), ``several`` (the text of several different
+    values where one is asked for: a grid's cell of an ``"only"`` operation
+    whose rows disagree, "Several values" by default; charts read tables,
+    which hold several as missing), ``mappings`` (a list of ``hg.Mapping``),
     ``thresholds`` (a number column's ``hg.Thresholds``), and ``link`` (an
     ``hg.Link``). Each setting also takes False, which resets it.
 
@@ -469,6 +472,7 @@ class FieldDisplay:
     max: float | Reset | None = None
     missing: str | MappingABC[str, str] | Reset | None = None
     include_missing_category: bool | None = None
+    several: str | Reset | None = None
     mappings: Sequence[Mapping | dict[str, Any]] | Reset | None = None
     thresholds: Thresholds | dict[str, Any] | Reset | None = None
     link: Link | dict[str, Any] | Reset | None = None
@@ -481,7 +485,7 @@ class FieldDisplay:
                     f"received {shown(self.match)}"
                 )
             self.match = _built(self.match, Match, "FieldDisplay match")
-        for name in ("label", "description"):
+        for name in ("label", "description", "several"):
             value = getattr(self, name)
             if _given(value) and not isinstance(value, str):
                 raise ChartError(
@@ -617,6 +621,7 @@ class FieldDisplay:
             "max": self.max,
             "missing": dict(self.missing) if isinstance(self.missing, MappingABC) else self.missing,
             "includeMissingCategory": self.include_missing_category,
+            "several": self.several,
             "mappings": mappings,
             "thresholds": thresholds,
             "link": link,

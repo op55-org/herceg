@@ -349,6 +349,55 @@ describe("groups and totals entries in specs", () => {
     expect(config.rowSelection!.bindings[0]!.live).toBe(true);
   });
 
+  it("keep a category's first, last, least, and greatest value, and the one its rows share", () => {
+    const loaded = loadSpec(
+      spec({
+        byRegion: {
+          source: "sales",
+          groups: {
+            by: ["region"],
+            ops: {
+              lead: { op: "first", field: "service" },
+              tail: { op: "last", field: "service" },
+              low: { op: "min", field: "service" },
+              team: { op: "only", field: "service" },
+            },
+          },
+        },
+        all: { source: "sales", totals: { ops: { team: { op: "only", field: "region" } } } },
+      }),
+    );
+    const groups = loaded.tables.get("byRegion")!;
+    expect(groups.kind("team")).toBe("category");
+    expect(rows(groups)[0]).toMatchObject({ lead: "api", tail: "web", low: "api" });
+    expect(rows(groups)[0]!.team).toBeNull();
+    expect(rows(loaded.tables.get("all")!)).toEqual([{ team: null }]);
+    expect(() =>
+      validateSpec(
+        spec({
+          d: {
+            source: "sales",
+            transform: [{ aggregate: [{ op: "only" as never, field: "region", as: "r" }] }],
+          },
+        }),
+      ),
+    ).toThrowError(
+      'data.d.transform[0].aggregate[0].op: "only" is not one derived tables compute; give the rows to groups or totals, which tell several values from none',
+    );
+    expect(() =>
+      loadSpec(
+        spec({
+          byRegion: {
+            source: "sales",
+            groups: { by: ["region"], ops: { s: { op: "sum", field: "service" } } },
+          },
+        }),
+      ),
+    ).toThrowError(
+      'data.byRegion.groups.ops.s: field "service" is a category; sum takes numbers or times',
+    );
+  });
+
   it("refuse groups operations they do not keep, levels not grouped by, and channels with exclusions", () => {
     const refused = (data: Record<string, unknown>) => () =>
       validateSpec(spec(data as Record<string, DataSpec>));
@@ -360,7 +409,7 @@ describe("groups and totals entries in specs", () => {
         },
       }),
     ).toThrowError(
-      'data.byRegion.groups.ops.p50.op: "median" is not one groups keep; use count, sum, mean, min, or max, or a derived table\'s aggregate',
+      'data.byRegion.groups.ops.p50.op: "median" is not one groups keep; use count, sum, mean, min, max, first, last, or only, or a derived table\'s aggregate',
     );
     expect(
       refused({

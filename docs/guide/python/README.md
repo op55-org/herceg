@@ -82,7 +82,12 @@ share.panel("share").pie("region", "revenue", inner_radius=0.6)
   the channels of the data's row selection hold, and `hg.group_rows(view,
   by="region", revenue=("revenue", "sum"))` and `hg.row_totals(view, ...)`
   keep groups and totals of a view as its rows change: a
-  [cross-filtered dashboard](../data.md#cross-filtering)'s panels.
+  [cross-filtered dashboard](../data.md#cross-filtering)'s panels. Their
+  operations are those of [row groups](../data.md#row-groups):
+  `owner=("owner", "only")` keeps the owner a team's rows share, a
+  category, and `("owner", "first")`, `"last"`, `"min"`, and `"max"` keep
+  one of a column's values, of its kind. `hg.FieldDisplay(several=...)`
+  gives the text TypeScript grids write where an `"only"`'s rows disagree.
 - **Options** are dataclasses (`hg.AxisOptions`, `hg.InspectionOptions`,
   `hg.Tooltip`, `hg.Theme`, ...) or dicts of the same fields. Names have one spelling,
   snake_case where TypeScript has camelCase. Their fields are keywords,

@@ -1,6 +1,7 @@
-// Aggregate operations as derivations (`derive(...).aggregate`) and pivots
-// (herceg/pivot) take them: `count()`, `sum("revenue")`, ... Their own
-// module, so pivots and grids that name operations load no derivation code.
+// Aggregate operations as derivations (`derive(...).aggregate`), groups,
+// totals, and pivots (herceg/pivot) take them: `count()`, `sum("revenue")`,
+// `first("owner")`, ... Their own module, so pivots and grids that name
+// operations load no derivation code.
 
 import type { AggregateOp } from "../spec/spec.ts";
 
@@ -28,3 +29,5 @@ export const variance = <F extends string>(field: F) => ({ op: "variance", field
 export const distinct = <F extends string>(field: F) => ({ op: "distinct", field }) as const;
 export const first = <F extends string>(field: F) => ({ op: "first", field }) as const;
 export const last = <F extends string>(field: F) => ({ op: "last", field }) as const;
+/** The value every row with one holds, where they agree; groups, totals, and pivots tell none, one, and several apart. */
+export const only = <F extends string>(field: F) => ({ op: "only", field }) as const;
