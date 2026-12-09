@@ -75,10 +75,12 @@ describe("violin options", () => {
           ...(legacy.log ? { [legacy.horizontal ? "x" : "y"]: { type: "log", nice: false } } : {}),
         }).replace(/herceg-svg-\d+/g, "herceg-svg");
         // These fixtures compare the drawing; generated descriptions are tested
-        // separately, and the root's direction came after them.
+        // separately, and the root's direction and the plot's room for
+        // strokes in its clip came after them.
         const drawing =
           / aria-labelledby="[^"]*"|<desc[^>]*>[\s\S]*?<\/desc>| style="direction:ltr"/g;
-        expect(svg.replace(drawing, "")).toBe(legacy.svg);
+        const clip = /<clipPath id="herceg-svg-clip-0">.*?<\/clipPath>/;
+        expect(svg.replace(drawing, "").replace(clip, "")).toBe(legacy.svg.replace(clip, ""));
       }
     },
   );

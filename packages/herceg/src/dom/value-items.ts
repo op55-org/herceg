@@ -6,11 +6,13 @@
 // items at the same places along one axis (rows at the same positions are
 // the same rows, as for lines), each moving along both axes' scales; a
 // raster when both draw the same grid of cells in the same place, each
-// cell's color moving to its new one.
+// cell's color moving to its new one (and its cells as rectangles, where
+// both draw the same ones, alike).
 
 import type {
   Geometry,
   LabelsGeometry,
+  RasterCells,
   RasterGeometry,
   RectGeometry,
   SegmentGeometry,
@@ -28,13 +30,14 @@ export interface ShownList {
   points: Float32Array;
 }
 
-/** A raster as drawn, owned: where it is, its grid, and its pixels. */
+/** A raster as drawn, owned: where it is, its grid, its pixels, and its cells as rectangles, if it has them. */
 export interface ShownRaster {
   kind: "raster";
   box: readonly [number, number, number, number];
   columns: number;
   rows: number;
   pixels: Uint8ClampedArray;
+  cells: RasterCells | undefined;
 }
 
 /** A list moving: its points before and after, and a frame's. */
@@ -51,12 +54,18 @@ export interface MovingList {
   side: "y" | "yRight";
 }
 
-/** A raster moving: its cells' colors before and after, and a frame's. */
+/** A raster moving: its cells' colors before and after, and a frame's; and so for its rectangles. */
 export interface MovingRaster {
   index: number;
   mark: RasterGeometry;
   from: Uint8ClampedArray;
   pixels: Uint8ClampedArray<ArrayBuffer>;
+  /**
+   * Its cells as rectangles, where both scenes draw the same ones: their
+   * colors before, the new scene's, and a frame's. Frames of a raster whose
+   * rectangles changed draw its image.
+   */
+  cells: { from: Uint8ClampedArray; to: RasterCells; frame: RasterCells } | undefined;
 }
 
 /** Whether a geometry is a list this module moves: bars move as bars do. */
@@ -98,9 +107,20 @@ export function copyList(mark: List): ShownList {
   return { kind: "list", of: mark.kind, count: countOf(mark), points: pointsOf(mark) };
 }
 
-export function copyRaster({ x, y, width, height, columns, rows, pixels }: RasterGeometry) {
+export function copyRaster(mark: RasterGeometry) {
+  const { x, y, width, height, columns, rows, pixels } = mark;
   const box = [x, y, width, height] as const;
-  return { kind: "raster", box, columns, rows, pixels: pixels.slice() } satisfies ShownRaster;
+  const shapes = mark.cells?.();
+  // Boxes are made anew with each painting; colors are copied, as pixels are.
+  const cells = shapes && { ...shapes, colors: shapes.colors.slice() };
+  return {
+    kind: "raster",
+    box,
+    columns,
+    rows,
+    pixels: pixels.slice(),
+    cells,
+  } satisfies ShownRaster;
 }
 
 /**
@@ -181,7 +201,17 @@ export function moveRaster(
   if (!same) return undefined;
   const moves = shown.pixels.some((value, i) => value !== mark.pixels[i]);
   const pixels = new Uint8ClampedArray(mark.pixels.length);
-  return { moving: { index, mark, from: shown.pixels, pixels }, moves };
+  const to = mark.cells?.();
+  const from = shown.cells;
+  const cells =
+    to && from && to.count === from.count && to.boxes.every((v, i) => v === from.boxes[i])
+      ? {
+          from: from.colors,
+          to,
+          frame: { ...to, colors: new Uint8ClampedArray(to.colors.length) },
+        }
+      : undefined;
+  return { moving: { index, mark, from: shown.pixels, pixels, cells }, moves };
 }
 
 /**
@@ -189,15 +219,26 @@ export function moveRaster(
  * cell drawn in one scene only keeps its color and fades in or out.
  */
 export function rasterAt(moving: MovingRaster, t: number): RasterGeometry {
-  const { mark, from, pixels } = moving;
-  const to = mark.pixels;
-  for (let i = 0; i < pixels.length; i += 4) {
+  const { mark, from, pixels, cells } = moving;
+  between(from, mark.pixels, pixels, t);
+  if (!cells) return { ...mark, pixels, cells: undefined };
+  between(cells.from, cells.to.colors, cells.frame.colors, t);
+  return { ...mark, pixels, cells: () => cells.frame };
+}
+
+/** RGBA colors at `t` between `from` and `to`, into `out`. */
+function between(
+  from: Uint8ClampedArray,
+  to: Uint8ClampedArray,
+  out: Uint8ClampedArray,
+  t: number,
+): void {
+  for (let i = 0; i < out.length; i += 4) {
     const [a0, a1] = [from[i + 3]!, to[i + 3]!];
     // Straight alpha: a cell coming or going keeps the color it has.
     const start = a0 === 0 ? to : from;
     const end = a1 === 0 ? from : to;
-    for (let c = i; c < i + 3; c++) pixels[c] = start[c]! + (end[c]! - start[c]!) * t;
-    pixels[i + 3] = a0 + (a1 - a0) * t;
+    for (let c = i; c < i + 3; c++) out[c] = start[c]! + (end[c]! - start[c]!) * t;
+    out[i + 3] = a0 + (a1 - a0) * t;
   }
-  return { ...mark, pixels };
 }

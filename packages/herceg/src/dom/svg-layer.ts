@@ -2,7 +2,15 @@ import { rectMarkup, SvgPath } from "../draw/markup.ts";
 import { canvasRasterUrl } from "../render/canvas.ts";
 import { clipId, cutToChart, gridElement, guidesMarkup, underMarkup } from "../render/svg.ts";
 import { eachPainted } from "../scene/paint.ts";
-import type { Geometry, Panel, Rect, Scene, SvgContext, SvgElement } from "../scene/scene.ts";
+import {
+  type Geometry,
+  type Panel,
+  plotCuts,
+  type Rect,
+  type Scene,
+  type SvgContext,
+  type SvgElement,
+} from "../scene/scene.ts";
 
 const NS = "http://www.w3.org/2000/svg";
 
@@ -274,7 +282,7 @@ export class SvgLayer {
       nodes.back = undefined;
     }
     const rects = (list: readonly Rect[]) => list.map((rect) => rectMarkup(rect, 0, "")).join("");
-    const cut = rects(panel.visible ?? [panel.plot]);
+    const cut = rects(plotCuts(panel));
     if (cut !== nodes.cut) {
       nodes.clip.innerHTML = cut;
       nodes.cut = cut;
@@ -304,7 +312,7 @@ export class SvgLayer {
       // of what a clip path cuts whenever anything in the chart changes
       // (about 3 ms for a line of 3,000 points, on every pointer move).
       // Plots with insets over them cut through their clip paths.
-      const { x, y, width, height } = panel.plot;
+      const { x, y, width, height } = panel.clip ?? panel.plot;
       const plot = new SvgPath();
       plot.rect(x, y, width, height);
       const cut = (id: string | undefined) =>

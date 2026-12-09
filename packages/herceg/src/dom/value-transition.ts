@@ -189,6 +189,8 @@ interface ShownPanel {
   /** The panel's key and plot: a change moving either shows at once. */
   key: string;
   plot: Rect;
+  /** What its plot cut geometry to, where it reached past the plot (`Panel.clip`). */
+  clip: Rect | undefined;
   /** The scales and axes the marks were drawn with; undefined for a layout mark's. */
   panel: DrawnPanel | undefined;
   /** The axes drawn: one that moves keeps its labels or its lack of them. */
@@ -287,6 +289,11 @@ interface MovingCustom {
 export interface PanelTween {
   /** How the panel's scales move: frames place marks and plan axes with them. */
   motions: Record<Axis, ScaleMotion>;
+  /**
+   * What frames cut the plot's geometry to: both scenes' cuts together,
+   * so strokes changing width show whole between (`Panel.clip`).
+   */
+  clip: Rect | undefined;
   /** The axes moving, when any scale does. */
   axes: AxesMotion | undefined;
   /** With axes moving, how the panel lays out the axes its guides list (see `DrawnPanel.listed`). */
@@ -829,6 +836,17 @@ export function snapshot(
   return { time, cost: 0, theme: scene.theme, panels: shown };
 }
 
+/** The smallest rectangle holding both `a` and `b`. */
+function union(a: Rect, b: Rect): Rect {
+  const [x, y] = [Math.min(a.x, b.x), Math.min(a.y, b.y)];
+  return {
+    x,
+    y,
+    width: Math.max(a.x + a.width, b.x + b.width) - x,
+    height: Math.max(a.y + a.height, b.y + b.height) - y,
+  };
+}
+
 /** The panel of `panels` that placed what `drawn` draws. */
 function panelOf(panels: readonly DrawnPanel[], drawn: Panel): DrawnPanel | undefined {
   return panels.find(({ key }) => key === drawn.key);
@@ -856,8 +874,20 @@ function shownOf(
     labeled: slices.labeled,
   };
   const dial = drawer?.dial?.value;
-  const { key, plot, axes } = drawn;
-  return { key, plot, panel, axes, items, keys, pie, dial, sunburst: drawer?.sectors, places };
+  const { key, plot, clip, axes } = drawn;
+  return {
+    key,
+    plot,
+    clip,
+    panel,
+    axes,
+    items,
+    keys,
+    pie,
+    dial,
+    sunburst: drawer?.sectors,
+    places,
+  };
 }
 
 /** The sectors of a pie, a gauge, or a sunburst in its panel, which draw all of it again for each frame. */
@@ -1068,6 +1098,7 @@ function planPanel(
   const moving = scales || reordered;
   const tween: PanelTween = {
     motions,
+    clip: (shown.clip || drawn.clip) && union(shown.clip ?? shown.plot, drawn.clip ?? drawn.plot),
     axes: axes || undefined,
     listed: guided,
     bars: [],
@@ -1623,7 +1654,14 @@ function panelAt(
     const first = panel.grids.length + marks.length;
     paint = [...paint, ...gone.map((_, i) => first + i)];
   }
-  return { ...panel, ...guides, marks: [...marks, ...gone], items, ...(paint && { paint }) };
+  return {
+    ...panel,
+    ...(tween.clip && { clip: tween.clip }),
+    ...guides,
+    marks: [...marks, ...gone],
+    items,
+    ...(paint && { paint }),
+  };
 }
 
 /** A pie's geometry at eased progress `t`, and the items it draws. */

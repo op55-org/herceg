@@ -17,6 +17,7 @@ import type {
   StackOrder,
   StackSpec,
   StackSupport,
+  SymbolName,
 } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import { BandShares, STILL } from "./dodge.ts";
@@ -138,8 +139,14 @@ interface AreaCommon<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
    * series, whose positions must then ascend, and not in a stack.
    */
   encode?: Pick<Encodings<S>, "color" | "fill" | "stroke" | "opacity">;
-  /** Looks by series (`by`). */
-  style?: Pick<MarkStyle<S>, "by">;
+  /** Looks by series (`by`), and the markers' look. */
+  style?: Pick<MarkStyle<S>, "by" | "marker">;
+  /**
+   * A marker at each observation on the areas' value edges (a stack's
+   * layer at its top), a lone one included: a circle (`true`) or the
+   * shape named.
+   */
+  markers?: boolean | SymbolName;
   /** Which observations the areas connect; a series field's stack breaks where a layer's runs do. */
   continuity?: Continuity<S>;
   /**
@@ -338,6 +345,7 @@ const FEATURES = [
   "strokeOpacity",
   "encode",
   "style",
+  "markers",
   "continuity",
   "where",
   "labels",
@@ -402,7 +410,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     if (typeof spec.series === "string") requireField(table, spec.series, CATEGORY, "area series");
     const series = seriesOf(spec, table, "fill");
     this.featured = asksFeatures(spec, FEATURES, table, series);
-    this.#stack = new RowStack("sum", {
+    this.#stack = new RowStack("area", {
       indexed: true,
       ...(typeof this.#stacking.mode === "string" && {
         offset: {

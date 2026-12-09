@@ -1347,7 +1347,7 @@ export function layered(
         ? (plan.scale.categories ?? []).map((name, k) => ({
             position: plan.scale.map(k),
             value: k,
-            label: name,
+            label: plan.texts?.[k] ?? name,
           }))
         : own.ticks.map((t, k) => ({
             position: own.scale.map(t),

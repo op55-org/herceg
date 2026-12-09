@@ -27,13 +27,13 @@ import type { LegendPart } from "../model/legend.ts";
 import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { chooseInterval, niceTimeDomain, timeTicks } from "../scale/time.ts";
-import type { Geometry, RasterGeometry } from "../scene/scene.ts";
+import type { Geometry, RasterCells, RasterGeometry } from "../scene/scene.ts";
 import type { BinSpec, Clip, Frozen, Histogram2DSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
 import { AxisCells, stepCell } from "./heatmap-cells.ts";
-import { ImageSource, paint, rasterAxes } from "./heatmap-raster.ts";
+import { cellShapes, ImageSource, paint, rasterAxes } from "./heatmap-raster.ts";
 import { heatmapUpdates } from "./heatmap-updates.ts";
 import { histogramFormError, perAxisBins } from "./histogram-input.ts";
 import {
@@ -221,7 +221,13 @@ interface PanelCounts {
 /** What each raster buffer holds, keyed by the buffer, whichever 2D histogram painted it. */
 const painted = new WeakMap<
   ArrayBuffer,
-  { inputs: readonly unknown[]; image: readonly number[]; source: ImageSource }
+  {
+    inputs: readonly unknown[];
+    image: readonly number[];
+    source: ImageSource;
+    /** Its cells as rectangles, where few enough (`cellShapes`), found when first asked for. */
+    cells: () => RasterCells | undefined;
+  }
 >();
 
 /**
@@ -854,14 +860,10 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
       const [across, down] = axes;
       const count = across.size * down.size;
       pixels = frame.bytes(key, "raster", count * 4);
-      const source = {
-        x: cells.columns,
-        y: cells.rows,
-        values,
-        rows: undefined,
-        length: s.length,
-        // The cells' own index, or of those `values` keeps.
-        index: () =>
+      // The cells' own index, or of those `values` keeps.
+      let shown: CellIndex | undefined;
+      const indexOf = () =>
+        (shown ??=
           values === s.values
             ? cells.index
             : new CellIndex(
@@ -870,7 +872,14 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
                 values,
                 cells.xEdges.length - 1,
                 cells.yEdges.length - 1,
-              ),
+              ));
+      const source = {
+        x: cells.columns,
+        y: cells.rows,
+        values,
+        rows: undefined,
+        length: s.length,
+        index: indexOf,
       };
       // Kept for the buffer while its size is, so drawings put only new revisions.
       const known = painted.get(pixels.buffer)?.source;
@@ -880,10 +889,20 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
           : new ImageSource(pixels, across.size, down.size);
       paint(source, across, down, colors, "mean", image.pixels, (stage) => buffer(stage, count));
       image.changed();
+      let shapes: RasterCells | null | undefined;
+      const edges = (axis: "x" | "y", cell: number) => {
+        const [bins, scale] = axis === "x" ? [cells.xEdges, x] : [cells.yEdges, y];
+        return [scale.map(bins[cell]!), scale.map(bins[cell + 1]!)] as const;
+      };
       last = {
         inputs,
         image: [across.from, across.to, across.size, down.from, down.to, down.size],
         source: image,
+        cells: () => {
+          if (shapes === undefined)
+            shapes = cellShapes(indexOf(), values, edges, colors, plot) ?? null;
+          return shapes ?? undefined;
+        },
       };
       painted.set(pixels.buffer, last);
     }
@@ -908,6 +927,7 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
         rows,
         pixels: last.source.pixels,
         source: last.source,
+        cells: last.cells,
       },
     ];
   }

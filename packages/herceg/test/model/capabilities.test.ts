@@ -2418,7 +2418,7 @@ describe("capabilities: color identity in every family", () => {
 
   it.each([
     ["radar", { type: "radar", category: "day", value: "v" }, "give series"],
-    ["funnel", { type: "funnel", category: "day" }, "chooses its colors itself"],
+    ["funnel", { type: "funnel", category: "day" }, 'by its category, "day"; give color: "day"'],
     ["gauge", { type: "gauge", value: "v" }, "chooses its colors itself"],
     ["sankey", { type: "sankey", source: "day", target: "region" }, "chooses its colors itself"],
     [
@@ -2438,7 +2438,7 @@ describe("capabilities: color identity in every family", () => {
   it("refuses, made from mark functions without types, colors marks do not take", () => {
     const data = rows();
     expect(() => funnel(data, { category: "day", color: "region" } as never)).toThrow(
-      "funnel color: the mark chooses its colors itself",
+      'funnel color: colors each stage by its category, "day"',
     );
     expect(() => radar(data, { category: "city", value: "v", color: "region" } as never)).toThrow(
       "radar color: the mark colors by series; give series",

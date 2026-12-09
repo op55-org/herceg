@@ -20,7 +20,7 @@ export async function run(): Promise<void> {
     Object.fromEntries([["t", x], ...layers.map((name, l) => [name, y.map((v) => v + l)])]),
     { maxRows: N },
   );
-  const stack = new RowStack("sum");
+  const stack = new RowStack("area");
   const update = () =>
     stack.update(
       stacked,

@@ -334,13 +334,20 @@ describe("nearest bars", () => {
     const n = 100_000;
     const x = Float64Array.from({ length: n }, (_, i) => i);
     const model = build({ marks: [bar(table({ x, y: x.map(() => 10) }), { x: "x", y: "y" })] });
+    const scale = xScale(model)!;
+    // Bars 2 px wide, at least, overlap their neighbors here: as many as
+    // stand within a pixel of the pointer are under it.
+    const under = 2 / Math.abs(scale.map(1) - scale.map(0));
     const take = vi.spyOn(Nearest.prototype, "take");
     // In a bar, and at its end.
     for (const value of [2, 10]) {
       take.mockClear();
-      const [px, py] = [xScale(model)!.map(n / 2), yScale(model)!.map(value)];
-      expect(model.inspect(px, py, "nearest")?.points[0]?.row).toBe(n / 2);
-      expect(take.mock.calls.length).toBeLessThan(10);
+      const [px, py] = [scale.map(n / 2), yScale(model)!.map(value)];
+      // The last painted of the bars under the pointer.
+      const row = model.inspect(px, py, "nearest")?.points[0]?.row as number;
+      expect(Math.abs(scale.map(row) - px)).toBeLessThanOrEqual(1);
+      expect(Math.abs(scale.map(row + 1) - px)).toBeGreaterThan(1);
+      expect(take.mock.calls.length).toBeLessThan(under + 10);
     }
     take.mockRestore();
   });

@@ -219,6 +219,7 @@ export function ownScales(
       const numbers = (value: number) => kit.formatNumber(value, locale);
       const scales: OwnScales = {
         groupOf: (name) => domains.get(name)?.of,
+        set: [...own].flatMap(([name, spec]) => (spec.domain ? [name] : [])),
         scale(name, axis, i, plot) {
           const range: [number, number] =
             axis === "x" ? [plot.x, plot.x + plot.width] : [plot.y + plot.height, plot.y];

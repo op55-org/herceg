@@ -392,6 +392,12 @@ export interface LayoutMark extends ChartMark {
    * values.
    */
   readonly identity?: ItemSources | undefined;
+  /**
+   * Fields of its table whose values color its items without standing for
+   * them (a Sankey diagram's sources and targets): a declared color scale
+   * reads them, in order, so names outside its map keep their places.
+   */
+  readonly colorFields?: readonly string[] | undefined;
   /** Entries for the legend, which toggles items by key; `id` as in `LayoutFrame`. */
   legend(
     id: string | number,

@@ -208,7 +208,7 @@ def line(
             "strokeOpacity": fraction_option(stroke_opacity, "line stroke_opacity"),
             "encode": channels,
             "style": style_spec,
-            "markers": _markers(markers),
+            "markers": _markers(markers, "line"),
             "continuity": _continuity(continuity, "line"),
             "where": condition_spec(where, "line where"),
             "curve": choice_option(curve, get_args(Curve), "line curve"),
@@ -260,6 +260,7 @@ def area(
     stroke_opacity: float | None = None,
     encode: Encodings | Mapping[str, Any] | None = None,
     style: MarkStyle | Mapping[str, Any] | None = None,
+    markers: bool | SymbolName | None = None,
     continuity: Continuity | Mapping[str, Any] | None = None,
     where: Expr | None = None,
     curve: Curve | None = None,
@@ -286,9 +287,11 @@ def area(
     ``y``) along y, filled across x to zero; along y, ``x1`` and ``x2``
     give a band. ``stack=True`` stacks several value columns row by row,
     or the series of a ``series`` column on every position any of them
-    has. There, a series counts as zero at a position where it has no
-    row, or with ``stack=hg.Stack(gaps="interpolate")`` as the straight
-    line between its rows on either side; ``hg.Stack(support=
+    has: at each position, positive values stack up from zero and
+    negative values down, as bars do, so a series whose sign changes
+    moves between the two stacks. A series counts as zero at a position
+    where it has no row, or with ``stack=hg.Stack(gaps="interpolate")``
+    as the straight line between its rows on either side; ``hg.Stack(support=
     "intersection")`` stands the stack only where every shown series has
     a row or runs across, and a series' run that ``continuity`` breaks
     is a gap in the whole stack. ``where`` leaves rows out of a stack: one
@@ -310,9 +313,10 @@ def area(
     ``color`` is a CSS color or a category column: an area (or band) per
     value, as for lines (``series`` defaults to it; ``fill`` wins over
     it); a ``series`` column splits bands too. ``encode``,
-    ``style``, ``continuity``, and ``where`` work as for lines, with
-    ``where`` shading only where its condition holds (a conditional
-    band).
+    ``style``, ``markers``, ``continuity``, and ``where`` work as for
+    lines, markers standing on each area's value edge (a stack's layer
+    at its top), and ``where`` shading only where its condition holds (a
+    conditional band).
     ``item_key`` names a numeric, datetime, or category column whose value
     names each row's item, which selections and transitions follow across
     replaced data.
@@ -392,7 +396,7 @@ def area(
             )
         self._check_dodge(table, "area", dodge, runs, x_spec if runs == "x" else y_spec, split)
     positions = x_spec if runs == "x" else y_spec
-    style_spec = mark_style_spec(style, ("by",), "area")
+    style_spec = mark_style_spec(style, ("by", "marker"), "area")
     self._check_series_style(table, split, style_spec, "area", positions)
     for option, given in (("gaps", gaps), ("support", support)):
         if given is not None and split is None:
@@ -422,6 +426,7 @@ def area(
             "strokeOpacity": fraction_option(stroke_opacity, "area stroke_opacity"),
             "encode": channels,
             "style": style_spec,
+            "markers": _markers(markers, "area"),
             "continuity": _continuity(continuity, "area"),
             "where": condition_spec(where, "area where"),
             "curve": choice_option(curve, get_args(Curve), "area curve"),
@@ -1631,13 +1636,13 @@ def _check_point_channels(
             self._refuse_ramp("point", "a ramp colors a number column", *ramp)
 
 
-def _markers(value: Any) -> Any:
-    """Lines' markers: True, False, or a shape name."""
+def _markers(value: Any, mark: str) -> Any:
+    """Lines' and areas' markers: True, False, or a shape name."""
     if value is None or isinstance(value, bool):
         return value
     if value not in SYMBOLS:
         raise ChartError(
-            f"line markers: expected True, False, or a shape ({listed(SYMBOLS)}); "
+            f"{mark} markers: expected True, False, or a shape ({listed(SYMBOLS)}); "
             f"received {shown(value)}"
         )
     return value

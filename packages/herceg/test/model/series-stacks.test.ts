@@ -8,9 +8,10 @@ import { estimateText } from "../../src/layout/text.ts";
 import type { Polyline } from "../../src/lod/polyline.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
+import { tooltipWriters } from "../../src/marks/tooltip-writers.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { type AxisInspection, type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import type { AreaGeometry, RectGeometry, Scene } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import { positionOf, stopsOf } from "../helpers/keyboard.ts";
@@ -251,6 +252,113 @@ describe("areas stacked by a series field", () => {
     expect(() => loadSpec(spec({ series: "s", stack: { gaps: "linear" } }))).toThrow(
       /stack\.gaps: expected "zero" or "interpolate"/,
     );
+  });
+});
+
+describe("areas stacked by sign", () => {
+  /** A team losing 10 and one gaining 20 each month, as Novi charts them. */
+  const months = () =>
+    table({
+      m: category(["Jan", "Jan", "Feb", "Feb"]),
+      team: category(["A", "B", "A", "B"]),
+      v: [-10, 20, -10, 20],
+    });
+  const wide = () => table({ m: category(["Jan", "Feb"]), a: [-10, -10], b: [20, 20] });
+  const y = (path: Polyline | null, model: ChartModel) =>
+    points(path!).map(([, py]) => yScale(model)!.invert(py));
+
+  it("stack positive values up from zero and negative ones down, as bars do", () => {
+    for (const curve of ["linear", "monotone"] as const) {
+      for (const mark of [
+        area(months(), { x: "m", y: "v", series: "team", stack: true, curve }),
+        area(wide(), { x: "m", y: ["a", "b"], stack: true, curve }),
+      ]) {
+        const { scene, model } = sceneOf({ marks: [mark] });
+        const [down, up] = areas(scene);
+        expect(yScale(model)!.domain[0]).toBeLessThanOrEqual(-10);
+        expect(yScale(model)!.domain[1]).toBeGreaterThanOrEqual(20);
+        expect(y(down!.upper, model)).toEqual([-10, -10].map(near));
+        // The second layer stands on zero, not on the first.
+        expect(y(up!.upper, model)).toEqual([20, 20].map(near));
+        expect(y(up!.lower, model)).toEqual([0, 0].map(near));
+      }
+    }
+    // As bars of the same rows do.
+    const bars = sceneOf({
+      marks: [bar(months(), { x: "m", y: "v", series: "team", stack: true })],
+    });
+    expect(yScale(bars.model)!.domain).toEqual(
+      yScale(
+        sceneOf({ marks: [area(months(), { x: "m", y: "v", series: "team", stack: true })] }).model,
+      )!.domain,
+    );
+  });
+
+  it("move a series whose sign changes between the two stacks", () => {
+    // a goes from -10 to 5: at Mar it stands up from zero, under b.
+    const data = table({ m: category(["Jan", "Feb", "Mar"]), a: [-10, -10, 5], b: [20, 20, 20] });
+    for (const curve of ["linear", "monotone"] as const) {
+      const { scene, model } = sceneOf({
+        marks: [area(data, { x: "m", y: ["a", "b"], stack: true, curve })],
+      });
+      const [a, b] = areas(scene);
+      expect(y(a!.upper, model)).toEqual([-10, -10, 5].map(near));
+      expect(y(b!.lower, model)).toEqual([0, 0, 5].map(near));
+      expect(y(b!.upper, model)).toEqual([20, 20, 25].map(near));
+      // Monotone edges are straight where a layer changes stacks, and
+      // curved where it stays: b's base on zero is the zero line.
+      if (curve === "monotone") {
+        expect(b!.lower!.curved).toBe(true);
+        // Each point's controls are those of the segment ending at it.
+        expect(Number.isNaN(b!.lower!.controls[4]!)).toBe(false);
+        expect(Number.isNaN(b!.lower!.controls[8]!)).toBe(true);
+      }
+    }
+  });
+
+  it("read each series' own value where its layer is drawn, and total its net sum", () => {
+    const { model } = sceneOf({
+      marks: [
+        area(months(), { x: "m", y: "v", series: "team", stack: true, tooltip: { total: true } }),
+      ],
+    });
+    model.writers = tooltipWriters;
+    model.scene(estimateText);
+    const x = xScale(model)!;
+    const scale = yScale(model)!;
+    const reading = model.inspect(x.map(0), scale.map(5)) as AxisInspection;
+    expect(reading.points.map((p) => [p.label, p.value, p.py])).toEqual([
+      ["A", -10, scale.map(-10)],
+      ["B", 20, scale.map(20)],
+    ]);
+    expect(reading.totals?.[0]?.value).toBe(10);
+    // The description and the keyboard read the values, not the stack.
+    expect(describeChart(model)).toContain("A: 2 points, from -10 to -10");
+  });
+
+  it("let a hidden series out of its sign's stack alone", () => {
+    const data = table({
+      x: [0, 0, 0, 1, 1, 1],
+      v: [5, -3, 4, 5, -3, 4],
+      s: category([..."abcabc"]),
+    });
+    const { model } = sceneOf({
+      marks: [area(data, { x: "x", y: "v", series: "s", stack: true })],
+    });
+    const [, , c] = model.series();
+    expect(Array.from(c!.edges!.bottom!)).toEqual([5, 5]);
+    expect(Array.from(c!.edges!.top)).toEqual([9, 9]);
+    model.hidden.add(model.series()[0]!.key);
+    model.scene(estimateText);
+    expect(Array.from(model.series()[2]!.edges!.bottom!)).toEqual([0, 0]);
+    expect(Array.from(model.series()[1]!.edges!.top)).toEqual([-3, -3]);
+  });
+
+  it("still refuse negative values in shares and streams", () => {
+    for (const stack of ["fill", "center", "wiggle"] as const)
+      expect(() =>
+        sceneOf({ marks: [area(months(), { x: "m", y: "v", series: "team", stack })] }),
+      ).toThrow(/negative values have no nonnegative share or stream thickness/);
   });
 });
 

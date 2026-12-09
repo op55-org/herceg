@@ -32,6 +32,7 @@ import type { Theme } from "../theme.ts";
 import {
   AnnotationData,
   type AtThresholds,
+  categoryText,
   checkLegend,
   type ItemPlace,
   type Items,
@@ -335,7 +336,10 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
       (i) => {
         if (place.kind === "category") {
           const category = data.category(place, i);
-          return category === undefined ? undefined : `${vertical ? "x" : "y"} ${category}`;
+          const axis = vertical ? "x" : "y";
+          return category === undefined
+            ? undefined
+            : `${axis} ${categoryText(format, axis, category)}`;
         }
         if (place.kind !== "value")
           return place.kind === "frame" || place.kind === "item"

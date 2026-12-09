@@ -20,6 +20,7 @@ import type { Halo, LabelStyle } from "../spec/style.ts";
 import type { TextPaint } from "../style/style.ts";
 import {
   AnnotationData,
+  categoryText,
   type ItemRefOf,
   inView,
   labelOf,
@@ -344,7 +345,9 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
         // nothing of where the text is.
         if (x.kind === "value" && !Number.isFinite(at)) return undefined;
         if (y.kind === "value" && !Number.isFinite(value)) return undefined;
-        const [cx, cy] = [data.category(x, i), data.category(y, i)];
+        const [cx, cy] = [data.category(x, i), data.category(y, i)].map(
+          (value, k) => value && categoryText(format, k === 0 ? "x" : "y", value),
+        );
         return [
           x.kind === "value" ? `x ${format.x(at)}` : cx !== undefined && `x ${cx}`,
           y.kind === "value" ? `y ${format.y(value)}` : cy !== undefined && `y ${cy}`,

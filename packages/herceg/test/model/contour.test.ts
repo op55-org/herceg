@@ -427,7 +427,8 @@ describe("contours", () => {
     expect(matrixOf(loaded.tables.get("field")!)).toMatchObject({ x: "x", y: "y" });
     const svg = renderToSVG({ ...loaded.config, width: 300, height: 200 });
     expect(svg).toContain('fill-rule="evenodd"');
-    // Pages of one PDF, with a 2D histogram's image after the contours' vectors.
+    // Pages of one PDF, with a 2D histogram after the contours' vectors: its
+    // four cells as rectangles, not an image.
     const pairs = table({ x: [0, 1, 2, 3], y: [3, 2, 1, 0] });
     const pdf = new TextDecoder("latin1").decode(
       renderToPDF([
@@ -436,7 +437,7 @@ describe("contours", () => {
       ]),
     );
     expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(2);
-    expect(pdf).toContain("/Subtype /Image");
+    expect(pdf).not.toContain("/Subtype /Image");
     expect(() =>
       validateSpec({
         ...spec,

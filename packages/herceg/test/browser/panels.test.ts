@@ -34,6 +34,8 @@ function sceneOf(keys: readonly string[]): Scene {
       ...only!,
       key,
       plot: { ...plot, x: plot.x + i * (width + 20), width },
+      // Cut at the slice, without the room for strokes the whole plot has.
+      clip: undefined,
     })),
   };
 }

@@ -35,6 +35,13 @@ export interface GuideFields {
   ): readonly string[] | undefined;
   /** `title` as text: its `{ label }` parts written as the fields of that name are labeled. */
   title(title: AxisTitleSpec | undefined): string | undefined;
+  /**
+   * `values` of category field `field` (a facet's), as the displays of the
+   * marks' tables holding it write them, where every such display maps or
+   * names missing values and they agree; undefined where values are
+   * written as they are.
+   */
+  values(field: string, values: readonly string[]): readonly string[] | undefined;
 }
 
 /** Keys of marks' specs placing fields on position scales: x's, and y's (or yRight's). */
@@ -102,6 +109,18 @@ export function guideFields(config: ChartConfig, fields: ChartFields): GuideFiel
     },
     categories: (axis, keys, labels) =>
       categories(config.marks as readonly Mark[], axis, fields, keys, labels),
+    values: (field, values) => {
+      let agreed: ShownField | null | undefined;
+      for (const { table } of config.marks as readonly Mark[]) {
+        if (!table?.has(field) || table.kind(field) !== "category") continue;
+        const shown = fields.of(table, field);
+        agreed =
+          shown?.textKey && (agreed === undefined || agreed?.textKey === shown.textKey)
+            ? shown
+            : null;
+      }
+      return agreed ? values.map((value) => agreed.text(value)) : undefined;
+    },
     title: (title) => {
       if (!Array.isArray(title)) return title as string | undefined;
       return (title as readonly TitlePart[])

@@ -33,6 +33,8 @@ import {
   type MarkGeometry,
   type Panel,
   type PointGeometry,
+  plotCuts,
+  type RasterCells,
   type Rect,
   type Scene,
 } from "../scene/scene.ts";
@@ -241,6 +243,34 @@ function paint(page: PdfPage, path: PathBuilder, style: PaintStyle): void {
   if (!operators) return;
   for (const operator of operators) page.write(`${path.operators}${operator}\n`);
   page.write("Q\n");
+}
+
+/** Cells as rectangles at their edges (see draw/raster.ts), those of one color filled as one path. */
+function paintCells(page: PdfPage, { count, boxes, colors }: RasterCells): void {
+  const paths = new Map<number, PathBuilder>();
+  for (let k = 0; k < count; k++) {
+    const at = k * 4;
+    if (colors[at + 3] === 0) continue;
+    const key =
+      ((colors[at]! << 24) | (colors[at + 1]! << 16) | (colors[at + 2]! << 8) | colors[at + 3]!) >>>
+      0;
+    let path = paths.get(key);
+    if (!path) {
+      path = new PathBuilder();
+      paths.set(key, path);
+    }
+    // By their edges rather than a corner and a size, so that neighbors share theirs.
+    const [x0, y0, x1, y1] = [boxes[at]!, boxes[at + 1]!, boxes[at + 2]!, boxes[at + 3]!];
+    path.moveTo(x0, y0);
+    path.lineTo(x1, y0);
+    path.lineTo(x1, y1);
+    path.lineTo(x0, y1);
+    path.closePath();
+  }
+  for (const [key, path] of paths) {
+    const hex = (key >>> 8).toString(16).padStart(6, "0");
+    paint(page, path, { fill: `#${hex}`, fillOpacity: (key & 255) / 255 });
+  }
 }
 
 /** How far below the text's `y` its alphabetic baseline lies, in font sizes. */
@@ -594,6 +624,11 @@ function paintMark(
       paintPoints(page, mark.cloud ? placeCloud(mark, plot) : mark);
       return;
     case "raster": {
+      const cells = mark.cells?.();
+      if (cells) {
+        paintCells(page, cells);
+        return;
+      }
       if (mark.columns * mark.rows === 0 || !(mark.width > 0 && mark.height > 0)) return;
       const repeat = cellRepeat(mark.width, mark.height, mark.columns, mark.rows);
       const image = page.image(mark.columns, mark.rows, mark.pixels, repeat);
@@ -916,7 +951,7 @@ export function drawPdfPage(scene: Scene, page: PdfPage, locale?: string): PdfPa
       },
       (mark) => {
         const clip = clipOf(mark);
-        if (clip === "plot") to(clip, visible ?? [plot]);
+        if (clip === "plot") to(clip, plotCuts(panel));
         else if (keep) to("keep", keep);
         else to(clip || undefined, [chart]);
         paintGeometry(page, mark, plot, theme, regular);

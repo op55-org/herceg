@@ -237,7 +237,9 @@ describe("renderToImage of a mounted chart", () => {
     Object.defineProperty(window, "devicePixelRatio", { value: 2, configurable: true });
     try {
       host.style.width = "10000px";
-      const cells = table({ x: [0, 1, 3], y: [0, 0, 0], v: [1, 2, 3] });
+      // More cells than an export draws as rectangles, which need no bitmap.
+      const x = Array.from({ length: 5000 }, (_, i) => 2 * i + (i % 3 === 0 ? 1 : 0));
+      const cells = table({ x, y: x.map(() => 0), v: x.map((_, i) => i % 7) });
       const chart = createChart(host, {
         height: 100,
         marks: [heatmap(cells, { x: "x", y: "y", color: "v" })],

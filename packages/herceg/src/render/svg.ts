@@ -14,6 +14,7 @@ import {
   type Guide,
   type GuideItem,
   type Panel,
+  plotCuts,
   type RampGuide,
   type Rect,
   type Scene,
@@ -304,7 +305,7 @@ export function renderSvg(scene: Scene, options: SvgOptions = {}): string {
   // visible, and what it does not cut there keeps off them too.
   const rects = (list: readonly Rect[]) => list.map((rect) => rectMarkup(rect, 0, "")).join("");
   scene.panels.forEach((panel, i) => {
-    out += `<clipPath id="${id}-clip-${i}">${rects(panel.visible ?? [panel.plot])}</clipPath>`;
+    out += `<clipPath id="${id}-clip-${i}">${rects(plotCuts(panel))}</clipPath>`;
     if (panel.keep) out += `<clipPath id="${id}-keep-${i}">${rects(panel.keep)}</clipPath>`;
   });
   if (cutToChart(scene))

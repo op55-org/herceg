@@ -1,5 +1,6 @@
 import type {
   Drawing,
+  RasterCells,
   RasterGeometry,
   RasterSource,
   SvgContext,
@@ -27,7 +28,7 @@ export const rasterWork = { put: 0 };
 const MOST_RECTS = 16;
 
 /** The raster as an image, left out without an encoder. */
-function rasterElements(mark: RasterGeometry, { encodeRaster }: SvgContext): SvgElement[] {
+function imageElements(mark: RasterGeometry, { encodeRaster }: SvgContext): SvgElement[] {
   if (!encodeRaster) return [];
   return [
     {
@@ -45,10 +46,53 @@ function rasterElements(mark: RasterGeometry, { encodeRaster }: SvgContext): Svg
   ];
 }
 
+/** Two hex digits of a byte. */
+const hex = (byte: number) => byte.toString(16).padStart(2, "0");
+
+/**
+ * Cells as rectangles, one per cell in its color, at their exact edges;
+ * drawn with crisp edges, as the image is pixelated, so that neighbors
+ * leave no seam between them on screen.
+ */
+function cellsMarkup({ count, boxes, colors }: RasterCells): string {
+  // Edges as markup writes them, so that a cell ends where its neighbor
+  // starts: to tenths of a pixel, or as they are where a cell is thinner,
+  // which rounding would take away.
+  let thinnest = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < count * 4; i += 4)
+    thinnest = Math.min(thinnest, boxes[i + 2]! - boxes[i]!, boxes[i + 3]! - boxes[i + 1]!);
+  const rounded = thinnest >= 0.1;
+  const at = (value: number) => (rounded ? Math.round(value * 10) / 10 : value);
+  const write = rounded ? n : String;
+  let out = '<g shape-rendering="crispEdges">';
+  for (let k = 0; k < count; k++) {
+    const alpha = colors[k * 4 + 3]!;
+    if (alpha === 0) continue;
+    const [x0, y0, x1, y1] = [
+      at(boxes[k * 4]!),
+      at(boxes[k * 4 + 1]!),
+      at(boxes[k * 4 + 2]!),
+      at(boxes[k * 4 + 3]!),
+    ];
+    const fill = `#${hex(colors[k * 4]!)}${hex(colors[k * 4 + 1]!)}${hex(colors[k * 4 + 2]!)}`;
+    const opacity = alpha < 255 ? ` fill-opacity="${Math.round((alpha / 255) * 1000) / 1000}"` : "";
+    out += `<rect x="${write(x0)}" y="${write(y0)}" width="${write(at(x1 - x0))}" height="${write(at(y1 - y0))}" fill="${fill}"${opacity}/>`;
+  }
+  return `${out}</g>`;
+}
+
+/**
+ * A raster draws its cells as rectangles where it has them few enough
+ * (`RasterGeometry.cells`), else as an image; canvases draw the image.
+ */
 export const rasterDrawing: Drawing<RasterGeometry> = {
   size: (mark) => mark.columns * mark.rows,
-  elements: rasterElements,
-  svg: (mark, context) => markupOf(rasterElements(mark, context)),
+  // The live SVG layer updates an image in place; cells it draws from markup.
+  elements: (mark, context) => (mark.cells?.() ? undefined : imageElements(mark, context)),
+  svg(mark, context) {
+    const cells = mark.cells?.();
+    return cells ? cellsMarkup(cells) : markupOf(imageElements(mark, context));
+  },
   canvas(context, mark) {
     const { source } = mark;
     const image =

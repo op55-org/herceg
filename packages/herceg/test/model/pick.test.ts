@@ -66,6 +66,21 @@ function barAt(model: ChartModel, i: number): [number, number] {
 }
 
 describe("reach", () => {
+  it("picks a stroke where it reaches past a fitted end of the plot", () => {
+    const data = table({ x: [0, 1, 2], y: [1, 3, 2] });
+    const model = build({
+      marks: [line(data, { x: "x", y: "y", strokeWidth: 10 })],
+      y: { nice: false },
+    });
+    const [px, py] = pixel(model, 1, 3);
+    const { plot } = model.panels()[0]!;
+    // The line's peak stands on the plot's top; its stroke shows 5 px above it.
+    expect(py).toBeCloseTo(plot.y, 6);
+    expect(pickAt(model, px, plot.y - 3, 0)?.mark).toBe(model.drawnMarks()[0]!.mark);
+    // Past the stroke, nothing.
+    expect(pickAt(model, px, plot.y - 6, 0)).toBeUndefined();
+  });
+
   it("reaches points within their radius plus 4 px, 8 px for touch", () => {
     const data = table({ x: [0, 5, 10], y: [0, 5, 10] });
     const model = build({ marks: [point(data, { x: "x", y: "y" })] });

@@ -11,7 +11,7 @@ import type { NumericArray } from "../data/column.ts";
 import type { CellIndex } from "../lod/cell-index.ts";
 import type { SequentialScale } from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
-import type { RasterPatch, RasterSource } from "../scene/scene.ts";
+import type { RasterCells, RasterPatch, RasterSource } from "../scene/scene.ts";
 import type { AxisCells } from "./heatmap-cells.ts";
 import type { BandPlaces } from "./series.ts";
 
@@ -467,4 +467,58 @@ export class ImageSource implements RasterSource {
     this.patches.push({ revision: this.revision, shift, rects });
     if (this.patches.length > KEPT_PATCHES) this.patches.shift();
   }
+}
+
+/**
+ * The most cells with a value in the plot that SVG and PDF draw as
+ * rectangles, one per cell; a heatmap of more is drawn as an image. A
+ * choice of this implementation, not of the spec: vector output of many
+ * more cells grows large and slow to open.
+ */
+export const SHAPED_CELLS = 4096;
+
+/**
+ * The cells of `index` with a value as rectangles, where at most
+ * SHAPED_CELLS of them stand in `plot`: each between its edges along x and
+ * y (`edges`, in pixels, either way round), in the color of the value it
+ * shows, its last row's (`values`), as an image shows a cell alone in its
+ * pixels. Undefined past that.
+ */
+export function cellShapes(
+  index: CellIndex,
+  values: NumericArray,
+  edges: (axis: "x" | "y", cell: number) => readonly [number, number],
+  colors: Pick<SequentialScale, "write">,
+  plot: { x: number; y: number; width: number; height: number },
+): RasterCells | undefined {
+  let count = 0;
+  let boxes: Float64Array | undefined;
+  let bytes: Uint8ClampedArray<ArrayBuffer> | undefined;
+  const visit = (c: number, r: number, to: number) => {
+    const value = values[index.rowOf(index.positionAt(to - 1))]!;
+    if (!Number.isFinite(value)) return;
+    const [a, b] = edges("x", c);
+    const [p, q] = edges("y", r);
+    const [x0, x1, y0, y1] = [Math.min(a, b), Math.max(a, b), Math.min(p, q), Math.max(p, q)];
+    // Cells wholly outside the plot are not drawn, nor counted.
+    if (!(x1 > plot.x && x0 < plot.x + plot.width && y1 > plot.y && y0 < plot.y + plot.height))
+      return;
+    if (boxes && bytes) {
+      const at = count * 4;
+      boxes[at] = x0;
+      boxes[at + 1] = y0;
+      boxes[at + 2] = x1;
+      boxes[at + 3] = y1;
+      colors.write(value, bytes, at);
+    }
+    count++;
+  };
+  index.forEachRun((c, r, _from, to) => visit(c, r, to));
+  if (count > SHAPED_CELLS) return undefined;
+  const total = count;
+  boxes = new Float64Array(total * 4);
+  bytes = new Uint8ClampedArray(total * 4);
+  count = 0;
+  index.forEachRun((c, r, _from, to) => visit(c, r, to));
+  return { count: total, boxes, colors: bytes };
 }

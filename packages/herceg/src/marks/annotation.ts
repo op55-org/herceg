@@ -28,6 +28,7 @@ import type { ContentWriter } from "./features/content.ts";
 import { markKey, rowKey, shownItems } from "./hidden.ts";
 import {
   ANY_KIND,
+  type AxisFormat,
   type Frame,
   type Mark,
   type MarkKey,
@@ -201,6 +202,13 @@ export function checkLegend(spec: { legend?: unknown; label?: unknown }, type: s
 
 /** A position ready to read: a constant, or a column with a value per row. */
 export type Channel = number | NumericArray;
+
+/** `value`, a category placed along `axis`, as its axis writes it (its band's text in `format`). */
+export function categoryText(format: AxisFormat, axis: "x" | "y", value: string): string {
+  const bands = format.bands?.[axis];
+  const k = bands ? bands.keys.indexOf(`c:${value}`) : -1;
+  return k < 0 ? value : bands!.texts[k]!;
+}
 
 export function valueAt(channel: Channel, item: number): number {
   return typeof channel === "number" ? channel : channel[item]!;

@@ -8,6 +8,9 @@ import pytest
 
 import herceg as hg
 
+#: How static SVG draws a heatmap of at most 4,096 cells: a group of rectangles.
+CELLS = '<g shape-rendering="crispEdges">'
+
 
 def _cone(n=21):
     xs = np.linspace(-1, 1, n)
@@ -46,8 +49,9 @@ def test_matrices_send_their_coordinates_once_and_read_as_rows_of_pairs():
     assert sorted(len(b) for b in buffers) == [21 * 8, 21 * 8, 441 * 8]
     json.dumps(spec)
     assert chart.to_svg().count('fill-rule="evenodd"') >= 1
-    # A heatmap of the same matrix: cells read rows, which the browser makes.
-    assert hg.Chart(field).heatmap("x", "y", "z").to_svg().count("<image ") == 1
+    # A heatmap of the same matrix: cells read rows, which the browser makes,
+    # drawn as rectangles, as few cells are.
+    assert hg.Chart(field).heatmap("x", "y", "z").to_svg().count(CELLS) == 1
 
 
 def test_marks_take_a_matrix_of_values_with_optional_positions():
@@ -107,7 +111,7 @@ def test_2d_histograms_emit_bins_per_axis_and_count_as_numpy_does():
     mark = spec["marks"][0]
     assert mark["bins"] == {"x": list(x_edges), "y": y_edges}
     assert mark["colors"] == "viridis"
-    assert chart.to_svg().count("<image ") == 1
+    assert chart.to_svg().count(CELLS) == 1
     with pytest.raises(ValueError, match="histogram stack: for bars of x or y"):
         hg.Chart({"x": x, "y": y}).histogram("x", y="y", stack=True)
 

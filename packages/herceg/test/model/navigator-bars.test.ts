@@ -124,8 +124,9 @@ describe("bar overviews", () => {
         },
       }),
     );
+    // Bars at least 2 px wide reach a column past their positions.
     expect(reduced.map((g) => [g.fill, g.fillOpacity, g.count])).toEqual([
-      [LIGHT.palette[0], 0.4, 5],
+      [LIGHT.palette[0], 0.4, 6],
     ]);
     // Short bars show under tall ones nothing draws.
     const pairs = table({
@@ -204,11 +205,18 @@ describe("bar overviews", () => {
     const { exact, reduced } = drawing(bar(data, { x: "t", y: ["a", "b"], stack: true }));
     sameEnvelope(exact, reduced);
     expect(reduced.map((g) => g.count)).toEqual([20, 20]);
-    // Positive winner has segments 9 + 1, negative winner -2 + -9.
-    expect(reduced[0]!.rects[3]).toBeCloseTo(9 * 0.85);
-    expect(reduced[1]!.rects[3]).toBeCloseTo(0.85);
-    expect(reduced[0]!.rects[7]).toBeCloseTo(2 * 0.85);
-    expect(reduced[1]!.rects[7]).toBeCloseTo(9 * 0.85);
+    // Positive winner has segments 9 + 1, negative winner -2 + -9, in every
+    // column: each layer's rectangles above zero (y 25) and below it.
+    const heights = (g: RectGeometry, above: boolean) => {
+      const out = new Set<number>();
+      for (let i = 0; i < g.count; i++)
+        if (g.rects[i * 4 + 1]! < 25 === above) out.add(Math.round(g.rects[i * 4 + 3]! * 100));
+      return [...out].map((h) => h / 100);
+    };
+    expect(heights(reduced[0]!, true)).toEqual([7.65]);
+    expect(heights(reduced[1]!, true)).toEqual([0.85]);
+    expect(heights(reduced[0]!, false)).toEqual([1.7]);
+    expect(heights(reduced[1]!, false)).toEqual([7.65]);
   });
 
   it("bounds repeated-position stack segments and keeps their row colors", () => {

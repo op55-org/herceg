@@ -1,7 +1,8 @@
 // Rectangles' widths and outlines: bars of a width in pixels in every
 // orientation and group, outlines of some sides on bars and regions, and
 // region edges the plot cuts left unstroked.
-import { describe, expect } from "vitest";
+import { describe, expect, it } from "vitest";
+import { category, time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { ALL_SIDES, sideMask } from "../../src/draw/rect.ts";
 import { estimateText } from "../../src/layout/text.ts";
@@ -85,6 +86,44 @@ describe("bars of a width in pixels", () => {
     const plain = build({ marks: [bar(daily, { x: "t", y: "v" })] });
     setViewport(plain.model, [19, 21]);
     expect(rects(plain.model.scene(estimateText))[0]!.count).toBe(3);
+  });
+});
+
+describe("bars on a number or time axis", () => {
+  const DAY = 86_400_000;
+  const start = Date.UTC(2026, 0, 1);
+  // Two rows a second apart among rows a month apart.
+  const close = table({
+    at: time([start, start + 1000, start + 30 * DAY, start + 60 * DAY]),
+    v: [3, 4, 5, 6],
+    region: category(["N", "S", "N", "S"]),
+  });
+
+  it("are never narrower than 2 pixels, however close two rows are", () => {
+    const { model, scene } = build({ marks: [bar(close, { x: "at", y: "v" })] });
+    const x = xScale(model)!;
+    const drawn = boxes(rects(scene)[0]!);
+    for (const [i, [left, , width]] of drawn.entries()) {
+      expect(width).toBe(2);
+      expect(left! + 1).toBeCloseTo(x.map(close.numbers("at")[i]!), 3);
+    }
+    // The pointer reads a bar where it is drawn, that wide.
+    const y = model.panels()[0]!.y;
+    const at = x.map(start + 30 * DAY);
+    expect(model.inspect(at + 0.9, y.map(1), "nearest")?.points[0]?.row).toBe(2);
+    // Grouped bars, each a share of a slot narrower than that, keep it too,
+    // and a width of the bars' own is kept as given.
+    const grouped = build({ marks: [bar(close, { x: "at", y: "v", series: "region" })] });
+    for (const g of rects(grouped.scene)) for (const [, , width] of boxes(g)) expect(width).toBe(2);
+    const own = build({ marks: [bar(close, { x: "at", y: "v", width: { px: 0.5 } })] });
+    for (const [, , width] of boxes(rects(own.scene)[0]!)) expect(width).toBe(0.5);
+  });
+
+  it("keep their share of the smallest gap where it is wider", () => {
+    const { scene } = build({ marks: [bar(daily, { x: "t", y: "v" })] });
+    const [first, second] = boxes(rects(scene)[0]!);
+    // 80% of the gap between neighbors.
+    expect(first![2]).toBeCloseTo(0.8 * (second![0]! - first![0]!), 3);
   });
 });
 

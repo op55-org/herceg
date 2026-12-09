@@ -65,7 +65,7 @@ Most marks take these; where only some do, the row says which, and
 | `legend: false` | Left out of the chart's legends while still drawn. |
 | `axis: "right"` | Draw on the second y axis ([Axes](axes-and-legends.md#a-second-y-axis)): marks with a y value axis; horizontal marks and lines along y stay on the left. |
 | `panel`, `facet` | Which subplot it draws in; `facet: "repeat"` draws all rows in every facet panel ([Layout](layout.md)). |
-| `clip` | What the drawing is cut to: `"plot"` (data's and regions' default), `"chart"`, or `false` for nothing, so markers at the plot's edge show whole. Rules and text have their own default ([Annotations](#annotations)). |
+| `clip` | What the drawing is cut to: `"plot"` (data's and regions' default), `"chart"`, or `false` for nothing, so markers at the plot's edge show whole. Rules and text have their own default ([Annotations](#annotations)). The plot's cut reaches past the ends of fitted axes by half the widest stroke the panel's marks draw (lines and their looks along them, outlined areas, bars' outlines, rules cut to the plot, segments' widths and end caps; while values move, the wider of the two scenes'), so a line at its highest value or an outline on the baseline draws whole, and is picked where it shows; a navigator's overview does the same. Ends a `domain` or a zoom sets cut at the plot (as do a position scale of the chart's own with a `domain` that the panel's marks or annotations stand on), as does y while x is zoomed. Markers keep room inside fitted domains instead (an axis' automatic `padding`). |
 | `zIndex` | Paint order ([Styling](styling.md#paint-order)). |
 | `pick: false`, `inspect: false` | Not an event target (clicks pass through to what is under it), and not read by inspection: tooltips, the crosshair, hover events ([Interaction](interaction.md#inspection)). |
 | `tooltip: { fields, content }` | More of the row in tooltips, and each point's row written as one line of parts ([Interaction](interaction.md#tooltips)); marks that summarize rows (histograms, box plots, boxen, violins, contours) and networks refuse it. |
@@ -172,17 +172,34 @@ A single area is outlined along its top in its own color; stacks and bands
 are not, unless `line: true`. `stroke` or `strokeWidth` styles the outline
 and turns it on; `line: false` or a width of 0 turns it off.
 
+`markers` draws a point at each observation on an area's value edge, as on
+lines: a single area's top, a stack's layer at its top (below zero, at its
+bottom), a band's `y2` edge (`x2` along y). An area of one observation draws its marker
+too. `style.marker` styles them as lines' (`hg.MarkerStyle` in Python), each
+marker takes the look of its row where an area's color changes along it, and
+fitted domains keep room for them. Markers stand at every observation
+drawn, but rows a time axis' breaks hide: for areas of many thousands of
+points, lines' level of detail keeps fewer.
+
 | `stack` | Areas | Bars | Means |
 | --- | --- | --- | --- |
 | `false` | ✓ | ✓ | Overlaid (bars: side by side). |
-| `true` | ✓ | ✓ | Signed stacking: positive up, negative down. |
+| `true` | ✓ | ✓ | Signed stacking: at each position, positive values up from zero and negative values down from zero. |
 | `"fill"` | ✓ | ✓ | Shares of each position's visible total, on a 0–1 axis. Set the axis' `format: { style: "percent" }` for percents. |
 | `"center"` | ✓ | | Symmetric about zero (silhouette). |
 | `"wiggle"` | ✓ | | The Byron–Wattenberg stream baseline, as d3's wiggle offset. |
 | `{ offset, order, gaps, support }` | ✓ | | `offset` is `"zero"` or one of the above; `order: "inside-out"` balances layers by their peaks (fill, center, wiggle); `gaps` and `support` below. |
 
-- **Order.** The first layer is at the bottom: fields in the order given,
+- **Order.** The first layer is nearest zero: fields in the order given,
   series in legend order. `"inside-out"` keeps legend order and colors.
+- **Signs.** With `stack: true`, areas stack as bars do, for `series` and
+  for several `y` fields alike: at each position, each positive value
+  stands on the positive values before it and each negative value hangs
+  from the negative values before it, so a stack's top is the sum of its
+  positive values and its bottom the sum of its negative ones. A series
+  whose sign changes between neighboring positions moves between the two
+  stacks, and between those positions its area crosses the others'.
+  Monotone stacks are straight there.
 - **Nonnegative values.** Fill, center, and wiggle refuse negative values;
   use `stack: true` for signed data. NaN and infinities draw no segment and
   count as zero. An all-zero position has zero thickness.
@@ -306,8 +323,13 @@ hg.bar(sales, x="month", y="units", labels=hg.BarLabels(place=hg.LabelPlace(outs
   `orient: "x"` on any x; the other axis' fields are the lengths, in
   numbers.
 - **Number and time x.** Bars are 80% as wide as the smallest gap between
-  neighboring values in view (at most 64 px). `width: { px: 8 }` makes
-  every bar that many pixels thick, in either orientation.
+  neighboring values in view, at most 64 px and at least 2 px: rows closer
+  than that overlap. One pair of close rows narrows every bar, so for
+  irregular data (a reading a second after another, among daily ones)
+  give `width: { px: 8 }`, which makes every bar that many pixels thick,
+  in either orientation, whatever the gaps. For bars a width in data
+  units wide (a day, say), draw a [region](#annotations) over the table
+  from each row's start to its end.
 - **Outlines.** `stroke`, `strokeWidth`, `strokeOpacity`, and `dash` outline
   each bar; `strokeSides: ["top"]` outlines only the named sides as they
   stand on screen (such bars keep square ends).
@@ -410,6 +432,9 @@ hg.heatmap(color=grid, x=xs, y=ys)  # a 2D array: row i, column j at y[i], x[j]
   pixel as the mean of its block (`sampling: { reduce: "max" }` or `"min"`
   keeps hot cells). Memory follows the rows and pixels, so there is no cell
   limit. Tooltips still report the single cell under the pointer.
+- **SVG and PDF.** Up to 4,096 cells with a value are drawn as one
+  rectangle each, in its color; more as an image
+  ([export](export.md#exporting-a-chart)).
 - **Updates.** Appends, drops, and edits patch the cells and paint only
   the pixels of the cells they touched; on canvas, only those pixels are
   put to the screen, so a column streaming into a rolling window costs
@@ -688,8 +713,8 @@ line(metrics, { x: "time", y: ["mean", "p95"], style: { by: { map: { p95: { dash
 
 | `style` (Python `hg.MarkStyle`) | Means |
 | --- | --- |
-| `by: { field?, map }` (`hg.StyleMap`) | Looks by value (`stroke`, `strokeWidth`, `dash`, `opacity`, `fill`, `fillOpacity`, `strokeOpacity`, and for lines `marker`). Without `field`, series are named by their series value or value field. Bars read each row. |
-| `marker` (`hg.MarkerStyle`) | Line markers' `symbol`, `radius`, `fill`, `stroke`, `strokeWidth`, `opacity`. |
+| `by: { field?, map }` (`hg.StyleMap`) | Looks by value (`stroke`, `strokeWidth`, `dash`, `opacity`, `fill`, `fillOpacity`, `strokeOpacity`, and for lines and areas `marker`). Without `field`, series are named by their series value or value field. Bars read each row. |
+| `marker` (`hg.MarkerStyle`) | Lines' and areas' markers' `symbol`, `radius`, `fill`, `stroke`, `strokeWidth`, `opacity`. |
 
 Legends with `swatches: "mark"` draw each series' look: dash, width, marker,
 fill.

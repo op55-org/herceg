@@ -224,10 +224,12 @@ needle, ticks, or threshold marker.
 
 ```ts
 funnel(signups, { category: "stage", value: "users" });
+funnel(signups, { category: "stage", value: "users", color: "stage" }); // a color per stage
 ```
 
 ```python
 hg.funnel(signups, "stage", "users")
+hg.funnel(signups, "stage", "users", color="stage")
 ```
 
 - A centered bar per category, top to bottom in the field's order
@@ -237,7 +239,13 @@ hg.funnel(signups, "stage", "users")
   and share of the first stage go on or beside its bar (`labels: false`
   leaves them out).
 - Tooltips report a stage's value and its share of the first and previous
-  stages. All stages take the palette's first color; there is no legend.
+  stages.
+- **Colors.** Without `color`, every stage takes the palette's first color
+  and there is no legend. `color`, the `category` field again, colors each
+  stage as pie slices are colored: through the chart's `scales.color`, the
+  field's display colors, or the palette, with a legend entry per stage
+  that hides it (the stages left are drawn against the widest of them).
+  Another field is refused: a funnel's stages are its categories.
 - There is no trapezoid (area-proportional) layout.
 
 ## Radars
@@ -292,7 +300,10 @@ hg.sankey(energy, "source", "target", "twh")
   into, as d3-sankey's "justify" alignment does, and settle near the nodes
   they connect to (`sort: "input"` or `"value"` instead). `nodeWidth` sets
   the bars' width (12 px).
-- Links are translucent bands in their source's color. Labels show a node's
+- Nodes take the palette's colors in reading order, or with `scales.color`
+  the scale's color for their name (its `map`, then its palette by each
+  name's place, sources' names first). Links are translucent bands in
+  their source's color. Labels show a node's
   name and value inside the diagram, dropping values, then shortening
   names, then hiding labels that overlap a larger node's.
 - Tooltips report a node's inflow and outflow or a link's value. There is
@@ -492,9 +503,11 @@ chart.getItems({ mark: "cells" }); // { revision, items: [{ key, names, label, v
   by its items or in pixels ([above](#marks-beside-layout-marks)); it does
   not zoom along axes, brush ranges, or sync. Maps and networks pan and
   zoom their own plane; trees drill.
-- **Colors** follow what items stand for: pie slices, top-level branches,
-  radar series, and network groups share colors and legend entries with
-  other marks of the same field ([Styling](styling.md#colors-follow-what-series-stand-for)).
+- **Colors** follow what items stand for: pie slices, funnel stages with
+  `color`, top-level branches, radar series, and network groups share
+  colors and legend entries with other marks of the same field; Sankey
+  nodes take `scales.color`'s colors by name, without legend entries
+  ([Styling](styling.md#colors-follow-what-series-stand-for)).
 - **Selection.** Pies, funnels, treemaps, sunbursts, Sankey diagrams, and
   networks take a `rowSelection`: clicks select an item's rows, and items
   draw their selected share ([Selected rows](interaction.md#selected-rows)).

@@ -24,15 +24,16 @@ import { rowOf, type Series, visibleRange } from "../marks/series.ts";
 import { domainExtent, unionExtent } from "../marks/trace.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { GridBatch } from "../scene/paint.ts";
-import type {
-  Drawing,
-  Geometry,
-  Panel,
-  PathShape,
-  PointGeometry,
-  Rect,
-  ShapesGeometry,
-  TextGeometry,
+import {
+  type Drawing,
+  type Geometry,
+  type Panel,
+  type PathShape,
+  type PointGeometry,
+  type Rect,
+  type ShapesGeometry,
+  strokeReach,
+  type TextGeometry,
 } from "../scene/scene.ts";
 import type { NavigatorSpec } from "../spec/spec.ts";
 import type { Halo } from "../spec/style.ts";
@@ -156,6 +157,8 @@ interface StripState {
   paint: Frame["paint"] | undefined;
   measure: Frame["measure"] | undefined;
   overview: Geometry[];
+  /** How far the overview's strokes reach past the places of its rows (scene.ts's `strokeReach`). */
+  reach: number;
   labels: TextGeometry | undefined;
   grid: number[];
   /** Buffers the overview's marks draw into, by stage, panel, and series key, kept across scenes. */
@@ -370,6 +373,7 @@ export class Navigator {
         paint: undefined,
         measure: undefined,
         overview: [],
+        reach: 0,
         labels: undefined,
         grid: [],
         buffers: new Map(),
@@ -443,6 +447,7 @@ export class Navigator {
       state.paint = frame.paint;
       state.measure = frame.measure;
       state.overview = overview(drawn, sources, scale, strip, owner.config, context, state.buffers);
+      state.reach = strokeReach(state.overview);
       ({ grid: state.grid, labels: state.labels } = labeled
         ? stripTicks(rail, strip, frame, this.#spec.halo)
         : { grid: [], labels: undefined });
@@ -474,7 +479,27 @@ export class Navigator {
       state.grid.length > 0
         ? [{ key: "x", zIndex: -1, along: "x", at: state.grid, paint: theme.style.grid }]
         : [];
-    return { key: name, plot: strip, grids, axes: [], marks };
+    // As the plots are cut (model.ts's plotCut): strokes on the overview's
+    // fitted ends draw whole, along y only where x is fitted too.
+    const { config } = owner;
+    const layout = config.facet ?? config.panels;
+    const ySet = sources.some(({ index }) =>
+      (["y", "yRight"] as const).some(
+        (axis) =>
+          domainEnds(
+            (layout ? layout.panelAxis(axis, index, config[axis]) : config[axis])?.domain,
+          ) !== undefined,
+      ),
+    );
+    const across = domainEnds(context.spec?.domain) === undefined ? state.reach : 0;
+    const along = ySet ? 0 : across;
+    const clip = across > 0 && {
+      x: strip.x - across,
+      y: strip.y - along,
+      width: strip.width + 2 * across,
+      height: strip.height + 2 * along,
+    };
+    return { key: name, plot: strip, ...(clip && { clip }), grids, axes: [], marks };
   }
 
   /**

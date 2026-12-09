@@ -448,7 +448,8 @@ defaults (includes zero, rounds its ends, draws grid lines). Category
 labels longer than 30% of the chart's width are shortened.
 
 On number or time x, bars are 80% as wide as the smallest gap between
-neighboring distinct x values in view (capped at 64 px), found from values
+neighboring distinct x values in view (capped at 64 px, and at least 2 px
+so that one close pair leaves no bar invisible), found from values
 sorted once per table version. Stacked series split by a category share one
 pair of table-sized top and base arrays. `width: { px }` bars are that
 thick through dodging; drawing, picking, the navigator, and exports read the

@@ -1476,12 +1476,14 @@ function chosenIn(
 const fills = new WeakMap<ArrayBufferLike, Uint8ClampedArray<ArrayBuffer>>();
 
 /**
- * A raster's pixels in `color` where they show, as the browser reads the
- * color (as they are without a canvas to read it): a copy, the raster's
- * own pixels left as they are.
+ * A raster's pixels (or its cells' colors) in `color` where they show, as
+ * the browser reads the color (as they are without a canvas to read it): a
+ * copy, the raster's own left as they are.
  */
-function filled(raster: RasterGeometry, color: string): Uint8ClampedArray<ArrayBuffer> {
-  const { pixels } = raster;
+function filled(
+  pixels: Uint8ClampedArray<ArrayBuffer>,
+  color: string,
+): Uint8ClampedArray<ArrayBuffer> {
   const context =
     typeof OffscreenCanvas === "undefined" ? null : new OffscreenCanvas(1, 1).getContext("2d");
   if (!context) return pixels;
@@ -1578,7 +1580,17 @@ export function inLook(geometry: Geometry, look: Look, frame: Frame): Geometry {
   } else if (geometry.kind === "raster") {
     // An image of cells: in the fill where it shows, faded by the fill opacity.
     const paint = color(fill, "fill");
-    if (paint !== undefined) g.pixels = filled(geometry as RasterGeometry, paint);
+    const raster = geometry as RasterGeometry;
+    if (paint !== undefined) {
+      g.pixels = filled(raster.pixels, paint);
+      // Its cells as rectangles, where it has them, in the fill too.
+      const { cells } = raster;
+      if (cells)
+        g.cells = () => {
+          const shapes = cells();
+          return shapes && { ...shapes, colors: filled(shapes.colors, paint) };
+        };
+    }
     if (fillOpacity !== undefined)
       (g as Record<string, unknown>).draw = faded(opaque(geometry.draw), fillOpacity);
   } else {

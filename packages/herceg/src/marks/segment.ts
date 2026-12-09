@@ -281,11 +281,17 @@ function drawOf(
   [width0, width1]: readonly [Width, Width],
   colored: boolean,
   opaque: boolean,
+  ink: { reach: number },
 ): (context: DataDrawContext<Schema>) => void {
   const from = capOf(spec.caps?.from, "from");
   const to = capOf(spec.caps?.to, "to");
+  // How far a cap reaches past its end: a dot's radius, an arrowhead's half base.
+  const capped = Math.max(
+    ...[from, to].map((cap) => (!cap ? 0 : "dot" in cap ? cap.dot : cap.arrow.width / 2)),
+  );
   return ({ table, series, x, y, item, path, encoded, theme }) => {
     const read = encoded as Encoded;
+    ink.reach = 0;
     // The second field of a pair: the frame's values while values move.
     // A field may be named "": a pair's second is there when given.
     const ends = [
@@ -313,6 +319,7 @@ function drawOf(
           continue;
         const d = segmentOutline(px0, py0, px1, py1, w0, w1, from, to);
         if (!d) continue;
+        ink.reach = Math.max(ink.reach, w0 / 2, w1 / 2, capped);
         const fill =
           (colored ? (read("color", row, s) as string | undefined) : undefined) ?? s.color;
         const opacity = opaque ? undefined : (read("opacity", row) as number | undefined);
@@ -379,6 +386,7 @@ export function segmentMark(input: SegmentSpec, table: Table, view?: RowView): M
     });
   const banded = (axis: "x" | "y", fields: readonly string[] | undefined) =>
     !fields && table.has(spec[axis] as string) && table.kind(spec[axis] as never) === "category";
+  const ink = { reach: 0 };
   const draw = drawOf(
     spec,
     [xs?.[1], ys?.[1]],
@@ -386,8 +394,9 @@ export function segmentMark(input: SegmentSpec, table: Table, view?: RowView): M
     widths,
     encode?.color !== undefined,
     encode?.opacity === undefined,
+    ink,
   );
-  return customCore(
+  const mark = customCore(
     table,
     {
       x: xs ?? (spec.x as string),
@@ -413,6 +422,7 @@ export function segmentMark(input: SegmentSpec, table: Table, view?: RowView): M
       noun: "segment",
     },
   );
+  return Object.assign(mark, { inkReach: () => ink.reach });
 }
 
 /**

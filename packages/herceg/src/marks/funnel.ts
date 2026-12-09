@@ -19,9 +19,9 @@ import type { RowsCoverage } from "../model/lineage-kit.ts";
 import type { Membership } from "../model/memberships.ts";
 import { contrastingText } from "../scale/color.ts";
 import type { Geometry, RectGeometry, ShapesGeometry, TextGeometry } from "../scene/scene.ts";
+import { ChartError } from "../spec/errors.ts";
 import type { Frozen, FunnelSpec, MarkTooltipSpec } from "../spec/spec.ts";
 import type { Halo } from "../spec/style.ts";
-import { refuseColor } from "./colored.ts";
 import {
   type HeldItems,
   heldCoverage,
@@ -29,6 +29,7 @@ import {
   heldText,
   holdRow,
   type ItemInfo,
+  type ItemSources,
   type LayoutFrame,
   type LayoutItem,
   type LayoutMark,
@@ -36,6 +37,7 @@ import {
   RowsCache,
   SelectionCache,
   SoleRows,
+  secondOf,
 } from "./layout-mark.ts";
 import { CATEGORY, type ChartMark, DIM, frozen, type MARK, requireField } from "./mark.ts";
 import type { CountedRows } from "./selected-counts.ts";
@@ -49,6 +51,13 @@ export interface FunnelOptions<S extends Schema> {
   halo?: Halo;
   /** Category field: a stage per value, in the field's order unless `sort` says otherwise. */
   category: CategoryField<S>;
+  /**
+   * The category field again, to color each stage through the chart's
+   * color scale (`scales.color`), its field displays' colors, or the
+   * palette, with a legend entry per stage that hides it; without it,
+   * every stage takes the palette's first color.
+   */
+  color?: CategoryField<S>;
   /** Number field summed per stage; without it, stages count rows. */
   value?: NumberField<S>;
   /** "input" (the default) keeps the categories' order; "value" puts the largest stage first. */
@@ -93,6 +102,8 @@ export class FunnelMark implements LayoutMark {
   readonly measureField: string | undefined;
   /** Clicks select a stage's rows, and a selection of them is drawn as a share of each bar. */
   readonly selects = true;
+  /** With `color`, stages stand for their categories, for their colors, legend entries, and visibility. */
+  readonly identity: ItemSources | undefined;
   /** Totals and row counts per category code, of all rows and of each facet panel's. */
   readonly #totals = new RowsCache<{ sums: Float64Array; rows: Uint32Array }>();
   /** What highlighted selections hold of each stage. */
@@ -119,6 +130,13 @@ export class FunnelMark implements LayoutMark {
     // Read from the copy: the caller may change what it passed.
     const spec = this.spec;
     requireField(table, spec.category, CATEGORY, "funnel category");
+    if (spec.color !== undefined && spec.color !== spec.category)
+      throw new ChartError({
+        code: "invalid-option",
+        path: "color",
+        message: `funnel color: colors each stage by its category, "${spec.category}"; give color: "${spec.category}", or leave it out for one color`,
+      });
+    this.identity = spec.color === undefined ? undefined : { field: spec.category, read: secondOf };
     if (spec.value !== undefined) requireField(table, spec.value, ["number"], "funnel value");
     checkTooltip(table, spec.tooltip, "funnel");
     this.table = table;
@@ -259,18 +277,22 @@ export class FunnelMark implements LayoutMark {
     return stages;
   }
 
-  legend(): LegendEntry[] {
-    return [];
+  /** With `color`, an entry per stage, as pies list their slices. */
+  legend(id: string | number, color: (key: string) => string): LegendEntry[] {
+    if (!this.identity) return [];
+    return this.#stages(id, undefined).map(({ key, label }) => ({ key, label, color: color(key) }));
   }
 
   draw(frame: LayoutFrame): LayoutResult {
     refuseValues(frame.keyed, this.spec.type);
-    const { bounds, theme, measure, locale } = frame;
+    const { bounds, theme, measure, locale, hidden } = frame;
     // Names and sums as the fields' displays write them, where the chart has any.
     const fieldText = frame.features?.fields?.items(this.table);
     const amount =
       fieldText?.amount(this.spec.value) ?? ((sum: number) => formatNumber(sum, locale));
-    const stages = this.#stages(frame.id, frame.rows, fieldText?.value(this.spec.category));
+    const stages = this.#stages(frame.id, frame.rows, fieldText?.value(this.spec.category)).filter(
+      ({ key }) => !hidden.has(key),
+    );
     const count = stages.length;
     const font = `${theme.fontSize}px ${theme.font}`;
     const lineHeight = Math.round(theme.fontSize * 1.25);
@@ -291,7 +313,27 @@ export class FunnelMark implements LayoutMark {
     const left = bounds.x + (nameRoom > 0 ? nameRoom + NAME_GAP : 0);
     const width = Math.max(0, bounds.x + bounds.width - left);
     const center = left + width / 2;
-    const fill = theme.palette[0] ?? theme.text;
+    // Each stage's color: with `color`, the chart's for its category; else one.
+    const one = theme.palette[0] ?? theme.text;
+    const colors = stages.map(({ key }) => (this.identity ? frame.color(key) : one));
+    // Stages of one color are drawn together, in order of first appearance.
+    const groups = new Map<string, number[]>();
+    colors.forEach((color, i) => {
+      const group = groups.get(color);
+      if (group) group.push(i);
+      else groups.set(color, [i]);
+    });
+    // A funnel without stages keeps its (empty) bars.
+    const painted: [string, number[]][] = groups.size > 0 ? [...groups] : [[one, []]];
+    const keyOf = (base: string, k: number) => (painted.length > 1 ? `${base}-${k}` : base);
+    /** The stages' `per` numbers each of `source`, those of `indexes`. */
+    const pick = (source: Float32Array, per: number, indexes: readonly number[]) => {
+      const out = new Float32Array(indexes.length * per);
+      indexes.forEach((i, k) => {
+        out.set(source.subarray(i * per, i * per + per), k * per);
+      });
+      return out;
+    };
     const rects = new Float32Array(count * 4);
     stages.forEach(({ value }, i) => {
       // The share first, so that values near the largest doubles do not overflow.
@@ -300,29 +342,34 @@ export class FunnelMark implements LayoutMark {
     });
     const box = (i: number) => rects.subarray(i * 4, i * 4 + 4) as unknown as number[];
 
-    // Each connector joins a bar's bottom edge to the next one's top edge.
-    let connectors = "";
-    for (let i = 0; i + 1 < count; i++) {
-      const [x0, y0, w0, h0] = box(i);
-      const [x1, y1, w1] = box(i + 1);
-      connectors += `M${n(x0!)} ${n(y0! + h0!)}H${n(x0! + w0!)}L${n(x1! + w1!)} ${n(y1!)}H${n(x1!)}Z`;
+    // Each connector joins a bar's bottom edge to the next one's top edge,
+    // in the color of the stage above it.
+    const shapes: ShapesGeometry["shapes"] = [];
+    for (const [color, indexes] of painted) {
+      let d = "";
+      for (const i of indexes) {
+        if (i + 1 >= count) continue;
+        const [x0, y0, w0, h0] = box(i);
+        const [x1, y1, w1] = box(i + 1);
+        d += `M${n(x0!)} ${n(y0! + h0!)}H${n(x0! + w0!)}L${n(x1! + w1!)} ${n(y1!)}H${n(x1!)}Z`;
+      }
+      if (d)
+        shapes.push({
+          d,
+          fill: color,
+          stroke: undefined,
+          strokeWidth: 0,
+          opacity: CONNECTOR_OPACITY,
+          dash: undefined,
+        });
     }
     const geometry: Geometry[] = [];
-    if (connectors) {
+    if (shapes.length > 0) {
       geometry.push({
         kind: "shapes",
         draw: shapesDrawing,
         key: "funnel-connectors",
-        shapes: [
-          {
-            d: connectors,
-            fill,
-            stroke: undefined,
-            strokeWidth: 0,
-            opacity: CONNECTOR_OPACITY,
-            dash: undefined,
-          },
-        ],
+        shapes,
         font,
         fontSize: theme.fontSize,
       } as ShapesGeometry);
@@ -350,30 +397,38 @@ export class FunnelMark implements LayoutMark {
         lit.set([x! + side, y!, part, h!], i * 4);
         sides.set([x!, y!, side, h!, x! + side + part, y!, side, h!], i * 8);
       });
-      geometry.push({
-        kind: "rect",
-        draw: rectDrawing,
-        key: "funnel-bars-dimmed",
-        fill,
-        fillOpacity: DIM,
-        rects: sides,
-        count: count * 2,
-      } as RectGeometry);
+      geometry.push(
+        ...painted.map(
+          ([color, indexes], k): RectGeometry => ({
+            kind: "rect",
+            draw: rectDrawing,
+            key: keyOf("funnel-bars-dimmed", k),
+            fill: color,
+            fillOpacity: DIM,
+            rects: painted.length > 1 ? pick(sides, 8, indexes) : sides,
+            count: indexes.length * 2,
+          }),
+        ),
+      );
     }
-    geometry.push({
-      kind: "rect",
-      draw: rectDrawing,
-      key: "funnel-bars",
-      fill,
-      fillOpacity: 1,
-      rects: lit,
-      count,
-    } as RectGeometry);
+    geometry.push(
+      ...painted.map(
+        ([color, indexes], k): RectGeometry => ({
+          kind: "rect",
+          draw: rectDrawing,
+          key: keyOf("funnel-bars", k),
+          fill: color,
+          fillOpacity: 1,
+          rects: painted.length > 1 ? pick(lit, 4, indexes) : lit,
+          count: indexes.length,
+        }),
+      ),
+    );
 
     const percent = numberFormatter({ style: "percent", maximumFractionDigits: 1 }, locale);
     const first = stages[0]?.value ?? 0;
     if (labeled)
-      geometry.push(...this.#labels(stages, box, nameRoom, fill, frame, percent, amount));
+      geometry.push(...this.#labels(stages, box, nameRoom, colors, frame, percent, amount));
 
     const itemOf = (i: number): LayoutItem => {
       const { key, name, label, value, code } = stages[i]!;
@@ -397,7 +452,7 @@ export class FunnelMark implements LayoutMark {
         key,
         label,
         names: [name],
-        color: fill,
+        color: colors[i]!,
         value,
         text,
         px: center,
@@ -463,7 +518,7 @@ export class FunnelMark implements LayoutMark {
     stages: readonly Stage[],
     box: (i: number) => number[],
     nameRoom: number,
-    fill: string,
+    colors: readonly string[],
     frame: LayoutFrame,
     percent: (value: number) => string,
     amount: (value: number) => string,
@@ -471,7 +526,6 @@ export class FunnelMark implements LayoutMark {
     const { bounds, theme, measure } = frame;
     const font = `${theme.fontSize}px ${theme.font}`;
     const backdrop = theme.background === "transparent" ? "#ffffff" : theme.background;
-    const ink = contrastingText(fill, 1, backdrop);
     const first = stages[0]!.value;
     const group = (anchor: TextGeometry["anchor"], fill: string, halo: boolean) => ({
       anchor,
@@ -480,11 +534,24 @@ export class FunnelMark implements LayoutMark {
       coords: [] as number[],
       labels: [] as string[],
     });
-    const groups = {
+    const groups: Record<string, ReturnType<typeof group>> = {
       names: group("end", theme.text, false),
-      // Text the bar's color cannot be read against gets the theme's, with a halo.
-      inside: group("middle", ink ?? theme.text, ink === undefined),
       beside: group("start", theme.text, false),
+    };
+    // Text on a bar in ink its color is read against, a group per ink; text
+    // the bar's color cannot be read against gets the theme's, with a halo.
+    const inks = new Map<string, string>();
+    const inside = (color: string) => {
+      const ink = contrastingText(color, 1, backdrop);
+      const fill = ink ?? theme.text;
+      const id = `${fill} ${ink === undefined}`;
+      let part = inks.get(id);
+      if (part === undefined) {
+        part = inks.size === 0 ? "inside" : `inside-${inks.size}`;
+        inks.set(id, part);
+        groups[part] = group("middle", fill, ink === undefined);
+      }
+      return groups[part]!;
     };
     const right = bounds.x + bounds.width;
     stages.forEach(({ label, value }, i) => {
@@ -492,8 +559,8 @@ export class FunnelMark implements LayoutMark {
       const middle = y! + h! / 2;
       const name = nameRoom > 0 ? fitText(oneLineText(label), nameRoom, measure, font) : "";
       if (name && name !== "…") {
-        groups.names.coords.push(bounds.x + nameRoom, middle);
-        groups.names.labels.push(name);
+        groups.names!.coords.push(bounds.x + nameRoom, middle);
+        groups.names!.labels.push(name);
       }
       // The value and the share, or the share alone when that does not fit.
       const share = first > 0 ? percent(value / first) : "";
@@ -501,35 +568,38 @@ export class FunnelMark implements LayoutMark {
       for (const text of texts) {
         const textWidth = measure(text, font);
         if (textWidth + 2 * PAD <= w!) {
-          groups.inside.coords.push(x! + w! / 2, middle);
-          groups.inside.labels.push(text);
+          const on = inside(colors[i]!);
+          on.coords.push(x! + w! / 2, middle);
+          on.labels.push(text);
           break;
         }
         if (x! + w! + PAD + textWidth <= right) {
-          groups.beside.coords.push(x! + w! + PAD, middle);
-          groups.beside.labels.push(text);
+          groups.beside!.coords.push(x! + w! + PAD, middle);
+          groups.beside!.labels.push(text);
           break;
         }
       }
     });
-    return Object.entries(groups).flatMap(
-      ([part, { anchor, fill: color, halo, coords, labels }]) =>
-        labels.length === 0
-          ? []
-          : [
-              {
-                kind: "text",
-                draw: textDrawing,
-                key: `funnel-${part}`,
-                fill: color,
-                anchor,
-                halo: halo ? labelHalo(this.spec.halo, frame) : undefined,
-                coords: Float32Array.from(coords),
-                labels,
-                count: labels.length,
-              } as TextGeometry,
-            ],
-    );
+    // Names, then text on the bars, then text beside them, as they read.
+    const order = ["names", ...inks.values(), "beside"];
+    return order.flatMap((part) => {
+      const { anchor, fill: color, halo, coords, labels } = groups[part]!;
+      return labels.length === 0
+        ? []
+        : [
+            {
+              kind: "text",
+              draw: textDrawing,
+              key: `funnel-${part}`,
+              fill: color,
+              anchor,
+              halo: halo ? labelHalo(this.spec.halo, frame) : undefined,
+              coords: Float32Array.from(coords),
+              labels,
+              count: labels.length,
+            } as TextGeometry,
+          ];
+    });
   }
 
   #summary(
@@ -564,8 +634,8 @@ export function funnel<S extends Schema>(
   table: Table<S>,
   options: FunnelOptions<S>,
 ): ChartMark<Frozen<FunnelSpec>> {
-  refuseColor(options, "funnel");
   const spec: FunnelSpec = { type: "funnel", category: options.category };
+  if (options.color !== undefined) spec.color = options.color;
   if (options.value !== undefined) spec.value = options.value;
   if (options.sort !== undefined) spec.sort = options.sort;
   if (options.labels !== undefined) spec.labels = options.labels;

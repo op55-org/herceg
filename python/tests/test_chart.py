@@ -12,6 +12,9 @@ import herceg.express as hx
 from herceg import _render as hg_render
 from herceg._errors import python_path
 
+#: How static SVG draws a heatmap of at most 4,096 cells: a group of rectangles.
+CELLS = '<g shape-rendering="crispEdges">'
+
 DATA = {
     "t": np.array(["2026-01-01T00:00", "2026-01-01T00:01"], dtype="datetime64[ms]"),
     "p50": np.array([1.0, 2.0]),
@@ -735,8 +738,8 @@ def test_heatmaps_and_points_have_categories_of_their_own():
     assert spec["marks"][0]["type"] == "heatmap"
     assert "facet" not in spec["marks"][0]
     svg = cells.to_svg()
-    # One image of cells per panel, each panel labeling its own categories.
-    assert svg.count("<image ") == 2
+    # The cells of each panel as rectangles, each panel labeling its own categories.
+    assert svg.count(CELLS) == 2
     assert all(f">{label}</text>" in svg for label in ("a", "b", "d", "p", "q"))
     strip = hg.Chart(
         load, facet="region", x=hg.AxisOptions(scope="panel"), width=500, height=250
@@ -971,7 +974,7 @@ def test_heatmaps_place_cells_between_edges():
         "y1": "y0",
         "y2": "y1",
     }
-    assert chart.to_svg().count("<image ") == 1
+    assert chart.to_svg().count(CELLS) == 1
     with pytest.raises(ValueError, match="heatmap x1: x places cells at values, x1 and x2"):
         hg.Chart(binned).heatmap("x0", x1="x0", x2="x1", y1="y0", y2="y1", color="n")
     with pytest.raises(ValueError, match="heatmap y2: missing; cells between edges need y1 and y2"):
@@ -997,7 +1000,7 @@ def test_heatmaps_place_numbers_and_times_along_axes():
     spec, _ = hg.heatmap(values, "hour", "host", "v", x_banded=True).to_spec()
     assert spec["marks"][0]["xBanded"] is True
     svg = hg.heatmap(values, "hour", "day", "v", width=300, height=200).to_svg()
-    assert svg.count("<image ") == 1
+    assert svg.count(CELLS) == 1
     with pytest.raises(
         ValueError,
         match="heatmap x_step: sizes cells along a number or time x axis; 'host' holds categories",
@@ -1053,7 +1056,7 @@ def test_calendar_heatmaps_lay_out_days():
         "data": "data",
     }
     svg = hg.heatmap(days, date="day", color="commits", width=400, height=200).to_svg()
-    assert svg.count("<image ") == 1
+    assert svg.count(CELLS) == 1
     assert all(f">{label}</text>" in svg for label in ("Mon", "Sun"))
     months = hg.heatmap(days, date="day", color="commits", calendar="months", width=500).to_svg()
     assert ">Feb 2024</text>" in months and ">Mar 2024</text>" in months
@@ -1548,6 +1551,25 @@ def test_funnels_send_their_stages():
         hg.funnel(signups, "users")
     with pytest.raises(ValueError, match="funnel: has its chart to itself"):
         hg.Chart(signups).funnel("stage").pie("stage")
+
+
+def test_funnels_color_their_stages_through_the_charts_color_scale():
+    signups = {"stage": ["Visit", "Cart", "Purchase"], "users": [2000.0, 1200.0, 300.0]}
+    chart = hg.funnel(
+        signups,
+        "stage",
+        "users",
+        color="stage",
+        scales={"color": hg.OrdinalScale(map={"Visit": "#aa0000", "Purchase": "#0000aa"})},
+        width=300,
+        height=200,
+    )
+    spec, _ = chart.to_spec()
+    assert spec["marks"][0]["color"] == "stage"
+    svg = chart.to_svg()
+    assert 'fill="#aa0000"' in svg and 'fill="#0000aa"' in svg
+    with pytest.raises(hg.ChartError, match="funnel color: colors each stage by its category"):
+        hg.funnel(signups, "stage", "users", color="users")
 
 
 def test_boxplots_take_a_category_and_values_either_way():

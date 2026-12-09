@@ -283,5 +283,6 @@ export type * from "./spec/spec.ts";
 export { SPEC_VERSION } from "./spec/spec.ts";
 export type * from "./spec/state.ts";
 export type { Theme } from "./theme.ts";
+export { themePalettes } from "./theme.ts";
 export type { Camera } from "./three/camera.ts";
 export { VERSION } from "./version.ts";

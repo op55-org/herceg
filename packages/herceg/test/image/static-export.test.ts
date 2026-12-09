@@ -190,8 +190,9 @@ describe("what a raster export draws", () => {
   });
 
   it("draws images marks make at the image's resolution, which its limits bound", () => {
-    // Dense cells are drawn as an image of the plot's pixels.
-    const n = 4000;
+    // Dense cells (more than SVG draws as rectangles) are drawn as an image
+    // of the plot's pixels.
+    const n = 5000;
     const cells = table({
       x: Float64Array.from({ length: n }, (_, i) => i),
       y: new Float64Array(n),

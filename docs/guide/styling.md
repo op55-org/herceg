@@ -32,8 +32,10 @@ and in 3D), histograms, box plots, boxen, violins, error bars, and rugs.
 - Bars and points with `series: false` take each row's color (bars keep
   their whole band). Map and 3D points color by series alone.
 - Marks without `color` choose their colors themselves (radars by series,
-  pies by category, networks by their nodes' `color` field, candlesticks by
-  rise and fall) and refuse it, naming what to give instead.
+  pies by category, networks by their nodes' `color` field, Sankey diagrams
+  by node, candlesticks by rise and fall) and refuse it, naming what to
+  give instead. A funnel takes `color` as its `category` field again, to
+  color each stage ([Funnels](hierarchy-and-flow.md#funnels)).
 
 ## Colors follow what series stand for
 
@@ -91,7 +93,13 @@ hg.Chart(totals, scales={"color": sites}).bar(x="site", y="gain", color="site")
 | `unknown` | Output for values outside `domain`; the theme's muted color by default. |
 
 A value keeps its place once it has one, so streaming never recolors.
-Under `scales.color`, every mark's colors go through the scale. A named
+Under `scales.color`, every mark's colors go through the scale: series,
+layout marks' items (pie slices, funnel stages with `color`, branches,
+network groups), and Sankey diagrams' nodes, by name (sources' names
+read first, then targets'; nodes list no legend entries). A chart whose
+marks color nothing by it (a heatmap or a gauge alone) refuses
+`scales.color` with a `ChartError` at `scales.color`, as a projection
+without maps is refused. A named
 scale (`"sites"`) is read by channels (`encode.color: { field, scale:
 "sites" }`, see [Encodings](marks.md#encodings)): every mark reading it gives
 a value one color and one legend entry, whatever table it reads. Scales
@@ -193,6 +201,22 @@ hg.Chart(latency, fields=fields).bar(x="service", y="p99", encode=hg.Encodings(c
 - The categorical palettes keep adjacent series apart for the common forms
   of color blindness, and every color reaches 3:1 against its theme's
   surface (4.5:1 for the high-contrast palettes).
+- `themePalettes` (Python `hg.THEME_PALETTES`) holds each built-in theme's
+  palette, read-only, so that what an application draws beside a chart
+  (a legend of its own, a table's bars, a tile) takes the chart's colors:
+
+  ```ts
+  import { themePalettes } from "herceg";
+
+  const colors = themePalettes[dark ? "dark" : "light"]; // "auto" takes one of these, as the page is
+  ```
+
+  ```python
+  colors = hg.THEME_PALETTES["dark"]  # a tuple of "#rrggbb" colors
+  ```
+
+  The palettes are the look of a release: like other defaults, they may
+  change in a minor release ([compatibility](../compatibility.md#specs)).
 
 A theme object starts from `extends` (light by default) and changes tokens
 and role styles:

@@ -1109,8 +1109,8 @@ describe("<Chart>", () => {
       );
     }
     const plot = () => {
-      const rect = host.querySelector("svg clipPath rect")!;
-      return { top: Number(rect.getAttribute("y")), height: Number(rect.getAttribute("height")) };
+      const { y, height } = ref.current!.getPanels()[0]!.plot;
+      return { top: y, height };
     };
     act(() => root.render(<App x={{}} />));
     await act(() => ref.current!.loading);

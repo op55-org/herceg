@@ -17,7 +17,7 @@ import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendPart } from "../model/legend.ts";
 import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
-import type { Geometry, RasterGeometry } from "../scene/scene.ts";
+import type { Geometry, RasterCells, RasterGeometry } from "../scene/scene.ts";
 import type { CellReduce, Clip, Frozen, HeatmapSpec, Weekday } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import type { PaintReader, Theme } from "../theme.ts";
@@ -36,7 +36,7 @@ import {
 import type { ImagePixels, PatchedImage } from "./heatmap-image-patch.ts";
 import { heatmapFormError } from "./heatmap-input.ts";
 import type { CellsState, FollowedCells, HeatmapKit } from "./heatmap-patch.ts";
-import { ImageSource, paint, rasterAxes } from "./heatmap-raster.ts";
+import { cellShapes, ImageSource, paint, rasterAxes } from "./heatmap-raster.ts";
 import { heatmapUpdates, heatmapWork } from "./heatmap-updates.ts";
 import { definedFields } from "./line.ts";
 import {
@@ -247,6 +247,8 @@ interface Painted {
   where: ImagePixels | undefined;
   /** The version of the cells it was painted from (`CellsState`), NaN for cells not kept. */
   version: number;
+  /** Its cells as rectangles, where few enough (`cellShapes`), found when first asked for. */
+  cells: () => RasterCells | undefined;
 }
 
 /**
@@ -1236,28 +1238,31 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
           x: acrossAxis.ordinals,
           y: downAxis.ordinals,
         });
+      // With `held`, only the rows of the cells holding selected rows are painted.
+      const rows = held ? held.lit : s.rows;
+      const { index, values } = cells;
+      // The cells' index, or one of those holding selected rows.
+      let shown: CellIndex | undefined;
+      const indexOf = () =>
+        (shown ??= held
+          ? new CellIndex(index.x, index.y, values, index.columns, index.lines, rows)
+          : index);
       if (!patched) {
-        // With `held`, only the rows of the cells holding selected rows are painted.
-        const rows = held ? held.lit : s.rows;
-        const { index, values } = cells;
         const paintSource = {
-          ...{
-            x: acrossAxis.ordinals,
-            y: downAxis.ordinals,
-            values,
-            rows,
-            length: rows ? rows.length : s.length,
-          },
-          // The cells' index, or one of those holding selected rows.
-          index: () =>
-            held
-              ? new CellIndex(index.x, index.y, values, index.columns, index.lines, rows)
-              : index,
+          x: acrossAxis.ordinals,
+          y: downAxis.ordinals,
+          values,
+          rows,
+          length: rows ? rows.length : s.length,
+          index: indexOf,
         };
         paint(paintSource, across, down, colors, sampling, source.pixels, image.buffer);
         heatmapWork.pixels += count;
         source.changed();
       }
+      let shapes: RasterCells | null | undefined;
+      const edges = (axis: "x" | "y", cell: number) =>
+        axis === "x" ? this.edges(acrossAxis, x, cell) : this.edges(downAxis, y, cell);
       last = {
         inputs,
         look,
@@ -1265,6 +1270,11 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
         source,
         where,
         version: state?.version ?? Number.NaN,
+        cells: () => {
+          if (shapes === undefined)
+            shapes = cellShapes(indexOf(), values, edges, colors, plot) ?? null;
+          return shapes ?? undefined;
+        },
       };
       painted.set(pixels.buffer, last);
     }
@@ -1283,6 +1293,7 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
         rows,
         pixels: source.pixels,
         source,
+        cells: last.cells,
       },
     ];
   }

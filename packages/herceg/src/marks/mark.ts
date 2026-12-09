@@ -238,6 +238,12 @@ export interface Frame {
   features?: CompiledFeatures | undefined;
   /** The chart's box, for places in its frame. */
   chart?: Rect | undefined;
+  /**
+   * What geometry cut to the plot is cut to, once its panel is drawn and
+   * where it reaches past the plot (`Panel.clip`, without insets over it):
+   * where strokes on fitted ends show, and so are picked.
+   */
+  cut?: Rect | undefined;
   /** The chart's position scales of its own along x or y over this plot, where it has any. */
   scaleOf?: ((name: string, axis: "x" | "y") => PositionScale) | undefined;
   /**
@@ -333,6 +339,8 @@ export interface AxisFormat {
   value: (value: number) => string;
   /** How the mark's labels of parts (`content`) are written (`MarkFeatures.content`). */
   content?: ContentWriter | undefined;
+  /** The chart's bands, whose texts write the categories placed along each axis. */
+  bands?: ChartBands | undefined;
 }
 
 /**
@@ -564,6 +572,12 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
    * decorate a layout mark's chart (model/decorations.ts).
    */
   readonly follows?: readonly string[] | undefined;
+  /**
+   * How far what it last drew reaches past the places of its rows where its
+   * geometry does not say (a segment's widths and caps), in pixels: the
+   * room its panel's plot keeps for it at fitted ends.
+   */
+  readonly inkReach?: (() => number) | undefined;
   /**
    * For marks placing values on a scale of the chart's own by their places
    * (annotations): the extent of those along `axis` on scale `name`, of
