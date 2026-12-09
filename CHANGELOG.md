@@ -14,6 +14,20 @@ release may change.
 
 ### Added
 
+- **Value fields split by a series field.** Lines, areas, and bars of
+  several value fields and a `series` field draw a series for each pair of
+  value field and series value, named "Revenue, North" and ordered field
+  by field: four bars a month for revenue and cost by region. Each pair
+  has its own color and legend entry; `color` naming the series field, or
+  `encode: { color: { seriesPart: "field" | "series" } }` (Python
+  `hg.Channel(series_part=...)`), shares them by part. `stack: true` puts
+  every pair in one signed stack; `stack: { groupBy: "field" | "series" }`
+  (Python `hg.Stack(group_by=...)`) stacks each value field's or each series
+  value's pairs apart, bars in slots of their own, with a tooltip total
+  per stack. A pair's series is referred to as
+  `{ mark, series: { field, value } }` (Python `hg.SeriesPair`), in
+  selections and `referenceOf`.
+  ([Value fields split by a series field](docs/guide/marks.md#value-fields-split-by-a-series-field))
 - **Application-owned grid sorting.** Models take `sortMode: "manual"`:
   header gestures report frozen `sortRequest` proposals, and local
   `setSort` acknowledges arrows without reordering supplied rows. Remote
@@ -91,6 +105,11 @@ release may change.
 
 ### Changed
 
+- **Several value fields with a `series` field draw.** A line, area, or
+  bar given both was refused (`series-with-values`); it now draws a series
+  per pair, and that error code is no longer raised. Bars' `stack` takes
+  an object, `{ offset, groupBy }`, as areas' does.
+  ([Value fields split by a series field](docs/guide/marks.md#value-fields-split-by-a-series-field))
 - **Marks share a category axis' bands.** Bars, box plots, boxen plots,
   and violins of several marks on one category axis stand side by side,
   each mark in a share of the band, as the series of one mark do, whichever

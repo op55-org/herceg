@@ -13,10 +13,10 @@ import type {
   Condition,
   Continuity,
   CssColor,
-  Encodings,
   FieldCoordinate,
   ItemKeyed,
   MarkStyle,
+  SeriesEncodings,
   SeriesLabels,
   SeriesName,
 } from "./encoding.ts";
@@ -38,6 +38,7 @@ import {
   type MarkSources,
   ownColor,
   type Palette,
+  pairsOf,
   requireField,
   SeriesSplitter,
   seriesOf,
@@ -100,7 +101,7 @@ interface LineStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
    * (a field other than the series', a condition) changes the line's look
    * along its series, whose positions must then ascend.
    */
-  encode?: Pick<Encodings<S>, "color" | "stroke" | "dash" | "strokeWidth" | "opacity">;
+  encode?: SeriesEncodings<S, "color" | "stroke" | "dash" | "strokeWidth" | "opacity">;
   /** Looks by series (`by`), and the markers' look. */
   style?: Pick<MarkStyle<S>, "by" | "marker">;
   /** A marker at each observation drawn: a circle (`true`) or the shape named. */
@@ -207,18 +208,14 @@ export class LineMark implements Mark<Frozen<LineSpec>> {
     if (typeof spec.series === "string") requireField(table, spec.series, CATEGORY, "line series");
     const series = seriesOf(spec, table, "stroke");
     this.featured = asksFeatures(spec, FEATURES, table, series);
-    const roles = rolesOf(
-      table,
-      "line",
-      fields.x!,
-      fields.y!,
-      spec.orient,
-      series,
-      spec.series === undefined,
-    );
+    const roles = rolesOf(table, "line", fields.x!, fields.y!, spec.orient);
     this.#roles = roles;
     this.tooltip = roles.orient;
-    this.identity = { field: series, values: roles.values };
+    this.identity = {
+      field: series,
+      values: roles.values,
+      pairs: pairsOf(spec, "line", roles.orient === "x" ? "y" : "x", series, roles.values),
+    };
     this.wide = roles.values.length > 1;
     const group = dodgeGroup(spec.dodge, "line");
     if (spec.dodge) {

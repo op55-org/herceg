@@ -94,11 +94,17 @@
     "mark point python color": {
       "without": {
         "condition": "Python writes a condition as hg.when(condition, then) or hg.when(condition, then, otherwise) in the channel's place, its condition an expression or a rank test (hg.top, hg.bottom), and channels tried in order as a list of them, not as a setting of hg.Channel. TypeScript writes the spec's { condition: { when, then, otherwise? } }, whose then key linters flag (Biome's noThenProperty); a spec holds no functions, so no condition is a thenable, and the spec keeps one form until channels take per-row expressions in every language."
+      },
+      "only": {
+        "series_part": "As settings ChannelsSpec<number> hg.Channel's."
       }
     },
     "mark point python fillOpacity": {
       "without": {
         "condition": "Python writes a condition as hg.when(condition, then) or hg.when(condition, then, otherwise) in the channel's place, its condition an expression or a rank test (hg.top, hg.bottom), and channels tried in order as a list of them, not as a setting of hg.Channel. TypeScript writes the spec's { condition: { when, then, otherwise? } }, whose then key linters flag (Biome's noThenProperty); a spec holds no functions, so no condition is a thenable, and the spec keeps one form until channels take per-row expressions in every language."
+      },
+      "only": {
+        "series_part": "As settings ChannelsSpec<number> hg.Channel's."
       }
     },
     "mark point python symbol": {
@@ -110,6 +116,9 @@
           "takes": [],
           "reason": "Python's one hg.Channel serves every channel, so its value takes any string; a symbol's is checked when the chart is made (`point symbol.value: expected a shape`)."
         }
+      },
+      "only": {
+        "series_part": "As settings ChannelsSpec<number> hg.Channel's."
       }
     },
     "mark text typescript at": {
@@ -1241,6 +1250,9 @@
     "mark * python encode size": {
       "without": {
         "condition": "Python writes a condition as hg.when(condition, then) or hg.when(condition, then, otherwise) in the channel's place, its condition an expression or a rank test (hg.top, hg.bottom), and channels tried in order as a list of them, not as a setting of hg.Channel. TypeScript writes the spec's { condition: { when, then, otherwise? } }, whose then key linters flag (Biome's noThenProperty); a spec holds no functions, so no condition is a thenable, and the spec keeps one form until channels take per-row expressions in every language."
+      },
+      "only": {
+        "series_part": "As settings ChannelsSpec<number> hg.Channel's."
       }
     },
     "settings BarLabelPlaceSpec hg.LabelPlace": {
@@ -1517,11 +1529,17 @@
     "settings ChannelsSpec<number> hg.Channel": {
       "without": {
         "condition": "Python writes a condition as hg.when(condition, then) or hg.when(condition, then, otherwise) in the channel's place, its condition an expression or a rank test (hg.top, hg.bottom), and channels tried in order as a list of them, not as a setting of hg.Channel. TypeScript writes the spec's { condition: { when, then, otherwise? } }, whose then key linters flag (Biome's noThenProperty); a spec holds no functions, so no condition is a thenable, and the spec keeps one form until channels take per-row expressions in every language."
+      },
+      "only": {
+        "series_part": "Python's one hg.Channel serves every channel; series_part is a line's, area's, or bar's encode color alone (the spec's encode.color { seriesPart }), which other channels refuse (`point color: series_part colors the series of a line, area, or bar; give it as their encode color`)."
       }
     },
     "settings ChannelsSpec<string> hg.Channel": {
       "without": {
         "condition": "Python writes a condition as hg.when(condition, then) or hg.when(condition, then, otherwise) in the channel's place, its condition an expression or a rank test (hg.top, hg.bottom), and channels tried in order as a list of them, not as a setting of hg.Channel. TypeScript writes the spec's { condition: { when, then, otherwise? } }, whose then key linters flag (Biome's noThenProperty); a spec holds no functions, so no condition is a thenable, and the spec keeps one form until channels take per-row expressions in every language."
+      },
+      "only": {
+        "series_part": "As settings ChannelsSpec<number> hg.Channel's."
       }
     },
     "settings RowChannelsSpec<number> hg.Channel": {
@@ -1529,7 +1547,8 @@
         "condition": "Python writes a condition as hg.when(condition, then) or hg.when(condition, then, otherwise) in the channel's place, its condition an expression or a rank test (hg.top, hg.bottom), and channels tried in order as a list of them, not as a setting of hg.Channel. TypeScript writes the spec's { condition: { when, then, otherwise? } }, whose then key linters flag (Biome's noThenProperty); a spec holds no functions, so no condition is a thenable, and the spec keeps one form until channels take per-row expressions in every language."
       },
       "only": {
-        "series": "Python's one hg.Channel serves every channel, so it takes series=True; region encode refuses it with a correction (`region encode.fill: regions have no series whose names it could read; give hg.Channel(field=...) or value=..., or hg.when(...)`), as the spec's validation does."
+        "series": "Python's one hg.Channel serves every channel, so it takes series=True; region encode refuses it with a correction (`region encode.fill: regions have no series whose names it could read; give hg.Channel(field=...) or value=..., or hg.when(...)`), as the spec's validation does.",
+        "series_part": "As settings ChannelsSpec<number> hg.Channel's."
       }
     },
     "settings RowChannelsSpec<string> hg.Channel": {
@@ -1537,7 +1556,8 @@
         "condition": "Python writes a condition as hg.when(condition, then) or hg.when(condition, then, otherwise) in the channel's place, its condition an expression or a rank test (hg.top, hg.bottom), and channels tried in order as a list of them, not as a setting of hg.Channel. TypeScript writes the spec's { condition: { when, then, otherwise? } }, whose then key linters flag (Biome's noThenProperty); a spec holds no functions, so no condition is a thenable, and the spec keeps one form until channels take per-row expressions in every language."
       },
       "only": {
-        "series": "Python's one hg.Channel serves every channel, so it takes series=True; region encode refuses it with a correction (`region encode.fill: regions have no series whose names it could read; give hg.Channel(field=...) or value=..., or hg.when(...)`), as the spec's validation does."
+        "series": "Python's one hg.Channel serves every channel, so it takes series=True; region encode refuses it with a correction (`region encode.fill: regions have no series whose names it could read; give hg.Channel(field=...) or value=..., or hg.when(...)`), as the spec's validation does.",
+        "series_part": "As settings ChannelsSpec<number> hg.Channel's."
       }
     },
     "settings ChannelsSpec<Dash> hg.Channel": {
@@ -1549,6 +1569,9 @@
           "takes": [],
           "reason": "Python's one hg.Channel serves every channel, so its value takes anything; a dash's is checked when the chart is made."
         }
+      },
+      "only": {
+        "series_part": "As settings ChannelsSpec<number> hg.Channel's."
       }
     },
     "settings ChannelsSpec<SymbolName> hg.Channel": {
@@ -1560,6 +1583,9 @@
           "takes": [],
           "reason": "Python's one hg.Channel serves every channel, so its value takes anything; a symbol's is checked when the chart is made."
         }
+      },
+      "only": {
+        "series_part": "As settings ChannelsSpec<number> hg.Channel's."
       }
     },
     "mark line python continuity maxGap": {
@@ -1832,7 +1858,8 @@
         "condition": "As mark point python color's."
       },
       "only": {
-        "series": "Python's one hg.Channel serves every channel; a segment's width refuses series (`segment width: each row has a width of its own; give a field, a value, or a condition`), as the spec's validator does."
+        "series": "Python's one hg.Channel serves every channel; a segment's width refuses series (`segment width: each row has a width of its own; give a field, a value, or a condition`), as the spec's validator does.",
+        "series_part": "As settings ChannelsSpec<number> hg.Channel's."
       }
     },
     "mark segment python caps": {
@@ -1857,7 +1884,8 @@
         "condition": "As mark point python color's."
       },
       "only": {
-        "series": "Python's one hg.Channel serves every channel; a segment's width refuses series (`segment width: each row has a width of its own; give a field, a value, or a condition`), as the spec's validator does."
+        "series": "Python's one hg.Channel serves every channel; a segment's width refuses series (`segment width: each row has a width of its own; give a field, a value, or a condition`), as the spec's validator does.",
+        "series_part": "As settings ChannelsSpec<number> hg.Channel's."
       }
     },
     "settings SegmentCap hg.Arrow|hg.Dot": {
@@ -2194,6 +2222,24 @@
     "settings TreeTooltipSpec TreeTooltip": {
       "untyped": {
         "fields": "TypeScript types each field's format by the field's kind, through a type over the table's fields: numbers' forms, times', and none for categories."
+      }
+    },
+    "mark * python encode color": {
+      "without": {
+        "condition": "As mark * python encode size's."
+      }
+    },
+    "settings BarStackSpec hg.Stack": {
+      "choices": {
+        "offset": {
+          "takes": ["center", "fill", "wiggle", "zero"],
+          "reason": "Python's one hg.Stack serves areas and bars; a bar refuses the streams' offsets (`bar stack offset: expected \"zero\" or \"fill\"; received \"wiggle\"; use an area for \"center\" or \"wiggle\"`), as the spec's validator does."
+        }
+      },
+      "only": {
+        "order": "Python's one hg.Stack serves areas and bars; bars stack at their positions, and a bar refuses order (`bar stack order: bars stack at their positions; drop order`), as the spec's validator does.",
+        "gaps": "As order.",
+        "support": "As order."
       }
     }
   }

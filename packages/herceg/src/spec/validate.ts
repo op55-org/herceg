@@ -40,6 +40,7 @@ import type {
   AreaLabelsSpec,
   BarLabelPlaceSpec,
   BarLabelsSpec,
+  BarStackSpec,
   ChannelScaleSpec,
   ContinuitySpec,
   EncodingsSpec,
@@ -579,10 +580,18 @@ function keysOr(reference: "item" | "series"): Check {
         mark: string,
         [reference]:
           reference === "series"
-            ? // Null names the series of rows missing its category.
+            ? // Null names the series of rows missing its category; a pair, its two parts.
               (name: unknown, where: string) => {
-                if (name !== null && typeof name !== "string")
-                  fail(where, "a string, or null", name);
+                if (isRecord(name))
+                  checkProperties(name, where, ["field", "value"], {
+                    field: string,
+                    value: (value: unknown, at: string) => {
+                      if (value !== null && typeof value !== "string")
+                        fail(at, "a string, or null", value);
+                    },
+                  });
+                else if (name !== null && typeof name !== "string")
+                  fail(where, "a string, null, or a pair { field, value }", name);
               }
             : (parts: unknown, where: string) => {
                 if (!Array.isArray(parts))
@@ -2922,6 +2931,14 @@ function entry(value: Check): Check {
   };
 }
 
+/** A color by a part of the series' pairs (`SeriesPartSpec`), or a channel as `check` takes it. */
+function seriesPartOr(check: Check): Check {
+  return (v, path) =>
+    isRecord(v) && "seriesPart" in v
+      ? checkProperties(v, path, ["seriesPart"], { seriesPart: oneOf("field", "series") })
+      : check(v, path);
+}
+
 /** Refuses a channel (or a list's entry) reading series' names, where each row reads its own: `why`. */
 function byRow(given: unknown, path: string, why: string): void {
   for (const [i, c] of (Array.isArray(given) ? given : [given]).entries())
@@ -2929,9 +2946,22 @@ function byRow(given: unknown, path: string, why: string): void {
       throw refusal(`${path}${Array.isArray(given) ? `[${i}]` : ""}.series`, why);
 }
 
-/** A mark's `encode`, of the channels `names` it takes. */
-function encodings(names: readonly (keyof EncodingsSpec)[], seriesless = false): Check {
-  const checks = Object.fromEntries(names.map((name) => [name, channel(CHANNEL_VALUES[name])]));
+/**
+ * A mark's `encode`, of the channels `names` it takes; with `parts`, a
+ * color may be a part of the series' pairs (`{ seriesPart }`, lines',
+ * areas', and bars').
+ */
+function encodings(
+  names: readonly (keyof EncodingsSpec)[],
+  seriesless = false,
+  parts = false,
+): Check {
+  const checks = Object.fromEntries(
+    names.map((name) => {
+      const check = channel(CHANNEL_VALUES[name]);
+      return [name, name === "color" && parts ? seriesPartOr(check) : check];
+    }),
+  );
   return (v, path) => {
     object(v, path);
     // Marks without series (regions) read no series' names.
@@ -3089,7 +3119,7 @@ const MARKS: MarkChecks = {
       label: seriesName,
       labels: seriesLabels(false),
       color: string,
-      encode: encodings(MARK_CHANNELS.line!.encode),
+      encode: encodings(MARK_CHANNELS.line!.encode, false, true),
       style: markStyle(true, "marker"),
       markers,
       continuity,
@@ -3120,13 +3150,14 @@ const MARKS: MarkChecks = {
             order: oneOf("input", "inside-out"),
             gaps: oneOf("zero", "interpolate"),
             support: oneOf("union", "intersection"),
+            groupBy: oneOf("field", "series"),
           } satisfies ChecksOf<StackSpec>);
           return;
         }
         if (typeof v !== "boolean" && v !== "fill" && v !== "center" && v !== "wiggle")
           throw refusal(
             path,
-            'expected true, false, "fill", "center", "wiggle", or { offset, order, gaps, support }; choose a supported stack',
+            'expected true, false, "fill", "center", "wiggle", or { offset, order, gaps, support, groupBy }; choose a supported stack',
           );
       },
       fill: string,
@@ -3140,7 +3171,7 @@ const MARKS: MarkChecks = {
       label: seriesName,
       labels: seriesLabels(true),
       color: string,
-      encode: encodings(MARK_CHANNELS.area!.encode),
+      encode: encodings(MARK_CHANNELS.area!.encode, false, true),
       style: markStyle(true, "marker"),
       markers,
       continuity,
@@ -3253,12 +3284,20 @@ const MARKS: MarkChecks = {
       orient: oneOf("x", "y"),
       series: seriesField,
       stack: (v, path) => {
-        if (isRecord(v) && "support" in v)
-          throw refusal(path, "bars stack at their positions; drop support");
+        if (isRecord(v)) {
+          for (const part of ["order", "gaps", "support"])
+            if (part in v)
+              throw refusal(`${path}.${part}`, `bars stack at their positions; drop ${part}`);
+          properties(v, path, {
+            offset: oneOf("zero", "fill"),
+            groupBy: oneOf("field", "series"),
+          } satisfies ChecksOf<BarStackSpec>);
+          return;
+        }
         if (typeof v !== "boolean" && v !== "fill")
           throw refusal(
             path,
-            'expected true, false, or "fill"; use an area for "center" or "wiggle"',
+            'expected true, false, "fill", or { offset, groupBy }; use an area for "center" or "wiggle"',
           );
       },
       dodge,
@@ -3272,7 +3311,7 @@ const MARKS: MarkChecks = {
       dash,
       opacity: fraction,
       color: string,
-      encode: encodings(MARK_CHANNELS.bar!.encode),
+      encode: encodings(MARK_CHANNELS.bar!.encode, false, true),
       style: markStyle(true),
       label: seriesName,
       labels: (v, path) => {

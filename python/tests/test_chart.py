@@ -287,10 +287,8 @@ def test_area_and_series_options_are_checked_like_the_spec_loader():
         hg.Chart(DATA).area(x="t", y=["p50", "p99"], stack=hg.Stack(support="intersection"))
     with pytest.raises(ValueError, match='Stack support: expected "union" or "intersection"'):
         hg.Stack(support="all")  # type: ignore[arg-type]
-    with pytest.raises(
-        ValueError, match="line series: several value columns or a series column, not both"
-    ):
-        hg.Chart(DATA).line(x="t", y=["p50", "p99"], series="host")
+    with pytest.raises(ValueError, match="line y: column 'p50' is listed twice; list it once"):
+        hg.Chart(DATA).line(x="t", y=["p50", "p50"], series="host")
 
 
 def test_outlines_and_constant_fills_reach_the_spec():

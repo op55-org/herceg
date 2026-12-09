@@ -51,11 +51,12 @@ export interface ItemRow {
 export interface ItemResolver {
   /**
    * A table row's item: the mark's key, the value field where one row draws
-   * several items (a wide mark's series), then its name: its `itemKey`
-   * value; a bar without one, its series and its position's value; else,
-   * and where the value is missing, the row's identity: its table's token
-   * (one per table object, so a replaced table's rows are other items),
-   * generation, and identity.
+   * several items (a wide mark's series), or both parts of its series' pair
+   * (its value field and series value, for several value fields split by a
+   * series field), then its name: its `itemKey` value; a bar without one,
+   * its series and its position's value; else, and where the value is
+   * missing, the row's identity: its table's token (one per table object,
+   * so a replaced table's rows are other items), generation, and identity.
    */
   keyOfRow(mark: MarkKey, row: ItemRow): string;
   /** An aggregate's or layout item's: the mark's key, its parts (value field, facet values), then its names. */
@@ -109,16 +110,18 @@ export function itemResolver(
     keyOfRow(key, { table, position, series }) {
       const mark = markOf(key);
       const parts: KeyPart[] = [key];
+      const pair = series?.pair;
       const source = series && sourceOf(series);
-      if (source !== undefined && wide(mark)) parts.push(source);
+      if (pair) parts.push(pair.field, pair.value);
+      else if (source !== undefined && wide(mark)) parts.push(source);
       const field = itemField(mark);
       let name: KeyPart[] | undefined;
       if (field !== undefined) {
         const value = nameAt(table, field, position);
         if (value !== undefined) name = [value];
-      } else if (mark.itemPosition !== undefined && source !== undefined) {
+      } else if (mark.itemPosition !== undefined && (source !== undefined || pair)) {
         const value = nameAt(table, mark.itemPosition, position);
-        if (value !== undefined) name = wide(mark) ? [value] : [source, value];
+        if (value !== undefined) name = wide(mark) ? [value] : [source!, value];
       }
       parts.push(...(name ?? [ROW, tokenOf(table), table.generation, table.identity(position)]));
       return JSON.stringify(parts);
@@ -148,8 +151,17 @@ function rowsNamed(mark: Mark, key: string, parts: readonly KeyPart[], table: Ta
   // Aggregates first: their names may look like anything, "row" included.
   const groups = mark.groupsOf?.(key);
   if (groups) return rowsIn(table, groups);
-  const named = wide(mark) ? 3 : 2;
+  // A pair's items name its value field and series value before their names.
+  const paired = mark.identity?.pairs !== undefined;
+  const named = paired ? 4 : wide(mark) ? 3 : 2;
   const field = itemField(mark);
+  const split = mark.identity?.field;
+  // Of `at`, the rows of the pair's series value.
+  const ofPair = (at: Uint32Array) => {
+    if (!paired) return at;
+    const inSeries = positionsOf(table, split!, parts[2] as string | null);
+    return at.filter((position) => binaryHas(inSeries, position));
+  };
   if (parts.length === named + 3 && parts[named - 1] === ROW) {
     if (parts[named] !== tokens.get(table)) return NONE;
     const position = table.positionOf(parts[named + 2] as number, parts[named + 1] as number);
@@ -157,14 +169,14 @@ function rowsNamed(mark: Mark, key: string, parts: readonly KeyPart[], table: Ta
     const naming = field ?? mark.itemPosition;
     if (position < 0 || (naming !== undefined && nameAt(table, naming, position) !== undefined))
       return NONE;
-    return Uint32Array.of(position);
+    return ofPair(Uint32Array.of(position));
   }
   if (field !== undefined && parts.length === named)
-    return positionsOf(table, field, parts[named - 1] as string | number);
-  if (field === undefined && mark.itemPosition !== undefined && parts.length === 3) {
-    const at = positionsOf(table, mark.itemPosition, parts[2] as string | number);
-    const split = mark.identity?.field;
-    // Its series is a value field the mark draws now, or a series field's value.
+    return ofPair(positionsOf(table, field, parts[named - 1] as string | number));
+  if (field === undefined && mark.itemPosition !== undefined && parts.length === (paired ? 4 : 3)) {
+    const at = positionsOf(table, mark.itemPosition, parts.at(-1) as string | number);
+    // Its series is a value field the mark draws now, a series field's value, or a pair of both.
+    if (paired) return ofPair(at);
     if (split === undefined) return mark.identity?.values.includes(parts[1] as string) ? at : NONE;
     const inSeries = positionsOf(table, split, parts[1] as string | null);
     return at.filter((position) => binaryHas(inSeries, position));

@@ -296,26 +296,34 @@
     },
     {
       "id": "series",
-      "text": "A mark of several value fields takes no series field, and what is read once per series (a style map's field, a legend entry's field) does not change within one.",
-      "matches": ["several y fields, and series", "changes within", "draws its rows as one"],
+      "text": "A mark's stack.groupBy and encode.color.seriesPart read the pairs of several value fields and a series field, and need both; what is read once per series (a style map's field, a legend entry's field) does not change within one.",
+      "matches": [
+        "split by a series field apart",
+        "split by a series field by a part",
+        "changes within",
+        "draws its rows as one"
+      ],
       "witnesses": [
         {
-          "data": {
-            "data": {
-              "columns": {
-                "t": [0, 1],
-                "v": [1, 2],
-                "w": [2, 1],
-                "region": ["eu", "us"]
-              }
+          "data": { "data": { "columns": { "t": [0, 1], "v": [1, 2], "region": ["eu", "us"] } } },
+          "marks": [
+            {
+              "type": "bar",
+              "x": "t",
+              "y": "v",
+              "series": "region",
+              "stack": { "groupBy": "field" }
             }
-          },
+          ]
+        },
+        {
+          "data": { "data": { "columns": { "t": [0, 1], "v": [1, 2], "w": [2, 1] } } },
           "marks": [
             {
               "type": "line",
               "x": "t",
               "y": ["v", "w"],
-              "color": "region"
+              "encode": { "color": { "seriesPart": "field" } }
             }
           ]
         }

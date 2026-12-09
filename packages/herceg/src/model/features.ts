@@ -582,9 +582,14 @@ export function asksFeatures(
   table?: Table,
   series?: string,
 ): boolean {
-  const { color } = spec as { color?: string };
+  const { color, encode } = spec as { color?: string; encode?: Record<string, object> };
   return (
-    options.some((key) => (spec as Record<string, unknown>)[key] !== undefined) ||
+    options.some(
+      (key) =>
+        (spec as Record<string, unknown>)[key] !== undefined &&
+        // Colors by a part of the series' pairs are the chart model's.
+        !(key === "encode" && Object.values(encode!).every((c) => c && "seriesPart" in c)),
+    ) ||
     (color !== undefined &&
       (color !== series
         ? !!table?.has(color) || !/^(#|rgb|hsl|var\()/.test(color)

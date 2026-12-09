@@ -459,7 +459,9 @@ export class SeriesStyles {
       // are its field's value (whatever order the series draws them in).
       const { series } = this.#spec;
       const codes = series === undefined ? undefined : table.categories(series as never);
-      const code = codes && this.#codeOf(codes.dictionary, (JSON.parse(s.key) as string[])[1]!);
+      // A pair's rows are its series value's.
+      const source = s.pair ? s.pair.value : (JSON.parse(s.key) as string[])[1]!;
+      const code = codes && this.#codeOf(codes.dictionary, source as string);
       // Rows without a band are no series' (bandOrder leaves them out).
       const bands = this.#bands && (this.#bands === "x" ? s.x : s.y);
       for (let row = checked.last + 1 - offset; row < table.length; row++)

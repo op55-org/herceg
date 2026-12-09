@@ -56,6 +56,7 @@ import {
   MISSING_TEXT,
   numericBands,
   type Palette,
+  pairOf,
   type RowParts,
   seriesKey,
   usesY,
@@ -133,7 +134,15 @@ import {
   needsGuides,
   type OwnScales,
 } from "./guides.ts";
-import { identityOf, keyPrefix, prefixOf, simpleNames, type TableName } from "./identity.ts";
+import {
+  identityOf,
+  keyPrefix,
+  type Pairing,
+  pairIdentity,
+  prefixOf,
+  simpleNames,
+  type TableName,
+} from "./identity.ts";
 import type { ItemPanel, ItemViews } from "./item-views.ts";
 import {
   EDGE,
@@ -252,6 +261,17 @@ function counted(mark: Mark): boolean {
 }
 
 /**
+ * The series of a mark holding each of its rows once: a wide mark's first
+ * (each row is in every series), the series of a mark of pairs' first
+ * value field (one per series value), or every series.
+ */
+function seriesOfRows(series: readonly Series[], wide: boolean | undefined): readonly Series[] {
+  const field = series[0]?.pair?.field;
+  if (field !== undefined) return series.filter((s) => s.pair!.field === field);
+  return wide ? series.slice(0, 1) : series;
+}
+
+/**
  * Counts into `tally` the rows of series mark `id` that no panel's series
  * reads, of those it means to draw (`drawn`: not left out by `where` or
  * continuity's `defined`), by the first field whose category they lack:
@@ -289,7 +309,7 @@ function lostRows(
   const fields = (positionOnly ? [missingBand] : [missingBand, reading.split]).filter(category);
   // Each row of a wide mark is in every series; rows the legend hides by
   // a value are in their series as they were before (`unhidden`).
-  const all = (reading.wide ? series.slice(0, 1) : series).map((s) => s.unhidden ?? s);
+  const all = seriesOfRows(series, reading.wide).map((s) => s.unhidden ?? s);
   const length = rows.positions ? rows.positions.length : table.length;
   let held = 0;
   for (const s of all) held += s.length;
@@ -300,7 +320,15 @@ function lostRows(
     // band), hidden or not, the missing category's last; without a split
     // field, the mark's every series.
     const split = categorical(reading.split) ? table.categories(reading.split) : undefined;
-    const hides = split && [...split.dictionary, null].map((name) => !shown(seriesKey(id, name)));
+    // A series value of pairs is hidden while every pair of it is.
+    const paired = series[0]?.pair ? (mark.identity?.values ?? []) : undefined;
+    const hides =
+      split &&
+      [...split.dictionary, null].map((name) =>
+        paired
+          ? paired.every((field) => !shown(seriesKey(id, { field, value: name })))
+          : !shown(seriesKey(id, name)),
+      );
     const hidden = !split && series.length > 0 && !series.some((s) => shown(s.key));
     const byValue = hiddenRows(visibility, id, table);
     const codes = fields.map((field) => table.categories(field).codes);
@@ -323,7 +351,7 @@ function lostRows(
   facet?.lost(
     table,
     (each) => {
-      for (const s of reading.wide ? read.slice(0, 1) : read) {
+      for (const s of seriesOfRows(read, reading.wide)) {
         const kept = s.features?.shown?.(s) ?? s;
         for (let k = 0; k < kept.length; k++) each(kept.rows ? kept.rows[k]! : k);
       }
@@ -781,6 +809,8 @@ export class ChartModel {
    * model/identity.ts): the prefix of their identity keys, by index.
    */
   #scopes: (string | undefined)[] = [];
+  /** By mark, as `#scopes`: what the pairs of marks of value fields split by a series field stand for. */
+  #pairings: (Pairing | undefined)[] = [];
   /** The names the configuration gave tables without names of their own (see model/identity.ts). */
   #unnamed: ReadonlyMap<Table, TableName> | undefined;
   /** Whether two of its tables would take one name, which the feature compiler settles. */
@@ -851,7 +881,7 @@ export class ChartModel {
       const { identity } = mark as Mark;
       // A layout mark's items may stand for values of another of its tables (a network's nodes).
       const table = (identity as { table?: Table } | undefined)?.table ?? (mark as Mark).table;
-      return identity && identity.field === undefined && table
+      return identity && (identity.field === undefined || identity.pairs) && table
         ? rootOf(table, identity.values)
         : undefined;
     });
@@ -860,13 +890,28 @@ export class ChartModel {
     const named =
       simpleNames(tables, places, this.#unnamed) ??
       this.#features?.names(tables, places, this.#unnamed);
+    // Pairs of value fields and series values stand for their pairs, or a part of them.
+    const pairings: (Pairing | undefined)[] = [];
     const scopes = read.marks.map((mark, index) => {
       const { identity, table } = mark as Mark & { identity?: { table?: Table } };
       if (!identity) return undefined;
       const name = named?.[index];
-      return identity.field === undefined
-        ? name && prefixOf({ table: name })
-        : fieldScope(identity.table ?? table!, identity.field, index);
+      if (identity.field === undefined) return name && prefixOf({ table: name });
+      const series = fieldScope(identity.table ?? table!, identity.field, index);
+      if (!identity.pairs) return series;
+      if (!name) return undefined;
+      const pairing = {
+        ...identity.pairs,
+        pair: prefixOf({ table: name, field: identity.field }),
+        field: prefixOf({ table: name }),
+        series,
+      };
+      pairings[index] = pairing;
+      return pairing.color === "pair"
+        ? pairing.pair
+        : pairing.color === "field"
+          ? pairing.field
+          : series;
     });
     const featured = this.#features?.compile(read, marks, this.#featured, {
       scopes: positions.map((i) => scopes[i]),
@@ -886,12 +931,13 @@ export class ChartModel {
     this.#clash = !named;
     this.#source = source;
     this.#compiled = compiled;
-    [this.#marks, this.#layouts, this.#positions, this.#featured, this.#scopes] = [
+    [this.#marks, this.#layouts, this.#positions, this.#featured, this.#scopes, this.#pairings] = [
       marks,
       layouts,
       positions,
       featured,
       scopes,
+      pairings,
     ];
     this.#config = read;
     // What was counted of the options before is let go of, with their tables.
@@ -1420,6 +1466,7 @@ export class ChartModel {
     const reserves = this.#reserves(bands);
     return this.#marks.map((mark, index) => {
       const scope = this.#scopes[this.#positions[index]!];
+      const pairing = this.#pairings[this.#positions[index]!];
       const partition = mark.identity?.field !== undefined;
       const features = this.#featured?.of(mark);
       // Series take the colors of what they stand for, and their visibility:
@@ -1434,10 +1481,14 @@ export class ChartModel {
         const option = ["stroke", "fill", "color"].find((name) => spec[name] === color) ?? "color";
         return this.#readings.color(color, `${mark.spec.type} ${option}`);
       };
+      // A pair's identity is of its parts, whatever its name writes.
+      const pairOfKey = (key: string) => (pairing ? pairOf(key) : undefined);
       let palette: Palette = scope
         ? (key, label, color, entry) => {
+            const pair = pairOfKey(key);
             const identity =
               entry ??
+              (pair && pairIdentity(pairing!, pairing!.color, pair)) ??
               hidden.groups.get(key) ??
               identityOf(scope, label === undefined ? key : label);
             hidden.join(key, identity);
@@ -1460,7 +1511,13 @@ export class ChartModel {
           layout?.splits(mark),
         );
         for (const s of series) {
-          if (scope) {
+          if (pairing && s.pair) {
+            // A pair stands for itself or a part of it, and stands in a slot by its own, or a part.
+            s.entry = pairIdentity(pairing, pairing.color, s.pair);
+            if (pairing.color !== "pair")
+              s.entryLabel = pairing.color === "field" ? s.pair.field : s.pair.value;
+            s.partition = pairIdentity(pairing, pairing.slot, s.pair);
+          } else if (scope) {
             // The missing category's series stands for null, whatever its label writes.
             s.entry = identityOf(scope, s.missing ? null : s.label);
             if (partition) s.partition = s.entry;
@@ -4312,7 +4369,8 @@ export class ChartModel {
       const rank = mark.rows?.().rank;
       parts.forEach((s) => {
         const drawn = s.features?.shown?.(s) ?? s;
-        // Rows lost wholly lose every series of a wide mark: counted with the first shown.
+        // Rows lost wholly lose every series of a wide mark: counted with the
+        // first shown, or a pair's with the first shown of its series value.
         const unique =
           repeated && apart && mark.table
             ? (accepted.get(s.key) ??
@@ -4324,7 +4382,8 @@ export class ChartModel {
           frame.x,
           frame.y,
           frame.hidden.has(s.key) ? undefined : tally,
-          !reading.wide || s === shown[0],
+          !reading.wide ||
+            s === (s.pair ? shown.find((t) => t.pair?.value === s.pair!.value) : shown[0]),
           unique,
         );
         // A series' facts are of each of its parts once.

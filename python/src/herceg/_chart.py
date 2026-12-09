@@ -1527,7 +1527,7 @@ class Chart:
     segment = _marks.series.segment
     _oriented = _marks.series._oriented
     _check_dodge = _marks.series._check_dodge
-    _single_or_series = _marks.series._single_or_series
+    _distinct_values = _marks.series._distinct_values
     _series_labels = _marks.series._series_labels
     _check_series_style = _marks.series._check_series_style
     _require_many = _marks.series._require_many

@@ -88,13 +88,18 @@ export function naming(
         ? low
         : undefined
       : (s.field ?? (s.range ? high : undefined));
+  /** A series value as its field's display writes it (null, the missing category, as its missing text). */
+  const valueName = (value: string | null) => (seriesText ? seriesText(value) : (value ?? "–"));
+  /** A value field's label. */
+  const fieldName = (field: string) => of(field)?.label ?? field;
   /**
    * A series' own name: its value field's label (a summary's field, of
-   * counts too), or its series value as written (null, the missing
-   * category, as its missing text).
+   * counts too), its series value as written, or a pair's both ("Revenue,
+   * North").
    */
   const ownName = (s: Series, source: string | null): string => {
-    if (series !== undefined) return seriesText ? seriesText(source) : (source ?? "–");
+    if (s.pair) return `${fieldName(s.pair.field)}, ${valueName(s.pair.value)}`;
+    if (series !== undefined) return valueName(source);
     // Without a series field, sources are value fields.
     const field = mark.summarizes ? low! : (s.field ?? source!);
     return of(field)?.label ?? (mark.summarizes ? field : source!);
@@ -133,7 +138,7 @@ export function naming(
               if (typeof part === "string") return part;
               if (part.series) return ownName(s, source);
               if (part.label !== undefined) return of(part.label)?.label ?? part.label;
-              if (part.field === series) return ownName(s, source);
+              if (part.field === series) return s.pair ? valueName(source) : ownName(s, source);
               // Missing throughout the series, it is its missing text.
               if (held === undefined && missingIn(s, table!, part.field))
                 return colorText ? colorText(null) : "–";
@@ -152,9 +157,15 @@ export function naming(
           ? s.label
           : ownName(s, source);
       // An entry shared through the color field is named by its value, as
-      // the marks sharing it write it where they all write it alike.
+      // the marks sharing it write it where they all write it alike; one a
+      // pair's part names, by that part.
       if (s.entryLabel !== undefined && shared !== undefined)
         s.entryLabel = fields?.entry(entries.get(shared)!, s.entryLabel) ?? s.entryLabel;
+      else if (s.pair && s.entryLabel !== undefined)
+        s.entryLabel =
+          mark.identity?.pairs?.color === "field"
+            ? fieldName(s.pair.field)
+            : valueName(s.pair.value);
       else if (parts && s.entry !== undefined) items?.own(s.entry);
       // A range's low end is its first field's (a band's low field; an error
       // bar's low end, or its center).
@@ -268,8 +279,13 @@ function missingIn(s: Series, table: Table, field: string): boolean {
   return true;
 }
 
-/** A series' source, from its key (see `seriesKey`): a y field, or a series field's value. */
+/**
+ * A series' source, from its key (see `seriesKey`): a y field, or a series
+ * field's value, a pair's too.
+ */
 function sourceOf(key: string): string | null {
   const source = (JSON.parse(key) as unknown[])[1];
+  if (source !== null && typeof source === "object")
+    return (source as { value: string | null }).value;
   return source === null ? null : String(source);
 }

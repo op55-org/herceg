@@ -46,6 +46,7 @@ import type { AreaGeometry, Geometry, GuideItem, LineGeometry } from "../../scen
 import type {
   AreaLabelsSpec,
   ChannelsSpec,
+  EncodingsSpec,
   LabelContent,
   MarkAnchorSpec,
   MarkerStyle,
@@ -67,7 +68,14 @@ import { outputCheck } from "./channels.ts";
 import { writeContent } from "./content.ts";
 import { bandRuns, indexedBand, Topology } from "./continuity.ts";
 import { type DrawChannel, encodedChannels } from "./encoded.ts";
-import { type MarkScope, scalePrefix, scopeOfMark, sourceOf, tableNames } from "./identity.ts";
+import {
+  type MarkScope,
+  scaledName,
+  scalePrefix,
+  scopeOfMark,
+  sourceOf,
+  tableNames,
+} from "./identity.ts";
 import { IdentityColors } from "./identity-colors.ts";
 import {
   checkAt,
@@ -445,7 +453,9 @@ function compile(
         byMark.set(mark, named(byMark.get(mark) ?? { use() {}, palette: (p) => p, attach() {} }));
       const own = identities.scopes[at];
       const field = mark.identity?.field;
-      if (mapped && own !== undefined && field !== undefined) {
+      // Pairs take their series values' display colors where their colors follow those values.
+      const pairs = mark.identity?.pairs?.color;
+      if (mapped && own !== undefined && field !== undefined && (pairs ?? "series") === "series") {
         mapped.read(own, mark.table, field);
         // Series take their values' display colors where nothing of the mark's
         // colors them, nor a declared scale: below what the mark's features give.
@@ -456,7 +466,10 @@ function compile(
             p(
               key,
               label,
-              color ?? (entry ? mapped.key(entry) : mapped.color(own, label ?? sourceOf(key))),
+              color ??
+                (entry
+                  ? mapped.key(entry)
+                  : mapped.color(own, pairs ? sourceOf(key) : (label ?? sourceOf(key)))),
               entry,
             ),
           );
@@ -962,7 +975,7 @@ function scaledPalette(
     const own = color(key, label, given);
     const t = theme();
     // The missing category's series is null's (`label` null), its source too.
-    const name = label === undefined ? sourceOf(key) : label;
+    const name = scaledName(scope, key, label);
     return base(
       key,
       label,
@@ -1010,9 +1023,10 @@ function identify(s: Series, scope: MarkScope | undefined, value: string | null 
     s.entry = `${scope.color}${JSON.stringify(value)}}`;
     s.entryLabel = value;
   } else if (scope.scale !== undefined)
-    // The missing category's series stands for null.
-    s.entry = `${scope.color}${JSON.stringify(s.missing ? null : s.label)}}`;
-  if (scope.named) s.partition = s.entry;
+    // The missing category's series stands for null; a pair for its part its colors follow.
+    s.entry = `${scope.color}${JSON.stringify(scaledName(scope, s.key, s.missing ? null : s.label))}}`;
+  // Pairs keep the slots their stacks give them (`stack.groupBy`), whatever colors them.
+  if (scope.named && !s.pair) s.partition = s.entry;
 }
 
 /** Whether a mark asks for options only the feature compiler draws. */
@@ -1061,10 +1075,19 @@ function positionsLog(config: ChartConfig, mark: Mark): boolean {
 /** A mark's spec as its looks read it: its series field the one it splits rows by, inferred included. */
 function resolved<T extends { series?: string | false }>(
   mark: Mark,
-): Omit<T, "series"> & { series?: string } {
-  const { series: _, ...spec } = mark.spec as unknown as T;
+): Omit<T, "series" | "encode"> & { series?: string; encode?: EncodingsSpec } {
+  const { series: _, ...spec } = mark.spec as unknown as {
+    series?: unknown;
+    encode?: EncodingsSpec;
+  };
+  // Colors by a part of the series' pairs are their identities' (the chart model's), no channel's.
+  const color: object | undefined = spec.encode?.color;
+  if (color && "seriesPart" in color) {
+    const { color: __, ...others } = spec.encode!;
+    spec.encode = others;
+  }
   const field = mark.identity?.field;
-  return field === undefined ? spec : { ...spec, series: field };
+  return (field === undefined ? spec : { ...spec, series: field }) as never;
 }
 
 /**
@@ -1771,12 +1794,14 @@ function areaFeatures(
   const field = positionField(spec[along]);
   // A series field's stack (its series given, or its color's field, as the
   // mark resolved it) breaks its layers' edges where their runs do; stacks
-  // of fields share rows, so trace their runs as single areas do.
+  // of fields share rows, so trace their runs as single areas do, as do
+  // pairs stacked by series value (each value's fields, row by row).
   const unioned =
     spec.stack &&
     spec.y1 === undefined &&
     spec.x1 === undefined &&
-    mark.identity?.field !== undefined;
+    mark.identity?.field !== undefined &&
+    !(typeof spec.stack === "object" && spec.stack.groupBy === "series");
   const filtered = spec.where !== undefined;
   const continuity =
     spec.continuity || filtered

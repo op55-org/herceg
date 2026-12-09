@@ -139,6 +139,26 @@ describe("rows marks", () => {
     expect(item.source).toBeUndefined();
   });
 
+  it("name a pair's bar by its position and series value, its value field in its key", () => {
+    const data = table({
+      month: ["Jan", "Jan", "Feb", "Feb", "Jan"],
+      region: ["N", "S", "N", "S", "N"],
+      revenue: [5, 6, 7, 8, 2],
+      cost: [1, 2, 3, 4, 1],
+    });
+    const model = build({
+      marks: [bar(data, { x: "month", y: ["revenue", "cost"], series: "region", stack: true })],
+    });
+    // The first bar drawn: revenue of N in January, rows 0 and 4.
+    const item = standsFor(model, 0, '[0,"revenue","N","Jan"]');
+    expect(item.groups).toEqual([
+      { field: "month", value: "Jan" },
+      { field: "region", value: "N" },
+    ]);
+    expect([...item.rows!().positions]).toEqual([0, 4]);
+    expectRowsMatch(item, data);
+  });
+
   it("name a row by its itemKey value, and a row without one by nothing a condition says", () => {
     const data = table({ id: ["a", "b", "a"], x: [0, 5, 10], y: [0, 5, 10] });
     const keyed = build({ marks: [point(data, { x: "x", y: "y", itemKey: "id" })] });

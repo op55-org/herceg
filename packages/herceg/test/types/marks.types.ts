@@ -3,7 +3,13 @@
 import { time } from "../../src/data/column.ts";
 import type { GeometryInput } from "../../src/data/geometry.ts";
 import { table } from "../../src/data/table.ts";
-import type { InspectedTotal, SeriesTooltip, TooltipTotal, TreeTooltip } from "../../src/index.ts";
+import type {
+  InspectedTotal,
+  SeriesReference,
+  SeriesTooltip,
+  TooltipTotal,
+  TreeTooltip,
+} from "../../src/index.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
@@ -217,6 +223,26 @@ bar(readings, { x: "stage", y: "cpu", labels: { place: { attachment: "center", o
 bar(readings, { x: "stage", y: "cpu", labels: { place: { offset: "6px" } } });
 // @ts-expect-error bands do not have a stack order
 area(band, { x: "x", y1: "low", y2: "high", stackOrder: "inside-out" });
+const money = table({ month: ["Jan"], revenue: [1], cost: [2], region: ["North"] });
+// Value fields split by a series field: a series per pair, stacked apart by a part.
+bar(money, { x: "month", y: ["revenue", "cost"], series: "region", stack: { groupBy: "field" } });
+bar(money, { x: "month", y: ["revenue", "cost"], series: "region", stack: { offset: "fill" } });
+area(money, { x: "month", y: ["revenue", "cost"], series: "region", stack: { groupBy: "series" } });
+line(money, {
+  x: "month",
+  y: ["revenue", "cost"],
+  series: "region",
+  encode: { color: { seriesPart: "field" } },
+});
+// @ts-expect-error a stack is of a value field or a series value
+bar(money, { x: "month", y: ["revenue", "cost"], series: "region", stack: { groupBy: "region" } });
+// @ts-expect-error bars stack at their positions: no order
+bar(money, { x: "month", y: "revenue", stack: { order: "inside-out" } });
+// @ts-expect-error a part of pairs colors only
+line(money, { x: "month", y: "revenue", encode: { dash: { seriesPart: "field" } } });
+({ mark: "money", series: { field: "cost", value: "North" } }) satisfies SeriesReference;
+// @ts-expect-error a pair names its value field and series value
+({ mark: "money", series: { field: "cost" } }) satisfies SeriesReference;
 const usage = table({ t: [0], cpu: [1], host: ["a"] });
 area(usage, { x: "t", y: "cpu", series: "host", stack: true });
 area(usage, { x: "t", y: "cpu", series: "host", stack: { gaps: "interpolate" } });

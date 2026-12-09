@@ -10,6 +10,7 @@ import { selectionStore } from "../../src/data/selection.ts";
 import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import type { ChartEvents } from "../../src/dom/events.ts";
+import { chartFromSpec } from "../../src/from-spec.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { custom } from "../../src/marks/custom.ts";
 import { errorbar } from "../../src/marks/errorbar.ts";
@@ -27,9 +28,10 @@ import { rowSelection } from "../../src/model/row-selection.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { ChartError } from "../../src/spec/errors.ts";
 import type { Look } from "../../src/spec/state.ts";
+import pairReferences from "../fixtures/pair-references.json";
 import { brushOf } from "../helpers/selections.ts";
 import { sceneOf } from "./contracts/mount.ts";
-import { MOUSE } from "./helpers.ts";
+import { MOUSE, modelOf } from "./helpers.ts";
 import { hasWebGL2 } from "./webgl.ts";
 
 let host: HTMLDivElement;
@@ -245,6 +247,30 @@ describe("state options", () => {
     // None selected is no selection.
     chart.select({ kind: "series", series: [] });
     expect(chart.selection).toBeNull();
+  });
+
+  it("name a pair's series by its value field and series value, from a spec Python writes", () => {
+    const { python, columns } = pairReferences;
+    const chart = chartFromSpec(host, { ...python, data: { data: { columns } } } as never);
+    charts.push(chart);
+    const key = '["money",{"field":"cost","value":"South"}]';
+    expect(
+      modelOf(chart)
+        .series()
+        .map((s) => s.key),
+    ).toContain(key);
+    expect(chart.selection).toEqual({ kind: "series", series: [key] });
+    expect(chart.referenceOf("series", key)).toEqual({
+      mark: "money",
+      series: { field: "cost", value: "South" },
+    });
+    // A pair written in either order names one series.
+    const turned = { value: "North", field: "revenue" };
+    chart.select({ kind: "series", series: [{ mark: "money", series: turned }] });
+    expect(chart.selection).toEqual({
+      kind: "series",
+      series: ['["money",{"field":"revenue","value":"North"}]'],
+    });
   });
 });
 

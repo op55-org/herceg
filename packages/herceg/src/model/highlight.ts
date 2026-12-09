@@ -1419,11 +1419,21 @@ function chosenIn(
   )
     return known.chosen;
   const keys = (selection.kind === "items" ? selection.items : selection.series) as string[];
+  // A source comparable by value: a pair (`{ field, value }`, see `seriesKey`)
+  // as the text of its parts. (This lazily loaded module imports no values of the chart's.)
+  const one = (source: unknown) => {
+    if (source === null || typeof source !== "object") return source;
+    const { field, value } = source as { field: string; value: string | null };
+    return JSON.stringify([field, value]);
+  };
+  // An item of a pair names both its parts first (see model/items.ts).
+  const paired = selection.kind === "items" && mark.identity?.pairs !== undefined;
   // Each key's parts: its mark's first.
   const mine = keys.flatMap((key) => {
     try {
       const parts = JSON.parse(key) as unknown[];
-      return parts[0] === own ? [{ key, source: parts[1] }] : [];
+      if (parts[0] !== own) return [];
+      return [{ key, source: paired ? JSON.stringify([parts[1], parts[2]]) : one(parts[1]) }];
     } catch {
       return [];
     }
@@ -1432,7 +1442,7 @@ function chosenIn(
   if (mine.length > 0) {
     // A series by its source, the second part of its key (see `seriesKey`); one of every row for a mark of one per row.
     const sourceOf = (s: Series | undefined) =>
-      s && mark.wide ? (JSON.parse(s.key) as unknown[])[1] : undefined;
+      s && mark.wide ? one((JSON.parse(s.key) as unknown[])[1]) : undefined;
     const byKind = new Map<unknown, Uint8Array>();
     const rowsOf = (source: unknown): Uint8Array => {
       let selected = byKind.get(source);
@@ -1463,7 +1473,7 @@ function chosenIn(
       // A series selection of a mark of several series holds whole series.
       const source =
         selection.kind === "series" && s && mark.identity?.field !== undefined
-          ? (JSON.parse(s.key) as unknown[])[1]
+          ? one((JSON.parse(s.key) as unknown[])[1])
           : sourceOf(s);
       return { selected: rowsOf(source), key: selection, version: -1 };
     };

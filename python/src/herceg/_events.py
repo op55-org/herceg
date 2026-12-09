@@ -79,13 +79,26 @@ class ItemReference:
 
 
 @dataclass(frozen=True)
+class SeriesPair:
+    """The series of a value column and a series column's value, of a mark
+    of several value columns split by a series column
+    (``y=["revenue", "cost"], series="region"``): ``value`` None for rows
+    missing the category."""
+
+    field: str
+    value: str | None
+
+
+@dataclass(frozen=True)
 class SeriesReference:
-    """A series of the mark whose ``id`` is ``mark``, by its name: None
-    for the series of rows missing its category (see
-    ``hg.FieldDisplay(include_missing_category=True)``)."""
+    """A series of the mark whose ``id`` is ``mark``, by its name: a value
+    column, a series column's value (None for the series of rows missing
+    its category, see ``hg.FieldDisplay(include_missing_category=True)``),
+    or for several value columns split by a series column, the pair of the
+    two (``hg.SeriesPair("revenue", "North")``)."""
 
     mark: str
-    series: str | None
+    series: str | SeriesPair | None
 
 
 @dataclass(frozen=True)
@@ -1331,8 +1344,13 @@ def _reference(entry: Any) -> Any:
     if not isinstance(entry, Mapping):
         return entry
     if "series" in entry:
-        return SeriesReference(entry["mark"], entry["series"])
+        return SeriesReference(entry["mark"], _series_name(entry["series"]))
     return ItemReference(entry["mark"], tuple(_item_part(part) for part in entry["item"]))
+
+
+def _series_name(name: Any) -> Any:
+    """A series' name as references hold it: a pair as ``hg.SeriesPair``."""
+    return SeriesPair(name["field"], name["value"]) if isinstance(name, Mapping) else name
 
 
 def _item_part(part: Any) -> Any:
@@ -1363,10 +1381,20 @@ def reference_of(
         return None
     mark, *named = parts
     if kind == "series":
-        # One name, or null for the missing category's series.
-        if len(named) != 1 or not (named[0] is None or isinstance(named[0], str)):
+        # One name, null for the missing category's series, or a pair.
+        if len(named) != 1:
             return None
-        return SeriesReference(mark, named[0])
+        [name] = named
+        if isinstance(name, dict):
+            if set(name) != {"field", "value"} or not isinstance(name["field"], str):
+                return None
+            if not (name["value"] is None or isinstance(name["value"], str)):
+                return None
+        elif not (name is None or isinstance(name, str)):
+            return None
+        return SeriesReference(mark, _series_name(name))
+    if any(isinstance(part, dict) for part in named):
+        return None
     return ItemReference(mark, tuple(_item_part(value) for value in named)) if named else None
 
 
@@ -1440,7 +1468,20 @@ def _encode_chosen(value: ItemSelection | SeriesSelection) -> dict[str, Any] | N
             parts = [part.item() if hasattr(part, "item") else part for part in entry.item]
             encoded.append({"mark": entry.mark, "item": parts})
         elif isinstance(entry, SeriesReference) and kind == "series":
-            encoded.append({"mark": entry.mark, "series": entry.series})
+            series = entry.series
+            if isinstance(series, SeriesPair):
+                if not isinstance(series.field, str) or not (
+                    series.value is None or isinstance(series.value, str)
+                ):
+                    raise ChartError(
+                        f"{name} {kind}[{i}].series: expected hg.SeriesPair(column, value), "
+                        f"a value a string or None; received {shown(series)}"
+                    )
+                encoded.append(
+                    {"mark": entry.mark, "series": {"field": series.field, "value": series.value}}
+                )
+            else:
+                encoded.append({"mark": entry.mark, "series": series})
         else:
             reference = "hg.ItemReference" if kind == "items" else "hg.SeriesReference"
             raise ChartError(

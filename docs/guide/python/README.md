@@ -37,6 +37,7 @@ import herceg as hg
 hg.line(df, x="time", y=["p50", "p99"], title="Request latency")
 hg.area(df, x="time", y=["user", "system"], stack=True)
 hg.bar(sales, x="region", y=["q1", "q2"])  # grouped
+hg.bar(sales, x="month", y=["revenue", "cost"], series="region")  # a bar per column and region
 hg.scatter(cars, x="weight", y="mpg", series="origin")
 hg.heatmap(load, x="hour", y="host", color="cpu", colors="viridis")
 hg.histogram(requests, x="latency", series="region", bins={"step": 10})

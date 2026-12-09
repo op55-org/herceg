@@ -1126,8 +1126,11 @@ chart.point(x="weight", y="mpg", series="origin", id="cars",
   `target.series`), or by references to a mark's `id`:
   `{ mark: "bars", item: ["Coca-Cola"] }` (a bar keyed by its category),
   `{ mark: "delays", item: [[0, 10]] }` (a histogram's bin from 0 to 10),
-  `{ mark: "cars", series: "Europe" }`. The chart keeps and reports keys,
-  in one order; an empty list is no selection.
+  `{ mark: "cars", series: "Europe" }`, and for a mark of several value
+  fields split by a series field, a pair:
+  `{ mark: "money", series: { field: "cost", value: "South" } }`
+  ([Marks](marks.md#value-fields-split-by-a-series-field)). The chart
+  keeps and reports keys, in one order; an empty list is no selection.
   `chart.referenceOf("series", key)` and `chart.referenceOf("item", key)`
   read a key from an event as such a reference: undefined for a mark
   without an `id` and for groups of networks, maps, and 3D points. Legend

@@ -62,7 +62,7 @@ export async function run(): Promise<void> {
   const areas = new UnionStack();
   const stackSeries = (layers = groupsOf()) => {
     bars.update(long, long.numbers("t"), long.numbers("v"), layers, false, undefined);
-    areas.update(long, long.numbers("t"), long.numbers("v"), layers, {
+    areas.update(long, long.numbers("t"), [long.numbers("v")], layers, {
       gaps: "zero",
       support: "union",
     });
@@ -79,7 +79,7 @@ export async function run(): Promise<void> {
   });
   measure("stack: areas of 10 series, append a position, 100k rows", () => {
     const layers = appendPosition();
-    areas.update(long, long.numbers("t"), long.numbers("v"), layers, {
+    areas.update(long, long.numbers("t"), [long.numbers("v")], layers, {
       gaps: "zero",
       support: "union",
     });
@@ -90,7 +90,7 @@ export async function run(): Promise<void> {
   });
   measure("stack: areas of 10 series, 100k rows again", () => {
     long.set("v", 0, long.numbers("v")[0]! + 1);
-    areas.update(long, long.numbers("t"), long.numbers("v"), groupsOf(), {
+    areas.update(long, long.numbers("t"), [long.numbers("v")], groupsOf(), {
       gaps: "zero",
       support: "union",
     });

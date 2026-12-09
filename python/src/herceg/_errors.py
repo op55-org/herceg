@@ -32,7 +32,6 @@ ChartErrorCode = Literal[
     "unknown-field",
     "field-type",
     "series-varies",
-    "series-with-values",
     "unknown-reference",
     "unsupported",
     "layout-failed",
@@ -53,7 +52,6 @@ class ChartError(ValueError):
     ``"unknown-field"`` (a column the data does not have), ``"field-type"``
     (a column whose values an option cannot take), ``"series-varies"`` (a
     line's or area's color changing within one of its series),
-    ``"series-with-values"`` (several value columns and a series column),
     ``"unknown-reference"`` (a panel or scale the chart does not have),
     ``"unsupported"`` (a well-formed option the chart cannot draw, with what
     to do instead), ``"layout-failed"``, ``"load-failed"`` (code or data the

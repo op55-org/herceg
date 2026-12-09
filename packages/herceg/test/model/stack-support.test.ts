@@ -469,7 +469,7 @@ describe("stack support", () => {
     ).toThrow('area stack.support: expected "union" or "intersection"; received "all"');
     expect(() =>
       build({ marks: [bar(data, { x: "t", y: "v", stack: { support: "union" } as never })] }),
-    ).toThrow("bar stack support: bars stack at their positions; drop support");
+    ).toThrow("bar stack.support: bars stack at their positions; drop support");
     expect(() =>
       loadSpec({
         data: { d: { columns: { t: [0], v: [1] } } },

@@ -948,6 +948,36 @@ describe("bindings through lineage, from review", () => {
     expect(held(store, "c")).toEqual([0, 2]);
   });
 
+  it("write the rows behind a pair's series of its own field and series value", () => {
+    // a's values on even rows, b's on odd, in groups of g by region r.
+    const source = table({
+      g: ["x", "x", "x", "x"],
+      r: ["N", "N", "S", "S"],
+      a: [1, Number.NaN, 2, Number.NaN],
+      b: [Number.NaN, 3, Number.NaN, 4],
+    });
+    const store = selectionStore(source);
+    const groups = groupRows(rowView(source), {
+      by: ["g", "r"],
+      ops: { a: sum("a"), b: sum("b") },
+    });
+    const { link } = mounted(
+      [bar(groups.table as unknown as Table, { x: "g", y: ["a", "b"], series: "r" })],
+      { store, channel: "c", lineage },
+      "lasso",
+    );
+    link.brushed(
+      { kind: "series", series: ['[0,{"field":"a","value":"N"}]'] },
+      null,
+      true,
+      "pointer",
+      0,
+    );
+    expect(held(store, "c")).toEqual([0]);
+    link.brushed({ kind: "items", items: ['[0,"b","S","x"]'] }, null, true, "pointer", 0);
+    expect(held(store, "c")).toEqual([3]);
+  });
+
   it("keep grouped bars in their slots while their series are drawn in parts", () => {
     const source = sales();
     const store = selectionStore(source);

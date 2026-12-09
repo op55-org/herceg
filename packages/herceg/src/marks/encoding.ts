@@ -20,6 +20,7 @@ import type {
   LabelLayoutSpec,
   MarkerStyle,
   PartStyle,
+  SeriesPartSpec,
   SeriesStyle,
   SymbolName,
   TrackLabelPlaceSpec,
@@ -205,6 +206,15 @@ export interface Encodings<S extends Schema> {
   size?: Channels<number, S>;
   opacity?: Channels<number, S>;
 }
+
+/**
+ * The channels `K` of a mark of series, whose `color` may also be a part
+ * of its series' pairs (`{ seriesPart: "field" }`, see `SeriesPartSpec`).
+ */
+export type SeriesEncodings<S extends Schema, K extends keyof Encodings<S>> = Pick<
+  Encodings<S>,
+  Exclude<K, "color">
+> & { color?: ColorChannels<S> | SeriesPartSpec };
 
 /** Looks by value: by a field's value, or without `field`, by series (see `StyleMapSpec`). */
 export interface StyleMap<S extends Schema> {

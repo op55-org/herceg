@@ -102,7 +102,7 @@ live.on_pin(lambda pinned: print(pinned))  # clicks with hg.Tooltip(pin="click")
 | --- | --- |
 | `hg.Viewport` | `x`, `y`, `y_right` ranges, None where not zoomed. A pair sets x alone. |
 | `hg.BrushSelection` | Brushed `x` and `y` ranges, a `lasso` outline, and the `panels` it is in. |
-| `hg.ItemSelection`, `hg.SeriesSelection` | Items or series a click selected (`select="items"` or `"series"`), by their keys; set them by keys or by `hg.ItemReference(mark, item)` and `hg.SeriesReference(mark, series)` naming a mark's `id`. `chart.reference_of("series", key)` and `live.reference_of("item", key)` read a key as a reference (None for a mark without an `id`). |
+| `hg.ItemSelection`, `hg.SeriesSelection` | Items or series a click selected (`select="items"` or `"series"`), by their keys; set them by keys or by `hg.ItemReference(mark, item)` and `hg.SeriesReference(mark, series)` naming a mark's `id`, a series of several value columns split by a series column by `hg.SeriesPair(column, value)`. `chart.reference_of("series", key)` and `live.reference_of("item", key)` read a key as a reference (None for a mark without an `id`). |
 | `hg.SelectEvent` | What `on_select` hears: the `selection`, its `phase` (`"preview"` while a brush moves, then `"commit"` or `"cancel"`), `owner`, and the `basis` to write back on. |
 | `hg.ViewportEvent` | One change of view: `scales` changed, every panel's `views` (by panel key, `""` for one panel), `cause` (`"pointer"`, `"wheel"`, `"keyboard"`, `"api"`, `"sync"`, `"data"`, `"options"`), and `panel`. |
 | `hg.ViewEdge` | `scale`, `side`, `domain`, `bound`, `panels`, `cause`. |

@@ -3,7 +3,7 @@
 <script lang="ts">
   import type { Chart as HercegChart, Table } from "herceg";
   import type { Component } from "svelte";
-  import { Bar, Chart, Line, Point, Point3D, Region, Rule, Text } from "../src/index.js";
+  import { Area, Bar, Chart, Line, Point, Point3D, Region, Rule, Text } from "../src/index.js";
 
   let {
     chart = $bindable(null),
@@ -17,6 +17,7 @@
     data: Table;
   } = $props();
   const COMPONENTS: Record<string, Component<never>> = {
+    area: Area as never,
     bar: Bar as never,
     line: Line as never,
     point: Point as never,

@@ -182,9 +182,10 @@ function readingsOf(mark: Mark): Reading[] {
   const f = (name: string) => ["field", spec[name] as string] as const;
   const along = mark.tooltip === "y" ? "y" : "x";
   const across = along === "x" ? "y" : "x";
-  // Several fields on the value axis are a series each, unless a series field splits rows.
+  // Several fields on the value axis are a series each, or with a series
+  // field a series per pair each field's reading is read for.
   const byField = (position: Place, values: readonly string[]): Reading[] =>
-    mark.identity?.field === undefined && values.length > 1
+    (mark.identity?.field === undefined || mark.identity.pairs) && values.length > 1
       ? values.map((name) => ({ id: name, [along]: position, [across]: field(name) }))
       : [{ [along]: position, [across]: field(values[0]!) }];
   // A heatmap's cell: at its field's value, or the span between its edges.
@@ -418,10 +419,21 @@ function brushCondition(
   const [first] = parts;
   const shown = parts.filter((d) => !d.hidden);
   if (!first || shown.length === 0) return false;
-  const ids = new Set(shown.map(({ series }) => sourceOf(series)));
+  // A pair's reading is its value field's, of the rows of its series value.
+  const paired = mark.identity?.pairs !== undefined;
+  const ids = new Set(shown.map(({ series }) => (paired ? series.pair!.field : sourceOf(series))));
   // The field splitting series, given or from the color.
   const seriesField = mark.identity?.field;
   const readings = readingsOf(mark).filter((r) => r.id === undefined || ids.has(r.id));
+  // A field's rows of its hidden pairs leave its reading, where it has any.
+  const pairsOf = (field: string | null | undefined): Expression | undefined => {
+    if (!paired) return undefined;
+    const values = shown.filter((d) => d.series.pair!.field === field);
+    const all = parts.filter((d) => d.series.pair!.field === field);
+    return values.length === all.length
+      ? undefined
+      : ["in", ["field", seriesField!], ...new Set(values.map((d) => d.series.pair!.value))];
+  };
   // What the brush puts on the rows drawn as `d`, read through its panel's scales.
   const condition = (d: Drawn) =>
     any(
@@ -440,6 +452,8 @@ function brushCondition(
             bandValues(model.bands[axis], d.series.places?.[axis], ranged[0], ranged[1]);
           parts.push(within(place, ranged, scale, bands));
         }
+        const pairs = pairsOf(reading.id);
+        if (pairs) parts.push(pairs);
         return all(parts);
       }),
     );
@@ -455,7 +469,7 @@ function brushCondition(
       : [condition(first)];
   const restrictions: Expression[] = [];
   // Series hidden through the legend leave the selection.
-  if (seriesField !== undefined && shown.length < parts.length) {
+  if (seriesField !== undefined && !paired && shown.length < parts.length) {
     restrictions.push(["in", ["field", seriesField], ...ids]);
   }
   const view = viewCondition(mark);

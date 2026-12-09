@@ -13,6 +13,13 @@
 //   field's, or the mark's `label` (a band's two fields, "low–high"). Two
 //   marks of a table naming their series alike, such as a line and the
 //   band around it, list one thing; marks of unrelated tables do not.
+// - `{ table, field }`: pairs of a table's value fields and a category
+//   field's values, the series of a mark of several value fields split by
+//   a series field (`y: ["revenue", "cost"], series: "region"`), each
+//   standing for its pair, `["revenue","North"]`, unless its color names
+//   one part of it: the series field (`{ field }`'s value, which every
+//   North series shares), or with `seriesPart: "field"`, the value field
+//   (`{ table }`'s value).
 // - `{ scale }`: a scale of the chart's `scales`. Marks reading it join its
 //   values from any source, by value; a scale of each panel's own
 //   (`scope: "panel"`) is `{ scale, panel }` (the feature compiler resolves
@@ -34,16 +41,20 @@
 // from a category of that name ("null" or the missing text).
 // Identity keys are JSON, scope first, then the value:
 // `{"field":"region","value":"eu"}`, `{"table":"data","value":"p99"}`,
+// `{"table":"data","field":"region","value":["p99","eu"]}`,
 // `{"scale":"region","value":"eu"}`. They name legend entries, which hide
 // and show every series of their identity. Series keys (`seriesKey`) stay
 // the identity of what is drawn: geometry buffers, inspection, and the
 // keyboard never confuse two marks drawing the same value.
 
 import type { Table } from "../data/table.ts";
+import type { PairPart } from "../marks/mark.ts";
+import type { SeriesPair } from "../spec/state.ts";
 
 export type IdentityScope =
   | { readonly field: string }
   | { readonly table: TableName }
+  | { readonly table: TableName; readonly field: string }
   | { readonly scale: string; readonly panel?: string };
 
 /**
@@ -66,6 +77,30 @@ export function identityKey(scope: IdentityScope, value: string | null): string 
 /** The key of `value` in the scope `prefix` starts (null: the missing category). */
 export function identityOf(prefix: string, value: string | null): string {
   return `${prefix}${JSON.stringify(value)}}`;
+}
+
+/**
+ * What a mark's pairs of value fields and series values stand for (see
+ * `MarkSources.pairs`): the prefixes of the scopes of their pairs
+ * (`{ table, field }`), of their value fields (`{ table }`), and of their
+ * series field's values (`{ field }`), and which their colors and legend
+ * entries (`color`) and their slots in bands (`slot`) follow.
+ */
+export interface Pairing {
+  readonly color: PairPart;
+  readonly slot: PairPart;
+  readonly pair: string;
+  readonly field: string;
+  readonly series: string;
+}
+
+/** The identity key of `pair`'s `part` in `pairing`: the pair, its value field, or its series value. */
+export function pairIdentity(pairing: Pairing, part: PairPart, pair: SeriesPair): string {
+  return part === "pair"
+    ? `${pairing.pair}${JSON.stringify([pair.field, pair.value])}}`
+    : part === "field"
+      ? identityOf(pairing.field, pair.field)
+      : identityOf(pairing.series, pair.value);
 }
 
 /**

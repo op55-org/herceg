@@ -11,6 +11,7 @@ import type {
   AreaLabelsSpec,
   AxisTitleSpec,
   BarLabelsSpec,
+  BarStackSpec,
   ChannelsSpec,
   ContinuitySpec,
   EncodingsSpec,
@@ -24,6 +25,7 @@ import type {
   NameSpec,
   RowChannelsSpec,
   RuleLabelSpec,
+  SeriesColorSpec,
   SeriesLabelsSpec,
   StackSpec,
   SymbolName,
@@ -1717,7 +1719,7 @@ export interface LineSpec extends SeriesBase, SeriesTooltip, RowItems {
    * rows (a field other than the series', a condition) changes the line's
    * look along its series (style runs).
    */
-  encode?: Pick<EncodingsSpec, "color" | "stroke" | "dash" | "strokeWidth" | "opacity">;
+  encode?: Pick<EncodingsSpec, "stroke" | "dash" | "strokeWidth" | "opacity"> & SeriesColorSpec;
   /** Looks by series (`by`) and the markers' look. */
   style?: Pick<MarkStyleSpec, "by" | "marker">;
   /** A marker at each observation drawn: a circle (`true`) or the shape named. */
@@ -1762,7 +1764,7 @@ interface AreaStyle extends SeriesBase, RowItems {
    * other than the series', a condition) changes the area's look along its
    * series (style runs), outside stacks.
    */
-  encode?: Pick<EncodingsSpec, "color" | "fill" | "stroke" | "opacity">;
+  encode?: Pick<EncodingsSpec, "fill" | "stroke" | "opacity"> & SeriesColorSpec;
   /** Looks by series (`by`) and the markers' look. */
   style?: Pick<MarkStyleSpec, "by" | "marker">;
   /**
@@ -2108,8 +2110,12 @@ export interface BarSpec extends SeriesBase, SeriesTooltip, RowItems {
    * neither, and a `color` field then colors each bar.
    */
   series?: Field | false;
-  /** Pile series up at each position. */
-  stack?: BarStack;
+  /**
+   * Pile series up at each position: `true` (signed), "fill" (shares of
+   * each position's total), or their parts, with what each stack holds
+   * (`{ offset, groupBy }`).
+   */
+  stack?: BarStack | BarStackSpec;
   /**
    * On a category axis, where the bars stand in each band beside other
    * marks' (see `Dodge`): series side by side in a slot of their own by
@@ -2150,7 +2156,7 @@ export interface BarSpec extends SeriesBase, SeriesTooltip, RowItems {
    */
   color?: string;
   /** Channels per bar: color, fill, stroke, strokeWidth, and opacity. */
-  encode?: Pick<EncodingsSpec, "color" | "fill" | "stroke" | "strokeWidth" | "opacity">;
+  encode?: Pick<EncodingsSpec, "fill" | "stroke" | "strokeWidth" | "opacity"> & SeriesColorSpec;
   /** Looks by value: by series, or with `field`, by each bar's value. */
   style?: Pick<MarkStyleSpec, "by">;
   label?: NameSpec;

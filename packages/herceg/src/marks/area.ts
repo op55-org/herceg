@@ -6,6 +6,8 @@ import type { Breaks } from "../lod/m4.ts";
 import type { Polyline } from "../lod/polyline.ts";
 import { asksFeatures, type MarkFeatures } from "../model/features.ts";
 import type { AreaGeometry, Geometry } from "../scene/scene.ts";
+import type { StackGroup } from "../spec/encoding.ts";
+import { ChartError } from "../spec/errors.ts";
 import type {
   AreaSpec,
   AreaStack,
@@ -26,10 +28,10 @@ import type {
   Condition,
   Continuity,
   CssColor,
-  Encodings,
   FieldCoordinate,
   ItemKeyed,
   MarkStyle,
+  SeriesEncodings,
   SeriesName,
 } from "./encoding.ts";
 import { definedFields } from "./line.ts";
@@ -43,6 +45,7 @@ import {
   categoryBands,
   categoryIndices,
   checkItemKey,
+  checkOption,
   type Dodging,
   type Frame,
   frozen,
@@ -55,6 +58,7 @@ import {
   ownColor,
   type Palette,
   painted,
+  pairsOf,
   requireField,
   SeriesSplitter,
   seriesOf,
@@ -141,7 +145,7 @@ interface AreaCommon<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
    * other than the series', a condition) changes the area's look along its
    * series, whose positions must then ascend, and not in a stack.
    */
-  encode?: Pick<Encodings<S>, "color" | "fill" | "stroke" | "opacity">;
+  encode?: SeriesEncodings<S, "color" | "fill" | "stroke" | "opacity">;
   /** Looks by series (`by`), and the markers' look. */
   style?: Pick<MarkStyle<S>, "by" | "marker">;
   /**
@@ -275,18 +279,27 @@ interface Stacking {
   order: StackOrder | undefined;
   gaps: StackGaps | undefined;
   support: StackSupport | undefined;
+  /** What one stack of several value fields' pairs with a series field's values holds. */
+  groupBy: StackGroup | undefined;
 }
 
 /** A `stack` option's parts: `true` and modes are the short forms of `{ offset }`. */
 export function stackingOf(stack: AreaStack | StackSpec | Frozen<StackSpec> | undefined): Stacking {
   if (typeof stack !== "object" || stack === null)
-    return { mode: stack, order: undefined, gaps: undefined, support: undefined };
+    return {
+      mode: stack,
+      order: undefined,
+      gaps: undefined,
+      support: undefined,
+      groupBy: undefined,
+    };
   const offset = stack.offset;
   return {
     mode: offset === undefined || offset === "zero" ? true : offset,
     order: stack.order,
     gaps: stack.gaps as StackGaps | undefined,
     support: stack.support as StackSupport | undefined,
+    groupBy: stack.groupBy,
   };
 }
 
@@ -371,9 +384,14 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
   // Missing positions can be kept in one copy and absent in another.
   // Separate caches keep their buffers alive without restacking each frame.
   #missingStack: RowStack | undefined;
-  #missingUnion: UnionStack | undefined;
-  /** Series of a series field stack on the positions of all of them. */
-  readonly #union: UnionStack | undefined;
+  /**
+   * Series of a series field stack on the positions of all of them, in
+   * stacks by key: one, or one per value field for pairs stacked by field
+   * (`stack.groupBy`), and apart where a chart keeps rows missing a band.
+   */
+  readonly #unions = new Map<string, UnionStack>();
+  /** Whether the series stack in union stacks: series of a series field, but pairs stacked by series value. */
+  readonly #unioned: boolean;
   /** Owned panel buffers, keyed by the chart's facet planner. */
   readonly #panelStacks = new WeakMap<
     object,
@@ -384,7 +402,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
       positions: NumericArray | undefined;
       tops: Float64Array[];
       bases: Float64Array[];
-      totals: Float64Array | undefined;
+      totals: Float64Array[] | undefined;
       edges: (LayerEdges | undefined)[][];
       orders: number[][];
       rules: StackRules | undefined;
@@ -452,15 +470,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
           spec.label,
         );
     } else {
-      const roles = rolesOf(
-        table,
-        "area",
-        fields.x!,
-        fields.y!,
-        spec.orient,
-        series,
-        spec.series === undefined,
-      );
+      const roles = rolesOf(table, "area", fields.x!, fields.y!, spec.orient);
       this.#roles = roles;
       // Areas over categories run in band order, which their series sort by.
       const position = roles.banded ? undefined : roles.position;
@@ -471,15 +481,49 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
         series,
         spec.label,
       );
-      if (this.#stacking.mode && series !== undefined)
-        this.#union = new UnionStack(this.#stacking.mode, this.#stacking.order);
     }
+    const paired = !edges && series !== undefined && this.#roles.values.length > 1;
+    const axis = this.#roles.orient === "x" ? "y" : "x";
+    const { groupBy } = this.#stacking;
+    if (groupBy !== undefined) {
+      checkOption(
+        groupBy === "field" || groupBy === "series",
+        "area",
+        "stack.groupBy",
+        '"field" or "series"',
+        groupBy,
+      );
+      if (!paired)
+        throw new ChartError({
+          code: "invalid-option",
+          path: "stack.groupBy",
+          message: `area stack.groupBy: stacks the series of several ${axis} fields split by a series field apart; give both, or drop groupBy`,
+        });
+      // A series value's fields share its rows, and stack row by row.
+      if (
+        groupBy === "series" &&
+        (this.#stacking.mode === "center" ||
+          this.#stacking.mode === "wiggle" ||
+          this.#stacking.order === "inside-out")
+      )
+        throw new ChartError({
+          code: "invalid-option",
+          path: "stack.groupBy",
+          message:
+            'area stack.groupBy: "series" stacks each series value\'s fields apart, row by row, and streams and the inside-out order lay out one stack; give offset "zero" or "fill", or groupBy "field"',
+        });
+    }
+    this.#unioned = !!this.#stacking.mode && series !== undefined && groupBy !== "series";
     for (const option of ["gaps", "support"] as const)
       if (this.#stacking[option] !== undefined && series === undefined)
         throw new Error(
           `area stack.${option}: for stacks by a series field; give series, or drop ${option}`,
         );
-    this.identity = { field: series, values: this.#roles.values };
+    this.identity = {
+      field: series,
+      values: this.#roles.values,
+      pairs: pairsOf(spec, "area", axis, edges ? undefined : series, this.#roles.values),
+    };
     // A band's two fields bound one item.
     this.wide = !edges && this.#roles.values.length > 1;
     const group = dodgeGroup(spec.dodge, "area");
@@ -574,7 +618,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
       series = buildSeries(table, this.#split.sources(context), positions, key, palette, fill);
       // A stack's layers are the rows `where` keeps from the first to the
       // last along x; a series it leaves out wholly is no layer, nor series.
-      const layer = this.#union && this.#features?.layer;
+      const layer = this.#unioned && this.#features?.layer;
       if (layer)
         series = series.flatMap((s) => {
           const rows = layer(s.rows!, s.sorted ? undefined : s.x);
@@ -652,27 +696,31 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     places: object | undefined,
     missing: boolean,
   ): void {
-    if (this.#union) {
-      if (missing)
-        this.#missingUnion ??= new UnionStack(this.#stacking.mode!, this.#stacking.order);
-      const union = missing ? this.#missingUnion! : this.#union;
+    if (this.#unioned) {
       // Rows facets split into panels stack within their panel
-      // (stackPanels), and an empty table has nothing to stack: the stack
-      // of the whole table lets go of its buffers.
+      // (stackPanels), and an empty table has nothing to stack: the stacks
+      // of the whole table let go of their buffers.
       if (split || series.length === 0) {
-        union.clear();
+        for (const union of this.#unions.values()) union.clear();
         return;
       }
-      const stack = union.update(
-        stackedRows(this.rows()),
-        positions,
-        series[0]!.values,
-        layersOf(series, hidden),
-        this.#rules(),
-        places,
-      );
-      for (const s of series) s.stackTotals = stack.totals;
-      this.#place(series, stack.tops, stack.bases, stack.edges);
+      for (const [key, stack] of this.#stacksOf(series)) {
+        const union = this.#unions.get(`${+missing}${key}`) ?? this.#newUnion(`${+missing}${key}`);
+        const columns = this.#columnsOf(stack);
+        const out = union.update(
+          stackedRows(this.rows()),
+          positions,
+          columns.values,
+          layersOf(stack, hidden, undefined, undefined, columns.of),
+          this.#rules(),
+          places,
+        );
+        for (const s of stack) s.stackTotals = out.totals;
+        this.#place(stack, out.tops, out.bases, out.edges, columns.of);
+      }
+    } else if (this.#stacking.groupBy === "series") {
+      // Stacks row by row (of shares, or signed) are the same within panels.
+      this.#stackFieldsByRow(series, positions, hidden, places, missing);
     } else if (this.#stacking.mode) {
       if (split && typeof this.#stacking.mode === "string") return;
       // Hidden layers drop out of the stack, so the layers above settle down.
@@ -718,21 +766,131 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
   }
 
   /**
-   * Gives a series field's stacked layers their rows' tops and bases, and
-   * their edges; the bottom shown layer stands on zero.
+   * Gives a series field's stacked layers their rows' tops and bases, from
+   * the arrays of the value column each reads (`columnOf`), and their
+   * edges; the bottom shown layer stands on zero.
    */
   #place(
     series: readonly Series[],
-    tops: Float64Array,
-    bases: Float64Array,
+    tops: readonly Float64Array[],
+    bases: readonly Float64Array[],
     edges: readonly (LayerEdges | undefined)[],
+    columnOf: (s: Series) => number,
   ): void {
     let first = true;
     series.forEach((s, i) => {
       s.edges = edges[i];
-      this.#stand(s, tops, first && s.edges && this.#stacking.mode === true ? undefined : bases);
+      const column = columnOf(s);
+      const base = first && s.edges && this.#stacking.mode === true ? undefined : bases[column];
+      this.#stand(s, tops[column]!, base);
       if (s.edges) first = false;
     });
+  }
+
+  /**
+   * The union stacks of `series`, by key: every series in one, or pairs
+   * stacked by field, each value field's in one of its own.
+   */
+  #stacksOf(series: Series[]): Map<string, Series[]> {
+    if (this.#stacking.groupBy !== "field") return new Map([["", series]]);
+    const out = new Map<string, Series[]>();
+    for (const s of series) out.set(s.pair!.field, [...(out.get(s.pair!.field) ?? []), s]);
+    return out;
+  }
+
+  /**
+   * The places of `series`, in the order drawn, by the stack each stands
+   * in: one, or for pairs stacked apart, one per value field or series value.
+   */
+  #stackPlaces(series: readonly Series[]): number[][] {
+    const { groupBy } = this.#stacking;
+    if (groupBy === undefined) return [series.map((_, i) => i)];
+    const out = new Map<string, number[]>();
+    series.forEach((s, i) => {
+      const key = groupBy === "field" ? s.pair!.field : JSON.stringify(s.pair!.value);
+      out.set(key, [...(out.get(key) ?? []), i]);
+    });
+    return [...out.values()];
+  }
+
+  #newUnion(key: string): UnionStack {
+    const union = new UnionStack(this.#stacking.mode, this.#stacking.order);
+    this.#unions.set(key, union);
+    return union;
+  }
+
+  /**
+   * The value columns a stack of `series` reads, and which each series
+   * reads: every value field's, for a stack of pairs of several; else one.
+   */
+  #columnsOf(series: readonly Series[]): {
+    values: NumericArray[];
+    of: (s: Series) => number;
+  } {
+    const fields = [...new Set(series.map((s) => s.field!))];
+    return {
+      values: fields.map((field) => this.table.numbers(field as never)),
+      of: (s) => (fields.length > 1 ? fields.indexOf(s.field!) : 0),
+    };
+  }
+
+  /**
+   * Stacks pairs by series value: each series value's value fields at each
+   * of its rows, as fields of wide data stack, through a stack of every row
+   * whose layers are the value fields. A pair hidden leaves its field's
+   * values at its series value's rows out of the stack.
+   */
+  #stackFieldsByRow(
+    series: Series[],
+    positions: NumericArray,
+    hidden: ReadonlySet<string>,
+    places: object | undefined,
+    missing: boolean,
+  ): void {
+    const fields = this.#roles.values;
+    const values = fields.map((field) => {
+      const column = this.table.numbers(field as never);
+      const of = series.filter((s) => s.pair!.field === field);
+      const gone = of.filter((s) => hidden.has(s.key));
+      if (gone.length === 0) return column;
+      if (gone.length === of.length) return undefined;
+      // Missing values count as zero and draw nothing, as hidden layers do.
+      const masked = Float64Array.from(column);
+      for (const s of gone) for (let k = 0; k < s.length; k++) masked[rowOf(s, k)] = Number.NaN;
+      return masked;
+    });
+    const rows = this.rows();
+    const offset = typeof this.#stacking.mode === "string";
+    const viewed = rows.view && offset;
+    // Offsets take only the rows the series values' stacks hold, where
+    // others are left: those `where` keeps, and none of no series value.
+    let keptRows: Uint32Array | undefined;
+    if (offset) {
+      const parts = series
+        .filter((s) => s.pair!.field === fields[0])
+        .map((s) => this.#features?.kept?.(s) ?? s.rows!.subarray(0, s.length));
+      const held = parts.reduce((count, part) => count + part.length, 0);
+      if (held < (viewed ? rows.positions!.length : this.table.length))
+        keptRows = Uint32Array.from(parts.flatMap((part) => [...part])).sort();
+    }
+    if (missing) this.#missingStack ??= this.#newStack();
+    const stack = missing ? this.#missingStack! : this.#stack;
+    const layers = stack.update(
+      viewed ? stackedRows(rows) : this.table,
+      values,
+      series.map((s) => Number(!hidden.has(s.key))).join(""),
+      this.#roles.banded && offset
+        ? Float64Array.from(positions, (p) => (p < 0 ? Number.NaN : p))
+        : positions,
+      places,
+      keptRows ?? (viewed ? rows.positions : undefined),
+    );
+    for (const s of series) {
+      const f = fields.indexOf(s.field!);
+      s.stackIndex = f;
+      s.stackTotals = layers.totals;
+      this.#stand(s, layers.tops[f]!, layers.bases[f]);
+    }
   }
 
   xExtent(series: readonly Series[], log: boolean, breaks?: Breaks) {
@@ -794,14 +952,24 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     scope: object = panels[0]?.[0]?.rows ?? panels,
   ): void {
     const { table } = this;
-    if (!this.#union && typeof this.#stacking.mode !== "string") return;
+    // Stacks row by row of signed values, or of pairs by series value, are the same within panels.
+    if (
+      (!this.#unioned && typeof this.#stacking.mode !== "string") ||
+      this.#stacking.groupBy === "series"
+    )
+      return;
     const first = panels.find((series) => series.length > 0)?.[0];
     const positions = first?.[this.#roles.orient];
     const signature = panels
       .map((series) => series.map((s) => Number(!hidden.has(s.key))).join(""))
       .join(";");
     const rows = panels.flatMap((series) => series.map((s) => s.rows));
-    const rules = this.#union && this.#rules();
+    const rules = this.#unioned ? this.#rules() : undefined;
+    const fields = this.#roles.values;
+    // A field's rows keep their tops and bases in arrays of its own; a stack its totals.
+    const fieldOf = (s: Series) => (s.pair ? fields.indexOf(s.pair.field) : 0);
+    const totalsOf = (s: Series) =>
+      this.#stacking.groupBy === "field" ? fields.indexOf(s.pair!.field) : 0;
     let stacks = this.#panelStacks.get(scope);
     const kept =
       stacks &&
@@ -814,8 +982,10 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     if (!kept) {
       // Failed computations must not leave a valid cache over partially written buffers.
       this.#panelStacks.delete(scope);
-      const count = this.#union ? 1 : this.#roles.values.length;
-      if (!stacks || stacks.tops[0]?.length !== table.length) {
+      const paired = this.identity.pairs !== undefined;
+      const count = this.#unioned && !paired ? 1 : fields.length;
+      const sums = this.#stacking.groupBy === "field" ? fields.length : 1;
+      if (!stacks || stacks.tops[0]?.length !== table.length || stacks.tops.length !== count) {
         stacks = {
           version: -1,
           signature,
@@ -823,7 +993,10 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
           positions,
           tops: Array.from({ length: count }, () => new Float64Array(table.length)),
           bases: Array.from({ length: count }, () => new Float64Array(table.length)),
-          totals: this.#stacking.mode === "fill" ? new Float64Array(table.length) : undefined,
+          totals:
+            this.#stacking.mode === "fill"
+              ? Array.from({ length: sums }, () => new Float64Array(table.length))
+              : undefined,
           edges: [],
           orders: [],
           rules,
@@ -831,23 +1004,32 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
       }
       for (const top of stacks.tops) top.fill(Number.NaN);
       for (const base of stacks.bases) base.fill(Number.NaN);
-      stacks.totals?.fill(Number.NaN);
-      if (this.#union) {
+      for (const totals of stacks.totals ?? []) totals.fill(Number.NaN);
+      if (this.#unioned) {
         const x = positions ?? table.numbers(this.#roles.position as never);
-        const y = table.numbers(this.#split!.yFields[0] as never);
-        stacks.edges = panels.map((series) =>
-          UnionStack.once(
-            x,
-            y,
-            layersOf(series, hidden, this.#features?.layer, x),
-            rules!,
-            stacks!.tops[0]!,
-            stacks!.bases[0]!,
-            this.#stacking.mode,
-            this.#stacking.order,
-            stacks!.totals,
-          ),
-        );
+        stacks.edges = panels.map((series) => {
+          const edges: (LayerEdges | undefined)[] = [];
+          for (const stack of this.#stacksOf([...series]).values()) {
+            const columns = this.#columnsOf(stack);
+            // The arrays of the stack's value columns, in its columns' order.
+            const own = [...new Set(stack.map(fieldOf))];
+            const out = UnionStack.once(
+              x,
+              columns.values,
+              layersOf(stack, hidden, this.#features?.layer, x, columns.of),
+              rules!,
+              own.map((f) => stacks!.tops[f]!),
+              own.map((f) => stacks!.bases[f]!),
+              this.#stacking.mode,
+              this.#stacking.order,
+              stacks!.totals?.[totalsOf(stack[0]!)],
+            );
+            stack.forEach((s, i) => {
+              edges[series.indexOf(s)] = out[i];
+            });
+          }
+          return edges;
+        });
       } else {
         for (const [p, series] of panels.entries()) {
           const source = series[0];
@@ -868,7 +1050,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
             this.#stacking.mode!,
             this.#stacking.order,
             source[this.#roles.orient],
-            stacks.totals,
+            stacks.totals?.[0],
             "area stack",
             kept ?? source.rows,
           );
@@ -878,8 +1060,9 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
       this.#panelStacks.set(scope, stacks);
     }
     panels.forEach((series, p) => {
-      for (const s of series) s.stackTotals = stacks!.totals;
-      if (this.#union) this.#place(series, stacks!.tops[0]!, stacks!.bases[0]!, stacks!.edges[p]!);
+      for (const s of series) s.stackTotals = stacks!.totals?.[totalsOf(s)];
+      if (this.#unioned)
+        this.#place(series, stacks!.tops, stacks!.bases, stacks!.edges[p]!, fieldOf);
       else
         series.forEach((s, l) => {
           s.stackIndex = stacks!.orders[p]!.indexOf(l);
@@ -955,36 +1138,40 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     // layer is straight, so shared edges still match.
     // A stack's layers curve together; bands of a series field each alone,
     // as do parts of a stack's layers (a selection's), which share no edges.
+    // Pairs stacked apart (`stack.groupBy`) curve a stack at a time.
     const together = stacked && !series.some((s) => s.whole);
-    const groups = together ? [drawn] : drawn.map((s) => [s]);
+    const groups = together ? this.#stackPlaces(visible) : drawn.map((_, i) => [i]);
     const rows =
       spec.curve === "monotone" && layered && drawn[0] && !log
-        ? groups.map((group) => curveRows(group[0]!, view))
+        ? groups.map((group) => curveRows(drawn[group[0]!]!, view))
         : undefined;
     if (rows) {
       // Charts that animate changed values curve the layers between two scenes alike.
       const curve = frame.keyed ? curveLayers : undefined;
-      let i = 0;
-      return groups.flatMap((group, g) => {
-        const layers = group.map((s) => ({ series: s, top: s.y, bottom: s.y0 }));
+      // Each drawn series' edges and rows, by its place among them.
+      const edgesOf: { upper: Polyline; lower: Polyline }[] = [];
+      const rowsOf: [number, number][] = [];
+      groups.forEach((group, g) => {
+        const first = drawn[group[0]!]!;
+        const layers = group.map((i) => ({
+          series: drawn[i]!,
+          top: drawn[i]!.y,
+          bottom: drawn[i]!.y0,
+        }));
         // A band whose looks change along it keeps the points where they do.
-        const runs = stacked ? undefined : group[0]!.features?.runs;
+        const runs = stacked ? undefined : first.features?.runs;
         const kept = group.map((_, k) => (k === 0 && runs ? [] : undefined));
-        const edges = traceCurvedLayers(
-          layers,
-          view,
-          rows[g]!,
-          together,
-          runs?.ends(group[0]!),
-          kept,
-        );
-        if (runs) runs.kept(group[0]!, kept[0]!);
-        return group.flatMap((s, k) => {
-          const whole = visible[i++]!;
-          s.features?.curved?.(s, view, rows[g]!);
-          const area = { ...this.#area(s, edges[k]!, style, frame), curve, stacked };
-          return dressed(area, whole, frame);
+        const edges = traceCurvedLayers(layers, view, rows[g]!, together, runs?.ends(first), kept);
+        if (runs) runs.kept(first, kept[0]!);
+        group.forEach((i, k) => {
+          edgesOf[i] = edges[k]!;
+          rowsOf[i] = rows[g]!;
         });
+      });
+      return drawn.flatMap((s, i) => {
+        s.features?.curved?.(s, view, rowsOf[i]!);
+        const area = { ...this.#area(s, edgesOf[i]!, style, frame), curve, stacked };
+        return dressed(area, visible[i]!, frame);
       });
     }
     const curve = spec.curve === "monotone" && layered ? "linear" : spec.curve;
@@ -1140,10 +1327,16 @@ function layersOf(
   hidden: ReadonlySet<string>,
   layer?: MarkFeatures["layer"],
   x?: NumericArray,
+  columnOf?: (s: Series) => number,
 ): StackLayer[] {
   return series.map((s) => {
     const rows = layer ? layer(s.rows!, x) : s.rows!;
-    return { name: s.key, rows: rows ?? s.rows!, shown: !hidden.has(s.key) && rows !== undefined };
+    return {
+      name: s.key,
+      rows: rows ?? s.rows!,
+      shown: !hidden.has(s.key) && rows !== undefined,
+      column: columnOf?.(s),
+    };
   });
 }
 

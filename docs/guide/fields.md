@@ -427,7 +427,8 @@ A series is named, in order, by:
    "p99"]` names "Median" and "99th percentile"); a box plot's or a
    histogram's, the field it summarizes.
 3. Its series value through the series field's display, for long data
-   (`series: "service"` names "Public API").
+   (`series: "service"` names "Public API"); with several value fields
+   too, both, the value field's label first ("Revenue, North").
 
 A series mark's `label` takes parts:
 
@@ -435,7 +436,7 @@ A series mark's `label` takes parts:
 | --- | --- |
 | `"text"` | Itself. |
 | `{ series: true }` | The series' default name. |
-| `{ field }` | A field constant within each series, through its display: the mark's series field, or for lines and areas, its color field. |
+| `{ field }` | A field constant within each series, through its display: the mark's series field (a pair's series value alone), or for lines and areas, its color field. |
 | `{ label }` | A field's label, its name without one. |
 
 ```ts

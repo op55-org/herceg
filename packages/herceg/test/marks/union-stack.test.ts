@@ -130,7 +130,7 @@ function check<S extends Schema>(
     const edges = stack.edges[i];
     if (!layer.shown) {
       expect(edges).toBeUndefined();
-      for (const row of layer.rows) expect(stack.tops[row]).toBeNaN();
+      for (const row of layer.rows) expect(stack.tops[0]![row]).toBeNaN();
       return;
     }
     expect(Array.from(edges!.x)).toEqual(want.union);
@@ -139,11 +139,11 @@ function check<S extends Schema>(
     else expect(Array.from(edges!.bottom!)).toEqual(want.bottoms[l]);
     l++;
     for (const row of layer.rows) {
-      expect(stack.tops[row]).toBe(want.rowTops.get(row) ?? Number.NaN);
-      expect(stack.bases[row]).toBe(want.rowBases.get(row) ?? Number.NaN);
+      expect(stack.tops[0]![row]).toBe(want.rowTops.get(row) ?? Number.NaN);
+      expect(stack.bases[0]![row]).toBe(want.rowBases.get(row) ?? Number.NaN);
     }
   });
-  expect(stack.tops.length).toBe(data.length);
+  expect(stack.tops[0]!.length).toBe(data.length);
 }
 
 function stackOf(
@@ -156,7 +156,7 @@ function stackOf(
   const stack = new UnionStack().update(
     data,
     data.numbers("t"),
-    data.numbers("v"),
+    [data.numbers("v")],
     layers,
     rulesOf(rules),
   );
@@ -179,8 +179,8 @@ describe("union stacks", () => {
     expect(Array.from(b!.top)).toEqual([11, 2, 23, 30]);
     expect(Array.from(c!.top)).toEqual([11, 7, 23, 30]);
     // Rows stand where their layer is drawn at them.
-    expect(Array.from(stack.tops)).toEqual([1, 2, 3, 11, 23, 30, 7]);
-    expect(Array.from(stack.bases)).toEqual([0, 0, 0, 1, 3, 0, 2]);
+    expect(Array.from(stack.tops[0]!)).toEqual([1, 2, 3, 11, 23, 30, 7]);
+    expect(Array.from(stack.bases[0]!)).toEqual([0, 0, 0, 1, 3, 0, 2]);
   });
 
   it("interpolate between a layer's rows, and count zero beyond them", () => {
@@ -223,7 +223,7 @@ describe("union stacks", () => {
       );
       expect(Array.from(stack.edges[0]!.top)).toEqual([1, Number.NaN, 3]);
       expect(Array.from(stack.edges[1]!.bottom!)).toEqual([1, 0, 3]);
-      expect(stack.tops[1]).toBeNaN();
+      expect(stack.tops[0]![1]).toBeNaN();
     }
     // An interpolation from or to a missing value is missing too.
     const { stack } = stackOf(
@@ -247,7 +247,7 @@ describe("union stacks", () => {
     expect(Array.from(b!.top)).toEqual([11, 12, 14, 14, 13]);
     // c's second row there is missing; its third has a value.
     expect(Array.from(c!.top)).toEqual([11, 112, Number.NaN, 314, 13]);
-    expect([stack.tops[1], stack.tops[2], stack.tops[5]]).toEqual([2, 4, 12]);
+    expect([stack.tops[0]![1], stack.tops[0]![2], stack.tops[0]![5]]).toEqual([2, 4, 12]);
   });
 
   it("stack rows whose x does not ascend in x order, leaving the series' rows alone", () => {
@@ -261,7 +261,7 @@ describe("union stacks", () => {
       expect(Array.from(layers[0]!.rows)).toEqual([0, 1, 2, 3]);
       expect(Array.from(stack.edges[1]!.top)).toEqual([11, 22, 33]);
       // The row without x is not stacked.
-      expect(stack.tops[2]).toBeNaN();
+      expect(stack.tops[0]![2]).toBeNaN();
     }
   });
 
@@ -305,12 +305,12 @@ describe("union stacks", () => {
         Number.NaN,
       ]);
       // Rows there have no top or base.
-      expect([stack.tops[0], stack.bases[0], stack.tops[6], stack.bases[6]]).toEqual([
-        Number.NaN,
-        Number.NaN,
-        Number.NaN,
-        Number.NaN,
-      ]);
+      expect([
+        stack.tops[0]![0],
+        stack.bases[0]![0],
+        stack.tops[0]![6],
+        stack.bases[0]![6],
+      ]).toEqual([Number.NaN, Number.NaN, Number.NaN, Number.NaN]);
     }
   });
 
@@ -333,7 +333,7 @@ describe("union stacks", () => {
     expect(Array.from(a!.x)).toEqual([0, 1, 1, 2, 3, 4]);
     expect(Array.from(a!.top)).toEqual([1, 2, Number.NaN, Number.NaN, 3, 4]);
     expect(Array.from(b!.top)).toEqual([11, 22, Number.NaN, Number.NaN, 43, 54]);
-    expect([stack.tops[6], stack.bases[6]]).toEqual([Number.NaN, Number.NaN]);
+    expect([stack.tops[0]![6], stack.bases[0]![6]]).toEqual([Number.NaN, Number.NaN]);
     // Runs that end at one position and go on at the next leave an entry
     // with no edges after the first, at its x.
     const w = [1, 2, 3, 4, 10, 20, 40, 50];
@@ -358,7 +358,7 @@ describe("union stacks", () => {
       const out = new UnionStack(offset).update(
         data,
         data.numbers("t"),
-        data.numbers("v"),
+        [data.numbers("v")],
         layersOf(data),
         { gaps: "zero", support: "intersection" },
       );
@@ -371,7 +371,7 @@ describe("union stacks", () => {
         ]);
         expect(Number.isFinite(edges!.top[1]!) && Number.isFinite(edges!.bottom![2]!)).toBe(true);
       }
-      expect([out.tops[0], out.bases[3]]).toEqual([Number.NaN, Number.NaN]);
+      expect([out.tops[0]![0], out.bases[0]![3]]).toEqual([Number.NaN, Number.NaN]);
     },
   );
 
@@ -408,7 +408,13 @@ describe("union stacks", () => {
     const stack = new UnionStack();
     const update = () => {
       const layers = layersOf(data, hidden);
-      const out = stack.update(data, data.numbers("t"), data.numbers("v"), layers, rulesOf(rules));
+      const out = stack.update(
+        data,
+        data.numbers("t"),
+        [data.numbers("v")],
+        layers,
+        rulesOf(rules),
+      );
       check(data, out, layers, rules);
       return out;
     };
@@ -489,7 +495,7 @@ describe("union stacks", () => {
           s: Array.from({ length: count }, () => "abc"[Math.floor(random() * 3)]!),
         });
         const layers = layersOf(t);
-        check(t, stack.update(t, t.numbers("t"), t.numbers("v"), layers, rules), layers, rules);
+        check(t, stack.update(t, t.numbers("t"), [t.numbers("v")], layers, rules), layers, rules);
       }
     }
   });
@@ -515,7 +521,8 @@ describe("union stacks", () => {
           return typeof value === "function" ? value.bind(target) : value;
         },
       });
-    const update = () => stack.update(t, x(), t.numbers("v"), layersOf(t), rulesOf("interpolate"));
+    const update = () =>
+      stack.update(t, x(), [t.numbers("v")], layersOf(t), rulesOf("interpolate"));
     update();
     t.append({ t: [n / 2 - 5.5], v: [3], s: ["a"] });
     reads = 0;
@@ -536,7 +543,7 @@ describe("union stacks", () => {
     );
     const stack = new UnionStack();
     const update = () =>
-      stack.update(data, data.numbers("t"), data.numbers("v"), layersOf(data), rulesOf("zero"));
+      stack.update(data, data.numbers("t"), [data.numbers("v")], layersOf(data), rulesOf("zero"));
     update();
     const before = stack.byteLength;
     data.dropFirst(5900);
@@ -552,7 +559,7 @@ describe("union stacks", () => {
     const data = table(rows(0, 200), { maxRows: 200 });
     const stack = new UnionStack();
     const update = () =>
-      stack.update(data, data.numbers("t"), data.numbers("v"), layersOf(data), rulesOf("zero"));
+      stack.update(data, data.numbers("t"), [data.numbers("v")], layersOf(data), rulesOf("zero"));
     const before = update().edges[1]!.top.buffer;
     data.append(rows(100, 2));
     const after = update();
@@ -564,7 +571,7 @@ describe("union stacks", () => {
     const data = table({ t: [2, 0, 1, 1, 0], v: [3, 1, 2, 20, 10], s: category([..."aaabb"]) });
     const stack = new UnionStack();
     const update = () =>
-      stack.update(data, data.numbers("t"), data.numbers("v"), layersOf(data), rulesOf("zero"));
+      stack.update(data, data.numbers("t"), [data.numbers("v")], layersOf(data), rulesOf("zero"));
     update();
     const sort = vi.spyOn(Uint32Array.prototype, "sort");
     try {
@@ -586,7 +593,7 @@ describe("union stacks", () => {
     });
     const stack = new UnionStack();
     const update = () =>
-      stack.update(data, data.numbers("t"), data.numbers("v"), layersOf(data), rulesOf("zero"));
+      stack.update(data, data.numbers("t"), [data.numbers("v")], layersOf(data), rulesOf("zero"));
     const out = update();
     expect(Array.from(out.edges[0]!.positionOrder!)).toEqual([1, 2, 0]);
     expect(out.edges[1]!.positionOrder).toBeUndefined();
@@ -606,7 +613,7 @@ describe("union stacks", () => {
     });
     const stack = new UnionStack();
     const update = () =>
-      stack.update(data, data.numbers("t"), data.numbers("v"), layersOf(data), rulesOf("zero"));
+      stack.update(data, data.numbers("t"), [data.numbers("v")], layersOf(data), rulesOf("zero"));
     const before = update().edges[3]!.top.buffer;
     data.set("v", 10, 100);
     const after = update();
@@ -635,7 +642,7 @@ describe("union stacks", () => {
         const state = stack.update(
           data,
           data.numbers("t"),
-          data.numbers("v"),
+          [data.numbers("v")],
           layersOf(data),
           rulesOf("zero"),
         );

@@ -53,7 +53,7 @@ Most marks take these; where only some do, the row says which, and
 
 | Option | Means |
 | --- | --- |
-| `x`, `y` | Fields placed along the axes. Several value fields (`y: ["p50", "p99"]`) draw a series each. |
+| `x`, `y` | Fields placed along the axes. Several value fields (`y: ["p50", "p99"]`) draw a series each; with a `series` field, a series per value field and series value ([below](#value-fields-split-by-a-series-field)). |
 | `series` | A category field: a series per value (long format). `false` for none. |
 | `color` | A category field through the chart's color scale, which splits series as `series` does unless `series` is given, or a CSS color (see [Styling](styling.md#colors)). |
 | `stroke`, `fill`, `strokeWidth`, `dash`, `opacity`, `fillOpacity`, `strokeOpacity` | Constant paint; `stroke` and `fill` win over `color`. `opacity` is the whole mark's. |
@@ -102,6 +102,68 @@ as does an annotation placed by constants alone: it reads no rows to name.
 `":"`, `"-."`. String patterns are `[3.7, 1.6]`, `[1, 1.65]`, and
 `[6.4, 1.6, 1, 1.6]` times the stroke width; arrays stay in CSS pixels.
 `line(t, { x, y, strokeWidth: 2, dash: "--" })` draws `[7.4, 3.2]`.
+
+### Value fields split by a series field
+
+A line, area, or bar of several value fields and a `series` field draws a
+series for each pair of value field and series value: revenue and cost by
+region are four series, named "Revenue, North" to "Cost, South", in field
+order and then in the series field's order. Rows are split once, not
+reshaped into a long table.
+
+```ts
+bar(sales, { x: "month", y: ["revenue", "cost"], series: "region" }); // four bars a month
+line(sales, { x: "month", y: ["revenue", "cost"], series: "region" }); // four lines
+bar(sales, { x: "month", y: ["revenue", "cost"], series: "region", stack: { groupBy: "field" } });
+line(sales, {
+  x: "month",
+  y: ["revenue", "cost"],
+  series: "region",
+  encode: { color: { seriesPart: "field" } },
+}); // revenue in one color, cost in another
+```
+
+```python
+hg.bar(sales, x="month", y=["revenue", "cost"], series="region")
+hg.bar(sales, x="month", y=["revenue", "cost"], series="region", stack=hg.Stack(group_by="field"))
+hg.line(sales, x="month", y=["revenue", "cost"], series="region",
+        encode=hg.Encodings(color=hg.Channel(series_part="field")))
+```
+
+- **Colors and legend.** Each pair has a color and a legend entry of its
+  own. `color: "region"` gives the pairs of a region one color and one
+  entry, which hides them together; `encode: { color: { seriesPart:
+  "field" } }` (Python `hg.Channel(series_part="field")`) does the same by
+  value field, and `seriesPart: "series"` by series value, as `color:
+  "region"` does. Parts are the series': a table's field named `"field"`
+  is no part. Other marks and channels refuse `seriesPart`, as do these
+  marks without both several value fields and a series field.
+- **Grouping and stacks.** Bars stand side by side, every pair in a slot;
+  on bands of their own series values (`x: "region", series: "region"`),
+  each band's pairs stand apart by value field.
+  `stack: true` puts every pair in one signed stack at each position;
+  `stack: { groupBy: "field" }` (Python `hg.Stack(group_by="field")`)
+  stacks each value field's series values in a slot of their own, revenue's
+  regions beside cost's, and `groupBy: "series"` each series value's
+  fields. `offset: "fill"` takes shares of each stack's total. Areas stack
+  alike, their stacks over each other; with `groupBy: "series"` they take
+  the offsets `"zero"` and `"fill"`, and no `order`. Lines trace each pair.
+- **Names.** A pair's name is its value field's label and its series
+  value's display ([Names](fields.md#names)); a `label` part `{ field }`
+  naming the series field writes the series value alone.
+- **References.** A pair's series is named by both parts:
+  `{ mark: "money", series: { field: "cost", value: "South" } }`, Python
+  `hg.SeriesReference("money", hg.SeriesPair("cost", "South"))`, in
+  selections and in what `chart.referenceOf("series", key)` gives for an
+  event's key ([Selections](interaction.md#selections)). The keys of its
+  items name both parts before the item's name.
+- **Readings.** Tooltips and the keyboard read each pair's own field in
+  its series value's rows; with `tooltip: { total: true }`, each stack has
+  its own total, named by it ("Total, Revenue"). A brush reads each pair's
+  own field, and the rows of hidden pairs only through the pairs shown. A
+  missing value is left out of its own field's series; a row left out
+  whole (by `where`, or with no position) counts once in a chart's
+  [omissions](data.md#what-charts-leave-out).
 
 ## Lines
 
@@ -189,6 +251,7 @@ points, lines' level of detail keeps fewer.
 | `"center"` | ✓ | | Symmetric about zero (silhouette). |
 | `"wiggle"` | ✓ | | The Byron–Wattenberg stream baseline, as d3's wiggle offset. |
 | `{ offset, order, gaps, support }` | ✓ | | `offset` is `"zero"` or one of the above; `order: "inside-out"` balances layers by their peaks (fill, center, wiggle); `gaps` and `support` below. |
+| `{ offset, groupBy }` | ✓ | ✓ | For several value fields split by a series field, a stack per value field (`"field"`) or per series value (`"series"`) ([above](#value-fields-split-by-a-series-field)). Bars take the offsets `"zero"` and `"fill"`. |
 
 - **Order.** The first layer is nearest zero: fields in the order given,
   series in legend order. `"inside-out"` keeps legend order and colors.
@@ -239,9 +302,10 @@ points, lines' level of detail keeps fewer.
   on their own.
 - **Log axes.** Stacks stand on the axis' low end. Center and wiggle refuse
   log axes. Bands and stacks on log y are drawn straight.
-- **Limits.** Bars take only `true` and `"fill"`, and no `gaps` or
-  `support`, since they stack at their positions. `gaps` and `support`
-  need a `series` field.
+- **Limits.** Bars take only `true`, `"fill"`, and `{ offset, groupBy }`,
+  and no `order`, `gaps`, or `support`, since they stack at their
+  positions. `gaps` and `support` need a `series` field, and `groupBy`
+  several value fields too.
 
 Histograms take `stack: "fill"` with the same meaning (see
 [Statistical charts](statistical-charts.md#histograms)).

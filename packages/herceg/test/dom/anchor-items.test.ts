@@ -73,6 +73,31 @@ describe("anchors' rows", () => {
     expectAsResolved(wide, sales, ['["w","sales","N"]', '["w","cost","S"]', '["w","profit","N"]']);
   });
 
+  it("are those the resolver names, for pairs' bars and points of value fields and a series field", () => {
+    const sales = new Table({
+      region: ["N", "S", "N", "S"],
+      g: ["p", "p", "q", "q"],
+      name: ["u", "v", "u", "w"],
+      a: [1, 2, 3, 4],
+      b: [4, 5, 6, 7],
+    });
+    const bars = bar(sales, {
+      id: "m",
+      x: "g",
+      y: ["a", "b"],
+      series: "region",
+    }) as unknown as Mark;
+    expectAsResolved(bars, sales, ['["m","a","N","p"]', '["m","b","S","q"]', '["m","b","N","q"]']);
+    const keyed = line(sales, {
+      id: "k",
+      x: "g",
+      y: ["a", "b"],
+      series: "region",
+      itemKey: "name",
+    }) as unknown as Mark;
+    expectAsResolved(keyed, sales, ['["k","a","N","u"]', '["k","b","S","v"]', '["k","a","S","w"]']);
+  });
+
   it("keeps null series distinct from the literal null category in bar references", () => {
     const rows = new Table({ x: ["A", "B"], g: [null, "null"], v: [1, 2] });
     const bars = bar(rows, { id: "b", x: "x", y: "v", series: "g" }) as unknown as Mark;

@@ -18,7 +18,7 @@ import type { Schema, Table } from "../data/table.ts";
 import { unmappable } from "../lod/m4.ts";
 import { shareSquares } from "../marks/cell-selection.ts";
 import { type LayoutMark, tablesOf } from "../marks/layout-mark.ts";
-import { DIM, type Mark } from "../marks/mark.ts";
+import { DIM, isPair, type Mark } from "../marks/mark.ts";
 import { offAxis } from "../marks/row-bindings.ts";
 import { placeAt, rowOf } from "../marks/series.ts";
 import type { SummaryBudget } from "../marks/summary-budget.ts";
@@ -1192,9 +1192,11 @@ function chosenRows(
     // Over whole tables, a series of one per value field (or the one) holds every row.
     if (named.every(({ mark }) => !mark.view)) return selectWhere(true);
     for (const { source, mark } of named) {
-      const split = mark.wide ? undefined : mark.identity?.field;
+      // A pair's rows are its series value's; a value field's, every row.
+      const pair = isPair(source);
+      const split = mark.wide && !pair ? undefined : mark.identity?.field;
       const { codes, dictionary } = split ? table.categories(split as never) : {};
-      const code = dictionary?.indexOf(source as string);
+      const code = dictionary?.indexOf((pair ? source.value : source) as string);
       const { indices, length } = mark.view?.read() ?? { length: table.length };
       for (let i = 0; i < length; i++) {
         const row = indices ? indices[i]! : i;

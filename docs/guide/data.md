@@ -299,6 +299,9 @@ scale (log axes, time breaks), then reduction or layout.
 
 An **observation** is one value field of a row that draws others, as a
 line of `y: ["api", "web"]` leaves out a missing `web` while drawing `api`.
+Split by a series field as well ([value fields split by a series
+field](marks.md#value-fields-split-by-a-series-field)), a row left out
+whole, by its place or its series value, counts once, not once per field.
 `field` names the field, as the table does, where one is to blame. New
 reasons and units may come in a minor, so a reader should show one it does
 not know as it is.

@@ -14,21 +14,29 @@ import { capacityFor, makeRoom, shrunk } from "./stack.ts";
 import { offsetLayers } from "./stack-offset.ts";
 import { INDEXED_POINTS } from "./trace.ts";
 
-/** One series of the stack: its rows (ascending table positions) and whether it is shown. */
+/**
+ * One series of the stack: its rows (ascending table positions), whether
+ * it is shown, and which of the stack's value columns it reads (`column`,
+ * the first by default). Layers of one column hold disjoint rows; layers
+ * of different columns may share rows (a pair's value fields over one
+ * category's rows), whose tops and bases each column keeps apart.
+ */
 export interface StackLayer {
   readonly name: string;
   readonly rows: Uint32Array;
   readonly shown: boolean;
+  readonly column?: number | undefined;
 }
 
 /** The stack as of one table version: views valid until the next update. */
 export interface UnionLayers {
   /**
-   * Each row's stacked top and bottom, by table position, where the row's
-   * layer is drawn at it; NaN for rows of hidden layers and rows without x.
+   * Each row's stacked top and bottom, by value column and table position,
+   * where the row's layer of that column is drawn at it; NaN for rows of
+   * hidden layers and rows without x.
    */
-  tops: Float64Array;
-  bases: Float64Array;
+  tops: Float64Array[];
+  bases: Float64Array[];
   totals?: Float64Array | undefined;
   /** Each layer's edges, aligned on the shown layers' x; undefined for hidden layers. */
   edges: (LayerEdges | undefined)[];
@@ -211,9 +219,14 @@ export class UnionStack {
   #topIndexes: MinMaxIndex[] | undefined;
   #bottomIndexes: MinMaxIndex[] | undefined;
 
-  /** Each row's top and bottom, by row identity: live rows at `[#rowStart, #rowStart + length)`. */
-  #rowTops: Float64Array = new Float64Array(0);
-  #rowBases: Float64Array = new Float64Array(0);
+  /**
+   * Each row's top and bottom, by value column and row identity: live rows
+   * at `[#rowStart, #rowStart + length)`.
+   */
+  #rowTops: Float64Array[] = [];
+  #rowBases: Float64Array[] = [];
+  /** Per shown layer: the value column it reads, whose rows' tops and bases it writes. */
+  #columns: number[] = [];
   #rowTotals: Float64Array | undefined;
   #rowStart = 0;
 
@@ -223,19 +236,19 @@ export class UnionStack {
   #count = new Int32Array(0);
 
   /**
-   * The stack of `layers` (in stacking order) over `x` and `y`, the table's
-   * columns, as of its current version.
+   * The stack of `layers` (in stacking order) over `x` and the value
+   * columns `values` (the table's columns), as of its current version.
    */
   update(
     table: Rows,
     x: NumericArray,
-    y: NumericArray,
+    values: readonly NumericArray[],
     layers: readonly StackLayer[],
     rules: StackRules,
     places?: object,
   ): UnionLayers {
     try {
-      return this.#update(table, x, y, layers, rules, places);
+      return this.#update(table, x, values, layers, rules, places);
     } catch (error) {
       this.clear();
       throw error;
@@ -245,7 +258,7 @@ export class UnionStack {
   #update(
     table: Rows,
     x: NumericArray,
-    y: NumericArray,
+    values: readonly NumericArray[],
     layers: readonly StackLayer[],
     rules: StackRules,
     places?: object,
@@ -253,9 +266,14 @@ export class UnionStack {
     const signature = JSON.stringify([
       rules.gaps,
       rules.support,
-      layers.map(({ name, shown }) => [name, shown]),
+      values.length,
+      layers.map(({ name, shown, column }) => [name, shown, column ?? 0]),
     ]);
-    const shown = layers.filter((layer) => layer.shown).map((layer) => layer.rows);
+    const visible = layers.filter((layer) => layer.shown);
+    const shown = visible.map((layer) => layer.rows);
+    this.#columns = visible.map((layer) => layer.column ?? 0);
+    // Each shown layer's values.
+    const y = visible.map((layer) => values[layer.column ?? 0]!);
     // The first row identity that is not a row stacked before: past the
     // last, or where an ordered table moved rows since; -1 when unknown.
     let changed = this.#end;
@@ -281,16 +299,16 @@ export class UnionStack {
           this.#follow(table, x, y, shown, changed)
         ))
     )
-      this.#rebuild(table, x, y, shown, signature, rules);
+      this.#rebuild(table, x, y, shown, signature, rules, values.length);
     this.#places = places;
     return this.#output(table, layers);
   }
 
   /** Bytes the stack's buffers hold: its edges, its rows' tops and bases, and indexes not counted. */
   get byteLength(): number {
-    let bytes =
-      this.#rowTops.byteLength + this.#rowBases.byteLength + (this.#rowTotals?.byteLength ?? 0);
-    for (const buffer of this.#buffers) bytes += buffer.byteLength;
+    let bytes = this.#rowTotals?.byteLength ?? 0;
+    for (const buffer of [...this.#rowTops, ...this.#rowBases, ...this.#buffers])
+      bytes += buffer.byteLength;
     return bytes;
   }
 
@@ -300,8 +318,8 @@ export class UnionStack {
     this.#table = undefined;
     this.#buffers = [];
     this.#sorted = [];
-    this.#rowTops = new Float64Array(0);
-    this.#rowBases = new Float64Array(0);
+    this.#rowTops = [];
+    this.#rowBases = [];
     this.#rowTotals = undefined;
     this.#topIndexes = undefined;
     this.#bottomIndexes = undefined;
@@ -311,10 +329,11 @@ export class UnionStack {
   #rebuild(
     table: Rows,
     x: NumericArray,
-    y: NumericArray,
+    y: readonly NumericArray[],
     shown: readonly Uint32Array[],
     signature: string,
     rules: StackRules,
+    columns: number,
   ) {
     // The same layers stack again in the buffers they had, when those fit,
     // so stacks whose values change every tick do not allocate every tick.
@@ -329,13 +348,13 @@ export class UnionStack {
     this.#direct = this.#sorted.every((order) => order === undefined);
     const orders = shown.map((rows, l) => this.#sorted[l] ?? rows);
     const length = table.length;
-    if (!reuse || !fits(this.#rowTops.length, length)) {
-      this.#rowTops = new Float64Array(capacityFor(length));
-      this.#rowBases = new Float64Array(this.#rowTops.length);
-      this.#rowTotals = this.#mode === "fill" ? new Float64Array(this.#rowTops.length) : undefined;
+    if (!reuse || this.#rowTops.length !== columns || !fits(this.#rowTops[0]!.length, length)) {
+      const capacity = capacityFor(length);
+      this.#rowTops = Array.from({ length: columns }, () => new Float64Array(capacity));
+      this.#rowBases = Array.from({ length: columns }, () => new Float64Array(capacity));
+      this.#rowTotals = this.#mode === "fill" ? new Float64Array(capacity) : undefined;
     }
-    this.#rowTops.fill(Number.NaN, 0, length);
-    this.#rowBases.fill(Number.NaN, 0, length);
+    for (const buffer of [...this.#rowTops, ...this.#rowBases]) buffer.fill(Number.NaN, 0, length);
     this.#rowTotals?.fill(Number.NaN, 0, length);
     this.#rowStart = 0;
     this.#stackAll(x, y, orders, reuse);
@@ -345,16 +364,16 @@ export class UnionStack {
   /**
    * `layers` stacked from scratch, for facet panels, whose rows do not
    * stream as a group's do: their rows' tops and bases are written into
-   * `tops` and `bases` (by table position), which panels of disjoint rows
-   * share, and nothing is kept for a next update.
+   * `tops` and `bases` (by value column and table position), which panels
+   * of disjoint rows share, and nothing is kept for a next update.
    */
   static once(
     x: NumericArray,
-    y: NumericArray,
+    values: readonly NumericArray[],
     layers: readonly StackLayer[],
     rules: StackRules,
-    tops: Float64Array,
-    bases: Float64Array,
+    tops: Float64Array[],
+    bases: Float64Array[],
     mode: AreaStack = true,
     order: StackOrder = "input",
     totals?: Float64Array,
@@ -364,11 +383,13 @@ export class UnionStack {
     stack.#rowTops = tops;
     stack.#rowBases = bases;
     stack.#rowTotals = totals;
-    const shown = layers.filter((layer) => layer.shown).map(({ rows }) => rows);
+    const visible = layers.filter((layer) => layer.shown);
+    const shown = visible.map(({ rows }) => rows);
+    stack.#columns = visible.map((layer) => layer.column ?? 0);
     stack.#sorted = shown.map((rows) => (ascends(x, rows) ? undefined : sortedByX(x, rows)));
     stack.#stackAll(
       x,
-      y,
+      visible.map((layer) => values[layer.column ?? 0]!),
       shown.map((rows, l) => stack.#sorted[l] ?? rows),
     );
     return stack.#edges(layers, false);
@@ -378,7 +399,12 @@ export class UnionStack {
    * Stacks every position of layers whose rows in x order are `orders`: in
    * new buffers, or with `reuse` in the old ones if they fit.
    */
-  #stackAll(x: NumericArray, y: NumericArray, orders: readonly Uint32Array[], reuse = false) {
+  #stackAll(
+    x: NumericArray,
+    y: readonly NumericArray[],
+    orders: readonly Uint32Array[],
+    reuse = false,
+  ) {
     this.#shown = orders.length;
     // The stack has at least as many positions as its longest layer has rows.
     const longest = Math.max(0, ...orders.map((order) => order.length));
@@ -408,7 +434,7 @@ export class UnionStack {
   #follow(
     table: Rows,
     x: NumericArray,
-    y: NumericArray,
+    y: readonly NumericArray[],
     shown: readonly Uint32Array[],
     changed: number,
   ): boolean {
@@ -454,19 +480,27 @@ export class UnionStack {
    */
   #followRows(dropped: number, kept: number, length: number) {
     this.#rowStart += dropped;
-    const buffers = [this.#rowTops, this.#rowBases, ...(this.#rowTotals ? [this.#rowTotals] : [])];
+    const columns = this.#rowTops.length;
+    const buffers = [
+      ...this.#rowTops,
+      ...this.#rowBases,
+      ...(this.#rowTotals ? [this.#rowTotals] : []),
+    ];
     const room =
       shrunk(buffers, this.#rowStart, kept, length - kept) ??
       makeRoom(buffers, this.#rowStart, kept, length - kept);
     if (room) {
-      this.#rowTops = room[0]!;
-      this.#rowBases = room[1]!;
-      if (this.#rowTotals) this.#rowTotals = room[2]!;
+      this.#rowTops = room.slice(0, columns);
+      this.#rowBases = room.slice(columns, 2 * columns);
+      if (this.#rowTotals) this.#rowTotals = room[2 * columns]!;
       this.#rowStart = 0;
     }
-    this.#rowTops.fill(Number.NaN, this.#rowStart + kept, this.#rowStart + length);
-    this.#rowBases.fill(Number.NaN, this.#rowStart + kept, this.#rowStart + length);
-    this.#rowTotals?.fill(Number.NaN, this.#rowStart + kept, this.#rowStart + length);
+    for (const buffer of [
+      ...this.#rowTops,
+      ...this.#rowBases,
+      ...(this.#rowTotals ? [this.#rowTotals] : []),
+    ])
+      buffer.fill(Number.NaN, this.#rowStart + kept, this.#rowStart + length);
   }
 
   /**
@@ -476,7 +510,7 @@ export class UnionStack {
    */
   #restackHead(
     x: NumericArray,
-    y: NumericArray,
+    y: readonly NumericArray[],
     shown: readonly Uint32Array[],
     until: number,
   ): boolean {
@@ -500,7 +534,12 @@ export class UnionStack {
   }
 
   /** Restacks the positions from x `from` (inclusive) to the end, which appended rows changed. */
-  #restackTail(x: NumericArray, y: NumericArray, shown: readonly Uint32Array[], from: number) {
+  #restackTail(
+    x: NumericArray,
+    y: readonly NumericArray[],
+    shown: readonly Uint32Array[],
+    from: number,
+  ) {
     const cut = lowerBound(this.#buffers[0]!, from, this.#start, this.#start + this.#length);
     this.#length = cut - this.#start;
     this.#length += this.#merge(x, y, shown, from, Number.POSITIVE_INFINITY);
@@ -556,7 +595,7 @@ export class UnionStack {
    */
   #merge(
     x: NumericArray,
-    y: NumericArray,
+    y: readonly NumericArray[],
     orders: readonly Uint32Array[],
     lo: number,
     hi: number,
@@ -577,9 +616,14 @@ export class UnionStack {
     const { gaps, support, continuity } = this.#rules;
     const interpolate = gaps === "interpolate";
     const shifted = this.#shifted;
-    const rowTops = this.#rowTops;
-    const rowBases = this.#rowBases;
+    // Each layer's rows' tops and bases: those of the value column it reads.
+    const rowTops = this.#columns.map((column) => this.#rowTops[column]!);
+    const rowBases = this.#columns.map((column) => this.#rowBases[column]!);
     const rowStart = this.#rowStart;
+    // Stacks of one value column (all but one stack of pairs) read and write
+    // it directly: a lookup per entry costs a full restack some 5%.
+    const single = this.#rowTops.length === 1;
+    const [y0, tops0, bases0] = [y[0], this.#rowTops[0], this.#rowBases[0]];
     // Entries without support, by place among those written: offsets give
     // them bases, which are taken away again.
     const unsupported: number[] = [];
@@ -657,9 +701,9 @@ export class UnionStack {
           if (rows > 0) {
             // A layer with fewer rows here holds its last.
             row = order[cursor[l]! + Math.min(j, rows - 1)]!;
-            value = y[row]!;
+            value = single ? y0![row]! : y[l]![row]!;
           } else if (interpolate && drawn) {
-            value = between(x, y, order, cursor[l]!, at);
+            value = between(x, y[l]!, order, cursor[l]!, at);
           }
           const below = !shifted && value < 0;
           const base = drawn ? (below ? down : up) : Number.NaN;
@@ -674,8 +718,8 @@ export class UnionStack {
           else if (l > 0) buffers[layers + l]![p] = base;
           if (j < rows) {
             // Shifted stacks read their rows' edges from this entry once offsets are made.
-            rowTops[rowStart + row] = shifted ? w : top;
-            rowBases[rowStart + row] = base;
+            (single ? tops0! : rowTops[l]!)[rowStart + row] = shifted ? w : top;
+            (single ? bases0! : rowBases[l]!)[rowStart + row] = base;
           }
         }
       }
@@ -703,12 +747,14 @@ export class UnionStack {
       // become tooltip rows.
       for (let l = 0; l < layers; l++) {
         const rows = orders[l]!;
+        const tops = rowTops[l]!;
+        const bases = rowBases[l]!;
         for (let k = rowBound(x, rows, lo, false); k < rows.length; k++) {
           const row = rows[k]!;
           if (x[row]! > hi) break;
-          const p = start + rowTops[rowStart + row]!;
-          rowTops[rowStart + row] = this.#buffers[1 + l]![p]!;
-          rowBases[rowStart + row] = this.#buffers[1 + layers + l]![p]!;
+          const p = start + tops[rowStart + row]!;
+          tops[rowStart + row] = this.#buffers[1 + l]![p]!;
+          bases[rowStart + row] = this.#buffers[1 + layers + l]![p]!;
           if (this.#rowTotals) this.#rowTotals[rowStart + row] = this.#buffers[1 + 2 * layers]![p]!;
         }
       }
@@ -737,8 +783,8 @@ export class UnionStack {
     const rows = (buffer: Float64Array) =>
       buffer.subarray(this.#rowStart, this.#rowStart + table.length);
     return {
-      tops: rows(this.#rowTops),
-      bases: rows(this.#rowBases),
+      tops: this.#rowTops.map(rows),
+      bases: this.#rowBases.map(rows),
       totals: this.#rowTotals && rows(this.#rowTotals),
       edges: this.#edges(layers, true),
     };

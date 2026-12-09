@@ -3977,6 +3977,237 @@
       "message": "guides[0].scale: a colorbar shows a mark's color ramp, and \"temps\" is a scale of categories",
       "python": "guides[0].scale: a colorbar shows a mark's color ramp, and \"temps\" is a scale of categories",
       "stage": "draw"
+    },
+    {
+      "contract": "bar.pairs",
+      "name": "bars of two value fields split by a series field, a series per pair",
+      "spec": {
+        "marks": [
+          {
+            "type": "bar",
+            "x": "t",
+            "y": ["v", "w"],
+            "series": "region"
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "bar",
+            "args": {
+              "x": "t",
+              "y": ["v", "w"],
+              "series": "region"
+            }
+          }
+        ]
+      },
+      "legend": ["v, eu", "v, us", "w, eu", "w, us"]
+    },
+    {
+      "contract": "bar.pairs.stack-group",
+      "name": "bars of each value field's stack side by side",
+      "spec": {
+        "marks": [
+          {
+            "type": "bar",
+            "x": "t",
+            "y": ["v", "w"],
+            "series": "region",
+            "stack": {
+              "offset": "fill",
+              "groupBy": "field"
+            }
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "bar",
+            "args": {
+              "x": "t",
+              "y": ["v", "w"],
+              "series": "region",
+              "stack": {
+                "hg": "Stack",
+                "args": {
+                  "offset": "fill",
+                  "group_by": "field"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "legend": ["v, eu", "v, us", "w, eu", "w, us"]
+    },
+    {
+      "contract": "area.pairs.stack-group",
+      "name": "areas of each series value's stack",
+      "spec": {
+        "marks": [
+          {
+            "type": "area",
+            "x": "t",
+            "y": ["v", "w"],
+            "series": "region",
+            "stack": {
+              "groupBy": "series"
+            }
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "area",
+            "args": {
+              "x": "t",
+              "y": ["v", "w"],
+              "series": "region",
+              "stack": {
+                "hg": "Stack",
+                "args": {
+                  "group_by": "series"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "legend": ["v, eu", "v, us", "w, eu", "w, us"]
+    },
+    {
+      "contract": "line.pairs.series-part",
+      "name": "lines of pairs colored by their value field",
+      "spec": {
+        "marks": [
+          {
+            "type": "line",
+            "x": "t",
+            "y": ["v", "w"],
+            "series": "region",
+            "encode": {
+              "color": {
+                "seriesPart": "field"
+              }
+            }
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "line",
+            "args": {
+              "x": "t",
+              "y": ["v", "w"],
+              "series": "region",
+              "encode": {
+                "hg": "Encodings",
+                "args": {
+                  "color": {
+                    "hg": "Channel",
+                    "args": {
+                      "series_part": "field"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "legend": ["v", "w"]
+    },
+    {
+      "contract": "bar.pairs.stack-group.refused",
+      "name": "stacks grouped without several value fields split by a series field",
+      "spec": {
+        "marks": [
+          {
+            "type": "bar",
+            "x": "t",
+            "y": "v",
+            "series": "region",
+            "stack": {
+              "groupBy": "field"
+            }
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "bar",
+            "args": {
+              "x": "t",
+              "y": "v",
+              "series": "region",
+              "stack": {
+                "hg": "Stack",
+                "args": {
+                  "group_by": "field"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "code": "invalid-option",
+      "path": "marks[0].stack.groupBy",
+      "python_path": "marks[0].stack.group_by",
+      "message": "stacks the series of several y fields split by a series field apart; give both, or drop groupBy",
+      "python": "stacks the series of several y columns split by a series column apart; give both, or drop group_by",
+      "stage": "load"
+    },
+    {
+      "contract": "line.pairs.series-part.refused",
+      "name": "a color by a part of pairs without pairs",
+      "spec": {
+        "marks": [
+          {
+            "type": "line",
+            "x": "t",
+            "y": ["v", "w"],
+            "encode": {
+              "color": {
+                "seriesPart": "field"
+              }
+            }
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "line",
+            "args": {
+              "x": "t",
+              "y": ["v", "w"],
+              "encode": {
+                "hg": "Encodings",
+                "args": {
+                  "color": {
+                    "hg": "Channel",
+                    "args": {
+                      "series_part": "field"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "code": "invalid-option",
+      "path": "marks[0].encode.color.seriesPart",
+      "python_path": "marks[0].encode.color.series_part",
+      "message": "colors the series of several y fields split by a series field by a part of them; give both, or another color",
+      "python": "colors the series of several y columns split by a series column by a part of them; give both, or another color",
+      "stage": "load"
     }
   ],
   "exports": [

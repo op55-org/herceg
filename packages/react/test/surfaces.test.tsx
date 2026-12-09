@@ -14,7 +14,7 @@ import {
   sameDrawing,
   specChart,
 } from "../../herceg/test/helpers/surfaces.ts";
-import { Bar, Chart, Line, Point, Point3D, Region, Rule, Text } from "../src/index.ts";
+import { Area, Bar, Chart, Line, Point, Point3D, Region, Rule, Text } from "../src/index.ts";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -23,6 +23,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 /** React's mark elements, by the mark type of the spec. */
 const ELEMENTS: Record<string, (props: Record<string, unknown>) => null> = {
+  area: Area as never,
   bar: Bar as never,
   line: Line as never,
   point: Point as never,
