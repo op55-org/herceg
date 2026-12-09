@@ -1,7 +1,8 @@
 # Getting started
 
 This guide shows a first chart on every surface, the chart options, the
-handle a mounted chart returns, and what happens when a chart cannot draw.
+handle a mounted chart returns, what happens when a chart cannot draw, and
+what a page's content security policy needs to allow.
 
 - [Install](#install)
 - [A first chart](#a-first-chart)
@@ -10,6 +11,7 @@ handle a mounted chart returns, and what happens when a chart cannot draw.
 - [Updating a chart](#updating-a-chart)
 - [Views and selections](#views-and-selections)
 - [When a chart cannot draw](#when-a-chart-cannot-draw)
+- [Content security policies](#content-security-policies)
 - [More examples](#more-examples)
 
 ## Install
@@ -244,6 +246,54 @@ makes) as it draws. Values of the wrong type are refused at their place
 among nested options (`theme.tokens.palette`, `x.ticks.count`). A keyword a
 function does not take is a `TypeError` naming the likely one. See
 [Python errors](python/output.md#errors).
+
+## Content security policies
+
+Charts and grids work in pages whose Content Security Policy refuses inline
+styles: `style-src 'self'`, with a nonce for the page's own style elements
+if it likes, and `style-src-attr 'none'`. Herceg needs nothing more for
+its styles:
+
+- A mounted chart or grid adds no `<style>` element and writes no style
+  attribute as markup. Sizes, positions, and colors are set through the
+  CSSOM (`element.style`), which a policy does not restrict.
+- Rules that many elements share (grids, their cells, focus rings) are
+  constructed stylesheets: one per document and set of rules, adopted by
+  the document or shadow root the grid or chart is in, after the page's own
+  adopted sheets, which stay. A frame's document gets sheets of its own.
+- Its scripts load from where the page serves them: `script-src 'self'`,
+  or a nonce on the page's script tag.
+
+`img-src` needs `data:` for heatmaps drawn as images in SVG charts and
+`blob:` for PNG, JPEG, and WebP exports, which draw the chart as an image
+on a canvas. Supplied fonts are registered from their bytes, which
+`font-src` does not restrict.
+
+Three outputs written as markup still carry styles, which such a page
+refuses (and reports):
+
+- **Server markup** (`renderToSnapshot`, the adapters' `initial`): until
+  its script runs, a chart is not sized and its legend sits under it.
+  Hydration lays it out as without the policy. The adapters' container
+  takes its size from a class (`className` in React, `class` in Vue and
+  Svelte) whose rule in the page's stylesheet gives it the size its
+  `width` and `height` would.
+- **Static SVG of a chart with supplied fonts** turns kerning off with a
+  style attribute; inlined into such a page, its text is kerned.
+- **Python's `web.fragment`** reserves the chart's size with a style
+  element that takes the page's nonce ([Web pages](python/output.md#web-pages)).
+
+To check a page, serve it with the policy in a response header, listen for
+`securitypolicyviolation` before anything mounts, and use the page (hover
+the charts, scroll and focus the grids). A deliberately refused style
+attribute on another page confirms the listener hears the policy:
+
+```ts
+const refused: string[] = [];
+document.addEventListener("securitypolicyviolation", (event) =>
+  refused.push(`${event.effectiveDirective} ${event.sourceFile}:${event.lineNumber}`),
+);
+```
 
 ## More examples
 

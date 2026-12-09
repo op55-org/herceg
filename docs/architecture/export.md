@@ -42,7 +42,16 @@ the model to a writer.
 
 - `SvgSizing`: `sizing: "fluid"` leaves out width and height,
   `preserveAspectRatio` is written as given, and `strokeScaling: "fixed"`
-  gives every element `vector-effect: non-scaling-stroke`.
+  gives every element that strokes `vector-effect="non-scaling-stroke"`
+  (it is not inherited).
+- Presentation attributes say how it looks: no style elements or style
+  attributes, which a page's content security policy may refuse where the
+  SVG is inlined. The root is `direction="ltr"`; axes' numerals are
+  `font-variant="tabular-nums"`. Kerning has no presentation attribute, so
+  text drawn in supplied fonts turns it off in the root's style attribute
+  (and ligatures in `font-variant`). A raster export draws the SVG as an
+  image, a document of its own that no page's policy reaches, with
+  supplied fonts' faces in a style element there.
 - `tooltip: "title"` reuses `titlesOf` (`render/titles.ts`) over the
   export's scene, refusing charts whose other tooltip marks would be left
   without titles.

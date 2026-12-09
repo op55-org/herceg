@@ -163,15 +163,16 @@ def count() -> None:
 
 def policy(response: Response) -> Response:
     """The test pages' policy, by ?csp=: none, "nonce" (scripts by nonce
-    alone), "dynamic" (and 'strict-dynamic'), or "styles" (styles by nonce too)."""
+    alone), "dynamic" (and 'strict-dynamic'), or "styles" (styles from the
+    origin and by nonce too, and no style attributes)."""
     csp = request.args.get("csp", "nonce")
     nonce = f"'nonce-{g.nonce}'"
     policies = {
         "none": None,
         "nonce": f"script-src {nonce}; object-src 'none'; base-uri 'none'",
         "dynamic": f"script-src {nonce} 'strict-dynamic'; object-src 'none'; base-uri 'none'",
-        "styles": f"default-src 'self'; script-src {nonce}; style-src {nonce}; "
-        "img-src 'self' data: blob:; object-src 'none'; base-uri 'none'",
+        "styles": f"default-src 'self'; script-src {nonce}; style-src 'self' {nonce}; "
+        "style-src-attr 'none'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'",
     }
     if request.path.startswith("/test/") and request.args.get("csp") in policies:
         value = policies[csp]

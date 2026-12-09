@@ -1324,11 +1324,12 @@ def test_svg_sizes_to_its_container_when_fluid(tmp_path):
     assert 'width="140" height="48" viewBox="0 0 140 48"' in fixed
     fluid = chart.to_svg(sizing="fluid", preserve_aspect_ratio="none", stroke_scaling="fixed")
     assert re.match(
-        r'<svg xmlns="http://www.w3.org/2000/svg" id="[^"]+" viewBox="0 0 140 48" '
-        r'preserveAspectRatio="none"',
+        r'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 48" preserveAspectRatio="none"',
         fluid,
     )
-    assert "vector-effect:non-scaling-stroke" in fluid
+    # On each element that strokes: no style element, which a page's policy may refuse.
+    assert 'vector-effect="non-scaling-stroke"' in fluid
+    assert "<style" not in fluid
     chart.save(tmp_path / "chart.svg", sizing="fluid")
     assert (
         (tmp_path / "chart.svg")

@@ -184,8 +184,8 @@ const INTERACTIONS = ["text", "control", "composite"];
 
 const G = ".herceg-grid";
 /**
- * What links and renderers' hosts draw with, added as the first mounts, so
- * grids without them match none of it. A cell holding one (`data-held`)
+ * What links and renderers' hosts draw with, adopted as the first mounts, so
+ * pages without them hold none of it. A cell holding one (`data-held`)
  * shows the focus its link or controls take. A host waiting for its
  * framework's content is laid out under the cell's text, unseen, so content
  * measuring itself as it mounts finds the cell's size.
@@ -207,7 +207,8 @@ ${G} .hg-host[hidden]{display:block;visibility:hidden}
 const SUPERSEDED = new DOMException("The cell's update was superseded", "AbortError");
 
 export class CellHost {
-  readonly #root: HTMLElement;
+  /** Adopts style rules with the grid's (see `Grid`). */
+  readonly #style: (rules: string) => void;
   readonly #surface: string;
   /** Called as a framework's content of a cell is in its host. */
   readonly #shown: (cell: HostedCell) => void;
@@ -219,8 +220,6 @@ export class CellHost {
     FrameworkCells,
     { cells: FrameworkCell[]; released: HTMLElement[] }
   >();
-  /** Stylesheets the grid's root holds: the host's, and kinds' by name. */
-  readonly #styled = new Set<string>();
   /** Every cell element holding something, so destroying the grid destroys their views. */
   readonly #holding = new Set<HostedCell>();
   /** The grid went: nothing more is drawn, and a view made as it went is destroyed at once. */
@@ -231,12 +230,12 @@ export class CellHost {
   #hosts: { layout: readonly PlacedColumn[]; renderers: unknown; hosted: boolean[] } | null = null;
 
   constructor(
-    root: HTMLElement,
+    style: (rules: string) => void,
     surface: string,
     shown: (cell: HostedCell) => void,
     stop: () => Element | null,
   ) {
-    this.#root = root;
+    this.#style = style;
     this.#surface = surface;
     this.#shown = shown;
     this.#stop = stop;
@@ -531,22 +530,13 @@ export class CellHost {
     anchor.tabIndex = -1;
     cell.text.replaceWith(anchor);
     anchor.append(cell.text);
-    this.#style("host", HOST_CSS);
+    this.#style(HOST_CSS);
     cell.element.dataset.held = "";
     return { type: "link", anchor };
   }
 
-  /** Adds stylesheet `name` to the grid's root, once. */
-  #style(name: string, css: string) {
-    if (this.#styled.has(name)) return;
-    this.#styled.add(name);
-    const style = this.#root.ownerDocument.createElement("style");
-    style.textContent = css;
-    this.#root.prepend(style);
-  }
-
   #kind(cell: HostedCell, kind: CellKind): Held {
-    this.#style(`kind ${kind.name}`, kind.css);
+    this.#style(kind.css);
     const view = kind.mount(cell.element, cell.text);
     // Hidden text names the cell for assistive technology.
     if (!kind.text) cell.text.remove();
@@ -559,7 +549,7 @@ export class CellHost {
     const interactive = renderer.interaction === "control" || renderer.interaction === "composite";
     // Presentation, which neither takes the focus nor is read: the cell's text names it.
     if (!interactive) host.inert = true;
-    this.#style("host", HOST_CSS);
+    this.#style(HOST_CSS);
     cell.element.dataset.held = "";
     cell.element.append(host);
     const held: Custom = {

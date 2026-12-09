@@ -1,6 +1,7 @@
 // `npm run test:browser`: the engine's, the adapters', and python/js's
 // browser suites in the engines HERCEG_BROWSERS names (every engine when
-// unset), each leaving its report for the contract check, then the
+// unset), each leaving its report for the contract check, and pages served
+// under a strict style policy (test/style-policy), then the
 // benchmark harness's browser tests: its page checks and the ease-of-use
 // samples, which run in Chrome only, when Chrome is named, and its trusted
 // input and frame watch in each engine named. (The harness's unit tests run in Node, in
@@ -21,6 +22,7 @@ const suites = [
     "python/js",
     "node scripts/contracts/run.mjs python-js -- vitest run --config python/js/vitest.config.ts",
   ],
+  ["pages under a strict style policy", "vitest run --config test/style-policy/vitest.config.ts"],
 ];
 const engines = chosenEngines(process.env.HERCEG_BROWSERS);
 const benchmarks = "vitest run --config benchmarks/vitest.config.ts";

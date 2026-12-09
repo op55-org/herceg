@@ -39,7 +39,7 @@ function imageElements(mark: RasterGeometry, { encodeRaster }: SvgContext): SvgE
         width: n(mark.width),
         height: n(mark.height),
         preserveAspectRatio: "none",
-        style: "image-rendering:pixelated",
+        "image-rendering": "pixelated",
         href: encodeRaster(mark),
       },
     },

@@ -198,7 +198,12 @@ export class SvgLayer {
    */
   render(
     scene: Scene,
-    options: { marks: boolean; encodeRaster?: SvgContext["encodeRaster"] },
+    options: {
+      marks: boolean;
+      encodeRaster?: SvgContext["encodeRaster"];
+      /** Text is drawn without kerning or ligatures (supplied fonts). */
+      unkerned?: boolean;
+    },
   ): void {
     const { svg } = this;
     const { width, height, theme } = scene;
@@ -252,7 +257,7 @@ export class SvgLayer {
       this.#panels.delete(key);
     }
     // The series legend is the chart's HTML buttons.
-    const markup = guidesMarkup(scene, this.#id, false);
+    const markup = guidesMarkup(scene, this.#id, { legend: false, unkerned: options.unkerned });
     const guidesHash = hash(markup);
     if (guidesHash !== this.#guidesHash) {
       this.#guides.innerHTML = markup;

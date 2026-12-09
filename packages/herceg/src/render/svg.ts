@@ -177,15 +177,26 @@ export function underMarkup(scene: Scene, panel?: Panel): string {
   return out;
 }
 
+/** What markup says without style attributes, which a page's policy may refuse. */
+const LIGATURES_NONE =
+  "no-common-ligatures no-discretionary-ligatures no-historical-ligatures no-contextual";
+
 /**
  * Markup of a scene's axes, plot borders, and guides; without `legend`,
- * not the series legend, which the browser draws as buttons.
+ * not the series legend, which the browser draws as buttons. Axes'
+ * numerals are tabular, by the `font-variant` presentation attribute: a
+ * shorthand, which sets ligatures too, so text drawn without them
+ * (`unkerned`) says so again.
  */
-export function guidesMarkup(scene: Scene, id: string, legend: boolean): string {
+export function guidesMarkup(
+  scene: Scene,
+  id: string,
+  { legend, unkerned = false }: { legend: boolean; unkerned?: boolean | undefined },
+): string {
   const root = scene.theme;
   let ramps = 0;
   const next = () => `${id}-ramp-${ramps++}`;
-  let out = '<g style="font-variant-numeric:tabular-nums">';
+  let out = `<g font-variant="${unkerned ? `${LIGATURES_NONE} ` : ""}tabular-nums">`;
   for (const { axes, plot, frame } of scene.panels) {
     for (const axis of axes) out += itemsMarkup(axis.items, root, next);
     if (frame?.stroke)
@@ -292,44 +303,45 @@ export function renderSvg(scene: Scene, options: SvgOptions = {}): string {
   const aspect = options.preserveAspectRatio;
   const fixed = options.strokeScaling === "fixed";
   // Left to right wherever it is shown: text is placed by its left or right
-  // end (text-anchor's start and end), as the chart lays it out.
-  let out = `<svg xmlns="http://www.w3.org/2000/svg"${fixed ? ` id="${escapeXml(id)}"` : ""}${size} viewBox="0 0 ${width} ${height}"${aspect ? ` preserveAspectRatio="${aspect}"` : ""} role="img"${labelled ? ` aria-labelledby="${labelled}"` : ""} font-family="${escapeXml(theme.font)}" font-size="${theme.fontSize}" fill="${escapeXml(theme.muted)}" style="direction:ltr${options.unkerned ? ";font-kerning:none;font-variant-ligatures:none" : ""}">`;
+  // end (text-anchor's start and end), as the chart lays it out. Written in
+  // presentation attributes, which a page's policy refusing style elements
+  // and attributes leaves be where the SVG is inlined into one. Kerning has
+  // none: unkerned text turns it off in a style attribute, which such a
+  // page refuses (and draws the text kerned).
+  let out = `<svg xmlns="http://www.w3.org/2000/svg"${size} viewBox="0 0 ${width} ${height}"${aspect ? ` preserveAspectRatio="${aspect}"` : ""} role="img"${labelled ? ` aria-labelledby="${labelled}"` : ""} font-family="${escapeXml(theme.font)}" font-size="${theme.fontSize}" fill="${escapeXml(theme.muted)}" direction="ltr"${options.unkerned ? ' font-variant="none" style="font-kerning:none"' : ""}>`;
   if (title) out += `<title id="${id}-title">${escapeXml(title)}</title>`;
   if (options.description) out += `<desc id="${id}-desc">${escapeXml(options.description)}</desc>`;
-  // vector-effect is not inherited, so every element of this document gets
-  // it (and of no other, where the SVG is inlined into a page).
-  if (fixed)
-    out += `<style>[id="${escapeXml(cssString(id))}"] *{vector-effect:non-scaling-stroke}</style>`;
-  out += "<defs>";
+  let content = "<defs>";
   // A panel with insets over it draws only where they leave its plot
   // visible, and what it does not cut there keeps off them too.
   const rects = (list: readonly Rect[]) => list.map((rect) => rectMarkup(rect, 0, "")).join("");
   scene.panels.forEach((panel, i) => {
-    out += `<clipPath id="${id}-clip-${i}">${rects(plotCuts(panel))}</clipPath>`;
-    if (panel.keep) out += `<clipPath id="${id}-keep-${i}">${rects(panel.keep)}</clipPath>`;
+    content += `<clipPath id="${id}-clip-${i}">${rects(plotCuts(panel))}</clipPath>`;
+    if (panel.keep) content += `<clipPath id="${id}-keep-${i}">${rects(panel.keep)}</clipPath>`;
   });
   if (cutToChart(scene))
-    out += `<clipPath id="${id}-clip-chart"><rect width="${width}" height="${height}"/></clipPath>`;
-  out += "</defs>";
+    content += `<clipPath id="${id}-clip-chart"><rect width="${width}" height="${height}"/></clipPath>`;
+  content += "</defs>";
   const context: SvgContext = { theme, encodeRaster: options.encodeRaster, titles: options.titles };
   // Panels in their paint order: those in cells, then each inset over its
   // box (axes go over them all: an inset sits in its parent's plot).
-  out += underMarkup(scene);
+  content += underMarkup(scene);
   for (const panel of scene.painted ?? scene.panels) {
     const i = scene.panels.indexOf(panel);
-    out += underMarkup(scene, panel);
-    out += contentMarkup(panel, context, (mark) =>
+    content += underMarkup(scene, panel);
+    content += contentMarkup(panel, context, (mark) =>
       clipId(mark, `${id}-clip-${i}`, panel.keep && `${id}-keep-${i}`, `${id}-clip-chart`),
     );
   }
-  out += guidesMarkup(scene, id, options.legend ?? true);
-  return `${out}</svg>`;
+  content += guidesMarkup(scene, id, {
+    legend: options.legend ?? true,
+    unkerned: options.unkerned,
+  });
+  // vector-effect is not inherited, so every element that strokes says it.
+  // Text and attribute values escape every "<", so one starts an element.
+  if (fixed) content = content.replace(STROKED, '$& vector-effect="non-scaling-stroke"');
+  return `${out}${content}</svg>`;
 }
 
-/**
- * `text` inside a CSS string: quotes, backslashes, and line breaks escaped,
- * so any id prefix (one starting with a digit too) selects its document.
- */
-function cssString(text: string): string {
-  return text.replace(/["\\\n\r]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `);
-}
+/** The start of each element of SVG markup that draws a stroke. */
+const STROKED = /<(path|line|polyline|polygon|rect|circle|ellipse|text|tspan)(?=[\s/>])/g;

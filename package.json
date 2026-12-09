@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "build": "npm run build -w herceg && npm run build -w @herceg/react && npm run build -w @herceg/vue && npm run build -w @herceg/svelte",
-    "typecheck": "tsc -p benchmarks && tsc -p packages/herceg && tsc -p packages/react && tsc -p packages/vue && npm run typecheck -w @herceg/svelte && tsc -p python/js && tsc -p python/web-test && tsc -p docs/gallery",
+    "typecheck": "tsc -p benchmarks && tsc -p packages/herceg && tsc -p packages/react && tsc -p packages/vue && npm run typecheck -w @herceg/svelte && tsc -p python/js && tsc -p python/web-test && tsc -p test/style-policy && tsc -p docs/gallery",
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "npm test -w herceg && vitest run --config benchmarks/vitest.config.ts --project unit",

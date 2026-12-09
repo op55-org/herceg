@@ -140,6 +140,17 @@ describe("hydrateChart", () => {
     host.innerHTML = initial.html;
     host.querySelector("svg [data-kind] path, svg [data-kind]")!.setAttribute("stroke", "red");
     expect(() => hydrateChart(host, options(), initial)).toThrow("is not the snapshot's");
+    // Styles count too: those the page changed, not those a policy refused.
+    host.innerHTML = initial.html;
+    host.querySelector<SVGElement>("svg")!.style.opacity = "0";
+    expect(() => hydrateChart(host, options(), initial)).toThrow("is not the snapshot's");
+    // An attribute moved into another namespace is not the snapshot's either.
+    host.innerHTML = initial.html;
+    const drawn = host.querySelector("svg [data-kind] [stroke]")!;
+    const stroke = drawn.getAttribute("stroke")!;
+    drawn.removeAttribute("stroke");
+    drawn.setAttributeNS("urn:changed", "stroke", stroke);
+    expect(() => hydrateChart(host, options(), initial)).toThrow("is not the snapshot's");
   });
 
   it("keeps the markup's size while code it waits for loads", () => {

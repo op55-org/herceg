@@ -104,7 +104,7 @@ export function renderToSnapshot(options: ChartConfig, env: SnapshotOptions): Ch
   const encodeRaster: SvgContext["encodeRaster"] = (raster) =>
     pngDataUrl(raster.columns, raster.rows, raster.pixels);
   const layer = new SvgLayer(document as unknown as Document, idPrefix);
-  layer.render(scene, { marks: true, encodeRaster });
+  layer.render(scene, { marks: true, encodeRaster, unkerned: fonts !== undefined });
   const legend = new Legend(document as unknown as Document, () => false);
   const legends = guidesOf(scene, "legend");
   legend.update(legends, scene.theme);
@@ -144,7 +144,13 @@ export function renderToSnapshot(options: ChartConfig, env: SnapshotOptions): Ch
     locale,
     timeZone,
     measure: fonts ? fontsFingerprint(fonts) : "estimate",
-    state: stateOf(scene, idPrefix, legends, { theme: scene.theme, encodeRaster }),
+    state: stateOf(
+      scene,
+      idPrefix,
+      legends,
+      { theme: scene.theme, encodeRaster },
+      fonts !== undefined,
+    ),
     omissions: reportOf(model),
   };
 }
@@ -155,6 +161,7 @@ function stateOf(
   idPrefix: string,
   legends: readonly LegendGuide[],
   context: SvgContext,
+  unkerned: boolean,
 ): SnapshotState {
   const nodes = (mark: Geometry): SnapshotGeometry => {
     const elements = mark.draw.elements?.(mark, context);
@@ -176,7 +183,7 @@ function stateOf(
       return drawn;
     }),
     under: hash(underMarkup(scene)),
-    guides: hash(guidesMarkup(scene, idPrefix, false)),
+    guides: hash(guidesMarkup(scene, idPrefix, { legend: false, unkerned })),
     chartClip: cutToChart(scene),
     legend: legends.flatMap((legend) =>
       legend.entries.map((item) => ({

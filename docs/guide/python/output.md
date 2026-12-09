@@ -165,9 +165,11 @@ web.fragment(requests_chart(), id="requests", data_url="/charts/requests.bin")
 - **Content Security Policy.** Fragments hold no script, so they work under
   `script-src 'nonce-...'` (with or without `'strict-dynamic'`), without
   `'unsafe-inline'` or `'unsafe-eval'`. Give the nonce to `web.assets` and
-  `web.fragment`. A policy restricting styles too needs `style-src-attr
-  'unsafe-inline'` for a few inline style attributes; `data_url` needs
-  `connect-src`.
+  `web.fragment`, whose style element reserves the chart's size: a policy
+  of styles by nonce (`style-src 'self' 'nonce-...'`) needs nothing else,
+  even with `style-src-attr 'none'`, since the engine styles what it draws
+  through the CSSOM ([Content security policies](../getting-started.md#content-security-policies)).
+  `data_url` needs `connect-src`.
 - Without JavaScript, a fragment says the chart needs it.
 
 **Events.** Fragments dispatch `herceg:ready`, `herceg:error`,

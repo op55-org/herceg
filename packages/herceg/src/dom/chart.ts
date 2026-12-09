@@ -2507,7 +2507,7 @@ export class MountedChart implements Chart, ExportsScene {
     }
     // Uploads this chart no longer draws are released.
     this.#clouds?.endFrame(this);
-    this.#svg.render(scene, { marks: !this.#onCanvas });
+    this.#svg.render(scene, { marks: !this.#onCanvas, unkerned: this.#fonts !== undefined });
     this.#legend.update(guidesOf(scene, "legend"), scene.theme);
     this.#model.items?.drawControls(scene);
     this.#drawTime = this.#scheduled.cold ? 0 : performance.now() - started;

@@ -56,7 +56,9 @@ export class Toolbar {
       button.type = "button";
       button.title = tool.label;
       button.setAttribute("aria-label", tool.label);
-      button.innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="display:block"><path d="${tool.glyph}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+      button.innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="${tool.glyph}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+      // Through the CSSOM: a policy refusing style attributes refuses parsed ones.
+      (button.firstChild as SVGSVGElement).style.display = "block";
       const click = ({ detail }: MouseEvent) => {
         tool.act(pressOf(detail));
         this.refresh();

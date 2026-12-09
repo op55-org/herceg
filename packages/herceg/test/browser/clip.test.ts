@@ -124,9 +124,9 @@ describe("clip", () => {
       strokeScaling: "fixed",
     });
     expect(svg).toMatch(
-      /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" id="[^"]+" viewBox="0 0 600 300" preserveAspectRatio="none"/,
+      /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 600 300" preserveAspectRatio="none"/,
     );
-    expect(svg).toContain("vector-effect:non-scaling-stroke");
+    expect(svg).toContain('vector-effect="non-scaling-stroke"');
     // Inlined into the page, it leaves the page's other SVGs alone.
     const other = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     other.innerHTML = '<path d="M0 0H10" stroke="black"/>';
@@ -139,7 +139,7 @@ describe("clip", () => {
     expect(getComputedStyle(inlined.querySelector("path")!).getPropertyValue("vector-effect")).toBe(
       "non-scaling-stroke",
     );
-    // Ids that start with a digit select their document too.
+    // Whatever its ids start with.
     const { renderer: _, ...rest } = options(false, "svg");
     inlined.innerHTML = renderToSVG(
       { ...rest, width: 200, height: 100 },
