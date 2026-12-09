@@ -9,6 +9,7 @@ export type {
   GridInputEvent,
   GridSelectEvent,
   GridSelection,
+  GridSortEvent,
 } from "./dom/grid.ts";
 export type {
   FrameworkCell,

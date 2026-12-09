@@ -933,7 +933,13 @@ with no cache or query of its own. Herceg's remote grid
 aggregates) and asks for blocks of typed columns from one snapshot, with
 grouped results as windows of siblings under a key path; focus and
 selection follow keys or conditions; conformance fixtures say what a
-server must answer.
+server must answer. With `sortMode: "manual"`, local, pivot, and remote
+models let the application decide a header's frozen `sortRequest` before
+committing it. Local acknowledgements update headers while preserving the
+supplied row order; a remote acceptance commits one query with leaf and
+group sorts together. [Manual sorting](guide/grids.md#sorting-and-selecting)
+is available through each framework adapter; its request/acceptance
+latency has not been benchmarked separately.
 
 `npm run bench:grid-remote` (methodology: `benchmarks/README.md`, "Remote
 grids") compares Herceg with AG Grid's infinite row model, set to the same

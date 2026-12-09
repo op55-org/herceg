@@ -657,7 +657,12 @@ Each adapter has `<Grid>` in `/grid` (`@herceg/react/grid`,
 `/grid/remote`, and `<PivotGrid>` in `/grid/pivot`, each over a model the
 application makes. Their props are the same: `model`, `ariaLabel`,
 `theme`, `headerHeight`, `copy`, and `cells`, with the grid's events as
-each framework hears them. See [Grids](grids.md#in-react-vue-and-svelte).
+each framework hears them. A model's `sortMode: "manual"` reports frozen
+sort proposals through React `onSortRequest`, Vue `sortRequest`
+(`@sort-request`), and Svelte `onsortrequest`. Accept through the model's
+`setSort` (local header acknowledgement or a remote leaf query), or
+`setQuery` with both sorts for a grouped remote grid; the mounted view
+updates without an event echo. See [Grids](grids.md#in-react-vue-and-svelte).
 
 ```tsx
 // React

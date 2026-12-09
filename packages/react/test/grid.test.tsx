@@ -47,6 +47,40 @@ const firstCells = () =>
   );
 
 describe("<Grid>", () => {
+  it("forwards manual sort intent and acknowledges on the mounted grid without a request loop", async () => {
+    const model = createGridModel({
+      data: rowView(table({ id: [3, 1, 2], ms: [30, 10, 20] })),
+      sortMode: "manual",
+      columns: [{ field: "id" }, { field: "ms" }],
+    });
+    let requests = 0;
+    act(() =>
+      root.render(
+        <Grid
+          model={model}
+          ariaLabel="Requests"
+          onSortRequest={(event) => {
+            requests++;
+            model.setSort(event.sort);
+          }}
+        />,
+      ),
+    );
+    const element = grid();
+    const rows = firstCells();
+    await userEvent.click(host.querySelectorAll<HTMLElement>("[role=columnheader]")[1]!);
+    await frames();
+    expect(requests).toBe(1);
+    expect(grid()).toBe(element);
+    expect(firstCells()).toEqual(rows);
+    expect(host.querySelector('[aria-sort="ascending"]')!.textContent).toContain("ms");
+    model.setSort([{ field: "ms", order: "descending" }]);
+    await frames();
+    expect(requests).toBe(1);
+    expect(grid()).toBe(element);
+    expect(host.querySelector('[aria-sort="descending"]')).not.toBeNull();
+  });
+
   it("follows its model's totals label without remounting", async () => {
     const view = rowView(requests(2));
     const model = createGridModel({

@@ -4,7 +4,13 @@
 // components, and the grid v2 acceptance: a link, a chip, a bar, and an
 // action in one grid, focus and cleanup under scrolling and streaming.
 import { category, count, rowTotals, rowView, sum, table } from "herceg";
-import { barCell, chipCell, createGridModel, type Grid as HercegGrid } from "herceg/grid";
+import {
+  barCell,
+  chipCell,
+  createGridModel,
+  type GridSortEvent,
+  type Grid as HercegGrid,
+} from "herceg/grid";
 import { createPivotGridModel } from "herceg/grid/pivot";
 import { pivotRows } from "herceg/pivot";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -78,6 +84,38 @@ function mount(
 }
 
 describe("<Grid>", () => {
+  it("forwards manual sort intent and acknowledges on the mounted grid without a request loop", async () => {
+    const model = createGridModel({
+      data: rowView(table({ id: [3, 1, 2], ms: [30, 10, 20] })),
+      sortMode: "manual",
+      columns: [{ field: "id" }, { field: "ms" }],
+    });
+    let requests = 0;
+    mount(
+      '<Grid :model="model" aria-label="Requests" @sort-request="accept" ref="grid" />',
+      () => ({
+        model,
+        accept: (event: GridSortEvent<typeof model>) => {
+          requests++;
+          model.setSort(event.sort);
+        },
+      }),
+    );
+    const element = grid();
+    const rows = firstCells();
+    await userEvent.click(host.querySelectorAll<HTMLElement>("[role=columnheader]")[1]!);
+    await frames();
+    expect(requests).toBe(1);
+    expect(grid()).toBe(element);
+    expect(firstCells()).toEqual(rows);
+    expect(host.querySelector('[aria-sort="ascending"]')!.textContent).toContain("ms");
+    model.setSort([{ field: "ms", order: "descending" }]);
+    await frames();
+    expect(requests).toBe(1);
+    expect(grid()).toBe(element);
+    expect(host.querySelector('[aria-sort="descending"]')).not.toBeNull();
+  });
+
   it("updates and clears its description without replacing the grid, then cleans up", async () => {
     const model = createGridModel({ data: rowView(requests(1)), columns: [{ field: "id" }] });
     const description = shallowRef<string | undefined>("Some results.");

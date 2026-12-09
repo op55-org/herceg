@@ -3,7 +3,7 @@
 // `grid.update`, the latest handlers called, and the grid bound. Svelte
 // cells (cells.svelte.ts) come with the components that take them.
 
-import type { GridOptions, Grid as HercegGrid } from "herceg/grid";
+import type { GridEvents, GridOptions, Grid as HercegGrid } from "herceg/grid";
 import { untrack } from "svelte";
 import type { Attachment } from "svelte/attachments";
 import type { CellMounts, CellRenderers, SvelteGridCell, SvelteGridCells } from "./cells.svelte.js";
@@ -27,13 +27,16 @@ export type Make<G> = (
 ) => G;
 
 /** What a component's props say of its grid, read where they are tracked. */
-export interface Settings {
-  model: object;
+export interface Settings<M = object> {
+  model: M;
   options: Options;
   cells?: SvelteGridCells | undefined;
 }
 
-type Handlers = Pick<GridComponentProps, "onselect" | "onrowclick" | "oncellclick" | "onrender">;
+type Handlers<M> = Pick<
+  GridComponentProps<M>,
+  "onselect" | "onsortrequest" | "onrowclick" | "oncellclick" | "onrender"
+>;
 
 /**
  * A grid of the `model` prop made by `make` in the element the returned
@@ -41,10 +44,10 @@ type Handlers = Pick<GridComponentProps, "onselect" | "onrowclick" | "oncellclic
  * taking them), its Svelte cells too. `settings` and `handlers` read the
  * props; `bind` sets the component's `grid`.
  */
-export function useGrid<G extends Made>(
+export function useGrid<G extends Made, M extends object>(
   make: Make<G>,
-  settings: () => Settings,
-  handlers: () => Handlers,
+  settings: () => Settings<M>,
+  handlers: () => Handlers<M>,
   bind: (grid: G | null) => void,
   cells?: CellMounts,
 ): Attachment<HTMLDivElement> {
@@ -55,7 +58,7 @@ export function useGrid<G extends Made>(
   /** The model, options, and renderers the grid has, to skip updates when none changed. */
   let applied: { model: object; key: string; renderers: CellRenderers | undefined } | null = null;
 
-  function create(next: Settings, key: string, renderers: CellRenderers | undefined) {
+  function create(next: Settings<M>, key: string, renderers: CellRenderers | undefined) {
     // Destroying the grid it replaces unmounted the component (a cell's teardown did).
     if (gone) return;
     const created = make(container!, next.model, {
@@ -70,7 +73,10 @@ export function useGrid<G extends Made>(
     }
     // Grids of every model listen alike; only `select`'s selection type differs.
     const listened = created as unknown as Pick<HercegGrid, "on">;
-    listened.on("select", (event) => handlers().onselect?.(event));
+    listened.on("select", (event) => handlers().onselect?.(event as GridEvents<M>["select"]));
+    listened.on("sortRequest", (event) =>
+      handlers().onsortrequest?.(event as GridEvents<M>["sortRequest"]),
+    );
     listened.on("rowClick", (event) => handlers().onrowclick?.(event));
     listened.on("cellClick", (event) => handlers().oncellclick?.(event));
     listened.on("render", (event) => handlers().onrender?.(event));
@@ -93,7 +99,7 @@ export function useGrid<G extends Made>(
     applied = null;
   }
 
-  function sync(next: Settings) {
+  function sync(next: Settings<M>) {
     if (!container || gone) return;
     const key = JSON.stringify(next.options);
     // Cells handed for renderers replaced draw their text from here on.
@@ -147,7 +153,7 @@ export function useGrid<G extends Made>(
  * and in `cells` (a column's `fields` or `interaction`) is read where it is
  * tracked, and what reaches the grid is plain.
  */
-function readThrough({ model, options, cells }: Settings): Settings {
+function readThrough<M>({ model, options, cells }: Settings<M>): Settings<M> {
   let plain: Record<string, SvelteGridCell> | undefined;
   if (cells) {
     plain = Object.create(null) as Record<string, SvelteGridCell>;

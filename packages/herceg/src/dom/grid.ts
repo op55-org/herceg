@@ -11,6 +11,7 @@
 // (grid-headings.ts); a model's totals row is a footer rowgroup, sticky at
 // the bottom.
 
+import type { SortKey } from "../data/order.ts";
 import type { DataSelection, SelectionStore } from "../data/selection.ts";
 import type { Schema } from "../data/table.ts";
 import type {
@@ -19,6 +20,7 @@ import type {
   GridRange,
   GridRef,
   GridSelectCause,
+  GridSortRequest,
   GridTotalsRow,
   SelectionState,
   ShownRow,
@@ -122,8 +124,15 @@ export interface GridSelectEvent<M = BaseGridModel> {
   readonly revision: number;
 }
 
+/** A manual header proposal, with leaf keys typed by the model's sort fields. */
+export type GridSortEvent<M = BaseGridModel> = GridSortRequest<
+  M extends { readonly sort: readonly SortKey<infer F>[] } ? F : string
+>;
+
 /** A grid's events by name, with what their listeners receive, by its model `M`. */
 export interface GridEvents<M = BaseGridModel> {
+  /** A manual header gesture's frozen intent; accepting through the model never echoes it. */
+  sortRequest: GridSortEvent<M>;
   /**
    * The model's selection changed, by any writer of its channel: the
    * grid's pointer or keys, the model's methods, or another writer. One
@@ -293,7 +302,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
   #headerHeight = HEADER_HEIGHT;
   #rows: Row[] = [];
   #headerCells: Cell[] = [];
-  #header: { layout: readonly GridColumnLayout[]; sort: unknown } | null = null;
+  #header: { layout: readonly GridColumnLayout[]; sort: readonly SortKey[] } | null = null;
   /** The model's looks revision as cells' looks were last written, and the palette they read. */
   #looks = Number.NaN;
   #palette: readonly string[] = [];
@@ -850,6 +859,14 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     );
     const sort = this.model.sort;
     const changed = this.#header?.layout !== layout || this.#header.sort !== sort;
+    const before = this.#header?.sort;
+    if (
+      before &&
+      before !== sort &&
+      (before.length || sort.length) &&
+      JSON.stringify(before) !== JSON.stringify(sort)
+    )
+      this.#announceSort();
     this.#header = { layout, sort };
     // A mark's number is its key's place in the sort, written while two or
     // more keys show on headers: beside one alone it would count hidden keys.
@@ -1540,8 +1557,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     } else if ((key === " " || key === "Enter") && focus.rowIndex < 0) {
       // Columns without a field have nothing to sort by.
       if (model.columnLayout[focus.columnIndex]?.field === null) return;
-      model.cycleSort(focus.column, { additive: event.shiftKey });
-      this.#announceSort();
+      this.#sort(focus.column, event.shiftKey);
     } else if ((key === " " || key === "Enter") && focus.rowIndex >= model.rowCount) {
       // The totals row neither selects nor is clicked.
     } else if (key === "Enter" && this.#groupAt(focus.rowIndex)) {
@@ -1621,8 +1637,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     const group = this.#groupAt(rowIndex);
     if (rowIndex < 0) {
       if (model.columnLayout[model.columnIndex(column)]?.field !== null) {
-        model.cycleSort(column, { additive: event.shiftKey });
-        this.#announceSort();
+        this.#sort(column, event.shiftKey);
       }
     } else if (rowIndex >= model.rowCount) {
       // The totals row is focused, never selected or clicked.
@@ -1731,6 +1746,13 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       if (!changed || expanded !== group.expanded)
         this.#say(`${name} ${expanded ? "expanded" : "collapsed"}`);
     };
+  }
+
+  #sort(column: string, additive: boolean) {
+    const model = this.model;
+    if (model.sortMode === "manual")
+      this.#emit("sortRequest", model.proposeSort(column, { additive }) as GridSortEvent<M>);
+    else model.cycleSort(column, { additive });
   }
 
   #announceSort() {

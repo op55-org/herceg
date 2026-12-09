@@ -26,6 +26,7 @@ applied with `grid.update` when they change, as `<Grid>`'s are.
     headerHeight,
     copy,
     onselect,
+    onsortrequest,
     onrowclick,
     oncellclick,
     onrender,
@@ -35,7 +36,7 @@ applied with `grid.update` when they change, as `<Grid>`'s are.
     (container, given, options) =>
       createRemoteGrid(container, { ...options, model: given as RemoteGridModel }),
     () => ({ model, options: { ariaLabel, ariaDescription, theme, headerHeight, copy }, cells }),
-    () => ({ onselect, onrowclick, oncellclick, onrender }),
+    () => ({ onselect, onsortrequest, onrowclick, oncellclick, onrender }),
     (made) => {
       grid = made as typeof grid;
     },

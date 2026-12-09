@@ -30,6 +30,8 @@ export interface GridComponentProps<G>
    * revision. A click that selects reports it before `onRowClick`.
    */
   onSelect?: ((event: GridSelectEvent<ModelOf<G>>) => void) | undefined;
+  /** A manual header sort proposal; acknowledge through the model. */
+  onSortRequest?: ((event: GridEvents<ModelOf<G>>["sortRequest"]) => void) | undefined;
   /** A body row was clicked (after the click selected) or Enter pressed on one of its cells: the row by its identity. */
   onRowClick?: ((event: GridEvents["rowClick"]) => void) | undefined;
   /** The same click, as on its cell (`column`), after `onRowClick`. */
@@ -75,6 +77,7 @@ export function useGrid<S extends Schema, G extends Made>(
     style,
     ref,
     onSelect,
+    onSortRequest,
     onRowClick,
     onCellClick,
     onRender,
@@ -112,6 +115,11 @@ export function useGrid<S extends Schema, G extends Made>(
   // model's listeners, which may select.
   const listened = grid as unknown as RefObject<Listened | null>;
   useGridEvent(listened, "select", onSelect as ((event: GridEvents["select"]) => void) | undefined);
+  useGridEvent(
+    listened,
+    "sortRequest",
+    onSortRequest as ((event: GridEvents["sortRequest"]) => void) | undefined,
+  );
   useGridEvent(listened, "rowClick", onRowClick);
   useGridEvent(listened, "cellClick", onCellClick);
   const render = useGridEvent(listened, "render", onRender);

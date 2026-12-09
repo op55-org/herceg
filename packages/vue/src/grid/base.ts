@@ -41,6 +41,8 @@ export interface GridListeners<M = unknown> {
    * revision. A click that selects emits it before `rowClick`.
    */
   onSelect?: ((event: GridSelectEvent<M>) => void) | undefined;
+  /** A manual header sort proposal; acknowledge through the model. */
+  onSortRequest?: ((event: GridEvents<M>["sortRequest"]) => void) | undefined;
   /** A body row was clicked (after the click selected) or Enter pressed on one of its cells: the row by its identity. */
   onRowClick?: ((event: GridEvents["rowClick"]) => void) | undefined;
   /** The same click, as on its cell (`column`), after `rowClick`. */
@@ -81,6 +83,7 @@ export const gridProps = {
 /** The grid's events, emitted as Vue events (`@select`, `@row-click`, `@cell-click`, `@render`). */
 export const gridEmits = {
   select: (_: GridEvents["select"]) => true,
+  sortRequest: (_: GridEvents["sortRequest"]) => true,
   rowClick: (_: GridEvents["rowClick"]) => true,
   cellClick: (_: GridEvents["cellClick"]) => true,
   render: (_: GridEvents["render"]) => true,
@@ -155,6 +158,7 @@ export function useGrid<S extends Schema, G extends Made>(
     // Grids of every model listen alike; only `select`'s selection type differs.
     const listened = created as unknown as Pick<HercegGrid, "on">;
     listened.on("select", (event) => emit("select", event));
+    listened.on("sortRequest", (event) => emit("sortRequest", event));
     listened.on("rowClick", (event) => emit("rowClick", event));
     listened.on("cellClick", (event) => emit("cellClick", event));
     // The grid's own frames commit their Vue cells in the microtask after
