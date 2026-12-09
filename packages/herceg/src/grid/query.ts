@@ -10,7 +10,6 @@
 // contributors are missing; counts of no contributors are zero.
 
 import { compileExpression, type Expression, type Fields } from "../data/expression.ts";
-import type { GroupOp } from "../data/groups.ts";
 import type { SortKey } from "../data/order.ts";
 import type { PositionField, Schema } from "../data/table.ts";
 
@@ -49,7 +48,7 @@ export interface GridSchema<S extends Schema = Schema> {
  */
 export type GridAggregate<F extends string = string> =
   | { readonly op: "count"; readonly field?: F; readonly as: string }
-  | { readonly op: Exclude<GroupOp, "count">; readonly field: F; readonly as: string };
+  | { readonly op: "sum" | "mean" | "min" | "max"; readonly field: F; readonly as: string };
 
 /**
  * Groups of the rows by the values of `by`, level by level (by the first

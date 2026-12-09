@@ -107,3 +107,14 @@ createRemoteGridModel({
   void answer;
   void total;
 }
+
+// The version-1 remote protocol supports only its numeric aggregate operations.
+// @ts-expect-error first is local-only
+const first: GridAggregate = { op: "first", field: "id", as: "lead" };
+// @ts-expect-error last is local-only
+const last: GridAggregate = { op: "last", field: "id", as: "tail" };
+// @ts-expect-error only is local-only
+const only: GridAggregate = { op: "only", field: "id", as: "sole" };
+void first;
+void last;
+void only;

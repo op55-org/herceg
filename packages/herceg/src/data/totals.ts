@@ -86,6 +86,7 @@ export class RowTotals<
   /** Table changes heard since the last update, and whether they need every row read again. */
   #heard = 0;
   #recompute = false;
+  #revision = 0;
   /** Set while writing the table, whose listeners may read the totals or change their source. */
   #updating = false;
   /**
@@ -161,10 +162,10 @@ export class RowTotals<
     followers.register(this, stop, this);
   }
 
-  /** Counts changes of the totals' values: the table's version, once the totals caught up with their view. */
+  /** Counts updates of the results, including states sharing the same scalar projection. */
   get revision(): number {
     this.#update();
-    return this.table.version;
+    return this.#revision;
   }
 
   /**
@@ -211,7 +212,9 @@ export class RowTotals<
     this.#kept = null;
     this.#shown = null;
     this.#level.order = tableOrder;
-    for (const labels of this.#labels) labels?.release();
+    this.#labels.forEach((labels, field) => {
+      labels?.release((renumber) => this.#level.relabel(field, renumber));
+    });
     this.#listeners.clear();
   }
 
@@ -283,6 +286,12 @@ export class RowTotals<
       if (recompute) this.#compute(snapshot);
       else this.#follow(snapshot, seen);
       this.#settle(snapshot);
+      if (
+        recompute ||
+        dropped > 0 ||
+        source.rowOffset + source.length !== seen.rowOffset + seen.length
+      )
+        this.#revision++;
       const level = this.#level;
       const change = level.publish(false, true, () => this.#columns(false));
       if (change) level.table.tell(change);

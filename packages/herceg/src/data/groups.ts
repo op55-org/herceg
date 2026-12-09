@@ -208,6 +208,18 @@ const settlers = new WeakMap<RowGroups, () => void>();
 export function onSettled(groups: RowGroups, settle: () => void) {
   settlers.set(groups, settle);
 }
+/** Remaps a pivot's cached folds together with the groups' frozen results on disposal. */
+const releasers = new WeakMap<
+  RowGroups,
+  (field: number, renumber: (id: number) => number) => void
+>();
+
+export function onRelease(
+  groups: RowGroups,
+  relabel: (field: number, renumber: (id: number) => number) => void,
+) {
+  releasers.set(groups, relabel);
+}
 const followers = new FinalizationRegistry<() => void>((stop) => stop());
 
 /**
@@ -643,7 +655,13 @@ export class RowGroups<
     this.#compare = null;
     // Results are kept; the view's order, which may hold its table's ranks, is let go, as are labels' lookups.
     for (const level of this.#levels) level.order = tableOrder;
-    for (const labels of this.#labels) labels?.release();
+    this.#labels.forEach((labels, field) => {
+      labels?.release((renumber) => {
+        for (const level of this.#levels) level.relabel(field, renumber);
+        releasers.get(this as unknown as RowGroups)?.(field, renumber);
+      });
+    });
+    releasers.delete(this as unknown as RowGroups);
     this.#scratch = new Uint32Array(0);
     this.#places = this.#places.map(() => new Map());
     this.#listeners.clear();
@@ -1260,8 +1278,24 @@ export class RowGroups<
     for (const level of levels) level.checkSums(level.changed);
     const last = levels.at(-1)!;
     if (last.staleCount > 0) {
-      for (let group = 0; group < last.count; group++)
-        if (last.stale[group]) this.#reread(last, group);
+      const read = this.#readers();
+      for (let group = 0; group < last.count; group++) {
+        if (!last.stale[group]) continue;
+        if (!last.canRefreshEndpoints(group)) {
+          this.#reread(last, group);
+          continue;
+        }
+        const runs = this.#runs();
+        const size = runs.size(group);
+        const offset = this.#source.rowOffset;
+        last.refreshEndpoints(
+          group,
+          read,
+          size > 0 ? runs.at(group, 0, offset) : -1,
+          size > 0 ? runs.at(group, size - 1, offset) : -1,
+          offset,
+        );
+      }
       last.settle();
     }
     for (let depth = levels.length - 2; depth >= 0; depth--) {

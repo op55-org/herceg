@@ -21,6 +21,7 @@ import {
   type GroupSchema,
   levelsOf,
   type NamedAggregate,
+  onRelease,
   onSettled,
   type ResultValue,
   RowGroups,
@@ -333,6 +334,10 @@ export class RowPivot<
     // tables' listeners made meanwhile, or refused it. Held weakly by the
     // groups (which their tables keep): a pivot no one keeps is let go.
     const ref = new WeakRef(this);
+    onRelease(groups, (field, renumber) => {
+      const pivot = ref.deref();
+      if (pivot) pivot.#totalsRow?.relabel(field, renumber);
+    });
     const stop = groups.subscribe(() => {
       const pivot = ref.deref();
       if (!pivot) stop();

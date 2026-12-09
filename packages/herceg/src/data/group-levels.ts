@@ -172,7 +172,8 @@ export class LabelIds {
    * Lets go of what reading needs (each label's id, the dictionary read and
    * its codes' ids), keeping the labels results name: once disposed.
    */
-  release() {
+  release(rewrite: (renumber: (id: number) => number) => void) {
+    this.compact(0, rewrite, true);
     this.#ids.clear();
     this.#codes = new Int32Array(0);
     this.#dictionary = null;
@@ -190,8 +191,8 @@ export class LabelIds {
    * `live` (and 64): `rewrite` passes each id held to the function it is
    * given, which gives back its new id.
    */
-  compact(live: number, rewrite: (renumber: (id: number) => number) => void) {
-    if (this.labels.length <= 2 * live + 64) return;
+  compact(live: number, rewrite: (renumber: (id: number) => number) => void, force = false) {
+    if (!force && this.labels.length <= 2 * live + 64) return;
     const old = this.labels.slice();
     this.clear();
     rewrite((id) => (Number.isNaN(id) ? id : this.#idOf(old[id]!)));
@@ -544,6 +545,37 @@ export class GroupLevel {
       const current = running[group]!;
       if (Number.isNaN(current) || before(op, labels, value, current)) running[group] = value;
     }
+  }
+
+  /** Whether a stale group can refresh its order winners without rereading its rows. */
+  canRefreshEndpoints(group: number): boolean {
+    return this.aggregates.every(
+      ({ op }, k) =>
+        op === "first" ||
+        op === "last" ||
+        op === "count" ||
+        ((op === "sum" || op === "mean") &&
+          accurate(this.running[k]!, this.low[k]!, this.error[k]!, group, false)),
+    );
+  }
+
+  /** Reads the ordered members themselves, including missing values, and keeps their absolute identities. */
+  refreshEndpoints(
+    group: number,
+    read: readonly (ArrayLike<number> | ((position: number) => number))[],
+    first: number,
+    last: number,
+    offset: number,
+  ) {
+    this.aggregates.forEach(({ op, field }, k) => {
+      const winners = this.winners[k];
+      if (!winners) return;
+      const position = op === "first" ? first : last;
+      const at = read[field]!;
+      this.running[k]![group] =
+        position < 0 ? Number.NaN : typeof at === "function" ? at(position) : at[position]!;
+      winners[group] = position < 0 ? Number.NaN : offset + position;
+    });
   }
 
   /**

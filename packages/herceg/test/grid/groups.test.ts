@@ -1,7 +1,7 @@
 // Grouped grids: group header rows over a view's groups, expansion, focus,
 // selection of groups' rows, group sorting, and streaming, without a DOM.
 import { describe, expect, it } from "vitest";
-import { count, max, mean, sum } from "../../src/data/aggregations.ts";
+import { count, max, mean, only, sum } from "../../src/data/aggregations.ts";
 import { category, time } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { groupRows } from "../../src/data/groups.ts";
@@ -54,6 +54,69 @@ function grouped(options: { query?: object; ops?: object } = {}) {
 }
 
 describe("grouped grids", () => {
+  it.each(["number", "time", "category"] as const)(
+    "sorts %s aggregate results by value, several, then missing at every depth",
+    (kind) => {
+      // Encounter order deliberately puts missing ahead of several and reverses value order.
+      const keys = [
+        "missing",
+        "many-1",
+        "many-1",
+        "high",
+        "low",
+        "many-2",
+        "many-2",
+        "missing-2",
+        "low-tie",
+      ];
+      const raw = [NaN, 1, 2, 20, 10, 3, 4, NaN, 10];
+      // One root per state tests depth 0; a mixed root tests depth 1.
+      const t = table({
+        root: category([...keys, ...keys.map(() => "mixed")]),
+        child: category([...keys, ...keys]),
+        value:
+          kind === "category"
+            ? category(
+                [...raw, ...raw].map((v) =>
+                  Number.isNaN(v) ? null : `owner-${v.toString().padStart(2, "0")}`,
+                ),
+              )
+            : kind === "time"
+              ? time([...raw, ...raw])
+              : [...raw, ...raw],
+      });
+      const view = rowView(t);
+      const groups = groupRows(view, { by: ["root", "child"], ops: { sole: only("value") } });
+      const model = createGridModel({
+        data: view,
+        groups,
+        columns: [{ field: "root" }, { field: "value", aggregate: "sole" }],
+      });
+      model.setViewport(600, 400);
+      model.setExpanded(["mixed"], true);
+      for (const order of ["ascending", "descending"] as const) {
+        model.setGroupSort([{ field: "sole", order }]);
+        const atDepth = (depth: number) =>
+          Array.from({ length: model.rowCount }, (_, i) => model.row(i)).flatMap((row) =>
+            row.kind === "group" && row.level === depth + 1 ? [row.key[depth]] : [],
+          );
+        const values =
+          order === "ascending" ? ["low", "low-tie", "high"] : ["high", "low", "low-tie"];
+        expect(atDepth(0)).toEqual([
+          ...values,
+          "many-1",
+          "many-2",
+          "mixed",
+          "missing",
+          "missing-2",
+        ]);
+        expect(atDepth(1)).toEqual([...values, "many-1", "many-2", "missing", "missing-2"]);
+      }
+      groups.dispose();
+      view.dispose();
+    },
+  );
+
   it("show a header row per group, collapsed, with its key, row count, and aggregates", () => {
     const { model } = grouped();
     expect(model.rowCount).toBe(4);
