@@ -29,6 +29,9 @@ release may change.
   `aria-describedby`. ([Grids](docs/guide/grids.md#accessibility))
 - **The totals row's label.** Grid models take `totalsLabel` to choose the
   label's column and text, or to leave it out, in the grid and its exports.
+  Synchronous model updates replace the label setting, and a list of column
+  ids keeps it in the first eligible displayed column as the layout changes.
+  Its text also names pivot total columns and their grouped headings.
   ([Grids](docs/guide/grids.md))
 
 - **What charts leave out.** Each mark counts the rows and observations

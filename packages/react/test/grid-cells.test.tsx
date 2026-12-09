@@ -1559,7 +1559,7 @@ describe("<RemoteGrid>", () => {
 });
 
 describe("<PivotGrid>", () => {
-  it("draws a pivot's grid, as of its model", () => {
+  it("draws a pivot's grid, as of its model", async () => {
     const view = rowView(
       table({
         region: ["eu", "us", "eu", "us"],
@@ -1568,7 +1568,12 @@ describe("<PivotGrid>", () => {
       }),
     );
     const model = createPivotGridModel({
-      data: pivotRows(view, { rows: "region", pivot: "service", ops: { n: count() } }),
+      data: pivotRows(view, {
+        rows: "region",
+        pivot: "service",
+        ops: { n: count() },
+        totals: true,
+      }),
     });
     const grid = { current: null as { model: unknown } | null };
     const element: ReactNode = (
@@ -1578,5 +1583,14 @@ describe("<PivotGrid>", () => {
     expect(host.querySelector("[role=grid]")!.getAttribute("aria-label")).toBe("By region");
     expect(cellsOf(1).map((cell) => cell.textContent)).toEqual(["eu", "us"]);
     expect(grid.current!.model).toBe(model);
+    const mounted = host.querySelector("[role=grid]");
+    model.update({ totalsLabel: { text: "Gesamt" } });
+    await frame();
+    await frame();
+    expect(host.querySelector("[role=grid]")).toBe(mounted);
+    expect([...host.querySelectorAll(".hg-header [role=columnheader]")].at(-1)!.textContent).toBe(
+      "Gesamt",
+    );
+    expect(host.querySelector(".hg-totals")!.getAttribute("aria-label")).toBe("Gesamt");
   });
 });

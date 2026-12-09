@@ -504,8 +504,17 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     );
   }
 
-  protected restyle(settings: FormatSettings, presentation: LookPresentation): () => void {
+  protected restyle(
+    settings: FormatSettings,
+    presentation: LookPresentation,
+    labelOnly: boolean,
+  ): () => void {
     const pivot = this.#pivot;
+    if (labelOnly) {
+      if (!pivot) return () => {};
+      pivot.check(settings);
+      return () => this.#generate(pivot);
+    }
     if (pivot) {
       this.#checkAggregates(null, presentation.totals, []);
       pivot.check(settings);
@@ -1425,7 +1434,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
         return own && lookOf(totals!.table as Table, 0, own);
       },
     };
-    return totalsRow(this, this.#totalsSource, this.settings.totalsLabel);
+    return totalsRow(this, this.#totalsSource, () => this.settings.totalsLabel);
   }
 
   #isOpen(id: string): boolean {

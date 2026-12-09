@@ -41,17 +41,33 @@ import {
 import { type CellEncodings, type CellLook, type GridScales, plain } from "./looks.ts";
 import type { SparklineRead } from "./sparklines.ts";
 
-/** Placement and text of a totals row's label; does not enable totals. */
+/**
+ * Placement and text of a totals row's label; does not enable totals.
+ * Replace through `model.update({ totalsLabel })`; omitted keeps it,
+ * undefined restores defaults, and an object replaces the setting whole.
+ * The model snapshots the object and its column list.
+ */
 export interface GridTotalsLabel {
-  /** Column id; omitted uses the first shown column without a total, null suppresses the label. Hidden, absent, or totalled targets suppress it too. */
-  column?: string | null;
-  /** "Total" by default; an empty string leaves the label cell blank. */
+  /**
+   * A column id, or eligible ids in current displayed order (not list order).
+   * Omitted chooses the first shown column without a declared aggregate or
+   * totals writer. Hidden, absent, and aggregate columns are skipped; one
+   * explicit ineligible id, an empty list, or null suppresses the label.
+   * Exports resolve against their requested columns, including hidden ones.
+   */
+  column?: string | readonly string[] | null;
+  /**
+   * "Total" by default. Also names a pivot's total columns: one column's
+   * title, or the heading over several aggregates. An empty string leaves
+   * the footer cell blank; the accessible row name and total headings then
+   * fall back to "Total". `column` controls only the footer placement.
+   */
   text?: string;
 }
 
 /** Options every grid model takes. */
 export interface GridSettings {
-  /** The totals row's label, fixed at creation (see `GridTotalsLabel`). */
+  /** The totals row's label, also replaceable through `update` (see `GridTotalsLabel`). */
   totalsLabel?: GridTotalsLabel | undefined;
   /** In CSS pixels; 28 by default. */
   rowHeight?: number;
@@ -84,6 +100,8 @@ export interface GridSettings {
  * `totals` too.
  */
 export interface GridPresentation<S extends Schema = Schema> {
+  /** Replaces the totals label whole; undefined restores defaults (see `GridTotalsLabel`). */
+  totalsLabel?: GridTotalsLabel | undefined;
   /** Field displays, as the model's option takes them (see `GridSettings.fields`). */
   fields?: FieldDisplays | CompiledFields | undefined;
   /** Scales looks read values through (see `GridSettings.scales`). */
@@ -172,30 +190,33 @@ export interface TotalsSource {
 
 /**
  * The totals row of `model`, reading `of`: each shown column's total, and
- * the label configured by `options`.
+ * the label from the current presentation.
  */
 export function totalsRow(
   model: { readonly columnLayout: readonly GridColumnLayout[] },
   of: TotalsSource,
-  options?: Readonly<GridTotalsLabel>,
+  options: () => Readonly<GridTotalsLabel> | undefined,
 ): GridTotalsRow {
-  let seen = { key: "", version: 0 };
+  let seen = { key: "", options: options(), version: 0 };
   let written: {
     layout: readonly GridColumnLayout[];
     totals: unknown;
+    options: Readonly<GridTotalsLabel> | undefined;
     texts: (((value: number) => string) | null)[];
     label: number;
   } | null = null;
   const writers = () => {
     const layout = model.columnLayout as readonly PlacedColumn[];
     const totals = of.totals();
-    if (written?.layout !== layout || written.totals !== totals) {
+    const label = options();
+    if (written?.layout !== layout || written.totals !== totals || written.options !== label) {
       const texts = layout.map(of.writer);
       written = {
         layout,
         totals,
+        options: label,
         texts,
-        label: labelColumn(layout, texts, options?.column),
+        label: labelColumn(layout, texts, label?.column),
       };
     }
     return written;
@@ -207,7 +228,7 @@ export function totalsRow(
     const read = write ? of.read(column) : NO_TOTAL;
     const text =
       columnIndex === label
-        ? (options?.text ?? TOTAL)
+        ? (options()?.text ?? TOTAL)
         : write && read.kind
           ? write((read.value as number | null) ?? Number.NaN)
           : "";
@@ -216,13 +237,17 @@ export function totalsRow(
   return {
     get version() {
       const key = of.key();
-      if (seen.key !== key) seen = { key, version: seen.version + 1 };
+      const label = options();
+      if (seen.key !== key || seen.options !== label)
+        seen = { key, options: label, version: seen.version + 1 };
       return seen.version;
     },
     get label() {
       return writers().label;
     },
-    name: options?.text || TOTAL,
+    get name() {
+      return options()?.text || TOTAL;
+    },
     get state() {
       return of.state();
     },
@@ -236,11 +261,15 @@ export function totalsRow(
 export const labelColumn = (
   columns: readonly PlacedColumn[],
   writers: readonly (((value: number) => string) | null)[],
-  column: string | null | undefined,
+  column: GridTotalsLabel["column"],
 ): number =>
-  column === undefined
-    ? writers.indexOf(null)
-    : columns.findIndex((one) => one.id === column && one.content.aggregate === undefined);
+  columns.findIndex(
+    (one, i) =>
+      one.content.aggregate === undefined &&
+      writers[i] === null &&
+      (column === undefined ||
+        (typeof column === "string" ? one.id === column : column?.includes(one.id))),
+  );
 
 /** A totals row's cell without a total. */
 export const NO_TOTAL = { state: "empty", value: undefined, kind: null } as const;
@@ -582,7 +611,7 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
 
   /**
    * Changes how the grid presents its columns: `fields` (field displays),
-   * `scales`, `encode` (whole rows' looks), and in local and remote grids
+   * `scales`, `encode` (whole rows' looks), `totalsLabel`, and in local and remote grids
    * `totals` (a totals row; null or undefined drops it), as given, or
    * cleared with undefined; what is left out stays. The whole update is
    * checked and compiled before any of it applies, so a refused one changes
@@ -594,14 +623,28 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
     if (typeof options !== "object" || options === null)
       throw new TypeError(`${surface} update: expected options such as { fields }`);
     for (const key of Object.keys(options))
-      if (key !== "fields" && key !== "scales" && key !== "encode" && key !== "totals")
+      if (
+        key !== "fields" &&
+        key !== "scales" &&
+        key !== "encode" &&
+        key !== "totals" &&
+        key !== "totalsLabel"
+      )
         throw new Error(
-          `${surface} update.${key}: unknown option; use fields, scales, encode, or totals`,
+          `${surface} update.${key}: unknown option; use fields, scales, encode, totalsLabel, or totals`,
         );
     if (Object.keys(options).length === 0) return;
     const settings =
-      "fields" in options
-        ? { ...this.settings, fields: compiledFields(options.fields, surface) }
+      "fields" in options || "totalsLabel" in options
+        ? {
+            ...this.settings,
+            fields:
+              "fields" in options ? compiledFields(options.fields, surface) : this.settings.fields,
+            totalsLabel:
+              "totalsLabel" in options
+                ? (plain(options.totalsLabel) as GridTotalsLabel | undefined)
+                : this.settings.totalsLabel,
+          }
         : this.settings;
     const presentation: LookPresentation = {
       scales:
@@ -617,7 +660,13 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
           ? totalsCopied((options as { totals?: unknown }).totals)
           : this.presentation.totals,
     };
-    const apply = this.restyle(settings, presentation);
+    const labelOnly = !(
+      "fields" in options ||
+      "scales" in options ||
+      "encode" in options ||
+      "totals" in options
+    );
+    const apply = this.restyle(settings, presentation, labelOnly);
     this.#batch(() => {
       this.settings = settings;
       this.presentation = presentation;
@@ -1229,10 +1278,14 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
 
   /**
    * What the columns show written as `settings` say, and the looks as
-   * `presentation` and `settings` say, checked (throwing before anything
-   * changes), and what then takes them.
+   * `presentation` and `settings` say, checked before anything changes,
+   * and what then takes them. Label-only updates preserve data caches.
    */
-  protected abstract restyle(settings: FormatSettings, presentation: LookPresentation): () => void;
+  protected abstract restyle(
+    settings: FormatSettings,
+    presentation: LookPresentation,
+    labelOnly: boolean,
+  ): () => void;
 
   /**
    * What the grid shows, catching up with changes since the last read: the

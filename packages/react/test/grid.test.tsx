@@ -47,7 +47,7 @@ const firstCells = () =>
   );
 
 describe("<Grid>", () => {
-  it("shows its model's custom totals label", () => {
+  it("follows its model's totals label without remounting", async () => {
     const view = rowView(requests(2));
     const model = createGridModel({
       data: view,
@@ -59,6 +59,13 @@ describe("<Grid>", () => {
     const totals = host.querySelector(".hg-totals")!;
     expect(totals.getAttribute("aria-label")).toBe("Gesamt");
     expect(totals.querySelector("[role=gridcell]")!.textContent).toBe("Gesamt");
+    const element = grid();
+    model.update({ totalsLabel: { column: ["id"], text: "Next" } });
+    await frames();
+    expect(grid()).toBe(element);
+    expect(host.querySelector(".hg-totals")).toBe(totals);
+    expect(totals.getAttribute("aria-label")).toBe("Next");
+    expect(totals.querySelector("[role=gridcell]")!.textContent).toBe("Next");
   });
 
   it("updates and clears its description without replacing the grid, then cleans up", () => {

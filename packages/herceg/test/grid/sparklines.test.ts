@@ -920,3 +920,40 @@ describe("what the model follows", () => {
     expect(model.cellAt(0, 1).sparkline).toBeUndefined();
   });
 });
+
+for (const remote of [false, true]) {
+  it(`preserves a warm ${remote ? "remote" : "local"} sparkline index across a label-only update`, async () => {
+    const rows = services();
+    const series = requests();
+    const columns = [
+      {
+        id: "trend",
+        cell: sparklineCell({ data: series, key: "service", x: "time", y: "latency" }),
+      },
+    ] as const;
+    const model = remote
+      ? createRemoteGridModel({ source: memorySource(rows, { key: "service" }), columns })
+      : createGridModel({ data: rowView(rows), columns });
+    models.push(model);
+    try {
+      model.setViewport(200, 100);
+      await expect.poll(() => model.cellAt(0, 0).sparkline?.count ?? 0).toBeGreaterThan(0);
+      const column = model.columnLayout[0];
+      const warm = model.cellAt(0, 0).sparkline;
+      const reads = vi.spyOn(series, "numbers");
+      try {
+        expect(model.cellAt(0, 0).sparkline).toEqual(warm);
+        expect(reads).not.toHaveBeenCalled();
+        model.update({ totalsLabel: { text: "Gesamt" } });
+        expect(model.cellAt(0, 0).sparkline).toEqual(warm);
+        expect(reads).not.toHaveBeenCalled();
+        expect(model.columnLayout[0]).toBe(column);
+        expect(model.totalsRow).toBeNull();
+      } finally {
+        reads.mockRestore();
+      }
+    } finally {
+      model.dispose();
+    }
+  });
+}

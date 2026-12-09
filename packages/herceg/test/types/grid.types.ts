@@ -530,3 +530,10 @@ createGrid(document.body, { model, ariaLabel: "Requests", copy: { maxCells: 1000
 createGrid(document.body, { model, ariaLabel: "Requests", copy: false });
 // @ts-expect-error copy is false or its limits
 createGrid(document.body, { model, ariaLabel: "Requests", copy: true });
+
+// Totals label policies are synchronous presentation updates; ids are column ids.
+model.update({ totalsLabel: { column: ["at", "latency"] as const, text: "Gesamt" } });
+model.update({ totalsLabel: undefined });
+model.update({ totalsLabel: { column: null } });
+// @ts-expect-error a label targets column ids, not column positions
+model.update({ totalsLabel: { column: [0] } });

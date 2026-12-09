@@ -31,7 +31,7 @@ import { columnDisplay } from "../fields/grid.ts";
 import type { FieldDisplays } from "../fields/rules.ts";
 import type { TimeZone } from "../format/zone.ts";
 import type { NumberFormatSpec, TimeFormatSpec } from "../spec/guides.ts";
-import type { GridPresentation, GridTotalsLabel } from "./base.ts";
+import { type GridPresentation, type GridTotalsLabel, TOTAL } from "./base.ts";
 import {
   type ColumnContent,
   columnId,
@@ -99,7 +99,7 @@ export interface PivotGridModelOptions<
   P extends string = string,
   O = Record<string, unknown>,
 > {
-  /** The totals row's label; does not change the pivot's totals (see `GridTotalsLabel`). */
+  /** The totals row's label and total columns' word; does not enable totals (see `GridTotalsLabel`). */
   totalsLabel?: GridTotalsLabel | undefined;
   /** The pivot to show; the application owns it. */
   data: RowPivot<S, R, P, O>;
@@ -166,7 +166,7 @@ export type PivotGridModel<S extends Schema = Schema> = Omit<
   /** The view the pivot pivots. */
   readonly data: RowView<S>;
   readonly selectionStore: SelectionStore<S>;
-  /** Changes `fields`, `scales`, and `encode` (see `GridModel.update`); a pivot's totals row is its own (`pivotRows` `totals`). */
+  /** Changes `fields`, `scales`, `encode`, and `totalsLabel` (see `GridModel.update`); a pivot's totals row is its own (`pivotRows` `totals`). */
   update(options: GridPresentation<S>): void;
 };
 
@@ -576,7 +576,9 @@ class PivotLayout implements GridPivot {
       const own = options(name);
       const aggregate = own.title ?? name;
       const value =
-        column.kind === "total" ? "Total" : written.heading(column.value as string | number | null);
+        column.kind === "total"
+          ? settings.totalsLabel?.text || TOTAL
+          : written.heading(column.value as string | number | null);
       const content =
         written.contents.get(column.id) ??
         this.#content(column, own, written.aggregates.get(name)!, {

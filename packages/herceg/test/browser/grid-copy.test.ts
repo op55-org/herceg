@@ -142,6 +142,10 @@ describe("copy in a grid", () => {
     expect(await copy(grid)).toEqual({ text: "51.88", taken: true, said: "Copied cell" });
     grid.focusCell(model.rowCount, "service");
     expect((await copy(grid)).text).toBe("Total");
+    model.update({ totalsLabel: { column: ["service"], text: "Gesamt" } });
+    expect((await copy(grid)).text).toBe("Gesamt");
+    model.update({ totalsLabel: { text: "" } });
+    expect((await copy(grid)).text).toBeNull();
   });
 
   it("copies nothing past its limits, and says so", async () => {

@@ -694,23 +694,46 @@ shows a totals row under its rows, sticky at the bottom: each column with
 an `aggregate` shows that aggregate of every row the view shows, and the
 first shown column without one says "Total" by default.
 
-Set `totalsLabel` when creating the model to choose the label's column and
-text, for example `totalsLabel: { column: "region", text: "Grand total" }`.
-`column` is a column **id**, not necessarily its field name. Omit it to
-keep the first shown column without a total; use `column: null` for no
-label cell. A named column that is absent, hidden, or has an `aggregate`
-gets no label, with no fallback to another column. An export resolves
-against the columns it exports, so an explicitly requested hidden column
-can carry the label there. `text` defaults to `"Total"`; `text: ""` leaves
-the label cell blank. The row's accessible name uses this text, falling
-back to `"Total"` when it is empty, even if no label cell is shown.
+Set `totalsLabel` when creating the model or through `model.update()` to
+choose the label's column and text:
 
-Local, pivot, and remote models all take this creation option, including
-models passed to React, Vue, and Svelte components. It does not enable
-totals. CSV, TSV, and focused-cell copy use the same label text.
-`model.totalsRow.label` is the shown column's index, or -1 without a label;
-`name` is the row's accessible name. Changing columns or replacing totals
-keeps the chosen id and text.
+```ts
+model.update({ totalsLabel: { column: ["region", "team"], text: "Grand total" } });
+```
+
+`column` names column **ids**, not necessarily field names. Omit it for the
+first shown column with neither a declared `aggregate` nor a totals writer.
+A list chooses the first eligible member in current displayed order, so the
+label follows hiding, moving, and pinning without reordering the list.
+Hidden, absent, and aggregate columns are skipped, including aggregates used
+only by groups. An empty list or `column: null` suppresses the visible label.
+A single id chooses exactly that column; an ineligible target suppresses the
+label without fallback. Exports resolve against their requested column order,
+including explicitly requested hidden columns, using settings captured when
+the export starts.
+
+`text` defaults to `"Total"`; `text: ""` leaves the label cell blank. The
+row's accessible name uses this text, falling back to `"Total"` when empty,
+even if no label cell is shown. CSV, TSV, and focused-cell copy use the same
+label text. `model.totalsRow.label` is the shown column's index, or -1 without
+a label; `name` is the row's accessible name.
+
+Local, pivot, and remote models all take this option, including models passed
+to React, Vue, and Svelte components. The mounted views follow model updates.
+Omitting `totalsLabel` from an update keeps it; `totalsLabel: undefined`
+restores defaults; an object replaces the previous setting whole. The model
+copies the object and its list. The update is synchronous and atomic with
+other presentation options, notifies once, and preserves sort, selection,
+and scroll. A label-only remote update makes no requests. Label settings
+persist while totals are off and do not enable totals.
+
+In pivot grids, `totalsLabel.text` also names total columns: the title for
+one aggregate, or the parent heading over several aggregate titles. Full
+titles in menus, announcements, and CSV/TSV headers use the same word.
+`column` affects only the footer label, so `column: null` keeps the total
+column headings. Omitted or empty text names these headings `"Total"`;
+empty text still leaves the footer cell blank. Updating the text keeps
+generated column and heading ids, widths, focus, sort, and selection.
 
 ```ts
 import { count, groupRows, mean, rowTotals, rowView, sum } from "herceg";
