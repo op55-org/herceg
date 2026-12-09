@@ -518,6 +518,10 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     return this.#rows;
   }
 
+  get along(): "x" | "y" {
+    return this.#horizontal ? "y" : "x";
+  }
+
   channelKind(axis: "x" | "y") {
     if (offAxis(this.bound, axis)) return undefined;
     return (axis === "y") === this.#horizontal ? this.table.kind(this.#position) : "number";

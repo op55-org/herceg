@@ -1,64 +1,22 @@
-import { scanExtent } from "../data/table.ts";
 import { formatNumber } from "../format/format.ts";
 import { isLayoutMark } from "../marks/layout-mark.ts";
 import type { Mark } from "../marks/mark.ts";
-import { rowOf, type Series } from "../marks/series.ts";
+import type { Series } from "../marks/series.ts";
 import type { ChartModel } from "./model.ts";
+import type { SeriesFacts } from "./omissions.ts";
 
 const MAX_SERIES = 20;
 
-/** [min, max], the last finite value of a series, and its row. */
-function valueRange(series: Series): [number, number, number, number] | undefined {
-  const { values, rows, length } = series;
-  let last = Number.NaN;
-  let lastRow = -1;
-  for (let k = length - 1; k >= 0 && !Number.isFinite(last); k--) {
-    lastRow = rowOf(series, k);
-    last = values[lastRow]!;
-  }
-  if (!Number.isFinite(last)) return undefined;
-  // A whole column is one plain scan; subsets of rows go through their index.
-  if (rows === undefined) {
-    const extent = scanExtent(values, 0, length);
-    return extent && [extent[0], extent[1], last, lastRow];
-  }
-  let min = Infinity;
-  let max = -Infinity;
-  for (let k = 0; k < length; k++) {
-    const value = values[rows[k]!]!;
-    if (value < min && value > -Infinity) min = value;
-    if (value > max && value < Infinity) max = value;
-  }
-  return [min, max, last, lastRow];
-}
-
-/**
- * A series' points, range, and last value, over its parts in every panel:
- * the last by `rank`, a row's place in the mark's order (a view's).
- */
+/** A series' points, range, and last value, over its parts in every panel, as its mark represents them. */
 function summarize(
-  parts: readonly Series[],
+  facts: SeriesFacts | undefined,
   name: string,
   locale: string | undefined,
-  rank: (row: number) => number = (row) => row,
   f = (v: number) => formatNumber(v, locale),
 ): string {
-  let points = 0;
-  let min = Infinity;
-  let max = -Infinity;
-  let last = Number.NaN;
-  let lastRow = -1;
-  for (const part of parts) {
-    points += part.length;
-    const range = valueRange(part);
-    if (!range) continue;
-    min = Math.min(min, range[0]);
-    max = Math.max(max, range[1]);
-    // Parts keep their rows in order, so the latest row holds the last value.
-    if (lastRow < 0 || rank(range[3]) > rank(lastRow)) [last, lastRow] = [range[2], range[3]];
-  }
-  if (lastRow < 0) return `${name}: no data`;
-  return `${name}: ${points} ${points === 1 ? "point" : "points"}, from ${f(min)} to ${f(max)}, last ${f(last)}`;
+  if (!facts || facts.lastRow < 0) return `${name}: no data`;
+  const { count, min, max, last } = facts;
+  return `${name}: ${count} ${count === 1 ? "point" : "points"}, from ${f(min)} to ${f(max)}, last ${f(last)}`;
 }
 
 /**
@@ -72,7 +30,7 @@ export function describeChart(model: ChartModel): string {
   const items = model.layoutSummary(undefined, MAX_SERIES);
   // The title is the chart's name, which is read before its description.
   const parts = [config.description];
-  if (model.layout) parts.push(items);
+  if (model.layout) parts.push(items, ...model.omissionText());
   else {
     const series = model.series();
     // Annotations and layout marks describe themselves; the chart kind names the data marks.
@@ -90,7 +48,10 @@ export function describeChart(model: ChartModel): string {
     const panelLayout = config.facet ?? config.panels;
     if (panelLayout) {
       const panels = model.allPanels().map(({ label }) => label);
-      parts.push(panelLayout.describe(panels, MAX_SERIES), items);
+      parts.push(
+        panelLayout.describe(panels, MAX_SERIES, (field) => model.fieldLabel(field)),
+        items,
+      );
     }
     // With series on both y axes, each one's name says which it is on.
     const sides = new Set(series.map((s) => model.onRight(s))).size > 1;
@@ -105,19 +66,21 @@ export function describeChart(model: ChartModel): string {
       // Rows continuity and `where` leave out are not read either.
       const drawn = model.parts(s).map((part) => part.features?.shown?.(part) ?? part);
       const mark = model.markOf(s);
-      const y = mark && model.yScaleOf(mark);
+      const scales = mark && model.scalesOf(mark);
       const sentence =
         mark?.summarize?.(drawn, name(s), {
           format: model.formatsOf(mark),
           locale: config.locale,
-          log: y?.type === "log",
+          x: scales?.x,
+          y: scales?.y,
           bands: model.bands,
-        }) ?? summarize(drawn, name(s), config.locale, mark?.rows?.().rank, s.write?.());
+        }) ?? summarize(model.factsOf(s), name(s), config.locale, s.write?.());
       parts.push(`${sentence}.`);
       // A value field's description follows its first series (parts without text are left out).
       if (!parts.includes(s.about)) parts.push(s.about);
     }
     if (series.length > MAX_SERIES) parts.push(`${series.length - MAX_SERIES} more series.`);
+    parts.push(...model.omissionText());
   }
   // Charts of layout marks have no annotations or navigator.
   parts.push(

@@ -39,7 +39,13 @@ import { domainExtent, unionExtent } from "../marks/trace.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { chooseInterval, timeTicks } from "../scale/time.ts";
 import { strokeKey } from "../scene/grid.ts";
-import { type AxisGuide, type Panel, type Rect, tickLabelGap } from "../scene/scene.ts";
+import {
+  type AxisGuide,
+  type GuideItem,
+  type Panel,
+  type Rect,
+  tickLabelGap,
+} from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { Place, Side } from "../spec/place.ts";
 import type { ScaleScope } from "../spec/spec.ts";
@@ -75,6 +81,7 @@ import {
   measureLegends,
 } from "./legend.ts";
 import type { ChartConfig, PanelPlans } from "./model.ts";
+import type { MarkOmissions } from "./omissions.ts";
 import type { PanelSplit } from "./panel-layout.ts";
 import { type ScaleName, unsuitedDomain } from "./scales.ts";
 import type { ChartStyles } from "./styles.ts";
@@ -165,6 +172,12 @@ export interface GuideCompiler {
   compile(config: ChartConfig): CompiledGuides;
 }
 
+/** The omission caption as laid out: the room it takes, and its lines from (x, y), its top left. */
+export interface CaptionLayout {
+  readonly height: number;
+  items(x: number, y: number): GuideItem[];
+}
+
 /** A configuration's guides as the compiler planned them. */
 export interface CompiledGuides {
   /** The configuration as the model reads it: each scale's listed axis on its default side read as its short form. */
@@ -205,6 +218,21 @@ export interface CompiledGuides {
   readonly values: (field: string, values: readonly string[]) => readonly string[] | undefined;
   /** The chart's position scales of its own, where `scales` names any (guides/positions.ts). */
   readonly scales?: CompiledScales | undefined;
+  /**
+   * With `omissionCaption`, lays out the caption saying `sentences` (what
+   * `marks` left out) within `width`, in a chart `height` tall: wrapped,
+   * or counted in short where that takes too much room.
+   */
+  readonly caption?:
+    | ((
+        sentences: readonly string[],
+        marks: readonly MarkOmissions[],
+        width: number,
+        height: number,
+        theme: Theme,
+        measure: MeasureText,
+      ) => CaptionLayout)
+    | undefined;
   /**
    * The chart's legends, measured, and where each goes, where legend
    * settings or `guides` ask for more than the automatic legend: `content`
@@ -503,8 +531,8 @@ export function needsGuides(config: ChartConfig): boolean {
   const { x, y, yRight, legend, panels, scales } = config;
   return (
     // Field displays write axes' text; position scales, the short forms'
-    // and the chart's own, are planned there.
-    !!(config.fields || config.guides) ||
+    // and the chart's own, are planned there; and the omission caption.
+    !!(config.fields || config.guides || config.omissionCaption) ||
     alignsTickLabels(config) ||
     // Marks painted out of their order, and on scales of the chart's own.
     (config.marks as readonly Mark[]).some(

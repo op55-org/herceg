@@ -3517,6 +3517,7 @@ const MARKS: MarkChecks = {
         for (const [i, item] of v.entries()) field(item, `${path}[${i}]`);
       },
       series: field,
+      reduce: oneOf("last", "mean", "sum", "min", "max"),
       domain: range,
       fillOpacity: fraction,
       points: boolean,
@@ -4329,6 +4330,7 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
       },
       title,
       description: string,
+      omissionCaption: boolean,
       width: positive,
       height: positive,
       data: (data, path) => {

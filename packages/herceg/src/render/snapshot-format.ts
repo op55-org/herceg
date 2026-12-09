@@ -3,6 +3,7 @@
 // take its nodes over without drawing them again.
 
 import type { Fonts } from "../fonts/registry.ts";
+import type { OmissionReport } from "../model/omissions.ts";
 import type { LegendAction } from "../spec/guides.ts";
 
 /** The snapshot format this herceg writes and reads. */
@@ -30,6 +31,8 @@ export interface ChartSnapshot {
   measure: string;
   /** What the runtime takes the nodes over with. */
   state: SnapshotState;
+  /** What the chart's marks left out, as drawn (`OmissionReport`; `revision` 0). */
+  omissions: OmissionReport;
 }
 
 /**

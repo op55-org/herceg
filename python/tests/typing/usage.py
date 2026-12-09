@@ -41,12 +41,18 @@ hg.save(export_chart, "chart.jpg", size=(16, 10), unit="in", dpi=150, quality=90
 jpeg: bytes = export_chart.to_image(format="jpeg", size=(16, 10), unit="in", dpi=150)
 png: bytes = export_chart.to_png(dpi=192, background="#ffffff")
 titled: str = export_chart.to_svg(tooltip="title", size=(160, 100), unit="mm")
-export_chart.to_image(format="gif")  # type: ignore[arg-type]
-export_chart.to_png(scale=2)  # type: ignore[call-arg]
+export_chart.to_image(format="gif")  # type: ignore[call-overload]
+export_chart.to_png(scale=2)  # type: ignore[call-overload]
 hg.save((export_chart, export_chart), "report.pdf", page_size="A4", margin=36)
 export_chart.save(Path("chart.pdf"), subject="Description")
 hg.save([export_chart], "report.pdf", page_size="Legal")  # type: ignore[arg-type]
 hg.to_pdf(["not a chart"])  # type: ignore[list-item]
+reported_svg: hg.ReportedOutput[str] = export_chart.to_svg(report=True)
+reported_pages: tuple[hg.OmissionReport, ...] = hg.to_pdf(export_chart, report=True).reports
+reported_png: bytes = export_chart.to_png(report=True).output
+plain_svg: str = export_chart.to_svg(report=True)  # type: ignore[assignment]
+hg.Chart(data, omission_caption=True).radar("t", "v", reduce="mean")
+hg.Chart(data).radar("t", "v", reduce="median")  # type: ignore[arg-type]
 
 
 def live(widget: ChartWidget, state: ChartState) -> None:

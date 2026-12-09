@@ -15,6 +15,7 @@ import { CellIndex } from "../lod/cell-index.ts";
 import type { Breaks } from "../lod/m4.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendPart } from "../model/legend.ts";
+import type { Tally } from "../model/omissions.ts";
 import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { Geometry, RasterCells, RasterGeometry } from "../scene/scene.ts";
@@ -299,6 +300,8 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
   readonly #axes: { x: PlacedCells[]; y: PlacedCells[] } = { x: [], y: [] };
   /** The x cells each series was drawn on, for summaries, which have no scale to say which. */
   readonly #drawnOn = new WeakMap<Series, AxisCells>();
+  /** The breaks of its chart's time x (`BandContext.breaks`), which cells along it leave out. */
+  #breaks: Breaks | undefined;
   /** The first and last cell along each axis that a facet panel's rows hold, by the rows. */
   readonly #held = {
     x: new WeakMap<Uint32Array, Held>(),
@@ -494,6 +497,8 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
     const rows = this.rows();
     const { table } = rows;
     const values = table.numbers(spec.color as never);
+    const timed = !this.#banded.x && !this.#layout && table.kind(this.#field("x")) === "time";
+    this.#breaks = timed ? context.breaks : undefined;
     // Its color, as tooltips and hover dots show it: the ramp's last, read as the cells' are.
     const ramp = rampOf(spec.colors, context.theme.sequential, context.paint, "heatmap colors");
     // Band axes place rows by band index; others by their values.
@@ -614,7 +619,8 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
 
   /**
    * The cells along an axis drawn by `scale` (without one, the x cells `s`
-   * was drawn on, as summaries read them).
+   * was drawn on, as summaries read them, or before it is drawn, those its
+   * chart's breaks leave).
    */
   #cellsFor(s: Series, axis: "x" | "y", scale: PositionScale | undefined): AxisCells {
     if (scale || axis === "y") {
@@ -622,7 +628,7 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
       if (axis === "x") this.#drawnOn.set(s, cells);
       return cells;
     }
-    return this.#drawnOn.get(s) ?? this.#axisCells(axis, undefined, s);
+    return this.#drawnOn.get(s) ?? this.#axisCells(axis, this.#breaks, s);
   }
 
   /** Row ordinals and placement shared by painting, indexing, and interaction. */
@@ -775,6 +781,52 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
     );
   }
 
+  /**
+   * What the cells of `parts` leave out (model/omissions.ts): rows with no
+   * cell, by what they lack; with `reduce: "last"`, rows a later one in
+   * their cell replaced; and with `"sum"`, the rows of cells whose sum
+   * overflows, which have no value.
+   */
+  omissions(parts: readonly Series[], frame: Frame, tally: Tally): void {
+    const reduce = this.spec.reduce ?? "last";
+    for (const s of parts) {
+      const across = this.resolve(s, "x", frame.x);
+      const down = this.resolve(s, "y", frame.y);
+      const index = this.#indexOf(s, across, down);
+      if (reduce === "last") tally.add("replaced", "row", index.repeats);
+      if (reduce === "sum" && index.repeats > 0) {
+        const { values } = this.cellsOf(s, across, down);
+        let overflow = 0;
+        index.forEachRun((_c, _r, from, to) => {
+          if (!Number.isFinite(values[index.rowOf(index.positionAt(to - 1))]!))
+            overflow += to - from;
+        });
+        tally.add("overflow", "row", overflow, this.spec.color);
+      }
+      if (index.length === s.length) continue;
+      const { values, rows, length } = s;
+      const [columns, lines] = [across.ordinals, down.ordinals];
+      // Why a row has no place along `axis`, in the order rows are tested.
+      const unplaced = (axis: "x" | "y", row: number) => {
+        const field = this.#field(axis);
+        const at = s[axis][row]!;
+        if (this.#banded[axis]) tally.add("missing-category", "row", 1, field);
+        else if (!Number.isFinite(at) || !this.shows(s, row))
+          tally.add("missing-value", "row", 1, field);
+        else if (frame[axis].breaks?.hides(at)) tally.add("time-break", "row", 1);
+        else tally.add("non-positive-log", "row", 1, field);
+      };
+      let noColor = 0;
+      for (let k = 0; k < length; k++) {
+        const row = rows === undefined ? k : rows[k]!;
+        if (!(columns[row]! >= 0)) unplaced("x", row);
+        else if (!(lines[row]! >= 0)) unplaced("y", row);
+        else if (!Number.isFinite(values[row]!)) noColor++;
+      }
+      tally.add("missing-value", "row", noColor, this.spec.color);
+    }
+  }
+
   /** Cells are colored by value, so the legend shows the ramp instead of series. */
   legendEntry(): false {
     return false;
@@ -850,18 +902,43 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
     return new SequentialScale(domain, ramp, spec.colorMidpoint);
   }
 
+  /**
+   * The extent of the cells' values, their rows combined by `reduce`: what
+   * the ramp spans without a domain. Sums reach past the rows' values; and
+   * every reduction leaves out the values of rows without a cell, and
+   * (but "mean") values combined away. With facets, of every panel's.
+   */
   #valueExtent(s: Series): readonly [number, number] | undefined {
-    // Sums reach past the values; other reductions stay within them.
-    if (this.spec.reduce === "sum") {
-      const shared = this.#shared.get(s.rows ?? s);
-      if (shared?.revision === this.rows().revision) return shared.extent ?? undefined;
-      return this.#sumsOf(s) ?? undefined;
-    }
+    const shared = this.#shared.get(s.rows ?? s);
+    if (shared?.revision === this.rows().revision) return shared.extent ?? undefined;
+    return (this.spec.reduce === "sum" ? this.#sumsOf(s) : this.#cellExtent(s)) ?? undefined;
+  }
+
+  /**
+   * The extent of the cells of `s` (but sums), on every band of the
+   * chart's and every cell along a number or time axis: the cells drawn,
+   * which charts reading them as they stream patch rather than build.
+   */
+  #cellExtent(s: Series): readonly [number, number] | null {
+    const whole = (axis: "x" | "y"): ResolvedAxis =>
+      this.#banded[axis]
+        ? {
+            cells: undefined,
+            ordinals: s[axis],
+            places: undefined,
+            count: this.bandKeys.get(s[axis])?.length ?? 0,
+          }
+        : this.resolve(s, axis);
+    const cells = this.cellsOf(s, whole("x"), whole("y"));
     const rows = this.rows();
-    // A whole table keeps its fields' extents, appends widening them.
-    if (this.#extent?.rows !== rows)
-      this.#extent = { rows, extent: extentAt(rows, this.spec.color) ?? null };
-    return this.#extent.extent ?? undefined;
+    // Every row of the table in a cell of its own: the field's extent,
+    // which a whole table keeps, appends widening it.
+    if (cells.values === s.values && cells.index.length === rowCount(rows) && !s.rows) {
+      if (this.#extent?.rows !== rows)
+        this.#extent = { rows, extent: extentAt(rows, this.spec.color) ?? null };
+      return this.#extent.extent;
+    }
+    return extentOfCells(cells);
   }
 
   /** The extent of the sums of the cells of `s`, kept while the mark's rows and its positions are. */
@@ -869,9 +946,16 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
     const key = s.rows ?? s.x;
     const { revision } = this.rows();
     const found = this.#sums.get(key);
-    if (found?.revision === revision && found.x === s.x && found.y === s.y) return found.extent;
+    const breaks = this.#breaks;
+    if (
+      found?.revision === revision &&
+      found.x === s.x &&
+      found.y === s.y &&
+      found.breaks === breaks
+    )
+      return found.extent;
     // The series' rows that have a cell: with a value, a band (not a missing
-    // category), and between edges a usable pair of them.
+    // category), out of the x axis' breaks, and between edges a usable pair of them.
     const { rows } = s;
     const n = rows ? rows.length : s.length;
     const [x, y, values] = [new Float64Array(n), new Float64Array(n), new Float64Array(n)];
@@ -880,11 +964,12 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
       const has =
         (!this.#banded.x || s.x[row]! >= 0) &&
         (!this.#banded.y || s.y[row]! >= 0) &&
+        !breaks?.hides(s.x[row]!) &&
         this.shows(s, row);
       [x[k], y[k], values[k]] = [s.x[row]!, s.y[row]!, has ? s.values[row]! : Number.NaN];
     }
     const extent = sumExtent(x, y, values);
-    this.#sums.set(key, { revision, x: s.x, y: s.y, extent });
+    this.#sums.set(key, { revision, x: s.x, y: s.y, breaks, extent });
     return extent;
   }
 
@@ -898,11 +983,13 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
     const known = panels.flat().find((s) => s.rows && this.#splits.has(s.rows));
     const buffer = (known && this.#splits.get(known.rows!)) ?? { buffer: undefined };
     for (const panel of panels) for (const s of panel) if (s.rows) this.#splits.set(s.rows, buffer);
-    if (this.spec.reduce !== "sum") return;
+    // A domain given leaves the cells' values unread.
+    if (this.spec.colorDomain) return;
+    const sums = this.spec.reduce === "sum";
     let [min, max] = [Infinity, -Infinity];
     for (const panel of panels)
       for (const s of panel) {
-        const extent = this.#sumsOf(s);
+        const extent = sums ? this.#sumsOf(s) : this.#cellExtent(s);
         if (extent) [min, max] = [Math.min(min, extent[0]), Math.max(max, extent[1])];
       }
     const shared = {
@@ -1648,6 +1735,26 @@ export function combine(index: CellIndex, reduce: CellReduce, into?: Float64Arra
   return { values, index: combined };
 }
 
+/** The extent of each set of combined cells' values, once asked. */
+const cellExtents = /* @__PURE__ */ new WeakMap<CombinedCells, readonly [number, number] | null>();
+
+/** The least and greatest value of `cells` (rows combined: one value per cell). */
+function extentOfCells(cells: CombinedCells): readonly [number, number] | null {
+  let extent = cellExtents.get(cells);
+  if (extent === undefined) {
+    const { index, values } = cells;
+    let [min, max] = [Infinity, -Infinity];
+    index.forEachCell((_c, _r, position) => {
+      const value = values[index.rowOf(position)]!;
+      if (value < min) min = value;
+      if (value > max) max = value;
+    });
+    extent = min <= max ? [min, max] : null;
+    cellExtents.set(cells, extent);
+  }
+  return extent;
+}
+
 /** How many cells of `index` hold more than one position. */
 export function crowdedIn(index: CellIndex): number {
   let crowded = 0;
@@ -1683,6 +1790,7 @@ interface Sums {
   revision: string;
   x: NumericArray;
   y: NumericArray;
+  breaks: Breaks | undefined;
   extent: readonly [number, number] | null;
 }
 

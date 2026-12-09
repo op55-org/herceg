@@ -1,0 +1,102 @@
+"""What a chart left out, as exports report it (``to_svg(report=True)``): the
+engine's ``OmissionReport``, each mark's omissions by reason, read of the scene
+the output draws. Reasons are stable codes; new ones may be added, so a reader
+should show one it does not know as it is."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Generic, Literal, TypeVar
+
+#: Why a mark left an observation out (docs/guide/data.md, "What charts leave out").
+OmissionReason = Literal[
+    "missing-category",
+    "missing-value",
+    "non-positive-log",
+    "time-break",
+    "negative",
+    "replaced",
+    "cycle",
+    "overflow",
+    "limit",
+]
+
+#: What an omission counts: rows; observations (one value column of a row that
+#: draws others); Sankey flows and pie slices (summed from rows); radar spokes.
+OmissionUnit = Literal["row", "observation", "flow", "slice", "spoke"]
+
+
+@dataclass(frozen=True)
+class Omission:
+    """Observations a mark left out for one reason: how many, of what unit,
+    the column whose value is missing or unusable where one is, for flows
+    and slices the rows they were summed from, and for a mark drawn whole in
+    subplots whose scales differ, the panel that left them out."""
+
+    reason: OmissionReason
+    unit: OmissionUnit
+    count: int
+    field: str | None = None
+    source_rows: int | None = None
+    panel: str | None = None
+
+
+@dataclass(frozen=True)
+class MarkOmissions:
+    """What one mark left out, by its ``id``, else its index among the chart's
+    marks. ``unreported`` is True for a mark that counts none of what it leaves
+    out (custom marks, and some marks of bins or boxes): its empty list
+    promises nothing."""
+
+    mark: str | int
+    omissions: tuple[Omission, ...]
+    unreported: bool = False
+
+
+@dataclass(frozen=True)
+class OmissionReport:
+    """What each of a chart's marks left out, in the order of its marks, with
+    an empty list for a mark that left nothing out. ``revision`` is the chart
+    revision drawn: 0 for a chart exported from Python. Counts of different
+    units or marks do not add up to anything."""
+
+    revision: int
+    marks: tuple[MarkOmissions, ...]
+
+
+_T = TypeVar("_T")
+
+
+@dataclass(frozen=True)
+class ReportedOutput(Generic[_T]):
+    """An export with ``report=True``: its ``output`` (SVG text, image or PDF
+    bytes), and ``reports``, what each chart's marks left out, one per chart
+    in page order."""
+
+    output: _T
+    reports: tuple[OmissionReport, ...]
+
+
+def report_of(report: dict[str, Any]) -> OmissionReport:
+    """The engine's report (JSON) as Python's types."""
+    return OmissionReport(
+        revision=report["revision"],
+        marks=tuple(
+            MarkOmissions(
+                mark=mark["mark"],
+                omissions=tuple(
+                    Omission(
+                        reason=omission["reason"],
+                        unit=omission["unit"],
+                        count=omission["count"],
+                        field=omission.get("field"),
+                        source_rows=omission.get("sourceRows"),
+                        panel=omission.get("panel"),
+                    )
+                    for omission in mark["omissions"]
+                ),
+                unreported=mark.get("unreported", False),
+            )
+            for mark in report["marks"]
+        ),
+    )

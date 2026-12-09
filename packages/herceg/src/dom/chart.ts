@@ -40,6 +40,7 @@ import {
 } from "../model/model.ts";
 import type { NavigatorControls } from "../model/navigator.ts";
 import { earliest } from "../model/nearest.ts";
+import type { OmissionReport } from "../model/omissions.ts";
 import type { RowLink, RowSelectionChange } from "../model/row-selection.ts";
 import type { ScaleName } from "../model/scales.ts";
 import type { SelectionOwner } from "../model/selected-rows.ts";
@@ -594,6 +595,8 @@ export class MountedChart implements Chart, ExportsScene {
     }
     // What the model's lazy code draws otherwise than asked is told, drawing on.
     this.#model.report = (error) => this.#report(chartError(error, "compile"), true);
+    // The caption reads what marks left out as the description does (see `#describe`).
+    this.#model.captionHold = 1000;
     this.#state = new ChartState({
       model: this.#model,
       events: this.#events,
@@ -1361,6 +1364,13 @@ export class MountedChart implements Chart, ExportsScene {
     return this.#model.items?.getItems(target, this.#scene, this.drawnRevision);
   }
 
+  getOmissions(): OmissionReport | undefined {
+    // Counts are read of the data as drawn: what is pending is drawn first.
+    if (this.#dirty && this.#drawn) this.render();
+    const revision = this.drawnRevision;
+    return revision === undefined ? undefined : { revision, marks: this.#model.omissions() };
+  }
+
   setItemPosition(
     key: string,
     position: { x: number; y: number } | null,
@@ -1626,7 +1636,9 @@ export class MountedChart implements Chart, ExportsScene {
     return this.#options.fonts;
   }
 
-  [EXPORT_SCENE]<T>(use: (scene: Scene, model: ChartModel, measure: MeasureText) => T): T {
+  [EXPORT_SCENE]<T>(
+    use: (scene: Scene, model: ChartModel, measure: MeasureText, revision: number) => T,
+  ): T {
     // An export shows the latest state at the container's current size: what
     // is pending is drawn first, and no frame is drawn when nothing is, so
     // render listeners may export.
@@ -1648,10 +1660,13 @@ export class MountedChart implements Chart, ExportsScene {
       throw error;
     }
     if (drawn) this.#succeed();
+    // An export's caption reads what its marks left out now, as its report does.
+    this.#model.captionHold = 0;
     try {
       const measure = this.#measure();
-      return use(this.#sceneOf(measure, false), this.#model, measure);
+      return use(this.#sceneOf(measure, false), this.#model, measure, this.#revision);
     } finally {
+      this.#model.captionHold = 1000;
       // Listeners hear of the frame once the export is made (or failed):
       // what they change then is drawn on the next frame, as after any other.
       if (drawn) this.#finishFrame(true);
@@ -2899,6 +2914,8 @@ export class MountedChart implements Chart, ExportsScene {
       // A view's query can change what a mark shows while its table does not.
       config.marks.map((mark) => viewOf(mark)?.revision),
       [...model.hidden],
+      // What subplots' own legends hide there alone.
+      [...model.hidden.panels].map(([panel, own]) => [panel, [...own]]),
       config.navigator?.describe(model),
       config.rowSelection?.describe(model),
       model.items?.summaryKey,
@@ -2921,6 +2938,8 @@ export class MountedChart implements Chart, ExportsScene {
     this.#describedAt = performance.now();
     this.#described = { config, key };
     this.#description.textContent = chartDescription(model);
+    // The caption says what the description says, drawn again where it changed.
+    if (model.recountCaption()) this.#invalidate(false);
   }
 }
 

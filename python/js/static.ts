@@ -99,13 +99,19 @@ function exported(run: () => string): Exported {
 }
 
 (globalThis as { hercegStatic?: unknown }).hercegStatic = {
+  /**
+   * Standalone SVG; with `report` in its settings, as JSON `{ output,
+   * reports }`, what the chart's marks left out beside it.
+   */
   svg(spec: string, buffers: string[], options = "[]", raster = false, settings = "{}"): Exported {
     return exported(() => {
       const { sources, fonts } = fontsOf(options);
-      const svg = specToSVG(JSON.parse(spec) as ChartSpec, buffers.map(decodeBase64), {
-        ...(JSON.parse(settings) as SvgSettings),
+      const drawn = specToSVG(JSON.parse(spec) as ChartSpec, buffers.map(decodeBase64), {
+        ...(JSON.parse(settings) as SvgSettings & { report?: boolean }),
         ...(fonts && { fonts }),
       });
+      if (typeof drawn !== "string") return JSON.stringify(drawn);
+      const svg = drawn;
       return raster
         ? JSON.stringify({
             svg,
@@ -117,7 +123,8 @@ function exported(run: () => string): Exported {
   /**
    * What an image export draws, as JSON (see Python's `_render.image`): the
    * SVG at the image's pixels, the colors under it as RGBA (alpha 0 to
-   * 255), and the fonts resvg draws it in, as base64. Refusals name `where`.
+   * 255), the fonts resvg draws it in, as base64, and with `report` in its
+   * settings, what the chart's marks left out. Refusals name `where`.
    */
   image(
     spec: string,
@@ -130,9 +137,15 @@ function exported(run: () => string): Exported {
       const { sources, fonts } = fontsOf(options);
       const { config } = loadSpec(JSON.parse(spec) as ChartSpec, buffers.map(decodeBase64));
       const chart = { ...config, width: config.width ?? 640, height: config.height ?? 320 };
-      const source = staticRaster(where, chart, JSON.parse(settings) as RasterSettings, fonts);
+      const source = staticRaster(
+        where,
+        chart,
+        JSON.parse(settings) as RasterSettings & { report?: boolean },
+        fonts,
+      );
       const [width, height] = source.plan.pixels;
       return JSON.stringify({
+        ...(source.report && { reports: [source.report] }),
         svg: sizedRoot(source.svg, String(width), String(height), true),
         under: (source.under ?? []).map((color) => {
           // Bytes, as Pillow takes them: hsl() and color-mix() give fractions.
@@ -169,6 +182,7 @@ function exported(run: () => string): Exported {
   pdf(spec: string, buffers: string[] | string[][], options = "{}"): Exported {
     const supplied = JSON.parse(options) as Omit<PdfExportOptions, "fonts"> & {
       fonts?: (Omit<FontSource, "data"> & { data: string })[];
+      report?: boolean;
     };
     const { fonts, fallback, missingGlyph, ...settings } = supplied;
     return exported(() => {
@@ -183,19 +197,21 @@ function exported(run: () => string): Exported {
         }),
       };
       const input = JSON.parse(spec) as ChartSpec | ChartSpec[];
-      return encodeBase64(
-        Array.isArray(input)
-          ? specToPDF(
-              input.map(
-                (spec, i): PdfSpec => ({
-                  spec,
-                  buffers: (buffers as string[][])[i]!.map(decodeBase64),
-                }),
-              ),
-              prepared,
-            )
-          : specToPDF({ spec: input, buffers: (buffers as string[]).map(decodeBase64) }, prepared),
-      );
+      const written = Array.isArray(input)
+        ? specToPDF(
+            input.map(
+              (spec, i): PdfSpec => ({
+                spec,
+                buffers: (buffers as string[][])[i]!.map(decodeBase64),
+              }),
+            ),
+            prepared,
+          )
+        : specToPDF({ spec: input, buffers: (buffers as string[]).map(decodeBase64) }, prepared);
+      // With `report`, as JSON: the document as base64, and each page's report.
+      return written instanceof Uint8Array
+        ? encodeBase64(written)
+        : JSON.stringify({ output: encodeBase64(written.output), reports: written.reports });
     });
   },
 };

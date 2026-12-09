@@ -10,6 +10,7 @@ import { type RasterSource, sizedRoot } from "../image/raster.ts";
 import { estimateText, forgetShapes, type MeasureText } from "../layout/text.ts";
 import { describeChart } from "../model/describe.ts";
 import { type ChartConfig, ChartModel, STATIC_RASTER_RATIO } from "../model/model.ts";
+import type { OmissionReport } from "../model/omissions.ts";
 import { isLightColor } from "../scale/color.ts";
 import { cssColor } from "../scale/css-color.ts";
 import type { Scene } from "../scene/scene.ts";
@@ -24,7 +25,14 @@ import {
 import type { ThemeEnvironment } from "../theme.ts";
 import { staticCompilers } from "./compilers.ts";
 import { checkCoverage } from "./coverage.ts";
-import { EXPORT_FONTS, EXPORT_SCENE, type ExportsScene } from "./export-scene.ts";
+import {
+  checkReport,
+  EXPORT_FONTS,
+  EXPORT_SCENE,
+  type ExportsScene,
+  type ReportedOutput,
+  reportOf,
+} from "./export-scene.ts";
 import { NO_PAGE } from "./fallbacks.ts";
 import { pngDataUrl } from "./png.ts";
 import { drawInState } from "./static-state.ts";
@@ -76,7 +84,18 @@ export interface SvgSettings extends SvgSizing {
    * document need distinct prefixes; by default each call gets a new one.
    */
   idPrefix?: string | undefined;
+  /** `true` returns `{ output, reports }`: the SVG, and what the chart's marks left out. */
+  report?: boolean | undefined;
 }
+
+/**
+ * An export's settings with `report`: true returns `{ output, reports }`,
+ * the output and what each chart's marks left out (`OmissionReport`),
+ * read of the scene the output draws; false or absent, the output alone.
+ */
+export type Unreported<S> = S & { report?: false | undefined };
+export type Reported<S> = S & { report: true };
+export type MaybeReported<S> = S & { report?: boolean | undefined };
 
 let renders = 0;
 
@@ -246,13 +265,14 @@ export type RasterSettings = Pick<
  * (planned, and refused with their reasons) and of no export.
  */
 function checkSvg(where: string, settings: object): void {
+  checkReport(where, settings);
   for (const key of Object.keys(settings))
     if (!SVG_SETTINGS.has(key))
       refuseSetting(
         where,
         key,
         NOT_SVG[key] ??
-          "is not a setting of SVG export, which takes size, unit, tooltip, fonts, measureText, idPrefix, sizing, preserveAspectRatio, and strokeScaling",
+          "is not a setting of SVG export, which takes size, unit, tooltip, fonts, measureText, idPrefix, sizing, preserveAspectRatio, strokeScaling, and report",
         key in NOT_SVG ? "unsupported" : "invalid-option",
       );
 }
@@ -264,6 +284,7 @@ const NOT_SVG: Readonly<Record<string, string>> = {
 };
 
 const SVG_SETTINGS: ReadonlySet<string> = /* @__PURE__ */ new Set([
+  "report",
   "size",
   "unit",
   "tooltip",
@@ -282,12 +303,13 @@ const SVG_SETTINGS: ReadonlySet<string> = /* @__PURE__ */ new Set([
  * export (`tooltip` is planned, and refused with its reason).
  */
 export function checkRaster(where: string, settings: object): void {
+  checkReport(where, settings);
   for (const key of Object.keys(settings))
     if (!RASTER_SETTINGS.has(key))
       refuseSetting(
         where,
         key,
-        "is not a setting of image exports, which take format, size, unit, dpi, quality, background, and fonts",
+        "is not a setting of image exports, which take format, size, unit, dpi, quality, background, fonts, and report",
       );
   if ((settings as { format?: unknown }).format === "svg")
     refuseSetting(
@@ -298,6 +320,7 @@ export function checkRaster(where: string, settings: object): void {
 }
 
 const RASTER_SETTINGS: ReadonlySet<string> = /* @__PURE__ */ new Set([
+  "report",
   "format",
   "size",
   "unit",
@@ -316,10 +339,10 @@ const RASTER_SETTINGS: ReadonlySet<string> = /* @__PURE__ */ new Set([
 export function staticRaster(
   where: string,
   options: StaticOptions,
-  settings: RasterSettings,
+  settings: MaybeReported<RasterSettings>,
   fonts: Fonts | undefined,
   measure?: MeasureText,
-): Omit<RasterSource, "fail"> {
+): Omit<RasterSource, "fail"> & { report: OmissionReport | undefined } {
   const plan = planFor(
     where,
     { ...settings, format: settings.format ?? "png" },
@@ -341,7 +364,8 @@ export function staticRaster(
     encodeRaster: (mark) => pngDataUrl(mark.columns, mark.rows, mark.pixels),
     description: describeChart(model),
   });
-  return { where, svg, plan, under: underOf(where, scene, plan, NO_PAGE) };
+  const under = underOf(where, scene, plan, NO_PAGE);
+  return { where, svg, plan, under, report: settings.report ? reportOf(model) : undefined };
 }
 
 /**
@@ -369,7 +393,22 @@ export function underOf(
  * highlighted), or a mounted chart's current state as `chart.toSVG()`
  * writes it. `settings` say its size, scaling, fonts, and native tooltips.
  */
-export function renderToSVG(target: Chart | StaticOptions, settings: SvgSettings = {}): string {
+export function renderToSVG(
+  target: Chart | StaticOptions,
+  settings?: Unreported<SvgSettings>,
+): string;
+export function renderToSVG(
+  target: Chart | StaticOptions,
+  settings: Reported<SvgSettings>,
+): ReportedOutput<string>;
+export function renderToSVG(
+  target: Chart | StaticOptions,
+  settings?: MaybeReported<SvgSettings>,
+): string | ReportedOutput<string>;
+export function renderToSVG(
+  target: Chart | StaticOptions,
+  settings: MaybeReported<SvgSettings> = {},
+): string | ReportedOutput<string> {
   return svgFor("renderToSVG", target, settings);
 }
 
@@ -377,8 +416,18 @@ export function renderToSVG(target: Chart | StaticOptions, settings: SvgSettings
 export function svgFor(
   where: string,
   target: Chart | StaticOptions,
-  settings: SvgSettings,
-): string {
+  settings: Unreported<SvgSettings>,
+): string;
+export function svgFor(
+  where: string,
+  target: Chart | StaticOptions,
+  settings: MaybeReported<SvgSettings>,
+): string | ReportedOutput<string>;
+export function svgFor(
+  where: string,
+  target: Chart | StaticOptions,
+  settings: MaybeReported<SvgSettings>,
+): string | ReportedOutput<string> {
   checkSvg(where, settings);
   checkSizing(settings, where);
   checkFonts(settings.fonts, where);
@@ -387,13 +436,17 @@ export function svgFor(
   // Raster settings, planned to be refused with their reasons.
   const { dpi, quality } = settings as { dpi?: number; quality?: number };
   const idPrefix = settings.idPrefix ?? `herceg-svg-${++renders}`;
+  let report: OmissionReport | undefined;
   const write = (
     scene: Scene,
     model: ChartModel,
     measure: MeasureText,
     page: ThemeEnvironment,
     unkerned: boolean,
+    revision = 0,
   ) => {
+    // Of the scene drawn, before titles draw another.
+    if (settings.report) report = reportOf(model, revision);
     const titled = tooltip ? titledScene(where, model, measure, page) : undefined;
     return renderSvg(titled?.scene ?? scene, {
       sizing,
@@ -415,15 +468,16 @@ export function svgFor(
         "unsupported",
       );
     checkMounted(where, target, settings);
-    return target[EXPORT_SCENE]((scene, model, measure) => {
+    const svg = target[EXPORT_SCENE]((scene, model, measure, revision) => {
       planFor(where, { format: "svg", tooltip, dpi, quality }, scene);
       const own = target[EXPORT_FONTS];
       if (own) checkCoverage(scene, own.measure);
       // Titles draw the scene again, reading the page as the chart does.
       return readPage((target as Chart).root, (page) =>
-        write(scene, model, measure, page, own !== undefined),
+        write(scene, model, measure, page, own !== undefined, revision),
       );
     });
+    return report ? { output: svg, reports: [report] } : svg;
   }
   const options = target as StaticOptions;
   checkFonts(options.fonts, where);
@@ -441,7 +495,7 @@ export function svgFor(
   );
   const { scene, model, measure } = drawStatic(options, plan.width, plan.height, used, measureText);
   const svg = write(scene, model, measure, NO_PAGE, used !== undefined);
-  return size && unit && unit !== "px"
-    ? sizedRoot(svg, `${size[0]}${unit}`, `${size[1]}${unit}`)
-    : svg;
+  const output =
+    size && unit && unit !== "px" ? sizedRoot(svg, `${size[0]}${unit}`, `${size[1]}${unit}`) : svg;
+  return report ? { output, reports: [report] } : output;
 }

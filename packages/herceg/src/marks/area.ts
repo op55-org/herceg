@@ -522,6 +522,10 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     return this.#rows;
   }
 
+  get along(): "x" | "y" {
+    return this.#roles.orient;
+  }
+
   channelKind(axis: "x" | "y") {
     if (offAxis(this.bound, axis)) return undefined;
     const { orient, position, values } = this.#roles;

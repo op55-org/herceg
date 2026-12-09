@@ -429,6 +429,8 @@ READ |= {"Provenance", "ProvenanceSource", "ValueGroup", "IntervalGroup"}
 READ |= {"ContentRun", "ContentStyle"}
 # What a point's group holds of a selection through lineage, which inspections report.
 READ |= {"Coverage", "CoverageMeasure"}
+# What charts left out, which exports report.
+READ |= {"OmissionReport", "MarkOmissions", "Omission", "ReportedOutput"}
 
 # Fields that replace what an object is given above, which are refused together.
 REPLACING = {("Ticks", "every"), ("Ticks", "values"), ("Place", "inside"), ("Label", "content")}

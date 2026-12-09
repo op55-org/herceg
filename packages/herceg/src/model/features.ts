@@ -282,6 +282,11 @@ export interface MarkFeatures {
   /** Which rows connect, where a stack of a series field breaks (marks/union-stack.ts). */
   readonly continuity?: Connections | undefined;
   /**
+   * For lines and areas with `where` or continuity's `defined`: whether a
+   * row is drawn, as their series read it (`SeriesFeatures.drawn`).
+   */
+  readonly drawn?: ((row: number) => boolean) | undefined;
+  /**
    * For a series field's stack with `where`: a series' rows as a layer
    * takes them, without those left out at its ends along the stack's
    * positions (`x`, given for rows not in their order); undefined for a

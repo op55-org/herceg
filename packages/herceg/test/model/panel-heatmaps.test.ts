@@ -197,7 +197,7 @@ describe("heatmaps split by facets", () => {
     );
   });
 
-  it("color cells by one scale across panels, from the whole table's values", () => {
+  it("color cells by one scale across panels, from the cells they draw", () => {
     const data = table({
       region: ["N", "S", null],
       hour: ["a", "b", "c"],
@@ -209,11 +209,17 @@ describe("heatmaps split by facets", () => {
       facet: facet("region"),
       x: { scope: "panel" },
     });
-    // The row without a region is drawn in no panel, but the mark's scale
-    // is the same in every chart drawing it: its value counts.
+    // The row without a region is drawn in no panel, so its value is in no
+    // cell the ramp spans; the chart says it left the row out.
     expect(model.legendEntries()).toEqual([]);
     const ramps = rampsOf(scene);
-    expect(ramps.map((ramp) => [ramp.low.text, ramp.high.text])).toEqual([["1", "100"]]);
+    expect(ramps.map((ramp) => [ramp.low.text, ramp.high.text])).toEqual([["1", "2"]]);
+    expect(model.omissions()).toEqual([
+      {
+        mark: 0,
+        omissions: [{ reason: "missing-category", unit: "row", count: 1, field: "region" }],
+      },
+    ]);
     expect(categories(model, "x")).toEqual([["a"], ["b"]]);
   });
 

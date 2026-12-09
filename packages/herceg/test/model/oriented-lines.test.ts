@@ -94,7 +94,9 @@ describe("lines over category axes", () => {
     expect(drawn!.path.starts).toEqual([0, 2]);
     expect(drawn!.path.count).toBe(3);
     expect(xScale(model)!.categories).toEqual(["Jan", "Feb", "Mar", "Apr"]);
-    expect(describeChart(model)).toContain("v: 4 points, from 1 to 4");
+    expect(describeChart(model)).toContain(
+      "v: 3 points, from 1 to 4, last 4. Not drawn: 1 row missing month; 1 row missing v.",
+    );
   });
 
   it("draw every row a dodge moves into view, past a coordinate's offset", () => {

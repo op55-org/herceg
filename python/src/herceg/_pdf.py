@@ -5,12 +5,64 @@ from __future__ import annotations
 from collections.abc import Sequence
 from os import PathLike
 from pathlib import Path
-from typing import Any, Unpack
+from typing import Any, Literal, Unpack, cast, overload
 
 from . import _render
 from ._chart import Chart, in_python
 from ._data import listlike
 from ._errors import ChartError, checks_hints, refusing, renamed, shown, unknown_option
+from ._omissions import ReportedOutput
+
+
+@overload
+def to_pdf(
+    charts: Chart | Sequence[Chart],
+    *,
+    page_size: _render.PdfPageSize | None = None,
+    orientation: _render.PdfOrientation | None = None,
+    margin: float | None = None,
+    title: str | None = None,
+    subject: str | None = None,
+    language: str | None = None,
+    fonts: _render.Fonts | None = None,
+    fallback: Sequence[str] = (),
+    missing_glyph: str | None = None,
+    report: Literal[False] = False,
+) -> bytes: ...
+
+
+@overload
+def to_pdf(
+    charts: Chart | Sequence[Chart],
+    *,
+    page_size: _render.PdfPageSize | None = None,
+    orientation: _render.PdfOrientation | None = None,
+    margin: float | None = None,
+    title: str | None = None,
+    subject: str | None = None,
+    language: str | None = None,
+    fonts: _render.Fonts | None = None,
+    fallback: Sequence[str] = (),
+    missing_glyph: str | None = None,
+    report: Literal[True],
+) -> ReportedOutput[bytes]: ...
+
+
+@overload
+def to_pdf(
+    charts: Chart | Sequence[Chart],
+    *,
+    page_size: _render.PdfPageSize | None = None,
+    orientation: _render.PdfOrientation | None = None,
+    margin: float | None = None,
+    title: str | None = None,
+    subject: str | None = None,
+    language: str | None = None,
+    fonts: _render.Fonts | None = None,
+    fallback: Sequence[str] = (),
+    missing_glyph: str | None = None,
+    report: bool = False,
+) -> bytes | ReportedOutput[bytes]: ...
 
 
 @checks_hints("to_pdf")
@@ -26,12 +78,15 @@ def to_pdf(
     fonts: _render.Fonts | None = None,
     fallback: Sequence[str] = (),
     missing_glyph: str | None = None,
-) -> bytes:
+    report: bool = False,
+) -> bytes | ReportedOutput[bytes]:
     """Return vector PDF bytes, with one chart per page (requires the export extra).
 
     Chart-sized pages default to zero margin; A4 and Letter default to 36
     points (72 per inch). Fonts are subset once across all pages. Use
     subplots for several views on one page. Metadata leaves chart titles intact.
+    ``report=True`` returns ``hg.ReportedOutput``: the PDF as ``.output``, and
+    as ``.reports`` what each page's chart left out, in page order.
     """
     with refusing(("to_pdf",), _TO_PDF):
         return _pdf(
@@ -45,10 +100,11 @@ def to_pdf(
             fonts=fonts,
             fallback=fallback,
             missing_glyph=missing_glyph,
+            report=report,
         )
 
 
-def _pdf(charts: Chart | Sequence[Chart], **settings: Any) -> bytes:
+def _pdf(charts: Chart | Sequence[Chart], **settings: Any) -> bytes | ReportedOutput[bytes]:
     # A chart alone refuses as its own export does; charts in a sequence at their index.
     alone = isinstance(charts, Chart)
     items = _charts(charts, "to_pdf")
@@ -111,7 +167,7 @@ def _of_chart(error: ChartError, index: int, alone: bool) -> ChartError:
 #: What ``to_pdf`` takes besides the charts.
 _TO_PDF = frozenset(
     ("charts", "page_size", "orientation", "margin", "title", "subject", "language", "fonts")
-    + ("fallback", "missing_glyph")
+    + ("fallback", "missing_glyph", "report")
 )
 
 
@@ -174,7 +230,8 @@ def _save(charts: Chart | Sequence[Chart], path: Any, options: Any) -> None:
         [name for name, value in given.items() if not (listlike(value) and len(value) == 0)],
     )
     try:
-        content = to_pdf(charts, **given)
+        # Without report, to_pdf returns the document alone.
+        content = cast("bytes", to_pdf(charts, **given))
     except ChartError as error:
         # The settings are save's: the location says so (charts' own refusals keep theirs).
         raise renamed(error, "to_pdf", "save") from None

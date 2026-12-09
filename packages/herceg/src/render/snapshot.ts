@@ -22,6 +22,7 @@ import {
 } from "../scene/scene.ts";
 import { VERSION } from "../version.ts";
 import { staticCompilers } from "./compilers.ts";
+import { reportOf } from "./export-scene.ts";
 import { NO_PAGE } from "./fallbacks.ts";
 import { pngDataUrl } from "./png.ts";
 import {
@@ -144,6 +145,7 @@ export function renderToSnapshot(options: ChartConfig, env: SnapshotOptions): Ch
     timeZone,
     measure: fonts ? fontsFingerprint(fonts) : "estimate",
     state: stateOf(scene, idPrefix, legends, { theme: scene.theme, encodeRaster }),
+    omissions: reportOf(model),
   };
 }
 

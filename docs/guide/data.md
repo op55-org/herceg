@@ -9,6 +9,7 @@ totalling, and pivoting rows without copying them.
 - [Field kinds](#field-kinds)
 - [Changing data and streaming](#changing-data-and-streaming)
 - [Rows that arrive late](#rows-that-arrive-late)
+- [What charts leave out](#what-charts-leave-out)
 - [Derived tables](#derived-tables)
 - [Row views](#row-views)
 - [Row sets and selection stores](#row-sets-and-selection-stores)
@@ -232,6 +233,97 @@ In a spec, `orderBy` makes a columns entry an ordered table:
 `{ "columns": { ... }, "orderBy": "time", "maxRows": 180000 }` (`maxRows`
 alone keeps the newest rows of an ordinary table). In Python, pass
 `hg.ordered_table(df, by="time", max_rows=180_000)` as a chart's data.
+
+## What charts leave out
+
+Some rows cannot be drawn: a bar's category is missing, a value is NaN, a
+log axis meets zero, a later row takes a heatmap cell, a Sankey flow
+would close a cycle. Each mark counts what it leaves out, by reason, while
+it reads its rows, and the chart says so from those same counts:
+
+- `chart.getOmissions()` returns them for the frame drawn, drawing pending
+  changes first;
+- the chart's [description](accessibility.md#what-every-chart-has) ends
+  with them ("Not drawn: 1 row missing region."), and its count, range,
+  and last value are of what the marks drew;
+- `omissionCaption: true` writes the same sentences under the plot;
+- exports return them with `report: true` (see
+  [Export](export.md#exporting-a-chart)).
+
+```ts
+const chart = createChart(element, {
+  omissionCaption: true,
+  marks: [bar(sales, { x: "region", y: "sales" })],
+});
+chart.getOmissions();
+// { revision: 4, marks: [{ mark: 0, omissions: [
+//   { reason: "missing-category", unit: "row", count: 1, field: "region" }] }] }
+```
+
+```python
+chart = hg.Chart(sales, omission_caption=True).bar(x="region", y="sales")
+chart.to_svg(report=True).reports[0].marks[0].omissions
+# (Omission(reason='missing-category', unit='row', count=1, field='region', source_rows=None, panel=None),)
+```
+
+The report has an entry per mark, in the order of `marks`, named by the
+mark's `id` or else its index, with an empty list for a mark that left
+nothing out. `revision` is the chart's revision drawn (0 from static
+options). Counts of different units or marks do not add up to anything.
+
+**What counts.** A mark's rows after the choices that decide what is
+shown: filters, a row view's query, a mark's `where`, `defined`, series
+and items hidden by the legend, and which panel a row is in. Zoom and pan,
+values clipped at a scale's ends, and sampling to pixels leave nothing out:
+they decide what is in view. A facet's or subplot's panels do not multiply
+counts; a row without a facet value is in no panel and counts as
+`missing-category`. A mark drawn whole in subplots whose scales differ (a
+log y in one) counts in each what that one leaves out, and those entries
+name the subplot as `panel`. Each observation counts once, at the first test it
+fails, in this order: its place (a category, a position), its value, the
+scale (log axes, time breaks), then reduction or layout.
+
+| Reason | What was left out | Unit |
+| --- | --- | --- |
+| `missing-category` | A row whose category is missing: the band it is placed in, its series, slice, stage, node, or facet | row |
+| `missing-value` | A number the mark needs is missing (null, NaN, or infinite): a position, a value, a size, a color | row, or observation |
+| `non-positive-log` | A value at or below zero on a log axis | row, or observation |
+| `time-break` | A time inside a break of its time axis | row, or observation |
+| `negative` | A value below zero where the value is a size: a pie slice, a funnel stage, a Sankey flow | row |
+| `replaced` | A row a later one at the same heatmap cell or radar spoke replaced (`reduce: "last"`, the default) | row |
+| `cycle` | A Sankey flow that would close a cycle, with the rows it sums (`sourceRows`) | flow |
+| `overflow` | A total too large to represent: a flow's or slice's, with the rows it sums; or the rows summed into a heatmap cell or radar point (`reduce: "sum"`) | flow, slice, row, or observation |
+| `limit` | Spokes past what a radar draws (more than 100, or fewer than 3) | spoke |
+
+An **observation** is one value field of a row that draws others, as a
+line of `y: ["api", "web"]` leaves out a missing `web` while drawing `api`.
+`field` names the field, as the table does, where one is to blame. New
+reasons and units may come in a minor, so a reader should show one it does
+not know as it is.
+
+Lines, areas, bars, points, error bars, heatmaps, candlesticks, rugs,
+pies, funnels, radars, and Sankey diagrams count. Marks that summarize
+rows (histograms, box plots, violins, contours, dendrograms), annotations
+of a table, custom marks and segments, trees, gauges, networks, maps, and
+3D marks have `unreported: true`: their empty list promises nothing
+([What each mark supports](support.md)).
+
+**The caption** goes under the plot, in the theme's muted text, wrapped to
+the chart's width. When the sentences take more than three lines or a
+quarter of the chart's height, it counts instead ("Not drawn: 4 rows, 1
+flow."). With nothing left out it takes no room. It is drawn in live SVG
+and Canvas charts, standalone SVG, images, and PDF, and is not read aloud:
+the description says it once. A live chart's caption reads the counts as
+its description does, at most once a second while rows change; exports and
+`getOmissions()` read them as they are.
+
+Heatmaps, pies, funnels, radars, and Sankey diagrams count in the work
+that places their cells, slices, and flows. Other marks count in the pass
+that reads the description's count, range, and last value, once per change
+of their rows, as counters per mark and series. The description and the
+caption refresh at most once a second, so a streaming chart counts at most
+once a second, caption or not. A chart that appends, replaces, or drops
+rows reports what a new chart of the same rows would.
 
 ## Derived tables
 

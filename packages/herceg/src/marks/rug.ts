@@ -3,6 +3,7 @@ import type { CategoryField, NumericField, Schema, Table } from "../data/table.t
 import { segmentDrawing } from "../draw/segments.ts";
 import type { Breaks } from "../lod/m4.ts";
 import { clearDomain } from "../model/clearance.ts";
+import type { Tally } from "../model/omissions.ts";
 import type { SegmentGeometry } from "../scene/scene.ts";
 import type { Clip, Frozen, RugSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
@@ -370,18 +371,41 @@ export class RugMark implements Mark<Frozen<RugSpec>> {
     return (s.write?.(axis) ?? axis)(s.values[row]!);
   }
 
+  /**
+   * What the rug leaves out (model/omissions.ts), as `summarize` reads it:
+   * rows without a value, on a log axis at or below zero, and times in
+   * the axis' breaks.
+   */
+  omissions(parts: readonly Series[], frame: Frame, tally: Tally): void {
+    const { type, breaks } = frame[this.tooltip];
+    const log = type === "log";
+    for (const s of parts) {
+      let [missing, nonPositive, broken] = [0, 0, 0];
+      for (let k = 0; k < s.length; k++) {
+        const value = s.values[rowOf(s, k)]!;
+        if (!Number.isFinite(value)) missing++;
+        else if (log && value <= 0) nonPositive++;
+        else if (breaks?.hides(value)) broken++;
+      }
+      tally.add("missing-value", "row", missing, this.#field);
+      tally.add("non-positive-log", "row", nonPositive, this.#field);
+      tally.add("time-break", "row", broken);
+    }
+  }
+
   summarize(parts: readonly Series[], name: string, context: SummaryContext): string {
-    const fallbackLog = this.tooltip === "y" && context.log;
+    const scale = context[this.tooltip];
+    const breaks = scale?.breaks;
     let count = 0;
     let low = Infinity;
     let high = -Infinity;
     // Split parts have disjoint rows; repeated parts are the same series.
     for (const s of new Set(parts)) {
-      const log = this.#positive.get(s) ?? fallbackLog;
+      const log = this.#positive.get(s) ?? scale?.type === "log";
       for (let k = 0; k < s.length; k++) {
         const row = rowOf(s, k);
         const value = s.values[row]!;
-        if (!Number.isFinite(value) || (log && value <= 0)) continue;
+        if (!Number.isFinite(value) || (log && value <= 0) || breaks?.hides(value)) continue;
         count++;
         low = Math.min(low, value);
         high = Math.max(high, value);

@@ -13,6 +13,8 @@ import type { NumericArray } from "../data/column.ts";
  * written row by row are, is its own index.
  */
 export class CellIndex {
+  /** How many positions share the cell of the one before them, once counted (see `repeats`). */
+  #repeats = -1;
   /** Each table row's cell column and cell row, as given. */
   readonly x: NumericArray;
   readonly y: NumericArray;
@@ -69,15 +71,19 @@ export class CellIndex {
     let sorted = true;
     let lastC = -1;
     let lastR = -1;
+    // Positions in the cell of the one before: in cell order, those replaced.
+    let repeats = 0;
     for (let k = 0; k < length; k++) {
       const c = cx[k]!;
       const r = cy[k]!;
       if (!(c >= 0 && r >= 0 && c < columns && r < lines && Number.isFinite(cv[k]!))) continue;
       if (r < lastR || (r === lastR && c < lastC)) sorted = false;
+      else if (r === lastR && c === lastC) repeats++;
       lastC = c;
       lastR = r;
       count++;
     }
+    if (sorted) this.#repeats = repeats;
     if (sorted && count === length) {
       this.order = undefined;
       return;
@@ -95,6 +101,31 @@ export class CellIndex {
   /** How many positions the index holds. */
   get length(): number {
     return this.order ? this.order.length : this.rows ? this.rows.length : this.x.length;
+  }
+
+  /**
+   * How many positions share their cell with the position before them:
+   * those a later one in their cell replaces, counted once asked.
+   */
+  get repeats(): number {
+    if (this.#repeats < 0) {
+      const { x, y, order, rows } = this;
+      const length = this.length;
+      let repeats = 0;
+      let lastC = Number.NaN;
+      let lastR = Number.NaN;
+      for (let i = 0; i < length; i++) {
+        const k = order ? order[i]! : i;
+        const row = rows ? rows[k]! : k;
+        const c = x[row]!;
+        const r = y[row]!;
+        if (c === lastC && r === lastR) repeats++;
+        lastC = c;
+        lastR = r;
+      }
+      this.#repeats = repeats;
+    }
+    return this.#repeats;
   }
 
   /**

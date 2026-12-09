@@ -31,6 +31,19 @@ release may change.
   label's column and text, or to leave it out, in the grid and its exports.
   ([Grids](docs/guide/grids.md))
 
+- **What charts leave out.** Each mark counts the rows and observations
+  it could not draw, by a stable reason (`missing-category`,
+  `missing-value`, `non-positive-log`, `time-break`, `negative`,
+  `replaced`, `cycle`, `overflow`, `limit`). `chart.getOmissions()`
+  returns them as an `OmissionReport`; exports take `report: true` and
+  return `{ output, reports }` (Python `report=True`, `.output` and
+  `.reports`); snapshots carry the report; and `omissionCaption: true`
+  (Python `omission_caption=True`) writes it under the plot.
+  ([What charts leave out](docs/guide/data.md#what-charts-leave-out))
+- **Radar `reduce`.** A series' rows on one spoke combine by `"last"` (the
+  default), `"mean"`, `"sum"`, `"min"`, or `"max"`, as a heatmap's cells
+  do (Python `reduce=`). ([Radars](docs/guide/hierarchy-and-flow.md#radars))
+
 ### Changed
 
 - **Small heatmaps in SVG and PDF.** Heatmaps, calendars, and 2D histograms
@@ -42,6 +55,12 @@ release may change.
   alone) throws a `ChartError` at `scales.color`; before, the scale was
   dropped in silence. Drop the scale from such charts.
   ([Styling](docs/guide/styling.md#colors-follow-what-series-stand-for))
+
+- **Descriptions say what was drawn.** A chart's description counts,
+  ranges, and ends with the values its marks drew, then says what they
+  left out ("Not drawn: 1 row missing region."). Sankey diagrams' cycles
+  and overflows moved from their summary into that sentence.
+  ([Accessibility](docs/guide/accessibility.md#what-every-chart-has))
 
 ### Fixed
 
@@ -71,6 +90,26 @@ release may change.
   derived and rolling data, selections, and remote grids, as a mean is.
   Before, it was 0, which a recorded zero also is. Counts are unchanged.
   ([Data](docs/guide/data.md))
+
+- **Descriptions of rows that were not drawn.** A bar chart's
+  description no longer counts a row without a category, nor takes its
+  value for the largest or the last. Every mark's description reads the
+  values it drew.
+  ([What charts leave out](docs/guide/data.md#what-charts-leave-out))
+- **A heatmap's automatic color domain** spans the cells' reduced values:
+  `9, 1` in one cell with `reduce: "last"` keys `1`, not `9`, in live,
+  patched, and faceted heatmaps alike, and leaves out cells time breaks
+  hide. ([Heatmaps](docs/guide/marks.md#heatmaps))
+- **Rugs, candlesticks, and points encoding a field describe what they
+  drew**: values a log axis cannot place, and times in its breaks, are out
+  of their counts and ranges.
+- **A radar's mean of the largest numbers has a value**, and a vertex of a
+  sum or mean of several rows no longer stands for the last of them.
+- **Radars keep an earlier value over a later missing one** at the same
+  spoke, instead of leaving the vertex out.
+  ([Radars](docs/guide/hierarchy-and-flow.md#radars))
+- **Facet descriptions name fields by their display label.**
+  ([Field displays](docs/guide/fields.md#charts))
 
 ## 0.1.0
 

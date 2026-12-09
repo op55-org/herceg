@@ -12,6 +12,7 @@ import type {
   ViewChange,
   Viewport,
 } from "../model/model.ts";
+import type { OmissionReport } from "../model/omissions.ts";
 import type { SelectionOwner } from "../model/selected-rows.ts";
 import type { SvgSizing } from "../render/svg.ts";
 import type { PositionScale } from "../scale/scale.ts";
@@ -281,6 +282,15 @@ export interface Chart {
    * no geometry, and for a panel that does not draw it.
    */
   getItems(target: { mark: string } & PanelTarget): DrawnItemsInfo | undefined;
+  /**
+   * What each mark left out of the data it was given, as data: rows
+   * without a category or a value, rows a later one replaced, flows
+   * closing cycles (see `OmissionReport`), for the revision drawn, with
+   * pending changes drawn first. Filters, hidden series, zoom, and sampling
+   * leave nothing out: they decide what is shown. The text alternative and
+   * `omissionCaption` say the same. Undefined until a frame draws.
+   */
+  getOmissions(): OmissionReport | undefined;
   /**
    * Moves a network's node, keyed as its items are, to a place in the
    * network's layout units (as `itemMove` events report them; links settle

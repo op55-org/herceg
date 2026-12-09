@@ -20,6 +20,7 @@ import { ChartError } from "../spec/errors.ts";
 import type { FacetLayoutSpec, FacetSpec, ScaleScope } from "../spec/spec.ts";
 import type { TextPaint } from "../style/style.ts";
 import type { MarkSeries } from "./inspect.ts";
+import type { Tally } from "./omissions.ts";
 import {
   type AnnotatedPanel,
   across,
@@ -236,6 +237,32 @@ export class Facet implements PanelLayout {
     return mark.table !== undefined && mark.spec.facet !== "repeat";
   }
 
+  /**
+   * Counts into `tally` the rows of `table` that `read` gives without a
+   * value of a field, which no panel holds (model/omissions.ts), by the
+   * field they lack first: `before`, a category placing them, tested
+   * first, then the fields in order.
+   */
+  lost(
+    table: Table,
+    read: (each: (row: number) => void) => void,
+    tally: Tally,
+    before?: string,
+  ): void {
+    const { fields } = this;
+    const codes = fields.map((field) => table.categories(field as never).codes);
+    const first = before === undefined ? undefined : table.categories(before as never).codes;
+    const missing = new Uint32Array(fields.length + 1);
+    read((row) => {
+      const at = codes.findIndex((field) => field[row]! < 0);
+      if (at >= 0) missing[first && first[row]! < 0 ? 0 : at + 1]!++;
+    });
+    tally.add("missing-category", "row", missing[0]!, before);
+    fields.forEach((field, at) => {
+      tally.add("missing-category", "row", missing[at + 1]!, field);
+    });
+  }
+
   /** See `PanelLayout.syncedY`: each panel draws every mark. */
   syncedY(
     key: string | undefined,
@@ -436,11 +463,17 @@ export class Facet implements PanelLayout {
   }
 
   /** A sentence naming the fields and, up to `max`, the panels by their labels. */
-  describe(labels: readonly string[], max: number): string {
+  describe(
+    labels: readonly string[],
+    max: number,
+    label: (field: string) => string = (field) => field,
+  ): string {
     const { field, row, column } = this;
     const by =
-      field ??
-      [row && `${row} in rows`, column && `${column} in columns`].filter(Boolean).join(" and ");
+      (field && label(field)) ??
+      [row && `${label(row)} in rows`, column && `${label(column)} in columns`]
+        .filter(Boolean)
+        .join(" and ");
     // Grid panels are named by both values, so they are listed apart.
     const named = labels.slice(0, max).join(field === undefined ? "; " : ", ");
     const more = labels.length > max ? `, and ${labels.length - max} more` : "";
@@ -800,6 +833,13 @@ export class Splitter {
     }
     this.#drawn.set(shown, { panels, revision, rows });
     return rows;
+  }
+
+  /** How many of `table`'s rows the panels hold, as a layout mark's are split. */
+  placed(table: Table): number {
+    let count = 0;
+    for (const rows of this.#tableRows(table)) count += rows.length;
+    return count;
   }
 
   #tableRows(table: Table): Uint32Array[] {

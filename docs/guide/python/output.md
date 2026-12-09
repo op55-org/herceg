@@ -102,6 +102,18 @@ hg.save([latency, throughput], "report.pdf", page_size="A4")  # a list needs a .
 - A widget has no `to_png()` of what it shows: Python draws the chart as
   it built it (configured domains, not a zoom made in the browser).
 - Express charts export like any other.
+- `report=True` on `to_svg`, `to_image`, `to_png`, `to_pdf`, and
+  `hg.to_pdf` returns `hg.ReportedOutput`: the output as `.output`, and as
+  `.reports` an `hg.OmissionReport` per chart (per page in PDF) of what its
+  marks left out ([What charts leave out](../data.md#what-charts-leave-out)).
+  `hg.Chart(..., omission_caption=True)` writes the same under the plot.
+
+```python
+exported = chart.to_svg(report=True)
+for mark in exported.reports[0].marks:
+    for omission in mark.omissions:
+        print(mark.mark, omission.reason, omission.count, omission.field)
+```
 
 ## Web pages
 

@@ -335,7 +335,8 @@
         "revision": "The chart's revision counts what one browser's chart drew; the widget orders browsers' reports by a transport revision of its own.",
         "drawnRevision": "Frames are drawn in each browser; the widget orders browsers' reports by a transport revision of its own.",
         "basis": "A widget's write names the report it answers by that report's basis (SelectEvent.basis); the widget keeps no basis of its own.",
-        "getItems": "Layout items' geometry is what a browser's frame drew; Python places marks by items with hg.ItemCoordinate and hg.ItemAnchor, which every browser and export resolves."
+        "getItems": "Layout items' geometry is what a browser's frame drew; Python places marks by items with hg.ItemCoordinate and hg.ItemAnchor, which every browser and export resolves.",
+        "getOmissions": "What the marks leave out follows the widget's data, which is Python's: its chart's exports report it (Chart.to_svg(report=True)), and omission_caption draws it in every browser."
       },
       "only": {
         "append": "Appends rows to the chart's data, as TypeScript appends to its tables.",

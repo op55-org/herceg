@@ -188,7 +188,7 @@ type Listeners = {
   onContextMenu?: ChartListener<"contextMenu">;
 };
 /** Options whose props default to undefined, so that a bare `<Chart legend>` is true and an absent one unset. */
-type Defaulted = "legend" | "inspection" | "tooltip" | "animation";
+type Defaulted = "legend" | "inspection" | "tooltip" | "animation" | "omissionCaption";
 // Vue's instances' props are read only, but for those with a default.
 true satisfies Takes<
   Pick<Props, keyof Options | "marks" | "initial" | keyof Listeners>,

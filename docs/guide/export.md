@@ -80,6 +80,35 @@ pdf = chart.to_pdf()
 - Python's images are rasterized by resvg and encoded by Pillow (`pip
   install 'herceg[export]'`); see [Python output](python/output.md).
 
+### What an export left out
+
+With `report: true`, every export returns `{ output, reports }`: the
+output, and what each chart's marks left out of it, an
+[`OmissionReport`](data.md#what-charts-leave-out) per chart (per page in
+PDF, in order), read of the scene the output draws. A mounted chart's
+report is `getOmissions()` at the revision it exports. SVG and PDF stay
+synchronous; images resolve to the same shape. Snapshots
+(`renderToSnapshot`, `specToSnapshot`) always carry the report, as
+`omissions`.
+
+```ts
+const { output, reports } = renderToSVG(options, { report: true });
+const pdf = renderToPDF([first, second], { report: true }); // pdf.reports[1] is page 2's
+const image = await renderToImage(chart, { report: true }); // image.output is a Blob
+```
+
+```python
+svg = chart.to_svg(report=True)  # hg.ReportedOutput: .output (str), .reports
+pdf = hg.to_pdf([first, second], report=True)  # .output (bytes), a report per page
+```
+
+Without `report`, each returns its output alone, typed as before. A
+settings object typed as `SvgSettings`, `ImageSettings`, or
+`PdfExportOptions`, whose `report` may be either, is typed to return
+either; type it as `Omit<SvgSettings, "report">` for the output alone.
+`report` other than true or false is refused. `omissionCaption: true`
+draws the same counts into the output.
+
 ## SVG size and scaling
 
 An SVG is the chart's size by default. Settings are the second argument of

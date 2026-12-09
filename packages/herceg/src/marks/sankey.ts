@@ -9,7 +9,6 @@ import { formatNumber } from "../format/format.ts";
 import {
   CYCLE,
   DRAWN,
-  EMPTY,
   layoutSankey,
   type SankeyGraph,
   type SankeyLayout,
@@ -20,6 +19,7 @@ import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import type { RowsCoverage } from "../model/lineage-kit.ts";
 import type { Membership } from "../model/memberships.ts";
+import { type Omission, Tally } from "../model/omissions.ts";
 import { isLightColor } from "../scale/color.ts";
 import type {
   Geometry,
@@ -583,6 +583,7 @@ export class SankeyMark implements LayoutMark {
     const nodeCount = order.length;
     // The one row each node and link stands for, worked out when first asked.
     let soles: { nodes: SoleRows; links: SoleRows } | undefined;
+    let omitted: Omission[] | undefined;
     // The node or link an item key names: the mark's id and a node's name, or a link's two names.
     const find = (key: string): { node: number; link?: number } | undefined => {
       let parts: unknown;
@@ -681,7 +682,49 @@ export class SankeyMark implements LayoutMark {
         return found.link === undefined ? soles.nodes.of(found.node) : soles.links.of(found.link);
       },
       summary: () => this.#summary(layout, texts, graph, links, amount, label),
+      omissions: () => (omitted ??= this.#omissions(flows, frame.rows, status)),
     };
+  }
+
+  /**
+   * What the flows of `rows` (all rows without them) leave out: rows
+   * without a source, a target, or a value, or of a negative one, and
+   * flows closing a cycle or of a total too large to represent, with the
+   * rows each sums. A zero is a flow of nothing, left out with nothing.
+   */
+  #omissions(flows: Flows, rows: Uint32Array | undefined, status: Uint8Array): Omission[] {
+    const { table, spec } = this;
+    const from = table.categories(spec.source);
+    const to = table.categories(spec.target);
+    const values = spec.value === undefined ? undefined : table.numbers(spec.value);
+    let [noSource, noTarget, noValue, negative] = [0, 0, 0, 0];
+    const count = rows ? rows.length : table.length;
+    for (let k = 0; k < count; k++) {
+      const row = rows ? rows[k]! : k;
+      if (from.codes[row]! < 0) noSource++;
+      else if (to.codes[row]! < 0) noTarget++;
+      else if (values) {
+        const value = values[row]!;
+        if (!Number.isFinite(value)) noValue++;
+        else if (value < 0) negative++;
+      }
+    }
+    const tally = new Tally();
+    tally.add("missing-category", "row", noSource, spec.source);
+    tally.add("missing-category", "row", noTarget, spec.target);
+    tally.add("missing-value", "row", noValue, spec.value);
+    tally.add("negative", "row", negative, spec.value);
+    // The rows of each link left out.
+    const summed = new Uint32Array(status.length);
+    if (status.some((at) => at !== DRAWN))
+      this.#eachFlow(flows, rows, (_row, link) => {
+        if (status[link] !== DRAWN) summed[link]!++;
+      });
+    status.forEach((at, link) => {
+      if (at !== DRAWN)
+        tally.add(at === CYCLE ? "cycle" : "overflow", "flow", 1, undefined, summed[link]);
+    });
+    return tally.list();
   }
 
   #summary(
@@ -693,24 +736,12 @@ export class SankeyMark implements LayoutMark {
     label: string | undefined,
   ): string {
     const what = label ?? "row counts";
-    // Links come from rows with positive, finite values, so a link without a
-    // finite value is one whose total overflowed.
-    let cycles = 0;
-    let overflowed = 0;
-    for (const status of layout.status) {
-      if (status === CYCLE) cycles++;
-      else if (status === EMPTY) overflowed++;
-    }
-    let left = "";
-    if (cycles > 0)
-      left += ` ${count(cycles, "flow closing a cycle is", "flows closing cycles are")} not drawn.`;
-    if (overflowed > 0)
-      left += ` ${count(overflowed, "flow whose total is too large to represent is", "flows whose totals are too large to represent are")} not drawn.`;
-    if (links.length === 0) return `Sankey of ${what}, with nothing to show.${left}`;
+    // What the flows leave out, the chart says after this (`omissions`).
+    if (links.length === 0) return `Sankey of ${what}, with nothing to show.`;
     let largest = links[0]!;
     for (const link of links) if (graph.value[link]! > graph.value[largest]!) largest = link;
     const flow = `${names[graph.source[largest]!]} → ${names[graph.target[largest]!]}`;
-    return `Sankey of ${what}: ${count(layout.order.length, "node", "nodes")} in ${count(layout.columns, "column", "columns")} and ${count(links.length, "flow", "flows")}; the largest flow is ${flow}, ${amount(graph.value[largest]!)}.${left}`;
+    return `Sankey of ${what}: ${count(layout.order.length, "node", "nodes")} in ${count(layout.columns, "column", "columns")} and ${count(links.length, "flow", "flows")}; the largest flow is ${flow}, ${amount(graph.value[largest]!)}.`;
   }
 }
 

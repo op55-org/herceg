@@ -51,7 +51,7 @@ export function Latency() {
   differently shows from the next frame.
 - **Events** are props (`onSelect`, `onViewport`, `onHover`, `onClick`,
   `onContextMenu`, ...); a `ref` gives herceg's chart handle for `setViewport`, `toSVG`,
-  and the rest. What `onHover` changes in a table or through the handle
+  `getOmissions`, and the rest. What `onHover` changes in a table or through the handle
   draws in the pointer's frame; React state it sets renders when React
   commits.
 - **State props** (`selection`, `viewport`, `visibility`, `drillRoot`) set

@@ -25,7 +25,9 @@ whose data is large or changes often.
 - **Data.** Columnar, typed-array tables with streaming appends and rolling
   windows, derived tables, row views, linked row selections (which charts
   of groups and derived tables follow through their rows), row groups,
-  totals, and pivots.
+  totals, and pivots. Charts count the rows they could not draw (a missing
+  category, a value on a log axis at zero) and say so in their description,
+  in an optional caption, and in exports' reports.
 - **Large data.** Level-of-detail reduction for lines and areas, Canvas for
   dense marks, and WebGL for large point clouds, networks, and 3D, chosen
   per chart.

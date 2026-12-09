@@ -1,8 +1,9 @@
 // The heatmap patching oracle (marks/heatmap-patch.ts): a chart built
 // afresh over the same rows, which a chart following its table's changes
 // must equal bit for bit, in its cells (each axis' cells, the index's
-// order, every cell's value) and its image's RGBA, under random updates,
-// appends, drops, and reducers; whether or not what patches has loaded.
+// order, every cell's value), its image's RGBA, and what it reports it
+// left out, under random updates, appends, drops, and reducers; whether
+// or not what patches has loaded.
 import { expect } from "vitest";
 import { type Table, table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
@@ -61,6 +62,7 @@ export function drawn({ mark, model }: ReturnType<typeof chart>) {
     order: cells.index.order ? Array.from(cells.index.order) : null,
     // Signed zeros told apart; NaN equals NaN.
     values: Array.from(cells.values, (v) => (Object.is(v, -0) ? "-0" : v)),
+    omissions: model.omissions(),
   };
 }
 
@@ -194,6 +196,7 @@ export function oracle(run: Run, steps = 40): Patched {
     expect(got.values, `step ${step}: cell values`).toEqual(want.values);
     expect(got.pixels.length, `step ${step}: image size`).toBe(want.pixels.length);
     expect(got.pixels, `step ${step}: RGBA`).toEqual(want.pixels);
+    expect(got.omissions, `step ${step}: omissions`).toEqual(want.omissions);
     const patch = got.raster?.source?.patches.at(-1);
     if (patch && patch.revision === got.raster!.source!.revision && patch.rects) images++;
   }

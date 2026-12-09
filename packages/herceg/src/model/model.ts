@@ -30,6 +30,7 @@ import {
 import { stackTracks, type TrackRequest } from "../layout/tracks.ts";
 import { Polyline } from "../lod/polyline.ts";
 import type { DrawnMark } from "../marks/drawn.ts";
+import { markKey } from "../marks/hidden.ts";
 import {
   isLayoutMark,
   type LayoutFrame,
@@ -52,6 +53,7 @@ import {
   numericBands,
   type Palette,
   type RowParts,
+  seriesKey,
   usesY,
 } from "../marks/mark.ts";
 import { offAxis, standsOn } from "../marks/row-bindings.ts";
@@ -143,6 +145,14 @@ import {
   measureLegends,
 } from "./legend.ts";
 import type { Navigator, XPlan } from "./navigator.ts";
+import {
+  type MarkOmissions,
+  omissionSentences,
+  readingOf,
+  readRows,
+  type SeriesFacts,
+  Tally,
+} from "./omissions.ts";
 import type { PanelGrid, PanelLayout, PanelPlacement, PanelSplit } from "./panel-layout.ts";
 import type { Panels } from "./panels.ts";
 import type { Picked } from "./pick.ts";
@@ -226,6 +236,107 @@ import {
   Inspector,
   type MarkSeries,
 } from "./inspect.ts";
+
+/**
+ * Whether the chart counts what a series mark leaves out: as the rows of
+ * its series are read (`readRows`), or as the mark counts them
+ * (`Mark.omissions`); not for custom marks, annotations, and marks of
+ * bins or boxes, whose series do not hold their rows.
+ */
+function counted(mark: Mark): boolean {
+  return !mark.unreported && !mark.describe && (!!mark.omissions || !mark.summarizes);
+}
+
+/**
+ * Counts into `tally` the rows of series mark `id` that no panel's series
+ * reads, of those it means to draw (`drawn`: not left out by `where` or
+ * continuity's `defined`), by the first field whose category they lack:
+ * rows in none of its series (`series`, before facets split them), without
+ * a category of the band placing them or of the field splitting them into
+ * series; and where `facet` splits its rows, rows of its series without a
+ * value of a facet field. Rows of series the legend hides (`shown` false
+ * for their keys), or hides by a value, are not counted.
+ */
+function lostRows(
+  mark: Mark,
+  id: MarkKey,
+  series: readonly Series[],
+  shown: (key: string) => boolean,
+  drawn: ((row: number) => boolean) | undefined,
+  facet: Facet | undefined,
+  tally: Tally,
+): void {
+  const rows = mark.rows?.();
+  if (!rows) return;
+  const reading = readingOf(mark);
+  const { table } = rows;
+  const category = (field: string | false | undefined): field is string =>
+    !!field && table.has(field) && table.kind(field) === "category";
+  const band = reading.banded[reading.along] && reading.position;
+  const fields = [band, reading.split].filter(category);
+  // Each row of a wide mark is in every series; rows the legend hides by
+  // a value are in their series as they were before (`unhidden`).
+  const all = (reading.wide ? series.slice(0, 1) : series).map((s) => s.unhidden ?? s);
+  const length = rows.positions ? rows.positions.length : table.length;
+  let held = 0;
+  for (const s of all) held += s.length;
+  if (held < length) {
+    const inSeries = new Uint8Array(table.length);
+    for (const s of all) for (let k = 0; k < s.length; k++) inSeries[s.rows ? s.rows[k]! : k] = 1;
+    // The series a row is of, though not in it (a line's row without a
+    // band), hidden or not; without a split field, the mark's every series.
+    const split = category(reading.split) ? table.categories(reading.split) : undefined;
+    const hides = split?.dictionary.map((name) => !shown(seriesKey(id, name)));
+    const hidden = !split && series.length > 0 && !series.some((s) => shown(s.key));
+    const codes = fields.map((field) => table.categories(field).codes);
+    const missing = new Uint32Array(fields.length);
+    for (let k = 0; k < length && !hidden; k++) {
+      const row = rows.positions ? rows.positions[k]! : k;
+      if (inSeries[row] || (drawn && !drawn(row)) || hides?.[split!.codes[row]!]) continue;
+      const at = codes.findIndex((field) => field[row]! < 0);
+      if (at >= 0) missing[at]!++;
+    }
+    fields.forEach((field, at) => {
+      tally.add("missing-category", "row", missing[at]!, field);
+    });
+  }
+  const read = series.filter((s) => shown(s.key));
+  facet?.lost(
+    table,
+    (each) => {
+      for (const s of reading.wide ? read.slice(0, 1) : read) {
+        const kept = s.features?.shown?.(s) ?? s;
+        for (let k = 0; k < kept.length; k++) each(kept.rows ? kept.rows[k]! : k);
+      }
+    },
+    tally,
+    // A band's field is tested first, as above.
+    category(band) ? band : undefined,
+  );
+}
+
+/** A series mark the last scene drew in a panel: its series' parts there, and its frame. */
+interface PanelMark {
+  mark: Mark;
+  frame: Frame;
+  series: readonly Series[];
+}
+
+/** What the marks left out and their series' facts (see `ChartModel.omissions`), and what they were read at. */
+interface Tallied {
+  config: ChartConfig;
+  key: string;
+  tallies: Map<ChartMark, Tally>;
+  facts: Map<string, SeriesFacts>;
+}
+
+/** What the omission caption read the marks left out: its sentences and counts, of `config`, read `at`. */
+interface CaptionRead {
+  at: number;
+  config: ChartConfig;
+  sentences: string[];
+  marks: MarkOmissions[];
+}
 
 /** A panel of the last scene and what inspects it. */
 interface PanelView {
@@ -605,6 +716,24 @@ export class ChartModel {
   #drawn: MarkSeries[] = [];
   /** What the last scene drew of each mark in each panel (see `drawnMarks`). */
   #records: DrawnMark[] = [];
+  /** Each series mark the last scene drew in a panel: its series' parts there, and its frame. */
+  #panelMarks: readonly PanelMark[] = [];
+  /** What the marks left out and their series' facts, as of the data and settings they were read at. */
+  #tallied: Tallied | undefined;
+  /**
+   * The omission caption's room below the plots, as its last layout took
+   * it, and where the scene kept it: its left edge, top, and width.
+   */
+  #caption: { room: number; at: [number, number, number] } = { room: 0, at: [0, 0, 0] };
+  /** What the caption last read the marks left out, and of which options. */
+  #captionRead: CaptionRead | undefined;
+  /**
+   * How long, in milliseconds, the omission caption keeps what it last
+   * read: a live chart's a second, as its description, so that frames of
+   * streaming rows do not each read every row; it reads again as the
+   * description is written (`recountCaption`). Otherwise each scene reads.
+   */
+  captionHold = 0;
   /** Counts scenes begun and disposals: a drawn-mark record is current only until the next. */
   #epoch = 0;
   /**
@@ -747,6 +876,9 @@ export class ChartModel {
       scopes,
     ];
     this.#config = read;
+    // What was counted of the options before is let go of, with their tables.
+    this.#tallied = undefined;
+    this.#captionRead = undefined;
     this.#placing = marks.some((mark) => mark.roomPlaced);
     // Rooms labels placed as drawn took are kept for the next layout to
     // start from (see `#sceneOf`), unless no mark places labels now.
@@ -1138,6 +1270,7 @@ export class ChartModel {
       theme: this.#theme,
       paint: this.#readings.color,
       features: this.#featured,
+      breaks: this.#xBreaks("time", this.#config.timeZone ?? "local"),
     };
   }
 
@@ -1583,10 +1716,89 @@ export class ChartModel {
    */
   scene(measure: MeasureText, clouds = false, page?: ThemeEnvironment): Scene {
     this.#epoch++;
-    const scene = this.#readings.in(page, () => this.#sceneOf(measure, clouds));
+    const draw = () => this.#readings.in(page, () => this.#sceneOf(measure, clouds));
+    let scene = draw();
+    const lay = this.#config.omissionCaption && this.#compiled?.caption;
+    if (lay) {
+      // What the marks left out does not depend on the room they have, so
+      // the caption laid out for this scene's is the next scene's too: once
+      // it takes other room than the scene kept, the scene is drawn again.
+      const caption = this.#caption;
+      const known = this.#captionRead;
+      const held =
+        this.captionHold > 0 &&
+        known?.config === this.#config &&
+        performance.now() - known.at < this.captionHold;
+      const read = held ? known : this.#readCaption();
+      const laid = lay(
+        read.sentences,
+        read.marks,
+        caption.at[2],
+        this.height,
+        this.#theme,
+        measure,
+      );
+      if (laid.height !== caption.room) {
+        caption.room = laid.height;
+        this.#layoutKey = "";
+        scene = draw();
+      }
+      if (laid.height > 0) {
+        const [x, y] = caption.at;
+        scene.guides.push({ kind: "caption", key: "omissions", items: laid.items(x, y) });
+      }
+    }
     // Series and items a stream left behind let go of what they stood for.
     this.hidden.prune();
     return scene;
+  }
+
+  /**
+   * Reads again what the caption says (see `captionHold`): whether it
+   * changed, so that the caption is to be drawn again.
+   */
+  recountCaption(): boolean {
+    const known = this.#captionRead;
+    if (!this.#config.omissionCaption || !known) return false;
+    return this.#readCaption().sentences.join(" ") !== known.sentences.join(" ");
+  }
+
+  /**
+   * What the caption says now; a live chart's held (`captionHold`), and an
+   * export's (which holds none) not, so that the chart's own stays as it
+   * last drew it.
+   */
+  #readCaption(): CaptionRead {
+    const read = {
+      at: 0,
+      config: this.#config,
+      sentences: this.omissionText(),
+      marks: this.omissions(),
+    };
+    // Only live charts read the page's clock (static output may have none).
+    if (this.captionHold > 0) this.#captionRead = { ...read, at: performance.now() };
+    return read;
+  }
+
+  /**
+   * Sentences saying what the marks left out in the last scene (see
+   * `omissions`), one per mark that left anything out, each naming its
+   * mark where several did: what the text alternative and the caption say.
+   */
+  omissionText(): string[] {
+    const { marks } = this.#config;
+    const indexOf = (mark: string | number) =>
+      typeof mark === "number" ? mark : marks.findIndex(({ spec }) => spec.id === mark);
+    return omissionSentences(
+      this.omissions(),
+      (mark) => {
+        if (typeof mark === "string") return mark;
+        const { type } = marks[mark]!.spec;
+        const several = marks.filter(({ spec }) => spec.type === type).length > 1;
+        return several ? `${type} ${mark + 1}` : type;
+      },
+      (mark, field) => this.fieldLabel(field, indexOf(mark)),
+    );
   }
 
   /**
@@ -2799,6 +3011,7 @@ export class ChartModel {
     // What each mark drew in each panel, readable while its data and the
     // chart's options are what they were (marks/drawn.ts).
     const records: DrawnMark[] = [];
+    const seriesMarks: PanelMark[] = [];
     const { revision } = this;
     const panels = split.keys.map((key, i): Panel => {
       const row = Math.floor(i / columns);
@@ -2995,6 +3208,8 @@ export class ChartModel {
         this.#featured,
       );
       records.push(...drawn);
+      for (const { of: mark, frame: own, series } of drawn)
+        if (series.length > 0) seriesMarks.push({ mark, frame: own, series });
       const geometry = drawn.flatMap(({ of: mark, mark: id, geometry }) => {
         // What labels placed as they are drawn took here, asked before the next panel draws them.
         if (rooms && mark.roomPlaced)
@@ -3160,6 +3375,7 @@ export class ChartModel {
     this.#namesPanels = layout !== undefined;
     this.#drawn = marks;
     this.#records = records;
+    this.#panelMarks = seriesMarks;
     this.#base = base;
     // Legends inside plots go over the content panels, not the navigator's
     // strip; those beside a subplot beside its plot.
@@ -3371,6 +3587,10 @@ export class ChartModel {
     // The title and the legends stack along their sides, outermost first: on
     // top the title, then the legends; below, the title under them.
     const requests: TrackRequest[] = [];
+    // The omission caption, outermost below: the room its last layout took (see `scene`).
+    const caption = this.#caption;
+    if (config.omissionCaption && caption.room > 0)
+      requests.push({ key: "caption", side: "bottom", size: caption.room, gap: 8 });
     if (title) requests.push({ key: "title", side: titleSide, size: titleHeight, gap: 8 });
     // Legends beside one subplot take room beside it (see `PanelPlacement`);
     // a facet's or one panel's sides are the chart's. Those `guides` lists
@@ -3430,6 +3650,7 @@ export class ChartModel {
       left: contentLeft,
       right: contentRight,
     });
+    caption.at = [contentLeft, tracks.get("caption") ?? 0, contentRight - contentLeft];
     let { top } = edges;
     // With explicit padding, y labels reaching above the plots get room of
     // their own; labels in boxes get the room their boxes reach further.
@@ -3567,6 +3788,7 @@ export class ChartModel {
     this.#keepInstances();
     this.#drawn = [];
     this.#records = [];
+    this.#panelMarks = [];
     this.#base = undefined;
     this.#splitter = undefined;
     this.#bands = {};
@@ -3603,10 +3825,12 @@ export class ChartModel {
     return scene;
   }
 
-  /** The y scale a mark's values are placed with: in the first panel drawing it. */
-  yScaleOf(mark: Mark): PositionScale | undefined {
-    const inspector = this.#viewOf(mark)?.inspector;
-    return sideOf(mark) === "right" ? inspector?.rightFrame?.y : inspector?.frame.y;
+  /**
+   * The scales a mark's rows are placed with in the first panel drawing
+   * them: its own frame's (its side's y, scales of the chart's own it binds).
+   */
+  scalesOf(mark: Mark): { x: PositionScale; y: PositionScale } | undefined {
+    return this.#panelMarks.find((drawn) => drawn.mark === mark)?.frame;
   }
 
   /** The panel named `panel`, or else the first drawing `mark` (in subplots, not every panel does). */
@@ -3869,6 +4093,185 @@ export class ChartModel {
   }
 
   /**
+   * What each of the chart's marks left out in the last scene, in the
+   * order of `marks` (model/omissions.ts): series marks' counts are read
+   * again only once their rows, the options, or what is hidden change;
+   * layout marks' come with their layouts.
+   */
+  omissions(): MarkOmissions[] {
+    const { tallies } = this.#tally();
+    const laid = this.#items?.omissions();
+    return this.#config.marks.map((chartMark, index) => {
+      const mark = chartMark as Mark;
+      let tally = isLayoutMark(chartMark) ? laid?.get(index) : tallies.get(mark);
+      // A layout mark's own counts, and the rows facets placed in no panel.
+      const lost = isLayoutMark(chartMark) && tally !== null && tallies.get(mark);
+      if (lost) {
+        const both = new Tally();
+        both.addAll(lost.list());
+        if (tally) both.addAll(tally.list());
+        tally = both;
+      }
+      const omitted = { mark: mark.spec.id ?? index, omissions: tally?.list() ?? [] };
+      // Marks of data that count none of it (custom marks draw rows their
+      // own way; annotations and some marks of bins count nothing yet)
+      // promise nothing by an empty list.
+      const { table, view } = chartMark as { table?: unknown; view?: unknown };
+      const counts = isLayoutMark(chartMark) ? tally !== null : counted(mark);
+      return !counts && (table || view) ? { ...omitted, unreported: true } : omitted;
+    });
+  }
+
+  /**
+   * What a series of the last scene (one of `series()`) represents over
+   * its parts in every panel: how many rows, their extremes, and the last
+   * in its mark's order; undefined for series of marks that read their
+   * rows themselves (bins, cells) and series hidden.
+   */
+  factsOf(series: Series): SeriesFacts | undefined {
+    return this.#tally().facts.get(series.key);
+  }
+
+  /**
+   * The label of field `field` as the chart's field displays name it: of
+   * mark `index`'s table, or without one, of the first mark's that has it.
+   */
+  fieldLabel(field: string, index?: number): string {
+    const marks = this.#config.marks as readonly { table?: Table }[];
+    const table =
+      index === undefined
+        ? marks.find(({ table }) => table?.has(field))?.table
+        : marks[index]?.table;
+    return this.#featured?.fields?.of(table, field)?.label ?? field;
+  }
+
+  /** What the last scene's series marks left out, read again once what it depends on changes. */
+  #tally(): Tallied {
+    const config = this.#config;
+    const key = JSON.stringify([
+      // Marks of a table (custom marks may have none) read their rows'
+      // revision; layout marks, their tables' versions.
+      config.marks.map((mark) => {
+        const { table, view, rows } = mark as Mark & { table?: unknown; view?: unknown };
+        if (isLayoutMark(mark))
+          return [tablesOf(mark).map((t) => t.version), viewOf(mark)?.revision];
+        return table || view ? rows?.call(mark).revision : undefined;
+      }),
+      [...this.hidden],
+      // Panels' scales, and the series each hides (a subplot's legend hides them there alone).
+      this.#panelMarks.map(({ frame, series }) => [
+        frame.panel,
+        frame.x.type,
+        frame.y.type,
+        series.filter((s) => frame.hidden.has(s.key)).map((s) => s.key),
+      ]),
+    ]);
+    const known = this.#tallied;
+    if (known?.config === config && known.key === key) return known;
+    const tallies = new Map<ChartMark, Tally>();
+    const tallyOf = (mark: ChartMark) =>
+      tallies.get(mark) ?? tallies.set(mark, new Tally()).get(mark)!;
+    const facts = new Map<string, SeriesFacts & { mark: Mark }>();
+    // A mark drawing all its rows in several panels (one facets do not
+    // split) reads them once; where those panels' scales differ, each
+    // counts what it leaves out, naming itself.
+    const scales = new Map<Mark, Set<string>>();
+    for (const { mark, frame } of this.#panelMarks)
+      (scales.get(mark) ?? scales.set(mark, new Set()).get(mark)!).add(
+        `${frame.x.type} ${frame.y.type}`,
+      );
+    const seen = new Map<string, Set<object>>();
+    // How many of each series' rows the panels hold, over its parts.
+    const placed = new Map<string, number>();
+    for (const { mark, frame, series } of this.#panelMarks) {
+      // Marks counting nothing may still be described by their rows' facts.
+      const counts = counted(mark);
+      if (!counts && mark.summarizes) continue;
+      const tally = counts ? tallyOf(mark) : undefined;
+      const apart = scales.get(mark)!.size > 1;
+      if (tally) tally.panel = apart ? frame.panel : undefined;
+      const fresh = new Set(
+        series.filter((s) => {
+          const own = seen.get(s.key) ?? seen.set(s.key, new Set()).get(s.key)!;
+          const rows = s.rows ?? s.x;
+          return !own.has(rows) && !!own.add(rows);
+        }),
+      );
+      const parts = apart ? series : [...fresh];
+      for (const s of fresh) placed.set(s.key, (placed.get(s.key) ?? 0) + s.length);
+      // Series hidden are described, but what they leave out is not counted.
+      const shown = parts.filter((s) => !frame.hidden.has(s.key));
+      if (mark.omissions) {
+        if (tally) mark.omissions(shown, frame, tally);
+        continue;
+      }
+      const reading = readingOf(mark);
+      const rank = mark.rows?.().rank;
+      parts.forEach((s) => {
+        const drawn = s.features?.shown?.(s) ?? s;
+        // Rows lost wholly lose every series of a wide mark: counted with the first shown.
+        const read = readRows(
+          drawn,
+          reading,
+          frame.x,
+          frame.y,
+          frame.hidden.has(s.key) ? undefined : tally,
+          !reading.wide || s === shown[0],
+        );
+        // A series' facts are of each of its parts once.
+        if (!fresh.has(s)) return;
+        const before = facts.get(s.key);
+        if (!before) {
+          facts.set(s.key, { ...read, mark });
+          return;
+        }
+        before.count += read.count;
+        before.min = Math.min(before.min, read.min);
+        before.max = Math.max(before.max, read.max);
+        const later = (a: number, b: number) => (rank ? rank(a) > rank(b) : a > b);
+        if (read.lastRow >= 0 && (before.lastRow < 0 || later(read.lastRow, before.lastRow)))
+          [before.last, before.lastRow] = [read.last, read.lastRow];
+      });
+    }
+    // Rows in no panel's series: without the category splitting them, or a
+    // facet value. Rows of a mark hidden whole are not counted.
+    const { facet } = config;
+    const whole = (mark: ChartMark) =>
+      this.hidden.hiddenIn(markKey(mark.spec.id ?? config.marks.indexOf(mark)), mark.spec.panel);
+    for (const { mark, series } of this.#base ?? []) {
+      if (!counted(mark)) continue;
+      const tally = tallyOf(mark);
+      tally.panel = undefined;
+      if (whole(mark)) continue;
+      const id = mark.spec.id ?? config.marks.indexOf(mark);
+      const shown = (key: string) => !this.hidden.hiddenIn(key, mark.spec.panel);
+      // Rows `where` and `defined` leave out.
+      const drawn = this.#featured?.of(mark)?.drawn;
+      // Facets read rows only where their panels hold fewer than the series do.
+      const split = facet?.splits(mark) && series.some((s) => s.length > (placed.get(s.key) ?? 0));
+      lostRows(mark, id, series, shown, drawn, split ? facet : undefined, tally);
+    }
+    // A layout mark's rows facets place in no panel (what panels lay out,
+    // they count), of the items the legend shows.
+    if (facet)
+      for (const mark of config.marks)
+        if (isLayoutMark(mark) && mark.table && mark.spec.facet === undefined && !whole(mark)) {
+          const { table } = mark;
+          if ((this.#splitter?.splitter.placed?.(table) ?? 0) >= table.length) continue;
+          const hides = mark.hides?.(this.hidden, mark.spec.id ?? config.marks.indexOf(mark));
+          facet.lost(
+            table,
+            (each) => {
+              for (let row = 0; row < table.length; row++) if (!hides?.(row)) each(row);
+            },
+            tallyOf(mark),
+          );
+        }
+    this.#tallied = { config, key, tallies, facts };
+    return this.#tallied;
+  }
+
+  /**
    * Sentences describing what layout marks drew in the last scene: in
    * `panel`, or in the chart's one panel, or each panel's after its name,
    * up to `max` panels.
@@ -3893,7 +4296,10 @@ export class ChartModel {
     this.#panelList = undefined;
     this.#drawn = [];
     this.#records = [];
+    this.#panelMarks = [];
     this.#base = undefined;
+    this.#tallied = undefined;
+    this.#captionRead = undefined;
     this.#entries = [];
     this.#splitter = undefined;
     this.#placed = undefined;

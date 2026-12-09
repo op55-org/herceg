@@ -2,6 +2,7 @@
 // values, or subplots, whose marks name their panel. The model reads either
 // through these types; their code loads only with a facet or panels.
 
+import type { Table } from "../data/table.ts";
 import type { AxisOptions, ChartAxisOptions } from "../guides/options.ts";
 import type { Align } from "../layout/place.ts";
 import { centeredLines, fitText, type MeasureText, textHeight, textItem } from "../layout/text.ts";
@@ -382,6 +383,8 @@ export interface PanelSplitter {
     bands: ChartBands,
     context: BandContext,
   ): PanelSplit;
+  /** For facets: how many of `table`'s rows the panels hold, as a layout mark's are split. */
+  placed?(table: Table): number;
 }
 
 /** The margins a uniform grid keeps from one scene to the next, so that plots do not move as labels change. */
@@ -832,7 +835,7 @@ export interface PanelLayout {
     by: readonly number[],
   ): [number, MarkSeries[]][][];
   /** A sentence naming the panels, up to `max` of their labels. */
-  describe(labels: readonly string[], max: number): string;
+  describe(labels: readonly string[], max: number, label?: (field: string) => string): string;
   /** See `annotations`. */
   annotations(
     views: readonly AnnotatedPanel[],
