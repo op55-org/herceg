@@ -349,10 +349,11 @@ export class Visibility {
       // layout marks' items outside panels, by their own keys or what they
       // stand for, and what annotations' labels stand for. Keys of series,
       // marks, and scales naming nothing drawn have no say.
-      if (!found && !key.startsWith('{"mark":') && !key.startsWith('{"scale":')) {
+      if (!found && !key.startsWith('{"mark":')) {
+        const own = key[0] === "[" ? (this.#item(key) ? [key] : []) : this.#itemsOf(key);
+        if (!own && key.startsWith('{"scale":')) continue;
         const scope = this.#scope(panel);
-        const own = key[0] === "[" ? (this.#item(key) ? [key] : []) : (this.#itemsOf(key) ?? [key]);
-        for (const item of own)
+        for (const item of own ?? [key])
           visit(scope.hides(item) ? ALL : NONE, () =>
             this.#deciding(scope, [item, groups?.get(item), ownerOf(item)], panel, shown),
           );

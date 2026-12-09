@@ -11,7 +11,7 @@ const data = table({
   c: [3, 4, 5],
 });
 
-radar(data, { category: "k", value: "a" });
+radar(data, { category: "k", value: "a", color: "#111111" });
 radar(data, { fields: ["a", "b", "c"], series: "k" });
 // @ts-expect-error times are not radar values
 radar(data, { category: "k", value: "when" });

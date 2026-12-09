@@ -3190,8 +3190,6 @@ def test_every_family_takes_a_category_color_as_its_series():
     by = hg.MarkStyle(by=hg.StyleMap(field="region", map={"eu": hg.SeriesStyle(dash="--")}))
     with pytest.raises(hg.ChartError, match="line style.by.field: column 'region' changes within"):
         hg.Chart({**rows, "s": ["p"] * 4}).line(x="v", y="n", series="s", style=by)
-    with pytest.raises(TypeError, match="radar: no option 'color'; it colors by series"):
-        hg.Chart(rows).radar(category="day", value="v", color="region")
 
 
 def test_chart_errors_say_what_and_where_as_the_engine_does():

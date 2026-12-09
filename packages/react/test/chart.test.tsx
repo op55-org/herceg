@@ -485,13 +485,19 @@ describe("<Chart>", () => {
     act(() =>
       root.render(
         <Chart>
-          <Radar data={players} fields={["speed", "power", "range"]} series="name" />
+          <Radar
+            data={players}
+            fields={["speed", "power", "range"]}
+            series="name"
+            color="#111111"
+          />
         </Chart>,
       ),
     );
     expect(host.textContent).toContain("power");
     const fills = [...paths()].filter((path) => path.getAttribute("fill-opacity") === "0.15");
     expect(fills).toHaveLength(2);
+    expect(fills.map((path) => path.getAttribute("fill"))).toEqual(["#111111", "#111111"]);
   });
 
   it("renders a network from its element, and rebuilds it when its nodes table changes", async () => {

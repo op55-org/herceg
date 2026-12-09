@@ -101,6 +101,10 @@ release may change.
 
 ### Fixed
 
+- **A radar without `series`** reads `scales.color` by its `label`, else
+  its value field's name (`"Value"` for `fields`), as a bar of one series
+  does, and takes a constant `color`. Before, the scale and `color` were
+  refused. ([Radars](docs/guide/hierarchy-and-flow.md#radars))
 - **Python `hg.OrdinalScale(map={None: ...})` is refused.** Before, the
   key was written as the category "None"; the missing category is placed
   by `None` in `domain` or colored by its column's `missing` color.

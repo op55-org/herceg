@@ -35,15 +35,19 @@ import type { Drill } from "./tree-data.ts";
 
 /**
  * What a layout mark's items stand for: values of `field` of `table` (the
- * mark's own unless given), an item's read from its key by `read`
+ * mark's own unless given), or one named `value`, an item's read from its key by `read`
  * (undefined for items standing for nothing but themselves).
  */
-export interface ItemSources {
-  readonly field: string;
+export type ItemSources = (
+  | { readonly field: string; readonly value?: never }
+  | { readonly field?: never; readonly value: string }
+) & {
   readonly table?: Table | undefined;
+  /** Value fields a named item measures, for its table's identity. */
+  readonly values?: readonly string[];
   /** What the item keyed `key` stands for: a value (null, a missing category), or undefined for nothing. */
   read(key: string): string | null | undefined;
-}
+};
 
 /**
  * The value of an item key `[mark, value]`, as pies, radars, and trees key

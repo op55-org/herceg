@@ -13,7 +13,7 @@ from .._data import listlike
 from .._encoding import Measure, SunburstLabels, TreemapLabels, choice_option, fraction_option
 from .._errors import ChartError, is_number, shown, tuplable, tupled
 from .._guides import _NUMBER_FORMAT, _TIME_FORMAT, FORMS, Format, _check_format, format_spec
-from .._style import HaloOption, Look, _built, _spec, built_spec
+from .._style import HaloOption, Look, _built, _color, _spec, built_spec
 from .common import _check_method_options, _finite, _flag, _halo, _part_fields, _range
 from .matrices import CellReduce
 from .tooltips import Tooltip
@@ -485,6 +485,7 @@ def radar(
     *,
     fields: Sequence[str] | None = None,
     series: str | None = None,
+    color: str | None = None,
     reduce: CellReduce | None = None,
     data: Any = None,
     domain: tuple[float, float] | None = None,
@@ -510,13 +511,18 @@ def radar(
     draws 3 to 100 spokes. Every spoke shares one scale: from 0 (or the
     smallest value) to a round number above the largest, or ``domain``;
     values outside it are drawn at the rim or the center. A missing value
-    breaks the polygon's outline there and leaves it unfilled.
+    breaks the polygon's outline there and leaves it unfilled. Without
+    ``series``, the color scale reads ``label``, else the raw ``value``
+    column name, or ``"Value"`` with ``fields``. ``color`` sets a constant
+    paint for the fill, outline, points, and swatch, keeping fill opacity.
     ``tooltip=hg.Tooltip(fields=[...])`` shows more of the row each value
     is. A radar has its chart to itself; with facets, each panel, the values of the
     panel's rows on the table's spokes, each panel scaled to its own
     values unless ``domain`` is given; with panels, the one ``panel`` names.
     """
     self._layout_place("radar")
+    if color is not None:
+        _color(color, "radar color")
     table = self._mark_table(data)
     long = category is not None or value is not None
     if long == (fields is not None) or (long and (category is None or value is None)):
@@ -565,6 +571,7 @@ def radar(
             "value": value,
             "fields": list(fields) if fields is not None else None,
             "series": series,
+            "color": color,
             "reduce": reduce,
             "domain": _range(domain, "radar domain"),
             "fillOpacity": fraction_option(fill_opacity, "radar fill_opacity"),
