@@ -18,6 +18,8 @@ import {
   type FormatSettings,
   keyFormatter,
   type PlacedColumn,
+  resultCell,
+  resultText,
 } from "./columns.ts";
 
 /**
@@ -49,14 +51,19 @@ export interface Projection {
  * level's table has, stably; as they appeared without any), under the
  * expanded groups above them, and the rows of expanded last-level groups.
  * Only the groups shown are sorted, and their expansion read. `tables` are
- * the fields each level shown sorts by, its table by default; a pivot shows
- * its first level alone, sorted by its crosstab.
+ * the fields each level shown sorts by, its table by default, and
+ * `compare` orders a level's groups by them; a pivot shows its first level
+ * alone, sorted by its crosstab.
  */
 export function project(
   groups: RowGroups,
   sort: readonly SortKey[],
   isOpen: (id: string) => boolean,
   tables: readonly Fields[] = groups.by.map((field) => groups.tableOf(field)),
+  compare: (
+    table: Fields,
+    keys: readonly SortKey[],
+  ) => (a: number, b: number) => number = rowComparator,
 ): Projection {
   const last = tables.length - 1;
   const counts = tables.map((_, depth) => groups.countAt(depth));
@@ -70,7 +77,7 @@ export function project(
   const open = counts.map((count) => new Uint8Array(count));
   const orders = tables.map((table) => {
     const keys = sort.filter(({ field }) => table.has(field));
-    return keys.length > 0 ? rowComparator(table, keys) : null;
+    return keys.length > 0 ? compare(table, keys) : null;
   });
   let shown = 0;
   let row = 0;
@@ -152,7 +159,6 @@ export function headerTexts(
   const value = (group: number, depth: number, k: number, format = formats[k]!) =>
     format(groups.keyOf(group, depth)[k]!);
   const count = numberFormatter({ maximumFractionDigits: 0 }, settings.locale);
-  const tables = by.map((field) => groups.tableOf(field));
   return columns.map((column): ((group: number, depth: number) => string) => {
     if (column.id === layout[0]?.id)
       return (group, depth) =>
@@ -163,8 +169,10 @@ export function headerTexts(
     const aggregate = groups.aggregates.find(({ name }) => name === column.content.aggregate);
     if (!aggregate) return () => "";
     const { name, op, field } = aggregate;
-    const format = aggregateWriter(column, op, field, groups.table.kind(name), settings);
-    return (group, depth) => format(tables[depth]!.numbers(name)[group]!);
+    const kind = groups.table.kind(name) as "number" | "time" | "category";
+    const format = aggregateWriter(column, op, field, kind, settings);
+    return (group, depth) =>
+      resultText(resultCell(groups.result(group, name, depth), kind), column.content, format);
   });
 }
 
@@ -182,22 +190,18 @@ export function groupCell(
 ): Pick<GridCellRead, "state" | "value" | "kind"> {
   const by = groups.by as readonly string[];
   const k = label ? depth : column.field === null ? -1 : by.indexOf(column.field);
-  let value: number | string | null | undefined;
-  let kind: GridCellRead["kind"] = null;
   if (k >= 0 && k <= depth) {
-    value = groups.keyOf(group, depth)[k]!;
-    kind = table.kind(by[k]!) as "number" | "time" | "category";
-  } else {
-    const name = column.content.aggregate;
-    if (name === undefined || !groups.aggregates.some((one) => one.name === name))
-      return { state: "empty", value: undefined, kind: null };
-    const aggregates = groups.tableOf(by[depth]!) as Table;
-    kind = aggregates.kind(name) as "number" | "time";
-    value = aggregates.numbers(name as never)[group]!;
+    const value = groups.keyOf(group, depth)[k]!;
+    const kind = table.kind(by[k]!) as "number" | "time" | "category";
+    return missingValue(kind, value)
+      ? { state: "missing", value: null, kind }
+      : { state: "value", value, kind };
   }
-  return missingValue(kind, value)
-    ? { state: "missing", value: null, kind }
-    : { state: "value", value, kind };
+  const name = column.content.aggregate;
+  if (name === undefined || !groups.aggregates.some((one) => one.name === name))
+    return { state: "empty", value: undefined, kind: null };
+  const kind = groups.table.kind(name) as "number" | "time" | "category";
+  return resultCell(groups.result(group, name, depth), kind);
 }
 
 /** Selected rows per group at each depth, and the state they were counted in. */

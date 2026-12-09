@@ -3464,6 +3464,11 @@
           "title": "Missing",
           "description": "How missing values show: their text (\"–\" by default), or their text and color.",
           "anyOf": [{ "type": "string" }, { "$ref": "#/$defs/MissingDisplay" }, { "const": false }]
+        },
+        "several": {
+          "title": "Several",
+          "description": "The text of several different values where one is asked for: a grid's cell of `only` whose rows hold different values (\"Several values\" by default). Charts read tables, which hold several as missing.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         }
       },
       "additionalProperties": false
@@ -3543,6 +3548,11 @@
           "title": "Missing",
           "description": "How missing values show: their text (\"–\" by default), or their text and color.",
           "anyOf": [{ "type": "string" }, { "$ref": "#/$defs/MissingDisplay" }, { "const": false }]
+        },
+        "several": {
+          "title": "Several",
+          "description": "The text of several different values where one is asked for: a grid's cell of `only` whose rows hold different values (\"Several values\" by default). Charts read tables, which hold several as missing.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "format": {
           "title": "Format",
@@ -4183,14 +4193,14 @@
       "additionalProperties": false
     },
     "GroupOpSpec": {
-      "description": "An aggregate groups and totals keep as their rows come and go: a count of rows (of a field's finite values, with `field`), or the sum, mean, minimum, or maximum of a field's finite values. Other aggregates (a median, a distinct count) are a derived table's.",
+      "description": "An aggregate groups and totals keep as their rows come and go: a count of rows (of a number or time field's finite values, with `field`), the sum or mean of a number or time field's finite values, or one of the values of a number, time, or category field: its minimum or maximum (categories by their labels, as views sort them), the value of the first or last row in the view's order, or (`only`) the value its rows share, missing where they hold several. Minimums, maximums, and `only` skip missing values. Other aggregates (a median, a distinct count) are a derived table's.",
       "type": "object",
       "properties": {
         "op": {
           "title": "Op",
           "anyOf": [
             { "const": "count" },
-            { "type": "string", "enum": ["sum", "mean", "min", "max"] }
+            { "type": "string", "enum": ["sum", "mean", "min", "max", "first", "last", "only"] }
           ]
         },
         "field": { "title": "Field", "type": "string" }
@@ -4199,7 +4209,12 @@
         { "required": ["op"], "properties": { "op": { "const": "count" } } },
         {
           "required": ["op", "field"],
-          "properties": { "op": { "type": "string", "enum": ["sum", "mean", "min", "max"] } }
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": ["sum", "mean", "min", "max", "first", "last", "only"]
+            }
+          }
         }
       ],
       "additionalProperties": false

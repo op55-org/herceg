@@ -44,8 +44,11 @@ AGGREGATES = (
     *("stdev", "variance", "distinct", "first", "last"),
 )
 ROLLING = ("count", "sum", "mean", "min", "max", "stdev")
-# Operations whose result is a value of the field: on a time field, a time.
-_KEEPS_KIND = {"mean", "median", "min", "max", "q1", "q3", "first", "last"}
+# Operations whose result is a value of the field: on a time field, a time,
+# and on a category (those of _ANY_KIND) a category.
+_KEEPS_KIND = {"mean", "median", "min", "max", "q1", "q3", "first", "last", "only"}
+# Operations that read a column of any kind but shapes; the others read numbers or times.
+_ANY_KIND = {"min", "max", "first", "last", "only"}
 
 
 def _operand(value: Any, role: str) -> Any:
@@ -751,15 +754,23 @@ class Derivation:
                     f"{shown(op)} is not one {kept} keep; use {listed(known)}, or "
                     "hg.derive(data).aggregate(...)"
                 )
+            if isinstance(op, str) and op == "only" and op not in known:
+                # A table holds several values as missing: groups and totals tell them apart.
+                raise at.error(
+                    "'only' is not one derived tables compute; give the rows to "
+                    "hg.group_rows or hg.row_totals, which tell several values from none"
+                )
             if not isinstance(op, str) or op not in known:
                 raise at.error(f"unknown operation {shown(op)}; name one of {listed(known)}")
             if column is None and op != "count":
                 raise at.error(f'{shown(op)} needs a column; give ("column", {shown(op)})')
             if column is not None:
-                self._require(column, at.label, ("number", "time"), at=str(at.path), one=True)
-            keeps = column is not None and op in _KEEPS_KIND and self._kinds[column] == "time"
+                kinds = _VALUES if op in _ANY_KIND else ("number", "time")
+                self._require(column, at.label, kinds, at=str(at.path), one=True)
+            kind = None if column is None else self._kinds[column]
+            keeps = op in _KEEPS_KIND and kind in ("time", "category")
             spec = {"op": op, **({"field": column} if column is not None else {})}
-            named[name] = (spec, "time" if keeps else "number")
+            named[name] = (spec, kind if keeps and kind is not None else "number")
         return named
 
     @_step
@@ -1038,7 +1049,7 @@ def row_view(
 
 
 #: The operations row groups and totals keep as their rows come and go.
-GROUP_OPERATIONS = ("count", "sum", "mean", "min", "max")
+GROUP_OPERATIONS = ("count", "sum", "mean", "min", "max", "first", "last", "only")
 
 
 class RowGroups:
@@ -1167,8 +1178,11 @@ def group_rows(data: Any, *, by: str | Sequence[str], **operations: Any) -> RowG
     """The rows of ``data`` (a view, a data source, or a derived table)
     grouped by the ``by`` columns, with each named operation as in pandas'
     named aggregation (``n="count"``, ``revenue=("revenue", "sum")``):
-    counts, sums, means, minimums, and maximums, which groups keep as rows
-    come and go. ``.level(column)`` gives an upper level's table."""
+    counts, sums, and means of numbers and times; and of any column, its
+    minimum and maximum (a category's by its labels), the first and last
+    row's value in the view's order, and ``"only"``, the value its rows
+    share (missing where they hold several). Groups keep them as rows come
+    and go. ``.level(column)`` gives an upper level's table."""
     rows = _rows_of(data, "group_rows")
     # The grouping columns are read first: a column of data none can be is refused at by.
     located("by", lambda: rows._require(by, "group_rows by", _VALUES, at="by", given=True))

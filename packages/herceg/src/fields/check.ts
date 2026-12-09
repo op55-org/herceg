@@ -19,6 +19,7 @@ export const SETTINGS = [
   "max",
   "missing",
   "includeMissingCategory",
+  "several",
   "mappings",
   "thresholds",
   "link",

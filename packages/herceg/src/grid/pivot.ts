@@ -6,12 +6,16 @@
 // (order, widths, pins, hidden columns) and sorting are keyed by, so values
 // coming and going never take another column's width or focus. A cell's
 // look reads its combination's row of the pivot's table (a total column's,
-// its row's totals). The model takes this through `GridPivot`, so grids
-// that show no pivot load none of it.
+// its row's totals). A cell writes what its combination holds: a value,
+// the missing text where its rows hold none, the several text where they
+// hold several (`only`), and nothing where no row has it; sorting puts
+// values first, then several, missing, and absent. The model takes this
+// through `GridPivot`, so grids that show no pivot load none of it.
 
 import { type ColumnInput, category, time } from "../data/column.ts";
 import type { Fields } from "../data/expression.ts";
 import type { GroupSchema, NamedAggregate } from "../data/groups.ts";
+import { keyComparator, rowComparator, type SortKey } from "../data/order.ts";
 import {
   type PivotColumn,
   type PivotSnapshot,
@@ -26,12 +30,12 @@ import { nextRevision, wholeTable } from "../encoding/channel-scales.ts";
 import type { RankRead } from "../encoding/channels.ts";
 import { Rank } from "../encoding/ranks.ts";
 import { keyPath } from "../fields/check.ts";
-import { type CompiledFields, missingValue } from "../fields/display.ts";
+import { type CompiledFields, SEVERAL } from "../fields/display.ts";
 import { columnDisplay } from "../fields/grid.ts";
 import type { FieldDisplays } from "../fields/rules.ts";
 import type { TimeZone } from "../format/zone.ts";
 import type { NumberFormatSpec, TimeFormatSpec } from "../spec/guides.ts";
-import { type GridPresentation, type GridTotalsLabel, TOTAL } from "./base.ts";
+import { type GridCellRead, type GridPresentation, type GridTotalsLabel, TOTAL } from "./base.ts";
 import {
   type ColumnContent,
   columnId,
@@ -41,6 +45,8 @@ import {
   type GridColumn,
   keyFormatter,
   MIN_COLUMN_WIDTH,
+  resultCell,
+  resultText,
   valueFormatter,
 } from "./columns.ts";
 import {
@@ -119,10 +125,12 @@ export interface PivotGridModelOptions<
   valueFormat?: FormatOf<S[P & keyof S]>;
   /**
    * Field displays, as grids take them (see `GridSettings.fields`): the rows
-   * field's column, each pivot value over its columns, and aggregates of a
-   * field that keep its kind (its minimums, maximums, means, and sums) are
-   * written through them. Without them, missing values are empty and
-   * missing keys read "(missing)".
+   * field's column, each pivot value over its columns, and each aggregate,
+   * through the display of its name, which takes what its rules leave out
+   * from the field it reads where it keeps that field's kind (minimums,
+   * maximums, means, sums, first, last, and only). Without them, missing
+   * values are empty, several values read "Several values", and missing
+   * keys read "(missing)".
    */
   fields?: FieldDisplays | CompiledFields | undefined;
   /** Scales the aggregates' looks read values through (see `GridScales`). */
@@ -236,10 +244,16 @@ interface Written {
   readonly rows: Described;
   /** A pivot value as it heads its columns. */
   readonly heading: (value: string | number | null) => string;
-  /** Each aggregate's values' writer, by name. */
-  readonly aggregates: ReadonlyMap<string, (value: number) => string>;
+  /** Each aggregate's values' writer and several text, by name. */
+  readonly aggregates: ReadonlyMap<string, Writer>;
   /** What each generated column shows, by id: kept while it is generated, so its cells need no writing again. */
   contents: Map<string, ColumnContent>;
+}
+
+/** What writes an aggregate's values, and its text of several values. */
+interface Writer {
+  readonly write: (value: string | number | null) => string;
+  readonly several: string;
 }
 
 /** A generated column: its full title (for menus and announcements) and what it shows. */
@@ -288,11 +302,12 @@ class PivotLayout implements GridPivot {
     check(field, { field, ...(width !== undefined && { width }) });
     for (const [name, aggregate] of Object.entries(options.aggregates))
       if (aggregate?.width !== undefined) check(name, { field: name, width: aggregate.width });
+    // Rows sort by generated columns through `compare`, never their values.
     this.fields = {
       fields: () => [field, ...pivot.read().columns.map(({ id }) => id)],
       has: (name) => name === field || pivot.read().column(name) !== undefined,
-      kind: (name) => (name === field ? rowTable.kind(field) : "number"),
-      numbers: (name) => (name === field ? rowTable.numbers(field) : this.#valuesOf(name)),
+      kind: (name) => rowTable.kind(name),
+      numbers: (name) => rowTable.numbers(name),
       categories: (name) => rowTable.categories(name),
     };
   }
@@ -311,20 +326,16 @@ class PivotLayout implements GridPivot {
   }
 
   total(id: string): ReturnType<GridPivot["total"]> {
-    const pivot = this.#pivot;
-    const crosstab = pivot.read();
+    const crosstab = this.#pivot.read();
     const column = crosstab.column(id);
     // The rows column says "Total".
-    if (!column) return null;
-    const { name } = column.aggregate;
-    const kind = (pivot.table as unknown as Table).kind(name) as "number" | "time";
-    const index = column.kind === "total" ? -1 : crosstab.indexOf(column.value);
-    if (column.kind === "value" && index < 0)
-      return { state: "absent", value: undefined, kind: null };
-    const value = crosstab.columnTotal(index, name);
-    return missingValue(kind, value)
-      ? { state: "missing", value: null, kind }
-      : { state: "value", value, kind };
+    return column ? this.#cell(column, -1) : null;
+  }
+
+  compare(keys: readonly SortKey[]): (a: number, b: number) => number {
+    return rowComparator(this.rows, keys, (key) =>
+      key.field === this.#pivot.rows ? keyComparator(this.rows, key) : this.#columnOrder(key),
+    );
   }
 
   get revision(): number {
@@ -486,8 +497,11 @@ class PivotLayout implements GridPivot {
     const columns = (indices: readonly number[]): Record<string, ColumnInput> =>
       Object.fromEntries(
         pivot.aggregates.map(({ name }) => {
-          const values = Float64Array.from(indices, (index) => crosstab.columnTotal(index, name));
-          return [name, source.kind(name) === "time" ? time(values) : values];
+          const kind = source.kind(name);
+          const totals: unknown[] = indices.map((index) => crosstab.columnTotal(index, name));
+          if (kind === "category") return [name, category(totals as (string | null)[])];
+          const values = Float64Array.from(totals as number[]);
+          return [name, kind === "time" ? time(values) : values];
         }),
       );
     const made = [columns(crosstab.values.map((_, index) => index)), columns([-1])];
@@ -512,23 +526,53 @@ class PivotLayout implements GridPivot {
     const pivot = this.#pivot;
     const crosstab = pivot.read();
     const column = crosstab.column(id);
-    const read = (value: number | string | null, kind: "number" | "time" | "category") =>
-      missingValue(kind, value)
-        ? { state: "missing" as const, value: null, kind }
-        : { state: "value" as const, value, kind };
-    if (!column) {
-      const value = crosstab.rowKey(row);
-      return read(value, this.rows.kind(pivot.rows) as "number" | "time" | "category");
+    if (column) return this.#cell(column, row);
+    const kind = this.rows.kind(pivot.rows) as "number" | "time" | "category";
+    return resultCell({ state: "one", value: crosstab.rowKey(row)! }, kind);
+  }
+
+  /**
+   * What a generated column's cell holds in row `row` (in the totals row
+   * with -1): its result, and an absent count's 0 where the pivot fills
+   * counts (`zeroFill`).
+   */
+  #cell(column: PivotColumn, row: number): Pick<GridCellRead, "state" | "value" | "kind"> {
+    const pivot = this.#pivot;
+    const crosstab = pivot.read();
+    const { name, op } = column.aggregate;
+    const kind = (pivot.table as unknown as Table).kind(name) as "number" | "time" | "category";
+    const index = column.kind === "total" ? -1 : crosstab.indexOf(column.value);
+    // A value gone from the crosstab (a total of it, once its rows left) has no cell.
+    if (index < 0 && column.kind === "value")
+      return { state: "absent", value: undefined, kind: null };
+    const result = crosstab.result(row, index, name as never);
+    if (result.state === "absent" && op === "count" && pivot.zeroFill === "count")
+      return { state: "value", value: 0, kind };
+    return resultCell(result, kind);
+  }
+
+  /**
+   * The order of rows by a generated column (`key`): values by their kind
+   * (labels as views sort them) in the key's order, then several values,
+   * missing ones, and absent combinations, in that order either way.
+   */
+  #columnOrder({ field, order }: SortKey): (a: number, b: number) => number {
+    const column = this.#pivot.read().column(field)!;
+    const sign = order === "descending" ? -1 : 1;
+    const rows = this.#pivot.read().rowCount;
+    const tiers = new Uint8Array(rows);
+    const values: (string | number)[] = new Array(rows);
+    for (let row = 0; row < rows; row++) {
+      const { state, value } = this.#cell(column, row);
+      tiers[row] = TIERS.indexOf(state);
+      values[row] = value as string | number;
     }
-    const { name } = column.aggregate;
-    const kind = (pivot.table as unknown as Table).kind(name) as "number" | "time";
-    const value =
-      column.kind === "total"
-        ? (pivot.rowTable as unknown as Table).numbers(name as never)[row]!
-        : crosstab.value(row, crosstab.indexOf(column.value), name);
-    return value === undefined
-      ? { state: "absent", value: undefined, kind: null }
-      : read(value, kind);
+    return (a, b) => {
+      const tier = tiers[a]! - tiers[b]!;
+      if (tier !== 0 || tiers[a] !== 0) return tier;
+      const [x, y] = [values[a]!, values[b]!];
+      return x < y ? -sign : x > y ? sign : 0;
+    };
   }
 
   /**
@@ -622,57 +666,62 @@ class PivotLayout implements GridPivot {
   }
 
   /**
-   * What writes an aggregate's values: an aggregate of its own field that
-   * keeps the field's kind (not a count) through the field's display, in
-   * its format without its mappings; others, and every aggregate without
-   * displays, plainly. The column's own format comes first.
+   * What writes an aggregate's values: through the display of its name,
+   * which takes what its rules leave out from the field it reads where it
+   * keeps the field's kind (not a count); a value of the field (first,
+   * last, only, a category's minimum or maximum) as the field's cells write
+   * it, others in its format without mappings. Without displays, plainly.
+   * The column's own format comes first.
    */
   #writer(
     { name, op, field }: NamedAggregate,
     options: PivotColumnOptions,
     settings: FormatSettings,
-  ): (value: number) => string {
+  ): Writer {
     const pivot = this.#pivot;
-    const kind = (pivot.table as unknown as Table).kind(name) as "number" | "time";
+    const table = pivot.table as unknown as Table;
+    const kind = table.kind(name) as "number" | "time" | "category";
     const { format } = options;
     const at = `${settings.surface} aggregates${keyPath(name)}.format`;
     const plain = valueFormatter(kind, settings, format, at, name);
+    if (!settings.fields) return { write: plain, several: SEVERAL };
     const source = pivot.view.source as unknown as Table;
-    if (!settings.fields || field === undefined || op === "count" || source.kind(field) !== kind)
-      return plain;
-    return columnDisplay(settings.fields, { field, format }, kind, source, settings).amount;
+    const keeps = field !== undefined && op !== "count" && source.kind(field) === kind;
+    const reads = keeps ? { table: source, field } : undefined;
+    const display = columnDisplay(
+      settings.fields,
+      { field: name, format, reads },
+      kind,
+      table,
+      settings,
+    );
+    const value = kind === "category" || op === "first" || op === "last" || op === "only";
+    return {
+      write: value ? display.format : (display.amount as Writer["write"]),
+      several: display.several,
+    };
   }
 
-  /** What a generated column shows: its aggregate's value in each row, read from the crosstab as it is. */
+  /** What a generated column shows: its aggregate's result in each row, read from the crosstab as it is. */
   #content(
     column: PivotColumn,
     options: PivotColumnOptions,
-    format: (value: number) => string,
+    { write, several }: Writer,
     { title, heading }: { title: string; heading: string | undefined },
   ): ColumnContent {
     const pivot = this.#pivot;
     const { name } = column.aggregate;
-    const kind = (pivot.table as unknown as Table).kind(name) as "number" | "time";
+    const kind = (pivot.table as unknown as Table).kind(name) as "number" | "time" | "category";
     const value = column.kind === "value" ? column.value : undefined;
-    const text =
-      column.kind === "total"
-        ? (_: Table, row: number) =>
-            format((pivot.rowTable as unknown as Table).numbers(name)[row]!)
-        : (_: Table, row: number) => {
-            const crosstab = pivot.read();
-            const index = crosstab.indexOf(value!);
-            const at = index < 0 ? undefined : crosstab.value(row, index, name);
-            return at === undefined ? "" : format(at);
-          };
-    const written = format as (value: string | number | null) => string;
-    return {
+    const content: ColumnContent = {
       kind,
       title,
       align: options.align ?? "end",
-      text,
-      format: written,
-      amount: format,
-      key: written,
+      text: (_, row) => resultText(this.#cell(column, row), content, write),
+      format: write,
+      amount: write,
+      key: write,
+      several,
       aggregate: name,
       headings:
         heading === undefined
@@ -687,24 +736,12 @@ class PivotLayout implements GridPivot {
               },
             ],
     };
-  }
-
-  /** A generated column's value in each row, NaN where it is missing or absent: what rows sort by. */
-  #valuesOf(id: string): Float64Array {
-    const pivot = this.#pivot;
-    const crosstab = pivot.read();
-    const column = crosstab.column(id);
-    if (!column) throw new Error(`The pivot has no column "${id}"`);
-    const { name } = column.aggregate;
-    if (column.kind === "total")
-      return Float64Array.from((pivot.rowTable as unknown as Table).numbers(name));
-    const values = new Float64Array(crosstab.rowCount);
-    const index = crosstab.indexOf(column.value);
-    for (let row = 0; row < values.length; row++)
-      values[row] = crosstab.value(row, index, name) ?? Number.NaN;
-    return values;
+    return content;
   }
 }
+
+/** The places of cells' states as rows sort by a generated column: values, then several, missing, and absent. */
+const TIERS: readonly GridCellRead["state"][] = ["value", "several", "missing", "absent"];
 
 /**
  * Ids in the order `placed` has them, with the others placed: a column that

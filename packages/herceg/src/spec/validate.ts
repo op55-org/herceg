@@ -732,6 +732,12 @@ function operations(ops: readonly string[], needsField: boolean): Check {
       const at = `${path}[${i}]`;
       object(item, at);
       const operation = item as Record<string, unknown>;
+      // A table holds several values as missing: `only` tells them apart where groups keep it.
+      if (operation.op === "only")
+        throw refusal(
+          `${at}.op`,
+          '"only" is not one derived tables compute; give the rows to groups or totals, which tell several values from none',
+        );
       checkProperties(operation, at, needsField ? ["op", "field", "as"] : ["op", "as"], {
         op: oneOf(...ops),
         field,
@@ -771,7 +777,7 @@ const TRANSFORMS: Record<string, { required: string[]; checks: Record<string, Ch
 };
 
 /** The aggregates groups and totals keep. */
-const GROUP_OPS = ["count", "sum", "mean", "min", "max"];
+const GROUP_OPS = ["count", "sum", "mean", "min", "max", "first", "last", "only"];
 
 /** Groups' or totals' aggregates (`kind`), by the names of the fields they make. */
 const groupOps =
@@ -1184,6 +1190,7 @@ const DISPLAY: ChecksOf<FieldDisplay> = {
   label: orFalse(string),
   description: orFalse(string),
   missing: orFalse(missingDisplay),
+  several: orFalse(string),
   format: orFalse(axisFormat(undefined)),
   min: orFalse(finite),
   max: orFalse(finite),

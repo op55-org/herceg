@@ -4,7 +4,7 @@
 // with what exports.
 
 import { type GridTotalsLabel, labelColumn, NO_TOTAL, TOTAL, type TotalsSource } from "./base.ts";
-import type { PlacedColumn } from "./columns.ts";
+import { type PlacedColumn, resultText } from "./columns.ts";
 
 /** Why an export failed: its rows changed under it, or a remote source dropped its snapshot. */
 export class GridExportError extends Error {
@@ -93,10 +93,10 @@ export function totalsCells(
   const label = labelColumn(columns, writers, options?.column);
   columns.forEach((column, c) => {
     const write = writers[c];
-    const { value, kind } = write ? of.read(column) : NO_TOTAL;
+    const read = write ? of.read(column) : NO_TOTAL;
     if (c === label) cells[c] = options?.text ?? TOTAL;
-    else if (raw) rawCell(cells, plain, c, value, kind);
-    else cells[c] = write && kind ? write((value as number | null) ?? Number.NaN) : "";
+    else if (raw) rawCell(cells, plain, c, read.value, read.kind);
+    else cells[c] = write && read.kind ? resultText(read, column.content, write) : "";
   });
   return { cells, plain };
 }

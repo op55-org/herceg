@@ -4,7 +4,12 @@ import { expectTypeOf } from "vitest";
 import { count, max, mean, median, min, sum } from "../../src/data/aggregations.ts";
 import { category, time } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
-import { type GroupKey, groupRows, type RowGroups } from "../../src/data/groups.ts";
+import {
+  type AggregateResult,
+  type GroupKey,
+  groupRows,
+  type RowGroups,
+} from "../../src/data/groups.ts";
 import { type RowView, rowView } from "../../src/data/row-view.ts";
 import { selectionStore } from "../../src/data/selection.ts";
 import { type Schema, Table, table } from "../../src/data/table.ts";
@@ -216,8 +221,10 @@ focusFirst(grid);
   groupRows(view, { by: ["host"], ops: { m: median("latency") } });
   // @ts-expect-error categories have no sums
   groupRows(view, { by: ["host"], ops: { s: sum("host") } });
-  // @ts-expect-error nor maximums
-  groupRows(view, { by: ["at"], ops: { s: max("host") } });
+  // A category's maximum is a category, by its labels.
+  expectTypeOf(
+    groupRows(view, { by: ["at"], ops: { s: max("host") } }).result(0, "s"),
+  ).toEqualTypeOf<AggregateResult<string>>();
 
   const grouped = createGridModel({
     data: view,

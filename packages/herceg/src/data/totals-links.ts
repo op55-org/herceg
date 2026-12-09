@@ -1,10 +1,10 @@
 // Totals' contributors (totals.ts records what they keep): their one row
-// stands for every row the view shows, those whose value of an aggregate's
-// field is finite for that aggregate. Part of the lineage reader
+// stands for every row the view shows, those holding a value of an
+// aggregate's field for that aggregate. Part of the lineage reader
 // (contributors.ts), so totals no one reads through carry none of it.
 
 import type { ContributorLink, Removed, TotalsRecord } from "./contributor-records.ts";
-import { measureOf, operandsOf } from "./group-lineage.ts";
+import { measureOf, operandsOf, valued } from "./group-lineage.ts";
 
 /** The totals' one link and what their fields read, made once per record. */
 const made = /* @__PURE__ */ new WeakMap<
@@ -24,10 +24,10 @@ function readerOf(record: TotalsRecord) {
   if (known) return known;
   const { source, view, aggregates } = record;
   const operandOf = operandsOf(aggregates);
-  /** The values of the field `field` reads, if any. */
+  /** What tells the rows holding a value of the field `field` reads, if any. */
   const operand = (field: string | undefined) => {
     const name = operandOf(field);
-    return name === undefined ? undefined : source.numbers(name as never);
+    return name === undefined ? undefined : valued(source, name);
   };
   const only = (target: number) => {
     if (target !== 0) throw new RangeError(`Totals have one row, not row ${target}`);
@@ -49,7 +49,7 @@ function readerOf(record: TotalsRecord) {
     targetAt: (position, field) => {
       if (!record.current() || view.indexOf(position) < 0) return -1;
       const values = operand(field);
-      return !values || Number.isFinite(values[position]!) ? 0 : -1;
+      return !values || values(position) ? 0 : -1;
     },
     count: (target, field) => {
       only(target);
@@ -68,7 +68,7 @@ function readerOf(record: TotalsRecord) {
       const { indices, length } = view.read();
       for (let i = 0; i < length; i++) {
         const position = indices ? indices[i]! : i;
-        if (!values || Number.isFinite(values[position]!)) visit(position, 0);
+        if (!values || values(position)) visit(position, 0);
       }
     },
     byteLength: 0,

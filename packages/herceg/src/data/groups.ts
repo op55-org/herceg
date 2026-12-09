@@ -1,14 +1,16 @@
 // Row groups: a row view's rows grouped by the values of some fields, level
 // by level (by the first field, then the first two, and so on), with each
-// group's counts, sums, means, minimums, and maximums in an ordinary table
-// per level, one row per group, that charts and grids share. Values are read
+// group's aggregates (counts, sums, means, minimums, maximums, first and
+// last values, and a value its rows share) in an ordinary table per level,
+// one row per group, that charts and grids share. Values are read
 // through the view's positions, so no column is copied; each group's rows
 // are listed (in the view's order) only once a reader asks for them, as a
 // grid showing a group's rows does, and then kept current.
 //
 // The tables follow the view. Rows appended, and rows a rolling window drops
 // from the front, update the groups they join or leave, reading no other row
-// (but the rows of a group whose minimum or maximum left); anything else (a
+// (but the rows of a group whose minimum, maximum, first or last row, or one
+// of several values left); anything else (a
 // value changed in place in a field the groups read, a new query or
 // restriction, a reset) computes every group again, changing the tables only
 // where their values changed.
@@ -20,8 +22,15 @@ import {
   type Removed,
   setContributors,
 } from "./contributor-records.ts";
-import { checkAggregates, GroupLevel, GroupTable } from "./group-levels.ts";
-import { measureOf, operandsOf } from "./group-lineage.ts";
+import {
+  checkAggregates,
+  GroupLevel,
+  GroupTable,
+  type LabelIds,
+  type RowOrder,
+  tableOrder,
+} from "./group-levels.ts";
+import { measureOf, operandsOf, valued } from "./group-lineage.ts";
 import { MemberRuns } from "./group-members.ts";
 import { rowComparator } from "./order.ts";
 import type { RemovalLog } from "./removal-log.ts";
@@ -36,18 +45,46 @@ import type {
 } from "./table.ts";
 
 /** Operations that summarize a group's rows. */
-export type GroupOp = "count" | "sum" | "mean" | "min" | "max";
+export type GroupOp = "count" | "sum" | "mean" | "min" | "max" | "first" | "last" | "only";
+
+/** Operations that read a field of any kind but shapes, and give one of its values. */
+export type ValueOp = "min" | "max" | "first" | "last" | "only";
 
 /**
  * An aggregate of each group's rows, as `count()`, `sum("bytes")`, or
- * `mean("latency")` make. `count()` counts rows; with a field, operations
- * read its finite values: a count of them, their sum (missing without any), or
- * their mean, minimum, or maximum (missing without any).
+ * `first("owner")` make. `count()` counts rows; with a field, `count`,
+ * `sum`, and `mean` read a number or time field's finite values: a count
+ * of them, their sum, or their mean (missing without any). The others read
+ * a number, time, or category field and give one of its values: its
+ * minimum or maximum (categories by their labels, as views sort them), the
+ * value of the first or last row in the view's order (missing where that
+ * row misses it), or with `only` the value every row with one holds, the
+ * same in each (several where they differ). Minimums, maximums, and `only`
+ * skip missing values, and are missing without any.
  */
 export interface GroupAggregate<F extends string = string> {
   readonly op: GroupOp;
   readonly field?: F;
 }
+
+/** The aggregates of a table of schema `S`: counts, sums, and means of its numbers and times, the others of any field but shapes. */
+export type AggregateOf<S extends Schema> =
+  | GroupAggregate<NumericField<S>>
+  | { readonly op: ValueOp; readonly field: PositionField<S> };
+
+/**
+ * What an aggregate holds for a group: no value (`none`: no row has one,
+ * or a first or last row misses it), one value (`one`: a sum of ten rows
+ * is one result), or several (`several`: rows of `only` hold different
+ * values). Tables hold none and several alike, as missing values.
+ */
+export type AggregateResult<V = number | string> =
+  | { readonly state: "none" }
+  | { readonly state: "one"; readonly value: V }
+  | { readonly state: "several" };
+
+/** The value of a result of kind `K`: a category's label, else a number (a time's epoch milliseconds). */
+export type ResultValue<K> = K extends "category" ? string : number;
 
 /** One of the aggregates a groups' tables hold. */
 export interface NamedAggregate {
@@ -64,13 +101,13 @@ export interface NamedAggregate {
  */
 export type GroupKey = readonly (string | number | null)[];
 
-/** Operations whose result is a value of their field, so a time stays a time. */
-type KeepsKind = "mean" | "min" | "max";
+/** Operations whose result is a value of their field, so a time stays a time and a category a category. */
+type KeepsKind = "mean" | ValueOp;
 
 /** The kind of field `F`'s values, where an operation keeps it (distributes over `F`). */
 type FieldKind<S extends Schema, F> = F extends keyof S
-  ? S[F] extends "time"
-    ? "time"
+  ? S[F] extends "time" | "category"
+    ? S[F]
     : "number"
   : "number";
 
@@ -161,6 +198,16 @@ const levels = new WeakMap<RowGroups, readonly GroupLevel[]>();
 export function levelsOf(groups: RowGroups): readonly GroupLevel[] {
   return levels.get(groups)!;
 }
+/** What runs once groups are current, before their tables' listeners hear of it (a pivot's totals fold). */
+const settlers = new WeakMap<RowGroups, () => void>();
+
+/**
+ * Runs `settle` each time `groups` are brought up to date, before their
+ * tables' listeners, who may change the source, hear of it.
+ */
+export function onSettled(groups: RowGroups, settle: () => void) {
+  settlers.set(groups, settle);
+}
 const followers = new FinalizationRegistry<() => void>((stop) => stop());
 
 /**
@@ -194,10 +241,11 @@ export class RowGroups<
   readonly #levels: GroupLevel[];
   /** For each level below the first: (parent × RADIX + id of the value) → group. */
   readonly #lookups: Map<number, number>[];
-  /** The fields aggregates read, each once. */
+  /** The fields aggregates read, each once, and the labels' ids of those that are categories. */
   readonly #read: readonly string[];
-  /** Aggregates whose values are times. */
-  readonly #times: ReadonlySet<string>;
+  readonly #labels: readonly (LabelIds | null)[];
+  /** Whether an aggregate reads first or last rows, which the view's order tells. */
+  readonly #ordered: boolean;
 
   /** The last level's group of each row the view shows, -1 for others: position `p` at `#offset + p`. */
   #slots = new Int32Array(0);
@@ -312,10 +360,16 @@ export class RowGroups<
     this.#places = by.map(() => new Map());
     this.#remembered = by.map(() => 0);
     this.#unordered = by.map(() => false);
-    const { aggregates, read, times, leveled } = checkAggregates(source, options.ops ?? {}, at, by);
+    const { aggregates, read, labels, leveled } = checkAggregates(
+      source,
+      options.ops ?? {},
+      at,
+      by,
+    );
     this.aggregates = aggregates;
     this.#read = read;
-    this.#times = times;
+    this.#labels = labels;
+    this.#ordered = aggregates.some(({ op }) => op === "first" || op === "last");
     this.#levels = by.map((_, depth) => new GroupLevel(depth, depth === by.length - 1, leveled));
     levels.set(this as unknown as RowGroups, this.#levels);
     this.#dropping = source.maxRows !== Number.POSITIVE_INFINITY;
@@ -325,6 +379,7 @@ export class RowGroups<
       // What groups of no rows take (their columns, their fields' dictionaries) counts too.
       this.#ask(() => {});
     }
+    this.#order();
     this.#compute(view.read());
     this.#making = null;
     this.#seen = this.#state();
@@ -394,6 +449,7 @@ export class RowGroups<
     for (const kept of this.#kept ?? []) bytes += kept.byteLength;
     for (const level of this.#levels) bytes += level.byteLength;
     for (const field of this.#fields) bytes += field.codeIds.byteLength;
+    for (const labels of this.#labels) bytes += labels?.byteLength ?? 0;
     for (const list of this.#children?.lists ?? []) bytes += list.byteLength;
     for (const starts of this.#children?.starts ?? []) bytes += starts.byteLength;
     return bytes + (this.#compare?.bytes ?? 0);
@@ -546,6 +602,23 @@ export class RowGroups<
   }
 
   /**
+   * Aggregate `aggregate` of a group at `depth` (the last level's by
+   * default) with what it holds: none, one value (a category's label, a
+   * number, or a time's epoch milliseconds), or several, which its table
+   * holds as a missing value.
+   */
+  result<A extends keyof R & string>(
+    group: number,
+    aggregate: A,
+    depth = this.by.length - 1,
+  ): AggregateResult<ResultValue<R[A]>> {
+    this.#check(group, depth);
+    const k = this.aggregates.findIndex(({ name }) => name === aggregate);
+    if (k < 0) throw new Error(`The groups have no aggregate "${aggregate}"`);
+    return this.#levels[depth]!.read(k, group) as AggregateResult<ResultValue<R[A]>>;
+  }
+
+  /**
    * Calls `listener` whenever the groups followed a change of their view or
    * table, once they caught up with any change their tables' listeners made
    * meanwhile (or, bounded, stopped at it); returns a function that stops it.
@@ -568,6 +641,9 @@ export class RowGroups<
     this.#members = null;
     this.#children = null;
     this.#compare = null;
+    // Results are kept; the view's order, which may hold its table's ranks, is let go, as are labels' lookups.
+    for (const level of this.#levels) level.order = tableOrder;
+    for (const labels of this.#labels) labels?.release();
     this.#scratch = new Uint32Array(0);
     this.#places = this.#places.map(() => new Map());
     this.#listeners.clear();
@@ -585,10 +661,10 @@ export class RowGroups<
     const operandOf = operandsOf(aggregates);
     const { depth } = level;
     const last = this.by.length - 1;
-    /** The values of the field `field` reads, if any. */
+    /** What tells the rows holding a value of the field `field` reads, if any. */
     const operand = (field: string | undefined) => {
       const name = operandOf(field);
-      return name === undefined ? undefined : source.numbers(name);
+      return name === undefined ? undefined : valued(source, name);
     };
     /** A last-level group's group at the level. */
     const up = (group: number) => {
@@ -612,7 +688,7 @@ export class RowGroups<
         const rowOffset = source.rowOffset;
         const each = values
           ? (position: number) => {
-              if (Number.isFinite(values[position]!)) visit(position);
+              if (values(position)) visit(position);
             }
           : visit;
         const leaves = (g: number, d: number) => {
@@ -629,7 +705,7 @@ export class RowGroups<
         const group = this.groupOf(position, depth);
         if (group < 0) return -1;
         const values = operand(field);
-        return !values || Number.isFinite(values[position]!) ? group : -1;
+        return !values || values(position) ? group : -1;
       },
       count: (group, field) => {
         this.#update();
@@ -643,7 +719,7 @@ export class RowGroups<
         const rows = this.size(group, depth);
         const name = operandOf(field);
         if (name === undefined) return rows;
-        // Counts and sums of the field count its finite values already.
+        // Counts, sums, and values of `only` of the field count its values already.
         const k = level.aggregates.findIndex(
           (a, i) => aggregates[i]!.field === name && (a.op === "count" || level.finite[i]),
         );
@@ -674,7 +750,7 @@ export class RowGroups<
         const offset = this.#offset;
         for (let position = 0; position < length; position++) {
           const group = slots[offset + position]!;
-          if (group < 0 || (values && !Number.isFinite(values[position]!))) continue;
+          if (group < 0 || (values && !values(position))) continue;
           visit(position, depth === last ? group : up(group));
         }
       },
@@ -772,10 +848,15 @@ export class RowGroups<
       const query = this.view.query;
       // The filter the view applies: its own and its channels' conditions.
       const keys = new Set<string>([...this.by, ...fieldsOf(this.view.filter)]);
+      const sorted = query.sort?.some(({ field }) => change.fields.includes(field));
       if (change.fields.some((field) => keys.has(field))) this.#recompute = this.#rekeyed = true;
-      else if (change.fields.some((field) => this.#read.includes(field))) this.#recompute = true;
-      else if (query.sort?.some(({ field }) => change.fields.includes(field)))
-        this.#reordered = true;
+      // First and last rows are of the view's order too.
+      else if (
+        change.fields.some((field) => this.#read.includes(field)) ||
+        (sorted && this.#ordered)
+      )
+        this.#recompute = true;
+      else if (sorted) this.#reordered = true;
     }
     this.#update();
   }
@@ -840,6 +921,7 @@ export class RowGroups<
     try {
       // Rows of a group are listed again in their new order when next asked for.
       if (reordered) this.#members = null;
+      this.#order();
       if (recompute) this.#rebuild(snapshot);
       else if (moved) this.#follow(snapshot, seen);
     } finally {
@@ -874,6 +956,16 @@ export class RowGroups<
     if (source.rowOffset > seen.rowOffset) this.#forgetCodes();
     if (removed > 0) this.#remove(removed, seen.rowOffset + removed);
     if (from < source.length) this.#add(snapshot, from);
+    // Labels of rows dropped long ago are let go, as the table lets go of them.
+    this.#labels.forEach((labels, field) => {
+      const live = labels && source.categories(this.#read[field]!).dictionary.length;
+      labels?.compact(live!, (renumber) => {
+        for (const level of this.#levels) level.relabel(field, renumber);
+        const kept = this.#kept?.[field];
+        const end = this.#offset + source.length;
+        if (kept) for (let i = this.#offset; i < end; i++) kept[i] = renumber(kept[i]!);
+      });
+    });
     this.#finish(false);
   }
 
@@ -896,6 +988,7 @@ export class RowGroups<
         this.#columns(level, from, to, false),
       ),
     );
+    settlers.get(this as unknown as RowGroups)?.();
     this.#levels.forEach((level, depth) => {
       const change = changes[depth];
       if (change) level.table.tell(change);
@@ -925,8 +1018,9 @@ export class RowGroups<
       this.#renumbered++;
       this.#children = null;
     }
-    // Category codes may have been renumbered.
+    // Category codes may have been renumbered; no aggregate holds a label's id.
     this.#forgetCodes();
+    for (const labels of this.#labels) labels?.clear();
     this.#offset = 0;
     if (this.#slots.length < length) {
       // Room to grow once rows are appended; the first computation takes what it needs.
@@ -939,8 +1033,8 @@ export class RowGroups<
     const find = this.#finder();
     for (let position = 0; position < length; position++)
       if (slots[position] === -2) slots[position] = find(position);
-    const columns = this.#read.map((field) => source.numbers(field));
-    levels.at(-1)!.accumulate(slots, 0, length, columns, 0);
+    const columns = this.#values(0, length);
+    levels.at(-1)!.accumulate(slots, 0, length, columns, 0, source.rowOffset);
     for (let depth = levels.length - 1; depth > 0; depth--)
       levels[depth - 1]!.fold(levels[depth]!, null);
     // Values cancelling can leave a sum's compensation off: those are summed again exactly.
@@ -1047,7 +1141,8 @@ export class RowGroups<
       for (let i = 0; i < removed; i++)
         log.push(end - removed + i, slots[start + i]!, kept, start + i);
     }
-    this.#apply(start, start + removed, -1, this.#kept ?? [], 0);
+    // The rows were the first of the table as it was: row `end - removed` at `start`.
+    this.#apply(start, start + removed, -1, this.#kept ?? [], 0, end - removed - start);
     const members = this.#members;
     if (members) {
       if (!this.view.query.sort?.length) {
@@ -1077,11 +1172,19 @@ export class RowGroups<
     const find = this.#finder();
     for (let position = from; position < length; position++)
       if (slots[offset + position] === -2) slots[offset + position] = find(position);
-    const columns = this.#read.map((field) => source.numbers(field));
+    // The values of rows from `from` on.
+    const columns = this.#values(from, length);
     this.#kept?.forEach((kept, i) => {
-      kept.set(columns[i]!.subarray(from, length), offset + from);
+      kept.set(columns[i]!, offset + from);
     });
-    this.#apply(offset + from, offset + length, 1, columns, offset);
+    this.#apply(
+      offset + from,
+      offset + length,
+      1,
+      columns,
+      offset + from,
+      source.rowOffset - offset,
+    );
     const members = this.#members;
     if (!members) return;
     const rowOffset = source.rowOffset;
@@ -1121,7 +1224,8 @@ export class RowGroups<
   /**
    * Adds (`sign` 1) or takes away (-1) the rows at window indices `from` to
    * `to` at every level, reading aggregated values at
-   * `columns[field][index - offset]`.
+   * `columns[field][index - offset]`; the row at window index `i` is
+   * `base + i` (see `RowOrder`).
    */
   #apply(
     from: number,
@@ -1129,6 +1233,7 @@ export class RowGroups<
     sign: 1 | -1,
     columns: readonly ArrayLike<number>[],
     offset: number,
+    base: number,
   ) {
     const levels = this.#levels;
     const slots = this.#slots;
@@ -1136,7 +1241,8 @@ export class RowGroups<
       let group = slots[index]!;
       for (let depth = levels.length - 1; depth >= 0 && group >= 0; depth--) {
         const level = levels[depth]!;
-        if (level.change(group, sign, columns, index - offset) === 0) this.#emptied = true;
+        if (level.change(group, sign, columns, index - offset, base + index) === 0)
+          this.#emptied = true;
         group = level.parents[group]!;
       }
     }
@@ -1187,12 +1293,40 @@ export class RowGroups<
     for (const leaf of leaves) at += runs.copy(leaf, rows, at, source.rowOffset);
     // Rows of sorted views, and of several groups, go back to table order.
     if (leaves.length > 1 || this.view.query.sort?.length) rows.sort();
-    level.recompute(
-      group,
-      this.#read.map((field) => source.numbers(field)),
-      rows,
-      size,
-    );
+    level.recompute(group, this.#readers(), rows, size, source.rowOffset);
+  }
+
+  /** The values of the fields aggregates read, of rows `from` to `to`: numbers, and categories' labels' ids. */
+  #values(from: number, to: number): ArrayLike<number>[] {
+    const source = this.#source;
+    return this.#read.map((field, i) => {
+      const labels = this.#labels[i];
+      return labels
+        ? labels.read(source.categories(field), from, to)
+        : source.numbers(field).subarray(from, to);
+    });
+  }
+
+  /** The fields aggregates read, by position: a number field's array, or what reads a category's ids. */
+  #readers(): (ArrayLike<number> | ((position: number) => number))[] {
+    const source = this.#source;
+    return this.#read.map((field, i) => {
+      const labels = this.#labels[i];
+      return labels ? labels.reader(source.categories(field)) : source.numbers(field);
+    });
+  }
+
+  /** Gives the levels the view's order of rows, which first and last rows read. */
+  #order() {
+    if (!this.#ordered) return;
+    const source = this.#source;
+    let order: RowOrder = tableOrder;
+    if (this.view.query.sort?.length) {
+      const compare = this.#comparator();
+      const offset = source.rowOffset;
+      order = (a, b) => compare(a - offset, b - offset);
+    }
+    for (const level of this.#levels) level.order = order;
   }
 
   /**
@@ -1477,6 +1611,12 @@ export class RowGroups<
     if (read > 0) bytes += Math.max(0, 4 * grown(rows) - this.#scratch.byteLength);
     // The view's order, made to list a sorted view's rows by group.
     bytes += Math.max(0, this.#rankBytes() - (this.#compare?.bytes ?? 0));
+    // Ids of the labels of categories aggregates read: about one per entry of their dictionaries.
+    this.#labels.forEach((labels, i) => {
+      if (!labels) return;
+      const entries = this.#source.categories(this.#read[i]!).dictionary.length;
+      bytes += Math.max(0, 4 * grown(entries) + 64 * entries - labels.byteLength);
+    });
     return bytes + this.#lookupGrowth();
   }
 
@@ -1637,9 +1777,7 @@ export class RowGroups<
       columns[fields[depth]!.name] = column;
     });
     level.aggregates.forEach(({ name }, k) => {
-      const values = new Float64Array(to - from);
-      for (let group = from; group < to; group++) values[group - from] = level.result(k, group);
-      columns[name] = tagged && this.#times.has(name) ? time(values) : values;
+      columns[name] = level.column(k, from, to, tagged);
     });
     return columns;
   }
@@ -1687,7 +1825,7 @@ export class RowGroups<
 export function groupRows<
   S extends Schema,
   const B extends readonly PositionField<S>[],
-  O extends Record<string, GroupAggregate<NumericField<S>>> = Record<never, never>,
+  O extends Record<string, AggregateOf<S>> = Record<never, never>,
 >(
   view: RowView<S>,
   options: GroupOptions<B[number], O> & { by: B },

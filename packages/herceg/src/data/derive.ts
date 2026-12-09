@@ -34,6 +34,7 @@ import {
   type CategoryField,
   type FieldName,
   type NumericField,
+  type PositionField,
   type Schema,
   type Table,
   type TableChange,
@@ -422,6 +423,17 @@ function aggregate(
   const firstRows = rows.pick(firsts);
   for (const name of by) columns.set(name, firstRows.columns.get(name)!);
   for (const spec of specs) {
+    // A category's first, last, minimum, or maximum is one of its labels.
+    if (
+      spec.field !== undefined &&
+      rows.kind(spec.field) === "category" &&
+      LABELS_KEPT.has(spec.op)
+    ) {
+      const { codes, dictionary } = rows.categories(spec.field);
+      const out = categoryOp(spec.op, codes, dictionary, group, groups, rows.length);
+      columns.set(spec.as, { kind: "category", codes: out, dictionary, owned: true });
+      continue;
+    }
     const values = spec.field === undefined ? undefined : rows.numbers(spec.field);
     if (spec.op !== "count" && !values) throw new TypeError(`field: required for "${spec.op}"`);
     const out = aggregateOp(spec.op, values, group, groups, rows.length);
@@ -434,6 +446,46 @@ function aggregate(
   if (!trace) return new Rows(groups, columns, undefined);
   trace.layer(rows, { kind: "aggregate", group, groups, specs });
   return new Rows(groups, columns, counting(groups));
+}
+
+/** Operations that take a category and give one of its labels. */
+const LABELS_KEPT = new Set<AggregateOp>(["first", "last", "min", "max"]);
+
+/**
+ * A category's codes of each group: the first or last row's (missing or
+ * not), or the least or greatest label (of rows with one), lexically, as
+ * views sort labels.
+ */
+function categoryOp(
+  op: AggregateOp,
+  codes: Int32Array,
+  dictionary: readonly string[],
+  group: Int32Array,
+  groups: number,
+  n: number,
+): Int32Array {
+  const out = new Int32Array(groups).fill(-1);
+  const seen = new Uint8Array(groups);
+  for (let i = 0; i < n; i++) {
+    const g = group[i]!;
+    const code = codes[i]!;
+    if (op === "first" || op === "last") {
+      if (op === "first" && seen[g]) continue;
+      out[g] = code;
+      seen[g] = 1;
+      continue;
+    }
+    const current = out[g]!;
+    if (code < 0) continue;
+    if (current < 0) out[g] = code;
+    else if (
+      op === "min"
+        ? dictionary[code]! < dictionary[current]!
+        : dictionary[code]! > dictionary[current]!
+    )
+      out[g] = code;
+  }
+  return out;
 }
 
 function aggregateOp(
@@ -1202,14 +1254,19 @@ type CalculatedKind<K> = K extends "string" ? "category" : K extends "value" ? F
 /** Operations that give a value of their field, so a time stays a time. */
 type KeepsKind = "mean" | "median" | "min" | "max" | "q1" | "q3" | "first" | "last";
 
-/** The kind of an aggregate or rolling result. */
+/** The kind of an aggregate or rolling result: a time's or a category's where the operation keeps it. */
 type ResultKind<S extends Schema, A> = A extends { op: KeepsKind; field: infer F }
   ? F extends keyof S
-    ? S[F] extends "time"
-      ? "time"
+    ? S[F] extends "time" | "category"
+      ? S[F]
       : "number"
     : "number"
   : "number";
+
+/** Aggregates of a table of schema `S`: of its numbers and times, and a category's first, last, minimum, or maximum. */
+type DerivedAggregate<S extends Schema> =
+  | Aggregation<NumericField<S>>
+  | { readonly op: "first" | "last" | "min" | "max"; readonly field: PositionField<S> };
 
 /**
  * Transforms of a table, built step by step; `table()` makes the derived
@@ -1265,7 +1322,7 @@ export class Derivation<S extends Schema> {
   /** One row per group of `by` values (one row without), with each operation's result. */
   aggregate<
     G extends FieldName<S> = never,
-    O extends Record<string, Aggregation<NumericField<S>>> = Record<never, never>,
+    O extends Record<string, DerivedAggregate<S>> = Record<never, never>,
   >(options: {
     by?: readonly G[];
     ops: O;

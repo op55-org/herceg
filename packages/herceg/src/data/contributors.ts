@@ -54,7 +54,7 @@ export interface ContributorRelation {
   classOf(field?: string): string | null;
   /** The source field `field`'s value reads of each contributor, where it reads one through every link. */
   operandOf(field?: string): string | undefined;
-  /** What `field` measures of the source's rows (see `Measure`). */
+  /** What `field` measures of the source's rows (see `Measure`); none for a category. */
   measureOf(field: string): Measure | undefined;
   /** Visits every (source position, coverage group) pair once. */
   incidences(visit: (position: number, group: number) => void, field?: string): void;
@@ -365,6 +365,9 @@ class Chain implements ContributorRelation {
 
   measureOf(field: string): Measure | undefined {
     this.#catchUp();
+    // Measures read numbers: a category's first, last, or extreme measures none.
+    const target = this.target;
+    if (target.has(field) && target.kind(field) === "category") return undefined;
     return this.#current().measureOf(field);
   }
 

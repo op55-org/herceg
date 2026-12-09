@@ -14,15 +14,18 @@ export interface SortKey<F extends string = string> {
 }
 
 /**
- * Compares rows `a` and `b` of `fields` by `keys`, then by position: a
+ * Compares rows `a` and `b` of `fields` by `keys` (each as `compareBy`
+ * compares it, `keyComparator` by default), then by position: a
  * comparator for sorting row positions. Read the fields once per sort: the
  * comparator holds their current arrays.
  */
 export function rowComparator(
   fields: Fields,
   keys: readonly SortKey[],
+  compareBy: (key: SortKey) => (a: number, b: number) => number = (key) =>
+    keyComparator(fields, key),
 ): (a: number, b: number) => number {
-  const compares = keys.map((key) => keyComparator(fields, key));
+  const compares = keys.map(compareBy);
   if (compares.length === 1) {
     const [compare] = compares as [(a: number, b: number) => number];
     return (a, b) => compare(a, b) || a - b;
@@ -36,7 +39,8 @@ export function rowComparator(
   };
 }
 
-function keyComparator(fields: Fields, key: SortKey): (a: number, b: number) => number {
+/** Compares rows `a` and `b` of `fields` by one key alone (0 where they tie), as `rowComparator` does. */
+export function keyComparator(fields: Fields, key: SortKey): (a: number, b: number) => number {
   const sign = key.order === "descending" ? -1 : 1;
   if (fields.kind(key.field) === "category") {
     const { codes, dictionary } = fields.categories(key.field);

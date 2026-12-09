@@ -542,13 +542,18 @@ export interface TotalsSpec {
 
 /**
  * An aggregate groups and totals keep as their rows come and go: a count
- * of rows (of a field's finite values, with `field`), or the sum, mean,
- * minimum, or maximum of a field's finite values. Other aggregates (a
- * median, a distinct count) are a derived table's.
+ * of rows (of a number or time field's finite values, with `field`), the
+ * sum or mean of a number or time field's finite values, or one of the
+ * values of a number, time, or category field: its minimum or maximum
+ * (categories by their labels, as views sort them), the value of the
+ * first or last row in the view's order, or (`only`) the value its rows
+ * share, missing where they hold several. Minimums, maximums, and `only`
+ * skip missing values. Other aggregates (a median, a distinct count) are a
+ * derived table's.
  */
 export type GroupOpSpec =
   | { op: "count"; field?: Field }
-  | { op: "sum" | "mean" | "min" | "max"; field: Field };
+  | { op: "sum" | "mean" | "min" | "max" | "first" | "last" | "only"; field: Field };
 
 /**
  * Rows computed from the table `source` by `transform`, in order. Charts

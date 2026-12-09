@@ -10,7 +10,7 @@ import type { FieldKind } from "./data/column.ts";
 import type { RowView } from "./data/row-view.ts";
 import type { FieldName, PositionField, Schema, Table } from "./data/table.ts";
 import { compile, type FieldAsked, KIT, kindOf } from "./fields/compiled.ts";
-import type { DisplayedField, DisplaySettings } from "./fields/display.ts";
+import type { DisplayedField, DisplaySettings, ReadField } from "./fields/display.ts";
 import { type FieldDisplays, type FieldRule, resolve, rulesOf } from "./fields/rules.ts";
 import type {
   CategoryFieldDisplay,
@@ -25,6 +25,7 @@ export type {
   DisplayedField,
   DisplaySettings,
   FieldColumns,
+  ReadField,
 } from "./fields/display.ts";
 export type { LinkRows, RowLink } from "./fields/links.ts";
 export type { FieldDisplays, FieldMatch, FieldRule, TableRef } from "./fields/rules.ts";
@@ -68,12 +69,12 @@ export type DisplayFor<K extends FieldKind, F extends string = string> = K exten
  */
 export function displayOf<K extends DisplayedKind>(
   fields: FieldDisplays,
-  of: { field: string; kind: K; table?: string },
+  of: { field: string; kind: K; table?: string; reads?: ReadField },
   settings?: DisplaySettings,
 ): DisplayedField<K>;
 export function displayOf<S extends Schema, F extends PositionField<S>>(
   fields: FieldDisplays,
-  of: { table: Table<S> | RowView<S>; field: F },
+  of: { table: Table<S> | RowView<S>; field: F; reads?: ReadField },
   settings?: DisplaySettings,
 ): DisplayedField<S[F] & DisplayedKind>;
 export function displayOf(

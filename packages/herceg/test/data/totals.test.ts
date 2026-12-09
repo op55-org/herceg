@@ -132,7 +132,7 @@ describe("row totals", () => {
     const view = rowView(requests());
     const make = (ops: unknown) => () => rowTotals(view, { ops } as never);
     expect(make({ s: sum("host" as never) })).toThrow(
-      'rowTotals ops.s: field "host" is a category, not numbers',
+      'rowTotals ops.s: field "host" is a category; sum takes numbers or times',
     );
     expect(make({ s: { op: "sum" } })).toThrow("rowTotals ops.s: sum needs a field");
     expect(make({ s: { op: "median", field: "ms" } })).toThrow(

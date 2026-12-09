@@ -6,17 +6,19 @@
 // (fields/grid.ts), which keeps a category's texts per dictionary entry.
 
 import type { Fields } from "../data/expression.ts";
+import type { AggregateResult } from "../data/groups.ts";
+import type { PivotResult } from "../data/pivot.ts";
 import type { PositionField, Schema, Table } from "../data/table.ts";
 import { checkFormat, holds, misfit } from "../fields/check.ts";
 import { KIT } from "../fields/compiled.ts";
-import type { CompiledFields } from "../fields/display.ts";
+import { type CompiledFields, missingValue, SEVERAL } from "../fields/display.ts";
 import { columnDisplay } from "../fields/grid.ts";
 import type { LinkRows, RowLink } from "../fields/links.ts";
 import { type Formatter, FULL_TIME, numberFormatter, timeFormatter } from "../format/format.ts";
 import { formatWriter } from "../format/patterns.ts";
 import type { TimeZone } from "../format/zone.ts";
 import type { FormatSpec, NumberFormatSpec, TimeFormatSpec } from "../spec/guides.ts";
-import type { GridTotalsLabel } from "./base.ts";
+import type { GridCellRead, GridTotalsLabel } from "./base.ts";
 import {
   type CellFieldKind,
   type CellKind,
@@ -269,6 +271,8 @@ export interface ColumnContent {
   readonly amount: (value: number) => string;
   /** A group's key as text: a missing one by its field's missing text, else "(missing)". */
   readonly key: (value: string | number | null) => string;
+  /** The text of an aggregate holding several values (`only`): its display's `several`, "Several values" by default. */
+  readonly several: string;
   /** With field displays: the field's description, the header's title and accessible description. */
   readonly description?: string | undefined;
   /**
@@ -402,6 +406,7 @@ export function describeColumn(
     format,
     amount: format,
     key: (value) => (value === null ? "(missing)" : format(value)),
+    several: SEVERAL,
     aggregate: column.aggregate,
     headings: headingsOf(column.heading, `${at}.heading`),
     cell,
@@ -479,6 +484,7 @@ function describeTextColumn(
     format: empty,
     amount: empty,
     key: empty,
+    several: SEVERAL,
     aggregate: undefined,
     headings: headingsOf(column.heading, `${at}.heading`),
     cell,
@@ -609,10 +615,36 @@ export function valueFormatter(
 }
 
 /**
+ * A cell holding an aggregate's result of `kind`: its value, missing where
+ * it holds none (or a time past the ends of dates), several, or absent.
+ */
+export function resultCell(
+  result: AggregateResult | PivotResult,
+  kind: "number" | "time" | "category",
+): Pick<GridCellRead, "state" | "value" | "kind"> {
+  const { state } = result;
+  if (state === "absent") return { state, value: undefined, kind: null };
+  return state === "one" && !missingValue(kind, result.value)
+    ? { state: "value", value: result.value, kind }
+    : { state: state === "several" ? state : "missing", value: null, kind };
+}
+
+/** The text of a cell `resultCell` read, written by `write`: a column's several text for several, nothing where absent. */
+export function resultText(
+  { state, value }: Pick<GridCellRead, "state" | "value">,
+  content: Pick<ColumnContent, "several">,
+  write: (value: number | string | null) => string,
+): string {
+  return state === "absent" ? "" : state === "several" ? content.several : write(value ?? null);
+}
+
+/**
  * What writes an aggregate (`op` of `field`, giving values of `kind`) in a
- * column, on group rows and the totals row, local or remote: the column's
- * own format for an aggregate of its own field that keeps its kind (a sum,
- * mean, minimum, or maximum), plainly otherwise (counts, kinds changed).
+ * column, on group rows and the totals row, local or remote: for an
+ * aggregate of its own field that keeps its kind, the column's own format
+ * (a sum, mean, minimum, or maximum of numbers and times), or as its cells
+ * write values (first, last, and only, and categories' minimums and
+ * maximums); plainly otherwise (counts, kinds changed).
  */
 export function aggregateWriter(
   column: PlacedColumn,
@@ -620,10 +652,12 @@ export function aggregateWriter(
   field: string | undefined,
   kind: string,
   settings: FormatSettings,
-): (value: number) => string {
-  return field === column.field && kind === column.kind && op !== "count"
-    ? column.content.amount
-    : valueFormatter(kind as "number" | "time", settings);
+): (value: number | string | null) => string {
+  if (field !== column.field || kind !== column.kind || op === "count")
+    return valueFormatter(kind as "number" | "time" | "category", settings);
+  return kind === "category" || ["first", "last", "only"].includes(op)
+    ? column.content.format
+    : (column.content.amount as (value: number | string | null) => string);
 }
 
 /**

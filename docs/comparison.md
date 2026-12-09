@@ -858,6 +858,17 @@ measurements, Apple M6, other work on the machine). With 1,000 values of
 three aggregates a pivot passes the default limit of 1,024 generated
 columns, and is refused.
 
+Aggregates keep their field's kind: a pivot's cells hold the minimum,
+maximum, first, or last value of a number, time, or text field, or with
+`only` the one value its rows share, and say whether a cell holds none,
+one, or several values (written as the field's `several` text), apart from
+combinations no row has. Their running state is no larger than a sum's: at
+100,000 rows by 4,000 combinations, a pivot of `only` over a text field
+owns ~0.70 MB against ~0.80 MB for a sum of a number field. A rolling
+window that drops each group's first row on every append finds it again
+from the group's rows (~3.6 ms per 1,000-row batch over 100,000 rows in 20
+groups, Node).
+
 ### Totals rows and headings
 
 AG Grid Community groups column headers to any depth (`ColGroupDef`

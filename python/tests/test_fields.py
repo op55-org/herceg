@@ -92,6 +92,7 @@ def test_displays_write_rules_and_records_in_the_specs_names():
                 match=hg.Match(regex="^bytes_", kind=["number"]), format={"binary": "B"}
             ),
             hg.FieldDisplay(match="bytes_out", label="Sent"),
+            hg.FieldDisplay(match="owner", missing="Unrecorded", several="Multiple owners"),
             {"match": {"table": "quotas", "field": ["bytes_in"]}, "label": "Quota"},
             hg.FieldDisplay(match="bytes_quota", format=False, label=False, mappings=False),
             {"missing": "n/a"},
@@ -102,6 +103,7 @@ def test_displays_write_rules_and_records_in_the_specs_names():
         {"match": {"kind": "number"}, "format": {"number": ",.1f"}, "missing": "–"},
         {"match": {"regex": "^bytes_", "kind": ["number"]}, "format": {"binary": "B"}},
         {"match": "bytes_out", "label": "Sent"},
+        {"match": "owner", "missing": "Unrecorded", "several": "Multiple owners"},
         {"match": {"field": ["bytes_in"], "table": "quotas"}, "label": "Quota"},
         {"match": "bytes_quota", "label": False, "format": False, "mappings": False},
         {"missing": "n/a"},
@@ -159,6 +161,10 @@ def test_displays_write_rules_and_records_in_the_specs_names():
         (
             lambda: hg.FieldDisplay(label=3),
             "FieldDisplay label: expected text or False; received 3",
+        ),
+        (
+            lambda: hg.FieldDisplay(several=3),
+            "FieldDisplay several: expected text or False; received 3",
         ),
         (
             lambda: hg.FieldDisplay(mappings="OK"),

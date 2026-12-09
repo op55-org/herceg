@@ -285,6 +285,30 @@ describe("displays", () => {
     expect(displayOf(status, { table: hosts, field: "status" }).format("200")).toBe("200");
   });
 
+  it("take what an aggregate's display leaves out from the field it reads, of its kind", () => {
+    const fields: FieldDisplays = {
+      cpu: { format: { number: ".1f" }, missing: "n/a", several: "Mixed" },
+      busiest: { label: "Busiest", missing: false },
+    };
+    const busiest = displayOf(fields, {
+      field: "busiest",
+      kind: "number",
+      reads: { table: hosts, field: "cpu" },
+    });
+    expect([busiest.label, busiest.text(42), busiest.several]).toEqual([
+      "Busiest",
+      "42.0",
+      "Mixed",
+    ]);
+    // Its own reset takes the default back.
+    expect(busiest.text(null)).toBe("–");
+    // A field of another kind gives nothing.
+    expect(
+      displayOf(fields, { field: "busiest", kind: "time", reads: { table: hosts, field: "cpu" } })
+        .several,
+    ).toBe("Several values");
+  });
+
   it("take a surface's default format of the kind it writes, under the field's", () => {
     const at = Date.UTC(2026, 0, 1, 12, 30, 15);
     const shown = (fields: FieldDisplays, field: "time" | "cpu", value: number) =>

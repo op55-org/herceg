@@ -57,6 +57,7 @@ import {
   type GridColumn,
   type NoTables,
   type PlacedColumn,
+  resultCell,
   type ScopeOf,
 } from "./columns.ts";
 import { COPY_ROWS, type CopiedRows, EXPORT_ROWS, type LocalRows } from "./export-rows.ts";
@@ -301,8 +302,10 @@ export interface GridPivot {
   readonly groups: RowGroups;
   /** The table whose row `r` holds the pivot's row `r`, which cells read. */
   readonly rows: Table;
-  /** The crosstab's fields (the rows field and the columns generated), which rows sort by. */
+  /** The crosstab's fields (the rows field and the columns generated), which sort keys name. */
   readonly fields: Fields;
+  /** The order of its rows by `keys` of its fields, ties by their place. */
+  compare(keys: readonly SortKey[]): (a: number, b: number) => number;
   /** Counts changes of the columns generated. */
   readonly revision: number;
   /** Whether the pivot stopped at a limit: its rows show what they held, and select nothing. */
@@ -1081,6 +1084,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
           this.#groupSort,
           (id) => this.#isOpen(id),
           pivot ? [pivot.fields] : undefined,
+          pivot ? (_, keys) => pivot.compare(keys) : undefined,
         )
       : null;
     this.#seen = {
@@ -1410,7 +1414,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
       state: () => "loaded",
       totals: () => this.settings,
       writer: (column) => {
-        if (pivot) return column.field === pivot.groups.by[0] ? null : column.content.amount;
+        if (pivot) return column.field === pivot.groups.by[0] ? null : column.content.format;
         const aggregate = totals!.aggregates.find(({ name }) => name === column.content.aggregate);
         if (!aggregate) return null;
         const { name, op, field } = aggregate;
@@ -1418,14 +1422,9 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
       },
       read: ({ id, content }) => {
         if (pivot) return pivot.total(id)!;
-        // Caught up first.
-        totals!.revision;
-        const table = totals!.table as Table;
-        const kind = table.kind(content.aggregate!) as "number" | "time";
-        const value = table.numbers(content.aggregate!)[0]!;
-        return missingValue(kind, value)
-          ? { state: "missing", value: null, kind }
-          : { state: "value", value, kind };
+        const name = content.aggregate!;
+        const kind = (totals!.table as Table).kind(name) as "number" | "time" | "category";
+        return resultCell(totals!.result(name), kind);
       },
       look: ({ id }) => {
         const looks = this.#currentLooks();

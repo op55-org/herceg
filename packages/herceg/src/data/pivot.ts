@@ -6,22 +6,29 @@
 // observed combinations, each a row of the long table `table`, which charts
 // read as any table. The crosstab is an index over them (data/pivot-index.ts):
 // it holds only combinations some row has, so a combination no row has
-// (absent) is told apart from one whose values are all missing. Limits on
+// (absent) is told apart from one whose values are all missing (none), and
+// from one whose rows hold several values for `only`. Limits on
 // the columns generated, the combinations, and the memory the pivot owns are
 // checked before the groups grow: past one, the pivot stops where it was,
 // never dropping values.
 
+import type { GroupLevel } from "./group-levels.ts";
 import {
+  type AggregateOf,
+  type AggregateResult,
   type GroupAggregate,
   type GroupBounds,
   type GroupSchema,
+  levelsOf,
   type NamedAggregate,
+  onSettled,
+  type ResultValue,
   RowGroups,
 } from "./groups.ts";
 import { buildIndex, type CrosstabIndex, indexBytes, released } from "./pivot-index.ts";
 import { PivotTotals } from "./pivot-totals.ts";
 import type { RowView } from "./row-view.ts";
-import type { NumericField, PositionField, Schema, Table } from "./table.ts";
+import type { PositionField, Schema, Table } from "./table.ts";
 
 /** How far a pivot may grow; it stops when one is passed (see `PivotLimitError`). */
 export interface PivotLimits {
@@ -96,11 +103,22 @@ export type PivotColumn =
   | { readonly kind: "total"; readonly id: string; readonly aggregate: NamedAggregate };
 
 /**
+ * What a pivot's cell or total holds (`PivotSnapshot.result`): a result of
+ * its rows (see `AggregateResult`), or `absent` for a combination no row
+ * has.
+ */
+export type PivotResult<V = number | string> = AggregateResult<V> | { readonly state: "absent" };
+
+/** A scalar of an aggregate's kind `K`: a category's label or null, else a number (NaN for missing). */
+export type PivotScalar<K> = K extends "category" ? string | null : number;
+
+/**
  * A pivot's crosstab as of one state of its groups (`RowPivot.read`).
  * Rows and values are numbered within it; keys and column ids are not.
- * Borrowed: valid until the pivot changes.
+ * `A` holds the kind of each aggregate's results, by name. Borrowed:
+ * valid until the pivot changes.
  */
-export interface PivotSnapshot {
+export interface PivotSnapshot<A extends Schema = Schema> {
   /** Rows, one per value of the rows field, in the order they first appeared: the rows of `rowTable`. */
   readonly rowCount: number;
   /**
@@ -124,17 +142,36 @@ export interface PivotSnapshot {
   /** The position in `table` of a row's combination with the value at `index` of `values`, or -1 when none of its rows has it (absent). */
   cell(row: number, index: number): number;
   /**
-   * An aggregate of a row's combination with a value: NaN where its values
-   * are missing; undefined where the combination is absent, except counts,
-   * which are 0 there when the pivot fills them (`zeroFill`).
+   * An aggregate of a row's combination with a value: a number, a time's
+   * epoch milliseconds, or a category's label; NaN or null where it holds
+   * none or (`only`) several; undefined where the combination is absent,
+   * except counts, which are 0 there when the pivot fills them (`zeroFill`).
    */
-  value(row: number, index: number, aggregate: string): number | undefined;
+  value<K extends keyof A & string>(
+    row: number,
+    index: number,
+    aggregate: K,
+  ): PivotScalar<A[K]> | undefined;
+  /**
+   * What an aggregate holds, with its state: of a row's combination with
+   * the value at `index` of `values` (`absent` where no row has it); with
+   * `index` -1, of the row's rows (its total); with `row` -1 and a totals
+   * row (`totals: { row: true }`), of every row with the value (the
+   * column's total), and with both -1 of every row (the grand total).
+   * Counts of absent combinations are absent, whatever `zeroFill` says.
+   */
+  result<K extends keyof A & string>(
+    row: number,
+    index: number,
+    aggregate: K,
+  ): PivotResult<ResultValue<A[K]>>;
   /**
    * With a totals row (`totals: { row: true }`): an aggregate of every row
    * with the value at `index` of `values` (the column's total), or of every
-   * row with -1 (the grand total); NaN where its values are missing.
+   * row with -1 (the grand total); NaN or null where it holds none or
+   * several, as `value`.
    */
-  columnTotal(index: number, aggregate: string): number;
+  columnTotal<K extends keyof A & string>(index: number, aggregate: K): PivotScalar<A[K]>;
 }
 
 /**
@@ -273,7 +310,10 @@ export class RowPivot<
     this.#kind = source.kind(pivot) as "number" | "time" | "category";
     // Erased: the groups and the crosstab read the pivot's fields by name.
     const erased = this as unknown as RowPivot;
-    this.#bounds = new PivotBounds(this.limits, this.totals, Object.keys(ops).length);
+    const categories = Object.values(ops).filter(
+      ({ field }) => field !== undefined && source.has(field) && source.kind(field) === "category",
+    ).length;
+    this.#bounds = new PivotBounds(this.limits, this.totals, Object.keys(ops).length, categories);
     const groups = new RowGroups(
       view as unknown as RowView,
       { by: [rows, pivot], ops },
@@ -288,6 +328,7 @@ export class RowPivot<
     this.#totalsRow = this.totals.row
       ? new PivotTotals(groups, () => this.failure !== null || this.#disposed)
       : null;
+    if (this.#eager()) this.#fold();
     // Listeners hear of a change once the groups followed it, with any their
     // tables' listeners made meanwhile, or refused it. Held weakly by the
     // groups (which their tables keep): a pivot no one keeps is let go.
@@ -301,6 +342,14 @@ export class RowPivot<
       }
     });
     this.#stop = stop;
+    // Folded before the tables' listeners hear of the change: one of them
+    // may change the order's field, and then stop the pivot at a limit.
+    onSettled(groups, () => {
+      const pivot = ref.deref();
+      if (!pivot || pivot.failure !== null || !pivot.#eager()) return;
+      pivot.#release();
+      pivot.#fold();
+    });
   }
 
   /** The limit the pivot stopped at, or null while it follows its view. */
@@ -330,7 +379,7 @@ export class RowPivot<
    * are added or the groups renumbered; aggregates are read from the tables
    * as they are.
    */
-  read(): PivotSnapshot {
+  read(): PivotSnapshot<GroupSchema<S, never, O>> {
     // Catches the groups up; stopped ones stay as they were.
     this.#groups.countAt(0);
     const rowTable = this.rowTable as unknown as Table;
@@ -346,9 +395,9 @@ export class RowPivot<
       built.rows === rowTable.length &&
       built.count === table.length
     )
-      return crosstab;
+      return crosstab as PivotSnapshot<GroupSchema<S, never, O>>;
     this.#crosstab = this.#build();
-    return this.#crosstab;
+    return this.#crosstab as PivotSnapshot<GroupSchema<S, never, O>>;
   }
 
   /** The table positions of a row's rows: those of every combination it has. */
@@ -379,7 +428,7 @@ export class RowPivot<
   dispose(): void {
     if (this.#disposed) return;
     // The totals row folds the groups now, while they hold their rows; it reads that fold after.
-    if (this.#totalsRow) this.read().columnTotal(-1, this.aggregates[0]!.name);
+    this.#fold();
     this.#disposed = true;
     this.#groups.dispose();
     this.#stop();
@@ -388,6 +437,24 @@ export class RowPivot<
 
   #notify() {
     for (const listener of [...this.#listeners]) listener();
+  }
+
+  /**
+   * Whether the totals row is folded as soon as the groups change: first
+   * and last rows of a sorted view (as the view is now) are told by the
+   * table's values, which a stopped pivot no longer reads.
+   */
+  #eager(): boolean {
+    return (
+      this.#totalsRow !== null &&
+      !!this.view.query.sort?.length &&
+      this.aggregates.some(({ op }) => op === "first" || op === "last")
+    );
+  }
+
+  /** Folds the totals row of the groups as they are, which reads of it keep until they change. */
+  #fold() {
+    if (this.#totalsRow) this.read().result(-1, -1, this.aggregates[0]!.name as never);
   }
 
   /**
@@ -470,10 +537,10 @@ export class RowPivot<
       built,
       this.failure,
       totals &&
-        ((k, slot) => {
+        ((slot) => {
           // Of the pivot's current state: the crosstab read is the current one.
           const current = this.#built!;
-          return totals.read(k, slot, current.slots, current.values.length);
+          return totals.at(slot, current.slots, current.values.length);
         }),
     );
   }
@@ -563,7 +630,7 @@ export function pivotRows<
   S extends Schema,
   R extends PositionField<S>,
   P extends PositionField<S>,
-  O extends Record<string, GroupAggregate<NumericField<S>>>,
+  O extends Record<string, AggregateOf<S>>,
 >(view: RowView<S>, options: PivotOptions<R, P, O>): RowPivot<S, R, P, O> {
   return new RowPivot(view, options);
 }
@@ -600,8 +667,8 @@ class Crosstab implements PivotSnapshot {
   readonly #slotOf: ReadonlyMap<PivotValue, number>;
   /** Each slot's place in `values`. */
   readonly #places: Int32Array;
-  /** Aggregate `k` of the totals row at a slot (-1 for the grand total), with one. */
-  readonly #totals: ((k: number, slot: number) => number) | null;
+  /** The level and group of the totals row's totals at a slot (-1 for the grand total), with one. */
+  readonly #totals: ((slot: number) => { level: GroupLevel; group: number }) | null;
   #columns: readonly PivotColumn[] | null = null;
   #byId: Map<string, PivotColumn> | null = null;
 
@@ -609,7 +676,7 @@ class Crosstab implements PivotSnapshot {
     pivot: RowPivot,
     built: Built,
     failure: PivotLimitError | null,
-    totals: ((k: number, slot: number) => number) | null,
+    totals: ((slot: number) => { level: GroupLevel; group: number }) | null,
   ) {
     this.#pivot = pivot;
     this.#totals = totals;
@@ -678,25 +745,52 @@ class Crosstab implements PivotSnapshot {
     return this.#index.at(row, this.#order[index]!);
   }
 
-  value(row: number, index: number, aggregate: string): number | undefined {
+  value(row: number, index: number, aggregate: string): number | string | null | undefined {
     const position = this.cell(row, index);
     const pivot = this.#pivot;
-    if (position >= 0) return (pivot.table as unknown as Table).numbers(aggregate)[position];
-    const op = pivot.aggregates[this.#aggregate(aggregate)]!.op;
-    return op === "count" && pivot.zeroFill === "count" ? 0 : undefined;
+    const k = this.#aggregate(aggregate);
+    if (position >= 0) return levelsOf(pivotGroups(pivot))[1]!.value(k, position);
+    return pivot.aggregates[k]!.op === "count" && pivot.zeroFill === "count" ? 0 : undefined;
   }
 
-  columnTotal(index: number, aggregate: string): number {
+  result(row: number, index: number, aggregate: string): PivotResult {
     const k = this.#aggregate(aggregate);
+    const [rows, combinations] = levelsOf(pivotGroups(this.#pivot));
+    if (row === -1) {
+      const { level, group } = this.#total(index, "result");
+      return level.read(k, group);
+    }
+    if (!(Number.isInteger(row) && row >= 0 && row < this.rowCount))
+      throw new RangeError(
+        `pivot result: no row ${row}; there are ${this.rowCount}, and -1 for the totals row`,
+      );
+    if (index === -1) return rows!.read(k, row);
+    this.#checked(index, "result");
+    const position = this.cell(row, index);
+    return position < 0 ? { state: "absent" } : combinations!.read(k, position);
+  }
+
+  columnTotal(index: number, aggregate: string): number | string | null {
+    const k = this.#aggregate(aggregate);
+    const { level, group } = this.#total(index, "columnTotal");
+    return level.value(k, group);
+  }
+
+  /** The totals row's level and group of the value at `index` (-1 for every row), read by `method`. */
+  #total(index: number, method: string): { level: GroupLevel; group: number } {
     const totals = this.#totals;
     if (!totals)
-      throw new Error("pivot columnTotal: the pivot has no totals row; give totals: { row: true }");
-    if (index === -1) return totals(k, -1);
+      throw new Error(`pivot ${method}: the pivot has no totals row; give totals: { row: true }`);
+    return totals(index === -1 ? -1 : this.#order[this.#checked(index, method)]!);
+  }
+
+  /** `index`, a place in `values`, checked for `method`. */
+  #checked(index: number, method: string): number {
     if (!(Number.isInteger(index) && index >= 0 && index < this.#order.length))
       throw new RangeError(
-        `pivot columnTotal: no value at ${index}; there are ${this.#order.length}`,
+        `pivot ${method}: no value at ${index}; there are ${this.#order.length}, and -1 for the totals`,
       );
-    return totals(k, this.#order[index]!);
+    return index;
   }
 
   /** The place of an aggregate among the pivot's, by name. */
@@ -717,16 +811,20 @@ class PivotBounds implements GroupBounds {
   readonly #limits: Readonly<Required<PivotLimits>>;
   readonly #totals: { readonly columns: boolean; readonly row: boolean };
   readonly #aggregates: number;
+  /** Aggregates of categories, whose tables' columns hold dictionaries. */
+  readonly #categories: number;
 
   /** Of the pivot's values, not the pivot: the groups keep their bounds, and must not keep it. */
   constructor(
     limits: Readonly<Required<PivotLimits>>,
     totals: { readonly columns: boolean; readonly row: boolean },
     aggregates: number,
+    categories: number,
   ) {
     this.#limits = limits;
     this.#totals = totals;
     this.#aggregates = aggregates;
+    this.#categories = categories;
   }
 
   check(groups: readonly number[], values: readonly number[], bytes: number): Error | null {
@@ -749,13 +847,18 @@ class PivotBounds implements GroupBounds {
    * row's folds (each value's and every row's running aggregates, as a
    * level of groups holds them), and by fixed estimates the JavaScript
    * objects of the groups and tables (a group's key value, map entry, and
-   * cached key and id; category entries) and of the generated columns.
+   * cached key and id; category entries, of keys and of aggregates'
+   * dictionaries, which hold at most twice their tables' rows) and of the
+   * generated columns.
    */
   #bytes(rows: number, combinations: number, values: number, columns: number) {
     const aggregates = this.#aggregates;
     const room = (count: number) => Math.max(64, Math.ceil(count * 1.5));
     const own = indexBytes(rows, values, combinations) + 4 * room(combinations) + 4 * combinations;
-    const tables = room(rows) * (8 + 8 * aggregates) + room(combinations) * (16 + 8 * aggregates);
+    const tables =
+      room(rows) * (8 + 8 * aggregates) +
+      room(combinations) * (16 + 8 * aggregates) +
+      this.#categories * 128 * (rows + combinations + 64);
     const folds = this.#totals.row ? (room(values) + 64) * (14 + 33 * aggregates) : 0;
     return own + tables + folds + rows * 240 + combinations * 64 + 256 * columns;
   }

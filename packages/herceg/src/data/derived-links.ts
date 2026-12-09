@@ -118,15 +118,16 @@ function listsOf(group: Int32Array, groups: number): Lists {
   return { start, list };
 }
 
-/** For each field, 1 where a row's value is finite: none where every one is. */
+/** For each field, 1 where a row holds a value (a finite number, a label): none where every one does. */
 function masksOf(rows: Rows, fields: readonly string[]): Map<string, Uint8Array | null> {
   const masks = new Map<string, Uint8Array | null>();
   for (const field of fields) {
     if (masks.has(field)) continue;
-    const values = rows.numbers(field);
+    const values = rows.kind(field) === "category" ? null : rows.numbers(field);
+    const codes = values ? null : rows.categories(field).codes;
     let mask: Uint8Array | null = null;
     for (let i = 0; i < rows.length; i++) {
-      if (Number.isFinite(values[i]!)) continue;
+      if (values ? Number.isFinite(values[i]!) : codes![i]! >= 0) continue;
       mask ??= new Uint8Array(rows.length).fill(1);
       mask[i] = 0;
     }
