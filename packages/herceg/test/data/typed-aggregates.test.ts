@@ -473,13 +473,52 @@ describe("aggregates that keep their field's kind", () => {
     expect(pivot.read().result(-1, -1, "lead")).toEqual({ state: "one", value: "C" });
   });
 
-  it("let go of the labels' lookups once disposed, keeping their results", () => {
-    const t = table({ owner: Array.from({ length: 10_000 }, (_, i) => `owner-${i}`) });
-    const totals = rowTotals(rowView(t), { ops: { owner: first("owner") } });
-    const held = totals.byteLength;
-    totals.dispose();
-    expect(totals.byteLength).toBeLessThan(held);
-    expect(totals.result("owner")).toEqual({ state: "one", value: "owner-0" });
+  it("retains only frozen result labels on disposal, regardless of source cardinality", () => {
+    const retained = (length: number) => {
+      const t = table({
+        g: category(Array.from({ length }, (_, i) => `g${i % 2}`)),
+        p: category(Array.from({ length }, (_, i) => `p${i % 4}`)),
+        owner: category(Array.from({ length }, (_, i) => `owner-${i}`)),
+        rank: Float64Array.from({ length }, (_, i) => i),
+      });
+      const view = rowView(t, { sort: [{ field: "rank", order: "descending" }] });
+      const ops = { lead: first("owner"), tail: last("owner") };
+      const totals = rowTotals(view, { ops: { lead: first("owner") } });
+      const groups = groupRows(view, { by: ["g", "p"], ops });
+      const pivot = pivotRows(view, { rows: "g", pivot: "p", ops, totals: true });
+      const groupValues = () =>
+        [0, 1].map((depth) =>
+          Array.from({ length: groups.countAt(depth) }, (_, group) => [
+            groups.result(group, "lead", depth),
+            groups.result(group, "tail", depth),
+          ]),
+        );
+      const pivotValues = () => {
+        const read = pivot.read();
+        return Array.from({ length: read.rowCount + 1 }, (_, r) =>
+          Array.from({ length: read.values.length + 1 }, (_, c) => [
+            read.result(r - 1, c - 1, "lead"),
+            read.result(r - 1, c - 1, "tail"),
+          ]),
+        );
+      };
+      const before = [groupValues(), pivotValues()]; // caches column and grand folds
+      expect(totals.result("lead")).toEqual({ state: "one", value: `owner-${length - 1}` });
+      totals.dispose();
+      groups.dispose();
+      pivot.dispose();
+      view.setQuery({});
+      t.reset({ g: [], p: [], owner: [], rank: [] });
+      expect(totals.result("lead")).toEqual({ state: "one", value: `owner-${length - 1}` });
+      expect([groupValues(), pivotValues()]).toEqual(before);
+      // Four leaves need first and last labels; parents and pivot folds reuse those labels.
+      expect(levelsOf(groups as never)[0]!.aggregates[0]!.labels).toHaveLength(8);
+      const bytes = [totals.byteLength, groups.byteLength, pivot.byteLength];
+      expect(bytes.every((size) => size < 30_000)).toBe(true);
+      view.dispose();
+      return bytes;
+    };
+    expect(retained(100_000)).toEqual(retained(100));
   });
 
   it("let go of the view's order once disposed, keeping their results", () => {

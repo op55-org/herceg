@@ -54,6 +54,12 @@ export class PivotTotals {
     return slot < 0 ? { level: this.#all, group: 0 } : { level: this.#values, group: slot };
   }
 
+  /** Remaps labels held by both cached folds when their groups release the dictionary. */
+  relabel(field: number, renumber: (id: number) => number) {
+    this.#values.relabel(field, renumber);
+    this.#all.relabel(field, renumber);
+  }
+
   /** Bytes of the folds' typed arrays. */
   get byteLength(): number {
     return this.#values.byteLength + this.#all.byteLength;

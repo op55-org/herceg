@@ -687,6 +687,9 @@ bar(traffic.tableOf("region"), { x: "region", y: "latency" }); // the same group
 - Clicking a header sorts each group's rows by its field, and groups among
   their siblings by the column's aggregate (or key, for grouping fields).
   `model.setGroupSort` orders groups by any field of the groups' tables.
+  Aggregate results sort by their raw number, time, or category value in
+  the requested direction, followed by several values, then missing values
+  in either direction. Ties keep the order groups appeared in.
 - Selecting a header selects every row of the group the view shows; its
   checkbox is mixed when some are (`model.selectionState(i)`). Rows
   appended to a group later are not selected.

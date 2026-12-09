@@ -4,7 +4,7 @@
 // reads of both.
 import { afterEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
-import { count, max, mean, sum } from "../../src/data/aggregations.ts";
+import { count, max, mean, only, sum } from "../../src/data/aggregations.ts";
 import { category } from "../../src/data/column.ts";
 import { groupRows } from "../../src/data/groups.ts";
 import { pivotRows } from "../../src/data/pivot.ts";
@@ -114,6 +114,45 @@ const COLUMNS = [
 ] as const;
 
 describe("totals rows", () => {
+  it("rewrites the footer when only changes between none and several", async () => {
+    const t = table({ team: category(["a", "a"]), owner: category([null, null]) }, { maxRows: 2 });
+    const view = rowView(t);
+    const totals = rowTotals(view, { ops: { who: only("owner") } });
+    const model = createGridModel({
+      data: view,
+      totals,
+      columns: [{ field: "team" }, { field: "owner", aggregate: "who" }],
+      fields: { owner: { missing: "Nobody", several: "Shared" } },
+    });
+    const grid = createGrid(hostOf(), { model, ariaLabel: "Owners" });
+    grids.push(grid);
+    await frame();
+    expect(totalsText(grid)).toEqual(["Total", "Nobody"]);
+    const scalar = totals.table.version;
+    let revision = totals.revision;
+    let version = model.totalsRow!.version;
+    const heard: number[] = [];
+    totals.subscribe(() => heard.push(totals.revision));
+    for (const [owners, state, text] of [
+      [["A", "B"], "several", "Shared"],
+      [[null, null], "none", "Nobody"],
+    ] as const) {
+      t.append({ team: ["a", "a"], owner: owners });
+      await frame();
+      expect(totals.result("who").state).toBe(state);
+      expect(totals.table.version).toBe(scalar);
+      expect(totals.revision).toBeGreaterThan(revision);
+      expect(heard.at(-1)).toBe(totals.revision);
+      expect(model.totalsRow!.version).toBeGreaterThan(version);
+      expect(totalsText(grid)).toEqual(["Total", text]);
+      revision = totals.revision;
+      version = model.totalsRow!.version;
+    }
+    grid.destroy();
+    totals.dispose();
+    view.dispose();
+  });
+
   it.each(sumCases)(
     "draws $name sums as missing text or blank, preserving recorded zero",
     async ({ values, sum: expected }) => {

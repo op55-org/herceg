@@ -6,7 +6,7 @@
 
 import type { Fields } from "../data/expression.ts";
 import type { RowGroups } from "../data/groups.ts";
-import { rowComparator, type SortKey } from "../data/order.ts";
+import { keyComparator, rowComparator, type SortKey } from "../data/order.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { DataSelection } from "../data/selection.ts";
 import type { Table } from "../data/table.ts";
@@ -60,10 +60,7 @@ export function project(
   sort: readonly SortKey[],
   isOpen: (id: string) => boolean,
   tables: readonly Fields[] = groups.by.map((field) => groups.tableOf(field)),
-  compare: (
-    table: Fields,
-    keys: readonly SortKey[],
-  ) => (a: number, b: number) => number = rowComparator,
+  compare?: (table: Fields, keys: readonly SortKey[]) => (a: number, b: number) => number,
 ): Projection {
   const last = tables.length - 1;
   const counts = tables.map((_, depth) => groups.countAt(depth));
@@ -75,9 +72,15 @@ export function project(
   const siblings = new Int32Array(total);
   const rank = counts.map((count) => new Int32Array(count).fill(-1));
   const open = counts.map((count) => new Uint8Array(count));
-  const orders = tables.map((table) => {
+  const orders = tables.map((table, depth) => {
     const keys = sort.filter(({ field }) => table.has(field));
-    return keys.length > 0 ? compare(table, keys) : null;
+    if (keys.length === 0) return null;
+    if (compare) return compare(table, keys);
+    return rowComparator(table, keys, (key) =>
+      groups.aggregates.some(({ name }) => name === key.field)
+        ? aggregateOrder(groups, depth, key)
+        : keyComparator(table, key),
+    );
   });
   let shown = 0;
   let row = 0;
@@ -105,6 +108,21 @@ export function project(
   );
   starts[shown] = row;
   return { groups, count: shown, heads, depths, starts, places, siblings, rank, open };
+}
+
+/** Values by raw kind and direction, then several and missing, with ties left to the row order. */
+function aggregateOrder(groups: RowGroups, depth: number, { field, order }: SortKey) {
+  const results = Array.from({ length: groups.countAt(depth) }, (_, group) =>
+    groups.result(group, field, depth),
+  );
+  const sign = order === "descending" ? -1 : 1;
+  const tier = { one: 0, several: 1, none: 2 };
+  return (a: number, b: number) => {
+    const x = results[a]!;
+    const y = results[b]!;
+    if (x.state !== "one" || y.state !== "one") return tier[x.state] - tier[y.state];
+    return x.value < y.value ? -sign : x.value > y.value ? sign : 0;
+  };
 }
 
 /** The header shown at or before `rowIndex`: the row's own, or its group's when it is a row of the table. */

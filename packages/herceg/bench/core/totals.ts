@@ -184,6 +184,28 @@ export async function run(): Promise<void> {
       );
       valued.dispose();
     }
+    const endpoints = table(
+      { host: labels(0, 100_000, regions), owner: ownersOf(0, 100_000) },
+      { maxRows: 100_000 },
+    );
+    const ends = groupRows(rowView(endpoints), {
+      by: ["host"],
+      ops: { lead: first("owner"), tail: last("owner") },
+    });
+    let nextEndpoint = 100_000;
+    measure(
+      "groups: append 1,000 rows to 100k (a rolling window), by 20 values, first and last of a category",
+      () => {
+        endpoints.append({
+          host: labels(nextEndpoint, 1000, regions),
+          owner: ownersOf(nextEndpoint, 1000),
+        });
+        nextEndpoint += 1000;
+        ends.revision;
+      },
+      { warmup: 5, samples: 30 },
+    );
+    ends.dispose();
     const ownedCrossed = table({
       host: labels(0, 100_000, hosts),
       region: regionsOf(0, 100_000),
