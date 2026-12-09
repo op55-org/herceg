@@ -294,6 +294,7 @@ function compile(
     path: string,
     field?: string,
   ): CategoryScale | ChannelScale => {
+    if (name === "color") colorRead = true;
     if (unmapped.has(name)) return IDENTITY;
     const channelScale = continuous.get(name);
     if (channelScale) {
@@ -2163,6 +2164,7 @@ function customFeatures(
       ),
     attach: (s) => identify(s, scope, undefined),
     encoded: channels.encoded,
+    copyEncoded: channels.copyEncoded,
     ...(mark.rows && channels.hasKeys && { listKeys: () => channels.keys(mark.rows!()) }),
     displayColors: channels.displayColors,
   };

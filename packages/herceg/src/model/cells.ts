@@ -361,7 +361,9 @@ export class Cells {
           );
           if (boxes.length > 0) {
             const visible = uncovered(plot, boxes);
+            panel.reclip = (clip) => uncovered(clip, boxes);
             panel.visible = visible;
+            panel.cuts = panel.reclip(panel.clip ?? plot);
             // What it does not cut to its plot keeps off the boxes too.
             panel.keep = uncovered(chart, boxes);
             if (view) view.visible = visible;

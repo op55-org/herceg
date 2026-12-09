@@ -40,6 +40,8 @@ interface Columns {
 
 /** The rows a mark drew in each panel, by panel key: 1 per row drawn; undefined for every row. */
 type Drawn = Map<string, Uint8Array | undefined>;
+/** Numbers and color-ramp steps as drawn, by channel and source row (NaN for no output). */
+type Encoded = ReadonlyMap<string, ArrayLike<number>>;
 
 /** What a mark's values move by: its fields that move, its items' key, and the fields that class them. */
 interface Declared {
@@ -56,10 +58,16 @@ export class ShownCustom {
   readonly columns: ReadonlyMap<object, Columns>;
   /** The rows each mark drew in each panel. */
   readonly drawn: ReadonlyMap<object, Drawn>;
+  readonly encoded: ReadonlyMap<object, Encoded>;
 
-  constructor(columns: ReadonlyMap<object, Columns>, drawn: ReadonlyMap<object, Drawn>) {
+  constructor(
+    columns: ReadonlyMap<object, Columns>,
+    drawn: ReadonlyMap<object, Drawn>,
+    encoded: ReadonlyMap<object, Encoded>,
+  ) {
     this.columns = columns;
     this.drawn = drawn;
+    this.encoded = encoded;
   }
 
   /** Bytes its copies hold, each once. */
@@ -68,6 +76,8 @@ export class ShownCustom {
     for (const { numbers, names } of new Set(this.columns.values()))
       for (const values of [...numbers.values(), ...[...names.values()].map((n) => n.codes)])
         bytes += (values as Float64Array | Int32Array).byteLength;
+    for (const channels of this.encoded.values())
+      for (const values of channels.values()) bytes += (values as Float64Array).byteLength;
     return bytes;
   }
 
@@ -133,7 +143,17 @@ export class ShownCustom {
     const to = copyOf(table, itemKey !== undefined && !names.has(itemKey) ? [itemKey] : [], names);
     const source = match(from, was, to, drawn, itemKey);
     check(source, from, was, to, table, drawn, fields, classes, logs);
-    return new MovingTable(table, fields, logs, source, from, to, drawn);
+    return new MovingTable(
+      table,
+      fields,
+      logs,
+      source,
+      from,
+      to,
+      drawn,
+      this.encoded.get(redraw.mark),
+      redraw.copyEncoded?.(),
+    );
   }
 }
 
@@ -159,11 +179,13 @@ export class CustomMotion {
   shown(): ShownCustom {
     const columns = new Map<object, Columns>();
     const drawn = new Map<object, Drawn>();
+    const encoded = new Map<object, Encoded>();
     for (const [mark, table] of this.#tables) {
       columns.set(mark, table.shown());
       drawn.set(mark, table.drawn);
+      encoded.set(mark, table.encoded);
     }
-    return new ShownCustom(columns, drawn);
+    return new ShownCustom(columns, drawn, encoded);
   }
 }
 
@@ -197,7 +219,8 @@ export class CustomFrames {
   ): ShapesGeometry {
     const geometry = this.#geometry;
     if (!redrawn && geometry.shapes.length === 0) return geometry;
-    const drawn = geometry.redraw!.draw(this.#table?.at(t), x, y) ?? { ...geometry, shapes: [] };
+    const table = this.#table?.at(t);
+    const drawn = geometry.redraw!.draw(table, x, y, table?.encoded) ?? { ...geometry, shapes: [] };
     // Painted as the scene's, and counted as it is by a change arriving now.
     const { clip, zIndex, redraw } = geometry;
     return Object.assign(drawn, { clip, zIndex, redraw });
@@ -239,6 +262,7 @@ export function keepCustom(
   const fields = new Map<Table, { numbers: Set<string>; names: Set<string> }>();
   const marks = new Map<object, Table>();
   const drawn = new Map<object, Drawn>();
+  const encoded = new Map<object, Encoded>();
   const redraws = redrawsOf(scene);
   if (redraws.size === 0) return undefined;
   for (const [mark, all] of redraws) {
@@ -256,6 +280,7 @@ export function keepCustom(
     if (key !== undefined) need[table.kind(key) === "category" ? "names" : "numbers"].add(key);
     marks.set(mark, table);
     drawn.set(mark, new Map(geometries.map(({ redraw, panel }) => [panel, rowsDrawn(redraw)])));
+    encoded.set(mark, redraw.copyEncoded?.() ?? new Map());
   }
   // One copy per table, the previous one while it holds what is needed
   // and the table's rows where they were (a transaction's writes leave the
@@ -279,6 +304,7 @@ export function keepCustom(
   return new ShownCustom(
     new Map([...marks].map(([mark, table]) => [mark, copies.get(table)!])),
     drawn,
+    encoded,
   );
 }
 
@@ -445,6 +471,9 @@ export class MovingTable implements ReadonlyTable {
   readonly moves: boolean;
   /** The rows the mark draws in each panel of the new scene. */
   readonly drawn: Drawn;
+  readonly encoded: Map<string, Float64Array>;
+  readonly #beforeEncoded: Encoded | undefined;
+  readonly #afterEncoded: Encoded | undefined;
   readonly #table: Table;
   /** Per moving field, its values in the frame written last. */
   readonly #values: Map<string, Float64Array>;
@@ -469,6 +498,8 @@ export class MovingTable implements ReadonlyTable {
     from: Columns,
     to: Columns,
     drawn: Drawn,
+    beforeEncoded?: Encoded,
+    afterEncoded?: Encoded,
   ) {
     this.#table = table;
     this.#values = new Map(fields.map((field) => [field, new Float64Array(table.length)]));
@@ -477,9 +508,22 @@ export class MovingTable implements ReadonlyTable {
     this.#from = from;
     this.#to = to;
     this.drawn = drawn;
+    this.#beforeEncoded = beforeEncoded;
+    this.#afterEncoded = afterEncoded;
+    this.encoded = new Map(
+      [...(afterEncoded ?? [])]
+        .filter(([name]) => beforeEncoded?.has(name))
+        .map(([name]) => [name, new Float64Array(table.length)]),
+    );
     let moves = false;
     for (const field of fields) {
       const [before, after] = [from.numbers.get(field)!, table.numbers(field as never)];
+      for (let row = 0; row < source.length && !moves; row++)
+        moves = source[row]! >= 0 && before[source[row]!] !== after[row];
+    }
+    for (const name of this.encoded.keys()) {
+      const before = beforeEncoded!.get(name)!;
+      const after = afterEncoded!.get(name)!;
       for (let row = 0; row < source.length && !moves; row++)
         moves = source[row]! >= 0 && before[source[row]!] !== after[row];
     }
@@ -505,6 +549,22 @@ export class MovingTable implements ReadonlyTable {
           const a = Math.log10(before[old]!);
           out[row] = 10 ** (a + (Math.log10(value) - a) * t);
         }
+      }
+    }
+    // Map each endpoint through its own scale, then interpolate its
+    // output. Reusing the destination scale on old values can overshoot
+    // both endpoints when an automatic domain shrinks.
+    for (const [name, out] of this.encoded) {
+      const before = this.#beforeEncoded!.get(name)!;
+      const after = this.#afterEncoded!.get(name)!;
+      for (let row = 0; row < source.length; row++) {
+        const old = source[row]!;
+        const value = after[row]!;
+        const was = old < 0 ? Number.NaN : before[old]!;
+        out[row] =
+          old < 0 || !Number.isFinite(was) || !Number.isFinite(value) || was === value
+            ? value
+            : was * (1 - t) + value * t;
       }
     }
     this.#extents.clear();

@@ -85,9 +85,12 @@ export function encodedChannels(
     row: number,
     series?: CustomSeries,
     frame?: ReadonlyTable,
+    resolved?: number,
   ): string | number | undefined;
   seriesColor(name: string, label: string | undefined): string | undefined;
   keys(rows: MarkRows): GlyphKey[];
+  /** Resolved numbers and color-ramp steps, owned by a value-transition snapshot. */
+  copyEncoded(): ReadonlyMap<string, Float64Array>;
   /** Whether `keys` gives keys where rows are drawn: a color list reads a scale of categories. */
   hasKeys: boolean;
   /** The number fields whose display colors a color list reads, which the chart's legends key. */
@@ -122,15 +125,30 @@ export function encodedChannels(
   const listed = compiled.get("color")?.channel;
   const shown = listed?.kind === "list" ? displayFields(listed) : [];
   return {
+    copyEncoded() {
+      const out = new Map<string, Float64Array>();
+      for (const [name, { whole, colors }] of compiled) {
+        if (whole.kind !== "scaled") continue;
+        const map = colors ? whole.scale.colorSteps() : whole.scale.numberOutputs(whole.limits);
+        out.set(name, Float64Array.from(table.numbers(whole.field), map));
+      }
+      return out;
+    },
     displayColors: shown.length > 0 ? shown : undefined,
     hasKeys: listed?.kind === "list" && keyedFields(listed as Channel<string>, series).length > 0,
     use(t, p) {
       theme = t;
       paint = p;
     },
-    encoded(name, row, series, frame) {
+    encoded(name, row, series, frame, resolved) {
       const c = compiled.get(name);
       if (!c) return undefined;
+      if (resolved !== undefined && c.whole.kind === "scaled")
+        return Number.isNaN(resolved)
+          ? undefined
+          : c.colors
+            ? c.whole.scale.colorAt(resolved)
+            : resolved;
       // A series' rows without another output take its color; rows read
       // alone read the channel whole (the series' names give them none,
       // the series field its value's color).

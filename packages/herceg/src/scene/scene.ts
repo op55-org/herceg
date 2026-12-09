@@ -119,7 +119,7 @@ export interface Geometry {
  * it, the parts they leave visible; else its plot, with room for strokes.
  */
 export function plotCuts(panel: Panel): readonly Rect[] {
-  return panel.visible ?? [panel.clip ?? panel.plot];
+  return panel.cuts ?? panel.visible ?? [panel.clip ?? panel.plot];
 }
 
 /** What a geometry is cut to: its mark's `clip`, or its drawing's default. */
@@ -783,6 +783,8 @@ export interface CustomRedraw {
   }[];
   /** How many rows it draws, which count toward a chart's budget for value transitions as bars do. */
   readonly rows: number;
+  /** Resolved numbers and color-ramp steps, copied while the table still holds this scene. */
+  readonly copyEncoded?: (() => ReadonlyMap<string, Float64Array>) | undefined;
   /**
    * The mark's geometry in the panel with `values` as its table's (none:
    * the table's own), on scales `x` and `y` (none: the scene's); undefined
@@ -792,6 +794,7 @@ export interface CustomRedraw {
     values: ReadonlyTable | undefined,
     x: PositionScale | undefined,
     y: PositionScale | undefined,
+    encoded?: ReadonlyMap<string, ArrayLike<number>>,
   ): ShapesGeometry | undefined;
 }
 
@@ -1525,11 +1528,15 @@ export interface Panel {
    */
   cover?: Rect | undefined;
   /**
-   * Where a panel with insets over it draws: its plot without their boxes,
-   * as rectangles that do not overlap; and where what it does not cut to
-   * its plot may draw: the chart without those boxes.
+   * Where a panel with insets over it paints its plot background: the plot
+   * without their boxes; and where what it does not cut to its plot may
+   * draw: the chart without those boxes. Rectangles do not overlap.
    */
   visible?: readonly Rect[] | undefined;
+  /** The plot clip without inset boxes, including room for strokes at fitted ends. */
+  cuts?: readonly Rect[] | undefined;
+  /** The visible rectangles for another plot clip, preserving inset exclusions during transitions. */
+  reclip?: ((clip: Rect) => readonly Rect[]) | undefined;
   keep?: readonly Rect[] | undefined;
   /** In a panel a layout mark draws, its items as drawn there. */
   items?: PanelItems | undefined;

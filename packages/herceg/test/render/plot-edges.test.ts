@@ -14,6 +14,7 @@ import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { segment } from "../../src/marks/segment.ts";
+import { facet } from "../../src/model/facet.ts";
 import type { ChartConfig } from "../../src/model/model.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { rangeNavigator } from "../../src/model/navigator.ts";
@@ -202,6 +203,54 @@ describe("room for strokes at a plot's edges", () => {
     expect(room(a!.plot, a!.clip!)).toEqual([5, 5, 5, 5]);
     // b's line stands on the depth scale, whose domain is set: y cuts at its plot.
     expect(room(b!.plot, b!.clip!)).toEqual([1, 0, 1, 0]);
+  });
+
+  it("reads scale participation from the rows each facet draws", () => {
+    const a = table({ x: [0, 1], y: [0, 1], f: ["A", "A"] });
+    const b = table({ x: [0, 1], y: [0, 1], f: ["B", "B"] });
+    for (const other of [
+      line(b, { x: "x", y: { field: "y", scale: "depth" }, strokeWidth: 2 }),
+      rule(b, { y: { field: "y", scale: "depth" }, clip: "plot", strokeWidth: 2 }),
+    ]) {
+      const model = new ChartModel(
+        {
+          marks: [line(a, { x: "x", y: "y", strokeWidth: 10 }), other],
+          scales: { depth: { type: "linear", domain: [0, 1] } },
+          facet: facet("f"),
+          x: { scope: "panel" },
+          y: { scope: "panel", nice: false },
+        },
+        undefined,
+        staticCompilers(),
+      );
+      model.setSize(600, 300, 1);
+      const [first, second] = model.scene(estimateText).panels;
+      expect(room(first!.plot, first!.clip!)).toEqual([5, 5, 5, 5]);
+      const [, top, , bottom] = room(second!.plot, second!.clip!);
+      expect([top, bottom]).toEqual([0, 0]);
+    }
+  });
+
+  it("leaves stroke room when a facet's set-scale series is hidden", () => {
+    const data = table({ x: [0, 1], y: [0, 1], z: [0, 1], f: ["A", "A"] });
+    const model = new ChartModel(
+      {
+        marks: [
+          line(data, { x: "x", y: "y", strokeWidth: 10 }),
+          line(data, { x: "x", y: { field: "z", scale: "depth" } }),
+        ],
+        scales: { depth: { type: "linear", domain: [0, 1] } },
+        facet: facet("f"),
+        y: { scope: "panel", nice: false },
+      },
+      undefined,
+      staticCompilers(),
+    );
+    model.setSize(600, 300, 1);
+    model.scene(estimateText);
+    model.hidden.add(model.drawnMarks().find((d) => d.mark === 1)!.series[0]!.key);
+    const [panel] = model.scene(estimateText).panels;
+    expect(room(panel!.plot, panel!.clip!)).toEqual([5, 5, 5, 5]);
   });
 
   it("keeps room for rules cut to the plot", () => {

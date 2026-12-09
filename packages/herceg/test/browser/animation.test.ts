@@ -1742,7 +1742,11 @@ describe("custom marks changing values", () => {
     );
     await controlTime();
     // Start, end, confidence, and lane by row, and the ids: one copy for both views.
-    expect(made.map((animation) => animation.kept)).toEqual([3 * 32 + 12, 3 * 32 + 12]);
+    // Resolved widths are kept per mark, since marks can use different scales.
+    expect(made.map((animation) => animation.kept)).toEqual([
+      3 * 32 + 12 + 3 * 8,
+      3 * 32 + 12 + 2 * 3 * 8,
+    ]);
     data.replace(0, { end: [60, 70, 80] });
     tick(160);
     // Each panel's comets, and each view's, between.

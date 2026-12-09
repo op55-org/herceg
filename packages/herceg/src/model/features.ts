@@ -322,7 +322,10 @@ export interface MarkFeatures {
     row: number,
     series?: CustomSeries,
     frame?: ReadonlyTable,
+    resolved?: number,
   ): string | number | undefined;
+  /** Numbers and color-ramp steps as drawn, copied only for custom value transitions. */
+  copyEncoded?(): ReadonlyMap<string, Float64Array>;
   /**
    * Labels placed so far, which later ones keep off (bars' labels that
    * "hide"), as painted in `paint`: past their boxes by its box's outline,
