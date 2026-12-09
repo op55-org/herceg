@@ -150,7 +150,7 @@ describe("a continuous position's bar group", () => {
       const frame = model.inspectorOf(model.panels()[0]!.key)!.frame;
       const along = horizontal ? frame.y : frame.x;
       const group = Math.min(64, 0.8 * Math.abs(along.map(0.001) - along.map(0)));
-      const placement = mark.placement(model.series(), along);
+      const placement = mark.placement(model.series(), along, frame);
       expect(placement.slot).toBeCloseTo(group, 8);
       expect(placement.width).toBe(px);
       for (const [i, series] of model.series().entries()) {

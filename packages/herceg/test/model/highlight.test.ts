@@ -25,6 +25,7 @@ import { rug } from "../../src/marks/rug.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
+import type { Compilers } from "../../src/model/guides.ts";
 import { type Membership, membershipOf } from "../../src/model/memberships.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
@@ -66,10 +67,10 @@ const table = (columns: Record<string, ColumnInput>, options?: { maxRows?: numbe
   typed(columns, options) as unknown as Table;
 
 /** A chart highlighting what `channel` of a store of `source` selects. */
-function highlighted(source: Table, marks: ChartMark[]) {
+function highlighted(source: Table, marks: ChartMark[], compilers?: Compilers) {
   const store = selectionStore(source);
   const highlighter = channelHighlighter([{ table: source, store, channel: "focus" }]);
-  const model = new ChartModel({ marks, locale: "en-US", timeZone: "UTC" });
+  const model = new ChartModel({ marks, locale: "en-US", timeZone: "UTC" }, undefined, compilers);
   model.setSize(600, 400, 1);
   model.highlight = (mark, series, frame, key) =>
     highlighter.geometry(mark, series, frame, key) ?? mark.geometry(series, frame, key);
@@ -455,7 +456,8 @@ describe("highlighting", () => {
       g: ["a", "a", "a", "b", "b", "b"],
     });
     const mark = line(source, { x: "month", y: "v", series: "g", dodge: true });
-    const { store, geometry, model } = highlighted(source, [mark]);
+    // A dodged line reads its slots through the compilers charts load for it.
+    const { store, geometry, model } = highlighted(source, [mark], staticCompilers());
     const [, second] = ofKind<LineGeometry>(geometry(), "line");
     const first = second!.path.coords[0]!;
     store.set("focus", selectRows(new RowSet(source).addAll([3, 4])));

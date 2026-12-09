@@ -385,7 +385,7 @@ export function lookups(kit: LookupKit) {
           const row = rowOf(s, position);
           const band = positions[row]!;
           const places = s.places?.[horizontal ? "y" : "x"];
-          const p = along.map(places && band >= 0 ? places.at(band) : band) + mark.shift(s, along);
+          const p = along.map(places && band >= 0 ? places.at(band) : band) + mark.shift(s, frame);
           const [a, b] = [across.map(lows[row]!), across.map(highs[row]!)];
           // What the clip keeps of the stem and caps the lookup measures.
           const box = clipBox(mark.spec.clip, frame);

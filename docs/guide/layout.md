@@ -61,7 +61,8 @@ hg.Chart(load, facet="site", facet_columns=1, facet_header=False, facet_gap=1, y
   table draw each row in its own row's panel.
 - **Per panel.** Stacks stack, histograms count, and box plots summarize
   each panel's rows apart. Heatmap colors follow one scale across panels.
-  Series keep their dodge slots in every panel.
+  Series keep their dodge slots in every panel; each subplot's marks share
+  its bands apart from other subplots'.
 - **Spacing.** `header: false` (Python `facet_header=False`) draws no
   headers and keeps no room for them. `gap` (Python `facet_gap`) is the
   whitespace between neighboring panels beyond what their labels and

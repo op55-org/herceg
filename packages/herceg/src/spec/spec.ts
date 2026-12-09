@@ -1687,10 +1687,11 @@ export interface LineSpec extends SeriesBase, SeriesTooltip, RowItems {
    */
   series?: Field | false;
   /**
-   * On a category position axis, with `series`: the series side by side in
-   * each band, as grouped bars are, instead of at its center.
+   * On a category position axis: `true`, with `series` or several value
+   * fields, the series side by side in each band, on the bars splitting
+   * rows alike (see `Dodge`); `{ group }`, in the slot of that group.
    */
-  dodge?: boolean;
+  dodge?: Dodge;
   /** Constant color; otherwise colors come from the palette per series. */
   stroke?: string;
   /** @minimum 0 */
@@ -1732,8 +1733,12 @@ export interface LineSpec extends SeriesBase, SeriesTooltip, RowItems {
 interface AreaStyle extends SeriesBase, RowItems {
   type: "area";
   orient?: Orient;
-  /** On a category position axis, with `series` and no stack: the series side by side in each band. */
-  dodge?: boolean;
+  /**
+   * On a category position axis, with no stack: `true`, with `series` or
+   * several value fields, the series side by side in each band (see
+   * `Dodge`); `{ group }`, in the slot of that group.
+   */
+  dodge?: Dodge;
   fill?: string;
   /** @minimum 0 @maximum 1 */
   fillOpacity?: number;
@@ -1796,6 +1801,16 @@ export type StackSupport = "union" | "intersection";
 
 /** Nonnegative shares, or ordinary positive/negative stacks. */
 export type BarStack = boolean | "fill";
+
+/**
+ * Where a mark stands in the bands of a category axis beside the other
+ * marks there: `true`, its series side by side in a slot of its own (or,
+ * for points, lines, areas, and error bars, of the one mark whose series
+ * they describe); `false`, over the whole band, taking no slot; `{ group }`,
+ * in one slot with the marks naming the same group, its series by their
+ * values beside theirs.
+ */
+export type Dodge = boolean | { group: string };
 /** Area thickness as shares, or raw values with a stream baseline. */
 export type AreaStack = BarStack | "center" | "wiggle";
 /** Geometric layer order; legend identities and colors stay in input order. */
@@ -2096,10 +2111,13 @@ export interface BarSpec extends SeriesBase, SeriesTooltip, RowItems {
   /** Pile series up at each position. */
   stack?: BarStack;
   /**
-   * Place series side by side in each position, as grouped bars: true by
-   * default for series that do not stack; false overlaps them.
+   * On a category axis, where the bars stand in each band beside other
+   * marks' (see `Dodge`): series side by side in a slot of their own by
+   * default, a stack whole in one; `false` overlaps them over the whole
+   * band; `{ group }` shares a slot. On number and time axes, `false`
+   * overlaps series that stand side by side otherwise.
    */
-  dodge?: boolean;
+  dodge?: Dodge;
   fill?: string;
   /** @minimum 0 @maximum 1 */
   fillOpacity?: number;
@@ -2296,10 +2314,11 @@ interface ErrorBarStyle extends SeriesBase, RowTooltip, RowItems {
    */
   color?: string;
   /**
-   * With `series` and category positions, the series side by side in each
-   * band, as grouped bars are, so each interval stands on its bar.
+   * On a category axis: `true`, with `series`, the series side by side in
+   * each band, on the bars (or box plots) splitting rows by that field;
+   * `{ group }`, in the slot of the marks naming that group (see `Dodge`).
    */
-  dodge?: boolean;
+  dodge?: Dodge;
   stroke?: string;
   /** @minimum 0 */
   strokeWidth?: number;
@@ -2418,6 +2437,12 @@ export type BoxPlotStyle = {
   /** Category field: a box per value in each category, side by side. */
   series?: Field;
   /**
+   * Where the shapes stand in each band beside other marks' (see `Dodge`):
+   * in a slot of their own by default, series side by side; `false` over the
+   * whole band, taking no slot; `{ group }`, in the slot of that group.
+   */
+  dodge?: Dodge;
+  /**
    * A category field naming the series, whose values color them (as
    * `series` does, which must then name it too), or a color for every
    * shape, as `fill` sets it.
@@ -2450,6 +2475,12 @@ export interface BoxenSpec extends SeriesBase {
   y: Field;
   /** Category field: a box per value in each category, side by side. */
   series?: Field;
+  /**
+   * Where the shapes stand in each band beside other marks' (see `Dodge`):
+   * in a slot of their own by default, series side by side; `false` over the
+   * whole band, taking no slot; `{ group }`, in the slot of that group.
+   */
+  dodge?: Dodge;
   /**
    * A category field naming the series, whose values color them (as
    * `series` does, which must then name it too), or a color for every
@@ -2508,6 +2539,12 @@ export interface ViolinSpec extends SeriesBase {
   y: Field;
   /** Category field: a violin per value in each category, side by side. */
   series?: Field;
+  /**
+   * Where the shapes stand in each band beside other marks' (see `Dodge`):
+   * in a slot of their own by default, series side by side; `false` over the
+   * whole band, taking no slot; `{ group }`, in the slot of that group.
+   */
+  dodge?: Dodge;
   /**
    * A category field naming the series, whose values color them (as
    * `series` does, which must then name it too), or a color for every
@@ -3183,10 +3220,11 @@ interface PointStyleSpec extends SeriesBase, SeriesTooltip, RowItems {
   /** "pixel" draws opaque points sharing a device pixel once. Default "none". @default "none" */
   sampling?: "none" | "pixel";
   /**
-   * With `series` and a category `x` or `y`, the series side by side in each
-   * band, as grouped bars are.
+   * With a category `x` or `y`: `true`, with `series`, the series side by
+   * side in each band, on the bars splitting rows by that field (see
+   * `Dodge`); `{ group }`, in the slot of the marks naming that group.
    */
-  dodge?: boolean;
+  dodge?: Dodge;
   /**
    * With a category `x` or `y`, points spread across their band (or their
    * dodged share of it) over `width`, a fraction of it from 0 to 1, by a

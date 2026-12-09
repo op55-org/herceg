@@ -57,6 +57,7 @@ import type { ChartErrorCode } from "../../spec/errors.ts";
 import type { FormatSpec } from "../../spec/guides.ts";
 import type { AreaSpec, BarSpec, LineSpec, TextSpec } from "../../spec/spec.ts";
 import type { PaintReader, Theme } from "../../theme.ts";
+import { bandShare, bandSlot } from "../band-slots.ts";
 import { keyLegendWith } from "../key-legend.ts";
 import type { LayoutMark } from "../layout-mark.ts";
 import type { ChartMark, Frame, Mark, Palette } from "../mark.ts";
@@ -761,6 +762,8 @@ function compile(
         marks.has(mark) ? domainKeys(prefix, scale) : [],
       ),
     frame: (frame, bound) => boundFrame(kit, frame, bound),
+    slot: bandSlot,
+    share: (mark, s, frame) => bandShare(mark, s, frame, frame[mark.dodging!.along].bandwidth ?? 0),
     update(t, slot, p) {
       theme = t;
       paint = p;

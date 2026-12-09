@@ -51,6 +51,7 @@ type StatisticsOptions<S extends Schema> = {
 type BoxPlotStyleOptions<S extends Schema> = Pick<
   DistributionOptions<S>,
   | "series"
+  | "dodge"
   | "color"
   | "fill"
   | "fillOpacity"
@@ -590,6 +591,7 @@ export function boxplot<S extends Schema>(
       "notch",
       "outliers",
       "series",
+      "dodge",
       "color",
       "fill",
       "fillOpacity",

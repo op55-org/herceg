@@ -57,7 +57,7 @@ Most marks take these; where only some do, the row says which, and
 | `series` | A category field: a series per value (long format). `false` for none. |
 | `color` | A category field through the chart's color scale, which splits series as `series` does unless `series` is given, or a CSS color (see [Styling](styling.md#colors)). |
 | `stroke`, `fill`, `strokeWidth`, `dash`, `opacity`, `fillOpacity`, `strokeOpacity` | Constant paint; `stroke` and `fill` win over `color`. `opacity` is the whole mark's. |
-| `dodge` | Series side by side within each band (bars by default; points, lines, areas, error bars with `true`). |
+| `dodge` | Where a mark stands in each band of a category axis beside the other marks there ([Marks sharing a band](#marks-sharing-a-band)): `true`, its series side by side in a slot of its own (bars and box plots by default; points, lines, areas, and error bars with `true` stand on the bars whose series they describe); `false`, over the whole band, taking no slot; `{ group }` (Python `{"group": name}`), in one slot with the marks naming that group. |
 | `stack` | Series piled up at each position: bars, areas, and histograms. |
 | `id` | A name other marks and events refer to. |
 | `itemKey` | A category, number, or time field naming each row's item, on marks whose items are rows (lines, areas, bars, points, rugs, error bars, candlesticks, rules, regions, and text over tables, map layers, 3D points and lines, custom marks) ([Item keys](#item-keys)). Python: `item_key`. |
@@ -129,8 +129,8 @@ hg.line(casts, x="temperature", y="depth", orient="y")
 - **Category positions.** On a category axis each row sits at its band's
   center and a series runs through the bands in order, whatever the row
   order, so a line follows a bar chart's months. With `dodge: true` and a
-  `series`, each series runs through its share of the bands, beside grouped
-  bars.
+  `series` (or several `y` fields), each series runs through its share of
+  the bands, on grouped bars split alike ([Marks sharing a band](#marks-sharing-a-band)).
 - **Lines along y** are traced and reduced along y, use the left axis only,
   and default to `"nearest-y"` tooltips. Zooming y does not rescale x.
 - **Isolated rows.** A finite row with no finite neighbor is a dot as wide
@@ -315,7 +315,9 @@ hg.bar(sales, x="month", y="units", labels=hg.BarLabels(place=hg.LabelPlace(outs
 
 - **Grouping.** `series` stands bars side by side unless `dodge: false` or
   `stack`. When `series` is the band field itself, each bar takes the whole
-  band and categories keep their colors and legend entries.
+  band and categories keep their colors and legend entries. Bars of several
+  marks on one category axis stand side by side, as the series of one mark
+  do ([below](#marks-sharing-a-band)).
 - **Orientation.** A category `y` makes horizontal bars, which default to
   `"nearest-y"` tooltips. Categories on a y axis run top to bottom.
   `orient: "y"` stands bars on any y (a number or time field, such as
@@ -359,6 +361,53 @@ true }`, labels writing the value, alone or as a `{ value: true }` part,
 count through the values between ([counting
 labels](interaction.md#counting-labels)).
 
+### Marks sharing a band
+
+On a category axis, each mark that takes a slot stands in a share of every
+band beside the others: bars, box plots, boxen plots, and violins by
+default, and points, lines, areas, and error bars with `dodge`. A mark's
+series split its share by their values; a stack, a split violin, or a mark
+of one series fills it.
+
+```ts
+// Revenue on the left axis, orders on the right: two bars a month, side by side.
+bar(sales, { x: "month", y: "revenue" });
+bar(sales, { x: "month", y: "orders", axis: "right" });
+// Target and actual in one slot, the forecast beside them.
+bar(plan, { x: "month", y: "target", dodge: { group: "sales" }, fillOpacity: 0.4 });
+bar(plan, { x: "month", y: "actual", dodge: { group: "sales" }, width: { px: 8 } });
+bar(plan, { x: "month", y: "forecast" });
+// A total behind the grouped bars, over the whole band.
+bar(sales, { x: "month", y: "total", dodge: false, fillOpacity: 0.2 });
+```
+
+```python
+chart = hg.Chart(sales).bar("month", "revenue").bar("month", "orders", axis="right")
+chart.bar("month", "target", data=plan, dodge={"group": "sales"})
+```
+
+- **Shares.** Each mark takes a share of the band, in mark order; marks
+  naming one group (`dodge: { group }`) take one share together, their
+  series aligned by value, so target and actual of a region stand in one
+  slot. Two marks with the same `series` field still take a share each. A
+  mark of several value fields splits its share by field, in field order,
+  so a line of `["actual", "target"]` stands on a bar of those fields.
+- **Companions.** Points, lines, areas, and error bars with `dodge: true`
+  stand on the one mark splitting rows by their series field, slot for
+  slot, even with only some of its values. With no such mark (a
+  pointplot's points, intervals, and lines), they share one share; with
+  several, each takes its own, and naming a group says which.
+- **`dodge: false`** overlays the whole band and takes no share; its series
+  overlap.
+- **Visibility.** A share whose series are all hidden gives its room to the
+  others; a series with no row at a category leaves its slot empty there.
+- **Panels.** Each subplot shares its own bands, and facet panels share the
+  chart's, so a series keeps its slot in every panel. Marks sharing a band
+  are those on one category axis (or position scale of the chart's own),
+  whichever value axis they measure against.
+- Bars on number and time axes and histograms' bins keep their own groups
+  ([above](#bars)).
+
 ## Points
 
 ```ts
@@ -385,7 +434,7 @@ hg.scatter(tips, x="day", y="tip", swarm=True)
 | `fillOpacity` | A constant, or a field mapped from 0.15 to opaque. |
 | `symbol` | A shape (`"circle"`, `"square"`, `"triangle"`, `"diamond"`, `"cross"`, `"star"`, `"wye"`, `"triangle-down"`, `"x"`) or a category field through the `"symbol"` scale (the first eight by default). Every shape has the area of the circle of the same radius. A name that is both a shape and a field is refused; write `{ field }`. |
 | `stroke`, `strokeWidth` | Outlines: `stroke` alone is 1 pixel; `strokeWidth` alone uses the chart's background, keeping overlapping points apart. |
-| `dodge`, `jitter`, `swarm` | On a category axis: series side by side; spread across the band by `width` (0 to 1) using a hash of each row's identity and `seed`, so points stay put as the chart redraws and streams; or packed without overlap. |
+| `dodge`, `jitter`, `swarm` | On a category axis: series side by side, on the bars or box plots of their series field ([Marks sharing a band](#marks-sharing-a-band)); spread across the band (or the series' share of it) by `width` (0 to 1) using a hash of each row's identity and `seed`, so points stay put as the chart redraws and streams; or packed without overlap. |
 | `sampling: "pixel"` | Draw opaque points sharing a device pixel once (above 4,096 per series). |
 
 - **Category axes.** Points sit at their bands' centers. Rows without a

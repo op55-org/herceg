@@ -254,7 +254,7 @@ describe("automatic bar group clearance", () => {
       for (const [i, series] of record.series.entries()) {
         const g = shapes[i]!;
         expect(g.rects[2]).toBeCloseTo(0.6, 6);
-        expect(mark.placement(record.series, frame.x).width).toBeCloseTo(g.rects[2]!, 6);
+        expect(mark.placement(record.series, frame.x, frame).width).toBeCloseTo(g.rects[2]!, 6);
         const x = g.rects[8]! + g.rects[10]! / 2;
         const y = frame.y.map(2);
         expect(frame.x.map(1) + mark.displace(series, 2, frame)[0]).toBeCloseTo(x, 4);

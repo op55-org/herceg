@@ -50,11 +50,13 @@ from .common import (
     _NUMERIC,
     Clip,
     Dash,
+    Dodge,
     _check_method_options,
     _check_size,
     _clip,
     _colors,
     _dash,
+    _dodge,
     _entries,
     _finite,
     _flag,
@@ -118,7 +120,7 @@ def line(
     *,
     orient: Orient | None = None,
     series: str | Literal[False] | None = None,
-    dodge: bool = False,
+    dodge: Dodge = False,
     data: Any = None,
     color: str | None = None,
     stroke: str | None = None,
@@ -157,8 +159,9 @@ def line(
     ``orient="y"``, or a category ``y``, they run along y instead
     (depth profiles), with values in ``x``, and tooltips and the
     keyboard read them by y. On a category axis, ``dodge=True`` places
-    the series of a ``series`` column side by side in each band, as
-    grouped bars and dodged points are.
+    the series of a ``series`` column side by side in each band, on the
+    bars of that column, and ``dodge={"group": name}`` in the slot of the
+    marks naming that group.
 
     ``color`` is a CSS color, or a category column: a line per value
     (``series`` defaults to it; ``series=False`` keeps one line per value
@@ -188,7 +191,9 @@ def line(
     split = self._series_of(table, series, color, channels, stroke, "stroke", "line")
     values = y_spec if along == "x" else x_spec
     self._single_or_series(values, split, "line", inferred=series is None)
-    self._check_dodge(table, "line", dodge, along, x_spec if along == "x" else y_spec, split)
+    self._check_dodge(
+        table, "line", dodge, along, x_spec if along == "x" else y_spec, split, values
+    )
     positions = x_spec if along == "x" else y_spec
     style_spec = mark_style_spec(style, ("by", "marker"), "line")
     self._check_series_style(table, split, style_spec, "line", positions)
@@ -199,7 +204,7 @@ def line(
             "y": places.spec("y", y_spec),
             "orient": orient,
             "series": series,
-            "dodge": _flag(dodge, "line dodge") or None,
+            "dodge": _dodge(dodge, "line dodge") or None,
             "color": color,
             "stroke": stroke,
             "strokeWidth": pixels_option(stroke_width, "line stroke_width"),
@@ -248,7 +253,7 @@ def area(
     orient: Orient | None = None,
     series: str | Literal[False] | None = None,
     stack: AreaStack = False,
-    dodge: bool = False,
+    dodge: Dodge = False,
     data: Any = None,
     color: str | None = None,
     fill: str | None = None,
@@ -299,7 +304,8 @@ def area(
     at a series' ends shorten it, and a series it leaves out wholly is no
     layer (``where=hg.col("series").is_in(...)`` stacks some of a table's
     series). On a category axis, ``dodge=True``
-    places unstacked series side by side in each band.
+    places unstacked series side by side in each band, on the bars of
+    their column, and ``dodge={"group": name}`` in that group's slot.
 
     ``stack="fill"`` shows shares of each position's visible total.
     ``"center"`` centers raw thickness around zero; ``"wiggle"`` uses
@@ -394,7 +400,9 @@ def area(
             raise ChartError(
                 "area dodge: a stack's layers stand on each other; drop dodge or stack"
             )
-        self._check_dodge(table, "area", dodge, runs, x_spec if runs == "x" else y_spec, split)
+        self._check_dodge(
+            table, "area", dodge, runs, x_spec if runs == "x" else y_spec, split, values
+        )
     positions = x_spec if runs == "x" else y_spec
     style_spec = mark_style_spec(style, ("by", "marker"), "area")
     self._check_series_style(table, split, style_spec, "area", positions)
@@ -415,7 +423,7 @@ def area(
             "orient": orient,
             "series": series,
             "stack": _spec(stacking) if isinstance(stacking, Stack) else stack or None,
-            "dodge": _flag(dodge, "area dodge") or None,
+            "dodge": _dodge(dodge, "area dodge") or None,
             "color": color,
             "fill": fill,
             "fillOpacity": fraction_option(fill_opacity, "area fill_opacity"),
@@ -465,7 +473,7 @@ def bar(
     *,
     series: str | Literal[False] | None = None,
     stack: BarStack = False,
-    dodge: bool | None = None,
+    dodge: Dodge | None = None,
     data: Any = None,
     color: str | None = None,
     fill: str | None = None,
@@ -505,7 +513,10 @@ def bar(
     (``orient="y"`` stands them on a number or time ``y``, such as ranks).
     Several series (a ``series`` column's values, or several ``y``
     columns) stand side by side at each position, as grouped bars, unless
-    ``dodge=False`` overlaps them or ``stack`` piles them. A category
+    ``dodge=False`` overlaps them or ``stack`` piles them. Bars of several
+    marks on one category axis stand side by side too (the second on
+    ``axis="right"``, say); ``dodge={"group": name}`` puts marks naming one
+    group in one slot, and ``dodge=False`` overlays the whole band. A category
     column as ``color`` is the series column unless ``series`` says
     otherwise (``color="region"`` groups bars by region); with
     ``series=False`` it colors each bar and places nothing apart.
@@ -525,7 +536,8 @@ def bar(
     replaced data.
     """
     _check_stack(stack, "bar")
-    if dodge and stack:
+    grouped = isinstance(_dodge(dodge, "bar dodge"), dict)
+    if dodge is True and stack:
         raise ChartError("bar dodge: stacked bars pile up in one slot; drop dodge or stack")
     # A width's pixels at their own path, as the spec's validator says
     # (pixels of a column, or offset, `length_spec` refuses as no length).
@@ -613,6 +625,12 @@ def bar(
         xs = x
         ys = self._require_many(table, y, _NUMERIC, "bar y")
         self._single_or_series(ys, split, "bar", inferred=series is None)
+    position = cast(str, y if horizontal else xs)
+    if grouped and self._kind(table, position) != "category":
+        raise ChartError(
+            f'bar dodge["group"]: shares a slot in the bands of a category axis; '
+            f"column {position!r} holds {self._kind(table, position)} values"
+        )
     if stack == "fill":
         _check_stack_values(self._tables[table][1], xs if horizontal else ys, "bar")
     return self._add(
@@ -623,7 +641,7 @@ def bar(
             "y": places.spec("y", ys),
             "series": series,
             "stack": stack or None,
-            "dodge": _flag(dodge, "bar dodge"),
+            "dodge": _dodge(dodge, "bar dodge"),
             "color": color,
             "fill": fill,
             "fillOpacity": fraction_option(fill_opacity, "bar fill_opacity"),
@@ -910,7 +928,7 @@ def errorbar(
     y_error: str | None = None,
     series: str | None = None,
     color: str | None = None,
-    dodge: bool = False,
+    dodge: Dodge = False,
     data: Any = None,
     stroke: str | None = None,
     stroke_width: float | None = None,
@@ -939,6 +957,8 @@ def errorbar(
     column side by side in each category, as grouped bars are, so each
     interval stands on its bar. Error bars of the series column of the bars
     they stand on share the bars' colors, legend entries, and places.
+    ``dodge={"group": name}`` stands them in the slot of the marks naming
+    that group: beside a second bar mark, the bars they describe.
     ``item_key`` names a numeric, datetime, or category column whose value
     names each row's item, which selections and transitions follow across
     replaced data.
@@ -1003,8 +1023,8 @@ def errorbar(
         )
     self._require(table, series, ("category",), "errorbar series")
     split = self._color_series(table, series, color, "errorbar")
-    if dodge:
-        if split is None:
+    if _dodge(dodge, "errorbar dodge"):
+        if split is None and dodge is True:
             raise ChartError("errorbar dodge: places series side by side; give series")
         if self._kind(table, position) != "category":
             raise ChartError(
@@ -1024,7 +1044,7 @@ def errorbar(
             "yError": y_error,
             "series": series,
             "color": color,
-            "dodge": _flag(dodge, "errorbar dodge") or None,
+            "dodge": _dodge(dodge, "errorbar dodge") or None,
             "stroke": stroke,
             "strokeWidth": pixels_option(stroke_width, "errorbar stroke_width"),
             "cap": pixels_option(cap, "errorbar cap"),
@@ -1071,7 +1091,7 @@ def point(
     symbol: str | ChannelOption | None = None,
     encode: Encodings | Mapping[str, Any] | None = None,
     sampling: Literal["none", "pixel"] | None = None,
-    dodge: bool = False,
+    dodge: Dodge = False,
     jitter: float | Jitter | None = None,
     swarm: bool = False,
     label: str | Sequence[str | LabelPart] | None = None,
@@ -1117,7 +1137,8 @@ def point(
     ``Animation(values=True)`` is set.
 
     With a category ``x`` or ``y``, ``dodge=True`` places the series of a
-    ``series`` column side by side in each category, as grouped bars are,
+    ``series`` column side by side in each category, on the bars or box
+    plots of that column (``dodge={"group": name}``: in that group's slot),
     and ``jitter`` (a width from 0 to 1 of the band, or ``hg.Jitter``)
     spreads points across their band, by row and seed; ``swarm=True``
     instead packs them across it without overlap, in order of their
@@ -1232,11 +1253,11 @@ def point(
         raise ChartError("point swarm: places points itself; drop jitter or swarm")
     if swarm and sampling == "pixel":
         raise ChartError('point sampling: a swarm places every point; drop sampling="pixel"')
-    if dodge or spread is not None or swarm:
+    if _dodge(dodge, "point dodge") or spread is not None or swarm:
         option = "dodge" if dodge else "jitter" if spread is not None else "swarm"
         if (self._kind(table, x) == "category") == (self._kind(table, y) == "category"):
             raise ChartError(f"point {option}: needs exactly one category column, x or y")
-        if dodge and split is None:
+        if dodge is True and split is None:
             raise ChartError("point dodge: places series side by side; give series")
     return self._add(
         {
@@ -1258,7 +1279,7 @@ def point(
             "symbol": symbol_spec,
             "encode": encoded,
             "sampling": choice_option(sampling, ("none", "pixel"), "point sampling"),
-            "dodge": _flag(dodge, "point dodge") or None,
+            "dodge": _dodge(dodge, "point dodge") or None,
             "jitter": self._option("point jitter", spread._spec) if spread is not None else None,
             "swarm": swarm or None,
             "label": name_spec(label, "point"),
@@ -1491,22 +1512,22 @@ def _check_dodge(
     self,  # type: Chart
     table: int,
     mark: str,
-    dodge: bool,
+    dodge: Dodge,
     along: Orient,
     position: Any,
     series: str | None,
+    values: Any,
 ) -> None:
-    """Dodged lines and areas need a category position and a series column."""
-    if not isinstance(dodge, bool):
-        raise ChartError(f"{mark} dodge: expected True or False; received {shown(dodge)}")
-    if not dodge:
+    """Dodged lines and areas need a category position, and with
+    ``dodge=True`` a series column or several value columns."""
+    if not _dodge(dodge, f"{mark} dodge"):
         return
     if self._kind(table, position) != "category":
         raise ChartError(
             f"{mark} dodge: places series side by side in the bands of a category {along}; "
             f"give a category column as {along}, or drop dodge"
         )
-    if series is None:
+    if series is None and dodge is True and not (isinstance(values, list) and len(values) > 1):
         raise ChartError(f"{mark} dodge: places series side by side; give series")
 
 

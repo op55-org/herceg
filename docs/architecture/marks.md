@@ -408,15 +408,30 @@ numbers along it.
   permutation kept while the bands and rows are the same. The series is
   then sorted along its positions, so binary search, level of detail, and
   min/max indexes serve it.
+- **Band slots** (`marks/band-slots.ts`). Marks sharing a category axis
+  plan their slots together: each mark taking one says how (`Mark.dodging`:
+  the axis of its bands, owner or companion, its group, whether its series
+  split its share). Owners (bars, box plots, boxen plots, violins) take a
+  share of the band each in mark order, a named group one share, and
+  companions (dodged points, lines, areas, error bars) the share of the one
+  owner splitting rows by their series field, else one of their field's.
+  Within a share, series stand by their partition's values (the identity
+  scope of their series field), in mark then series order. The plan is
+  made once per `GroupSeries` (one per subplot and scene, which facet
+  panels share) and band scale, from visibility alone, never rows, and
+  looked up by mark and series key, so geometry, picking, inspection,
+  selections, labels, and the navigator read one panel's slots. Bars,
+  distributions, and error bars import the planner; lines, areas, and
+  points read it through the feature compiler (`CompiledFeatures.slot`),
+  which charts with dodged ones load, so a line chart carries none of it.
+  Bars on number and time axes and histograms split their own positions
+  (`BandShares`).
 - **Dodge and jitter.** Points, error bars, lines, and areas spread series
-  across each band with grouped bars' arithmetic; jitter uses a hash of the
-  row's identity and a seed, so placement survives redraws and drops. A
-  dodged line is traced on a frame whose position scale is shifted by its
-  slot, in pixels. Marks record each series' slot (`BandShares`), and
-  picking and inspection read the same slots (`displace`,
-  `maxDisplacement`). Marks of a legend group take slots from the group's
-  roster (`Frame.groups`), so grouped bars, boxes, violins, and dodged
-  points stand alike when one lacks a name.
+  across their share of each band; jitter uses a hash of the row's
+  identity and a seed, so placement survives redraws and drops. A dodged
+  line is traced on a frame whose position scale is shifted by its slot,
+  in pixels. Picking and inspection read the same slots (`displace`,
+  `maxDisplacement`).
 - **Swarms** (`marks/swarm.ts`) lay points out per panel in pixels, low
   value to high, each at the free offset nearest the center: placed points
   within reach block spans of offsets, both ends sorted and swept. A point

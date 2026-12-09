@@ -22,6 +22,7 @@ import type { Breaks } from "../lod/m4.ts";
 import type { RangeIndex } from "../lod/minmax-index.ts";
 import type { PointSink, Polyline } from "../lod/polyline.ts";
 import type { CustomSeries } from "../marks/custom.ts";
+import type { Slot } from "../marks/dodge.ts";
 import type { ContentWriter } from "../marks/features/content.ts";
 import type { itemLegends } from "../marks/features/item-legends.ts";
 import type { displayedContent } from "../marks/features/label-displays.ts";
@@ -179,6 +180,13 @@ export interface CompiledFeatures {
   labelLooks(mark: Mark, entries: LegendEntry[]): LegendEntry[];
   /** `frame` with the scales placing a mark's rows where `bound` binds them (marks/row-bindings.ts). */
   frame(frame: Frame, bound: RowBindings): Frame;
+  /**
+   * For a mark reading its slots here (dodged lines, areas, and points,
+   * `Dodging.lazy`), a series' slot in its bands as its panel's marks share
+   * them (marks/band-slots.ts), and its share of them in pixels.
+   */
+  slot(mark: Mark, s: Series, frame: Frame): Slot;
+  share(mark: Mark, s: Series, frame: Frame): { center: number; width: number };
   /**
    * Before each scene's series: the categorical scales' values, from every
    * mark's rows, `slot`, the chart's palette slot of an identity key (for
@@ -589,8 +597,9 @@ export function asksFeatures(
  * What of the feature code a configuration uses: the feature compiler and
  * the display code (2) where it gives field displays or names series by
  * parts; the compiler alone (1) for categorical scales, or marks whose
- * options need it (`Mark.featured`) or that place rows by coordinates
- * (`Mark.bound`); neither (0). Without them, such a configuration draws
+ * options need it (`Mark.featured`), that place rows by coordinates
+ * (`Mark.bound`), or that read their dodged slots through it
+ * (`Dodging.lazy`); neither (0). Without them, such a configuration draws
  * without its marks' features, so charts load them first and static
  * output brings them.
  */
@@ -606,6 +615,9 @@ export function needsFeatures(config: ChartConfig): 0 | 1 | 2 {
     // Scales of other names, and a position's with a range, which it refuses.
     Object.entries(config.scales ?? {}).some(
       ([name, scale]) => !/^(x|y|yRight)$/.test(name) || (!!scale && "range" in scale),
-    ) || config.marks.some((mark) => (mark as Mark).featured || (mark as Mark).bound)
+    ) ||
+    config.marks.some(
+      (mark) => (mark as Mark).featured || (mark as Mark).bound || (mark as Mark).dodging?.lazy,
+    )
   ) as 0 | 1;
 }

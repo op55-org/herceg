@@ -881,7 +881,7 @@ function barAnchor(
   const { horizontal, along, across, visible } = barAxes(mark, entry);
   const ends = visible.includes(s) ? mark.ends(s, row, along, across) : undefined;
   if (!ends) return undefined;
-  const { width, offset } = mark.placement(visible, along);
+  const { width, offset } = mark.placement(visible, along, entry.frame);
   const middle = ends.center + offset(s) + width / 2;
   return horizontal ? [ends.tip, middle] : [middle, ends.tip];
 }

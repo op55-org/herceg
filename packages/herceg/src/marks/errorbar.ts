@@ -4,13 +4,13 @@ import type { CategoryField, NumericField, PositionField, Schema, Table } from "
 import { segmentDrawing } from "../draw/segments.ts";
 import type { Breaks } from "../lod/m4.ts";
 import { clearDomain } from "../model/clearance.ts";
-import type { PositionScale } from "../scale/scale.ts";
 import type { Rect, SegmentGeometry } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
-import type { Clip, ErrorBarSpec, Frozen } from "../spec/spec.ts";
+import type { Clip, Dodge, ErrorBarSpec, Frozen } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
+import { bandShare } from "./band-slots.ts";
 import { colored } from "./colored.ts";
-import { BandShares } from "./dodge.ts";
+import { dodgeGroup } from "./dodge.ts";
 import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
 import type { CssColor, FieldCoordinate, ItemKeyed, SeriesName } from "./encoding.ts";
 import { definedFields } from "./line.ts";
@@ -24,6 +24,7 @@ import {
   CATEGORY,
   type ChartMark,
   checkItemKey,
+  type Dodging,
   type Frame,
   fieldBands,
   frozen,
@@ -75,10 +76,11 @@ interface ErrorBarStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
    */
   color?: CategoryField<S> | CssColor;
   /**
-   * With `series` and category positions: place the series side by side in
-   * each band, as grouped bars are, so each interval stands on its bar.
+   * On a category axis: `true`, with `series`, the series side by side in
+   * each band, on the bars (or box plots) splitting rows by that field;
+   * `{ group }`, in the slot of the marks naming that group (see `Dodge`).
    */
-  dodge?: boolean;
+  dodge?: Dodge;
   stroke?: string;
   strokeWidth?: number;
   /** Width of the caps at each end in pixels; 0 for none. Default 8. */
@@ -212,8 +214,7 @@ export class ErrorBarMark implements Mark<Frozen<ErrorBarSpec>> {
   readonly #split: SeriesSplitter;
   /** Ends computed from a center and an error, per table version. */
   readonly #computed = new TableCache<{ low: Float64Array; high: Float64Array }>();
-  /** With `dodge`, each series' share of the bands. */
-  readonly #shares: BandShares | undefined;
+  readonly dodging: Dodging | undefined;
 
   constructor(input: ErrorBarSpec, table: Table<Schema>, view?: RowView) {
     this.spec = frozen(colored(input, table, "stroke"));
@@ -255,15 +256,18 @@ export class ErrorBarMark implements Mark<Frozen<ErrorBarSpec>> {
     }
     if (spec.series !== undefined) requireField(table, spec.series, CATEGORY, "errorbar series");
     this.#categorical = table.kind(position) === "category";
+    const group = dodgeGroup(spec.dodge, "errorbar");
     if (spec.dodge) {
       if (!this.#categorical)
         throw new Error(
           `errorbar dodge: needs category positions; "${position}" is not a category field`,
         );
-      if (spec.series === undefined)
+      if (spec.series === undefined && group === undefined)
         throw new Error("errorbar dodge: places series side by side; give a series field");
-      this.#shares = new BandShares();
     }
+    this.dodging = spec.dodge
+      ? { along, owner: false, group, apart: spec.series !== undefined }
+      : undefined;
     this.tooltip = horizontal ? "y" : "x";
     // Caps reach half their width past each position, along the position axis.
     const half = (spec.cap ?? CAP) / 2;
@@ -371,10 +375,9 @@ export class ErrorBarMark implements Mark<Frozen<ErrorBarSpec>> {
     const across = horizontal ? frame.x : frame.y;
     const half = (this.spec.cap ?? CAP) / 2;
     const out: SegmentGeometry[] = [];
-    this.#shares?.split(series, frame, true);
     for (const s of series) {
       if (frame.hidden.has(s.key)) continue;
-      const shift = this.shift(s, along);
+      const shift = this.shift(s, frame);
       const [start, end] = horizontal
         ? [0, s.length]
         : visibleRange(s, along.domain[0], along.domain[1]);
@@ -471,7 +474,7 @@ export class ErrorBarMark implements Mark<Frozen<ErrorBarSpec>> {
     let bestAt = [-1, -1, -1];
     series.forEach((s, i) => {
       const { positions, lows, highs } = columns(s, horizontal);
-      const shift = this.shift(s, along);
+      const shift = this.shift(s, frame);
       const places = s.places?.[horizontal ? "y" : "x"];
       // The positions geometry draws, for picking: vertical intervals in view and beside it.
       const [start, end] =
@@ -539,13 +542,15 @@ export class ErrorBarMark implements Mark<Frozen<ErrorBarSpec>> {
 
   /** Where a row is drawn, from where its values place it: dodged within its band. */
   displace(s: Series, _row: number, frame: Frame): readonly [number, number] {
-    const shift = this.shift(s, this.horizontal ? frame.y : frame.x);
+    const shift = this.shift(s, frame);
     return this.horizontal ? [0, shift] : [shift, 0];
   }
 
   /** How far a series stands from its bands' centers along the position axis, in pixels. */
-  shift(s: Series, along: PositionScale): number {
-    return this.#shares ? this.#shares.of(s, along.bandwidth ?? 0).center : 0;
+  shift(s: Series, frame: Frame): number {
+    return this.dodging
+      ? bandShare(this, s, frame, frame[this.dodging.along].bandwidth ?? 0).center
+      : 0;
   }
 
   /**

@@ -244,21 +244,21 @@ export const Pie = /* @__PURE__ */ markComponent(
 export const BoxPlot = /* @__PURE__ */ markComponent(
   "BoxPlot",
   ({ data, ...options }: WithRows<BoxPlotOptions<Schema>, Schema>) => boxplot(data, options),
-  ["notch", "outliers", "pick", "inspect"],
+  ["notch", "outliers", "dodge", "pick", "inspect"],
 ) as unknown as <S extends Schema>(props: WithRows<BoxPlotOptions<S>, S>) => null;
 
 /** Letter-value plots: a category field on `x` or `y` and the values on the other. */
 export const Boxen = /* @__PURE__ */ markComponent(
   "Boxen",
   ({ data, ...options }: WithRows<BoxenOptions<Schema>, Schema>) => boxen(data, options),
-  ["outliers", "pick", "inspect"],
+  ["outliers", "dodge", "pick", "inspect"],
 ) as unknown as <S extends Schema>(props: WithRows<BoxenOptions<S>, S>) => null;
 
 /** Violins: a category field on `x` or `y` and the values on the other. */
 export const Violin = /* @__PURE__ */ markComponent(
   "Violin",
   ({ data, ...options }: WithRows<ViolinOptions<Schema>, Schema>) => violin(data, options),
-  ["split", "pick", "inspect"],
+  ["split", "dodge", "pick", "inspect"],
 ) as unknown as <S extends Schema>(props: WithRows<ViolinOptions<S>, S>) => null;
 
 /** A treemap of a tree given by `path` fields, or `node` and `parent`; it has its chart, each facet panel, or its `panel` to itself. */

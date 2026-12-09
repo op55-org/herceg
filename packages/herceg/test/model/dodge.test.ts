@@ -13,13 +13,19 @@ import { point } from "../../src/marks/point.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
+import { staticCompilers } from "../../src/render/compilers.ts";
 import type { PointGeometry, RectGeometry, Scene, SegmentGeometry } from "../../src/scene/scene.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
 import { positionOf } from "../helpers/keyboard.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 
 function build(config: ChartConfig) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
+  // Dodged points and lines read their slots through the compilers charts load for them.
+  const model = new ChartModel(
+    { locale: "en-US", timeZone: "UTC", ...config },
+    undefined,
+    staticCompilers(),
+  );
   model.setSize(600, 300, 1);
   return model;
 }

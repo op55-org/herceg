@@ -3259,6 +3259,63 @@ def test_points_dodge_and_jitter_in_category_bands():
         hg.Chart(rows).errorbar(x="tip", y1="tip", y2="tip", series="sex", dodge=True)
 
 
+@pytest.mark.contract("bar.dodge.python")
+def test_marks_share_a_category_band_and_dodge_round_trips():
+    # Two bar marks on one band, the second on the right axis, stand side by side.
+    one = {"x": ["A"], "v": [10.0]}
+    novi = hg.Chart(width=480, height=300).bar(x="x", y="v", data=one)
+    novi = novi.bar(x="x", y="v", data={"x": ["A"], "v": [20.0]}, axis="right")
+    paths = re.findall(r'<path d="M([\d.]+) [^"]*" fill="(#[0-9a-f]{6})"', novi.to_svg())
+    lefts = {color: float(x) for x, color in paths}
+    assert len(lefts) == 2 and abs(lefts["#3266d6"] - lefts["#ec6a2c"]) > 50
+    # Groups and overlays travel in the spec as written.
+    rows = {"month": ["Jan", "Feb"], "target": [4.0, 6.0], "actual": [3.0, 5.0], "lo": [2.0, 4.0]}
+    chart = (
+        hg.Chart(rows)
+        .bar(x="month", y="target", dodge={"group": "sales"})
+        .bar(x="month", y="actual", dodge={"group": "sales"})
+        .bar(x="month", y="lo", dodge=False)
+        .errorbar(x="month", y1="lo", y2="actual", dodge={"group": "sales"})
+        .boxplot(x="month", y="actual", dodge={"group": "sales"})
+    )
+    spec, _ = chart.to_spec()
+    assert [mark.get("dodge") for mark in spec["marks"]] == [
+        {"group": "sales"},
+        {"group": "sales"},
+        False,
+        {"group": "sales"},
+        {"group": "sales"},
+    ]
+    assert json.loads(json.dumps(spec))["marks"][0]["dodge"] == {"group": "sales"}
+    assert "<path" in chart.to_svg()
+    # A line of several columns splits them apart as a bar of those columns does.
+    wide = hg.Chart(rows).bar(x="month", y=["target", "actual"])
+    wide = wide.line(x="month", y=["target", "actual"], dodge=True)
+    assert wide.to_spec()[0]["marks"][1]["dodge"] is True
+    with pytest.raises(ValueError, match="line dodge: places series side by side; give series"):
+        hg.Chart(rows).line(x="month", y="target", dodge=True)
+    with pytest.raises(
+        ValueError, match=r'bar dodge\["group"\]: expected a name, such as "sales"; received ""'
+    ):
+        hg.Chart(rows).bar(x="month", y="target", dodge={"group": ""})
+    with pytest.raises(ValueError, match=r'bar dodge: takes "group" alone; drop "by"'):
+        hg.Chart(rows).bar(x="month", y="target", dodge={"group": "a", "by": "b"})  # type: ignore[typeddict-unknown-key]
+    with pytest.raises(
+        ValueError, match=r'point dodge: expected True, False, or \{"group": name\}; received "a"'
+    ):
+        hg.Chart(rows).point(x="month", y="target", dodge="a")  # type: ignore[arg-type]
+    with pytest.raises(
+        ValueError,
+        match=r'bar dodge\["group"\]: shares a slot in the bands of a category axis; '
+        "column 'target' holds number values",
+    ):
+        hg.Chart(rows).bar(x="target", y="actual", dodge={"group": "a"})
+    with pytest.raises(ValueError, match="bar dodge: stacked bars pile up in one slot"):
+        hg.Chart(rows).bar(x="month", y="target", stack=True, dodge=True)
+    stacked = hg.Chart(rows).bar(x="month", y="target", stack=True, dodge={"group": "a"})
+    assert stacked.to_spec()[0]["marks"][0]["dodge"] == {"group": "a"}
+
+
 def test_rug_has_one_axis_and_styles_per_observation():
     spec, _ = (
         hg.Chart(DATA)

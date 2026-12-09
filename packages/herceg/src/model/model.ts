@@ -47,6 +47,7 @@ import {
   type ChartMark,
   checkOption,
   type Frame,
+  type GroupSeries,
   keepsMissing,
   keyOwner,
   type Mark,
@@ -1919,15 +1920,24 @@ export class ChartModel {
         clearDomain: mark.clearDomain ?? features?.clearDomain,
       };
     };
-    // One visibility snapshot and roster per panel for fitting and the frame it draws.
+    // One visibility snapshot per panel, and what its marks share their
+    // bands among (one per subplot), for fitting and the frames it draws.
     const hidden = this.hidden.snapshot();
-    const groupSeries: NonNullable<Frame["groupSeries"]> = [base, hidden];
-    const groupSources = new Map<string, NonNullable<Frame["groupSeries"]>>();
+    const snapshots = new Map<string, ReadonlySet<string>>();
     for (const key of this.hidden.panels.keys())
-      groupSources.set(key, [base, config.panels?.snapshot(this.hidden, key) ?? hidden]);
-    const groupsIn = (key = ""): NonNullable<Frame["groupSeries"]> =>
-      groupSources.get(key) ?? groupSeries;
-    const isHidden = (mark: Mark, s: Series) => groupsIn(mark.spec.panel)[1].has(s.key);
+      snapshots.set(key, config.panels?.snapshot(this.hidden, key) ?? hidden);
+    const hiddenIn = (key = "") => snapshots.get(key) ?? hidden;
+    const groupSources = new Map<string | undefined, GroupSeries>();
+    const groupsIn = (key?: string): GroupSeries => {
+      const panel = config.panels ? key : undefined;
+      let made = groupSources.get(panel);
+      if (!made) {
+        made = { series: base, hidden: hiddenIn(panel), shared: hidden, panel, scopeOf: keyPrefix };
+        groupSources.set(panel, made);
+      }
+      return made;
+    };
+    const isHidden = (mark: Mark, s: Series) => hiddenIn(mark.spec.panel).has(s.key);
     // Automatic padding: room at each end for what marks draw past their
     // data there (glyphs at both, bar labels at ends away from zero, on log
     // axes the high end), the most any mark asks, by the solver they carry.
@@ -3109,7 +3119,7 @@ export class ChartModel {
           read: styles.read,
           locale,
           measure,
-          hidden: groupsIn(key)[1],
+          hidden: hiddenIn(key),
           color: this.#itemColor,
           surface: plotSurface(paint?.fill),
           features: this.#featured,
@@ -3196,7 +3206,7 @@ export class ChartModel {
 
       const plotPaint = styles.plot(i);
       const panelGroups = groupsIn(key);
-      const panelHidden = panelGroups[1];
+      const panelHidden = panelGroups.hidden;
       const frame: Frame = {
         x,
         y: yAt.scale,
@@ -3227,8 +3237,9 @@ export class ChartModel {
       const rightFrame: Frame | undefined = rightAt && { ...frame, y: rightAt.scale };
       const frameOf = (mark: Mark) => {
         let own = (sideOf(mark) === "right" && rightFrame) || frame;
-        // Marks of every panel follow the chart's visibility, which panels' legends leave alone.
-        if (mark.spec.panel === "*") own = { ...own, hidden, groupSeries };
+        // Marks of every panel follow the chart's visibility, which panels'
+        // legends leave alone, and share the panel's bands.
+        if (mark.spec.panel === "*") own = { ...own, hidden };
         // Marks placing rows in a frame or on a scale of the chart's own draw with those scales.
         if (mark.bound) own = this.#featured?.frame(own, mark.bound) ?? own;
         // GPU clouds are drawn over the plot only: marks it does not cut place points on the CPU.

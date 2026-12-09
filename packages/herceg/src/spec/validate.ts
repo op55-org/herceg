@@ -239,6 +239,16 @@ const fields: Check = (v, path) => {
 const boolean: Check = (v, path) => {
   if (typeof v !== "boolean") fail(path, "true or false", v);
 };
+/** Where a mark stands in the bands beside other marks: true, false, or `{ group }` (see `Dodge`). */
+const dodge: Check = (v, path) => {
+  if (typeof v === "boolean") return;
+  if (!isRecord(v)) fail(path, "true, false, or { group }", v);
+  checkProperties(v, path, ["group"], {
+    group: (g, at) => {
+      if (typeof g !== "string" || g === "") fail(at, 'a name, such as "sales"', g);
+    },
+  });
+};
 const finite: Check = (v, path) => {
   if (typeof v !== "number" || !Number.isFinite(v)) fail(path, "a finite number", v);
 };
@@ -3069,7 +3079,7 @@ const MARKS: MarkChecks = {
       y: rowPositions,
       orient: oneOf("x", "y"),
       series: seriesField,
-      dodge: boolean,
+      dodge,
       stroke: string,
       strokeWidth: width,
       dash,
@@ -3102,7 +3112,7 @@ const MARKS: MarkChecks = {
       x2: rowPosition,
       orient: oneOf("x", "y"),
       series: seriesField,
-      dodge: boolean,
+      dodge,
       stack: (v, path) => {
         if (isRecord(v)) {
           properties(v, path, {
@@ -3251,7 +3261,7 @@ const MARKS: MarkChecks = {
             'expected true, false, or "fill"; use an area for "center" or "wiggle"',
           );
       },
-      dodge: boolean,
+      dodge,
       fill: string,
       fillOpacity: fraction,
       stroke: string,
@@ -3347,7 +3357,7 @@ const MARKS: MarkChecks = {
       encode: encodings(MARK_CHANNELS.point!.encode),
       sampling: oneOf("none", "pixel"),
       label: seriesName,
-      dodge: boolean,
+      dodge,
       jitter: (v, path) => {
         object(v, path);
         checkProperties(v as Record<string, unknown>, path, ["width"], {
@@ -3568,6 +3578,7 @@ const MARKS: MarkChecks = {
       notch: boolean,
       outliers: boolean,
       series: field,
+      dodge,
       fill: string,
       fillOpacity: fraction,
       label: seriesName,
@@ -3583,6 +3594,7 @@ const MARKS: MarkChecks = {
       x: field,
       y: field,
       series: field,
+      dodge,
       depth: (v, path) => {
         if (["tukey", "proportion", "trustworthy", "full"].includes(v as string)) return;
         if (typeof v !== "number" || !Number.isInteger(v) || v < 1)
@@ -3607,6 +3619,7 @@ const MARKS: MarkChecks = {
       x: field,
       y: field,
       series: field,
+      dodge,
       split: boolean,
       inner: oneOf("box", "quartiles", "none"),
       bandwidth: positive,
@@ -3704,7 +3717,7 @@ const MARKS: MarkChecks = {
       strokeWidth: width,
       cap: width,
       label: seriesName,
-      dodge: boolean,
+      dodge,
     },
   },
   geoshape: {

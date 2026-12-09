@@ -9,7 +9,7 @@ import inspect
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import is_dataclass
-from typing import TYPE_CHECKING, Any, Literal, ParamSpec, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Literal, ParamSpec, TypedDict, TypeVar, cast
 
 from .._data import listlike
 from .._encoding import dash_spec
@@ -20,6 +20,7 @@ from .._errors import (
     check_hints,
     hints_of,
     is_number,
+    keys_shown,
     listed,
     python_values,
     refusing,
@@ -373,6 +374,37 @@ def _midpoint(
 def _finite(value: Any) -> bool:
     """A real, finite number; booleans are not numbers here."""
     return is_number(value) and not isinstance(value, bool) and math.isfinite(value)
+
+
+class DodgeGroup(TypedDict):
+    """``dodge={"group": name}``: one slot in the bands of a category axis,
+    shared with the marks naming the same group."""
+
+    group: str
+
+
+#: Where a mark stands in the bands of a category axis beside other marks.
+Dodge = bool | DodgeGroup
+
+
+def _dodge(value: Any, role: str) -> bool | dict[str, str] | None:
+    """A mark's ``dodge`` as the spec takes it: True, False, or
+    ``{"group": name}``."""
+    if value is None or isinstance(value, bool):
+        return value
+    if not isinstance(value, Mapping):
+        raise ChartError(
+            f'{role}: expected True, False, or {{"group": name}}; received {shown(value)}'
+        )
+    unknown = set(value) - {"group"}
+    if unknown:
+        raise ChartError(f'{role}: takes "group" alone; drop {keys_shown(unknown)}')
+    group = value.get("group")
+    if not isinstance(group, str) or not group:
+        raise ChartError(
+            f'{role}["group"]: expected a name, such as "sales"; received {shown(group)}'
+        )
+    return {"group": group}
 
 
 def _flag(value: Any, role: str) -> bool | None:

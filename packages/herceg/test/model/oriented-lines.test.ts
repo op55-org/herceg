@@ -25,7 +25,12 @@ import { panelSeries, xScale, yScale } from "../helpers/scales.ts";
 import { setViewport } from "../helpers/views.ts";
 
 function build(config: ChartConfig, width = 600, height = 300) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
+  // Dodged points and lines read their slots through the compilers charts load for them.
+  const model = new ChartModel(
+    { locale: "en-US", timeZone: "UTC", ...config },
+    undefined,
+    staticCompilers(),
+  );
   model.setSize(width, height, 1);
   return { model, scene: model.scene(estimateText) };
 }
