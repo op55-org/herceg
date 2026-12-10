@@ -691,6 +691,70 @@
         "describes": ["6 candles", "1", "50"]
       }
     },
+    "waterfall": {
+      "table": "samples",
+      "mark": {
+        "type": "waterfall",
+        "x": "x",
+        "y": "y"
+      },
+      "selection": {
+        "y": [0, 40],
+        "click": [3, 20],
+        "rows": {
+          "brush-x": [2, 3],
+          "brush-y": [0, 1, 2, 3],
+          "brush-xy": [2, 3],
+          "lasso": [2, 3],
+          "click": [3]
+        },
+        "highlight": {
+          "on": [3, 20],
+          "off": [4, 45]
+        }
+      },
+      "reading": {
+        "points": [["y", 3, "+20 · total 29"]],
+        "fields": [["note", "four"]],
+        "keys": ["y: +2 · total 2 at 0", "+4 · total 6 at 1"],
+        "describes": ["6 steps", "opening at 0", "closing at 99"]
+      }
+    },
+    "waterfall-y": {
+      "table": "samples",
+      "mark": {
+        "type": "waterfall",
+        "x": "y",
+        "y": "x",
+        "orient": "y"
+      },
+      "selection": {
+        "x": [0, 40],
+        "y": [1.5, 3.5],
+        "click": [20, 3],
+        "rows": {
+          "brush-x": [0, 1, 2, 3],
+          "brush-y": [2, 3],
+          "brush-xy": [2, 3],
+          "lasso": [2, 3],
+          "click": [3]
+        },
+        "highlight": {
+          "on": [20, 3],
+          "off": [45, 4]
+        }
+      },
+      "reading": {
+        "at": [20, 3],
+        "points": [["y", 3, "+20 · total 29"]],
+        "fields": [["note", "four"]],
+        "keys": ["y: +2 · total 2 at 0", "+4 · total 6 at 1"],
+        "describes": ["6 steps", "opening at 0", "closing at 99"]
+      },
+      "lifecycle": {
+        "cursor": "y"
+      }
+    },
     "heatmap": {
       "table": "samples",
       "mark": {

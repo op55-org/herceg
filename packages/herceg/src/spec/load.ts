@@ -14,6 +14,7 @@ import { NETWORKS } from "./families/networks.ts";
 import { SERIES } from "./families/series.ts";
 import { SHAPES } from "./families/shapes.ts";
 import { THREE_D } from "./families/three-d.ts";
+import { WATERFALL } from "./families/waterfall.ts";
 import * as panels from "./features/panels.ts";
 import * as selection from "./features/selection.ts";
 import * as tables from "./features/tables.ts";
@@ -38,6 +39,7 @@ const MARKS: AllMarks = {
   ...NETWORKS,
   ...MAPS,
   ...THREE_D,
+  ...WATERFALL,
 };
 
 const ALL: LoadKit = {

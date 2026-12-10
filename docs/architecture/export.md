@@ -365,6 +365,7 @@ and imports the rest as a spec names them:
 | `matrix` | heatmap, contour, dendrogram | one of its marks |
 | `layouts` | pie, funnel, gauge, radar, treemap, sunburst, sankey | one of its marks |
 | `networks`, `maps`, `three-d` | graph; geoshape, geopoint; point3d, line3d, surface | one of their marks |
+| `waterfall` | waterfall | a waterfall mark |
 | `tables` | views, derived tables, groups, totals | a data entry with `source` |
 | `selection` | selection stores, row-selection bindings | `rowSelection`, or a view's `selection` |
 | `lineage` | the lineage reader | `rowSelection` with a derived, groups, or totals entry, or a given table that records contributors |

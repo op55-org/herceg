@@ -139,6 +139,7 @@ import {
   type ViewLimitsSpec,
   type ViewSelectionSpec,
   type ViewSpec,
+  type WaterfallLabelsSpec,
   type WrappedFacetSpec,
   type XAxisSpec,
 } from "./spec.ts";
@@ -3699,6 +3700,32 @@ const MARKS: MarkChecks = {
       label: string,
     },
   },
+  waterfall: {
+    required: ["x", "y"],
+    checks: {
+      itemKey: field,
+      tooltip,
+      ...placement,
+      ...looks,
+      legend: legended,
+      x: field,
+      y: field,
+      orient: oneOf("x", "y"),
+      measure: field,
+      rise: string,
+      fall: string,
+      totalColor: string,
+      connectors: boolean,
+      labels: (v, path) => {
+        if (typeof v === "boolean") return;
+        object(v, path);
+        properties(v as Record<string, unknown>, path, {
+          value: oneOf("step", "total", "both"),
+        } satisfies ChecksOf<WaterfallLabelsSpec>);
+      },
+      label: string,
+    },
+  },
   rug: {
     required: [],
     checks: {
@@ -4145,6 +4172,14 @@ const SUMMARIES: Record<string, string> = {
   contour: "a contour's bands summarize its grid",
 };
 
+/** Options of bars a waterfall refuses, with what to do instead (as marks/waterfall.ts refuses them). */
+const WATERFALL_REFUSALS: Record<string, string> = {
+  series:
+    "a waterfall carries one balance across positions; remove series, or facet the chart to draw one waterfall per group",
+  stack: "a waterfall carries one balance across positions; remove stack, or use a bar mark",
+  dodge: "a waterfall stands alone in its slot of each band; remove dodge",
+};
+
 /**
  * Refuses what a log ramp cannot place: a domain, midpoint, or contour
  * threshold at or below zero.
@@ -4206,6 +4241,9 @@ const mark: Check = (v, path) => {
     spec.label.place.room !== undefined
   )
     throw refusal(`${path}.label.place.room`, VERTICAL_ROOM);
+  if (spec.type === "waterfall")
+    for (const [name, problem] of Object.entries(WATERFALL_REFUSALS))
+      if (spec[name] !== undefined) throw refusal(`${path}.${name}`, problem, "unsupported");
   properties(spec, path, checks, ["type"]);
   if (spec.type === "dendrogram" && spec.axis !== undefined)
     throw refusal(

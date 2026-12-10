@@ -345,7 +345,8 @@ draws them.
   entries, and hidden state are shared.
 - **Stacked bars and areas** resolve unstacked, then stack per panel
   (`stackPanels`) into shared table-sized arrays the panels' disjoint rows
-  fill.
+  fill. Waterfalls carry their running total per panel the same way, each
+  panel a waterfall of its own.
 - **Summaries** (histograms, box plots, boxen, violins, contours) split
   before they combine: the splitter hands each panel its rows
   (`Mark.summarizePanels`, one partition per table version) with the x

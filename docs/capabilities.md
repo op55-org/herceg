@@ -14,7 +14,7 @@ between TypeScript, Python, and the adapters, and why.
 - ✗1 refused: asking for it fails with note 1's message, which names an alternative tested to work.
 - ·2 not applicable, for note 2's reason.
 
-Of 2182 cells: 1646 proved to work, 0 supported but not yet proved, 356 refused, and 180 not applicable.
+Of 2286 cells: 1736 proved to work, 0 supported but not yet proved, 360 refused, and 190 not applicable.
 
 [By mark](#by-mark) · [Placement](#placement) · [Selection](#selection) · [Events](#events) · [Legends](#legends) · [Reading](#reading) · [Rendering](#rendering) · [Lifecycle](#lifecycle) · [Export](#export) · [Integration](#integration) · [Express recipes](#express-recipes) · [Interaction in panels](#interaction-in-panels) · [GPU paths](#gpu-paths)
 
@@ -37,6 +37,8 @@ Of 2182 cells: 1646 proved to work, 0 supported but not yet proved, 356 refused,
 | rug | 45 | 0 | 6 | 1 |
 | errorbar | 48 | 0 | 3 | 1 |
 | candlestick | 47 | 0 | 2 | 3 |
+| waterfall | 45 | 0 | 2 | 5 |
+| waterfall along y | 45 | 0 | 2 | 5 |
 | heatmap | 46 | 0 | 2 | 4 |
 | calendar heatmap | 46 | 0 | 2 | 4 |
 | contour | 41 | 0 | 7 | 4 |
@@ -89,6 +91,8 @@ Of 2182 cells: 1646 proved to work, 0 supported but not yet proved, 356 refused,
 | rug | ✓ | ✓ | ✗1 | ✓ | ✓ | ✓ |
 | errorbar | ✓ | ✓ | ✗1 | ✓ | ✓ | ✓ |
 | candlestick | ✓ | ✓ | ✗1 | ✓ | ✓ | ✓ |
+| waterfall | ✓ | ✓ | ✗1 | ✓ | ✓ | ✓ |
+| waterfall along y | ✓ | ✓ | ✗1 | ✓ | ✓ | ✓ |
 | heatmap | ✓ | ✓ | ✗1 | ✓ | ✓ | ✓ |
 | calendar heatmap | ✓ | ✓ | ✗1 | ✓ | ✓ | ✓ |
 | contour | ✓ | ✓ | ✗1 | ✓ | ✓ | ✓ |
@@ -152,6 +156,8 @@ Of 2182 cells: 1646 proved to work, 0 supported but not yet proved, 356 refused,
 | rug | ✓ | ✓ | ✓ | ✓ | ✓ | ✗8 | ✗8 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | errorbar | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | candlestick | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| waterfall | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| waterfall along y | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | heatmap | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | calendar heatmap | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | contour | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗7 | ✗9 | ✓ | ✓ | ✓ | ✗10 |
@@ -224,6 +230,8 @@ Of 2182 cells: 1646 proved to work, 0 supported but not yet proved, 356 refused,
 | rug | ✓ | ✓ | ·25 | ✗26 |
 | errorbar | ✓ | ✓ | ·25 | ✗26 |
 | candlestick | ✓ | ✓ | ·25 | ✗26 |
+| waterfall | ✓ | ✓ | ·25 | ✗26 |
+| waterfall along y | ✓ | ✓ | ·25 | ✗26 |
 | heatmap | ✓ | ✓ | ·25 | ✗26 |
 | calendar heatmap | ✓ | ✓ | ·25 | ✗26 |
 | contour | ✓ | ✓ | ·25 | ✗26 |
@@ -286,69 +294,74 @@ Of 2182 cells: 1646 proved to work, 0 supported but not yet proved, 356 refused,
 | rug | ✓ | ✗35 | ✓ | ✓ | ✓ |
 | errorbar | ✓ | ✗35 | ✓ | ✓ | ✓ |
 | candlestick | ·38 | ·39 | ✓ | ✓ | ✓ |
-| heatmap | ·40 | ✓ | ✓ | ·41 | ·41 |
-| calendar heatmap | ·42 | ✓ | ✓ | ·43 | ·43 |
-| contour | ·44 | ✓ | ✓ | ·45 | ·45 |
-| dendrogram | ·46 | ·47 | ✓ | ·48 | ·48 |
-| rule (constant) | ·49 | ·50 | ✓ | ✓ | ✓ |
-| rules of a table | ·51 | ·52 | ✓ | ✓ | ✓ |
-| region (constant) | ·53 | ·54 | ✓ | ✓ | ✓ |
-| regions of a table | ·55 | ·56 | ✓ | ✓ | ✓ |
-| text (constant) | ·57 | ·58 | ✓ | ✓ | ✓ |
-| text of a table | ·59 | ·60 | ✓ | ✓ | ✓ |
+| waterfall | ·40 | ·41 | ✓ | ·42 | ·42 |
+| waterfall along y | ·40 | ·41 | ✓ | ·42 | ·42 |
+| heatmap | ·43 | ✓ | ✓ | ·44 | ·44 |
+| calendar heatmap | ·45 | ✓ | ✓ | ·46 | ·46 |
+| contour | ·47 | ✓ | ✓ | ·48 | ·48 |
+| dendrogram | ·49 | ·50 | ✓ | ·51 | ·51 |
+| rule (constant) | ·52 | ·53 | ✓ | ✓ | ✓ |
+| rules of a table | ·54 | ·55 | ✓ | ✓ | ✓ |
+| region (constant) | ·56 | ·57 | ✓ | ✓ | ✓ |
+| regions of a table | ·58 | ·59 | ✓ | ✓ | ✓ |
+| text (constant) | ·60 | ·61 | ✓ | ✓ | ✓ |
+| text of a table | ·62 | ·63 | ✓ | ✓ | ✓ |
 | segment | ✓ | ✗35 | ✓ | ✓ | ✓ |
-| custom | ✓ | ·61 | ✓ | ✓ | ✓ |
+| custom | ✓ | ·64 | ✓ | ✓ | ✓ |
 | pie | ✓ | ✗35 | ✓ | ✓ | ✓ |
-| treemap | ✓ | ✗62 | ✓ | ✓ | ✓ |
-| sunburst | ✓ | ✗62 | ✓ | ✓ | ✓ |
-| gauge | ·63 | ·64 | ✓ | ·65 | ·65 |
-| funnel | ✓ | ·66 | ✓ | ✓ | ✓ |
+| treemap | ✓ | ✗65 | ✓ | ✓ | ✓ |
+| sunburst | ✓ | ✗65 | ✓ | ✓ | ✓ |
+| gauge | ·66 | ·67 | ✓ | ·68 | ·68 |
+| funnel | ✓ | ·69 | ✓ | ✓ | ✓ |
 | radar | ✓ | ✗35 | ✓ | ✓ | ✓ |
-| sankey | ·67 | ·68 | ✓ | ·69 | ·69 |
+| sankey | ·70 | ·71 | ✓ | ·72 | ·72 |
 | graph (network) | ✓ | ✗35 | ✓ | ✓ | ✓ |
 | geoshape | ✓ | ✓ | ✓ | ✓ | ✓ |
 | geopoint | ✓ | ✓ | ✓ | ✓ | ✓ |
 | point3d | ✓ | ✓ | ✓ | ✓ | ✓ |
 | line3d | ✓ | ✗35 | ✓ | ✓ | ✓ |
-| surface | ·70 | ✓ | ✓ | ·71 | ·71 |
+| surface | ·73 | ✓ | ✓ | ·74 | ·74 |
 
 - ✗35 Refused: `line "m" color.field: field "y" holds numbers, and fields give it no colors; name a channel scale (a scale of the chart's with a range), take its values as colors (scale: { type: "identity" }), or give fields.y thresholds or mappings with colors` (for line). Instead: Color it by a category field, which the legend lists.
 - ·36 Not applicable: A 2D histogram colors its cells by count, on a continuous scale: a colorbar shows it.
 - ·37 Not applicable: A 2D histogram colors its cells by count, on a continuous scale: its colorbar hides nothing.
 - ·38 Not applicable: Candlesticks color by rise and fall, not by a category.
 - ·39 Not applicable: Candlesticks color by rise and fall (rise, fall), of no field.
-- ·40 Not applicable: A heatmap colors its cells by value, on a continuous scale: a colorbar shows it.
-- ·41 Not applicable: A heatmap colors its cells by value, on a continuous scale: its colorbar hides nothing.
-- ·42 Not applicable: A calendar heatmap colors its days by value, on a continuous scale: a colorbar shows it.
-- ·43 Not applicable: A calendar heatmap colors its days by value, on a continuous scale: its colorbar hides nothing.
-- ·44 Not applicable: Contours color their bands by value, on a continuous scale: a colorbar shows it.
-- ·45 Not applicable: Contours color their bands by value, on a continuous scale: their colorbar hides nothing.
-- ·46 Not applicable: A dendrogram draws merges of one color, of no category.
-- ·47 Not applicable: A dendrogram draws merges of one color (stroke), of no field.
-- ·48 Not applicable: A dendrogram is listed in no legend: it draws merges of one color, of no category.
-- ·49 Not applicable: A constant rule draws one line of no category.
-- ·50 Not applicable: A constant rule paints the color it is given (stroke), of no field.
-- ·51 Not applicable: Rules of a table draw in one color, of no category.
-- ·52 Not applicable: Rules paint the color they are given (stroke): annotations mark places, and encode no field in color.
-- ·53 Not applicable: A constant region draws one area of no category.
-- ·54 Not applicable: A constant region paints the color it is given (fill), of no field.
-- ·55 Not applicable: Regions of a table draw in one color, of no category.
-- ·56 Not applicable: Regions paint the color they are given (fill): annotations mark places, and encode no field in color.
-- ·57 Not applicable: Constant text draws one label of no category.
-- ·58 Not applicable: Constant text paints the color it is given (fill), of no field.
-- ·59 Not applicable: Text of a table draws in one color, of no category.
-- ·60 Not applicable: Text paints the color it is given (fill): annotations mark places, and encode no field in color.
-- ·61 Not applicable: A custom mark's draw function paints it; the chart colors its series by category.
-- ✗62 Refused: `marks[0]: treemap color: "y" is not a field of the path; use one of kind, category` (for treemap). Instead: Color it by a level of its path, which the legend lists; fillOpacity { measure: "value" } shows each item's value.
-- ·63 Not applicable: A gauge draws one value, of no category.
-- ·64 Not applicable: A gauge draws one value, in the colors of its bands.
-- ·65 Not applicable: A gauge draws one value, listed in no legend.
-- ·66 Not applicable: A funnel colors its stages by their category (color), not by numbers.
-- ·67 Not applicable: A Sankey diagram labels its nodes in place and lists none in a legend; scales.color colors them by name.
-- ·68 Not applicable: A Sankey diagram colors its nodes by name, by no number field.
-- ·69 Not applicable: A Sankey diagram labels its nodes in place, and lists none in a legend.
-- ·70 Not applicable: A surface colors by height, on a continuous scale: a colorbar shows it.
-- ·71 Not applicable: A surface colors by height, on a continuous scale: its colorbar hides nothing.
+- ·40 Not applicable: Waterfalls color their steps by direction (rise, fall, totalColor), which a key of their own explains, not by a category.
+- ·41 Not applicable: Waterfalls color their steps by direction (rise, fall, totalColor), of no field.
+- ·42 Not applicable: Its key explains its colors: hiding a direction would misstate the balance carried, so the key hides nothing.
+- ·43 Not applicable: A heatmap colors its cells by value, on a continuous scale: a colorbar shows it.
+- ·44 Not applicable: A heatmap colors its cells by value, on a continuous scale: its colorbar hides nothing.
+- ·45 Not applicable: A calendar heatmap colors its days by value, on a continuous scale: a colorbar shows it.
+- ·46 Not applicable: A calendar heatmap colors its days by value, on a continuous scale: its colorbar hides nothing.
+- ·47 Not applicable: Contours color their bands by value, on a continuous scale: a colorbar shows it.
+- ·48 Not applicable: Contours color their bands by value, on a continuous scale: their colorbar hides nothing.
+- ·49 Not applicable: A dendrogram draws merges of one color, of no category.
+- ·50 Not applicable: A dendrogram draws merges of one color (stroke), of no field.
+- ·51 Not applicable: A dendrogram is listed in no legend: it draws merges of one color, of no category.
+- ·52 Not applicable: A constant rule draws one line of no category.
+- ·53 Not applicable: A constant rule paints the color it is given (stroke), of no field.
+- ·54 Not applicable: Rules of a table draw in one color, of no category.
+- ·55 Not applicable: Rules paint the color they are given (stroke): annotations mark places, and encode no field in color.
+- ·56 Not applicable: A constant region draws one area of no category.
+- ·57 Not applicable: A constant region paints the color it is given (fill), of no field.
+- ·58 Not applicable: Regions of a table draw in one color, of no category.
+- ·59 Not applicable: Regions paint the color they are given (fill): annotations mark places, and encode no field in color.
+- ·60 Not applicable: Constant text draws one label of no category.
+- ·61 Not applicable: Constant text paints the color it is given (fill), of no field.
+- ·62 Not applicable: Text of a table draws in one color, of no category.
+- ·63 Not applicable: Text paints the color it is given (fill): annotations mark places, and encode no field in color.
+- ·64 Not applicable: A custom mark's draw function paints it; the chart colors its series by category.
+- ✗65 Refused: `marks[0]: treemap color: "y" is not a field of the path; use one of kind, category` (for treemap). Instead: Color it by a level of its path, which the legend lists; fillOpacity { measure: "value" } shows each item's value.
+- ·66 Not applicable: A gauge draws one value, of no category.
+- ·67 Not applicable: A gauge draws one value, in the colors of its bands.
+- ·68 Not applicable: A gauge draws one value, listed in no legend.
+- ·69 Not applicable: A funnel colors its stages by their category (color), not by numbers.
+- ·70 Not applicable: A Sankey diagram labels its nodes in place and lists none in a legend; scales.color colors them by name.
+- ·71 Not applicable: A Sankey diagram colors its nodes by name, by no number field.
+- ·72 Not applicable: A Sankey diagram labels its nodes in place, and lists none in a legend.
+- ·73 Not applicable: A surface colors by height, on a continuous scale: a colorbar shows it.
+- ·74 Not applicable: A surface colors by height, on a continuous scale: its colorbar hides nothing.
 
 ## Reading
 
@@ -368,47 +381,49 @@ Of 2182 cells: 1646 proved to work, 0 supported but not yet proved, 356 refused,
 | bar | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | stacked bars | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | point | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| histogram | ✓ | ✓ | ✓ | ✗72 | ✓ | ✓ |
-| 2D histogram | ✓ | ✓ | ✓ | ✗72 | ✓ | ✓ |
-| boxplot | ✓ | ✓ | ✓ | ✗72 | ✓ | ✓ |
-| boxen | ✓ | ✓ | ✓ | ✗72 | ✓ | ✓ |
-| violin | ✓ | ✓ | ✓ | ✗72 | ✓ | ✓ |
+| histogram | ✓ | ✓ | ✓ | ✗75 | ✓ | ✓ |
+| 2D histogram | ✓ | ✓ | ✓ | ✗75 | ✓ | ✓ |
+| boxplot | ✓ | ✓ | ✓ | ✗75 | ✓ | ✓ |
+| boxen | ✓ | ✓ | ✓ | ✗75 | ✓ | ✓ |
+| violin | ✓ | ✓ | ✓ | ✗75 | ✓ | ✓ |
 | rug | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | errorbar | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | candlestick | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| waterfall | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| waterfall along y | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | heatmap | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | calendar heatmap | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| contour | ✓ | ✓ | ✓ | ✗72 | ✓ | ✓ |
-| dendrogram | ·73 | ·73 | ·73 | ·73 | ·73 | ✓ |
-| rule (constant) | ·74 | ·74 | ·74 | ·75 | ·74 | ✓ |
-| rules of a table | ·76 | ·76 | ·76 | ·76 | ·76 | ✓ |
-| region (constant) | ·74 | ·74 | ·74 | ·75 | ·74 | ✓ |
-| regions of a table | ·76 | ·76 | ·76 | ·76 | ·76 | ✓ |
-| text (constant) | ·74 | ·74 | ·74 | ·75 | ·74 | ✓ |
-| text of a table | ·76 | ·76 | ·76 | ·76 | ·76 | ✓ |
+| contour | ✓ | ✓ | ✓ | ✗75 | ✓ | ✓ |
+| dendrogram | ·76 | ·76 | ·76 | ·76 | ·76 | ✓ |
+| rule (constant) | ·77 | ·77 | ·77 | ·78 | ·77 | ✓ |
+| rules of a table | ·79 | ·79 | ·79 | ·79 | ·79 | ✓ |
+| region (constant) | ·77 | ·77 | ·77 | ·78 | ·77 | ✓ |
+| regions of a table | ·79 | ·79 | ·79 | ·79 | ·79 | ✓ |
+| text (constant) | ·77 | ·77 | ·77 | ·78 | ·77 | ✓ |
+| text of a table | ·79 | ·79 | ·79 | ·79 | ·79 | ✓ |
 | segment | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | custom | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| pie | ✗77 | ✗77 | ✓ | ✓ | ✓ | ✓ |
-| treemap | ✗77 | ✗77 | ✓ | ✓ | ✓ | ✓ |
-| sunburst | ✗77 | ✗77 | ✓ | ✓ | ✓ | ✓ |
-| gauge | ✗77 | ✗77 | ✓ | ✓ | ✓ | ✓ |
-| funnel | ✗77 | ✗77 | ✓ | ✓ | ✓ | ✓ |
-| radar | ✗77 | ✗77 | ✓ | ✓ | ✓ | ✓ |
-| sankey | ✗77 | ✗77 | ✓ | ✓ | ✓ | ✓ |
-| graph (network) | ✗77 | ✗77 | ✓ | ✗78 | ✓ | ✓ |
-| geoshape | ✗77 | ✗77 | ✓ | ✓ | ✓ | ✓ |
-| geopoint | ✗77 | ✗77 | ✓ | ✓ | ✓ | ✓ |
-| point3d | ✗77 | ✗77 | ✓ | ✓ | ✓ | ✓ |
-| line3d | ✗77 | ✗77 | ✓ | ✓ | ✓ | ✓ |
-| surface | ✗77 | ✗77 | ✓ | ✓ | ✓ | ✓ |
+| pie | ✗80 | ✗80 | ✓ | ✓ | ✓ | ✓ |
+| treemap | ✗80 | ✗80 | ✓ | ✓ | ✓ | ✓ |
+| sunburst | ✗80 | ✗80 | ✓ | ✓ | ✓ | ✓ |
+| gauge | ✗80 | ✗80 | ✓ | ✓ | ✓ | ✓ |
+| funnel | ✗80 | ✗80 | ✓ | ✓ | ✓ | ✓ |
+| radar | ✗80 | ✗80 | ✓ | ✓ | ✓ | ✓ |
+| sankey | ✗80 | ✗80 | ✓ | ✓ | ✓ | ✓ |
+| graph (network) | ✗80 | ✗80 | ✓ | ✗81 | ✓ | ✓ |
+| geoshape | ✗80 | ✗80 | ✓ | ✓ | ✓ | ✓ |
+| geopoint | ✗80 | ✗80 | ✓ | ✓ | ✓ | ✓ |
+| point3d | ✗80 | ✗80 | ✓ | ✓ | ✓ | ✓ |
+| line3d | ✗80 | ✗80 | ✓ | ✓ | ✓ | ✓ |
+| surface | ✗80 | ✗80 | ✓ | ✓ | ✓ | ✓ |
 
-- ✗72 Refused: `marks[0].tooltip.fields: a histogram's bins count rows, so a field has no one value to read; brush them to select their rows, and read the rows' fields in a chart that draws them` (for histogram). Instead: Brush to select the rows summarized (a selection store), and read their fields in a chart that draws them, such as points receiving the store's rows. ([selection.test.ts](../packages/herceg/test/browser/contracts/selection.test.ts))
-- ·73 Not applicable: A dendrogram's merges are not rows of its table: it reads nothing under the pointer or with the arrow keys, and its description says what it shows.
-- ·74 Not applicable: An annotation is read through its label and the chart's description, not by the pointer or keys.
-- ·75 Not applicable: A constant annotation reads no table, so it has no row whose fields could be read.
-- ·76 Not applicable: Annotations of a table read none of their rows yet: they read nothing under the pointer or with the arrow keys, and their labels and description say what they mark.
-- ✗77 Refused: `inspection.mode: pie reads the item under the pointer, not every series at an x; give mode: "nearest"` (for pie). Instead: Read the item under the pointer with mode "nearest".
-- ✗78 Refused: `marks[0].tooltip: not a property of herceg's spec format; remove it, or load with { unknown: "warn" } or "ignore"`. Instead: Hover a node or a link: the tooltip names it.
+- ✗75 Refused: `marks[0].tooltip.fields: a histogram's bins count rows, so a field has no one value to read; brush them to select their rows, and read the rows' fields in a chart that draws them` (for histogram). Instead: Brush to select the rows summarized (a selection store), and read their fields in a chart that draws them, such as points receiving the store's rows. ([selection.test.ts](../packages/herceg/test/browser/contracts/selection.test.ts))
+- ·76 Not applicable: A dendrogram's merges are not rows of its table: it reads nothing under the pointer or with the arrow keys, and its description says what it shows.
+- ·77 Not applicable: An annotation is read through its label and the chart's description, not by the pointer or keys.
+- ·78 Not applicable: A constant annotation reads no table, so it has no row whose fields could be read.
+- ·79 Not applicable: Annotations of a table read none of their rows yet: they read nothing under the pointer or with the arrow keys, and their labels and description say what they mark.
+- ✗80 Refused: `inspection.mode: pie reads the item under the pointer, not every series at an x; give mode: "nearest"` (for pie). Instead: Read the item under the pointer with mode "nearest".
+- ✗81 Refused: `marks[0].tooltip: not a property of herceg's spec format; remove it, or load with { unknown: "warn" } or "ignore"`. Instead: Hover a node or a link: the tooltip names it.
 
 ## Rendering
 
@@ -433,6 +448,8 @@ Of 2182 cells: 1646 proved to work, 0 supported but not yet proved, 356 refused,
 | rug | ✓ | ✓ | ✓ |
 | errorbar | ✓ | ✓ | ✓ |
 | candlestick | ✓ | ✓ | ✓ |
+| waterfall | ✓ | ✓ | ✓ |
+| waterfall along y | ✓ | ✓ | ✓ |
 | heatmap | ✓ | ✓ | ✓ |
 | calendar heatmap | ✓ | ✓ | ✓ |
 | contour | ✓ | ✓ | ✓ |
@@ -479,46 +496,48 @@ Of 2182 cells: 1646 proved to work, 0 supported but not yet proved, 356 refused,
 | point | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | histogram | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | 2D histogram | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| boxplot | ✓ | ✗79 | ✓ | ✓ | ✓ | ✓ |
-| boxen | ✓ | ✗79 | ✓ | ✓ | ✓ | ✓ |
-| violin | ✓ | ✗79 | ✓ | ✓ | ✓ | ✓ |
-| rug | ✓ | ✗79 | ✓ | ✓ | ✓ | ✓ |
+| boxplot | ✓ | ✗82 | ✓ | ✓ | ✓ | ✓ |
+| boxen | ✓ | ✗82 | ✓ | ✓ | ✓ | ✓ |
+| violin | ✓ | ✗82 | ✓ | ✓ | ✓ | ✓ |
+| rug | ✓ | ✗82 | ✓ | ✓ | ✓ | ✓ |
 | errorbar | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | candlestick | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| waterfall | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| waterfall along y | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | heatmap | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | calendar heatmap | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| contour | ✓ | ✗79 | ✓ | ✓ | ✓ | ✓ |
-| dendrogram | ✓ | ✗79 | ✓ | ✓ | ✓ | ✓ |
-| rule (constant) | ✓ | ·80 | ✓ | ✓ | ✓ | ✓ |
+| contour | ✓ | ✗82 | ✓ | ✓ | ✓ | ✓ |
+| dendrogram | ✓ | ✗82 | ✓ | ✓ | ✓ | ✓ |
+| rule (constant) | ✓ | ·83 | ✓ | ✓ | ✓ | ✓ |
 | rules of a table | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| region (constant) | ✓ | ·80 | ✓ | ✓ | ✓ | ✓ |
+| region (constant) | ✓ | ·83 | ✓ | ✓ | ✓ | ✓ |
 | regions of a table | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| text (constant) | ✓ | ·80 | ✓ | ✓ | ✓ | ✓ |
+| text (constant) | ✓ | ·83 | ✓ | ✓ | ✓ | ✓ |
 | text of a table | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | segment | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | custom | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| pie | ·81 | ✓ | ✗82 | ✗82 | ✗82 | ✓ |
-| treemap | ·83 | ✗79 | ✗82 | ✗82 | ✗82 | ✓ |
-| sunburst | ·84 | ✓ | ✗82 | ✗82 | ✗82 | ✓ |
-| gauge | ·81 | ✓ | ✗85 | ✗85 | ✗85 | ✓ |
-| funnel | ·81 | ✗79 | ✗82 | ✗82 | ✗82 | ✓ |
-| radar | ·81 | ✗79 | ✗85 | ✗85 | ✗85 | ✓ |
-| sankey | ·81 | ✗79 | ✗82 | ✗82 | ✗82 | ✓ |
-| graph (network) | ✓ | ✗79 | ✗82 | ✗82 | ✗82 | ✓ |
-| geoshape | ✓ | ✗79 | ✗82 | ✗82 | ✗82 | ✓ |
-| geopoint | ✓ | ✗79 | ✗82 | ✗82 | ✗82 | ✓ |
-| point3d | ·86 | ✗79 | ✗85 | ✗85 | ✗85 | ✓ |
-| line3d | ·86 | ✗79 | ✗85 | ✗85 | ✗85 | ✓ |
-| surface | ·86 | ✗79 | ✗85 | ✗85 | ✗85 | ✓ |
+| pie | ·84 | ✓ | ✗85 | ✗85 | ✗85 | ✓ |
+| treemap | ·86 | ✗82 | ✗85 | ✗85 | ✗85 | ✓ |
+| sunburst | ·87 | ✓ | ✗85 | ✗85 | ✗85 | ✓ |
+| gauge | ·84 | ✓ | ✗88 | ✗88 | ✗88 | ✓ |
+| funnel | ·84 | ✗82 | ✗85 | ✗85 | ✗85 | ✓ |
+| radar | ·84 | ✗82 | ✗88 | ✗88 | ✗88 | ✓ |
+| sankey | ·84 | ✗82 | ✗85 | ✗85 | ✗85 | ✓ |
+| graph (network) | ✓ | ✗82 | ✗85 | ✗85 | ✗85 | ✓ |
+| geoshape | ✓ | ✗82 | ✗85 | ✗85 | ✗85 | ✓ |
+| geopoint | ✓ | ✗82 | ✗85 | ✗85 | ✗85 | ✓ |
+| point3d | ·89 | ✗82 | ✗88 | ✗88 | ✗88 | ✓ |
+| line3d | ·89 | ✗82 | ✗88 | ✗88 | ✗88 | ✓ |
+| surface | ·89 | ✗82 | ✗88 | ✗88 | ✗88 | ✓ |
 
-- ✗79 Refused: `animation.values: boxplot does not move to new values; leave values out, and new values show at once` (for boxplot). Instead: Leave animation.values out: changed values show at once.
-- ·80 Not applicable: It draws given values, not a table's.
-- ·81 Not applicable: It has no axes or view of its own to move.
-- ✗82 Refused: `pie sync: no axes to sync; drop interaction.sync` (for pie). Instead: Link it to the synced charts through a selection store: what one selects, the others highlight. ([selection.test.ts](../packages/herceg/test/browser/contracts/selection.test.ts))
-- ·83 Not applicable: A drill lays the tree out anew and shows at once; the chart has no axes to move a view along.
-- ·84 Not applicable: A drill shows at once with animation alone (with animation.values it moves as values do); the chart has no axes to move a view along.
-- ✗85 Refused: `gauge sync: no axes to sync; drop interaction.sync` (for gauge). Instead: Draw the values along axes, as points, which sync.
-- ·86 Not applicable: Its view is its camera, which gestures turn and magnify at once; it has no axes to set a view on.
+- ✗82 Refused: `animation.values: boxplot does not move to new values; leave values out, and new values show at once` (for boxplot). Instead: Leave animation.values out: changed values show at once.
+- ·83 Not applicable: It draws given values, not a table's.
+- ·84 Not applicable: It has no axes or view of its own to move.
+- ✗85 Refused: `pie sync: no axes to sync; drop interaction.sync` (for pie). Instead: Link it to the synced charts through a selection store: what one selects, the others highlight. ([selection.test.ts](../packages/herceg/test/browser/contracts/selection.test.ts))
+- ·86 Not applicable: A drill lays the tree out anew and shows at once; the chart has no axes to move a view along.
+- ·87 Not applicable: A drill shows at once with animation alone (with animation.values it moves as values do); the chart has no axes to move a view along.
+- ✗88 Refused: `gauge sync: no axes to sync; drop interaction.sync` (for gauge). Instead: Draw the values along axes, as points, which sync.
+- ·89 Not applicable: Its view is its camera, which gestures turn and magnify at once; it has no axes to set a view on.
 
 ## Export
 
@@ -543,6 +562,8 @@ Of 2182 cells: 1646 proved to work, 0 supported but not yet proved, 356 refused,
 | rug | ✓ | ✓ | ✓ |
 | errorbar | ✓ | ✓ | ✓ |
 | candlestick | ✓ | ✓ | ✓ |
+| waterfall | ✓ | ✓ | ✓ |
+| waterfall along y | ✓ | ✓ | ✓ |
 | heatmap | ✓ | ✓ | ✓ |
 | calendar heatmap | ✓ | ✓ | ✓ |
 | contour | ✓ | ✓ | ✓ |
@@ -595,6 +616,8 @@ Of 2182 cells: 1646 proved to work, 0 supported but not yet proved, 356 refused,
 | rug | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | errorbar | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | candlestick | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| waterfall | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| waterfall along y | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | heatmap | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | calendar heatmap | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | contour | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -606,7 +629,7 @@ Of 2182 cells: 1646 proved to work, 0 supported but not yet proved, 356 refused,
 | text (constant) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | text of a table | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | segment | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| custom | ✓ | ✓ | ✓ | ·87 | ·87 | ·87 |
+| custom | ✓ | ✓ | ✓ | ·90 | ·90 | ·90 |
 | pie | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | treemap | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | sunburst | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -621,7 +644,7 @@ Of 2182 cells: 1646 proved to work, 0 supported but not yet proved, 356 refused,
 | line3d | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | surface | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-- ·87 Not applicable: It is a TypeScript function: a spec sent from Python cannot hold it.
+- ·90 Not applicable: It is a TypeScript function: a spec sent from Python cannot hold it.
 
 ## Express recipes
 
@@ -646,12 +669,12 @@ Each recipe is all the marks it draws, proved together in Python.
 | rugplot | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | regplot (points, fit, and band) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | residplot | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| pairplot (grid of panels) | ✗88 | ✓ | ✓ | ✓ | ✓ | ✓ |
-| jointplot (joint and marginal panels) | ✗88 | ✓ | ✓ | ✓ | ✓ | ✓ |
-| clustermap (heatmap and dendrograms) | ✗88 | ·89 | ✓ | ✓ | ✓ | ✓ |
+| pairplot (grid of panels) | ✗91 | ✓ | ✓ | ✓ | ✓ | ✓ |
+| jointplot (joint and marginal panels) | ✗91 | ✓ | ✓ | ✓ | ✓ | ✓ |
+| clustermap (heatmap and dendrograms) | ✗91 | ·92 | ✓ | ✓ | ✓ | ✓ |
 
-- ✗88 Refused: `pairplot panel: draws several panels, in a chart of its own; drop panel` (for pairplot (grid of panels)). Instead: Draw it as a chart of its own, which a page or dashboard places beside others. ([test_capabilities.py](../python/tests/test_capabilities.py))
-- ·89 Not applicable: It colors cells by value, which its colorbar explains: it draws no series a legend entry could hide. ([test_capabilities.py](../python/tests/test_capabilities.py))
+- ✗91 Refused: `pairplot panel: draws several panels, in a chart of its own; drop panel` (for pairplot (grid of panels)). Instead: Draw it as a chart of its own, which a page or dashboard places beside others. ([test_capabilities.py](../python/tests/test_capabilities.py))
+- ·92 Not applicable: It colors cells by value, which its colorbar explains: it draws no series a legend entry could hide. ([test_capabilities.py](../python/tests/test_capabilities.py))
 
 ## Interaction in panels
 

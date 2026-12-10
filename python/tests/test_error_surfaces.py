@@ -94,6 +94,7 @@ MARKS: dict[str, dict[str, Any]] = {
     "text": {"label": "s", "x": "t", "y": "v"},
     "treemap": {"path": ["s", "u"], "value": "v"},
     "violin": {"x": "s", "y": "v"},
+    "waterfall": {"x": "t", "y": "v"},
 }
 
 # Arguments that replace others of the mark's above, given with what they need instead.

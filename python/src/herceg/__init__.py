@@ -191,6 +191,7 @@ from ._helpers import (
     surface,
     treemap,
     violin,
+    waterfall,
 )
 from ._interaction import (
     Binding,
@@ -467,6 +468,7 @@ __all__ = [
     "ViewportEvent",
     "violin",
     "VisibilityState",
+    "waterfall",
     "Weight",
     "WheelGesture",
     "when",

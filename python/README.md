@@ -79,7 +79,7 @@ state = hst.chart(chart, key="latency", on_select="rerun")
 
 - **Charts**: line, area, bar, scatter, heatmap, contour, histogram, box
   plot, boxen, violin, error bars, rug, segments (arrows, dumbbells,
-  tapering comets), candlestick, dendrogram, pie, treemap, sunburst,
+  tapering comets), candlestick, waterfall, dendrogram, pie, treemap, sunburst,
   gauge, funnel, radar, Sankey, network, maps, and 3D
   points, lines, and surfaces; rules, regions, and text annotations, on
   the axes or placed by a pie's or treemap's items; small multiples,

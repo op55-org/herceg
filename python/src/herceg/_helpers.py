@@ -36,6 +36,7 @@ from ._marks.matrices import CellReduce, HeatmapSampling
 from ._marks.networks import GraphLayout
 from ._marks.series import AreaStack, BarStack, Curve, Jitter, Orient
 from ._marks.tooltips import Tooltip
+from ._marks.waterfall import WaterfallLabels
 from ._style import HaloOption, Look, Side
 
 _P = ParamSpec("_P")
@@ -45,7 +46,7 @@ _R = TypeVar("_R")
 #: Helpers whose mark's points or items are rows of the data, which tooltip fields read.
 _ROW_HELPERS = frozenset(
     ("line", "area", "bar", "scatter", "scatter_3d", "line_3d", "heatmap", "segment")
-    + ("choropleth", "scatter_geo", "candlestick", "surface", "radar", "gauge")
+    + ("choropleth", "scatter_geo", "candlestick", "waterfall", "surface", "radar", "gauge")
     + ("pie", "funnel", "treemap", "sunburst", "sankey")
 )
 
@@ -1432,6 +1433,63 @@ def candlestick(
         variant=variant,
         rise=rise,
         fall=fall,
+        label=label,
+        axis=axis,
+        panel=panel,
+        clip=clip,
+        z_index=z_index,
+        pick=pick,
+        selected=selected,
+        unselected=unselected,
+        partial=partial,
+        inspect=inspect,
+        tooltip=tooltip,
+        item_key=item_key,
+        id=id,
+    )
+
+
+@helper
+def waterfall(
+    data: Any,
+    x: str,
+    y: str,
+    *,
+    measure: str | None = None,
+    orient: Literal["x", "y"] | None = None,
+    rise: str | None = None,
+    fall: str | None = None,
+    total_color: str | None = None,
+    connectors: bool | None = None,
+    labels: bool | WaterfallLabels | None = None,
+    label: str | None = None,
+    axis: Literal["left", "right"] | None = None,
+    panel: str | None = None,
+    clip: Clip | None = None,
+    z_index: float | None = None,
+    pick: bool | None = None,
+    selected: Look | Mapping[str, Any] | None = None,
+    unselected: Look | Mapping[str, Any] | None = None,
+    partial: Look | Mapping[str, Any] | None = None,
+    inspect: bool | None = None,
+    item_key: str | None = None,
+    id: str | None = None,
+    **options: Unpack[HelperOptions],
+) -> Chart:
+    """A waterfall chart: a running total carried across ``x``, each row a
+    step of ``y``; ``measure`` names each step's role ("relative",
+    "absolute", or "total"), and a category ``y`` lays it along y."""
+    chart, tooltip = _rows_chart_of(data, options)
+    return chart.waterfall(
+        x,
+        y,
+        measure=measure,
+        orient=orient,
+        rise=rise,
+        fall=fall,
+        total_color=total_color,
+        connectors=connectors,
+        labels=labels,
         label=label,
         axis=axis,
         panel=panel,

@@ -16,7 +16,7 @@ whose data is large or changes often.
 <!-- gallery:end -->
 
 - **Charts.** Line, area, bar, scatter, heatmap, contour, histogram, box
-  plot, violin, error bar, segment, candlestick, pie, treemap, sunburst,
+  plot, violin, error bar, segment, candlestick, waterfall, pie, treemap, sunburst,
   gauge, funnel, radar, Sankey, network, map, and 3D charts, with
   annotations and custom marks, composed on shared scales.
 - **Layout.** Small multiples, subplots of nested rows and columns, insets,

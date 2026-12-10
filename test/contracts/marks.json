@@ -1729,6 +1729,186 @@
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
       }
     },
+    "waterfall": {
+      "title": "waterfall",
+      "inventory": {
+        "spec": "waterfall",
+        "typescript": "waterfall",
+        "python": "Chart.waterfall",
+        "helper": "waterfall",
+        "react": "Waterfall",
+        "vue": "Waterfall",
+        "svelte": "Waterfall"
+      },
+      "works": [
+        "placement.panel",
+        "placement.facet",
+        "placement.nested",
+        "placement.span",
+        "placement.inset",
+        "export.pdf",
+        "legend.entry",
+        "selection.rows-x",
+        "selection.rows-y",
+        "selection.rows-xy",
+        "selection.rows-lasso",
+        "selection.click",
+        "selection.receive",
+        "selection.highlight",
+        "reading.nearest-x",
+        "reading.nearest-y",
+        "reading.nearest",
+        "reading.keyboard",
+        "reading.description",
+        "reading.fields",
+        "rendering.svg",
+        "rendering.canvas",
+        "rendering.auto",
+        "export.svg",
+        "export.png",
+        "lifecycle.hydration",
+        "selection.brush-x",
+        "selection.brush-y",
+        "selection.brush-xy",
+        "selection.lasso",
+        "lifecycle.value-animation",
+        "lifecycle.view-animation",
+        "lifecycle.cursor-sync",
+        "lifecycle.viewport-sync",
+        "lifecycle.selection-sync",
+        "integration.react",
+        "integration.vue",
+        "integration.svelte",
+        "integration.widget",
+        "integration.streamlit",
+        "integration.web",
+        "events.click",
+        "events.pin",
+        "selection.items",
+        "selection.series"
+      ],
+      "refused": {
+        "placement.facet-in-cell": {
+          "error": {
+            "code": "unsupported",
+            "path": "facet",
+            "message": "facet: a chart with panels cannot also split into facets; put each group's marks in a panel of the layout, or facet a chart of its own"
+          },
+          "alternative": {
+            "text": "Put each group's marks in a panel of the layout (a table filtered to the group each), or facet a chart of its own.",
+            "proofs": ["waterfall.placement.nested", "waterfall.placement.facet"]
+          }
+        },
+        "events.item-move": {
+          "error": {
+            "code": "invalid-option",
+            "path": "interaction.drag",
+            "message": "interaction.drag: expected a spec with a graph mark, whose nodes dragging moves; received true"
+          },
+          "alternative": {
+            "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
+            "proofs": ["graph.events.item-move", "rule.events.item-move"]
+          }
+        }
+      },
+      "na": {
+        "legend.categorical": "Waterfalls color their steps by direction (rise, fall, totalColor), which a key of their own explains, not by a category.",
+        "legend.toggle": "Its key explains its colors: hiding a direction would misstate the balance carried, so the key hides nothing.",
+        "legend.panel-toggle": "Its key explains its colors: hiding a direction would misstate the balance carried, so the key hides nothing.",
+        "legend.colorbar": "Waterfalls color their steps by direction (rise, fall, totalColor), of no field.",
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
+      }
+    },
+    "waterfall-y": {
+      "title": "waterfall along y",
+      "inventory": {
+        "spec": "waterfall",
+        "typescript": "waterfall",
+        "python": "Chart.waterfall",
+        "helper": "waterfall",
+        "react": "Waterfall",
+        "vue": "Waterfall",
+        "svelte": "Waterfall"
+      },
+      "works": [
+        "placement.panel",
+        "placement.facet",
+        "placement.nested",
+        "placement.span",
+        "placement.inset",
+        "export.pdf",
+        "legend.entry",
+        "selection.rows-x",
+        "selection.rows-y",
+        "selection.rows-xy",
+        "selection.rows-lasso",
+        "selection.click",
+        "selection.receive",
+        "selection.highlight",
+        "reading.nearest-x",
+        "reading.nearest-y",
+        "reading.nearest",
+        "reading.keyboard",
+        "reading.description",
+        "reading.fields",
+        "rendering.svg",
+        "rendering.canvas",
+        "rendering.auto",
+        "export.svg",
+        "export.png",
+        "lifecycle.hydration",
+        "selection.brush-x",
+        "selection.brush-y",
+        "selection.brush-xy",
+        "selection.lasso",
+        "lifecycle.value-animation",
+        "lifecycle.view-animation",
+        "lifecycle.cursor-sync",
+        "lifecycle.viewport-sync",
+        "lifecycle.selection-sync",
+        "integration.react",
+        "integration.vue",
+        "integration.svelte",
+        "integration.widget",
+        "integration.streamlit",
+        "integration.web",
+        "events.click",
+        "events.pin",
+        "selection.items",
+        "selection.series"
+      ],
+      "refused": {
+        "placement.facet-in-cell": {
+          "error": {
+            "code": "unsupported",
+            "path": "facet",
+            "message": "facet: a chart with panels cannot also split into facets; put each group's marks in a panel of the layout, or facet a chart of its own"
+          },
+          "alternative": {
+            "text": "Put each group's marks in a panel of the layout (a table filtered to the group each), or facet a chart of its own.",
+            "proofs": ["waterfall-y.placement.nested", "waterfall-y.placement.facet"]
+          }
+        },
+        "events.item-move": {
+          "error": {
+            "code": "invalid-option",
+            "path": "interaction.drag",
+            "message": "interaction.drag: expected a spec with a graph mark, whose nodes dragging moves; received true"
+          },
+          "alternative": {
+            "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
+            "proofs": ["graph.events.item-move", "rule.events.item-move"]
+          }
+        }
+      },
+      "na": {
+        "legend.categorical": "Waterfalls color their steps by direction (rise, fall, totalColor), which a key of their own explains, not by a category.",
+        "legend.toggle": "Its key explains its colors: hiding a direction would misstate the balance carried, so the key hides nothing.",
+        "legend.panel-toggle": "Its key explains its colors: hiding a direction would misstate the balance carried, so the key hides nothing.",
+        "legend.colorbar": "Waterfalls color their steps by direction (rise, fall, totalColor), of no field.",
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
+      }
+    },
     "heatmap": {
       "title": "heatmap",
       "inventory": {

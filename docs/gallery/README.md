@@ -22,6 +22,7 @@ which `npm run typecheck` checks; CI fails when they are stale.
 - [108,000 points](#108000-points)
 - [Calendar heatmap](#calendar-heatmap)
 - [Candlesticks](#candlesticks)
+- [Waterfall](#waterfall)
 - [Split violins](#split-violins)
 - [Histogram](#histogram)
 - [Donut](#donut)
@@ -347,6 +348,43 @@ export const options = {
   ),
   x: { breaks: timeBreaks([{ weekdays: ["sat", "sun"] }]) },
   legend: false,
+} satisfies ChartConfig;
+```
+
+## Waterfall
+
+A running total from revenue through costs and a subtotal to the closing figure, each step labeled.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="images/waterfall-dark.svg">
+<img alt="Waterfall chart from revenue of 4,200 through cost of goods sold, a gross profit subtotal, and four more steps to operating income of 965 thousand dollars." src="images/waterfall-light.svg" width="720" height="360">
+</picture>
+
+[`examples/waterfall.ts`](examples/waterfall.ts)
+
+```ts
+import { type ChartConfig, table, waterfall } from "herceg";
+
+// A year's operating income, from revenue through costs to the closing figure:
+// gross profit is a subtotal, operating income the closing total.
+const income = table({
+  step: ["Revenue", "COGS", "Gross", "Marketing", "R&D", "G&A", "Other", "Operating"],
+  amount: [4200, -1850, Number.NaN, -620, -540, -310, 85, Number.NaN],
+  role: ["absolute", "relative", "total", "relative", "relative", "relative", "relative", "total"],
+});
+
+export const options = {
+  title: "From revenue to operating income",
+  marks: [
+    waterfall(income, {
+      x: "step",
+      y: "amount",
+      measure: "role",
+      label: "$ thousands",
+      labels: true,
+    }),
+  ],
+  y: { title: "$ thousands" },
 } satisfies ChartConfig;
 ```
 

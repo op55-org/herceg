@@ -35,6 +35,7 @@ export {
   Text,
   Treemap,
   Violin,
+  Waterfall,
   type WithData,
   type WithRows,
 } from "./marks.tsx";

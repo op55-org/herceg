@@ -51,6 +51,7 @@ import type {
   text,
   treemap,
   violin,
+  waterfall,
 } from "herceg";
 import type { GridEvents, GridModel, GridOptions } from "herceg/grid";
 import type { PivotGridModel, PivotGridOptions } from "herceg/grid/pivot";
@@ -97,6 +98,7 @@ import type {
   Text,
   Treemap,
   Violin,
+  Waterfall,
 } from "../src/index.ts";
 import type { Cell, Columns, GridLayout, Inset, Panel, Rows } from "../src/layout.tsx";
 
@@ -142,6 +144,7 @@ true satisfies Takes<First<typeof Text>, TextOptions>;
 true satisfies Takes<PropsOf<typeof Text<Mixed>>, MarkProps<typeof text<Mixed>>>;
 true satisfies Takes<PropsOf<typeof Treemap<Mixed>>, MarkProps<typeof treemap<Mixed>>>;
 true satisfies Takes<PropsOf<typeof Violin<Mixed>>, MarkProps<typeof violin<Mixed>>>;
+true satisfies Takes<PropsOf<typeof Waterfall<Mixed>>, MarkProps<typeof waterfall<Mixed>>>;
 
 true satisfies Takes<
   PropsOf<typeof Columns>,
