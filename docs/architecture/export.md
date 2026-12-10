@@ -53,8 +53,11 @@ the model to a writer.
   image, a document of its own that no page's policy reaches, with
   supplied fonts' faces in a style element there.
 - `tooltip: "title"` reuses `titlesOf` (`render/titles.ts`) over the
-  export's scene, refusing charts whose other tooltip marks would be left
-  without titles.
+  export's scene: invisible targets carry bars', points', line and area
+  observations', heatmap cells', pie sectors', and funnel stages' live
+  inspection text. More than 5,000 targets, and charts whose other tooltip
+  marks would be left without titles, are refused. The titles code belongs
+  to static export and adds nothing to mounted line charts.
 - The root has `role="img"`, `<title>`, and `<desc>` with the generated
   summary.
 - Python renders SVG with the same DOM-free renderer in an embedded V8

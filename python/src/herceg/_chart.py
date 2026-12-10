@@ -1895,7 +1895,8 @@ class Chart:
         ``unit``: ``"px"`` (CSS pixels, the default), ``"in"``, ``"cm"``,
         ``"mm"``, or ``"pt"``, which the SVG's width and height then say, so
         documents place it at that size. ``tooltip="title"`` gives each bar,
-        point, and observation of a line its tooltip's text as a ``<title>``,
+        point, line or area observation (stacked and ranged too), heatmap cell,
+        pie or donut sector, and funnel stage its tooltip's text as a ``<title>``,
         which viewers show under the pointer (charts with other marks the
         tooltip reads, and more than 5,000 of them, are refused); the
         chart's title and description stay what assistive technology reads.

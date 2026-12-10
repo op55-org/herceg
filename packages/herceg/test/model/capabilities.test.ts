@@ -2277,12 +2277,14 @@ it("capabilities: every built-in mark exports as static SVG at a document's size
     // annotations need none; other marks are refused.
     const titled = () => renderToSVG(options, { tooltip: "title" });
     const { type } = make().spec;
-    if (type === "bar" || type === "point" || type === "line") {
+    if (["bar", "point", "line", "area", "heatmap", "pie", "funnel"].includes(type)) {
       expect(titled(), name).toContain("<title>");
     } else if (type === "rule" || type === "region" || type === "text") {
       expect(titled(), name).not.toContain("<title>");
     } else {
-      expect(titled, name).toThrow('"title" goes on bars, points, and lines');
+      expect(titled, name).toThrow(
+        '"title" goes on bars, points, lines, areas, heatmaps, pies, and funnels',
+      );
     }
   }
 });

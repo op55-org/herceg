@@ -81,6 +81,10 @@ const svg = renderToSVG({ width: 640, height: 320, marks }); // no DOM needed
 const pdf = renderToPDF(chart); // a mounted chart as it is shown
 ```
 
+Pass `{ tooltip: "title" }` to `renderToSVG` for native tooltips on bars,
+points, line and area observations, heatmap cells, pie and donut sectors,
+and funnel stages, up to 5,000 targets.
+
 ## Entry points
 
 | Import | Gives |

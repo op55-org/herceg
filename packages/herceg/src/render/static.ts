@@ -60,7 +60,8 @@ export interface SvgSettings extends SvgSizing {
    */
   unit?: LengthUnit | undefined;
   /**
-   * "title": each bar, point, and observation of a line carries its
+   * "title": each bar, point, line or area observation, heatmap cell,
+   * pie or donut sector, and funnel stage carries its
    * tooltip's text as a `<title>`, which viewers show under the pointer.
    * Charts with other marks the tooltip reads are refused, as are more
    * than 5,000 of them; the chart's title, description, and data summary
@@ -177,9 +178,9 @@ export function drawStatic(
 
 /**
  * The chart's scene again with native tooltips: refused for marks that
- * cannot carry them (only bars, points, and lines can, not pies, 3D, or
- * other marks laying out a panel of their own; annotations need none), past
- * the budget, and for what cannot be attributed to rows.
+ * cannot carry them (bars, points, lines, areas, heatmaps, pies, and
+ * funnels can; annotations need none), past the budget, and for point
+ * clouds whose geometry remains on the GPU.
  */
 export function titledScene(
   where: string,
@@ -193,7 +194,7 @@ export function titledScene(
     refuseSetting(
       where,
       "tooltip",
-      `"title" goes on bars, points, and lines, and marks[${index}] (${type}) is none of them; export without tooltip, or with that mark in a chart of its own`,
+      `"title" goes on bars, points, lines, areas, heatmaps, pies, and funnels, and marks[${index}] (${type}) is none of them; export without tooltip, or with that mark in a chart of its own`,
       "unsupported",
     );
   });
@@ -210,7 +211,15 @@ export function titledScene(
 }
 
 /** Types of marks whose items native titles go on. */
-const TITLED: ReadonlySet<string> = /* @__PURE__ */ new Set(["bar", "point", "line"]);
+const TITLED: ReadonlySet<string> = /* @__PURE__ */ new Set([
+  "bar",
+  "point",
+  "line",
+  "area",
+  "heatmap",
+  "pie",
+  "funnel",
+]);
 /** Annotations, which explain the data rather than hold it: they need no titles. */
 const ANNOTATIONS: ReadonlySet<string> = /* @__PURE__ */ new Set(["rule", "region", "text"]);
 

@@ -1,15 +1,19 @@
 // Native titles in static SVG (render/titles.ts): the drawing as the SVG
 // writer packs it, then an invisible target with the tooltip's text for
-// each bar, point, and observation of a line, in paint order, and
+// each item, in paint order, and
 // refusals past the budget.
-import { describe, expect } from "vitest";
+import { describe, expect, it } from "vitest";
 import { col } from "../../src/data/expr.ts";
 import { RowSet } from "../../src/data/row-set.ts";
 import { selectionStore, selectRows } from "../../src/data/selection.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
+import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
+import { funnel } from "../../src/marks/funnel.ts";
+import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
+import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
@@ -75,6 +79,79 @@ describe("titles in static SVG", () => {
     expect(untargeted(titled)).toBe(plain);
     expect(targets(titled, "circle")).toHaveLength(3);
     expect(titles(titled)).toEqual(["0\nv: 3", "1\nv: 1", "2\nv: 2"]);
+  });
+
+  it("titles each observation of plain, stacked, ranged, and horizontal areas", () => {
+    const rows = table({ t: [1, 2], v: [1, 2], low: [0.5, 1], high: [2, 3] });
+    for (const [mark, expected] of [
+      [area(rows, { x: "t", y: "v" }), ["1\nv: 1", "2\nv: 2"]],
+      [
+        area(rows, { x: "t", y: ["v", "high"], stack: true }),
+        ["1\nv: 1", "2\nv: 2", "1\nhigh: 2", "2\nhigh: 3"],
+      ],
+      [
+        area(rows, { x: "t", y1: "low", y2: "high" }),
+        ["1\nlow–high: 0.5 – 2", "2\nlow–high: 1 – 3"],
+      ],
+      [area(rows, { y: "t", x: "v", orient: "y" }), ["1\nv: 1", "2\nv: 2"]],
+    ] as const) {
+      const { plain, titled } = render({ marks: [mark] });
+      expect(titles(titled)).toEqual(expected);
+      expect(targets(titled, "circle")).toHaveLength(expected.length);
+      expect(untargeted(titled)).toBe(plain);
+      expect(() => render({ marks: [mark] }, expected.length - 1)).toThrow(ChartError);
+    }
+  });
+
+  it("titles heatmap cells with their combined value, leaving empty and log-invalid cells out", () => {
+    const rows = table({
+      x: ["a", "a", "b", "c", "d"],
+      y: ["r", "r", "r", "r", "r"],
+      v: [1, 2, 4, 0, NaN],
+    });
+    const marks = [heatmap(rows, { x: "x", y: "y", color: "v", reduce: "sum", colorType: "log" })];
+    const { plain, titled } = render({ marks });
+    expect(titles(titled)).toEqual(["a\nr: 3", "b\nr: 4"]);
+    expect(targets(titled, "path")).toHaveLength(2);
+    expect(untargeted(titled)).toBe(plain);
+    expect(() => render({ marks }, 1)).toThrow(ChartError);
+  });
+
+  it("keeps the 5,000-target budget for raster heatmaps", () => {
+    const rows = table({
+      x: Float64Array.from({ length: 5001 }, (_, i) => i),
+      y: new Float64Array(5001),
+      v: new Float64Array(5001).fill(1),
+    });
+    const marks = [heatmap(rows, { x: "x", y: "y", color: "v" })];
+    expect(titles(render({ marks, x: { domain: [-0.5, 4999.5] } }).titled)).toHaveLength(5000);
+    expect(() => render({ marks })).toThrow(/at most 5000 items/);
+  });
+
+  it("titles each pie and donut sector with its value and share", () => {
+    const rows = table({ c: ["a", "b", "c"], v: [1, 3, 0] });
+    for (const innerRadius of [0, 0.5]) {
+      const marks = [pie(rows, { category: "c", value: "v", innerRadius, labels: false })];
+      const { plain, titled } = render({ marks });
+      expect(titles(titled)).toEqual(["v\nb: 3 (75%)", "v\na: 1 (25%)"]);
+      expect(targets(titled, "path")).toHaveLength(2);
+      expect(untargeted(titled)).toBe(plain);
+      expect(() => render({ marks }, 1)).toThrow(ChartError);
+    }
+  });
+
+  it("titles funnel stages with their value and conversion shares", () => {
+    const rows = table({ c: ["a", "b", "c"], v: [100, 50, 20] });
+    const marks = [funnel(rows, { category: "c", value: "v" })];
+    const { plain, titled } = render({ marks });
+    expect(titles(titled)).toEqual([
+      "v\na: 100",
+      "v\nb: 50, 50% of the first stage",
+      "v\nc: 20, 20% of the first stage, 40% of the previous",
+    ]);
+    expect(targets(titled, "path")).toHaveLength(3);
+    expect(untargeted(titled)).toBe(plain);
+    expect(() => render({ marks }, 2)).toThrow(ChartError);
   });
 
   contractTest("svg.titles.lines.clip", () => {
@@ -160,7 +237,7 @@ describe("titles in static SVG", () => {
       y: [10, 20, 30, 40, 50],
       g: ["a", "a", "a", "b", "b"],
     });
-    for (const make of [point, bar, line] as const) {
+    for (const make of [point, bar, line, area] as const) {
       const { titled } = render({ facet: facet("g"), marks: [make(rows, { x: "x", y: "y" })] });
       const values = titles(titled).map((title) => title.split(": ")[1]);
       expect(values, make.name).toEqual(["10", "20", "30", "40", "50"]);
@@ -202,7 +279,7 @@ describe("titles in static SVG", () => {
     // A chart highlighting a selection draws its rows in parts, each of
     // which keeps its rows' titles.
     const rows = table({ x: [1, 2, 3], y: [10, 20, 30] });
-    for (const make of [point, bar, line] as const) {
+    for (const make of [point, bar, line, area] as const) {
       const store = selectionStore(rows);
       const highlighter = channelHighlighter([
         { table: rows as unknown as Table, store: store as never, channel: "focus" },

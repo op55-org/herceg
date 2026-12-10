@@ -24,6 +24,10 @@ export function Latency() {
 }
 ```
 
+Pass the chart handle to `renderToSVG(chart, { tooltip: "title" })` from
+`herceg` for native SVG tooltip titles. See [Export](https://github.com/op55-org/herceg/blob/main/docs/guide/export.md)
+for supported marks and the 5,000-target limit.
+
 ## Entry points
 
 | Import | Gives |

@@ -1,6 +1,7 @@
 // Native tooltips in static SVG: an invisible pointer target (a point's
-// symbol, a bar's rectangle, a circle around an observation of a line)
-// with a `<title>` for each bar, point, and observation a chart's
+// symbol, a bar's or cell's rectangle, a sector's or stage's outline,
+// a circle around an observation of a line or area)
+// with a `<title>` for each item a chart's
 // tooltip inspects, with the text the tooltip shows for that row. The
 // drawing stays as the SVG writer packs it; each geometry's targets follow
 // its markup (a line's after its markers), in the order its items paint,
@@ -13,9 +14,10 @@ import { escapeXml, n, SvgPath } from "../draw/markup.ts";
 import { rectPath, traceSides } from "../draw/rect.ts";
 import { SYMBOLS, symbolPath } from "../draw/symbols.ts";
 import type { MeasureText } from "../layout/text.ts";
+import type { HeatmapMark } from "../marks/heatmap.ts";
 import { placeAt, rowOf, type Series, visibleRange } from "../marks/series.ts";
 import { tooltipWriters } from "../marks/tooltip-writers.ts";
-import type { AxisInspection } from "../model/inspect.ts";
+import type { Inspection } from "../model/inspect.ts";
 import type { ChartModel } from "../model/model.ts";
 import {
   clipOf,
@@ -32,7 +34,7 @@ import type { ThemeEnvironment } from "../theme.ts";
 /** Targets written with titles by default, at most. */
 const BUDGET = 5000;
 
-/** Pixels around an observation of a line its target reaches. */
+/** Pixels around an observation of a line or area its target reaches. */
 const TARGET = 5;
 
 /**
@@ -46,8 +48,8 @@ const outline = (width: number) => ` stroke="#000" stroke-opacity="0" stroke-wid
 export type SvgTitles = NonNullable<SvgContext["titles"]>;
 
 /**
- * The model's scene, drawn for titles, and the titles of its bars,
- * points, and lines as its tooltips read them: at most `budget` targets,
+ * The model's scene, drawn for titles, and the titles of its items
+ * as its tooltips read them: at most `budget` targets,
  * past which it refuses with a ChartError. Its scene reads `page` (a
  * mounted chart's) as the chart's do. Write the scene with
  * `renderSvg(scene, { titles })`.
@@ -77,7 +79,7 @@ export function titlesOf(
       throw new ChartError({
         code: "unsupported",
         path: "tooltip",
-        message: `chart tooltip: titles in SVG go on at most ${budget} bars, points, and observations of lines, and this chart draws more; draw fewer, or export without titles`,
+        message: `chart tooltip: titles in SVG go on at most ${budget} items, and this chart draws more; draw fewer, or export without titles`,
       });
   };
   /** An invisible target, `element` with `attributes` (and `inside` it, its shapes), titled `title`. */
@@ -106,11 +108,11 @@ export function titlesOf(
       return owners.get(whole) ?? owners.get(whole.slice(0, whole.lastIndexOf("|")));
     };
     // Each series' last geometry, its highlighted rows' last apart (drawn
-    // over the others), and the series drawn as lines, whose targets follow
+    // over the others), and the series drawn as lines or areas, whose targets follow
     // them (after their markers).
     const lastOf = new Map<Owner, Geometry>();
     const lastLit = new Map<Owner, Geometry>();
-    const lines = new Set<Owner>();
+    const observations = new Set<Owner>();
     // Bars and points, and the rows of each series they draw, which alone
     // are looked up in it: as many as there are targets.
     const titled: [PointGeometry | RectGeometry, Owner][] = [];
@@ -119,7 +121,7 @@ export function titlesOf(
       const owner = ownerOf(geometry);
       if (!owner) continue;
       (geometry.key.includes(LIT) ? lastLit : lastOf).set(owner, geometry);
-      if (geometry.kind === "line") lines.add(owner);
+      if (geometry.kind === "line" || geometry.kind === "area") observations.add(owner);
       if (geometry.kind !== "point" && geometry.kind !== "rect") continue;
       const items = geometry as PointGeometry | RectGeometry;
       if ((items as PointGeometry).cloud)
@@ -152,10 +154,10 @@ export function titlesOf(
       }
       after.set(items, (after.get(items) ?? "") + out);
     }
-    for (const owner of lines) {
+    for (const owner of observations) {
       const last = lastOf.get(owner) ?? lastLit.get(owner)!;
       const lit = lastLit.get(owner) ?? last;
-      // An observation each, where it is drawn (within what the line is cut
+      // An observation each, where it is drawn (within what the mark is cut
       // to, which cuts its targets too), as the keyboard reads it:
       // highlighted ones over the others, as they are drawn.
       const box = clipOf(last) === "plot" ? panel.plot : chart;
@@ -175,6 +177,53 @@ export function titlesOf(
       after.set(last, (after.get(last) ?? "") + out[0]);
       after.set(lit, (after.get(lit) ?? "") + out[1]);
     }
+    // Cells have exact bounds even when their drawing is one raster image.
+    // Visit the cell index once, reading the same combined series as the tooltip.
+    for (const { mark, visible, frame } of inspector.marks) {
+      if (mark.spec.type !== "heatmap") continue;
+      const heatmap = mark as HeatmapMark;
+      for (const s of visible) {
+        const owner = owners.get(s.key)!;
+        const last = lastOf.get(owner) ?? lastLit.get(owner);
+        if (!last) continue;
+        const box = clipOf(last) === "plot" ? panel.plot : chart;
+        const across = heatmap.resolve(s, "x", frame.x);
+        const down = heatmap.resolve(s, "y", frame.y);
+        const cells = heatmap.cellsOf(s, across, down);
+        let out = "";
+        cells.index.forEachCell((c, r, k) => {
+          if (!heatmap.drawsCell(cells, k)) return;
+          const [a, b] = heatmap.edges(across, frame.x, c);
+          const [p, q] = heatmap.edges(down, frame.y, r);
+          const [x0, x1, y0, y1] = [Math.min(a, b), Math.max(a, b), Math.min(p, q), Math.max(p, q)];
+          if (!(x1 > box.x && x0 < box.x + box.width && y1 > box.y && y0 < box.y + box.height))
+            return;
+          const point = titleAt(owner, k);
+          if (!point.points.length) return;
+          counted(1);
+          out += markup(
+            "path",
+            ` d="M${n(x0)} ${n(y0)}H${n(x1)}V${n(y1)}H${n(x0)}Z" stroke-width="0"`,
+            titleOf(point, headed),
+          );
+        });
+        after.set(last, (after.get(last) ?? "") + out);
+      }
+    }
+  }
+  // Layout items already expose both the outline and the tooltip inspection.
+  // Keep their targets with their data geometry, before any decorations over it.
+  for (const { key, result } of model.items?.panels ?? []) {
+    const last = result.geometry.findLast((g) => g.kind === "arc" || g.kind === "rect");
+    if (!last) continue;
+    let out = "";
+    for (const item of result.items?.() ?? []) {
+      const point = model.inspectItem(item.key, key);
+      if (point?.axis !== "item" || !point.outline) continue;
+      counted(1);
+      out += markup("path", ` d="${point.outline}" stroke-width="0"`, titleOf(point, headed));
+    }
+    after.set(last, (after.get(last) ?? "") + out);
   }
   return { scene, titles: (mark) => after.get(mark) };
 }
@@ -213,7 +262,7 @@ function positionsOf(s: Series, wanted: ReadonlySet<number>): Map<number, number
  * share a chunk with the interaction controller for it): a point shown
  * alone is headed by its mark's heading where it has one.
  */
-function titleOf(inspection: AxisInspection, headed: boolean): string {
+function titleOf(inspection: Inspection, headed: boolean): string {
   const { points } = inspection;
   const heading = points.length === 1 && points[0]!.heading;
   return [
@@ -232,7 +281,14 @@ const textOf = (runs: readonly { text: string }[]) => runs.map((run) => run.text
 
 /** Whether a pixel is in `box`, as observations drawn are. */
 function inside(x: number, y: number, box: Rect): boolean {
-  return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
+  // Scale arithmetic can put an endpoint a few ulps beyond the plot's edge.
+  const epsilon = 1e-9;
+  return (
+    x >= box.x - epsilon &&
+    x <= box.x + box.width + epsilon &&
+    y >= box.y - epsilon &&
+    y <= box.y + box.height + epsilon
+  );
 }
 
 /**

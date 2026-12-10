@@ -7,6 +7,7 @@ fonts it was measured with; and limits and contradictions are refused."""
 import io
 import struct
 from pathlib import Path
+from xml.etree import ElementTree
 
 import numpy as np
 import pytest
@@ -252,12 +253,46 @@ def test_save_writes_the_format_of_its_extension(tmp_path):
     assert (tmp_path / "f.pdf").read_bytes().startswith(b"%PDF-")
 
 
+@pytest.mark.parametrize(
+    ("mark", "options", "count", "text"),
+    [
+        ("area", {"x": "t", "y": "v"}, 2, "1\nv: 1"),
+        ("area", {"x": "t", "y": ["low", "v"], "stack": True}, 4, "1\nv: 1"),
+        ("area", {"x": "t", "y1": "low", "y2": "v"}, 2, "1\nlow–v: 0.5 – 1"),
+        ("heatmap", {"x": "t", "y": "c", "color": "v"}, 2, "1\na: 1"),
+        ("pie", {"category": "c", "value": "v"}, 2, "v\na: 1 (33.3%)"),
+        (
+            "pie",
+            {"category": "c", "value": "v", "inner_radius": 0.5},
+            2,
+            "v\na: 1 (33.3%)",
+        ),
+        ("funnel", {"category": "c", "value": "v"}, 2, "v\na: 1"),
+    ],
+)
+def test_native_titles_in_svg_cover_area_cell_sector_and_stage(mark, options, count, text):
+    item = hg.Chart(
+        {"t": [1, 2], "v": [1, 2], "low": [0.5, 1], "c": ["a", "b"]},
+        width=400,
+        height=200,
+        locale="en-US",
+        time_zone="UTC",
+    )
+    getattr(item, mark)(**options)
+    svg = ElementTree.fromstring(item.to_svg(tooltip="title"))
+    ns = {"svg": "http://www.w3.org/2000/svg"}
+    titles = svg.findall('.//*[@pointer-events="all"]/svg:title', ns)
+    assert len(titles) == count
+    assert text in [title.text for title in titles]
+
+
 def test_native_titles_in_svg_are_refused_where_they_cannot_go():
     with pytest.raises(hg.ChartError) as raised:
-        chart().area(x="t", y="v").to_svg(tooltip="title")
+        hg.Chart(DATA).point_3d(x="t", y="v", z="t").to_svg(tooltip="title")
     assert (raised.value.code, raised.value.path) == ("unsupported", "tooltip")
     assert str(raised.value).startswith(
-        'to_svg tooltip: "title" goes on bars, points, and lines, and marks[1] (area) is none'
+        'to_svg tooltip: "title" goes on bars, points, lines, areas, heatmaps, pies, and funnels, '
+        "and marks[0] (point3d) is none"
     )
     with pytest.raises(hg.ChartError, match='to_svg tooltip: expected "title"'):
         chart().to_svg(tooltip="native")  # type: ignore[arg-type]

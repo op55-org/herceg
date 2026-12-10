@@ -7,6 +7,7 @@ import { table } from "../../src/data/table.ts";
 import { specToPDF, specToSVG } from "../../src/from-spec.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
+import { funnel } from "../../src/marks/funnel.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
@@ -82,11 +83,12 @@ describe("SVG settings", () => {
       bar(sales, { x: "region", y: "units" }),
       line(sales, { x: "region", y: "units" }),
       point(sales, { x: "region", y: "units" }),
+      area(sales, { x: "region", y: "units" }),
       rule({ y: 15 }),
     ]);
     const svg = renderToSVG(options, { tooltip: "title" });
-    // Three bars, three observations of the line, three points; the rule has none.
-    expect(titles(svg)).toBe(9);
+    // Three items per data mark; the rule has none.
+    expect(titles(svg)).toBe(12);
     expect(titles(renderToSVG(options))).toBe(0);
     // The chart's own description stays what assistive technology reads.
     expect(svg).toContain("<desc ");
@@ -101,33 +103,44 @@ describe("SVG settings", () => {
       { tooltip: "title" },
     );
     expect(titles(spec)).toBe(2);
+    // Novi's two-point area, through both options and the portable spec.
+    const xy = table({ x: [1, 2], v: [1, 2] });
+    expect(titles(renderToSVG(chart([area(xy, { x: "x", y: "v" })]), { tooltip: "title" }))).toBe(
+      2,
+    );
+    expect(
+      titles(
+        specToSVG(
+          {
+            version: 1,
+            data: { s: { columns: { x: [1, 2], v: [1, 2] } } },
+            marks: [{ type: "area", data: "s", x: "x", y: "v" }],
+          },
+          [],
+          { tooltip: "title" },
+        ),
+      ),
+    ).toBe(2);
+    for (const mark of [
+      heatmap(sales, { x: "region", y: "t", color: "units" }),
+      pie(sales, { category: "region", value: "units" }),
+      pie(sales, { category: "region", value: "units", innerRadius: 0.5 }),
+      funnel(sales, { category: "region", value: "units" }),
+    ])
+      expect(titles(renderToSVG(chart([mark]), { tooltip: "title" }))).toBe(3);
   });
 
   contractTest("export.svg.titles.refused", () => {
     // Marks the tooltip reads that titles cannot go on.
-    const areas = thrown(() =>
-      renderToSVG(
-        chart([line(sales, { x: "t", y: "units" }), area(sales, { x: "t", y: "units" })]),
-        {
-          tooltip: "title",
-        },
-      ),
-    );
-    expect([areas.code, areas.path]).toEqual(["unsupported", "tooltip"]);
-    expect(areas.message).toBe(
-      'renderToSVG tooltip: "title" goes on bars, points, and lines, and marks[1] (area) is none of them; export without tooltip, or with that mark in a chart of its own',
-    );
-    // Marks laying out a panel of their own: pies and 3D.
-    const slices = thrown(() =>
-      renderToSVG(chart([pie(sales, { category: "region", value: "units" })]), {
+    const depth = thrown(() =>
+      renderToSVG(chart([point3d(sales, { x: "t", y: "units", z: "t" })]), {
         tooltip: "title",
       }),
     );
-    expect(slices.message).toMatch(/^renderToSVG tooltip: "title" goes on .* marks\[0\] \(pie\)/);
-    const depth = thrown(() =>
-      renderToSVG(chart([point3d(sales, { x: "t", y: "units", z: "t" })]), { tooltip: "title" }),
+    expect([depth.code, depth.path]).toEqual(["unsupported", "tooltip"]);
+    expect(depth.message).toBe(
+      'renderToSVG tooltip: "title" goes on bars, points, lines, areas, heatmaps, pies, and funnels, and marks[0] (point3d) is none of them; export without tooltip, or with that mark in a chart of its own',
     );
-    expect(depth.message).toMatch(/marks\[0\] \(point3d\) is none of them/);
     // More than the budget, whole: no title is written for the first 5,000.
     const many = table({
       x: Float64Array.from({ length: 5001 }, (_, i) => i),
@@ -144,7 +157,7 @@ describe("SVG settings", () => {
         {
           version: 1,
           data: { s: { columns: { x: [1, 2], y: [3, 4] } } },
-          marks: [{ type: "area", data: "s", x: "x", y: "y" }],
+          marks: [{ type: "point3d", data: "s", x: "x", y: "y", z: "x" }],
         },
         [],
         { tooltip: "title" },
