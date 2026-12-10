@@ -84,7 +84,7 @@ describe("rows read for the text alternative and the omission report", () => {
     expect(reads.count).toBeLessThanOrEqual(n);
   });
 
-  it("a histogram's values are not read for the omission report, which leaves bins out", () => {
+  it("a histogram's values are read for the omission report only as its bins count them", () => {
     // Sorted values: a test of their order would read every one.
     const values = table({ v: Float64Array.from({ length: 10_000 }, (_, i) => i) });
     const model = new ChartModel({ locale: "en-US", marks: [histogram(values, { x: "v" })] });
@@ -92,7 +92,7 @@ describe("rows read for the text alternative and the omission report", () => {
     model.scene(estimateText);
     const sorted = vi.spyOn(values, "isSorted");
     describeChart(model);
-    expect(model.omissions()).toEqual([{ mark: 0, omissions: [], unreported: true }]);
+    expect(model.omissions()).toEqual([{ mark: 0, omissions: [] }]);
     expect(sorted).not.toHaveBeenCalled();
   });
 });

@@ -24,20 +24,21 @@ import type { PositionScale } from "../scale/scale.ts";
  * - `missing-category`: a category it is placed or grouped by is missing
  *   (a band, a series, a slice, a node, a cell's column or row).
  * - `missing-value`: a number it needs is missing (null, NaN, or infinite):
- *   a position, a value, a size.
+ *   a position, a value, a size, a weight; or a map region's shape.
  * - `non-positive-log`: a value at or below zero on a log axis, or on a log
  *   color ramp (for a cell combining rows, the cell's value: its rows).
  * - `time-break`: a time inside a break of its time axis.
  * - `negative`: a value below zero where the value is a size (a slice, a
- *   funnel's stage, a flow), which draws nothing of it.
+ *   funnel's stage, a flow, a tree's node, a histogram's weight), which
+ *   draws nothing of it.
  * - `replaced`: a later observation at the same place took its place
  *   (`reduce: "last"`, the default of heatmaps and radars).
  * - `cycle`: a Sankey flow that would close a cycle.
  * - `overflow`: a total too large to represent (a sum past the largest
- *   double): a flow's or slice's, or the rows summed into a heatmap's cell
- *   or a radar's point.
+ *   double): a flow's or slice's, or the rows summed into a heatmap's cell,
+ *   a radar's point, or a histogram's bin.
  * - `limit`: past what the mark draws at all (a radar of more than 100
- *   spokes, or fewer than 3).
+ *   spokes, or fewer than 3; a map point beyond its projection's latitudes).
  */
 export type OmissionReason =
   | "missing-category"
@@ -81,10 +82,9 @@ export type MarkOmissions = Readonly<{
   omissions: readonly Omission[];
   /**
    * true for a mark of data that counts nothing it leaves out: custom
-   * marks and segments, marks that summarize rows (histograms, box plots, contours,
-   * dendrograms), annotations (rules, text, regions), and marks whose
-   * layouts do not count (trees, gauges, networks, maps, 3D). Its empty
-   * list promises nothing.
+   * marks and segments, contours and dendrograms, annotations (rules,
+   * text, regions), and marks whose layouts do not count (gauges,
+   * networks, 3D). Its empty list promises nothing.
    */
   unreported?: true;
 }>;
@@ -456,7 +456,8 @@ function phrase(omission: Omission, label: (field: string) => string): string {
         ? `${one ? "whose total is" : "whose totals are"} too large to represent${rows}`
         : "summed into a total too large to represent";
     case "limit":
-      return "beyond what the mark draws";
+      // A map point's latitude past its projection's, or a radar's spokes.
+      return field === undefined ? "beyond what the mark draws" : `with ${named} beyond the map`;
     default:
       return `left out (${reason as string})`;
   }
@@ -509,7 +510,8 @@ export function readingOf(mark: Mark): RowReading {
       mark.positive === undefined
         ? undefined
         : [mark.positive, mark.table!.numbers(mark.positive as never)],
-    finite: finiteColumn(mark, field(along)),
+    // Summaries read their rows themselves (`Mark.omissions`).
+    finite: mark.summarizes ? undefined : finiteColumn(mark, field(along)),
   };
 }
 

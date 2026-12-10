@@ -19,6 +19,7 @@ import {
   DistributionMark,
   type DistributionOptions,
   type Keeps,
+  Losses,
   STATS,
   type Stat,
   type Summary,
@@ -186,6 +187,11 @@ export class BoxPlotMark extends DistributionMark<BoxPlotSpec, readonly number[]
     return boxes === 1 ? groups : undefined;
   }
 
+  /** A precomputed box is one row, whatever its `count` says it summarized. */
+  protected override groupRows(summary: Summary<readonly number[]>, g: number): number {
+    return this.spec.median === undefined ? super.groupRows(summary, g) : 1;
+  }
+
   protected override counted(): readonly string[] {
     const { spec } = this;
     if (spec.median === undefined) return super.counted();
@@ -206,11 +212,17 @@ export class BoxPlotMark extends DistributionMark<BoxPlotSpec, readonly number[]
     // Boxes of missing values `keep` keeps are coded after the others.
     const codes = this.groupCodes(keep);
     const first: number[] = [];
+    let lost: Losses | undefined;
     const length = rows?.length ?? source.length;
     for (let k = 0; k < length; k++) {
       const row = rows ? rows[k]! : k;
-      if (codes.category(row) >= 0 && codes.series(row) >= 0 && this.acceptsRow(row))
+      const [c, s] = [codes.category(row), codes.series(row)];
+      if (c >= 0 && s >= 0 && this.acceptsRow(row)) {
         first.push(row);
+        continue;
+      }
+      lost ??= new Losses(codes.width);
+      lost.add(this.missingField(row, c, s)!, s);
     }
     // Match raw summaries' category/series order, keeping repeated boxes as
     // separate rows in the order read (a view's), as the sort is stable.
@@ -239,13 +251,15 @@ export class BoxPlotMark extends DistributionMark<BoxPlotSpec, readonly number[]
           `boxplot count at row ${first[i]}: expected a whole number from 1 to ${Number.MAX_SAFE_INTEGER}; received ${count[i]}`,
         );
     }
-    return this.buildSummary(
+    const summary = this.buildSummary(
       Uint32Array.from(first),
       columns,
       first.map(() => NO_OUTLIERS),
       rows,
       keep,
     );
+    summary.lost = lost;
+    return summary;
   }
 
   /**

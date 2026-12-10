@@ -43,7 +43,7 @@
     ],
     "x": [0, 0.5],
     "y": [0, 2],
-    "summary": "Histogram chart with 2 series. a: 3 values in 5 bins from 0 to 0.5; the fullest, 0 – 0.1, holds 1; 1 missing or outside the bins. b: 2 values in 5 bins from 0 to 0.5; the fullest, 0.4 – 0.5, holds 2; 1 missing or outside the bins."
+    "summary": "Histogram chart with 2 series. a: 3 values in 5 bins from 0 to 0.5; the fullest, 0 – 0.1, holds 1; 1 missing or outside the bins. b: 2 values in 5 bins from 0 to 0.5; the fullest, 0.4 – 0.5, holds 2; 1 missing or outside the bins. Not drawn: 2 rows missing v."
   },
   {
     "options": {
@@ -90,7 +90,7 @@
     ],
     "x": [0, 0.5],
     "y": [0, 2],
-    "summary": "Histogram chart with 2 series. a: 3 values in 5 bins from 0 to 0.5; the fullest, 0 – 0.1, holds 1; 1 missing or outside the bins. b: 2 values in 5 bins from 0 to 0.5; the fullest, 0.4 – 0.5, holds 2; 1 missing or outside the bins."
+    "summary": "Histogram chart with 2 series. a: 3 values in 5 bins from 0 to 0.5; the fullest, 0 – 0.1, holds 1; 1 missing or outside the bins. b: 2 values in 5 bins from 0 to 0.5; the fullest, 0.4 – 0.5, holds 2; 1 missing or outside the bins. Not drawn: 2 rows missing v."
   },
   {
     "options": {
@@ -138,7 +138,7 @@
     ],
     "x": [0, 0.5],
     "y": [0, 100],
-    "summary": "Histogram chart with 2 series. a: 3 values in 5 bins from 0 to 0.5; the fullest, 0 – 0.1, holds 1; 1 missing or outside the bins. b: 2 values in 5 bins from 0 to 0.5; the fullest, 0.4 – 0.5, holds 2; 1 missing or outside the bins."
+    "summary": "Histogram chart with 2 series. a: 3 values in 5 bins from 0 to 0.5; the fullest, 0 – 0.1, holds 1; 1 missing or outside the bins. b: 2 values in 5 bins from 0 to 0.5; the fullest, 0.4 – 0.5, holds 2; 1 missing or outside the bins. Not drawn: 2 rows missing v."
   },
   {
     "options": {
@@ -187,7 +187,7 @@
     ],
     "x": [0, 0.5],
     "y": [0, 100],
-    "summary": "Histogram chart with 2 series. a: 3 values in 5 bins from 0 to 0.5; the fullest, 0 – 0.1, holds 1; 1 missing or outside the bins. b: 2 values in 5 bins from 0 to 0.5; the fullest, 0.4 – 0.5, holds 2; 1 missing or outside the bins."
+    "summary": "Histogram chart with 2 series. a: 3 values in 5 bins from 0 to 0.5; the fullest, 0 – 0.1, holds 1; 1 missing or outside the bins. b: 2 values in 5 bins from 0 to 0.5; the fullest, 0.4 – 0.5, holds 2; 1 missing or outside the bins. Not drawn: 2 rows missing v."
   },
   {
     "options": {
@@ -235,7 +235,7 @@
     ],
     "x": [0, 0.5],
     "y": [0, 12],
-    "summary": "Histogram chart with 2 series. a: 3 values in 5 bins from 0 to 0.5; the fullest, 0 – 0.1, holds 1; 1 missing or outside the bins. b: 2 values in 5 bins from 0 to 0.5; the fullest, 0.4 – 0.5, holds 2; 1 missing or outside the bins."
+    "summary": "Histogram chart with 2 series. a: 3 values in 5 bins from 0 to 0.5; the fullest, 0 – 0.1, holds 1; 1 missing or outside the bins. b: 2 values in 5 bins from 0 to 0.5; the fullest, 0.4 – 0.5, holds 2; 1 missing or outside the bins. Not drawn: 2 rows missing v."
   },
   {
     "options": {
@@ -284,6 +284,6 @@
     ],
     "x": [0, 0.5],
     "y": [0, 12],
-    "summary": "Histogram chart with 2 series. a: 3 values in 5 bins from 0 to 0.5; the fullest, 0 – 0.1, holds 1; 1 missing or outside the bins. b: 2 values in 5 bins from 0 to 0.5; the fullest, 0.4 – 0.5, holds 2; 1 missing or outside the bins."
+    "summary": "Histogram chart with 2 series. a: 3 values in 5 bins from 0 to 0.5; the fullest, 0 – 0.1, holds 1; 1 missing or outside the bins. b: 2 values in 5 bins from 0 to 0.5; the fullest, 0.4 – 0.5, holds 2; 1 missing or outside the bins. Not drawn: 2 rows missing v."
   }
 ]

@@ -4410,12 +4410,16 @@ export class ChartModel {
     return this.#config.marks.map((chartMark, index) => {
       const mark = chartMark as Mark;
       let tally = isLayoutMark(chartMark) ? laid?.get(index) : tallies.get(mark);
+      // A layout mark counts where it laid out its rows and said what it
+      // left out (a map's every layer by its own); one that said nothing,
+      // or was not laid out, promises nothing.
+      const counts = isLayoutMark(chartMark) ? !!tally : counted(mark);
       // A layout mark's own counts, and the rows facets placed in no panel.
-      const lost = isLayoutMark(chartMark) && tally !== null && tallies.get(mark);
+      const lost = isLayoutMark(chartMark) && counts && tallies.get(mark);
       if (lost) {
         const both = new Tally();
         both.addAll(lost.list());
-        if (tally) both.addAll(tally.list());
+        both.addAll(tally!.list());
         tally = both;
       }
       const omitted = { mark: mark.spec.id ?? index, omissions: tally?.list() ?? [] };
@@ -4423,7 +4427,6 @@ export class ChartModel {
       // own way; annotations and some marks of bins count nothing yet)
       // promise nothing by an empty list.
       const { table, view } = chartMark as { table?: unknown; view?: unknown };
-      const counts = isLayoutMark(chartMark) ? tally !== null : counted(mark);
       return !counts && (table || view) ? { ...omitted, unreported: true } : omitted;
     });
   }
@@ -4465,11 +4468,12 @@ export class ChartModel {
         return table || view ? rows?.call(mark).revision : undefined;
       }),
       [...this.hidden],
-      // Panels' scales, and the series each hides (a subplot's legend hides them there alone).
-      this.#panelMarks.map(({ frame, series }) => [
+      // Panels' scales, and the marks and series each hides through its own legend.
+      this.#panelMarks.map(({ mark, frame, series }) => [
         frame.panel,
         frame.x.type,
         frame.y.type,
+        frame.hidden.has(markKey(mark.spec.id ?? config.marks.indexOf(mark))),
         series.filter((s) => frame.hidden.has(s.key)).map((s) => s.key),
       ]),
     ]);
@@ -4522,7 +4526,9 @@ export class ChartModel {
       const fresh = new Set(
         series.filter((s) => {
           const own = seen.get(s.key) ?? seen.set(s.key, new Set()).get(s.key)!;
-          const rows = s.rows ?? s.x;
+          // Copies of a summary share its values; facet panels' summaries
+          // may share positions (bins' centers), not values.
+          const rows = mark.summarizes ? s.values : (s.rows ?? s.x);
           return !own.has(rows) && !!own.add(rows);
         }),
       );
@@ -4531,7 +4537,10 @@ export class ChartModel {
       // Series hidden are described, but what they leave out is not counted.
       const shown = parts.filter((s) => !frame.hidden.has(s.key));
       if (mark.omissions) {
-        if (tally) mark.omissions(shown, frame, tally);
+        // A panel can show a series explicitly while its mark stays hidden.
+        const id = mark.spec.id ?? config.marks.indexOf(mark);
+        if (tally && (shown.length > 0 || !frame.hidden.has(markKey(id))))
+          mark.omissions(shown, frame, tally, parts);
         continue;
       }
       // Marks reading their rows themselves (`Mark.readRows`) read on
@@ -4606,16 +4615,29 @@ export class ChartModel {
       if (!counted(mark)) continue;
       const tally = tallyOf(mark);
       tally.panel = undefined;
-      if (whole(mark)) continue;
       const id = mark.spec.id ?? config.marks.indexOf(mark);
       const shown = (key: string) => !this.hidden.hiddenIn(key, mark.spec.panel);
+      if (whole(mark) && !series.some((s) => shown(s.key))) continue;
       // Rows `where` and `defined` leave out.
       const drawn = this.#featured?.of(mark)?.drawn;
-      // Facets read rows only where their panels hold fewer than the series do.
-      const split = facet?.splits(mark) && series.some((s) => s.length > (placed.get(s.key) ?? 0));
       const hidden =
         (mark.spec.panel !== undefined && config.panels?.snapshot(this.hidden, mark.spec.panel)) ||
         this.hidden;
+      if (mark.summarizes) {
+        // Facets read rows only where their panels hold fewer than the table has.
+        const { table } = mark;
+        const unplaced = table && (this.#splitter?.splitter.placed?.(table) ?? 0) < table.length;
+        if (series.length === 0)
+          mark.omitsAll?.(tally, {
+            features: this.#featured,
+            reserves: reserves?.(mark.spec.panel),
+          });
+        else if (facet?.splits(mark) && unplaced)
+          mark.inNoPanel?.(mark, id, series, shown, hidden, drawn, facet, tally, keeps);
+        continue;
+      }
+      // Facets read rows only where their panels hold fewer than the series do.
+      const split = facet?.splits(mark) && series.some((s) => s.length > (placed.get(s.key) ?? 0));
       lostRows(
         mark,
         id,

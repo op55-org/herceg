@@ -183,16 +183,33 @@ function link(
 }
 
 /**
+ * Rows a tree's totals leave out (see `subtreeValues`): rows outside the
+ * tree, and per node, rows of a missing (or infinite) weight and of a
+ * negative one; a node's array is made with its first such row.
+ */
+export interface TreeLosses {
+  outside: number;
+  missing: Uint32Array | undefined;
+  negative: Uint32Array | undefined;
+}
+
+/** A row's weight as a tree's totals add it: none for a missing, infinite, or negative one. */
+export function addedWeight(weight: number): number {
+  return weight >= 0 && weight < Number.POSITIVE_INFINITY ? weight : 0;
+}
+
+/**
  * The total weight under each node: the sum of `weights` over the rows of
  * the node and its descendants, or the number of those rows without
- * weights; of `rows` only, when given. Missing weights count as zero;
- * negative and infinite ones are refused, as are totals too large for a
- * double.
+ * weights; of `rows` only, when given. Missing, infinite, and negative
+ * weights add nothing, and with `lost` are counted there, as are rows
+ * outside the tree; totals too large for a double are refused.
  */
 export function subtreeValues(
   tree: Hierarchy,
   weights?: NumericArray,
   rows?: Uint32Array,
+  lost?: TreeLosses,
 ): Float64Array {
   const values = new Float64Array(tree.size);
   const nodes = tree.nodeOfRow;
@@ -200,11 +217,20 @@ export function subtreeValues(
   for (let k = 0; k < count; k++) {
     const row = rows ? rows[k]! : k;
     const node = nodes[row]!;
-    if (node < 0) continue;
+    if (node < 0) {
+      if (lost) lost.outside++;
+      continue;
+    }
     const weight = weights ? weights[row]! : 1;
-    if (Number.isNaN(weight)) continue;
     if (!(weight >= 0 && weight < Number.POSITIVE_INFINITY)) {
-      throw new RangeError(`hierarchy: "${tree.names[node]}" has the weight ${weight}`);
+      if (lost && (!(weight < 0) || weight === Number.NEGATIVE_INFINITY)) {
+        lost.missing ??= new Uint32Array(tree.size);
+        lost.missing[node]!++;
+      } else if (lost) {
+        lost.negative ??= new Uint32Array(tree.size);
+        lost.negative[node]!++;
+      }
+      continue;
     }
     values[node]! += weight;
   }

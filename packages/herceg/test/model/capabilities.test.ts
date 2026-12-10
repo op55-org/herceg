@@ -2779,10 +2779,8 @@ describe("capabilities: color ramps", () => {
 
 describe("capabilities: what marks leave out", () => {
   // Marks that count nothing they leave out say so; the others count.
-  const uncounted = new Set(["histogram", "boxplot", "boxen", "violin", "histogram 2d"]);
-  for (const name of ["contour", "custom", "segment", "treemap", "sunburst", "gauge"])
-    uncounted.add(name);
-  for (const name of ["geoshape", "geopoint", "point3d", "line3d", "surface"]) uncounted.add(name);
+  const uncounted = new Set(["contour", "custom", "segment", "gauge"]);
+  for (const name of ["point3d", "line3d", "surface"]) uncounted.add(name);
 
   it.each(all)("$name counts what it leaves out, or reports that it does not", (c) => {
     const { model } = build({ marks: [c.make()] });

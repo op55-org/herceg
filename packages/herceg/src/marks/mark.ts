@@ -35,6 +35,7 @@ import { type MarkRows, rowAt, rowCount } from "./rows.ts";
 import { isSortedSubset, rowsByCode, type Series, type SeriesStream } from "./series.ts";
 import type { SplitRows } from "./split.ts";
 import type { SummaryBudget } from "./summary-budget.ts";
+import type { inNoPanel } from "./summary-losses.ts";
 
 /**
  * How opaque rows a chart's selection leaves out are drawn when it
@@ -810,10 +811,24 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
   readonly positive?: string | undefined;
   /**
    * For marks whose series summarize rows (bins, boxes, cells): counts
-   * into `tally` what its series' parts in a panel (`parts`) leave out, as
-   * drawn on `frame`.
+   * into `tally` what its series' parts in a panel (`parts`, those shown)
+   * leave out, as drawn on `frame`; `all`, its parts there hidden or not,
+   * say what belongs to no series (rows without a series value).
    */
-  omissions?(parts: readonly Series[], frame: Frame, tally: Tally): void;
+  omissions?(parts: readonly Series[], frame: Frame, tally: Tally, all?: readonly Series[]): void;
+  /**
+   * For those marks, where they have no series at all (a series field
+   * none of whose values a row has with what else it needs): counts into
+   * `tally` every row they read, by the field it lacks first, which no
+   * series' parts can say, keeping missing categories as the chart of
+   * `context` does.
+   */
+  omitsAll?(tally: Tally, context: Pick<BandContext, "features" | "reserves">): void;
+  /**
+   * For those marks, in a chart whose facets place some of the table's
+   * rows in no panel: counts them (marks/summary-losses.ts).
+   */
+  readonly inNoPanel?: typeof inNoPanel;
   /**
    * For marks drawing rows other than `readRows` (model/omissions.ts)
    * reads them (candles, of four prices): reads part `s` of a series as

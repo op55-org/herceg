@@ -287,15 +287,15 @@ scale (log axes, time breaks), then reduction or layout.
 
 | Reason | What was left out | Unit |
 | --- | --- | --- |
-| `missing-category` | A row whose category is missing: the band it is placed in, its series, slice, stage, node, or facet | row |
-| `missing-value` | A number the mark needs is missing (null, NaN, or infinite): a position, a value, a size, a color | row, or observation |
-| `non-positive-log` | A value at or below zero on a log axis, or a color at or below zero on a log ramp (a heatmap cell's value after `reduce`, or a hexagon's sum or mean: every row it combines) | row, or observation |
+| `missing-category` | A row whose category is missing: the band it is placed in, its series, slice, stage, node (a tree's top level, or its node id), or facet | row |
+| `missing-value` | A number the mark needs is missing (null, NaN, or infinite): a position, a value, a size, a color, a weight, a map point's longitude or latitude; or a map region's shape | row, or observation |
+| `non-positive-log` | A value at or below zero on a log axis, or a color at or below zero on a log ramp (a heatmap cell's value after `reduce`, a hexagon's sum or mean, a histogram bin's start (a polygon's center), or a box plot group's median: every row it combines) | row, or observation |
 | `time-break` | A time inside a break of its time axis | row, or observation |
-| `negative` | A value below zero where the value is a size: a pie slice, a funnel stage, a Sankey flow | row |
+| `negative` | A value below zero where the value is a size: a pie slice, a funnel stage, a Sankey flow, a tree node, a histogram's weight | row |
 | `replaced` | A row a later one at the same heatmap cell or radar spoke replaced (`reduce: "last"`, the default) | row |
 | `cycle` | A Sankey flow that would close a cycle, with the rows it sums (`sourceRows`) | flow |
-| `overflow` | A total too large to represent: a flow's or slice's, with the rows it sums; or the rows summed into a heatmap cell or radar point (`reduce: "sum"`) | flow, slice, row, or observation |
-| `limit` | Spokes past what a radar draws (more than 100, or fewer than 3) | spoke |
+| `overflow` | A total too large to represent: a flow's or slice's, with the rows it sums; or the rows summed into a heatmap cell or radar point (`reduce: "sum"`), or a histogram bin by their weights (all of a histogram's binned rows where it measures shares of such a total) | flow, slice, row, or observation |
+| `limit` | Past what the mark draws at all: spokes past what a radar draws (more than 100, or fewer than 3); a map point beyond the projection's latitudes (Mercator's 85°, or past a pole) | spoke, or row |
 
 An **observation** is one value field of a row that draws others, as a
 line of `y: ["api", "web"]` leaves out a missing `web` while drawing `api`.
@@ -307,10 +307,14 @@ reasons and units may come in a minor, so a reader should show one it does
 not know as it is.
 
 Lines, areas, bars, points, error bars, heatmaps, candlesticks, rugs,
-pies, funnels, radars, and Sankey diagrams count. Marks that summarize
-rows (histograms, box plots, violins, contours, dendrograms), annotations
-of a table, custom marks and segments, trees, gauges, networks, maps, and
-3D marks have `unreported: true`: their empty list promises nothing
+waterfalls, pies, funnels, radars, Sankey diagrams, treemaps, sunbursts,
+map regions and points, histograms (2D too), hexagonal bins, box plots,
+boxen, and violins count. Histograms leave out, and do not count, what
+their options ask them to: values outside bins given, and a 2D
+histogram's cells at or under `threshold`. Map points and regions outside
+the room or the fitted box are out of view. Contours, dendrograms, annotations of a table, custom
+marks and segments, gauges, networks, and 3D marks have
+`unreported: true`: their empty list promises nothing
 ([What each mark supports](support.md)).
 
 **The caption** goes under the plot, in the theme's muted text, wrapped to
@@ -322,8 +326,9 @@ the description says it once. A live chart's caption reads the counts as
 its description does, at most once a second while rows change; exports and
 `getOmissions()` read them as they are.
 
-Heatmaps, pies, funnels, radars, and Sankey diagrams count in the work
-that places their cells, slices, and flows. Other marks count in the pass
+Heatmaps, histograms, hexagonal bins, box plots, boxen, violins, pies,
+funnels, radars, Sankey diagrams, trees, and maps count in the work that
+bins, groups, or places their rows. Other marks count in the pass
 that reads the description's count, range, and last value, once per change
 of their rows, as counters per mark and series. The description and the
 caption refresh at most once a second, so a streaming chart counts at most

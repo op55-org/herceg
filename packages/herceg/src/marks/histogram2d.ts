@@ -24,6 +24,7 @@ import type { TimeZone } from "../format/zone.ts";
 import { CellIndex } from "../lod/cell-index.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendPart } from "../model/legend.ts";
+import type { Tally } from "../model/omissions.ts";
 import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { chooseInterval, niceTimeDomain, timeTicks } from "../scale/time.ts";
@@ -56,6 +57,7 @@ import {
 import { rampLegend } from "./ramp-legend.ts";
 import { ascending, type MarkRows, rowsOf } from "./rows.ts";
 import type { Series } from "./series.ts";
+import { inNoPanel } from "./summary-losses.ts";
 
 /**
  * A bin `[from, to)` of `binnings` (each panel's edges) as what it groups
@@ -182,6 +184,11 @@ interface Cells {
   total: number;
   size: number;
   inBins: number;
+  /**
+   * Rows left out (model/omissions.ts): without an x, then without a y,
+   * then without a weight, or of a negative one.
+   */
+  lost: { x: number; y: number; unweighted: number; negative: number };
   /** The rows counted, ascending (a facet panel's); every row when undefined. */
   of: Uint32Array | undefined;
   /** The cells by column and row, for lookups under the pointer and the keyboard. */
@@ -269,6 +276,7 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
   readonly tooltip = "cell";
   readonly legendScales = ["ramp"] as const;
   readonly summarizes = "counts";
+  readonly inNoPanel = inNoPanel;
   readonly bandPadding = 0;
   /** Automatic y domains end at the bins' edges rather than at round values. */
   readonly tight = true;
@@ -463,25 +471,40 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     const xStep = this.#explicit.x ? 0 : evenStep(xEdges);
     const yStep = this.#explicit.y ? 0 : evenStep(yEdges);
     let [total, inBins, filled] = [0, 0, 0];
+    const lost = { x: 0, y: 0, unweighted: 0, negative: 0 };
     const size = rows ? rows.length : xs.length;
-    if (nx > 0 && ny > 0) {
-      for (let k = 0; k < size; k++) {
-        const row = rows ? rows[k]! : k;
-        const weight = weights ? weights[row]! : 1;
-        // A row counts as its weight; one without a usable weight not at all.
-        if (!(weight >= 0 && weight < Infinity)) continue;
-        const x = xs[row]!;
-        const y = ys[row]!;
-        const c = xStep > 0 ? evenBinOf(xEdges, xStep, x) : binOf(xEdges, x);
-        if (c < 0) continue;
-        const r = yStep > 0 ? evenBinOf(yEdges, yStep, y) : binOf(yEdges, y);
-        if (r < 0) continue;
-        const at = r * nx + c;
-        if (grid[at] === 0 && weight > 0) filled++;
-        grid[at]! += weight;
-        total += weight;
-        inBins++;
+    // Without bins, rows are only tested.
+    const binned = nx > 0 && ny > 0;
+    for (let k = 0; k < size; k++) {
+      const row = rows ? rows[k]! : k;
+      const x = xs[row]!;
+      const y = ys[row]!;
+      // A row without x or y is left out; one without a usable weight
+      // counts not at all, and otherwise as its weight.
+      if (!Number.isFinite(x)) {
+        lost.x++;
+        continue;
       }
+      if (!Number.isFinite(y)) {
+        lost.y++;
+        continue;
+      }
+      const weight = weights ? weights[row]! : 1;
+      if (!(weight >= 0 && weight < Infinity)) {
+        if (weight < 0 && weight > -Infinity) lost.negative++;
+        else lost.unweighted++;
+        continue;
+      }
+      if (!binned) continue;
+      const c = xStep > 0 ? evenBinOf(xEdges, xStep, x) : binOf(xEdges, x);
+      if (c < 0) continue;
+      const r = yStep > 0 ? evenBinOf(yEdges, yStep, y) : binOf(yEdges, y);
+      if (r < 0) continue;
+      const at = r * nx + c;
+      if (grid[at] === 0 && weight > 0) filled++;
+      grid[at]! += weight;
+      total += weight;
+      inBins++;
     }
     // The cells holding something (with `threshold: false`, every cell), in cell order.
     const { threshold } = this.spec;
@@ -524,6 +547,7 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
       total,
       size,
       inBins,
+      lost,
       of: rows,
       index: new CellIndex(columns, lines, values, nx, ny),
       scale,
@@ -600,6 +624,24 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
   /** The cells a series of this mark counted. */
   cellsOf(s: Series): Cells | undefined {
     return this.#cells.get(s.values);
+  }
+
+  /**
+   * What the cells of `parts` leave out (model/omissions.ts): rows without
+   * an x, then without a y, then without a weight or of a negative one.
+   * Rows outside bins given, and in cells at or under `threshold`, are
+   * left out as asked.
+   */
+  omissions(parts: readonly Series[], _frame: Frame, tally: Tally): void {
+    const { x, y, weight } = this.spec;
+    for (const part of parts) {
+      const lost = this.cellsOf(part)?.lost;
+      if (!lost) continue;
+      tally.add("missing-value", "row", lost.x, x);
+      tally.add("missing-value", "row", lost.y, y);
+      tally.add("missing-value", "row", lost.unweighted, weight);
+      tally.add("negative", "row", lost.negative, weight);
+    }
   }
 
   #forget(): void {

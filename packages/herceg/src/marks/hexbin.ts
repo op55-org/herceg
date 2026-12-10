@@ -63,6 +63,7 @@ import { rampLegend } from "./ramp-legend.ts";
 import { ascending, isRowView, type MarkRows, rowsOf } from "./rows.ts";
 import type { Series } from "./series.ts";
 import { refuseValues } from "./still.ts";
+import { inNoPanel } from "./summary-losses.ts";
 
 /** Hexagonal bins of x and y, colored by their rows' count or a field's sum or mean. */
 export interface HexbinOptions<S extends Schema> extends SelectionLooks {
@@ -231,6 +232,7 @@ export class HexbinMark implements Mark<Frozen<HexbinSpec>> {
   readonly tooltip = "cell";
   readonly legendScales = ["ramp"] as const;
   readonly summarizes = "counts";
+  readonly inNoPanel = inNoPanel;
   readonly bandPadding = 0;
   /** Automatic domains end at the hexagons' edges rather than at round values. */
   readonly tight = true;
