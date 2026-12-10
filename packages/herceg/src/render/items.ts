@@ -79,6 +79,29 @@ export interface DrawnItem {
   readonly box: Box;
 }
 
+/** Why a drawn mark has no item list in this panel. */
+export type UnlistedMarkReason =
+  | "crowded-bars"
+  | "pixel-sampled"
+  | "gpu-points"
+  | "unsupported-mark"
+  | "unsupported-element";
+
+/** A mark drawn in a panel whose items the export cannot list. */
+export interface UnlistedMark {
+  readonly panel: string;
+  readonly mark: number;
+  readonly markId?: string;
+  readonly type: string;
+  readonly reason: UnlistedMarkReason;
+}
+
+/** The items listed and the panel/marks left unlisted. */
+export interface ItemAccount {
+  readonly items: readonly DrawnItem[];
+  readonly unlisted: readonly UnlistedMark[];
+}
+
 /** How many items, and rows of items, an export lists at most. */
 export interface ItemBudget {
   readonly items: number;
@@ -106,10 +129,6 @@ const KINDS: Readonly<Record<string, DrawnItemKind>> = {
   boxplot: "box",
 };
 
-/** What the refusal of a mark not listed says is listed. */
-const LISTED =
-  "bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots";
-
 /** Annotations, which explain the data rather than hold it: they draw no items. */
 const ANNOTATIONS: ReadonlySet<string> = /* @__PURE__ */ new Set(["rule", "region", "text"]);
 
@@ -118,92 +137,135 @@ type ItemPart = Exclude<DrawnPart, { kind: "trace" }>;
 
 /**
  * What `model`'s last scene drew, item by item (see `DrawnItem`), for
- * export `where`. Refuses a chart with a mark whose items it does not list
- * yet, and one drawing more than `budget` allows, whole.
+ * export `where`, naming marks it cannot list in `unlisted`. Refuses the
+ * whole export when the listed items exceed `budget`.
  */
 export function drawnItems(
   where: string,
   model: ChartModel,
   budget: ItemBudget = ITEM_BUDGET,
-): DrawnItem[] {
+): ItemAccount {
   const marks = model.config.marks as readonly Mark[];
-  marks.forEach(({ spec }, index) => {
-    const { type } = spec;
-    const element = (spec as { element?: string }).element;
-    // A histogram's steps and outline are no bin's shape.
-    const shaped = element === undefined || element === "bars";
-    // Points sharing a device pixel drawn once stand for rows a click there tells apart.
-    if (type === "point" && (spec as { sampling?: string }).sampling === "pixel")
-      refuse(
-        where,
-        `"items" lists points drawn one each, and marks[${index}] draws points sharing a pixel once (sampling: "pixel"); drop sampling, or export without report: "items"`,
-      );
-    if (ANNOTATIONS.has(type) || (type in KINDS && shaped)) return;
-    const named = shaped ? type : `${type} of element "${element}"`;
-    refuse(
-      where,
-      `"items" lists ${LISTED}, and not yet marks[${index}] (${named}); export without report: "items", or with that mark in a chart of its own`,
-    );
-  });
+  const unlisted = new Map<number, UnlistedMark>();
   const list = new ItemList(where, model, marks, budget);
   const { partOf } = partReader({ rowOf, placeAt });
   const found = lookups({ rowOf, placeAt });
   const panels = new Map(model.allPanels().map(({ key }, i) => [key, i]));
   for (const drawn of model.drawnMarks()) {
-    const index =
-      typeof drawn.mark === "number"
-        ? drawn.mark
-        : marks.findIndex(({ spec }) => spec.id === drawn.mark);
-    const mark = marks[index];
-    const kind = mark && KINDS[mark.spec.type];
-    if (!mark || !kind) continue;
-    // In panel order, then the marks' order, then as each draws them.
-    const order = (panels.get(drawn.panel) ?? 0) * marks.length + index;
-    const add = (part: ItemPart, box: Box) => list.add(order, mark, drawn, kind, part, box);
-    const { frame, layout } = drawn;
-    if (layout) {
-      const published = layout.items?.();
-      if (published && published.length > list.room) list.tooMany();
-      if (published) for (const { key, box } of published) add({ kind: "group", key }, { ...box });
-      // Nodes and links, which publish no geometry, by their bounds.
-      else
-        for (let i = 0; i < layout.count; i++) {
-          const bounds = layout.itemBounds?.(i);
-          if (bounds)
-            list.add(
-              order,
-              mark,
-              drawn,
-              bounds.kind,
-              { kind: "group", key: layout.item(i).key },
-              bounds.box,
-            );
+    const indexOf = (key: DrawnMark["mark"]) =>
+      typeof key === "number" ? key : marks.findIndex(({ spec }) => spec.id === key);
+    // Joined map/3D layers share a record, but each drawn layer is its own
+    // mark in the account. Their layout items name the originating layer.
+    const { layers, indices } = drawn.layoutMark ?? {};
+    const indicesOf: number[] = [];
+    if (layers && drawn.layout) {
+      // Joined layouts enumerate one layer after another. Find each run's
+      // end without visiting every row just to name an unsupported layer.
+      const { layout } = drawn;
+      for (let start = 0; start < layout.count; ) {
+        const layer = layout.item(start).layer ?? 0;
+        indicesOf.push(indices![layer]!);
+        let low = start + 1;
+        let high = layout.count;
+        while (low < high) {
+          const middle = (low + high) >>> 1;
+          if ((layout.item(middle).layer ?? 0) === layer) low = middle + 1;
+          else high = middle;
         }
-    } else if (!frame || !mark.table) continue;
-    else if (kind === "observation") {
-      const { table } = mark;
-      observationsOf(mark, frame, drawn, partOf, (series, position, box) =>
-        add(
-          { kind: "row", table, position: rowOf(series, position), series: { series, position } },
-          box,
-        ),
-      );
-    } else if (mark.pickItem)
-      cellsOf(mark, frame, drawn.series, (cell) => {
-        // Named as a click on it is: by the mark's own lookup, asked for this cell or box.
-        const picked = mark.pickItem!(drawn, {
-          x: 0,
-          y: 0,
-          slop: 0,
-          lookups: found,
-          owner: { ...cell, selected: false },
+        start = low;
+      }
+    } else indicesOf.push(indexOf(drawn.mark));
+    for (const index of indicesOf) {
+      const mark = marks[index];
+      if (!mark || ANNOTATIONS.has(mark.spec.type) || drawn.geometry.length === 0) continue;
+      // In panel order, then the marks' order, then as each draws them.
+      const order = (panels.get(drawn.panel) ?? 0) * marks.length + index;
+      const reason = unlistedReason(mark, drawn);
+      if (reason) {
+        const { id, type } = mark.spec;
+        unlisted.set(order, {
+          panel: drawn.panel,
+          mark: index,
+          ...(id !== undefined && { markId: id }),
+          type,
+          reason,
         });
-        const item = picked?.fill ?? picked?.candidate;
-        if (item) add(item.part, item.box);
-      });
-    else shapesOf(where, index, mark, frame, drawn, partOf, add);
+        continue;
+      }
+      const kind = KINDS[mark.spec.type]!;
+      const add = (part: ItemPart, box: Box) => list.add(order, mark, drawn, kind, part, box);
+      const { frame, layout } = drawn;
+      if (layout) {
+        const published = layout.items?.();
+        if (published && published.length > list.room) list.tooMany();
+        if (published)
+          for (const { key, box } of published) add({ kind: "group", key }, { ...box });
+        // Nodes and links, which publish no geometry, by their bounds.
+        else
+          for (let i = 0; i < layout.count; i++) {
+            const bounds = layout.itemBounds?.(i);
+            if (bounds)
+              list.add(
+                order,
+                mark,
+                drawn,
+                bounds.kind,
+                { kind: "group", key: layout.item(i).key },
+                bounds.box,
+              );
+          }
+      } else if (!frame || !mark.table) continue;
+      else if (kind === "observation") {
+        const { table } = mark;
+        observationsOf(mark, frame, drawn, partOf, (series, position, box) =>
+          add(
+            { kind: "row", table, position: rowOf(series, position), series: { series, position } },
+            box,
+          ),
+        );
+      } else if (mark.pickItem)
+        cellsOf(mark, frame, drawn.series, (cell) => {
+          // Named as a click on it is: by the mark's own lookup, asked for this cell or box.
+          const picked = mark.pickItem!(drawn, {
+            x: 0,
+            y: 0,
+            slop: 0,
+            lookups: found,
+            owner: { ...cell, selected: false },
+          });
+          const item = picked?.fill ?? picked?.candidate;
+          if (item) add(item.part, item.box);
+        });
+      else shapesOf(mark, frame, drawn, partOf, add);
+    }
   }
-  return list.items();
+  return {
+    items: list.items(),
+    unlisted: [...unlisted].sort(([a], [b]) => a - b).map(([, mark]) => mark),
+  };
+}
+
+/** Classifies the whole panel/mark before any of its items spend the budget. */
+function unlistedReason(mark: Mark, drawn: DrawnMark): UnlistedMarkReason | undefined {
+  const { type } = mark.spec;
+  if (!(type in KINDS)) return "unsupported-mark";
+  const element = (mark.spec as { element?: string }).element;
+  if (element !== undefined && element !== "bars") return "unsupported-element";
+  if (type === "point" && (mark.spec as { sampling?: string }).sampling === "pixel")
+    return "pixel-sampled";
+  for (const geometry of drawn.geometry) {
+    if (geometry.kind === "point" && (geometry as PointGeometry).cloud) return "gpu-points";
+    // A column has no per-row geometry: picking distinguishes its rows by
+    // where within it the pointer lands, unlike a cell's aggregate identity.
+    if (
+      type === "bar" &&
+      geometry.kind === "rect" &&
+      (geometry as RectGeometry).count > 0 &&
+      !rowsOfDrawn(madeIn(geometry, 0)[0])
+    )
+      return "crowded-bars";
+  }
+  return undefined;
 }
 
 /** An item listed, its rows not yet read. */
@@ -385,8 +447,6 @@ type PartOf = ReturnType<typeof partReader>["partOf"];
  * or bin's rectangle, a point's glyph about its place.
  */
 function shapesOf(
-  where: string,
-  index: number,
   mark: Mark,
   frame: Frame,
   drawn: DrawnMark,
@@ -396,22 +456,8 @@ function shapesOf(
   const seen = new Map<Geometry, Set<number>>();
   drawn.geometry.forEach((geometry, g) => {
     if (geometry.kind !== "rect" && geometry.kind !== "point") return;
-    const cloud = (geometry as PointGeometry).cloud;
-    if (cloud)
-      refuse(
-        where,
-        `"items" lists points drawn on the CPU, and marks[${index}] draws ${cloud.end - cloud.start} on the GPU; draw fewer, or export without report: "items"`,
-      );
     const shown = clipBox(geometry.clip ?? geometry.draw.defaultClip ?? "plot", frame);
     const { count } = geometry as PointGeometry | RectGeometry;
-    // Bars drawn one each record their rows; a column of crowded bars, whose
-    // rows a click tells apart by where it lands, does not (marks/bar-columns.ts).
-    if (geometry.kind === "rect" && mark.spec.type === "bar" && count > 0)
-      if (!rowsOfDrawn(madeIn(geometry, 0)[0]))
-        refuse(
-          where,
-          `"items" lists bars drawn one each, and marks[${index}] draws bars too crowded to stand apart in columns; give the bars a width, draw fewer, or export without report: "items"`,
-        );
     for (let i = 0; i < count; i++) {
       const [source, at] = madeIn(geometry, i);
       const done = seen.get(source) ?? new Set<number>();

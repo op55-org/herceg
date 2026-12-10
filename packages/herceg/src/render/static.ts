@@ -34,7 +34,7 @@ import {
   reportOf,
 } from "./export-scene.ts";
 import { NO_PAGE } from "./fallbacks.ts";
-import { type DrawnItem, drawnItems } from "./items.ts";
+import { type DrawnItem, drawnItems, type ItemAccount, type UnlistedMark } from "./items.ts";
 import { pngDataUrl } from "./png.ts";
 import { drawInState } from "./static-state.ts";
 import { checkSizing, renderSvg, type SvgSizing } from "./svg.ts";
@@ -88,12 +88,12 @@ export interface SvgSettings extends SvgSizing {
   idPrefix?: string | undefined;
   /**
    * `true` returns `{ output, reports }`: the SVG, and what the chart's
-   * marks left out. "items" returns `{ output, reports, items }`, adding
-   * each item the SVG draws with what a click on it carries (`DrawnItem`):
+   * marks left out. "items" returns `{ output, reports, items, unlisted }`:
+   * each item the SVG can list with what a click on it carries (`DrawnItem`):
    * of bars, points, lines, areas, pies, donuts, funnels, trees, Sankey
    * diagrams, networks, heatmaps, histograms, hexagonal bins, and box
-   * plots, at most 5,000 items standing for at most 50,000 rows; charts
-   * with other marks are refused.
+   * plots, at most 5,000 items standing for at most 50,000 rows. Marks
+   * whose items cannot be listed are named in `unlisted`, with a reason.
    */
   report?: boolean | "items" | undefined;
 }
@@ -109,9 +109,11 @@ export type MaybeReported<S> = S & { report?: boolean | undefined };
 /** An SVG export's settings with `report: "items"`, which returns `SvgItemOutput`. */
 export type Itemized<S> = S & { report: "items" };
 
-/** What an SVG export with `report: "items"` gives: the SVG, what its marks left out, and the items it drew. */
+/** An SVG export with `report: "items"`: its SVG, omissions, listed items, and marks it cannot list. */
 export interface SvgItemOutput extends ReportedOutput<string> {
   readonly items: readonly DrawnItem[];
+  /** Drawn panel/marks whose items cannot be listed; empty for a complete account. */
+  readonly unlisted: readonly UnlistedMark[];
 }
 
 let renders = 0;
@@ -466,7 +468,7 @@ export function svgFor(
   const { dpi, quality } = settings as { dpi?: number; quality?: number };
   const idPrefix = settings.idPrefix ?? `herceg-svg-${++renders}`;
   let report: OmissionReport | undefined;
-  let items: DrawnItem[] | undefined;
+  let account: ItemAccount | undefined;
   const write = (
     scene: Scene,
     model: ChartModel,
@@ -479,7 +481,7 @@ export function svgFor(
     if (settings.report) report = reportOf(model, revision);
     const titled = tooltip ? titledScene(where, model, measure, page) : undefined;
     // Of the scene written: titles draw it again.
-    if (settings.report === "items") items = drawnItems(where, model);
+    if (settings.report === "items") account = drawnItems(where, model);
     return renderSvg(titled?.scene ?? scene, {
       sizing,
       preserveAspectRatio,
@@ -509,7 +511,7 @@ export function svgFor(
         write(scene, model, measure, page, own !== undefined, revision),
       );
     });
-    return outputOf(svg, report, items);
+    return outputOf(svg, report, account);
   }
   const options = target as StaticOptions;
   checkFonts(options.fonts, where);
@@ -529,15 +531,15 @@ export function svgFor(
   const svg = write(scene, model, measure, NO_PAGE, used !== undefined);
   const output =
     size && unit && unit !== "px" ? sizedRoot(svg, `${size[0]}${unit}`, `${size[1]}${unit}`) : svg;
-  return outputOf(output, report, items);
+  return outputOf(output, report, account);
 }
 
 /** An SVG export's output, with its report and items where asked for. */
 function outputOf(
   output: string,
   report: OmissionReport | undefined,
-  items: readonly DrawnItem[] | undefined,
+  account: ItemAccount | undefined,
 ): string | ReportedOutput<string> | SvgItemOutput {
   if (!report) return output;
-  return items ? { output, reports: [report], items } : { output, reports: [report] };
+  return account ? { output, reports: [report], ...account } : { output, reports: [report] };
 }

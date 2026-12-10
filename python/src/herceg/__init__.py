@@ -217,7 +217,7 @@ from ._interaction import (
     WheelGesture,
     ZoomAction,
 )
-from ._items import DrawnItem, DrawnItemKind, SvgItemOutput
+from ._items import DrawnItem, DrawnItemKind, SvgItemOutput, UnlistedMark, UnlistedMarkReason
 from ._layout import Align, Cell, GridLayout, GridLayoutCells, Weight
 from ._marks.common import SCHEMES, Dash
 from ._marks.distributions import Bandwidth
@@ -468,6 +468,8 @@ __all__ = [
     "top",
     "treemap",
     "TreemapLabels",
+    "UnlistedMark",
+    "UnlistedMarkReason",
     "ValueGroup",
     "row_view",
     "RowView",

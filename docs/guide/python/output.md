@@ -123,9 +123,12 @@ for mark in exported.reports[0].marks:
   `hg.SeriesReference`, for marks with an `id`), `rows` (a tuple of
   positions in the mark's data a click selects), and `box`, in the SVG's
   viewBox units, and `row_table`, which of the mark's tables the rows are
-  of ("nodes" for a network's nodes). Charts with other marks, bars
-  crowded into columns, points sampled by pixel, more than 5,000 items,
-  or items standing for more than 50,000 rows are refused
+  of ("nodes" for a network's nodes). `.unlisted` is always a tuple of
+  `hg.UnlistedMark(panel, mark, mark_id, type, reason)`, empty for a complete
+  account. Crowded bars, pixel-sampled or GPU points, and unsupported marks
+  or histogram elements are named there with a reason; the other marks'
+  items are returned. Annotations and hidden marks have no entry. More
+  than 5,000 listed items or 50,000 row references still refuse the export
   ([What an SVG export drew](../export.md#what-an-svg-export-drew)).
 
 ```python

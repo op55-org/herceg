@@ -138,7 +138,10 @@ glyph for monospace fonts) padded by 10%, or with supplied fonts.
 
 Static SVG titles reuse the same inspections for bars, points, line and
 area observations, heatmap cells, pie sectors, and funnel stages; their
-invisible targets and 5,000-target budget belong to static export.
+invisible targets and 5,000-target budget belong to static export. An
+SVG's `report: "items"` reads picking's drawn records to list item keys,
+rows and boxes, and names panel/marks it cannot list in `unlisted`, with
+a reason; only listed items spend its item and row-reference budgets.
 
 ## Spec and API
 

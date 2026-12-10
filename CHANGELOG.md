@@ -12,6 +12,11 @@ release may change.
 
 ## Unreleased
 
+- SVG `report: "items"` returns other marks' items when a mark cannot be
+  listed, naming it per panel in `unlisted` with a reason. Crowded bars,
+  pixel-sampled points, GPU clouds, and unsupported mark representations
+  no longer refuse the items report. Python exposes `hg.UnlistedMark`.
+
 ## 0.1.0
 
 The first release, a preview. Herceg is a charting library for analytics

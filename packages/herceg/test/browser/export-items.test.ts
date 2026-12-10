@@ -98,6 +98,38 @@ describe("an SVG export's items", () => {
     "are what clicks on bars carry",
   );
 
+  it("lists clickable line observations beside an unlisted crowded bar mark", async () => {
+    const bars = table({
+      x: Float64Array.from({ length: 2000 }, (_, i) => i),
+      v: new Float64Array(2000).fill(1),
+    });
+    const trend = table({ x: [0, 1000, 1999], v: [4, 5, 4] });
+    const options = {
+      marks: [
+        bar(bars, { x: "x", y: "v", id: "bars" }),
+        line(trend, { x: "x", y: "v", id: "trend" }),
+      ],
+    };
+    const chart = await mount(options, host(WIDTH, HEIGHT));
+    const mounted = renderToSVG(chart, { report: "items" });
+    const staticOutput = renderToSVG(
+      { ...options, width: WIDTH, height: HEIGHT },
+      { report: "items", measureText: measurer(document) },
+    );
+    expect(mounted.unlisted).toEqual([
+      { panel: "", mark: 0, markId: "bars", type: "bar", reason: "crowded-bars" },
+    ]);
+    expect(staticOutput.unlisted).toEqual(mounted.unlisted);
+    expect(staticOutput.items).toEqual(mounted.items);
+    expect(mounted.items).toHaveLength(3);
+    for (const item of mounted.items) {
+      const target = await clickAt(chart, item.box.x, item.box.y);
+      expect(target.item).toBe(item.key);
+      expect(target.markId).toBe("trend");
+      expect([...target.rows!().positions]).toEqual(item.rows);
+    }
+  });
+
   it("are what clicks on stacked bars sharing an itemKey carry", async () => {
     const orders = table({
       day: ["mon", "tue", "mon", "tue"],

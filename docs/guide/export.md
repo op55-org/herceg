@@ -112,7 +112,7 @@ either; type it as `Omit<SvgSettings, "report">` for the output alone.
 ### What an SVG export drew
 
 With `report: "items"`, `renderToSVG` and `specToSVG` return `{ output,
-reports, items }`: beside the report, each item the SVG draws, with what
+reports, items, unlisted }`: beside the report, the items the SVG can list, with what
 a click on it would carry in a browser. It answers "a click on this bar
 selects exactly these rows" without a browser. Each `DrawnItem` has:
 
@@ -139,7 +139,7 @@ referenceOf("series", items[0].seriesKey, marks); // { mark: "teams", series: "v
 ```
 
 ```python
-written = chart.to_svg(report="items")  # hg.SvgItemOutput: .output, .reports, .items
+written = chart.to_svg(report="items")  # hg.SvgItemOutput: .output, .reports, .items, .unlisted
 first = written.items[0]  # hg.DrawnItem: .key, .series_key, .series, .rows (a tuple), .box
 ```
 
@@ -152,17 +152,35 @@ what the view clips or the legend hides is not listed. Annotations
 on each reports. `referenceOf(kind, key, marks)`, exported from `herceg`,
 reads a key as `chart.referenceOf` does, without a chart.
 
-The answer is bounded: at most 5,000 items, standing for at most 50,000
-rows in all, past which the export is refused whole, as is a chart with
-a mark it does not list yet (candlesticks, error bars, rugs, segments,
-waterfalls, violins, boxen plots, contours, radars, gauges, dendrograms,
-maps, 3D marks, custom marks, and histograms drawn as steps or outlines):
-`report: "items" lists bars, points, ..., and box plots, and not yet
-marks[1] (violin)`. So are shapes standing for rows a click tells apart
-by where it lands: bars too crowded to stand apart, which a number or
-time axis draws in columns of pixels (give them a `width`), and points
-with `sampling: "pixel"`. Items are SVG export's; images and PDF refuse
-`report: "items"`.
+`unlisted` is always present and is empty when the account is complete.
+Each entry is an `UnlistedMark` with `panel`, `mark`, optional `markId`,
+`type`, and `reason`. The SVG and the other marks' items are returned.
+Entries are ordered by panel, then mark, with these reason codes:
+
+| Reason | What cannot be listed |
+| --- | --- |
+| `"crowded-bars"` | Bars too crowded to stand apart, drawn in columns of pixels on a number or time axis. A click distinguishes their rows by where it lands within the column. |
+| `"pixel-sampled"` | Points with `sampling: "pixel"`, which share pixels. |
+| `"gpu-points"` | A point cloud whose geometry remains on the GPU. |
+| `"unsupported-element"` | A histogram drawn as steps (`element: "step"`) or a frequency polygon (`element: "poly"`), rather than bars. |
+| `"unsupported-mark"` | Other marks whose item representation is not supported: candlesticks, error bars, rugs, segments, waterfalls, violins, boxen plots, contours, radars, gauges, dendrograms, maps, 3D marks, and custom marks. |
+
+A partly crowded bar mark is left unlisted whole in that panel, including
+its separated bars. It can still be listed in another panel where all its
+bars stand apart. Histograms' 2D cells and hexbins remain listed aggregates.
+Hidden marks and annotations have no `unlisted` entry. This field describes
+item-list coverage; `reports` still describes data omissions.
+
+For example, 2,000 daily bars in a 400-pixel chart can return `items: []`
+and `unlisted: [{ panel: "", mark: 0, type: "bar", reason: "crowded-bars" }]`.
+Python's `written.unlisted` is a tuple of `hg.UnlistedMark`, with `mark_id`
+in place of `markId` (None when omitted). Adapters pass their engine handle
+to `renderToSVG(handle, { report: "items" })` in the same way.
+
+The answer is bounded: at most 5,000 listed items, standing for at most
+50,000 row references in all, past which the export is refused whole.
+Unlisted marks consume neither budget. Items are SVG export's; images
+and PDF refuse `report: "items"`.
 
 ## SVG size and scaling
 

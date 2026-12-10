@@ -291,7 +291,12 @@ export {
   type SelectionBinding,
 } from "./model/row-selection.ts";
 export type { ReportedOutput } from "./render/export-scene.ts";
-export type { DrawnItem, DrawnItemKind } from "./render/items.ts";
+export type {
+  DrawnItem,
+  DrawnItemKind,
+  UnlistedMark,
+  UnlistedMarkReason,
+} from "./render/items.ts";
 export {
   type ChartSnapshot,
   renderToSnapshot,

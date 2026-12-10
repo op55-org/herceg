@@ -10,6 +10,7 @@ import {
   col,
   derive,
   facet,
+  geopoint,
   graph,
   heatmap,
   hexbin,
@@ -17,6 +18,7 @@ import {
   line,
   pie,
   point,
+  point3d,
   referenceOf,
   renderToSVG,
   rowView,
@@ -27,9 +29,12 @@ import {
   treemap,
   violin,
 } from "../../src/index.ts";
+import { rowsOfDrawn } from "../../src/marks/drawn.ts";
 import type { HexbinMark } from "../../src/marks/hexbin.ts";
 import { renderToPDF } from "../../src/pdf.ts";
-import { ChartError } from "../../src/spec/errors.ts";
+import { drawnItems } from "../../src/render/items.ts";
+import { drawStatic } from "../../src/render/static.ts";
+import type { RectGeometry } from "../../src/scene/scene.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import { contractTest } from "../helpers/contracts.ts";
 
@@ -120,9 +125,13 @@ describe("an SVG export's items", () => {
     "export.svg.items",
     () => {
       const marks = [bar(teams(), { x: "team", y: "v", id: "teams" })];
-      const { output, reports, items } = renderToSVG({ marks, ...size }, { report: "items" });
+      const { output, reports, items, unlisted } = renderToSVG(
+        { marks, ...size },
+        { report: "items" },
+      );
       expect(output.startsWith("<svg")).toBe(true);
       expect(reports).toHaveLength(1);
+      expect(unlisted).toEqual([]);
       expect(
         items.map(({ key, seriesKey, series, row, rows, rowTable }) => ({
           key,
@@ -599,70 +608,217 @@ describe("an SVG export's items", () => {
   });
 
   contractTest(
-    "export.svg.items.refused",
+    "export.svg.items.unlisted",
     () => {
       const latency = table({ region: ["N", "N", "S"], ms: [1, 2, 3] });
-      const render = () =>
-        renderToSVG(
-          {
-            marks: [
-              point(latency, { x: "region", y: "ms" }),
-              violin(latency, { x: "region", y: "ms" }),
-            ],
-            ...size,
-          },
+      const { items, unlisted } = renderToSVG(
+        {
+          marks: [
+            point(latency, { x: "region", y: "ms" }),
+            violin(latency, { x: "region", y: "ms", id: "distribution" }),
+            rule({ y: 1 }),
+          ],
+          ...size,
+        },
+        { report: "items" },
+      );
+      expect(items).toHaveLength(3);
+      expect(items.every(({ mark }) => mark === 0)).toBe(true);
+      expect(unlisted).toEqual([
+        { panel: "", mark: 1, markId: "distribution", type: "violin", reason: "unsupported-mark" },
+      ]);
+      // A histogram's steps and outline are no bin's shape.
+      const values = table({ v: [1, 2, 3] });
+      for (const element of ["step", "poly"] as const) {
+        const written = renderToSVG(
+          { marks: [histogram(values, { x: "v", element })], ...size },
           { report: "items" },
         );
-      expect(render).toThrow(ChartError);
-      expect(render).toThrow(
-        'renderToSVG report: "items" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[1] (violin); export without report: "items", or with that mark in a chart of its own',
-      );
-      // A histogram's steps are no bin's shape.
-      const values = table({ v: [1, 2, 3] });
-      expect(() =>
-        renderToSVG(
-          { marks: [histogram(values, { x: "v", element: "step" })], ...size },
-          { report: "items" },
-        ),
-      ).toThrow('and not yet marks[0] (histogram of element "step")');
-      // Annotations draw no items, and are not refused.
-      const annotated = renderToSVG(
-        { marks: [bar(teams(), { x: "team", y: "v" }), rule({ y: 1 })], ...size },
-        { report: "items" },
-      );
-      expect(annotated.items).toHaveLength(2);
+        expect(written.items).toEqual([]);
+        expect(written.unlisted).toEqual([
+          { panel: "", mark: 0, type: "histogram", reason: "unsupported-element" },
+        ]);
+      }
     },
-    "refuses a chart with a mark it does not list yet, whole",
+    "names marks it cannot list and returns the other marks' items",
   );
 
-  it("refuses bars crowded into columns and points sampled by pixel", () => {
-    // A thousand bars in 300 pixels stand in columns, each standing for several.
-    const many = table({
-      x: Array.from({ length: 1000 }, (_, i) => i),
-      v: Array.from({ length: 1000 }, () => 1),
-    });
-    const crowded = () =>
-      renderToSVG({ marks: [bar(many, { x: "x", y: "v" })], ...size }, { report: "items" });
-    expect(crowded).toThrow(ChartError);
-    expect(crowded).toThrow(
-      'renderToSVG report: "items" lists bars drawn one each, and marks[0] draws bars too crowded to stand apart in columns; give the bars a width, draw fewer, or export without report: "items"',
-    );
-    // With a width of their own, each stands apart.
-    const apart = renderToSVG(
-      { marks: [bar(many, { x: "x", y: "v", width: { px: 1 } })], ...size },
-      { report: "items" },
-    );
-    expect(apart.items).toHaveLength(1000);
-    // Two points at one pixel, drawn once: a click there picks the one painted last.
-    const twice = table({ x: [1, 1, 2], y: [1, 1, 2] });
-    const sampled = () =>
-      renderToSVG(
-        { marks: [point(twice, { x: "x", y: "y", sampling: "pixel" })], ...size },
+  it("names each drawn layer of joined maps and 3D boxes", () => {
+    const locations = table({ lon: [0, 5], lat: [0, 5], z: [1, 2] });
+    for (const marks of [
+      [
+        geopoint(locations, { longitude: "lon", latitude: "lat", id: "a" }),
+        geopoint(locations, { longitude: "lon", latitude: "lat", id: "b" }),
+      ],
+      [
+        point3d(locations, { x: "lon", y: "lat", z: "z", id: "a" }),
+        point3d(locations, { x: "lon", y: "lat", z: "z", id: "b" }),
+      ],
+    ]) {
+      const written = renderToSVG({ marks, ...size }, { report: "items" });
+      expect(written.items).toEqual([]);
+      expect(written.unlisted).toEqual(
+        marks.map((mark, index) => ({
+          panel: "",
+          mark: index,
+          markId: mark.spec.id,
+          type: mark.spec.type,
+          reason: "unsupported-mark",
+        })),
+      );
+      const hidden = renderToSVG(
+        { marks, visibility: { hidden: ['{"mark":"a"}'] }, ...size },
         { report: "items" },
       );
-    expect(sampled).toThrow(
-      'renderToSVG report: "items" lists points drawn one each, and marks[0] draws points sharing a pixel once (sampling: "pixel"); drop sampling, or export without report: "items"',
+      expect(hidden.items).toEqual([]);
+      expect(hidden.unlisted).toEqual([written.unlisted[1]]);
+    }
+  });
+
+  const crowdedData = () => {
+    const days = Array.from({ length: 2000 }, (_, i) => new Date(Date.UTC(2020, 0, 1 + i)));
+    return table({ at: days, v: days.map((_, i) => (i % 7) + 1) });
+  };
+
+  it("names Novi's crowded bar mark without refusing the SVG", () => {
+    const { output, items, unlisted } = renderToSVG(
+      { marks: [bar(crowdedData(), { x: "at", y: "v" })], width: 400, height: 200 },
+      { report: "items" },
     );
+    expect(output).toContain("<path");
+    expect(items).toEqual([]);
+    expect(unlisted).toEqual([{ panel: "", mark: 0, type: "bar", reason: "crowded-bars" }]);
+  });
+
+  it("lists a line beside crowded bars, also from a portable spec", () => {
+    const columns = {
+      x: Array.from({ length: 2000 }, (_, i) => i),
+      v: Array.from({ length: 2000 }, () => 1),
+    };
+    const data = table(columns);
+    const expected = [{ panel: "", mark: 0, markId: "bars", type: "bar", reason: "crowded-bars" }];
+    const options = {
+      marks: [
+        bar(data, { x: "x", y: "v", id: "bars" }),
+        line(data, { x: "x", y: "v", id: "trend" }),
+      ],
+      ...size,
+    };
+    const fromOptions = renderToSVG(options, { report: "items" });
+    const fromSpec = specToSVG(
+      {
+        version: 1,
+        width: size.width,
+        height: size.height,
+        data: { t: { columns } },
+        marks: [
+          { type: "bar", data: "t", x: "x", y: "v", id: "bars" },
+          { type: "line", data: "t", x: "x", y: "v", id: "trend" },
+        ],
+      } as ChartSpec,
+      [],
+      { report: "items" },
+    );
+    expect(fromOptions.unlisted).toEqual(expected);
+    expect(fromSpec.unlisted).toEqual(expected);
+    expect(fromOptions.items).toHaveLength(2000);
+    expect(fromOptions.items.every(({ mark, kind }) => mark === 1 && kind === "observation")).toBe(
+      true,
+    );
+    const withoutKey = ({ key: _key, ...item }: (typeof fromSpec.items)[number]) => item;
+    expect(fromSpec.items.map(withoutKey)).toEqual(fromOptions.items.map(withoutKey));
+  });
+
+  it("leaves a partly crowded mark out whole before spending its budget", () => {
+    // The first run stands apart; the second crowds into a few pixels.
+    const x = [0, 10, 20, ...Array.from({ length: 1000 }, (_, i) => 50 + i / 1000)];
+    const data = table({ x, v: x.map(() => 1) });
+    const mark = bar(data, { x: "x", y: "v", id: "mixed" });
+    const { model } = drawStatic({ marks: [mark] }, size.width, size.height, undefined);
+    const rects = model
+      .drawnMarks()[0]!
+      .geometry.filter((g) => g.kind === "rect") as RectGeometry[];
+    expect(rects.some((g) => g.count > 0 && rowsOfDrawn(g) !== undefined)).toBe(true);
+    expect(rects.some((g) => g.count > 0 && rowsOfDrawn(g) === undefined)).toBe(true);
+    // No item can be added at all; even the early separated run must be skipped.
+    expect(drawnItems("test", model, { items: 0, rows: 0 })).toEqual({
+      items: [],
+      unlisted: [{ panel: "", mark: 0, markId: "mixed", type: "bar", reason: "crowded-bars" }],
+    });
+  });
+
+  it("lists the same bar mark in its sparse facet only", () => {
+    const x = [...Array.from({ length: 1000 }, (_, i) => i / 1000), 10, 20, 30];
+    const data = table({
+      x,
+      v: x.map(() => 1),
+      region: x.map((_, i) => (i < 1000 ? "dense" : "sparse")),
+    });
+    const { items, unlisted } = renderToSVG(
+      {
+        marks: [bar(data, { x: "x", y: "v", id: "bars" })],
+        facet: facet("region"),
+        width: 600,
+        height: 200,
+      },
+      { report: "items" },
+    );
+    expect(unlisted).toEqual([
+      { panel: "dense", mark: 0, markId: "bars", type: "bar", reason: "crowded-bars" },
+    ]);
+    expect(items.map(({ panel, row, rows }) => [panel, row, rows])).toEqual([
+      ["sparse", 1000, [1000]],
+      ["sparse", 1001, [1001]],
+      ["sparse", 1002, [1002]],
+    ]);
+  });
+
+  it("names pixel-sampled points, but not hidden marks or annotations", () => {
+    const twice = table({ x: [1, 1, 2], y: [1, 1, 2] });
+    const marks = [
+      bar(crowdedData(), { x: "at", y: "v", id: "bars" }),
+      point(twice, { x: "x", y: "y", sampling: "pixel", id: "dots" }),
+      rule({ y: 1 }),
+    ];
+    const sampled = renderToSVG(
+      { marks, visibility: { hidden: ['{"mark":"bars"}'] }, ...size },
+      { report: "items" },
+    );
+    expect(sampled.items).toEqual([]);
+    expect(sampled.unlisted).toEqual([
+      { panel: "", mark: 1, markId: "dots", type: "point", reason: "pixel-sampled" },
+    ]);
+    const hidden = renderToSVG(
+      { marks, visibility: { hidden: ['{"mark":"bars"}', '{"mark":"dots"}'] }, ...size },
+      { report: "items" },
+    );
+    expect(hidden.items).toEqual([]);
+    expect(hidden.unlisted).toEqual([]);
+    // Explicit widths retain row geometry even for a dense mark.
+    const apart = renderToSVG(
+      { marks: [bar(crowdedData(), { x: "at", y: "v", width: { px: 1 } })], ...size },
+      { report: "items" },
+    );
+    expect(apart.items).toHaveLength(2000);
+    expect(apart.unlisted).toEqual([]);
+  });
+
+  it("names GPU point clouds before listing any points", () => {
+    const data = table({
+      x: Float64Array.from({ length: 100_000 }, (_, i) => i),
+      v: new Float64Array(100_000).fill(1),
+    });
+    const { model, measure } = drawStatic(
+      { marks: [point(data, { x: "x", y: "v", id: "cloud" })] },
+      size.width,
+      size.height,
+      undefined,
+    );
+    model.scene(measure, true);
+    expect(drawnItems("test", model, { items: 0, rows: 0 })).toEqual({
+      items: [],
+      unlisted: [{ panel: "", mark: 0, markId: "cloud", type: "point", reason: "gpu-points" }],
+    });
   });
 
   contractTest(

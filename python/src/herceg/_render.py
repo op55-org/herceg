@@ -211,7 +211,7 @@ def svg(
 ) -> str | ReportedOutput[str] | SvgItemOutput:
     """Standalone SVG, rendered by herceg's DOM-free renderer in an embedded V8;
     with ``report``, beside what the chart's marks left out, and with
-    ``report="items"``, the items it drew too."""
+    ``report="items"``, its listed items and unlisted marks too."""
     _plan(location, spec, format="svg", size=size, unit=unit, tooltip=tooltip)
     if sizing not in (None, "fixed", "fluid"):
         raise ChartError(
