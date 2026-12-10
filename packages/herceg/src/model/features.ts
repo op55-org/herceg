@@ -609,11 +609,15 @@ export function asksFeatures(
  * output brings them.
  */
 export function needsFeatures(config: ChartConfig): 0 | 1 | 2 {
-  // Field displays name series and write their values, and parts name
-  // series: with the display code.
+  // Field displays name series and write their values, and parts and
+  // pairs' names of their own name series: with the display code.
   if (
     config.fields ||
-    config.marks.some((mark) => Array.isArray((mark.spec as { label?: unknown }).label))
+    config.marks.some(
+      (mark) =>
+        Array.isArray((mark.spec as { label?: unknown }).label) ||
+        (mark.spec as { pairNames?: unknown }).pairNames !== undefined,
+    )
   )
     return 2;
   return +(

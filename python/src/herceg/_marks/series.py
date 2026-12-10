@@ -43,6 +43,7 @@ from .._encoding import (
     segment_width_spec,
 )
 from .._errors import ChartError, Role, is_integer, is_number, listed, python_path, refuses, shown
+from .._events import SeriesPair
 from .._guides import _NUMBER_FORMAT, FORMS, _check_format
 from .._style import HaloOption, Look, Side, _built, _camel, _spec, built_spec, look_spec
 from .common import (
@@ -137,6 +138,7 @@ def line(
     where: Expr | None = None,
     curve: Curve | None = None,
     label: str | Sequence[str | LabelPart] | None = None,
+    pair_names: Mapping[SeriesPair, str] | None = None,
     labels: SeriesLabels | Mapping[str, Any] | None = None,
     legend: Literal[False] | None = None,
     axis: Literal["left", "right"] | None = None,
@@ -193,13 +195,9 @@ def line(
     split = self._series_of(table, series, color, channels, stroke, "stroke", "line")
     values = y_spec if along == "x" else x_spec
     self._distinct_values(values, f"line {'y' if along == 'x' else 'x'}")
-    _check_pairs(
-        "line",
-        "y" if along == "x" else "x",
-        split is not None and not isinstance(values, str),
-        channels,
-        None,
-    )
+    label_spec = name_spec(label, "line", pairs=True)
+    paired = split is not None and not isinstance(values, str)
+    _check_pairs("line", "y" if along == "x" else "x", paired, channels, None, label_spec)
     self._check_dodge(
         table, "line", dodge, along, x_spec if along == "x" else y_spec, split, values
     )
@@ -226,7 +224,10 @@ def line(
             "continuity": _continuity(continuity, "line"),
             "where": condition_spec(where, "line where"),
             "curve": choice_option(curve, get_args(Curve), "line curve"),
-            "label": name_spec(label, "line"),
+            "label": label_spec,
+            "pairNames": _pair_names(
+                pair_names, "line", "y" if along == "x" else "x", paired, values
+            ),
             "labels": self._series_labels(labels, "line"),
             "legend": _mark_legend(legend, "line"),
             "axis": axis,
@@ -279,6 +280,7 @@ def area(
     where: Expr | None = None,
     curve: Curve | None = None,
     label: str | Sequence[str | LabelPart] | None = None,
+    pair_names: Mapping[SeriesPair, str] | None = None,
     labels: SeriesLabels | Mapping[str, Any] | None = None,
     legend: Literal[False] | None = None,
     axis: Literal["left", "right"] | None = None,
@@ -423,7 +425,8 @@ def area(
         )
     across = "y" if runs == "x" else "x"
     paired = not (along_x or along_y) and split is not None and not isinstance(values, str)
-    _check_pairs("area", across, paired, channels, group_by)
+    label_spec = name_spec(label, "area", pairs=True)
+    _check_pairs("area", across, paired, channels, group_by, label_spec)
     positions = x_spec if runs == "x" else y_spec
     style_spec = mark_style_spec(style, ("by", "marker"), "area")
     self._check_series_style(table, split, style_spec, "area", positions)
@@ -459,7 +462,8 @@ def area(
             "continuity": _continuity(continuity, "area"),
             "where": condition_spec(where, "area where"),
             "curve": choice_option(curve, get_args(Curve), "area curve"),
-            "label": name_spec(label, "area"),
+            "label": label_spec,
+            "pairNames": _pair_names(pair_names, "area", across, paired, values),
             "labels": self._series_labels(labels, "area"),
             "legend": _mark_legend(legend, "area"),
             "axis": axis,
@@ -507,6 +511,7 @@ def bar(
     encode: Encodings | Mapping[str, Any] | None = None,
     style: MarkStyle | Mapping[str, Any] | None = None,
     label: str | Sequence[str | LabelPart] | None = None,
+    pair_names: Mapping[SeriesPair, str] | None = None,
     legend: Literal[False] | None = None,
     labels: bool | BarLabels | Mapping[str, Any] = False,
     axis: Literal["left", "right"] | None = None,
@@ -695,13 +700,9 @@ def bar(
     if fills:
         _check_stack_values(self._tables[table][1], xs if horizontal else ys, "bar")
     lengths = xs if horizontal else ys
-    _check_pairs(
-        "bar",
-        "x" if horizontal else "y",
-        split is not None and not isinstance(lengths, str),
-        channels,
-        group_by,
-    )
+    label_spec = name_spec(label, "bar", pairs=True)
+    paired = split is not None and not isinstance(lengths, str)
+    _check_pairs("bar", "x" if horizontal else "y", paired, channels, group_by, label_spec)
     return self._add(
         {
             "type": "bar",
@@ -721,7 +722,10 @@ def bar(
             "opacity": opacity,
             "encode": channels,
             "style": mark_style_spec(style, ("by",), "bar"),
-            "label": name_spec(label, "bar"),
+            "label": label_spec,
+            "pairNames": _pair_names(
+                pair_names, "bar", "x" if horizontal else "y", paired, lengths
+            ),
             "legend": _mark_legend(legend, "bar"),
             "labels": self._option("bar labels", value_labels._spec)
             if value_labels
@@ -1757,12 +1761,28 @@ def _continuity(value: Any, mark: str) -> Any:
 
 
 def _check_pairs(
-    mark: str, axis: str, paired: bool, channels: dict[str, Any] | None, group_by: str | None
+    mark: str,
+    axis: str,
+    paired: bool,
+    channels: dict[str, Any] | None,
+    group_by: str | None,
+    label: Any = None,
 ) -> None:
     """Refuses what reads the pairs of several value columns and a series
     column (``series_part``, ``group_by``) on a mark without them."""
     if paired:
         return
+    for i, part in enumerate(label if isinstance(label, list) else []):
+        if isinstance(part, dict) and "seriesPart" in part:
+            raise (
+                Role(f"{mark} label", "label")
+                .index(i)
+                .field("series_part")
+                .error(
+                    f"names a part of the pairs of several {axis} columns split by a series "
+                    "column; give both, or use hg.LabelPart(series=True)"
+                )
+            )
     color = (channels or {}).get("color")
     if isinstance(color, Mapping) and "seriesPart" in color:
         raise Role(f"{mark} encode color", "encode.color.series_part").error(
@@ -1774,6 +1794,48 @@ def _check_pairs(
             f"stacks the series of several {axis} columns split by a series column apart; "
             "give both, or drop group_by"
         )
+
+
+def _pair_names(
+    value: Any, mark: str, axis: str, paired: bool, values: Any
+) -> list[dict[str, Any]] | None:
+    """A mark's ``pair_names`` as the spec takes it: names by pair, each of
+    one of the mark's value columns and named by its parts."""
+    if value is None:
+        return None
+    role = Role(f"{mark} pair_names", "pair_names")
+    if not isinstance(value, Mapping):
+        raise role.error(
+            'expected a dict of names by pair, such as {hg.SeriesPair("cost", "South"): '
+            f'"Southern costs"}}; received {shown(value)}'
+        )
+    if not paired:
+        raise role.error(
+            f"names the pairs of several {axis} columns split by a series column; give both, "
+            "or drop pair_names"
+        )
+    columns = [values] if isinstance(values, str) else list(values)
+    out: list[dict[str, Any]] = []
+    for i, (pair, name) in enumerate(value.items()):
+        at = role.index(i)
+        if not (
+            isinstance(pair, SeriesPair)
+            and isinstance(pair.field, str)
+            and (pair.value is None or isinstance(pair.value, str))
+        ):
+            raise at.error(
+                "expected an hg.SeriesPair(column, value) key, a value a string or None; "
+                f"received {shown(pair)}"
+            )
+        if pair.field not in columns:
+            raise at.field("field").error(
+                f"{shown(pair.field)} is not one of this {mark}'s value columns; "
+                f"use {listed(columns)}"
+            )
+        if not isinstance(name, str):
+            raise at.error(f"expected a name, a string; received {shown(name)}")
+        out.append({"field": pair.field, "value": pair.value, "name": name})
+    return out
 
 
 def _check_stack(stack: AreaStack, mark: str) -> None:

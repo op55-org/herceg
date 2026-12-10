@@ -437,11 +437,14 @@ A subplot's own axis title (`panels`) and a 3D chart's `z` title are text.
 
 A series is named, in order, by:
 
-1. Its mark's `label`, text or parts.
-2. Its value field's label, for one series or wide data (`y: ["p50",
+1. For a pair of a value field and a series value, its mark's `pairNames`
+   entry naming it by both parts ([Value fields split by a series
+   field](marks.md#value-fields-split-by-a-series-field)).
+2. Its mark's `label`, text or parts.
+3. Its value field's label, for one series or wide data (`y: ["p50",
    "p99"]` names "Median" and "99th percentile"); a box plot's or a
    histogram's, the field it summarizes.
-3. Its series value through the series field's display, for long data
+4. Its series value through the series field's display, for long data
    (`series: "service"` names "Public API"); with several value fields
    too, both, the value field's label first ("Revenue, North").
 
@@ -453,6 +456,7 @@ A series mark's `label` takes parts:
 | `{ series: true }` | The series' default name. |
 | `{ field }` | A field constant within each series, through its display: the mark's series field (a pair's series value alone), or for lines and areas, its color field. |
 | `{ label }` | A field's label, its name without one. |
+| `{ seriesPart }` | A part of a pair (several value fields split by a series field): `"field"`, its value field's label; `"series"`, its series value through its display. Marks without pairs refuse it. |
 
 ```ts
 line(metrics, { x: "time", y: "p99", series: "host", color: "region",

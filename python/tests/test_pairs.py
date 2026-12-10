@@ -1,9 +1,10 @@
 """Several value columns split by a series column: a series per (column,
 value) pair. The specs Python writes for them (stacks grouped by
-``group_by``, colors by ``series_part``), the references naming a pair,
-which the engine's browser test loads as Python writes them
-(packages/herceg/test/fixtures/pair-references.json), and what charts draw
-from them."""
+``group_by``, colors by ``series_part``, names by ``pair_names`` and
+``hg.LabelPart(series_part=...)``, scales naming pairs by their parts),
+the references naming a pair, which the engine's browser test loads as
+Python writes them (packages/herceg/test/fixtures/pair-references.json),
+and what charts draw from them."""
 
 import json
 import re
@@ -199,16 +200,135 @@ def test_a_pair_selected_by_reference_goes_to_the_browser_and_back():
 
 
 def test_a_pair_selected_by_reference_is_written_as_the_engine_loads_it():
-    pair = hg.SeriesReference("money", hg.SeriesPair("cost", "South"))
-    chart = hg.Chart(SALES, selection=hg.SeriesSelection((pair,))).bar(
+    south_cost = hg.SeriesPair("cost", "South")
+    pair = hg.SeriesReference("money", south_cost)
+    scale = hg.OrdinalScale(
+        domain=[south_cost, hg.SeriesPair("revenue", "North")], map={south_cost: "#e0464f"}
+    )
+    chart = hg.Chart(SALES, selection=hg.SeriesSelection((pair,)), scales={"color": scale}).bar(
         x="month",
         y=["revenue", "cost"],
         series="region",
         id="money",
         stack=hg.Stack(group_by="field"),
+        label=[hg.LabelPart(series_part="series"), ": ", hg.LabelPart(series_part="field")],
+        pair_names={south_cost: "Southern costs"},
     )
     spec = spec_of(chart)
     # The test gives the table's columns; the writer, the release it is.
     spec["data"]["data"] = {"columns": {}}
     assert spec.pop("generator")["name"] == "herceg"
     assert spec == REFERENCES["python"]
+
+
+def test_a_pair_is_named_by_a_name_of_its_own_and_its_parts():
+    chart = hg.Chart(SALES).bar(
+        x="month",
+        y=["revenue", "cost"],
+        series="region",
+        label=[hg.LabelPart(series_part="series"), ": ", hg.LabelPart(series_part="field")],
+        pair_names={hg.SeriesPair("cost", "South"): "Southern costs"},
+    )
+    mark = spec_of(chart)["marks"][0]
+    assert mark["label"] == [{"seriesPart": "series"}, ": ", {"seriesPart": "field"}]
+    assert mark["pairNames"] == [{"field": "cost", "value": "South", "name": "Southern costs"}]
+    names = ["North: revenue", "South: revenue", "North: cost", "Southern costs"]
+    assert [t for t in texts(chart.to_svg()) if t in names] == names
+
+
+def test_two_pairs_written_alike_take_their_own_colors_by_their_parts():
+    data = {"x": ["X", "Y"], "g": ["b, c", "c"], "a": [1, 1], "a, b": [2, 2]}
+    scale = hg.OrdinalScale(map={hg.SeriesPair("a", "b, c"): "#e0464f", "a, b, c": "#222222"})
+    chart = hg.Chart(data, scales={"color": scale}).bar(x="x", y=["a", "a, b"], series="g")
+    assert spec_of(chart)["scales"]["color"]["map"] == [
+        [{"field": "a", "value": "b, c"}, "#e0464f"],
+        ["a, b, c", "#222222"],
+    ]
+    fills = re.findall(r'<path d="M[^"]*"[^>]*fill="(#[0-9a-f]{6})"', chart.to_svg())
+    assert fills.count("#e0464f") == 1
+    assert "#222222" not in fills
+    # A map of categories alone stays a dict.
+    plain = hg.OrdinalScale(domain=["N", None], map={"N": "#00ab41"})._spec()
+    assert plain == {"type": "ordinal", "domain": ["N", None], "map": {"N": "#00ab41"}}
+
+
+def test_a_legend_entry_targets_a_pair_through_its_scale():
+    target = hg.LegendTarget(scale="color", values=[hg.SeriesPair("cost", None), "North"])
+    assert target._spec() == {
+        "scale": "color",
+        "values": [{"field": "cost", "value": None}, "North"],
+    }
+    with pytest.raises(hg.ChartError, match=re.escape("LegendTarget values[0]: a column's rows")):
+        hg.LegendTarget(mark="m", field="region", values=[hg.SeriesPair("cost", "South")])
+
+
+@pytest.mark.parametrize(
+    ("make", "path", "message"),
+    [
+        (
+            lambda c: c.bar(
+                x="month",
+                y="revenue",
+                series="region",
+                pair_names={hg.SeriesPair("revenue", "N"): "n"},
+            ),
+            "marks[0].pair_names",
+            "bar pair_names: names the pairs of several y columns split by a series column; "
+            "give both, or drop pair_names",
+        ),
+        (
+            lambda c: c.line(
+                x="month",
+                y=["revenue", "cost"],
+                series="region",
+                pair_names={hg.SeriesPair("tax", "N"): "n"},
+            ),
+            "marks[0].pair_names[0].field",
+            'line pair_names[0] field: "tax" is not one of this line\'s value columns; '
+            'use "revenue" or "cost"',
+        ),
+        (
+            lambda c: c.area(
+                x="month",
+                y=["revenue", "cost"],
+                series="region",
+                pair_names={("cost", "N"): "n"},
+            ),
+            "marks[0].pair_names[0]",
+            "area pair_names[0]: expected an hg.SeriesPair(column, value) key",
+        ),
+        (
+            lambda c: c.bar(
+                x="month", y="revenue", series="region", label=[hg.LabelPart(series_part="field")]
+            ),
+            "marks[0].label[0].series_part",
+            "bar label[0] series_part: names a part of the pairs of several y columns split by a "
+            "series column; give both, or use hg.LabelPart(series=True)",
+        ),
+    ],
+)
+def test_names_of_pairs_are_refused_without_them(make, path, message):
+    with pytest.raises(hg.ChartError, match=re.escape(message)) as raised:
+        make(hg.Chart(SALES))
+    assert raised.value.path == path
+
+
+def test_a_part_of_a_pair_names_only_a_line_area_or_bar():
+    with pytest.raises(
+        hg.ChartError, match=re.escape("point label[0] series_part: names a part")
+    ) as raised:
+        hg.Chart(SALES).point(x="month", y="revenue", label=[hg.LabelPart(series_part="field")])
+    assert raised.value.path == "marks[0].label[0].series_part"
+    assert "use hg.LabelPart(series=True)" in str(raised.value)
+
+
+def test_a_part_of_a_pair_is_a_series_name_alone():
+    with pytest.raises(hg.ChartError, match=re.escape('LabelPart series_part: expected "field"')):
+        hg.LabelPart(series_part="pair")  # type: ignore[arg-type]
+    with pytest.raises(hg.ChartError, match="names a part of a pair in a series' name alone"):
+        hg.Chart(SALES).bar(
+            x="month",
+            y=["revenue", "cost"],
+            series="region",
+            labels=hg.BarLabels(content=[hg.LabelPart(series_part="field")]),
+        )

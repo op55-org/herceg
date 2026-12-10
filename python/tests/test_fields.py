@@ -385,7 +385,10 @@ def test_axis_titles_and_label_parts_refuse_what_they_cannot_read():
         hg.Chart(HOSTS, y=hg.AxisOptions(title=[hg.LabelPart(series=True)])).line(x="t", y="ms")
     with pytest.raises(hg.ChartError, match=r"^LabelPart format: a column's label is written"):
         hg.LabelPart(label="ms", format=hg.Format(number=".1f"))
-    with pytest.raises(hg.ChartError, match=r"^LabelPart: give field, series=True, value=True, or"):
+    with pytest.raises(
+        hg.ChartError,
+        match=r"^LabelPart: give field, series=True, value=True, label, or series_part",
+    ):
         hg.LabelPart(label="ms", field="ms")
     with pytest.raises(hg.ChartError, match=r"^radar fields"):
         hg.radar(HOSTS, fields={"ms": hg.FieldDisplay(label="Latency")})  # type: ignore[arg-type]

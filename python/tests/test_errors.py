@@ -443,7 +443,7 @@ REPLACING = {("Ticks", "every"), ("Ticks", "values"), ("Place", "inside"), ("Lab
 # And fields of which an object takes one, given one above.
 REPLACING |= {("Channel", "value"), ("Channel", "series"), ("Channel", "series_part")}
 REPLACING |= {("LabelPart", "field")}
-REPLACING |= {("LabelPart", "series"), ("LabelPart", "label")}
+REPLACING |= {("LabelPart", "series"), ("LabelPart", "label"), ("LabelPart", "series_part")}
 REPLACING |= {("Mapping", "between"), ("Mapping", "regex")}
 REPLACING |= {("Break", "start"), ("Break", "end"), ("Label", "field"), ("ScaleRef", "scale")}
 REPLACING |= {("DataPosition", "field"), ("Fraction", "field"), ("Pixels", "field")}

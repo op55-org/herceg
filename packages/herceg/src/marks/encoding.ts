@@ -170,9 +170,20 @@ export type LabelPartOf<F extends string> =
 /** A part of a series' name, of category fields `F` and labels of fields `L` (see `NamePart`). */
 export type NamePartOf<F extends string, L extends string> =
   | string
-  | { series: true; field?: never; label?: never }
-  | { field: F; series?: never; label?: never }
-  | { label: L; series?: never; field?: never };
+  | { series: true; field?: never; label?: never; seriesPart?: never }
+  | { field: F; series?: never; label?: never; seriesPart?: never }
+  | { label: L; series?: never; field?: never; seriesPart?: never }
+  | { seriesPart: "field" | "series"; series?: never; field?: never; label?: never };
+
+/**
+ * A pair's name of its own (see `PairName`), its value field one of the
+ * table's number fields; the mark checks it is one of its own.
+ */
+export interface PairNameOf<S extends Schema> {
+  field: NumericField<S>;
+  value: string | null;
+  name: string;
+}
 
 /**
  * A series mark's name (see `NameSpec`): text naming its one series, or

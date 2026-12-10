@@ -182,7 +182,7 @@ describe("value fields with a series field", () => {
       ]);
     });
 
-    it("keeps identical joined pair labels distinct through declared scales", () => {
+    it("keeps pairs whose names write alike apart through declared scales (Novi's case)", () => {
       for (const make of [line, area, bar]) {
         const t = table({
           x: category(["p", "p"]),
@@ -191,7 +191,16 @@ describe("value fields with a series field", () => {
           "a, b": [3, 4],
         });
         const { model } = build({
-          scales: { color: { type: "ordinal", map: { "a, b, c": "#123456" } } },
+          scales: {
+            color: {
+              type: "ordinal",
+              // A pair's output is by its parts; text names a category alone.
+              map: [
+                [{ field: "a", value: "b, c" }, "#123456"],
+                ["a, b, c", "#654321"],
+              ],
+            },
+          },
           marks: [make(t, { x: "x", y: ["a", "a, b"], series: "region" })],
         });
         const entries = model.legendEntries();
@@ -202,7 +211,15 @@ describe("value fields with a series field", () => {
           "a, b, c",
         ]);
         expect(new Set(entries.map(({ key }) => key)).size).toBe(4);
-        expect(model.series().filter((s) => s.color === "#123456")).toHaveLength(2);
+        expect(
+          model
+            .series()
+            .filter((s) => s.color === "#123456")
+            .map((s) => s.pair),
+        ).toEqual([{ field: "a", value: "b, c" }]);
+        expect(model.series().filter((s) => s.color === "#654321")).toHaveLength(0);
+        // Every pair has a palette color of its own: none shares a place.
+        expect(new Set(model.series().map((s) => s.color)).size).toBe(4);
         model.hidden.add(entries[0]!.key);
         model.scene(estimateText);
         expect(model.series().filter((s) => model.hidden.has(s.entry!))).toHaveLength(1);
@@ -213,7 +230,12 @@ describe("value fields with a series field", () => {
     it("lists explicit scale domains with their structured pair targets", () => {
       for (const make of [line, area, bar]) {
         const { model } = build({
-          scales: { color: { type: "ordinal", domain: ["b, S", "a, N", "unobserved"] } },
+          scales: {
+            color: {
+              type: "ordinal",
+              domain: [{ field: "b", value: "S" }, { field: "a", value: "N" }, "unobserved"],
+            },
+          },
           marks: [make(money(), { id: "money", x: "team", y: ["a", "b"], series: "region" })],
         });
         const entries = model.legendEntries();
@@ -627,7 +649,7 @@ describe("value fields with a series field", () => {
 
     it("keeps each stack's slot with the series' names colored through a scale", () => {
       const { model, scene } = build({
-        scales: { paint: { type: "ordinal", map: { "a, N": "#00ab41" } } },
+        scales: { paint: { type: "ordinal", map: [[{ field: "a", value: "N" }, "#00ab41"]] } },
         marks: [
           bar(money(), {
             x: "team",

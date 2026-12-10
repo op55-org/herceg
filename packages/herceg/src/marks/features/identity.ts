@@ -10,8 +10,11 @@
 // take that field's colors (`rows`).
 
 import type { Table } from "../../data/table.ts";
+import { ordinalKey } from "../../encoding/category-scales.ts";
 import type { FeatureKit } from "../../model/features.ts";
 import type { TableName } from "../../model/identity.ts";
+import type { OrdinalValue } from "../../spec/encoding.ts";
+import type { SeriesPair } from "../../spec/state.ts";
 import type { Mark, PairPart } from "../mark.ts";
 
 /** What a mark's series and rows stand for, as prefixes of identity keys. */
@@ -35,38 +38,33 @@ export interface MarkScope {
 }
 
 /**
- * What a series stands for through a declared scale: a pair's value field
- * or series value, where its colors follow that part, else its name (its
- * source where it has none; null, the missing category's).
+ * What a series stands for through a declared scale: a pair, by its parts,
+ * where its colors follow it whole; the part they follow (its value field,
+ * or its series value); else its name (its source where it has none; null,
+ * the missing category's).
  */
-export function scaledName(
+export function scaledValue(
   scope: MarkScope | undefined,
   key: string,
   label: string | null | undefined,
-): string | null {
+): OrdinalValue {
   const source = (JSON.parse(key) as unknown[])[1];
   if (scope?.pairs && source !== null && typeof source === "object") {
-    const pair = source as { field: string; value: string | null };
+    const pair = source as SeriesPair;
     if (scope.pairs === "field") return pair.field;
     if (scope.pairs === "series") return pair.value;
-    // Pairs of the missing category stay apart by their value fields.
-    if (pair.value === null) return JSON.stringify([pair.field, null]);
+    return { field: pair.field, value: pair.value };
   }
   return label === undefined ? sourceOf(key) : label;
 }
 
-/** A declared scale's identity, independent of its label-based color lookup. */
+/** The identity key of what a series stands for through a declared scale (see `scaledValue`). */
 export function scaledIdentity(
   scope: MarkScope,
   key: string,
   label: string | null | undefined,
 ): string {
-  const source = (JSON.parse(key) as unknown[])[1];
-  const value =
-    scope.pairs === "pair" && source !== null && typeof source === "object"
-      ? [(source as { field: string }).field, (source as { value: string | null }).value]
-      : scaledName(scope, key, label);
-  return `${scope.color}${JSON.stringify(value)}}`;
+  return `${scope.color}${ordinalKey(scaledValue(scope, key, label))}}`;
 }
 
 /**
@@ -79,6 +77,12 @@ export function sourceOf(key: string): string | null {
   if (source !== null && typeof source === "object")
     return (source as { value: string | null }).value;
   return source === null ? null : String(source);
+}
+
+/** The pair a series' key names (see `seriesKey`); undefined for a key of another series. */
+export function pairOfKey(key: string): SeriesPair | undefined {
+  const source = (JSON.parse(key) as unknown[])[1];
+  return source !== null && typeof source === "object" ? (source as SeriesPair) : undefined;
 }
 
 /** The prefix of identity keys of a scale's values; with `panel`, of its values in that panel. */

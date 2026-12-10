@@ -29,6 +29,7 @@ from ._encoding import (
     TreemapLabels,
 )
 from ._errors import ChartError, Role, UnknownOption, refusing
+from ._events import SeriesPair
 from ._guides import Format
 from ._marks.common import Clip, ColorType, Dash, Dodge, _own_options, _unknown_option
 from ._marks.distributions import (
@@ -202,6 +203,7 @@ def line(
     where: Expr | None = None,
     curve: Curve | None = None,
     label: str | Sequence[str | LabelPart] | None = None,
+    pair_names: Mapping[SeriesPair, str] | None = None,
     labels: SeriesLabels | Mapping[str, Any] | None = None,
     axis: Literal["left", "right"] | None = None,
     panel: str | None = None,
@@ -238,6 +240,7 @@ def line(
         where=where,
         curve=curve,
         label=label,
+        pair_names=pair_names,
         labels=labels,
         axis=axis,
         panel=panel,
@@ -283,6 +286,7 @@ def area(
     where: Expr | None = None,
     curve: Curve | None = None,
     label: str | Sequence[str | LabelPart] | None = None,
+    pair_names: Mapping[SeriesPair, str] | None = None,
     labels: SeriesLabels | Mapping[str, Any] | None = None,
     axis: Literal["left", "right"] | None = None,
     panel: str | None = None,
@@ -332,6 +336,7 @@ def area(
         where=where,
         curve=curve,
         label=label,
+        pair_names=pair_names,
         labels=labels,
         axis=axis,
         panel=panel,
@@ -368,6 +373,7 @@ def bar(
     encode: Encodings | Mapping[str, Any] | None = None,
     style: MarkStyle | Mapping[str, Any] | None = None,
     label: str | Sequence[str | LabelPart] | None = None,
+    pair_names: Mapping[SeriesPair, str] | None = None,
     labels: bool | BarLabels | Mapping[str, Any] = False,
     axis: Literal["left", "right"] | None = None,
     panel: str | None = None,
@@ -407,6 +413,7 @@ def bar(
         encode=encode,
         style=style,
         label=label,
+        pair_names=pair_names,
         labels=labels,
         axis=axis,
         panel=panel,

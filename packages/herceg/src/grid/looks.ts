@@ -95,7 +95,10 @@ export interface GridGradient extends Omit<ChannelScaleSpec, "range"> {
 }
 
 /** A scale of categories of a grid's: colors by value, the theme's palette else, then `unknown`. */
-export interface GridCategories extends Omit<OrdinalScaleSpec, "scope" | "map" | "unknown"> {
+export interface GridCategories
+  extends Omit<OrdinalScaleSpec, "scope" | "domain" | "map" | "unknown"> {
+  /** The values in order, and only those; legends list every one, drawn or not. */
+  domain?: readonly string[];
   map?: Readonly<Record<string, string>>;
   /** For values outside an explicit `domain`. */
   unknown?: string;

@@ -88,9 +88,31 @@ hg.Chart(totals, scales={"color": sites}).bar(x="site", y="gain", color="site")
 
 | `{ type: "ordinal", ... }` (Python `hg.OrdinalScale`) | Means |
 | --- | --- |
-| `map` | Outputs by value: colors, shapes, dashes, or numbers. Values left out take the theme's palette by their place in the domain. |
+| `map` | Outputs by value: colors, shapes, dashes, or numbers. Values left out take the theme's palette by their place in the domain. A record by category, or `[value, output]` entries, which name pairs too (Python: a dict, its keys categories or `hg.SeriesPair`). |
 | `domain` | The values in order, and only those; others take `unknown`. Legends list it whole, drawn or not. Default: the fields' values, dictionary order first, then first seen. `null` (Python `None`) places the [missing category](fields.md#missing-categories); the key `"null"` in `map` is the category of that name. |
 | `unknown` | Output for values outside `domain`; the theme's muted color by default. |
+
+The series of several value fields split by a series field stand for
+pairs of the two, which a scale names by their parts, `{ field, value }`
+(Python `hg.SeriesPair(column, value)`), never by their names' text: the
+category "Revenue, North" is no pair's ([Value fields split by a series
+field](marks.md#value-fields-split-by-a-series-field)).
+
+```ts
+const scales = {
+  color: {
+    type: "ordinal",
+    domain: [{ field: "cost", value: "South" }, { field: "revenue", value: "North" }],
+    map: [[{ field: "cost", value: "South" }, "#e0464f"]],
+  },
+} as const;
+```
+
+```python
+south_cost = hg.SeriesPair("cost", "South")
+scales = {"color": hg.OrdinalScale(domain=[south_cost, hg.SeriesPair("revenue", "North")],
+                                   map={south_cost: "#e0464f"})}
+```
 
 A value keeps its place once it has one, so streaming never recolors.
 Under `scales.color`, every mark's colors go through the scale: series,

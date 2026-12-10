@@ -50,7 +50,7 @@ in a scope with a JSON key:
 | --- | --- |
 | A category field's value | `{"field":"region","value":"eu"}` |
 | A value field or band label in a table | `{"table":"data","value":"p99"}` |
-| A value through a named scale | `{"scale":"regions","value":"eu"}` (with `"panel"` for a scale of each panel's own) |
+| A value through a named scale | `{"scale":"regions","value":"eu"}` (with `"panel"` for a scale of each panel's own); a pair's `{"scale":"regions","value":["revenue","eu"]}` |
 | A pair of a value field and a series field's value | `{"table":"data","field":"region","value":["revenue","eu"]}` |
 
 - **One name, one meaning.** A category field is named by its name alone
@@ -75,7 +75,13 @@ in a scope with a JSON key:
   follow its own identity, its value field's (the table's), or its series
   value's (the field's), as `encode.color.seriesPart` or a `color` naming
   the series field says (`Pairing`); its slot in a band follows the pair,
-  or a stack's part with `stack.groupBy`.
+  or a stack's part with `stack.groupBy`. A pair is keyed by its parts
+  wherever it is looked up, never by the text its name writes: a scale of
+  categories places and maps it as `{ field, value }` (`ordinalKey`,
+  `encoding/category-scales.ts`), a domain's pair reserves the legend entry
+  of its identity before it is drawn, and legend targets and hidden keys
+  name that identity. Its name is display text alone (`pairNames`, else
+  the mark's `label` parts, else both displays).
 - **Layout marks** report their items' sources (`LayoutMark.identity`,
   `ItemSources`), so pie slices, tree branches, radar series, map regions,
   network groups, and 3D groups take their values' colors and entries.

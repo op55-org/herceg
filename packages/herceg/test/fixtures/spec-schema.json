@@ -296,12 +296,14 @@
     },
     {
       "id": "series",
-      "text": "A mark's stack.groupBy and encode.color.seriesPart read the pairs of several value fields and a series field, and need both; what is read once per series (a style map's field, a legend entry's field) does not change within one.",
+      "text": "A mark's stack.groupBy, encode.color.seriesPart, seriesPart name parts, and pairNames read the pairs of several value fields and a series field, and need both (pairNames name pairs of the mark's own value fields); what is read once per series (a style map's field, a legend entry's field) does not change within one.",
       "matches": [
         "split by a series field apart",
         "split by a series field by a part",
         "changes within",
-        "draws its rows as one"
+        "draws its rows as one",
+        "names (a part of )?the pairs of",
+        "is not one of this \\w+'s value fields"
       ],
       "witnesses": [
         {
@@ -324,6 +326,17 @@
               "x": "t",
               "y": ["v", "w"],
               "encode": { "color": { "seriesPart": "field" } }
+            }
+          ]
+        },
+        {
+          "data": { "data": { "columns": { "t": [0, 1], "v": [1, 2], "w": [2, 1] } } },
+          "marks": [
+            {
+              "type": "line",
+              "x": "t",
+              "y": ["v", "w"],
+              "pairNames": [{ "field": "v", "value": "eu", "name": "Europe" }]
             }
           ]
         }

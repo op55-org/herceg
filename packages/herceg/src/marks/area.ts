@@ -31,6 +31,7 @@ import type {
   FieldCoordinate,
   ItemKeyed,
   MarkStyle,
+  PairNameOf,
   SeriesEncodings,
   SeriesName,
 } from "./encoding.ts";
@@ -165,6 +166,13 @@ interface AreaCommon<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
   /** How the area's edges join their points (see `Curve`); "linear" by default. */
   curve?: Curve;
   label?: SeriesName<S>;
+  /**
+   * Names of their own for the series of several value fields split by a
+   * series field, each pair by its parts: `[{ field: "cost", value:
+   * "South", name: "Southern costs" }]`. Pairs not named here take `label`'s
+   * parts, else "Revenue, North".
+   */
+  pairNames?: readonly PairNameOf<S>[];
   /** A label following each area's value edge (a band's `edge`). */
   labels?: AreaLabels<S>;
   /** `false` leaves the mark out of the chart's legends. */
@@ -1443,6 +1451,7 @@ export function area<S extends Schema>(
       ...FEATURES,
       "curve",
       "label",
+      "pairNames",
       "legend",
       "id",
       "selected",

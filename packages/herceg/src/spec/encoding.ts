@@ -9,6 +9,7 @@ import type { Expression } from "../data/expression.ts";
 import type { FormatSpec, Room } from "./guides.ts";
 import type { Side } from "./place.ts";
 import type { Dash, Field } from "./spec.ts";
+import type { SeriesPair } from "./state.ts";
 import type { LabelStyle, PaintStyle, StrokeStyle, TextStyle } from "./style.ts";
 
 /**
@@ -183,13 +184,33 @@ export interface OrdinalScaleSpec {
   scope?: "chart" | "panel";
   /**
    * The values in order, and only those; legends list every one, drawn or
-   * not. Null is the missing category's place (see `includeMissingCategory`).
+   * not. Null is the missing category's place (see `includeMissingCategory`),
+   * and `{ field, value }` a pair's (see `OrdinalValue`).
    */
-  domain?: readonly (string | null)[];
-  map?: Readonly<Record<string, string | number | Dash>>;
+  domain?: readonly OrdinalValue[];
+  /**
+   * Outputs by value: by category (`{ "Site A": "#00ab41" }`), or as
+   * `[value, output]` entries, which name pairs by their parts too
+   * (`[[{ field: "cost", value: "South" }, "#e0464f"]]`).
+   */
+  map?: Readonly<Record<string, OrdinalOutput>> | readonly OrdinalEntry[];
   /** For values outside an explicit `domain`: the theme's muted color by default. */
-  unknown?: string | number | Dash;
+  unknown?: OrdinalOutput;
 }
+
+/**
+ * A value of a scale of categories: a category, null for the missing
+ * category, or the pair of a value field and a series field's value that a
+ * series of several value fields split by a series field stands for
+ * (`SeriesPair`), named by its parts and never by its written name.
+ */
+export type OrdinalValue = string | null | SeriesPair;
+
+/** What a scale of categories gives a value: a color, a shape, a dash, or a number. */
+export type OrdinalOutput = string | number | Dash;
+
+/** A value's output in a scale's `map`: a category or a pair, and what it takes. */
+export type OrdinalEntry = readonly [value: string | SeriesPair, output: OrdinalOutput];
 
 /** A point drawn at each observation of a line or an area: its shape, radius, and paint (the series' color by default). */
 export interface MarkerStyle {
@@ -382,14 +403,19 @@ export type LabelPart =
  * true }`: its value field's label, or its series value as its field's
  * display writes it), the value of a field constant within the series
  * (`{ field }`: the mark's series field, or a line's or area's color
- * field), written through its display, or a field's label (`{ label }`,
- * its name without one).
+ * field), written through its display, a field's label (`{ label }`,
+ * its name without one), or for a series of a pair of a value field and a
+ * series field's value, one part of it (`{ seriesPart: "field" }`: its
+ * value field's label; `"series"`: its series value as written), which
+ * orders and joins the parts of a pair's name: `[{ seriesPart: "series" },
+ * ": ", { seriesPart: "field" }]` names "North: Revenue".
  */
 export type NamePart =
   | string
-  | { series: true; field?: never; label?: never }
-  | { field: Field; series?: never; label?: never }
-  | { label: Field; series?: never; field?: never };
+  | { series: true; field?: never; label?: never; seriesPart?: never }
+  | { field: Field; series?: never; label?: never; seriesPart?: never }
+  | { label: Field; series?: never; field?: never; seriesPart?: never }
+  | { seriesPart: "field" | "series"; series?: never; field?: never; label?: never };
 
 /**
  * A series mark's name: text naming its one series, or parts naming each

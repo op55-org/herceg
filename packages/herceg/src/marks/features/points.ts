@@ -441,8 +441,11 @@ export class PointStyles {
         // The missing category, where kept and a row lacks one.
         if (c.missing && lacksCategory(rows, codes)) values.push(null);
         values.sort((a, b) => placeOf(a) - placeOf(b));
-        // A declared domain whole, then values held outside it; null only where kept.
-        const domain = c.scale.spec?.domain?.filter((value) => value !== null || c.missing);
+        // A declared domain whole, then values held outside it; null only
+        // where kept. A field's values are categories: pairs are series'.
+        const domain = c.scale.spec?.domain?.filter((value): value is string | null =>
+          value === null ? !!c.missing : typeof value === "string",
+        );
         if (domain) values = [...domain, ...values.filter((value) => !domain.includes(value))];
         const raw: GlyphKey = {
           title: c.field,

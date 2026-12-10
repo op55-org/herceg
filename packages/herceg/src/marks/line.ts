@@ -16,6 +16,7 @@ import type {
   FieldCoordinate,
   ItemKeyed,
   MarkStyle,
+  PairNameOf,
   SeriesEncodings,
   SeriesLabels,
   SeriesName,
@@ -117,6 +118,13 @@ interface LineStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
   curve?: Curve;
   /** Name of a single line in legends and tooltips. Defaults to the value field. */
   label?: SeriesName<S>;
+  /**
+   * Names of their own for the series of several value fields split by a
+   * series field, each pair by its parts: `[{ field: "cost", value:
+   * "South", name: "Southern costs" }]`. Pairs not named here take `label`'s
+   * parts, else "Revenue, North".
+   */
+  pairNames?: readonly PairNameOf<S>[];
   /** A label following each line: at its first or last observation drawn, or its first or last in view. */
   labels?: SeriesLabels<S>;
   /** Where the lines are drawn among the panel's marks: higher above lower; 0 by default. */
@@ -427,6 +435,7 @@ export function line<S extends Schema>(
       "dash",
       "curve",
       "label",
+      "pairNames",
       "legend",
       "id",
       "itemKey",

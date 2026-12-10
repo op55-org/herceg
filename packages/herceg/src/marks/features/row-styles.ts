@@ -19,7 +19,12 @@ import {
 } from "../../encoding/channels.ts";
 import type { ChartFields } from "../../fields/chart.ts";
 import type { MarkFeatures, RowLooks, RowPaint } from "../../model/features.ts";
-import type { EncodingsSpec, SeriesStyle, StyleMapSpec } from "../../spec/encoding.ts";
+import type {
+  EncodingsSpec,
+  OrdinalValue,
+  SeriesStyle,
+  StyleMapSpec,
+} from "../../spec/encoding.ts";
 import type { PaintReader, Theme } from "../../theme.ts";
 import type { GlyphKey } from "../mark.ts";
 import type { MarkRows } from "../rows.ts";
@@ -223,7 +228,7 @@ export class RowStyles {
    * channel's, the theme's muted color where rows have colors of their own
    * (as legends list the series), or the palette's (undefined).
    */
-  color(name: string | null, given: string | undefined, label?: string | null): string | undefined {
+  color(name: string | null, given: string | undefined, label?: OrdinalValue): string | undefined {
     const mapped = this.seriesStyle(name)?.fill;
     if (mapped !== undefined) return mapped;
     if (given !== undefined) return given;
@@ -236,13 +241,13 @@ export class RowStyles {
 
   /**
    * What a channel coloring series gives the series of `name` (its label
-   * `label`): a constant, its name through a scale, or the series field's
-   * value through one; undefined for other channels.
+   * `label`, a pair's parts): a constant, its name through a scale, or the
+   * series field's value through one; undefined for other channels.
    */
   #seriesOutput<V>(
     channel: Channel<V> | undefined,
     name: string | null,
-    label: string | null | undefined,
+    label: OrdinalValue | undefined,
     defaults: readonly V[],
     fallback: V,
   ): V | undefined {
@@ -308,7 +313,7 @@ export class RowStyles {
    * (`{ series: true }`, by its label), and where rows have no looks of
    * their own, constants and outputs for its value (`name`).
    */
-  #seriesPaint(name: string | null, label: string | null): RowPaint | undefined {
+  #seriesPaint(name: string | null, label: OrdinalValue): RowPaint | undefined {
     const theme = this.#theme;
     const byRow = this.byRow;
     // A list's tail colors the series' rows other entries give no output.
@@ -339,7 +344,8 @@ export class RowStyles {
     name: string | null,
   ): { paints: readonly RowPaint[]; of(row: number): number } | undefined {
     const looks = this.#read();
-    const all = this.#seriesPaint(name, s.missing ? null : s.label);
+    // A pair is named through a scale by its parts.
+    const all = this.#seriesPaint(name, s.pair ?? (s.missing ? null : s.label));
     const series = this.seriesStyle(name);
     if (!looks) {
       const paint = { ...all, ...(series && definedOf(series)) };
