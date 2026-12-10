@@ -280,7 +280,7 @@ export interface SvgOptions extends SvgSizing {
   description?: string;
   /** Include the legend (the browser runtime renders it as HTML instead). */
   legend?: boolean;
-  /** Bars, points, and lines with native tooltips: `titlesOf` (render/titles.ts) for the scene. */
+  /** Items with native tooltips: `titlesOf` (render/titles.ts) for the scene. */
   titles?: SvgContext["titles"];
   /**
    * Draw text unkerned and without ligatures, as supplied fonts measure

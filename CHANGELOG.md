@@ -72,7 +72,9 @@ write and read holds every chart but those with custom marks.
   axis too crowded to stand apart are drawn as pixel columns of their
   ranges, never over their neighbors, and still read row by row ([crowded
   positions](docs/guide/marks.md#bars)). [Large data](docs/guide/large-data.md)
-- **Export.** SVG, PNG, JPEG, WebP, and PDF; server rendering with
+- **Export.** SVG, PNG, JPEG, WebP, and PDF; native SVG tooltip titles
+  for bars, points, line and area observations, heatmap cells, pie and
+  donut sectors, and funnel stages; server rendering with
   hydration; specs with their JSON Schema, binary payloads, and page
   fragments. [Export](docs/guide/export.md)
 - **Grids.** Virtualized grids with grouped rows, totals (whose cells

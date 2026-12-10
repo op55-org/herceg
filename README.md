@@ -46,7 +46,8 @@ whose data is large or changes often.
   (and a tree node's path), keyboard navigation, and animated changes.
 - **Output.** SVG, PNG, JPEG, WebP, and PDF, server rendering with
   hydration, a portable JSON spec with binary columns, and page fragments
-  for server-rendered sites.
+  for server-rendered sites. SVG can carry native tooltip titles on bars,
+  points, line and area observations, heatmap cells, pie sectors, and funnel stages.
 - **Grids.** A virtualized analytical grid with grouped rows, a totals
   row, column headings, pivots, and remote data, cells colored through the
   same encodings as charts and drawing links, bars, chips, symbols,

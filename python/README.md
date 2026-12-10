@@ -93,7 +93,9 @@ state = hst.chart(chart, key="latency", on_select="rerun")
   JPEG, WebP, and PDF; live widgets (anywidget); Streamlit; fragments for
   Flask, Django, and FastAPI pages. Exports report what each chart left
   out (`to_svg(report=True)`), and `omission_caption=True` writes it under
-  the plot.
+  the plot. `to_svg(tooltip="title")` gives bars, points, line and area
+  observations, heatmap cells, pie and donut sectors, and funnel stages
+  native tooltips, up to 5,000 targets.
 - **Errors** are `hg.ChartError`, raised as early as Python can check,
   naming the option and what was meant.
 - **Specs** are the portable chart format the TypeScript library loads;

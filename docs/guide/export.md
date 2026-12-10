@@ -120,7 +120,7 @@ An SVG is the chart's size by default. Settings are the second argument of
 | `preserveAspectRatio` (`preserve_aspect_ratio`) | `"none"` stretches to any box; or an alignment such as `"xMidYMid meet"`. |
 | `strokeScaling: "fixed"` (`stroke_scaling`) | Keeps lines their width in pixels however it scales (`vector-effect` on each element that strokes). |
 | `size`, `unit` | Lays it out at a size in `"px"`, `"in"`, `"cm"`, `"mm"`, or `"pt"`, and says so in its width and height. |
-| `tooltip: "title"` | Gives each bar, point, and line observation its tooltip text as a `<title>` (up to 5,000; charts whose other marks have tooltips are refused). |
+| `tooltip: "title"` | Gives each bar, point, line or area observation (stacked and ranged areas too), heatmap cell, pie or donut sector, and funnel stage its tooltip text as a `<title>` (up to 5,000 targets; charts whose other marks have tooltips are refused). |
 
 ```ts
 const sparkline = renderToSVG(

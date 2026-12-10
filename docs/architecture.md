@@ -135,6 +135,10 @@ SVG and browser charts. Text measurement is injected: the browser measures
 with a canvas, static rendering with Helvetica metrics (an even 0.6 em per
 glyph for monospace fonts) padded by 10%, or with supplied fonts.
 
+Static SVG titles reuse the same inspections for bars, points, line and
+area observations, heatmap cells, pie sectors, and funnel stages; their
+invisible targets and 5,000-target budget belong to static export.
+
 ## Spec and API
 
 `ChartSpec` (`src/spec/spec.ts`) is plain JSON: field names, constants,
