@@ -2092,7 +2092,8 @@ interface RegionStyle extends AnnotationBase, RowItems {
  * Text's label: its text (`LabelTextSpec`), kept apart from others as its
  * layout says (`LabelLayoutSpec`). Text at a place is drawn there, where
  * "move" may move it around its point, and keeps apart from the labels of
- * its `overlapGroup`; text following a series (`from`) is placed as
+ * its `overlapGroup` (by default, the panel's labels naming none); text
+ * following a series (`from`) is placed as
  * series' labels are (`place`: outside the plot, keeping room or not, in
  * a `room` of its own where given, and its offset), and takes no group.
  */

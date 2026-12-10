@@ -5,13 +5,16 @@
 // browser does, also after the view moves and rows arrive.
 import { afterEach, beforeEach, describe, expect } from "vitest";
 import { table } from "../../src/data/table.ts";
-import { type Chart, createChart } from "../../src/dom/chart.ts";
+import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
+import { measurer } from "../../src/dom/measurers.ts";
 import { type Fonts, prepareFonts } from "../../src/fonts.ts";
+import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { text } from "../../src/marks/text.ts";
 import { EXPORT_SCENE, type ExportsScene } from "../../src/render/export-scene.ts";
 import { num } from "../../src/render/pdf-document.ts";
+import { renderToSVG } from "../../src/render/static.ts";
 import type { LabelsGeometry, SegmentGeometry, TextItem } from "../../src/scene/scene.ts";
 import { contractTest } from "../helpers/contracts.ts";
 
@@ -472,6 +475,39 @@ describe("placed labels", () => {
         paintedIn(data, bitmap.width, scale, box, MAGENTA),
         `PNG paints "${label.text}"`,
       ).toBeGreaterThan(10);
+    chart.destroy();
+  });
+
+  contractTest("label.group.bars.live", async () => {
+    // Bars' value labels in the panel's group, declared last on the right
+    // axis and placed first by their priority: a rule's label drawn on it
+    // stays, a goal's moves, notes hide.
+    const rows = table({ g: ["a", "b", "c"], v: [50, 30, 70] });
+    const options: ChartOptions = {
+      locale: "en-US",
+      legend: false,
+      y: { domain: [0, 100] },
+      yRight: { domain: [0, 100] },
+      marks: [
+        rule({ y: 30, label: "Plain" }),
+        rule({ y: 72, label: { text: "Goal", place: { attachment: "center" }, overlap: "move" } }),
+        text(rows, { x: "g", y: "v", label: { text: "note", overlap: "hide" } }),
+        bar(rows, { x: "g", y: "v", axis: "right", labels: { overlap: "hide", priority: 1 } }),
+      ],
+    };
+    const chart = createChart(host, options);
+    await chart.loading;
+    chart.render();
+    const { width, height } = host.getBoundingClientRect();
+    const ids = (markup: string) => markup.replace(/herceg-(svg-)?\d+-(export-)?/g, "");
+    const live = chart.toSVG();
+    expect(
+      ids(renderToSVG({ ...options, width, height }, { measureText: measurer(document) })),
+    ).toBe(ids(live));
+    // On screen, as exported: the bars' labels and the rules' stay, the notes over them are left out.
+    const words = texts(chart.root.querySelector("svg")!).map(([word]) => word);
+    expect(words).toEqual(expect.arrayContaining(["50", "30", "70", "Plain", "Goal"]));
+    expect(words).not.toContain("note");
     chart.destroy();
   });
 });

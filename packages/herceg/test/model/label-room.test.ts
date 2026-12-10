@@ -581,7 +581,12 @@ describe("rules' labels outside the plot", () => {
       const scene = sceneOf(
         base([
           rule({ y: 300, span: along(length), label: "SLO" }),
-          rule(events, { y: "at", span: along(length), label: { field: "name", overlap: "move" } }),
+          // Of a group of their own: they keep apart from each other alone.
+          rule(events, {
+            y: "at",
+            span: along(length),
+            label: { field: "name", overlap: "move", overlapGroup: "deploys" },
+          }),
         ]),
       );
       const [ruled] = scene.panels[0]!.marks.filter((g): g is RuleGeometry => g.kind === "rule");

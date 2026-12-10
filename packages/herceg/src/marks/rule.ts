@@ -208,11 +208,13 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
         frame: Frame;
         key: MarkKey;
         rows: RowParts | undefined;
+        rules: RuleGeometry[];
         apart: ApartRule[];
         labels?: ApartLabel[];
       }
     | undefined;
   readonly placer = placePanel;
+  readonly labelLayout: Mark["labelLayout"];
   /** Where a chart's drag holds the rule (`drag`), by the chart's model: drawn there in place of its value until dropped. */
   readonly moved = new WeakMap<object, number>();
 
@@ -253,6 +255,7 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
       );
     // Without the chart's steps, it has none.
     this.#data = data(stepped && { at: new Float64Array(0) });
+    this.labelLayout = this.#data.label ? this.#data.layout : undefined;
     this.#items = itemsIn(this, this.#data, !!stepped, false, data);
     // Rows a constant annotation does not read have no items to name.
     checkOptionalItemKey(this.#data.table, this.spec.itemKey, "rule");
@@ -501,18 +504,40 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
   geometry(_series: unknown, frame: Frame, key: MarkKey, panelRows?: RowParts): Geometry[] {
     const { rules, apart } = this.#rules(frame, key, panelRows);
     // The panel's placer asks for their labels next.
-    this.#kept = this.#data.label ? { frame, key, rows: panelRows, apart } : undefined;
+    this.#kept = this.#data.label ? { frame, key, rows: panelRows, rules, apart } : undefined;
     return rules;
   }
 
-  /** Its labels placed apart from their rules, for a panel's placer (see `LabelledMark`). */
+  /**
+   * Its labels placed apart from their rules, for a panel's placer (see
+   * `LabelledMark`); then, where another label of the panel naming no
+   * group gives way, those drawn on their rules, which stay there.
+   */
   labelRequests(frame: Frame, key: MarkKey, panelRows?: RowParts): readonly LabelRequest[] {
     if (!this.#data.label) return [];
     const kept = this.#keptIn(frame, key, panelRows);
     kept.labels ??= this.#labels(frame, key, kept.apart);
+    const requests = kept.labels.map((l) => l.request);
+    if (this.#plain && frame.placedGroups?.has(undefined))
+      for (const rule of kept.rules) {
+        const box = ruleDrawing.labelBox(rule, frame.theme.fontSize);
+        if (box)
+          requests.push({
+            mark: key,
+            index: requests.length,
+            group: undefined,
+            overlap: "show",
+            priority: 0,
+            anchor: box,
+            block: box,
+            places: [],
+            leader: false,
+            bounds: null,
+          });
+      }
     // Asked for none, it is not asked to draw: let the frame go.
-    if (kept.labels.length === 0) this.#kept = undefined;
-    return kept.labels.map((l) => l.request);
+    if (requests.length === 0) this.#kept = undefined;
+    return requests;
   }
 
   /** Its labels at their placements, in request order. */
@@ -528,11 +553,11 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
     return this.#drawLabels(frame, key, labels, placements);
   }
 
-  /** The rules whose labels go apart in `frame`'s panel: as just drawn there, or afresh. */
+  /** The rules in `frame`'s panel, and those whose labels go apart: as just drawn there, or afresh. */
   #keptIn(frame: Frame, key: MarkKey, rows: RowParts | undefined) {
     const kept = this.#kept;
     if (kept?.frame === frame && kept.key === key && kept.rows === rows) return kept;
-    this.#kept = { frame, key, rows, apart: this.#rules(frame, key, rows).apart };
+    this.#kept = { frame, key, rows, ...this.#rules(frame, key, rows) };
     return this.#kept;
   }
 

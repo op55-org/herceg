@@ -14,6 +14,7 @@ import { labelHalo } from "../draw/label-halo.ts";
 import { textDrawing } from "../draw/labels.ts";
 import { escapeXml, n } from "../draw/markup.ts";
 import { shapesDrawing } from "../draw/shapes.ts";
+import type { PanelDrawing } from "../layout/placer.ts";
 import { mapValue } from "../lod/m4.ts";
 import { Polyline } from "../lod/polyline.ts";
 import type { BarMark } from "../marks/bar.ts";
@@ -701,7 +702,14 @@ function overview(
     `${right} ${right ? sources[at]!.yRightGroup : sources[at]!.yGroup}`;
   const groups = new Map<string, { y: PositionScale; seen: Set<Series> }>();
   const frameOf = (d: Drawn) => drawnFrame(sources, d);
-  const out: Geometry[] = [];
+  // The strip's labels keep apart as a panel's do, in groups of its own,
+  // where a label gives way in a panel it shows (layout/placer.ts).
+  const placed = sources.some(({ inspector }) => inspector.frame.placedGroups)
+    ? (drawn.find((d) => d.entry.mark.placer)?.entry.mark.placer ?? frame.features?.placer)?.groups(
+        drawn.map((d) => d.entry),
+      )
+    : undefined;
+  const drawings: (PanelDrawing & { tag: string })[] = [];
   for (const drawnMark of drawn) {
     const { at, entry } = drawnMark;
     const { mark, series, index } = entry;
@@ -745,22 +753,30 @@ function overview(
       theme,
       clouds: false,
       keyed: false,
+      placedGroups: placed,
       polyline: (key, stage) => pooled(`${stage}${tag}|${key}`, () => new Polyline()),
       floats: sized(tag, (length) => new Float32Array(length)),
       doubles: sized(tag, (length) => new Float64Array(length)),
       bytes: sized(tag, (length) => new Uint8ClampedArray(length)),
     };
     if (mark.bound) own = drawnWith.features?.frame(own, mark.bound) ?? own;
+    const key = mark.spec.id ?? index;
     const geometry =
       mark.spec.type === "point"
         ? samplePoints(series, own)
         : mark.spec.type === "bar"
-          ? overviewBars(mark as BarMark, series, own, mark.spec.id ?? index)
-          : mark.geometry(series, own, mark.spec.id ?? index);
-    // A panel's geometry is kept by its key, which parts of one mark in
-    // several panels share.
-    out.push(...(at ? geometry.map((part) => ({ ...part, key: `${part.key}${tag}` })) : geometry));
+          ? overviewBars(mark as BarMark, series, own, key)
+          : mark.geometry(series, own, key);
+    drawings.push({ mark: key, of: mark, frame: own, rows: undefined, geometry, tag });
   }
+  // Series labels are not drawn in the strip.
+  if (placed)
+    (drawings.find((d) => d.of.placer)?.of.placer ?? frame.features?.placer)?.(drawings, undefined);
+  const out: Geometry[] = [];
+  // A panel's geometry is kept by its key, which parts of one mark in
+  // several panels share.
+  for (const { geometry, tag } of drawings)
+    out.push(...(tag ? geometry.map((part) => ({ ...part, key: `${part.key}${tag}` })) : geometry));
   for (const key of buffers.keys()) if (!used.has(key)) buffers.delete(key);
   return out;
 }

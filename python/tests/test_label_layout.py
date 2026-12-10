@@ -1,7 +1,7 @@
 """How labels keep apart, as Python writes them: ``overlap``,
 ``overlap_group``, ``leader``, and ``priority`` on ``hg.Label`` (text, rule,
-and region labels) and ``hg.SeriesLabels``, ``overlap`` on
-``hg.BarLabels``, and what each kind refuses."""
+and region labels) and ``hg.SeriesLabels``, ``overlap``, ``overlap_group``,
+and ``priority`` on ``hg.BarLabels``, and what each kind refuses."""
 
 import re
 
@@ -38,15 +38,25 @@ def test_rule_labels_of_a_group_keep_apart_by_priority():
         "overlapGroup": "events",
         "priority": 1,
     }
-    alone = events(None).to_svg()
     plain = events("events").to_svg()
     ranked = events("events", (0, 1)).to_svg()
-    # Without a group each keeps its place; in one, the earlier mark's label
-    # stays, unless the later one's priority is higher.
-    assert x_of(plain, "Black Friday") == x_of(alone, "Black Friday")
-    assert x_of(plain, "Outage") < x_of(alone, "Outage")
-    assert x_of(ranked, "Outage") == x_of(alone, "Outage")
-    assert x_of(ranked, "Black Friday") < x_of(alone, "Black Friday")
+    # Alone, each label is at its first place; together, the earlier mark's
+    # stays, unless the later one's priority is higher. Without a group, as
+    # the panel's labels naming none, they keep apart alike.
+    alone = {
+        name: x_of(
+            hg.Chart(x=hg.AxisOptions(domain=(0, 10)), width=400, height=240)
+            .rule(x=at, dash="--", label=hg.Label(text=name, overlap="move"))
+            .to_svg(),
+            name,
+        )
+        for at, name in ((5, "Black Friday"), (5.2, "Outage"))
+    }
+    assert x_of(plain, "Black Friday") == alone["Black Friday"]
+    assert x_of(plain, "Outage") < alone["Outage"]
+    assert x_of(ranked, "Outage") == alone["Outage"]
+    assert x_of(ranked, "Black Friday") < alone["Black Friday"]
+    assert x_of(events(None).to_svg(), "Outage") == x_of(plain, "Outage")
 
 
 def test_leaders_are_written_as_the_spec_takes_them():
@@ -60,26 +70,76 @@ def test_leaders_are_written_as_the_spec_takes_them():
     labels = hg.SeriesLabels(at="last", leader=True, priority=2, overlap="move")
     assert labels._spec() == {"at": "last", "overlap": "move", "leader": True, "priority": 2}
     assert hg.BarLabels(overlap="hide")._spec() == {"overlap": "hide"}
+    assert hg.BarLabels(overlap="hide", overlap_group="values", priority=-1)._spec() == {
+        "overlap": "hide",
+        "overlapGroup": "values",
+        "priority": -1,
+    }
 
 
-def test_bar_labels_that_would_cover_an_earlier_one_go_inside_or_are_left_out():
+def test_bar_labels_that_would_cover_an_earlier_one_are_left_out():
     # Two series drawn over each other: their labels meet at nearly one place.
     rows = {"g": ["a", "a", "b", "b"], "v": [10, 10.2, 20, 20.1], "s": ["x", "y", "x", "y"]}
 
-    def places(overlap: str) -> dict[str, tuple[float, float]]:
+    def places(overlap: str) -> list[str]:
         chart = hg.Chart(rows, legend=False).bar(
             x="g", y="v", color="s", dodge=False, labels=hg.BarLabels(overlap=overlap)
         )
-        found = re.findall(
-            r'<text[^>]* x="([\d.]+)" y="([\d.]+)"[^>]*>([\d.]+)</text>', chart.to_svg()
-        )
-        return {text: (float(x), float(y)) for x, y, text in found if text in ("10.2", "20.1")}
+        found = re.findall(r"<text[^>]*>([\d.]+)</text>", chart.to_svg())
+        return sorted(text for text in found if text in ("10.2", "20.1"))
 
-    shown, hidden = places("show"), places("hide")
-    # Shown, the later label sits a pixel or two from the earlier one; hidden,
-    # it goes inside its bar, a line further down.
-    assert hidden["10.2"][1] - shown["10.2"][1] > 10
-    assert hidden["20.1"][1] - shown["20.1"][1] > 10
+    # Shown, the later label sits a pixel or two from the earlier one; hidden, it is left out.
+    assert places("show") == ["10.2", "20.1"]
+    assert places("hide") == []
+
+
+@pytest.mark.contract("label.group.bars.python")
+def test_bar_labels_keep_apart_from_text_and_rules_of_their_group():
+    rows = {"g": ["a"], "v": [47]}
+
+    def drawn(bar_group: str | None, text_group: str | None, overlap: str = "hide") -> list[str]:
+        chart = (
+            hg.Chart(rows, y=hg.AxisOptions(domain=(0, 100)), width=400, height=240, legend=False)
+            .bar(x="g", y="v", labels=hg.BarLabels(overlap_group=bar_group))
+            .text(
+                x="g",
+                y="v",
+                label=hg.Label(text="note", overlap=overlap, overlap_group=text_group),
+            )
+        )
+        svg = chart.to_svg()
+        return [text for text in ("47", "note") if f">{text}</text>" in svg]
+
+    # A note at the bar's top hides where it would cover the bar's label: of
+    # one group, or both of the panel's naming none.
+    assert drawn("values", "values") == ["47"]
+    assert drawn(None, None) == ["47"]
+    # Of another group, it keeps off its own group's labels only.
+    assert drawn(None, "values") == ["47", "note"]
+    assert drawn("values", "values", "show") == ["47", "note"]
+
+    # A goal's rule over a row chart's labels in a small card moves or hides.
+    sales = {
+        "c": ["Kitchen", "Outdoor", "Garden", "Toys", "Books"],
+        "v": [412870.4, 318402.15, 287115.9, 231660.05, 118204.6],
+    }
+
+    def goal(overlap: str) -> str:
+        return (
+            hg.Chart(sales, width=240, height=160, legend=False)
+            .bar(x="v", y="c", labels=True)
+            .rule(
+                x=265537.5,
+                dash="--",
+                label=hg.Label(
+                    text="Goal", place=hg.LabelPlace(attachment="start"), overlap=overlap
+                ),
+            )
+            .to_svg()
+        )
+
+    assert x_of(goal("move"), "Goal") < x_of(goal("show"), "Goal")
+    assert ">Goal</text>" not in goal("hide")
 
 
 @pytest.mark.contract("label.refused.python")
@@ -123,6 +183,10 @@ def test_each_kind_refuses_what_it_does_not_do():
         hg.BarLabels(overlap="move")  # type: ignore[arg-type]
     with pytest.raises(hg.ChartError, match='unknown key "leader"'):
         chart.bar(x="t", y="v", labels={"leader": True})
+    with pytest.raises(hg.ChartError, match="^BarLabels overlap_group: expected a group's name"):
+        hg.BarLabels(overlap_group="")
+    with pytest.raises(hg.ChartError, match="^BarLabels priority: expected a number"):
+        hg.BarLabels(priority=float("inf"))
 
 
 @pytest.mark.contract("label.parts.python")

@@ -165,6 +165,7 @@ export function decorate(
 ): Decorated {
   let lookup: DrawnItems | undefined;
   const what = named(layout.type);
+  const placer = marks.find(({ mark }) => mark.placer)?.mark.placer;
   const own: Frame = {
     ...frame,
     x: noScale("x", frame.plot, what),
@@ -178,6 +179,8 @@ export function decorate(
     clip: false,
     // Decorations follow their items as they move; they animate no values of their own.
     keyed: false,
+    // Their labels keep apart among themselves, not the layout's.
+    placedGroups: placer?.groups(marks),
   };
   const records = marks.map(({ mark, key, rows }) => ({
     mark: key,
@@ -192,7 +195,7 @@ export function decorate(
     keep,
   }));
   // Labels kept apart are placed together, as in panels with axes (layout/placer.ts).
-  records.find((record) => record.of.placer)?.of.placer?.(records, frame.features);
+  placer?.(records, frame.features);
   const geometry: Geometry[] = [];
   for (const { of: mark, geometry: drawn } of records) {
     // Cut to the panel's box (where it keeps one), not the layout's room, unless said otherwise.

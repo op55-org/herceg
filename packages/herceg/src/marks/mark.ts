@@ -27,7 +27,7 @@ import type { SeriesFacts, Tally } from "../model/omissions.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { TIME_UNIT_MS, type TimeUnit } from "../scale/time.ts";
 import type { Geometry, Rect } from "../scene/scene.ts";
-import type { NameSpec } from "../spec/encoding.ts";
+import type { NameSpec, Overlap } from "../spec/encoding.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { AnyTooltipSpec, Clip, ColorType, Frozen } from "../spec/spec.ts";
 import type { ItemReference, ReferenceOf, SeriesPair } from "../spec/state.ts";
@@ -324,6 +324,13 @@ export interface Frame {
   clouds: boolean;
   /** Text widths for the chart's fonts, as its axes measure them. */
   measure: MeasureText;
+  /**
+   * The overlap groups whose labels the panel's placer places
+   * (layout/placer.ts): those in which a label of the panel's marks hides
+   * or moves, undefined standing for the labels naming none; undefined
+   * where every label shows, each mark drawing its own as it draws itself.
+   */
+  placedGroups?: ReadonlySet<string | undefined> | undefined;
   /** The marks' compiled features, when the chart draws any (see model/features.ts). */
   features?: CompiledFeatures | undefined;
   /**
@@ -1212,9 +1219,24 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
   /**
    * The panel placer of marks with labels placed among a panel's others
    * (rule, region, and text marks; layout/placer.ts): the chart places
-   * each panel's labels with it once the panel's marks are drawn.
+   * each panel's labels with it once the panel's marks are drawn, or with
+   * the feature compiler's where no mark brings one (bars' labels).
    */
   readonly placer?: PlacePanel;
+  /**
+   * How the mark's labels keep apart from the others of its panel (text,
+   * rule, region, and bar value labels; layout/placer.ts): their overlap
+   * group (undefined: the panel's labels naming none), what they do where
+   * they would cover another, and their priority; undefined for a mark
+   * without such labels.
+   */
+  readonly labelLayout?:
+    | {
+        readonly group: string | undefined;
+        readonly overlap: Overlap;
+        readonly priority: number;
+      }
+    | undefined;
   /**
    * Pixels the mark's labels outside the plot take beside it, left and
    * right: the chart keeps a track for them on each side, innermost, beside

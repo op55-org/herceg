@@ -97,13 +97,15 @@ export function overviewBars(
       spec.strokeWidth !== undefined ||
       visible.some((s) => s.features?.rows);
     if (spec.labels || frame.theme.style.bar.radius > 0 || frame.keyed || styled) {
+      // Keep hidden series in place: label turns use the complete series order
+      // when the strip places one mark's labels across its facets.
+      let i = 0;
       return mark.geometry(
-        visible.map((s, i) => ({
-          ...s,
-          whole: s.whole ?? s,
-          rows: Uint32Array.from(rows[i]!),
-          length: rows[i]!.length,
-        })),
+        series.map((s) => {
+          if (frame.hidden.has(s.key)) return s;
+          const kept = rows[i++]!;
+          return { ...s, whole: s.whole ?? s, rows: Uint32Array.from(kept), length: kept.length };
+        }),
         frame,
       );
     }

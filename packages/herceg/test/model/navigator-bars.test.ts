@@ -312,6 +312,48 @@ describe("bar overviews", () => {
     geometry.mockRestore();
   });
 
+  it("keeps hidden series in cross-facet label order through a missing-heavy fallback", () => {
+    const data = table({
+      t: [5, 5, 5, 5],
+      s: ["A", "B", "C", "B"],
+      panel: ["one", "one", "two", "one"],
+      v: [Number.NaN, Number.NaN, 10.2, 10],
+    });
+    const model = new ChartModel(
+      {
+        locale: "en-US",
+        timeZone: "UTC",
+        legend: false,
+        marks: [
+          bar(data, { x: "t", y: "v", series: "s", dodge: false, labels: { overlap: "hide" } }),
+        ],
+        facet: facet("panel"),
+        navigator: rangeNavigator(),
+        x: { domain: [0, 10] },
+        y: { domain: [0, 20] },
+      },
+      undefined,
+      staticCompilers(),
+    );
+    model.setSize(600, 300, 1);
+    model.scene(estimateText);
+    model.hidden.add(model.series()[0]!.key);
+    const labels = () =>
+      model
+        .scene(estimateText)
+        .panels.find((p) => p.key === "navigator")!
+        .marks.filter((g): g is TextGeometry => g.kind === "text" && g.key.includes("|labels"))
+        .flatMap((g) => g.labels.slice(0, g.count));
+    expect(labels()).toEqual(["10"]);
+    data.append({
+      t: new Float64Array(2000).fill(5),
+      s: Array(2000).fill("B"),
+      panel: Array(2000).fill("two"),
+      v: new Float64Array(2000).fill(Number.NaN),
+    });
+    expect(labels()).toEqual(["10"]);
+  });
+
   it("bounds output and buffers even when every row has a different series color", () => {
     const data = table({
       t: Float64Array.from({ length: 80 }, (_, i) => (i + 0.5) / 8),

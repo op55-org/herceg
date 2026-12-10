@@ -500,8 +500,9 @@ export type Overlap = "show" | "hide" | "move";
 /**
  * How labels keep apart, written the same wherever a kind of label can
  * honor it: what a label does where it would cover another (`overlap`),
- * which labels keep apart (`overlapGroup`: annotation labels of every mark
- * naming the group; by default, a mark's own), a line from each label
+ * which labels keep apart (`overlapGroup`: the labels of every mark in a
+ * panel naming the group; by default, every label of the panel naming
+ * none, bars' value labels too), a line from each label
  * moved more than 6 pixels back to what it labels (`leader`: `true`, or its
  * look; in the color of what it labels, a series', a rule's stroke, or a
  * text mark's color, unless its look gives a stroke), and which labels
@@ -599,10 +600,21 @@ export type BarLabelsSpec = (
   minLength?: number;
   place?: BarLabelPlaceSpec;
   /**
-   * Labels that would cover another of the mark's: drawn anyway ("show",
-   * the default), or left out ("hide"), the later in series and row order. @default "show"
+   * Labels that would cover another of their overlap group: drawn anyway
+   * ("show", the default, keeping their place from labels that give way),
+   * or left out ("hide"), the lower `priority`, then the later mark, then
+   * the later in series and row order. Bars' labels stay at their bars: a
+   * value moved away could read as its neighbor's. @default "show"
    */
   overlap?: "show" | "hide";
+  /**
+   * The labels these keep apart from: those of every mark in the panel
+   * naming the group; by default, every label of the panel naming none
+   * (see `LabelLayoutSpec`).
+   */
+  overlapGroup?: string;
+  /** Which labels stay where some must give way: the higher; 0 by default. */
+  priority?: number;
 };
 
 /**

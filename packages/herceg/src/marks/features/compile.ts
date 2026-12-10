@@ -29,7 +29,7 @@ import type { ChartFields } from "../../fields/chart.ts";
 import { formatWriter, formed } from "../../format/patterns.ts";
 import { FittedLabels } from "../../layout/attached.ts";
 import { baseline } from "../../layout/baseline.ts";
-import { LabelBoxes } from "../../layout/label-boxes.ts";
+import { placePanel } from "../../layout/placer.ts";
 import type { PointSink, Polyline } from "../../lod/polyline.ts";
 import { clearDomain } from "../../model/clearance.ts";
 import type {
@@ -759,6 +759,7 @@ function compile(
     },
     of: (mark) => byMark.get(mark),
     labels: (drawings) => panelLabels(kit, drawings, (mark) => byMark.get(mark), fitted),
+    placer: placePanel,
     listDomains: (entries, plain, parts) => {
       let out = itemNames?.write(entries, parts, theme, paint) ?? [...entries];
       // Marks colored by display colors show a key of them, which they own
@@ -1607,25 +1608,6 @@ function barFeatures(
   let theme: Theme | undefined;
   let paintOf: PaintReader;
   return {
-    labelBoxes: (paint, halo) => {
-      const boxes = new LabelBoxes();
-      // How far labels paint past their boxes, without a halo and with one:
-      // half the box's outline, or the halo past its padding (as
-      // `paintedReach` in marks/labels.ts, which this chunk does not import).
-      const box = paint.background;
-      const outline = box?.stroke ? (box.strokeWidth ?? 1) / 2 : 0;
-      const past = (halo?.width ?? 0) / 2 - (box ? Math.min(...paint.padding) : 0);
-      const reach = [outline, Math.max(0, outline, past)];
-      return {
-        takes(x, y, width, height, haloed) {
-          const r = reach[haloed ? 1 : 0]!;
-          const [x0, y0, x1, y1] = [x - r, y - r, x + width + r, y + height + r];
-          if (boxes.hits(x0, y0, x1, y1)) return false;
-          boxes.add(x0, y0, x1, y1);
-          return true;
-        },
-      };
-    },
     use(t, p) {
       theme = t;
       paintOf = p;
@@ -2320,20 +2302,20 @@ function pointFeatures(
 
 /**
  * Checks how bars' labels (`labels`, named `at` in messages) keep apart:
- * left out where they would cover another of the mark's ("hide"), or not;
- * they take no group and draw no leaders, staying at their bars.
+ * left out where they would cover another of their overlap group ("hide"),
+ * or not, by `priority`; they draw no leaders and move nowhere, staying at
+ * their bars.
  */
 function checkBarLayout(labels: Record<string, unknown>, at: string): void {
-  if (labels.overlapGroup !== undefined)
+  const { overlapGroup, priority } = labels;
+  if (overlapGroup !== undefined && (typeof overlapGroup !== "string" || overlapGroup === ""))
     throw new Error(
-      `${at}.overlapGroup: bar labels keep apart within their mark; drop overlapGroup`,
+      `${at}.overlapGroup: expected a group's name; received ${JSON.stringify(overlapGroup)}`,
     );
+  if (priority !== undefined && !Number.isFinite(priority))
+    throw new Error(`${at}.priority: expected a number; received ${JSON.stringify(priority)}`);
   if (labels.leader !== undefined)
     throw new Error(`${at}.leader: bar labels stay at their bars and draw none; drop leader`);
-  if (labels.priority !== undefined)
-    throw new Error(
-      `${at}.priority: bar labels that would cover an earlier one are left out, the later in series and row order; drop priority`,
-    );
   const { overlap } = labels;
   if (overlap !== undefined && overlap !== "show" && overlap !== "hide")
     throw new Error(

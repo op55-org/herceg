@@ -33,6 +33,15 @@ release may change.
   listed, naming it per panel in `unlisted` with a reason. Crowded bars,
   pixel-sampled points, GPU clouds, and unsupported mark representations
   no longer refuse the items report. Python exposes `hg.UnlistedMark`.
+- Bars' value labels join overlap groups: `labels: { overlapGroup,
+  priority, overlap: "hide" }`, Python `hg.BarLabels(overlap_group=...,
+  priority=...)`. Labels naming no group keep apart as their panel's group
+  rather than their mark's: a text, rule, or region label that hides or
+  moves keeps off every label of its panel naming none, bars' value labels
+  included. A bar's label that hides is left out where it would cover a
+  label placed before it, rather than moved inside its bar, in a
+  navigator's strip as in its panel. Every label still shows by default,
+  and a panel where every label shows places nothing.
 
 ## 0.1.0
 

@@ -5,6 +5,7 @@ import { labelHalo } from "../draw/label-halo.ts";
 import { labelsDrawing, textDrawing } from "../draw/labels.ts";
 import { ALL_SIDES, BOTTOM, LEFT, RIGHT, rectDrawing, sideMask, TOP } from "../draw/rect.ts";
 import { type Formatter, lazyFormat, numberFormatter } from "../format/format.ts";
+import { drawnLabels, turnOf } from "../layout/drawn-labels.ts";
 import {
   centeredLines,
   estimateText,
@@ -15,7 +16,7 @@ import {
 import type { Breaks } from "../lod/m4.ts";
 import { type AxisType, createScale } from "../model/axis.ts";
 import { clearDomain, type DomainFit } from "../model/clearance.ts";
-import type { LabelBoxSet, MarkFeatures } from "../model/features.ts";
+import type { MarkFeatures } from "../model/features.ts";
 import { asksFeatures, type RowPaint } from "../model/features.ts";
 import type { LegendPart } from "../model/legend.ts";
 import { type Nearest, TIE } from "../model/nearest.ts";
@@ -67,6 +68,7 @@ import type { ContentWriter } from "./features/content.ts";
 import type { PartText } from "./features/part-text.ts";
 import { withoutHidden } from "./hidden.ts";
 import { namesBy } from "./item-names.ts";
+import { paintedReach } from "./labels.ts";
 import { definedFields } from "./line.ts";
 import {
   type AxisFormat,
@@ -347,6 +349,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
   readonly #dodges: boolean;
   /** The value labels' settings, when the bars have labels. */
   readonly #labelOptions: LabelOptions;
+  readonly labelLayout: Mark["labelLayout"];
   /** Stacks of shares of their totals (`stack: "fill"`, or `{ offset: "fill" }`). */
   readonly #fill: boolean;
   /** What a stack of several value fields' pairs with a series field's values gathers (`stack.groupBy`). */
@@ -482,6 +485,13 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       });
 
     this.#labelOptions = { ...labels, pattern: lazyFormat(labels.format) };
+    this.labelLayout = spec.labels
+      ? {
+          group: labels.overlapGroup,
+          overlap: labels.overlap ?? "show",
+          priority: labels.priority ?? 0,
+        }
+      : undefined;
     if (typeof spec.series === "string") requireField(table, spec.series, CATEGORY, "bar series");
     const series = seriesOf(spec, table, "fill");
     // Patterns, labels of parts, and labels kept apart (checked there) are the feature compiler's.
@@ -917,6 +927,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
           this.#labelOptions,
           this.table,
           frame.features?.of(this),
+          !!frame.placedGroups?.has(this.labelLayout!.group),
         )
       : undefined;
     // The closest neighboring bar centers: within a group, a share apart;
@@ -941,7 +952,10 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     // Labels past the bars' ends, or inside them where their place says.
     const place = this.#labelOptions.place;
     const inside = !!spec.stack || place?.outside === false;
-    visible.forEach((s) => {
+    // By its place among the mark's series (`rank`), which its labels'
+    // turns follow however a highlight or lineage parts them (`DrawnLabels`).
+    series.forEach((s, rank) => {
+      if (frame.hidden.has(s.key)) return;
       const labeled = labels?.fits(width, spacing, inside) ? labels : undefined;
       const offset = offsetOf(s);
       const [start, end] = this.range(s, frame);
@@ -1052,6 +1066,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
             alpha,
             cap,
             place,
+            turnOf(rank, row),
             names && { name: names[count]!, value, row, series: s.label, field: s.field },
           );
         }
@@ -1750,6 +1765,12 @@ interface LabelGroup {
   halo: boolean;
   items: { x: number; y: number; text: Written }[];
   /**
+   * Where the panel's placer places them: per label, its box as painted
+   * (x, y, width, height) and its turn (see `DrawnLabels`).
+   */
+  boxes?: number[] | undefined;
+  turns?: number[] | undefined;
+  /**
    * In charts that animate changed values, per label: its bar's name, the
    * value it shows, its row, and where its text starts along x; and the
    * series it is of, and that series' value field.
@@ -1814,8 +1835,17 @@ class ValueLabels {
   readonly #offset: number;
   /** What text inside a bar contrasts with: the background, or a page of the theme's kind. */
   readonly #backdrop: string;
-  /** With `overlap` "hide", the labels placed so far, as painted, which later ones may not cover. */
-  readonly #placed: LabelBoxSet | undefined;
+  /**
+   * Whether the panel's placer places them (a label of their group gives
+   * way, see `Frame.placedGroups`): each geometry drawing them is recorded
+   * (`drawnLabels`), with each label's box, the one `#fits` last found in
+   * the plot, and its turn, `#turn`.
+   */
+  readonly #placed: boolean;
+  /** There, how far labels paint past their boxes, without a halo and with one. */
+  readonly #reach: readonly [number, number] | undefined;
+  #box: readonly [x: number, y: number, width: number, height: number] | undefined;
+  #turn = 0;
   #groups = new Map<string, LabelGroup>();
   /** The name of the label being added, in charts that animate changed values. */
   #named: NamedLabel | undefined;
@@ -1831,6 +1861,7 @@ class ValueLabels {
     options: LabelOptions,
     table: Table,
     features: MarkFeatures | undefined,
+    placed: boolean,
   ) {
     const { theme } = frame;
     this.#format = format;
@@ -1866,8 +1897,9 @@ class ValueLabels {
     const field = options.field;
     if (field !== undefined) this.#field = (row) => fieldText(table, field, row, format);
     if (features?.content) this.#field = features.content;
-    if (options.overlap === "hide")
-      this.#placed = features?.labelBoxes?.(paint, labelHalo(halo, frame));
+    this.#placed = placed;
+    if (placed)
+      this.#reach = [paintedReach(paint, undefined), paintedReach(paint, labelHalo(halo, frame))];
   }
 
   /**
@@ -1921,8 +1953,10 @@ class ValueLabels {
     opacity: number,
     cap: number,
     place: Frozen<BarLabelPlaceSpec> | undefined,
+    turn: number,
     named?: NamedLabel,
   ) {
+    this.#turn = turn;
     this.#named = named;
     if (this.#stacked || place?.outside === false)
       this.inside(
@@ -1967,7 +2001,7 @@ class ValueLabels {
       if (width + LABEL_GAP > spacing) return;
       const up = tip <= root;
       const past = up ? tip - offset - size / 2 : tip + offset + size / 2;
-      if (this.#fits(middle - width / 2, past - size / 2, width, size, true)) {
+      if (this.#fits(middle - width / 2, past - size / 2, width, size)) {
         this.#add("middle", this.#color ?? this.#frame.theme.text, true, middle, past, text);
         return;
       }
@@ -1976,7 +2010,7 @@ class ValueLabels {
       const inside = up ? tip + clear + size / 2 : tip - clear - size / 2;
       if (
         Math.abs(tip - root) >= size + clear &&
-        this.#fits(middle - width / 2, inside - size / 2, width, size, this.#unread(fill, opacity))
+        this.#fits(middle - width / 2, inside - size / 2, width, size)
       )
         this.#inside("middle", fill, opacity, middle, inside, text);
       return;
@@ -1989,7 +2023,7 @@ class ValueLabels {
     const forward = tip >= root;
     const past = forward ? tip + offset : tip - offset;
     const top = middle - size / 2;
-    if (this.#fits(forward ? past : past - width, top, width, size, true)) {
+    if (this.#fits(forward ? past : past - width, top, width, size)) {
       this.#add(
         forward ? "start" : "end",
         this.#color ?? this.#frame.theme.text,
@@ -2004,7 +2038,7 @@ class ValueLabels {
     const inside = forward ? tip - clear : tip + clear;
     if (
       Math.abs(tip - root) >= width + clear &&
-      this.#fits(forward ? inside - width : inside, top, width, size, this.#unread(fill, opacity))
+      this.#fits(forward ? inside - width : inside, top, width, size)
     )
       this.#inside(forward ? "end" : "start", fill, opacity, inside, middle, text);
   }
@@ -2053,115 +2087,140 @@ class ValueLabels {
         ? (toward > 0 ? a : b) + toward * inset
         : (toward > 0 ? b : a) - toward * inset;
     const [x, y] = this.#horizontal ? [along, middle] : [middle, along];
-    if (this.#fits(x - textWidth / 2, y - size / 2, textWidth, size, this.#unread(fill, opacity)))
+    if (this.#fits(x - textWidth / 2, y - size / 2, textWidth, size))
       this.#inside("middle", fill, opacity, x, y, text);
   }
 
   /** The labels' geometry for the series `key`; starts the next series. */
   flush(key: string): Geometry[] {
     const out: Geometry[] = [];
-    const frame = this.#frame;
     for (const [stage, group] of this.#groups) {
-      // Labels in boxes are drawn on their boxes.
-      const box = this.#paint.background;
-      const halo = group.halo
-        ? labelHalo(this.#halo, box ? { ...frame, surface: box.fill } : frame)
-        : undefined;
-      // Labels named for value transitions, which count through the values
-      // between where they write the value (alone, or a part of their
-      // content); their text written for another. In frames, the number
-      // is measured with `count`, by its shape.
-      const { named } = group;
-      const write = (i: number, value: number, count?: MeasureText) =>
-        this.text(value, named!.rows[i]!, named!.series, named!.field, count)();
-      const record = named && {
-        names: named.names,
-        table: this.#table,
-        generation: this.#table.generation,
-        of: key,
-        starts: named.starts,
-        anchor: group.anchor,
-        values: !this.#field || this.#field.counts ? named.values : undefined,
-        // As frames lay it out: by its number's shape, but in plain text, which renderers lay out.
-        offset: (i: number, value: number, count: MeasureText) =>
-          SHARES[group.anchor] *
-          this.#width(write(i, value, count), this.#plain ? undefined : count),
-      };
-      if (!this.#plain) {
-        const paint = { ...this.#paint, color: group.fill };
-        // The block stands where its place anchors it; its lines align in it as its style says.
-        const lines = paint.align === undefined ? group.anchor : ANCHORS[paint.align];
-        const itemsAt = (text: Written, x: number, y: number, count?: MeasureText) => {
-          // Parts are drawn in their block, its middle at the label's place.
-          if (typeof text !== "string")
-            return text.items(text.box(x, y, group.anchor, paint), lines, paint, halo);
-          // Moved from the block's anchor to its lines', across the block's width.
-          const along = SHARES[lines] - SHARES[group.anchor];
-          const at = {
-            x: along ? x + along * this.#width(text, count) : x,
-            y,
-            anchor: lines,
-            baseline: "middle",
-            angle: 0,
-          } as const;
-          // Placed by their middle, labels are drawn from their first line.
-          const made = textItem(
-            text,
-            centeredLines(text, at, paint),
-            paint,
-            frame.surface ?? surface(frame.theme),
-            count ?? frame.measure,
-          );
-          return [halo ? { ...made, halo } : made];
-        };
-        const owners: number[] = [];
-        const items = group.items.flatMap(({ x, y, text }, i) => {
-          const made = itemsAt(text, x, y);
-          if (record) for (const _ of made) owners.push(i);
-          return made;
+      const drawn = this.#geometry(key, stage, group);
+      // What the panel's placer asks for, and leaves labels out of: drawn
+      // again with those it keeps, their names for value transitions too.
+      if (this.#placed)
+        drawnLabels.set(drawn, {
+          boxes: group.boxes!,
+          turns: group.turns!,
+          subset: (kept) => {
+            const pick = <T>(list: readonly T[]) => kept.map((i) => list[i]!);
+            const { named } = group;
+            return this.#geometry(key, stage, {
+              ...group,
+              items: pick(group.items),
+              named: named && {
+                ...named,
+                names: pick(named.names),
+                values: pick(named.values),
+                rows: pick(named.rows),
+                starts: pick(named.starts),
+              },
+            });
+          },
         });
-        const labels: LabelsGeometry = {
-          kind: "labels",
-          draw: labelsDrawing,
-          key: `${key}|${stage}`,
-          items,
-          attached: true,
-        };
-        if (record)
-          labels.named = {
-            ...record,
-            at: group.items.flatMap(({ x, y }) => [x, y]),
-            owners,
-            write: (i, numbers, at, count) =>
-              itemsAt(write(i, numbers[i]!, count), at[i * 2]!, at[i * 2 + 1]!, count),
-          };
-        out.push(labels);
-        continue;
-      }
-      const coords = frame.floats(key, stage, group.items.length * 2);
-      group.items.forEach((item, i) => {
-        coords[i * 2] = item.x;
-        coords[i * 2 + 1] = item.y;
-      });
-      const text: TextGeometry = {
-        kind: "text",
-        draw: textDrawing,
-        key: `${key}|${stage}`,
-        attached: true,
-        fill: group.fill,
-        anchor: group.anchor,
-        halo,
-        coords,
-        // Labels of parts are never plain.
-        labels: group.items.map((item) => item.text as string),
-        count: group.items.length,
-      };
-      if (record)
-        text.named = { ...record, write: (i, numbers) => write(i, numbers[i]!) as string };
-      out.push(text);
+      out.push(drawn);
     }
     this.#groups = new Map();
     return out;
+  }
+
+  /** The geometry of `group`'s labels, of stage `stage` of the series `key`. */
+  #geometry(key: string, stage: string, group: LabelGroup): Geometry {
+    const frame = this.#frame;
+    // Labels in boxes are drawn on their boxes.
+    const box = this.#paint.background;
+    const halo = group.halo
+      ? labelHalo(this.#halo, box ? { ...frame, surface: box.fill } : frame)
+      : undefined;
+    // Labels named for value transitions, which count through the values
+    // between where they write the value (alone, or a part of their
+    // content); their text written for another. In frames, the number
+    // is measured with `count`, by its shape.
+    const { named } = group;
+    const write = (i: number, value: number, count?: MeasureText) =>
+      this.text(value, named!.rows[i]!, named!.series, named!.field, count)();
+    const record = named && {
+      names: named.names,
+      table: this.#table,
+      generation: this.#table.generation,
+      of: key,
+      starts: named.starts,
+      anchor: group.anchor,
+      values: !this.#field || this.#field.counts ? named.values : undefined,
+      // As frames lay it out: by its number's shape, but in plain text, which renderers lay out.
+      offset: (i: number, value: number, count: MeasureText) =>
+        SHARES[group.anchor] * this.#width(write(i, value, count), this.#plain ? undefined : count),
+    };
+    if (!this.#plain) {
+      const paint = { ...this.#paint, color: group.fill };
+      // The block stands where its place anchors it; its lines align in it as its style says.
+      const lines = paint.align === undefined ? group.anchor : ANCHORS[paint.align];
+      const itemsAt = (text: Written, x: number, y: number, count?: MeasureText) => {
+        // Parts are drawn in their block, its middle at the label's place.
+        if (typeof text !== "string")
+          return text.items(text.box(x, y, group.anchor, paint), lines, paint, halo);
+        // Moved from the block's anchor to its lines', across the block's width.
+        const along = SHARES[lines] - SHARES[group.anchor];
+        const at = {
+          x: along ? x + along * this.#width(text, count) : x,
+          y,
+          anchor: lines,
+          baseline: "middle",
+          angle: 0,
+        } as const;
+        // Placed by their middle, labels are drawn from their first line.
+        const made = textItem(
+          text,
+          centeredLines(text, at, paint),
+          paint,
+          frame.surface ?? surface(frame.theme),
+          count ?? frame.measure,
+        );
+        return [halo ? { ...made, halo } : made];
+      };
+      const owners: number[] = [];
+      const items = group.items.flatMap(({ x, y, text }, i) => {
+        const made = itemsAt(text, x, y);
+        if (record) for (const _ of made) owners.push(i);
+        return made;
+      });
+      const labels: LabelsGeometry = {
+        kind: "labels",
+        draw: labelsDrawing,
+        key: `${key}|${stage}`,
+        items,
+        attached: true,
+      };
+      if (record)
+        labels.named = {
+          ...record,
+          at: group.items.flatMap(({ x, y }) => [x, y]),
+          owners,
+          write: (i, numbers, at, count) =>
+            itemsAt(write(i, numbers[i]!, count), at[i * 2]!, at[i * 2 + 1]!, count),
+        };
+      return labels;
+    }
+    const coords = frame.floats(key, stage, group.items.length * 2);
+    group.items.forEach((item, i) => {
+      coords[i * 2] = item.x;
+      coords[i * 2 + 1] = item.y;
+    });
+    const text: TextGeometry = {
+      kind: "text",
+      draw: textDrawing,
+      key: `${key}|${stage}`,
+      attached: true,
+      fill: group.fill,
+      anchor: group.anchor,
+      halo,
+      coords,
+      // Labels of parts are never plain.
+      labels: group.items.map((item) => item.text as string),
+      count: group.items.length,
+    };
+    if (record) text.named = { ...record, write: (i, numbers) => write(i, numbers[i]!) as string };
+    return text;
   }
 
   /** A label's width, its text measured with `measure` (`count` in a value transition's frames). */
@@ -2187,20 +2246,20 @@ class ValueLabels {
   }
 
   /**
-   * Whether a label's box lies inside the plot (and with `overlap` "hide",
-   * covers no label placed before it as painted, `halo` saying whether it
-   * draws one), which a label that fits takes.
+   * Whether a label's box lies inside the plot, which a label that fits
+   * takes (`#box`, which the panel's placer may still leave out).
    */
-  #fits(x: number, y: number, width: number, height: number, halo: boolean): boolean {
+  #fits(x: number, y: number, width: number, height: number): boolean {
     // A label that writes nothing takes no place, so it hides no other.
     if (width <= this.#padding) return false;
     const { plot } = this.#frame;
-    const inside =
+    if (this.#placed) this.#box = [x, y, width, height];
+    return (
       x >= plot.x &&
       x + width <= plot.x + plot.width &&
       y >= plot.y &&
-      y + height <= plot.y + plot.height;
-    return inside && (!this.#placed || this.#placed.takes(x, y, width, height, halo));
+      y + height <= plot.y + plot.height
+    );
   }
 
   /**
@@ -2210,13 +2269,6 @@ class ValueLabels {
    */
   #thick(text: Written, size: number, thickness: number): boolean {
     return typeof text === "string" || size * (this.#stacked ? 1 : 0.9) <= thickness;
-  }
-
-  /** Whether a label inside a bar of `fill` takes the theme's text color with a halo, its color unread. */
-  #unread(fill: string, opacity: number): boolean {
-    return (
-      this.#color === undefined && contrastingText(fill, opacity, this.#backdrop) === undefined
-    );
   }
 
   /**
@@ -2256,6 +2308,15 @@ class ValueLabels {
       this.#groups.set(stage, group);
     }
     group.items.push({ x, y, text });
+    if (this.#placed) {
+      // Its box as painted, which the panel's placer keeps others off, and its turn.
+      const r = this.#reach![+halo]!;
+      const [bx, by, width, height] = this.#box!;
+      group.boxes ??= [];
+      group.turns ??= [];
+      group.boxes.push(bx - r, by - r, width + 2 * r, height + 2 * r);
+      group.turns.push(this.#turn);
+    }
     const named = this.#named;
     if (named) {
       const { name, value, row, series, field } = named;

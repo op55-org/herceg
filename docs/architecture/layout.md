@@ -721,15 +721,37 @@ same way.
 **The panel placer** (`layout/placer.ts`). After a panel's marks draw,
 `placePanel` places their labels together, once per panel: series labels
 first (`CompiledFeatures.labels`, the feature compiler's), then every
-annotation label (`LabelledMark.labelRequests` of rules, regions, and
-text), which keeps off them as fixed boxes. The model calls it when any
-mark of the chart is a `LabelledMark` (`Mark.placer`), or when features
-are compiled; charts with neither never load it. A mark gives a
+text, rule, and region label (`LabelledMark.labelRequests`) and bar value
+label (recorded as drawn, below), which keep off them as fixed boxes. The model calls it with a mark's
+placer when any mark of the panel brings one (`Mark.placer`: rules,
+regions, and text), else with the feature compiler's (`CompiledFeatures.placer`)
+where a group of the panel is placed (bars' labels that hide, which
+load the compiler), else series labels alone; charts with none of these
+never load it. A text, rule, or region mark gives a
 `LabelRequest` per label (its block at its first place, the places its
 kind holds, how it moves, the box it stays inside, its `overlap`,
 `overlapGroup`, and `priority`) and draws its labels back at the
 placements it is handed, `null` leaving one out. Requests are grouped by
-`overlapGroup`, or else by mark, and a group is placed by priority, then
+`overlapGroup`, and those naming none as the panel's group. Before the
+panel draws, the model reads each mark's `labelLayout` (its group,
+`overlap`, and priority) for `Frame.placedGroups`, the groups where some
+label hides or moves: only their labels are asked for. A chart where no
+label gives way looks for none, and in a panel where every label shows
+nothing is made: labels draw as their marks draw them. A
+placed group's plain rule labels stay on their rules and plain text
+labels join the requests, both pinned ("show"). Bars draw their value
+labels as ever (fitted at their bars, crowded columns left out) and, in
+a placed group, record for each geometry drawing them each label's
+painted box, its turn (its series' place, then its row), and how to draw
+that geometry again with some alone (`layout/drawn-labels.ts`, which is
+all a bar imports of placement). The placer finds them in the panel's
+drawing as the chart keeps it (copies a highlight dims, parts a lineage
+draws apart, by `madeIn`), asks for them in their turns, and takes those
+left out by drawing each geometry again with the rest, in its place and
+look, its names and values for value transitions with them. A navigator's
+strip places its marks' labels as a panel does, in groups of its own,
+a bar mark's from every facet it draws there in one order. A
+group is placed by priority, then
 request order: "show" labels first as fixed boxes, then each "hide" label
 where it covers none placed, and each "move" label at its first free held
 place (a rule's: where it is, then its mirror image across the rule,

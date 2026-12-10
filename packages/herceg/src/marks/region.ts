@@ -217,6 +217,7 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
     | { frame: Frame; key: MarkKey; rows: RowParts | undefined; labels: RegionLabel[] }
     | undefined;
   readonly placer = placePanel;
+  readonly labelLayout: Mark["labelLayout"];
 
   constructor(input: RegionSpec, table?: Table) {
     // Outlines well formed first, as the validator checks a spec before what it draws.
@@ -290,6 +291,7 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
     // Without the chart's steps, it has none.
     const none = new Float64Array(0);
     this.#data = data(stepped && { from: none, to: none });
+    this.labelLayout = this.#data.label ? this.#data.layout : undefined;
     this.#items = itemsIn(this, this.#data, !!stepped, true, data);
     // Rows a constant annotation does not read have no items to name.
     checkOptionalItemKey(this.#data.table, this.spec.itemKey, "region");

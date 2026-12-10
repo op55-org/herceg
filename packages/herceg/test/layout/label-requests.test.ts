@@ -7,13 +7,18 @@ import {
   type LabelledMark,
   type LabelRequest,
   mirrorPlaces,
+  type PanelDrawing,
   placeLabels,
+  placePanel,
 } from "../../src/layout/placer.ts";
 import { estimateText } from "../../src/layout/text.ts";
+import { bar } from "../../src/marks/bar.ts";
 import type { Mark } from "../../src/marks/mark.ts";
 import { region } from "../../src/marks/region.ts";
 import { rule } from "../../src/marks/rule.ts";
+import { text } from "../../src/marks/text.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { staticCompilers } from "../../src/render/compilers.ts";
 import type { LabelsGeometry, TextGeometry } from "../../src/scene/scene.ts";
 
 const plot = { x: 0, y: 0, width: 100, height: 50 };
@@ -136,4 +141,44 @@ describe("rule and region labels", () => {
     const own = scene.panels[0]!.marks.filter((g) => g.key === drawn[0]!.key);
     expect(drawn).toEqual(own);
   });
+});
+
+describe("the panel placer's work", () => {
+  it.each(["unlabelled", "show", "hide", "annotations"] as const)(
+    "reads %s drawings at most linearly",
+    (mode) => {
+      const overlap = mode === "hide" ? "hide" : "show";
+      const rows = table({ x: [1], y: [10] });
+      const marks = Array.from({ length: 100 }, (_, i) => {
+        if (mode === "annotations" && i % 3 === 0) return rule({ y: 10, label: "Goal" });
+        if (mode === "annotations" && i % 3 === 1)
+          return text(rows, { x: "x", y: "y", label: { text: "note" } });
+        return bar(rows, { x: "x", y: "y", labels: mode === "unlabelled" ? false : { overlap } });
+      });
+      const model = new ChartModel({ marks }, undefined, staticCompilers());
+      model.scene(estimateText);
+      let reads = 0;
+      let geometries = 0;
+      const drawings: PanelDrawing[] = model.drawnMarks().map((drawing, i) => {
+        const geometry = [...drawing.geometry];
+        return {
+          get of() {
+            reads++;
+            return marks[i]! as unknown as Mark;
+          },
+          mark: drawing.mark,
+          frame: drawing.frame!,
+          rows: undefined,
+          get geometry() {
+            geometries++;
+            return geometry;
+          },
+        };
+      });
+      placePanel(drawings, undefined);
+      // Before aggregation, an all-show panel read each mark once and no geometry.
+      expect(reads).toBeLessThanOrEqual(drawings.length * (overlap === "hide" ? 2 : 1));
+      expect(geometries).toBeLessThanOrEqual(overlap === "hide" ? drawings.length : 0);
+    },
+  );
 });

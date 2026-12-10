@@ -507,7 +507,8 @@ hg.bar(sales, x="month", y="units", labels=hg.BarLabels(place=hg.LabelPlace(outs
 | `style` | A text style. Inside bars, white or black by contrast (white wherever it reaches 3:1) unless `style.color` is set. `align` lines up the lines of a label of several lines (`"\n"` in `content`) at their start, center, or end; the block stays where `place` puts it. |
 | `minLength` | Bars shorter than this many pixels get no label. |
 | `place` | `{ outside: false, attachment }` puts labels inside at `"start"`, `"center"`, or `"end"` (default). By default they go past the bar's end, just inside where that would leave the plot. `offset` is the pixels between a label and the bar's edge it stands at, 4 by default: past the end, from the end outward; inside, from the end or the root inward (ECharts' `label.distance`). Centered labels, stacked bars' by default, take none; attach them at `"start"` or `"end"` to give one. |
-| `overlap` | `"show"` (default) or `"hide"`: a label that would cover an earlier one goes inside its bar, or is left out where it does not fit there. |
+| `overlap` | `"show"` (default) or `"hide"`: a label that would cover one placed before it is left out. Labels stay at their bars; none moves. |
+| `overlapGroup`, `priority` | Which labels they keep apart from, and which stay where some must give way: the panel's labels naming no group by default, text's and rules' too (Python `overlap_group`); see [labels that would overlap](#labels-that-would-overlap). |
 
 Labels that do not fit are left out: inside, a label fits where its text
 and its offset do; past the ends, the axis keeps room for both. Neighbors'
@@ -1351,7 +1352,7 @@ the same fields:
 | Field | Means |
 | --- | --- |
 | `overlap` | `"show"`: drawn at its place anyway. `"hide"`: left out. `"move"`: moved to the nearest free place its kind allows, and left out where there is none. |
-| `overlapGroup` (Python `overlap_group`) | A name: labels of every mark in a panel naming it keep apart, as one mark's labels do. |
+| `overlapGroup` (Python `overlap_group`) | A name: the labels of every mark in a panel naming it keep apart. Labels naming none keep apart as the panel's group, bars' value labels too. |
 | `leader` | `true`, or a stroke style (`stroke`, `strokeWidth`, `dash`, `opacity`): a line from each moved label back to what it labels, in the color of what it labels (a series', a rule's stroke, a text mark's color) unless it gives a `stroke`. Labels that did not move draw none. |
 | `priority` | A number: higher-priority labels are placed first and stay where they would meet lower ones. 0 by default. |
 
@@ -1375,13 +1376,47 @@ for event in events:
     )
 ```
 
+A label that hides or moves keeps off the labels of its group in its
+panel, whatever mark draws them; labels that show stay where they are.
+Bars' value labels take part like any other: here the line's values,
+written as text, keep off the bars' labels. A goal's rule with
+`label: { text: "Goal", overlap: "move" }` keeps off them with no group
+named, as both are the panel's.
+
+```ts
+marks: [
+  bar(sales, { x: "month", y: "revenue", labels: { overlapGroup: "values" } }),
+  line(sales, { x: "month", y: "orders", axis: "right" }),
+  text(sales, {
+    x: "month",
+    y: "orders",
+    axis: "right",
+    label: { field: "orders", overlap: "move", overlapGroup: "values" },
+  }),
+];
+```
+
+```python
+chart = (
+    hg.Chart(sales)
+    .bar(x="month", y="revenue", labels=hg.BarLabels(overlap_group="values"))
+    .line(x="month", y="orders", axis="right")
+    .text(
+        x="month",
+        y="orders",
+        axis="right",
+        label=hg.Label(field="orders", overlap="move", overlap_group="values"),
+    )
+)
+```
+
 Each kind takes only the fields it can honour and refuses the others:
 
 | Label kind | `overlap` | `overlapGroup` | `leader` | `priority` | Default |
 | --- | --- | --- | --- | --- | --- |
 | Series labels (`labels` of lines and areas, text with `from`) | show, hide, move | no: a panel's series labels always meet | yes | yes | `"move"` |
 | Text, rule, and region labels (`label`) | show, hide, move | yes | yes (not regions) | yes | `"show"` |
-| Bar labels | show, hide | no | no | no | `"show"` |
+| Bar labels (`labels`) | show, hide | yes | no | yes | `"show"` |
 | Tick labels ([axes](axes-and-legends.md)) | show, hide, stagger, wrap | no | no | yes | `"show"`; every n-th on category axes |
 
 - **Series labels** that "move" stay in the order of their points (series
@@ -1403,11 +1438,15 @@ Each kind takes only the fields it can honour and refuses the others:
   overhangs the plot by more than the names stand from it (6 px and
   `place.offset` past the y axis' labels, or past a y title on that side,
   which stands by the chart's edge).
-- **Annotation labels** are placed by priority, then mark order, then row
-  order. A rule's label that moves tries the mirror place across its rule,
-  then slides along the rule; text tries places around its point; a
-  region's label slides along its side. Places near the label are tried for
-  every label before farther ones.
+- **Text, rule, region, and bar labels** that hide or move are placed by
+  priority, then mark order, then row order (bars': series, then row),
+  among the labels that show. A rule's label that moves tries the mirror
+  place across its rule, then slides along the rule; text tries places
+  around its point; a region's label slides along its side. Places near
+  the label are tried for every label before farther ones. A bar's label
+  stays at its bar, as fitted there: one that hides is left out where it
+  would cover a label placed before it, since a value moved away could
+  read as its neighbor's.
 - **As painted.** Labels keep apart, and "hide" leaves out, by the blocks
   they paint: their lines at their line height, with box padding,
   outlines, and halos, on series, annotation, and bar labels alike. A
@@ -1416,8 +1455,10 @@ Each kind takes only the fields it can honour and refuses the others:
 - **Cost.** Series labels take O(n log n) for n labels at one column, and
   for up to 48 labels whose columns differ, about O(n·m) for m pairs that
   meet (O(n²(n + m)) at worst); labels that "show" add the sorting of
-  those each group meets. Annotation labels take O(n·m) for n labels
-  among m placed boxes, kept small by a spatial index.
+  those each group meets. Text, rule, region, and bar labels take O(n·m)
+  for n labels among m placed boxes, kept small by a spatial index. A
+  group in which every label shows is not placed: its marks draw their
+  labels as they draw themselves, so labelled bars cost nothing more.
 
 ## Custom marks
 
