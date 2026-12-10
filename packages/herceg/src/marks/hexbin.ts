@@ -60,7 +60,7 @@ import {
   seriesKey,
 } from "./mark.ts";
 import { rampLegend } from "./ramp-legend.ts";
-import { isRowView, type MarkRows, rowsOf } from "./rows.ts";
+import { ascending, isRowView, type MarkRows, rowsOf } from "./rows.ts";
 import type { Series } from "./series.ts";
 import { refuseValues } from "./still.ts";
 
@@ -1092,12 +1092,6 @@ export class HexbinMark implements Mark<Frozen<HexbinSpec>> {
       `${format.x(s.x[k]!)} and ${y} ${format.y(s.y[k]!)}, holds ${f(n)} ${n === 1 ? "row" : "rows"}${shows}`
     );
   }
-}
-
-/** `rows` in ascending order: themselves where they already are, else a sorted copy. */
-function ascending(rows: Uint32Array): Uint32Array {
-  for (let k = 1; k < rows.length; k++) if (rows[k]! < rows[k - 1]!) return rows.slice().sort();
-  return rows;
 }
 
 /** How many inputs there are: positions in `rows`, or the table's rows. */

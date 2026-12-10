@@ -1,13 +1,18 @@
 // 2D histograms: cells counting pairs of values in rectangular bins.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { compileExpression } from "../../src/data/expression.ts";
+import { RowSet } from "../../src/data/row-set.ts";
+import { rowView } from "../../src/data/row-view.ts";
+import { selectionStore, selectRows } from "../../src/data/selection.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
+import { heatmapUpdates } from "../../src/marks/heatmap-updates.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { rowSelection } from "../../src/model/row-selection.ts";
 import { brushedRows, clickedRows } from "../../src/model/selected-rows.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { RasterGeometry } from "../../src/scene/scene.ts";
@@ -194,4 +199,90 @@ describe("2D histograms", () => {
     log.setSize(300, 200, 1);
     expect(() => log.scene(estimateText)).toThrow(/cells cannot go on a log x axis yet/);
   });
+});
+
+describe("2D histograms with a selection", () => {
+  it("brush a restricted view's rows at their own x and y", () => {
+    const data = table({ x: [1, 1, 1, 1, 4, 1], y: [1, 1, 1, 1, 1, 4] });
+    const view = rowView(data);
+    view.restrict(new RowSet(data).addAll([2, 3, 4, 5]));
+    const { model } = build({
+      marks: [histogram(view, { x: "x", y: "y", bins: [0, 10] })],
+    });
+    // One cell centered at (5, 5); its rows can be inside or outside either range.
+    for (const axes of ["x", "y", "both"]) {
+      const found = brushedRows(
+        model,
+        data as unknown as Table,
+        {
+          x: axes === "y" ? null : [0.5, 1.5],
+          y: axes === "x" ? null : [0.5, 1.5],
+          lasso: null,
+        },
+        null,
+      );
+      if (found?.kind !== "rows") throw new Error("expected rows");
+      expect(Array.from(found.rows.positions())).toEqual(
+        axes === "x" ? [2, 3, 5] : axes === "y" ? [2, 3, 4] : [2, 3],
+      );
+    }
+  });
+
+  it("brush a filtered view's rows at their own x and y", () => {
+    const data = table({ x: [0, 0, 1, 1], y: [0, 0, 1, 1] });
+    const view = rowView(data, { filter: [">", ["field", "x"], 0] });
+    const { model } = build({
+      marks: [histogram(view, { x: "x", y: "y", bins: [0, 2] })],
+    });
+    const found = brushedRows(
+      model,
+      data as unknown as Table,
+      { x: [0.5, 1.5], y: [0.5, 1.5], lasso: null },
+      null,
+    );
+    if (found?.kind !== "predicate") throw new Error("expected a condition");
+    const { at } = compileExpression(found.expression, data);
+    expect([0, 1, 2, 3].filter((row) => at(row) === true)).toEqual([2, 3]);
+  });
+
+  for (const faceted of [false, true])
+    it(`count a sorted view's selected rows as the selection changes, once updates load${faceted ? ", in facets" : ""}`, async () => {
+      heatmapUpdates(true);
+      await vi.dynamicImportSettled();
+      const data = table({
+        x: [1, 1, 1, 3],
+        y: [1, 1, 1, 3],
+        v: [1, 2, 3, 4],
+        g: ["a", "a", "a", "b"],
+      });
+      const view = rowView(data, { sort: [{ field: "v", order: "descending" }] });
+      const store = selectionStore(data);
+      const selection = rowSelection({ store, channel: "focus" });
+      const { model } = build({
+        marks: [histogram(view, { x: "x", y: "y", bins: [0, 2, 4] })],
+        rowSelection: selection,
+        ...(faceted ? { facet: facet("g") } : {}),
+      });
+      selection.highlight(model);
+      model.scene(estimateText);
+      expect(model.panels()).toHaveLength(faceted ? 2 : 1);
+      const panel = model.panels().find(({ key }) => key === "a") ?? model.panels()[0]!;
+      const { frame } = model.inspectorOf(panel.key)!;
+      const [px, py] = [frame.x.map(1), frame.y.map(1)];
+      const read = () => {
+        model.scene(estimateText);
+        return model.inspect(px, py)!.points[0]!.text;
+      };
+      const select = (rows: number[]) =>
+        store.set("focus", selectRows(new RowSet(data).addAll(rows)));
+      select([0]);
+      expect(read()).toBe("3; 1 of 3 rows selected");
+      select([0, 1, 2]);
+      expect(read()).toBe("3; 3 of 3 rows selected");
+      select([2, 3]);
+      expect(read()).toBe("3; 1 of 3 rows selected");
+      store.set("focus", null);
+      expect(read()).toBe("3");
+      expect(Array.from(view.read().indices!)).toEqual([3, 2, 1, 0]);
+    });
 });

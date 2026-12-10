@@ -46,6 +46,7 @@ import { type DataSelection, selectRows, selectWhere } from "../data/selection.t
 import type { Table } from "../data/table.ts";
 import type { BarMark } from "../marks/bar.ts";
 import { STILL } from "../marks/dodge.ts";
+import type { Histogram2DMark } from "../marks/histogram2d.ts";
 import type { BandList, Frame, Mark } from "../marks/mark.ts";
 import { rowField } from "../marks/row-bindings.ts";
 import { type BandPlaces, placeAt, rowOf, type Series } from "../marks/series.ts";
@@ -508,8 +509,8 @@ function inRange(value: number, range: readonly [number, number] | null): boolea
 
 /**
  * The rows of `parts` drawn inside a range brush, for stacks brushed along
- * their values and for calendars: where each row is placed, its stack's top
- * on the value axis, or its cell's center.
+ * their values, for calendars, and for restricted summaries: where each
+ * row is placed, its stack's top on the value axis, or its cell's center.
  */
 function rowsInRanges(parts: readonly Drawn[], selection: Brushed, out: number[]): void {
   for (const d of parts) {
@@ -517,15 +518,24 @@ function rowsInRanges(parts: readonly Drawn[], selection: Brushed, out: number[]
     const x = selection.x && onAxis(selection.x, d.panel.x, d.x);
     const y = selection.y && onAxis(selection.y, d.panel.y, d.y);
     const s = d.series;
-    // A summary listing its points' rows (a hexagon's) holds them at their
-    // own x and y, wherever its points are drawn.
-    if (d.mark.members) {
+    // Summaries' rows are at their own x and y, wherever their cells are drawn.
+    const histogram =
+      d.mark.spec.type === "histogram" &&
+      d.mark.tooltip === "cell" &&
+      (d.mark as unknown as Histogram2DMark).cellsOf(s);
+    if (d.mark.members || histogram) {
       const table = d.mark.table as Table;
       const spec = d.mark.spec as unknown as { x: string; y: string };
       const [xs, ys] = [table.numbers(spec.x as never), table.numbers(spec.y as never)];
-      for (let k = 0; k < s.length; k++)
-        for (const row of d.mark.members(s, k) ?? [])
-          if (inRange(xs[row]!, x) && inRange(ys[row]!, y)) out.push(row);
+      const add = (row: number) => {
+        if (inRange(xs[row]!, x) && inRange(ys[row]!, y)) out.push(row);
+      };
+      if (histogram) {
+        const rows = histogram.of;
+        const length = rows ? rows.length : table.length;
+        for (let k = 0; k < length; k++) add(rows ? rows[k]! : k);
+      } else
+        for (let k = 0; k < s.length; k++) for (const row of d.mark.members!(s, k) ?? []) add(row);
       continue;
     }
     // A calendar's cells are found at their centers (see `anchorOf`), read back as values.
