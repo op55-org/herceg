@@ -1172,7 +1172,7 @@
     },
     {
       "id": "axis-kind",
-      "text": "Options of a kind of value need values of that kind, which the data decides: times (time formats and intervals, breaks and seams, and a line's gaps and breaks of time) a time axis, and numbers (number formats, steps, and tick values) a linear one, or a tree's labels, which write numbers.",
+      "text": "Options of a kind of value need values of that kind, which the data decides: times (time formats and intervals, a finest calendar unit, breaks and seams, and a line's gaps and breaks of time) a time axis, and numbers (number formats, steps, a finest step, and tick values) a linear one, or a tree's labels, which write numbers.",
       "matches": [
         "need a time x axis",
         "expected time-axis breaks",
@@ -1183,7 +1183,9 @@
         "Intl number options on a number axis",
         "which time formats do not",
         "a linear axis writes numbers",
-        "steps through time; a linear axis steps by a number"
+        "steps through time; a linear axis steps by a number",
+        "a time axis ticks on calendar boundaries",
+        "is a unit of time, and a number axis steps by numbers"
       ],
       "witnesses": [
         {
@@ -1256,6 +1258,23 @@
               }
             }
           }
+        },
+        {
+          "data": {
+            "data": {
+              "columns": {
+                "t": { "type": "time", "values": [1767225600000, 1767312000000] },
+                "v": [1, 2]
+              }
+            }
+          },
+          "marks": [{ "type": "line", "x": "t", "y": "v" }],
+          "x": { "ticks": { "finest": 1 } }
+        },
+        {
+          "data": { "data": { "columns": { "t": [0, 1], "v": [1, 2] } } },
+          "marks": [{ "type": "line", "x": "t", "y": "v" }],
+          "x": { "ticks": { "finest": "month" } }
         }
       ]
     },
