@@ -13,7 +13,7 @@ import type { LayoutMark } from "../marks/layout-mark.ts";
 import type { Mark, RowParts } from "../marks/mark.ts";
 import type { Series } from "../marks/series.ts";
 import type { MarkSeries } from "../model/inspect.ts";
-import { type HiddenKeys, type LegendContent, wholeOf } from "../model/legend.ts";
+import type { HiddenKeys, LegendContent } from "../model/legend.ts";
 
 type MarkKey = string | number;
 
@@ -34,6 +34,17 @@ function predicateOf(key: string): { mark: MarkKey; field: string; equals: Named
   if (!key.startsWith('{"mark":')) return undefined;
   const parsed = JSON.parse(key) as { mark: MarkKey; field?: string; equals?: Named };
   return parsed.field === undefined ? undefined : (parsed as ReturnType<typeof predicateOf>);
+}
+
+/**
+ * The key hiding the mark of a series', item's, or group's key whole
+ * (`[M, ...]`, `{"mark":M,...}`); undefined for others. It is
+ * model/legend.ts's `wholeOf`, written here because the guide compiler
+ * imports only types from the chart's modules.
+ */
+function wholeOf(key: string): string | undefined {
+  const mark = /^(?:\[|\{"mark":)(-?\d+|"(?:[^"\\]|\\.)*")[,\]]/.exec(key)?.[1];
+  return mark && `{"mark":${mark}}`;
 }
 
 /** Where things are drawn: the chart, or a panel of subplots, and what is hidden there. */
