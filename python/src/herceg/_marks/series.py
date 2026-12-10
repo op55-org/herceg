@@ -536,8 +536,10 @@ def bar(
     columns) stand side by side at each position, as grouped bars, unless
     ``dodge=False`` overlaps them or ``stack`` piles them. Bars of several
     marks on one category axis stand side by side too (the second on
-    ``axis="right"``, say); ``dodge={"group": name}`` puts marks naming one
-    group in one slot, and ``dodge=False`` overlays the whole band. A category
+    ``axis="right"``, say), and on a number or time axis where each says
+    ``dodge=True``, sharing the width one would have;
+    ``dodge={"group": name}`` puts marks naming one group in one slot, and
+    ``dodge=False`` overlays the whole band. A category
     column as ``color`` is the series column unless ``series`` says
     otherwise (``color="region"`` groups bars by region); with
     ``series=False`` it colors each bar and places nothing apart.
@@ -574,8 +576,6 @@ def bar(
         _check_stack(stack, "bar")
         fills, group_by = stack == "fill", None
     grouped = isinstance(_dodge(dodge, "bar dodge"), dict)
-    if dodge is True and stack and group_by is None:
-        raise ChartError("bar dodge: stacked bars pile up in one slot; drop dodge or stack")
     # A width's pixels at their own path, as the spec's validator says
     # (pixels of a column, or offset, `length_spec` refuses as no length).
     px: Any = (
@@ -663,11 +663,32 @@ def bar(
         ys = self._require_many(table, y, _NUMERIC, "bar y")
         self._distinct_values(ys, "bar y")
     position = cast(str, y if horizontal else xs)
-    if grouped and self._kind(table, position) != "category":
-        raise ChartError(
-            f'bar dodge["group"]: shares a slot in the bands of a category axis; '
-            f"column {position!r} holds {self._kind(table, position)} values"
+    if self._kind(table, position) == "category":
+        # On a category axis a stack fills its slot.
+        if dodge is True and stack and group_by is None:
+            raise ChartError("bar dodge: stacked bars pile up in one slot; drop dodge or stack")
+    elif dodge is True or grouped:
+        # On a number or time axis, bars share positions with the marks that
+        # ask to, where those positions are placed alike: by the axis or a
+        # scale of the chart's own, unmoved.
+        option = 'dodge["group"]' if grouped else "dodge"
+        binding = places.bound.get("y" if horizontal else "x")
+        problem = (
+            "bars sharing positions take their share of its width; drop width or dodge"
+            if width is not None
+            else "bars placed in the frame's pixels share no axis; place them by a column, "
+            "or drop dodge"
+            if binding is not None and binding[0] == "frame"
+            else "bars moved off their positions share no column; drop the offset, or dodge"
+            if binding is not None and binding[-1]
+            else None
         )
+        if problem:
+            raise ChartError(
+                f"bar {option}: {problem}",
+                code="invalid-option",
+                path=self._path("bar", "dodge.group" if grouped else "dodge"),
+            )
     if fills:
         _check_stack_values(self._tables[table][1], xs if horizontal else ys, "bar")
     lengths = xs if horizontal else ys

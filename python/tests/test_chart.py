@@ -3304,16 +3304,44 @@ def test_marks_share_a_category_band_and_dodge_round_trips():
         ValueError, match=r'point dodge: expected True, False, or \{"group": name\}; received "a"'
     ):
         hg.Chart(rows).point(x="month", y="target", dodge="a")  # type: ignore[arg-type]
-    with pytest.raises(
-        ValueError,
-        match=r'bar dodge\["group"\]: shares a slot in the bands of a category axis; '
-        "column 'target' holds number values",
-    ):
-        hg.Chart(rows).bar(x="target", y="actual", dodge={"group": "a"})
     with pytest.raises(ValueError, match="bar dodge: stacked bars pile up in one slot"):
         hg.Chart(rows).bar(x="month", y="target", stack=True, dodge=True)
     stacked = hg.Chart(rows).bar(x="month", y="target", stack=True, dodge={"group": "a"})
     assert stacked.to_spec()[0]["marks"][0]["dodge"] == {"group": "a"}
+
+
+def test_bar_marks_share_time_positions_where_they_ask():
+    # Novi's two numbers a month, on two y axes, stand side by side.
+    months = [dt.datetime(2026, 1, 1), dt.datetime(2026, 2, 1)]
+    chart = hg.Chart(width=480, height=300).bar(
+        x="x", y="a", data={"x": months, "a": [10.0, 20.0]}, dodge=True
+    )
+    chart = chart.bar(x="x", y="b", data={"x": months, "b": [30.0, 40.0]}, axis="right", dodge=True)
+    paths = re.findall(r'<path d="M([\d.]+) [^"]*" fill="(#[0-9a-f]{6})"', chart.to_svg())
+    lefts = {color: float(x) for x, color in paths}
+    assert len(lefts) == 2 and lefts["#ec6a2c"] > lefts["#3266d6"]
+    # Stacks share them too; on a category axis a stack fills its slot.
+    rows = {"t": [1.0, 2.0], "a": [3.0, 5.0], "b": [2.0, 4.0], "lo": [1.0, 1.0]}
+    shared = hg.Chart(rows).bar(x="t", y=["a", "b"], stack=True, dodge=True)
+    shared = shared.bar(x="t", y="lo", dodge={"group": "lows"})
+    assert [m["dodge"] for m in shared.to_spec()[0]["marks"]] == [True, {"group": "lows"}]
+    # Bars share positions placed alike, at the width the shares split.
+    with pytest.raises(
+        hg.ChartError, match="bar dodge: bars sharing positions take their share of its width"
+    ):
+        hg.Chart(rows).bar(x="t", y="a", dodge=True, width=hg.Pixels(4))
+    with pytest.raises(
+        hg.ChartError, match="bar dodge: bars placed in the frame's pixels share no axis"
+    ):
+        hg.Chart(rows).bar(x=hg.Pixels(field="t"), y="a", dodge=True)
+    with pytest.raises(
+        hg.ChartError,
+        match=r'bar dodge\["group"\]: bars moved off their positions share no column; '
+        "drop the offset, or dodge",
+    ):
+        hg.Chart(rows).bar(x=hg.DataPosition(field="t", offset=2), y="a", dodge={"group": "a"})
+    # Without asking, a width and an offset stay as they were.
+    hg.Chart(rows).bar(x=hg.DataPosition(field="t", offset=2), y="a", width=hg.Pixels(4))
 
 
 def test_rug_has_one_axis_and_styles_per_observation():

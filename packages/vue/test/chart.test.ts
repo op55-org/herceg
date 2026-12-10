@@ -1531,6 +1531,24 @@ it("casts bare dodge and swarm flags of lines, areas, and points", async () => {
   ]);
 });
 
+it("forwards bars' bare dodge and dodge groups on number positions", async () => {
+  const data = table({ t: [0, 1, 2], a: [1, 2, 3], b: [3, 2, 1] });
+  const { view, chart } = chartRef();
+  mount(
+    `<Chart ref="view" renderer="svg"><Bar :data="data" x="t" y="a" dodge /><Bar :data="data" x="t" y="b" axis="right" :dodge="{ group: 'b' }" /></Chart>`,
+    () => ({ data, view }),
+  );
+  await nextTick();
+  expect(optionsOf(chart()).marks.map((m) => m.spec)).toMatchObject([
+    { dodge: true },
+    { dodge: { group: "b" } },
+  ]);
+  const svg = chart().toSVG();
+  const left = (fill: string) =>
+    Number(svg.match(new RegExp(`<path d="M([\\d.]+) [^"]*"[^>]*fill="${fill}"`))?.[1]);
+  expect(left("#ec6a2c")).toBeGreaterThan(left("#3266d6"));
+});
+
 it("casts bare banded flags of heatmaps", async () => {
   const data = table({ x: [0, 1], y: [0, 1], v: [1, 2] });
   const { view, chart } = chartRef();

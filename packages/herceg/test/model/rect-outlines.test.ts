@@ -99,23 +99,32 @@ describe("bars on a number or time axis", () => {
     region: category(["N", "S", "N", "S"]),
   });
 
-  it("keep 2 pixels per position, divided among grouped bars", () => {
+  it("stand a close pair in a column, leaving the others the width of the gaps beside them", () => {
     const { model, scene } = build({ marks: [bar(close, { x: "at", y: "v" })] });
     const x = xScale(model)!;
-    const drawn = boxes(rects(scene)[0]!);
+    const at = close.numbers("at");
+    const gap = Math.min(x.map(at[2]!) - x.map(at[1]!), x.map(at[3]!) - x.map(at[2]!));
+    const [apart, column, range] = rects(scene);
+    const drawn = boxes(apart!);
+    expect(drawn).toHaveLength(2);
     for (const [i, [left, , width]] of drawn.entries()) {
-      expect(width).toBe(2);
-      expect(left! + 1).toBeCloseTo(x.map(close.numbers("at")[i]!), 3);
+      expect(width).toBeCloseTo(Math.min(64, 0.8 * gap), 3);
+      expect(left! + width! / 2).toBeCloseTo(x.map(at[i + 2]!), 3);
     }
+    // The pair's column: a pixel lane to the shorter bar, lighter to the taller.
+    expect(boxes(column!).map(([, , width]) => width)).toEqual([1]);
+    expect(boxes(range!).map(([, , width]) => width)).toEqual([1]);
     // The pointer reads a bar where it is drawn, that wide.
     const y = model.panels()[0]!.y;
-    const at = x.map(start + 30 * DAY);
-    expect(model.inspect(at + 0.9, y.map(1), "nearest")?.points[0]?.row).toBe(2);
-    // Grouped bars divide the 2 px group, leaving a 10% gap in each share,
-    // and a width of the bars' own is kept as given.
+    expect(model.inspect(x.map(at[2]!) + 0.9, y.map(1), "nearest")?.points[0]?.row).toBe(2);
+    // Grouped bars standing apart divide their group, leaving a 10% gap in
+    // each share; in the column, each has a lane. A width of the bars' own
+    // is kept as given.
     const grouped = build({ marks: [bar(close, { x: "at", y: "v", series: "region" })] });
-    for (const g of rects(grouped.scene))
-      for (const [, , width] of boxes(g)) expect(width).toBeCloseTo(0.9, 6);
+    const widths = rects(grouped.scene).flatMap((g) => boxes(g).map(([, , width]) => width));
+    expect(widths.filter((w) => w !== 1)).toHaveLength(2);
+    for (const width of widths.filter((w) => w !== 1))
+      expect(width).toBeCloseTo((Math.min(64, 0.8 * gap) / 2) * 0.9, 3);
     const own = build({ marks: [bar(close, { x: "at", y: "v", width: { px: 0.5 } })] });
     for (const [, , width] of boxes(rects(own.scene)[0]!)) expect(width).toBe(0.5);
   });

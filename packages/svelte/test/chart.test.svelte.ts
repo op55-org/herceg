@@ -45,6 +45,7 @@ import Prices from "./Prices.svelte";
 import Radars from "./Radars.svelte";
 import RowTips from "./RowTips.svelte";
 import Segments from "./Segments.svelte";
+import Shared from "./Shared.svelte";
 import Solids from "./Solids.svelte";
 import Stacks from "./Stacks.svelte";
 import Stray from "./Stray.svelte";
@@ -218,6 +219,22 @@ describe("<Chart>", () => {
     flushSync();
     props.chart!.render();
     expect(categories()).toEqual(["South", "North", "East"]);
+  });
+
+  it("stands bar marks on number positions side by side where they ask", () => {
+    const props = $state({
+      data: table({ t: [0, 1, 2], a: [1, 2, 3], b: [3, 2, 1] }),
+      chart: null as HercegChart | null,
+    });
+    render(Shared, props);
+    expect(optionsOf(props.chart!).marks.map((m) => m.spec)).toMatchObject([
+      { dodge: true },
+      { dodge: { group: "b" } },
+    ]);
+    const svg = props.chart!.toSVG();
+    const left = (fill: string) =>
+      Number(svg.match(new RegExp(`<path d="M([\\d.]+) [^"]*"[^>]*fill="${fill}"`))?.[1]);
+    expect(left("#ec6a2c")).toBeGreaterThan(left("#3266d6"));
   });
 
   it("draws OHLC bars, and keeps equal breaks without updating", () => {

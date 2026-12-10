@@ -906,9 +906,11 @@ function barAnchor(
   const { horizontal, along, across, visible } = barAxes(mark, entry);
   const ends = visible.includes(s) ? mark.ends(s, row, along, across) : undefined;
   if (!ends) return undefined;
-  const { width, offset } = mark.placement(visible, along, entry.frame);
-  const middle = ends.center + offset(s) + width / 2;
-  return horizontal ? [ends.tip, middle] : [middle, ends.tip];
+  // Standing apart, or in its column's lane (see marks/bar-columns.ts).
+  const { center, tip } = ends;
+  const placement = mark.placement(visible, along, entry.frame);
+  const middle = placement.start(s, center) + placement.thickness(s, center) / 2;
+  return horizontal ? [tip, middle] : [middle, tip];
 }
 
 function contains(plot: DrawnPanel["plot"], px: number, py: number): boolean {

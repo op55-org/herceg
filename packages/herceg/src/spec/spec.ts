@@ -1811,7 +1811,9 @@ export type BarStack = boolean | "fill";
  * for points, lines, areas, and error bars, of the one mark whose series
  * they describe); `false`, over the whole band, taking no slot; `{ group }`,
  * in one slot with the marks naming the same group, its series by their
- * values beside theirs.
+ * values beside theirs. Bars on a number or time axis share its positions
+ * the same way where they ask, with `true` or a group: the slots split the
+ * width one mark's bars would have, at every position any of them has.
  */
 export type Dodge = boolean | { group: string };
 /** Area thickness as shares, or raw values with a stream baseline. */
@@ -2121,8 +2123,10 @@ export interface BarSpec extends SeriesBase, SeriesTooltip, RowItems {
    * On a category axis, where the bars stand in each band beside other
    * marks' (see `Dodge`): series side by side in a slot of their own by
    * default, a stack whole in one; `false` overlaps them over the whole
-   * band; `{ group }` shares a slot. On number and time axes, `false`
-   * overlaps series that stand side by side otherwise.
+   * band; `{ group }` shares a slot. On number and time axes, `true` and
+   * `{ group }` share the positions with the bar marks asking alike, at
+   * their automatic width and placed by the axis or a scale, unmoved;
+   * `false` overlaps series that stand side by side otherwise.
    */
   dodge?: Dodge;
   fill?: string;

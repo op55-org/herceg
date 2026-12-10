@@ -19,8 +19,23 @@ import type { Slot } from "./dodge.ts";
 import type { Frame, GroupSeries, Mark } from "./mark.ts";
 import type { Series } from "./series.ts";
 
-/** Each mark's series' slots, by series key. */
-type Plan = Map<Mark, Map<string, Slot>>;
+/**
+ * Each mark's series' slots, by series key; and the marks sharing each
+ * mark's bands, with how many lanes a column of them holds: as many shares
+ * as stand side by side, each as wide as the most slots any of them splits
+ * into (bars on number and time axes draw crowded positions in such lanes,
+ * see bar-columns.ts).
+ */
+interface Plan {
+  slots: Map<Mark, Map<string, Slot>>;
+  peers: Map<Mark, Peers>;
+}
+
+/** The marks sharing bands, and the lanes of a column of them. */
+export interface Peers {
+  marks: readonly Mark[];
+  lanes: number;
+}
 
 const PLANS = new WeakMap<GroupSeries, Plan>();
 
@@ -30,12 +45,28 @@ const WHOLE: Slot = { index: 0, count: 1, start: 0, size: 1 };
 export function bandSlot(mark: Mark, s: Series, frame: Pick<Frame, "groupSeries">): Slot {
   const context = frame.groupSeries;
   if (!context || !mark.dodging) return WHOLE;
+  return (
+    planned(context)
+      .slots.get(mark)
+      ?.get((s.whole ?? s).key) ?? WHOLE
+  );
+}
+
+/** The marks sharing `mark`'s bands in its panel, and the lanes of a column of them; undefined for a mark taking no slot. */
+export function bandPeers(mark: Mark, frame: Pick<Frame, "groupSeries">): Peers | undefined {
+  const context = frame.groupSeries;
+  if (!context || !mark.dodging) return undefined;
+  return planned(context).peers.get(mark);
+}
+
+/** The context's plan, made once per scene. */
+function planned(context: GroupSeries): Plan {
   let plan = PLANS.get(context);
   if (!plan) {
     plan = planOf(context);
     PLANS.set(context, plan);
   }
-  return plan.get(mark)?.get((s.whole ?? s).key) ?? WHOLE;
+  return plan;
 }
 
 /**
@@ -116,6 +147,8 @@ function planOf(context: GroupSeries): Plan {
   // order (`#0`, `#1`, ...), so that a group's wide marks pair their first
   // fields, then their second, whatever is hidden.
   const shares = new Map<string, string[] | undefined>();
+  // Marks of every panel follow the chart's visibility.
+  const hiddenOf = (mark: Mark) => (mark.spec.panel === "*" ? context.shared : context.hidden);
   for (const member of members) {
     const { mark, index, series, bands, field } = member;
     // A companion stands in the one share of its field's owners, else in one of its own.
@@ -144,8 +177,7 @@ function planOf(context: GroupSeries): Plan {
     const key = `${bands}\n${member.share}`;
     let places = shares.get(key);
     if (!shares.has(key)) shares.set(key, places);
-    // Marks of every panel follow the chart's visibility.
-    const hidden = mark.spec.panel === "*" ? context.shared : context.hidden;
+    const hidden = hiddenOf(mark);
     series.forEach((s, k) => {
       if (hidden.has(s.key)) return;
       if (!places) {
@@ -158,13 +190,25 @@ function planOf(context: GroupSeries): Plan {
       places.splice(later < 0 ? places.length : later, 0, place);
     });
   }
-  const plan: Plan = new Map();
+  const plan: Plan = { slots: new Map(), peers: new Map() };
+  const peers = new Map<string, Peers>();
   for (const { mark, series, bands, share, apart, place } of members) {
     const key = `${bands}\n${share}`;
     const places = shares.get(key);
-    if (!places) continue;
     // The visible shares of the mark's bands, side by side.
     const order = [...shares].filter(([k, p]) => p && k.startsWith(`${bands}\n`));
+    let shared = peers.get(bands);
+    if (!shared) {
+      const widest = Math.max(1, ...order.map(([, p]) => p!.length));
+      // Marks wholly hidden leave the bands, and their positions with them.
+      const marks = members
+        .filter((m) => m.bands === bands && m.series.some((s) => !hiddenOf(m.mark).has(s.key)))
+        .map((m) => m.mark);
+      shared = { marks, lanes: Math.max(1, order.length) * widest };
+      peers.set(bands, shared);
+    }
+    plan.peers.set(mark, shared);
+    if (!places) continue;
     const size = 1 / order.length;
     const start = order.findIndex(([k]) => k === key) * size;
     const slots = new Map<string, Slot>();
@@ -172,7 +216,7 @@ function planOf(context: GroupSeries): Plan {
       const index = apart ? places.indexOf(place(s, k)) : 0;
       if (index >= 0) slots.set(s.key, { index, count: apart ? places.length : 1, start, size });
     });
-    plan.set(mark, slots);
+    plan.slots.set(mark, slots);
   }
   return plan;
 }

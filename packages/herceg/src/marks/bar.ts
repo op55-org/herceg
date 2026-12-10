@@ -18,7 +18,8 @@ import { clearDomain, type DomainFit } from "../model/clearance.ts";
 import type { LabelBoxSet, MarkFeatures } from "../model/features.ts";
 import { asksFeatures, type RowPaint } from "../model/features.ts";
 import type { LegendPart } from "../model/legend.ts";
-import type { Nearest } from "../model/nearest.ts";
+import { type Nearest, TIE } from "../model/nearest.ts";
+import { alphaOf } from "../scale/alpha.ts";
 import { contrastingText } from "../scale/color.ts";
 import { LinearScale, LogScale, type PositionScale } from "../scale/scale.ts";
 import {
@@ -37,8 +38,21 @@ import type { Halo, TextStyle } from "../spec/style.ts";
 import { dashPattern } from "../style/dash.ts";
 import { type TextPaint, textPaint } from "../style/style.ts";
 import { surface, type Theme } from "../theme.ts";
-import { bandSlot } from "./band-slots.ts";
+import { bandPeers, bandSlot, type Peers } from "./band-slots.ts";
+import {
+  barWidth,
+  ColumnRanges,
+  type Columns,
+  columnOf,
+  inColumns,
+  laneSpan,
+  MIN_GROUP,
+  planColumns,
+  RANGE_OPACITY,
+  sharedPositions,
+} from "./bar-columns.ts";
 import { BandShares, dodgeGroup, type Slot, STILL } from "./dodge.ts";
+import type { DrawnMark, DrawnPart, PartBuilders } from "./drawn.ts";
 import type {
   BarLabels,
   CssColor,
@@ -236,15 +250,6 @@ export type HorizontalBarOptions<S extends Schema> = BarStyle<S> & {
  */
 export type BarOptions<S extends Schema> = VerticalBarOptions<S> | HorizontalBarOptions<S>;
 
-/** Gap between grouped bars, as a fraction of each bar's slot. */
-const GROUP_GAP = 0.1;
-/**
- * The least width, in CSS pixels, of bars on a number or time axis sized
- * by the gaps between their positions: rows closer than that overlap
- * rather than vanish.
- */
-const MIN_WIDTH = 2;
-
 /** Where a bar is drawn: its position, its center along the position axis, and its tip and root across, in pixels. */
 export interface BarEnds {
   at: number;
@@ -256,18 +261,36 @@ export interface BarEnds {
 /** What `BarMark.ends` returns, reused rather than allocated per bar. */
 const placed: BarEnds = { at: 0, center: 0, tip: 0, root: 0 };
 
+/**
+ * Of geometry drawing bars in columns: its series, and per rectangle its
+ * column, its side of the roots (0 before them, 1 past), and the row whose
+ * end it reaches, which picking reads.
+ */
+const COLUMN_CELLS = new WeakMap<Geometry, { series: Series; cells: Uint32Array }>();
+
 /** How bars fill their positions' slots (see `BarMark.placement`). */
 export interface BarPlacement {
   slot: number;
   share: number;
-  /** Each bar's thickness, in pixels. */
+  /** Each bar's thickness, in pixels, where it stands apart. */
   width: number;
   /** Pixels from the position center to the group's outer painted edge. */
   reach: number;
   /** How many shares as wide as a bar's stand across a slot: more than 1 for bars side by side. */
   groups: number;
-  /** Pixels from a position's center to the near edge of a shown series' bars. */
+  /** Pixels from a position's center to the near edge of a shown series' bars standing apart. */
   offset(series: Series): number;
+  /**
+   * On a number or time axis, with automatic widths and no stack, where
+   * crowded positions stand in columns (see bar-columns.ts).
+   */
+  columns: Columns | undefined;
+  /** A series' lanes in a column, from and to, counted across the column (see `laneSpan`). */
+  lane(series: Series): readonly [number, number];
+  /** The near edge of a series' bar at a position centered at `center` pixels, standing apart or in its column's lane. */
+  start(series: Series, center: number): number;
+  /** The thickness of a series' bar at a position centered at `center` pixels. */
+  thickness(series: Series, center: number): number;
 }
 
 /** Bars stacked from scratch: each series' tops and bases, and with `fill`, its stack's totals, by row. */
@@ -348,6 +371,16 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
   >();
   /** Slots of bars on a number or time position axis. */
   #slots: Slots | undefined;
+  /** The plan of columns last made, and what it was made for. */
+  #columns:
+    | {
+        scale: PositionScale;
+        values: Float64Array;
+        groups: number;
+        ratio: number;
+        plan: Columns;
+      }
+    | undefined;
   readonly #positionExtents = new MarkRowsCache<WeakMap<object, PositionExtents>>();
   #formatter:
     | { locale: string | undefined; features: Frame["features"]; format: Formatter }
@@ -381,8 +414,6 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     this.#fill = spec.stack === "fill" || stacking?.offset === "fill";
     this.#groupBy = stacking?.groupBy;
     const group = dodgeGroup(spec.dodge, "bar");
-    if (spec.dodge === true && spec.stack && !this.#groupBy)
-      throw new Error("bar dodge: stacked bars pile up in one slot; drop dodge or stack");
     for (const [name, value] of [
       ["strokeWidth", spec.strokeWidth],
       ["strokeOpacity", spec.strokeOpacity],
@@ -562,15 +593,35 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       (!spec.stack || this.#groupBy !== undefined) &&
       spec.dodge !== false &&
       (series !== this.#position || (slot !== undefined && slot !== "series"));
-    if (group !== undefined && !this.#categorical)
-      throw new Error(
-        `bar dodge.group: shares a slot in the bands of a category axis; "${this.#position}" is not a category field`,
-      );
-    // Bars on a category axis take a slot in its bands beside other marks',
-    // which their series split, where there are several.
+    // On a category axis a stack fills its slot; on a number or time axis,
+    // `dodge: true` asks for a share of the positions' width beside others.
+    if (spec.dodge === true && spec.stack && !this.#groupBy && this.#categorical)
+      throw new Error("bar dodge: stacked bars pile up in one slot; drop dodge or stack");
+    // Bars on a number or time axis share positions with the marks that ask
+    // to (`dodge: true`, or a group): only where those positions are
+    // placed alike, by the axis or a scale of the chart's own.
+    const asked = spec.dodge === true || group !== undefined;
+    if (asked && !this.#categorical) {
+      const binding = bound?.[this.along];
+      const path = group !== undefined ? "dodge.group" : "dodge";
+      const refuse = (problem: string) => {
+        throw new ChartError({ code: "invalid-option", path, message: `bar ${path}: ${problem}` });
+      };
+      if (spec.width !== undefined)
+        refuse("bars sharing positions take their share of its width; drop width or dodge");
+      if (binding?.kind === "frame")
+        refuse(
+          "bars placed in the frame's pixels share no axis; place them by a field, or drop dodge",
+        );
+      if (binding?.offset)
+        refuse("bars moved off their positions share no column; drop the offset, or dodge");
+    }
+    // Bars take a slot in the bands of a category axis beside other marks',
+    // and on a number or time axis where they ask to; their series split it,
+    // where there are several.
     const apart = this.#dodges && (series !== undefined || this.wide);
     this.dodging =
-      this.#categorical && spec.dodge !== false
+      (this.#categorical && spec.dodge !== false) || asked
         ? { along: this.along, owner: true, group, apart }
         : undefined;
   }
@@ -839,8 +890,9 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     // field's values, which other marks splitting rows by it share), which
     // picking, inspection, and selections read back; on a category axis,
     // they read the slots the panel's marks share (band-slots.ts).
-    if (!this.#categorical) this.#shares.split(series, frame, this.#dodges);
-    const { share, width, groups, offset: offsetOf } = this.placement(visible, along, frame);
+    if (!this.dodging) this.#shares.split(series, frame, this.#dodges);
+    const placement = this.placement(visible, along, frame);
+    const { share, width, groups, offset: offsetOf, columns } = placement;
     const out: Geometry[] = [];
     const labels = spec.labels
       ? new ValueLabels(
@@ -862,7 +914,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
         ? share
         : this.#categorical
           ? Math.abs(along.map(1) - along.map(0))
-          : this.#slotsOf().pixelGap(along);
+          : (columns?.gap ?? this.#slotsOf().pixelGap(along));
     const opacity = (spec.fillOpacity ?? 1) * (spec.opacity ?? 1);
     // A look's opacities replace the mark's.
     const fillOpacityOf = (look: RowPaint) =>
@@ -921,24 +973,38 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       const rects0 = rects[0]!;
       const rounding0 = rounding?.[0];
       let drawn = 0;
+      let ranges: ColumnRanges | undefined;
       for (let k = start; k < end; k++) {
         const row = rowOf(s, k);
         const ends = this.ends(s, row, along, across);
         if (!ends) continue;
         const { at, center, tip, root } = ends;
+        // Crowded positions' bars are drawn as their columns' ranges, below;
+        // a stack's segments, each in its lanes.
+        const laned = columns !== undefined && inColumns(columns, center);
+        if (laned && !spec.stack) {
+          ranges ??= new ColumnRanges(
+            frame.doubles(s.key, "bar-columns", ColumnRanges.size(columns.count)),
+            columns.count,
+          );
+          ranges.add(columnOf(columns, center), root, tip, row);
+          continue;
+        }
+        const near = laned ? placement.start(s, center) : center + offset;
+        const thick = laned ? placement.thickness(s, center) : width;
         const part = one ? 0 : looks!.of(row);
         const count = one ? drawn++ : counts[part]!++;
         const box = one ? rects0 : rects[part]!;
         const i = count * 4;
         if (horizontal) {
           box[i] = Math.min(tip, root);
-          box[i + 1] = center + offset;
+          box[i + 1] = near;
           box[i + 2] = Math.abs(root - tip);
-          box[i + 3] = width;
+          box[i + 3] = thick;
         } else {
-          box[i] = center + offset;
+          box[i] = near;
           box[i + 1] = Math.min(tip, root);
-          box[i + 2] = width;
+          box[i + 2] = thick;
           box[i + 3] = Math.abs(root - tip);
         }
         if (rounding)
@@ -955,7 +1021,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
           span![count * 2] = root;
           span![count * 2 + 1] = tip;
         }
-        if (labeled) {
+        if (labeled && !laned) {
           const look = looks?.paints[part];
           const middle = center + offset + width / 2;
           const value = this.#fill ? stackShare(s, row) : s.values[row]!;
@@ -996,9 +1062,169 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
         if (outline) bars.edge = outline;
         out.push(bars);
       }
+      if (ranges) out.push(...this.#columnGeometry(s, ranges, placement, frame, fillOpacityOf));
       if (labeled) out.push(...labeled.flush(s.key));
     });
     return out;
+  }
+
+  /**
+   * A series' bars in columns: in each column holding some, on each side
+   * of their roots, its lane from the roots to the nearest tip in the
+   * paint of that tip's row, then on to the farthest tip, lighter, in the
+   * paint of its row. Square, unoutlined, unlabeled: a lane is a pixel or
+   * two wide. Pickers read the rows by column (see `partOf`).
+   */
+  #columnGeometry(
+    s: Series,
+    ranges: ColumnRanges,
+    placement: BarPlacement,
+    frame: Frame,
+    fillOpacityOf: (look: RowPaint) => number,
+  ): RectGeometry[] {
+    const columns = placement.columns!;
+    const horizontal = this.#horizontal;
+    const looks = s.features?.rows;
+    const parts = looks?.paints.length ?? 1;
+    const partOf = (row: number) => (parts > 1 ? looks!.of(row) : 0);
+    // Rectangles per paint, on each side of the roots: the nearest ranges',
+    // then the lighter rest's. Sides apart, so that a value animation moves
+    // no lane across zero (lanes move as lists, value-items.ts).
+    const indexOf = (lighter: number, side: number, row: number) =>
+      (lighter * 2 + side) * parts + partOf(row);
+    const sizes = new Uint32Array(parts * 4);
+    ranges.each(columns.count, (_c, root, near, far, nearRow, farRow) => {
+      const side = near <= root && far <= root ? 0 : 1;
+      if (near !== root) sizes[indexOf(0, side, nearRow)]!++;
+      if (far !== near) sizes[indexOf(1, side, farRow)]!++;
+    });
+    const keyOf = (index: number) => {
+      const part = index % parts;
+      const kind = index < parts * 2 ? "c" : "r";
+      return `${s.key}|${kind}${Math.floor(index / parts) % 2}${part ? `.${part}` : ""}`;
+    };
+    const rects = Array.from(sizes, (size, index) => frame.floats(keyOf(index), "rect", size * 4));
+    const cells = Array.from(sizes, (size, index) =>
+      rowBuffer(frame, keyOf(index), "columns", size * 3),
+    );
+    const counts = new Uint32Array(parts * 4);
+    // The series' lanes: its slot's, as placement splits them.
+    const [first, last] = placement.lane(s);
+    const put = (
+      index: number,
+      column: number,
+      from: number,
+      to: number,
+      side: number,
+      row: number,
+    ) => {
+      const box = rects[index]!;
+      const i = counts[index]! * 4;
+      const [start, end] = laneSpan(columns, column, first, last);
+      const lane = end - start;
+      const low = Math.min(from, to);
+      const length = Math.abs(to - from);
+      if (horizontal) [box[i], box[i + 1], box[i + 2], box[i + 3]] = [low, start, length, lane];
+      else [box[i], box[i + 1], box[i + 2], box[i + 3]] = [start, low, lane, length];
+      const cell = cells[index]!;
+      const c = counts[index]! * 3;
+      [cell[c], cell[c + 1], cell[c + 2]] = [column, side, row];
+      counts[index]!++;
+    };
+    ranges.each(columns.count, (column, root, near, far, nearRow, farRow) => {
+      const side = near <= root && far <= root ? 0 : 1;
+      if (near !== root) put(indexOf(0, side, nearRow), column, root, near, side, nearRow);
+      if (far !== near) put(indexOf(1, side, farRow), column, near, far, side, farRow);
+    });
+    const { spec } = this;
+    const opacity = (spec.fillOpacity ?? 1) * (spec.opacity ?? 1);
+    const out: RectGeometry[] = [];
+    for (let index = 0; index < parts * 4; index++) {
+      if (counts[index] === 0) continue;
+      const look = looks?.paints[index % parts];
+      const fill = look?.fill ?? s.color;
+      const alpha = look ? fillOpacityOf(look) : opacity;
+      // Bars drawn only by their outlines fill their lanes in the outline's paint.
+      const hollow = fill === "none" || alpha * alphaOf(fill) === 0;
+      const outline = hollow ? this.#edge(frame, look) : undefined;
+      const geometry: RectGeometry = {
+        kind: "rect",
+        draw: rectDrawing,
+        key: keyOf(index),
+        fill: outline?.stroke ?? fill,
+        fillOpacity: (outline?.opacity ?? alpha) * (index < parts * 2 ? 1 : RANGE_OPACITY),
+        rects: rects[index]!,
+        count: counts[index]!,
+      };
+      COLUMN_CELLS.set(geometry, { series: s, cells: cells[index]! });
+      out.push(geometry);
+    }
+    return out;
+  }
+
+  /**
+   * What a rectangle of bars in columns stands for: at a pointer (`at`),
+   * of its series' rows there, in that column and on that side of their
+   * roots, those whose bars reach the pointer, and of them the one whose
+   * position is nearest it along the axis (of as near, the first); else
+   * the row whose end the rectangle reaches. Bars standing apart record
+   * their rows (`RectGeometry.rows`), which pickers read first.
+   */
+  partOf(
+    drawn: DrawnMark,
+    geometry: Geometry,
+    index: number,
+    parts: PartBuilders,
+    at?: { x: number; y: number },
+  ): DrawnPart | undefined {
+    const record = COLUMN_CELLS.get(geometry);
+    const { frame } = drawn;
+    if (!record || !frame || !(index < (geometry as RectGeometry).count)) return undefined;
+    const { series: s, cells } = record;
+    const [column, side, own] = [cells[index * 3]!, cells[index * 3 + 1]!, cells[index * 3 + 2]!];
+    if (!at) return parts.row(drawn, geometry, this.table, own);
+    const horizontal = this.#horizontal;
+    const [along, across] = horizontal ? [frame.y, frame.x] : [frame.x, frame.y];
+    const visible = drawn.series.filter((d) => !frame.hidden.has(d.key));
+    const { columns } = this.placement(visible, along, frame);
+    if (!columns) return undefined;
+    const [target, reach] = horizontal ? [at.y, at.x] : [at.x, at.y];
+    let best = -1;
+    let nearest = Infinity;
+    const [start, end] = this.#columnRange(s, columns, column, frame);
+    for (let k = start; k < end; k++) {
+      const row = rowOf(s, k);
+      const ends = this.ends(s, row, along, across);
+      if (!ends || !inColumns(columns, ends.center)) continue;
+      if (columnOf(columns, ends.center) !== column) continue;
+      const { center, tip, root } = ends;
+      if ((tip <= root ? 0 : 1) !== side) continue;
+      // Within a float of the rectangle's edges, as pickers reach them.
+      if (reach < Math.min(tip, root) - TIE || reach > Math.max(tip, root) + TIE) continue;
+      const distance = Math.abs(center - target);
+      if (distance < nearest) [best, nearest] = [row, distance];
+    }
+    return parts.row(drawn, geometry, this.table, best < 0 ? own : best);
+  }
+
+  /**
+   * The positions of `s` whose bars may stand in `column`: found by their
+   * values where vertical bars' positions ascend, else all in view.
+   */
+  #columnRange(s: Series, columns: Columns, column: number, frame: Frame): [number, number] {
+    const [start, end] = this.range(s, frame);
+    if (this.#horizontal || !s.sorted || s.places?.x) return [start, end];
+    const { x } = frame;
+    // The column's edges, the grid's end columns holding what lies past them.
+    const left = column === 0 ? -Infinity : columns.origin + column * columns.width;
+    const right =
+      column === columns.count - 1 ? Infinity : columns.origin + (column + 1) * columns.width;
+    const [a, b] = [x.invert(left), x.invert(right)];
+    const [lo, hi] = a <= b ? [a, b] : [b, a];
+    // One past each edge: rounding at the edge decides by the pixel, not the value.
+    const from = Number.isFinite(lo) ? Math.max(start, lowerPosition(s, lo) - 1) : start;
+    const to = Number.isFinite(hi) ? Math.min(end, lowerPosition(s, hi) + 1) : end;
+    return [from, Math.max(from, to)];
   }
 
   /**
@@ -1056,12 +1282,36 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     };
   }
 
-  /** Where a series' bar stands off its position's center, for inspection. */
-  displace(s: Series, _row: number, frame: Frame): readonly [number, number] {
-    if (this.#categorical ? !this.dodging : !this.#dodges) return STILL;
-    const { width, offset } = this.placement([s], this.#horizontal ? frame.y : frame.x, frame);
+  /**
+   * Where a series' bar stands off its position's center, for inspection:
+   * in its share of the group, or in a column, in its lane.
+   */
+  displace(s: Series, row: number, frame: Frame): readonly [number, number] {
+    const horizontal = this.#horizontal;
+    const along = horizontal ? frame.y : frame.x;
+    if (!this.#categorical && this.#mayCrowd()) {
+      const placement = this.placement([s], along, frame);
+      const ends = placement.columns && this.ends(s, row, along, horizontal ? frame.x : frame.y);
+      if (ends && inColumns(placement.columns!, ends.center)) {
+        const { center } = ends;
+        const moved = placement.start(s, center) + placement.thickness(s, center) / 2 - center;
+        return horizontal ? [0, moved] : [moved, 0];
+      }
+    }
+    if (!this.dodging && (this.#categorical || !this.#dodges)) return STILL;
+    const { width, offset } = this.placement([s], along, frame);
     const center = offset(s) + width / 2;
-    return this.#horizontal ? [0, center] : [center, 0];
+    return horizontal ? [0, center] : [center, 0];
+  }
+
+  /** Whether bars may stand in columns (see bar-columns.ts): automatic, unstacked or sharing positions, on a number or time axis. */
+  #mayCrowd(): boolean {
+    return !this.#categorical && !this.spec.width && (!this.spec.stack || !!this.dodging);
+  }
+
+  /** The pixel along `along` of the position at `k` in `s` (NaN where it has none). */
+  #centerOf(s: Series, k: number, along: PositionScale): number {
+    return along.map((this.#horizontal ? s.y : s.x)[rowOf(s, k)]!);
   }
 
   /**
@@ -1076,23 +1326,40 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     const horizontal = this.#horizontal;
     const [along, across] = horizontal ? [frame.y, frame.x] : [frame.x, frame.y];
     const [pa, pc] = horizontal ? [py, px] : [px, py];
-    const { width, offset } = this.placement(series, along, frame);
+    const placement = this.placement(series, along, frame);
+    const { width, offset, columns } = placement;
     const lit = frame.highlighted?.(this.table);
     const { x, width: plotWidth } = frame.plot;
     for (const s of series) {
       // Where along the axis a position's bar would be centered to stand under the pointer.
-      const middle = pa - offset(s) - width / 2;
+      const shift = offset(s) + width / 2;
+      const middle = pa - shift;
+      // Search around the sparse bar's shifted center, allowing both its
+      // half width and a column's displacement from the unshifted position.
+      const reach = width / 2 + (columns ? Math.abs(shift) + 2 * columns.width : 0);
+      // Of bars in one lane as near, a highlighted one, as it paints on top,
+      // then the one whose position is nearest the pointer.
+      const nearer = columns
+        ? (a: number, b: number) => {
+            const [litA, litB] = [lit?.[rowOf(s, a)] ?? 0, lit?.[rowOf(s, b)] ?? 0];
+            if (litA !== litB) return litA > litB;
+            const [da, db] = [this.#centerOf(s, a, along), this.#centerOf(s, b, along)];
+            return Math.abs(da - pa) < Math.abs(db - pa);
+          }
+        : undefined;
       const consider = (k: number) => {
         const row = rowOf(s, k);
         const ends = this.ends(s, row, along, across);
         if (!ends || s.features?.drawn?.(row) === false) return;
-        const off = Math.abs(ends.center - middle);
+        const { center } = ends;
+        const thickness = placement.thickness(s, center);
+        const off = Math.abs(placement.start(s, center) + thickness / 2 - pa);
         const [low, high] = [Math.min(ends.tip, ends.root), Math.max(ends.tip, ends.root)];
         // A horizontal bar is read where some of it is in the plot, its end beyond it or not.
         if (horizontal && (high < x || low > x + plotWidth)) return;
-        const inside = off <= width / 2 && pc >= low && pc <= high;
+        const inside = off <= thickness / 2 && pc >= low && pc <= high;
         const distance = inside ? 0 : Math.hypot(off, ends.tip - pc);
-        found.take({ series: s, position: k, distance }, this, lit?.[row]);
+        found.take({ series: s, position: k, distance }, this, lit?.[row], nearer);
       };
       const [start, end] = this.range(s, frame);
       const target = along.invert(middle);
@@ -1103,7 +1370,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       // The least distance of position k's bar from the pointer, by its place along x
       // alone, which grows with k away from the pointer. Unplaced positions go first (and are skipped).
       const apart = (k: number) => {
-        const off = Math.abs(along.map(s.x[rowOf(s, k)]!) - middle) - width / 2;
+        const off = Math.abs(along.map(s.x[rowOf(s, k)]!) - middle) - reach;
         return off > 0 ? off : 0;
       };
       let below = Math.min(end, Math.max(start, lowerPosition(s, target))) - 1;
@@ -1117,9 +1384,15 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     }
   }
 
-  /** Grouped bars stand within their position's slot: at most half of it off. */
+  /**
+   * Grouped bars stand within their position's slot: at most half of it
+   * off; bars in columns, within two columns of their positions.
+   */
   maxDisplacement(s: Series, frame: Frame): number {
-    return Math.abs(this.displace(s, 0, frame)[0]);
+    if (this.#horizontal) return 0;
+    const { width, offset, columns } = this.placement([s], frame.x, frame);
+    const shift = this.#dodges || this.dodging ? Math.abs(offset(s) + width / 2) : 0;
+    return columns ? Math.max(shift, 2 * columns.width) : shift;
   }
 
   /**
@@ -1134,22 +1407,35 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
   placement(
     visible: readonly Series[],
     along: PositionScale,
-    frame: Pick<Frame, "hidden" | "groupSeries">,
+    frame: Pick<Frame, "hidden" | "groupSeries"> & { pixelRatio?: number },
     fresh = false,
   ): BarPlacement {
-    const shares = this.#categorical ? undefined : fresh ? new BandShares() : this.#shares;
+    // Slots of the marks sharing bands or positions (band-slots.ts), else the mark's own.
+    const shares = this.dodging ? undefined : fresh ? new BandShares() : this.#shares;
     if (fresh) shares?.split(visible, frame, this.#dodges);
-    const slot = this.#categorical
-      ? Math.abs(along.bandwidth ?? 0)
-      : Math.max(this.spec.width ? 0 : MIN_WIDTH, this.#slotsOf().width(along));
     const shown = visible.find((s) => !frame.hidden.has(s.key));
     const first = shown ? this.#slotOf(shown, frame, shares) : undefined;
     // How many shares as wide as each bar's stand across a slot.
     const groups = first ? first.count / first.size : 1;
+    // On a number or time axis, marks sharing positions plan their columns
+    // together: over all their positions, with a lane for the thinnest slot.
+    const peers = this.#categorical ? undefined : bandPeers(this, frame);
+    const lanes = peers?.lanes ?? groups;
+    // Automatic unstacked bars on a number or time axis, and stacks sharing
+    // positions, stand apart where they fit and in columns where they
+    // crowd; a width of their own, and stacks alone, keep the smallest
+    // gap's slot, at least the group's floor.
+    const columns =
+      this.#categorical || this.spec.width || (this.spec.stack && !peers)
+        ? undefined
+        : this.#columnsOf(along, this.#positionsOf(peers), lanes, frame.pixelRatio ?? 1);
+    const slot = this.#categorical
+      ? Math.abs(along.bandwidth ?? 0)
+      : (columns?.group ?? Math.max(this.spec.width ? 0 : MIN_GROUP, this.#slotsOf().width(along)));
     const share = slot / groups;
     // The floor belongs to the group, before its side-by-side shares.
     // An explicit width remains per bar, centered in that bar's share.
-    const width = this.spec.width?.px ?? (groups > 1 ? share * (1 - GROUP_GAP) : share);
+    const width = this.spec.width?.px ?? barWidth(slot, groups);
     // The center of a series' share (see `Slot`), allocating nothing per bar.
     const offset = (s: Series) => {
       const { index, count, start, size } = this.#slotOf(s, frame, shares);
@@ -1160,6 +1446,21 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       const near = offset(s);
       reach = Math.max(reach, -near, near + width);
     }
+    const crowded = columns && columns.runs.length > 0 ? columns : undefined;
+    // A series' lanes in a column: its share's, split as its slot splits it.
+    const laneOf = (s: Series): readonly [number, number] => {
+      const { index, count, start, size } = this.#slotOf(s, frame, shares);
+      const first = Math.round(start * lanes);
+      const own = Math.round(size * lanes);
+      return [
+        first + Math.round((index * own) / count),
+        first + Math.round(((index + 1) * own) / count),
+      ];
+    };
+    const span = (s: Series, center: number) => {
+      const [from, to] = laneOf(s);
+      return laneSpan(crowded!, columnOf(crowded!, center), from, to);
+    };
     return {
       slot,
       share,
@@ -1168,7 +1469,48 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       groups,
       // Centered in the series' share of the slot (stacks fill the slot).
       offset,
+      columns: crowded,
+      lane: laneOf,
+      // In a column, each series has the lanes of its slot, edge to edge.
+      start: crowded
+        ? (s, center) => (inColumns(crowded, center) ? span(s, center)[0] : center + offset(s))
+        : (s, center) => center + offset(s),
+      thickness: crowded
+        ? (s, center) => {
+            if (!inColumns(crowded, center)) return width;
+            const [from, to] = span(s, center);
+            return to - from;
+          }
+        : () => width,
     };
+  }
+
+  /**
+   * The distinct positions the bars are planned over: their own, or of
+   * every bar mark sharing their positions, merged, kept while theirs stay.
+   */
+  #positionsOf(peers: Peers | undefined): Float64Array {
+    const bars = peers?.marks.filter((m): m is BarMark => m instanceof BarMark);
+    if (!bars?.length) return this.#slotsOf().positions().values;
+    // Every peer reads the roster's order, including only its visible
+    // marks, so all ask for the same union, even from a hidden mark.
+    const arrays = bars.map((m) => m.#slotsOf().positions().values);
+    return arrays.length === 1 ? arrays[0]! : sharedPositions(bars, arrays);
+  }
+
+  /** The plan of the bars' columns along `along`, kept while its scale, positions, lanes, and pixel ratio stay. */
+  #columnsOf(along: PositionScale, values: Float64Array, groups: number, ratio: number): Columns {
+    const last = this.#columns;
+    if (
+      last?.scale === along &&
+      last.values === values &&
+      last.groups === groups &&
+      last.ratio === ratio
+    )
+      return last.plan;
+    const plan = planColumns(values, along, groups, ratio);
+    this.#columns = { scale: along, values, groups, ratio, plan };
+    return plan;
   }
 
   /**

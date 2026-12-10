@@ -59,7 +59,7 @@ Most marks take these; where only some do, the row says which, and
 | `series` | A category field: a series per value (long format). `false` for none. |
 | `color` | A category field through the chart's color scale, which splits series as `series` does unless `series` is given, or a CSS color (see [Styling](styling.md#colors)). |
 | `stroke`, `fill`, `strokeWidth`, `dash`, `opacity`, `fillOpacity`, `strokeOpacity` | Constant paint; `stroke` and `fill` win over `color`. `opacity` is the whole mark's. |
-| `dodge` | Where a mark stands in each band of a category axis beside the other marks there ([Marks sharing a band](#marks-sharing-a-band)): `true`, its series side by side in a slot of its own (bars and box plots by default; points, lines, areas, and error bars with `true` stand on the bars whose series they describe); `false`, over the whole band, taking no slot; `{ group }` (Python `{"group": name}`), in one slot with the marks naming that group. |
+| `dodge` | Where a mark stands in each band of a category axis beside the other marks there ([Marks sharing a band](#marks-sharing-a-band)): `true`, its series side by side in a slot of its own (bars and box plots by default; points, lines, areas, and error bars with `true` stand on the bars whose series they describe); `false`, over the whole band, taking no slot; `{ group }` (Python `{"group": name}`), in one slot with the marks naming that group. Bars on a number or time axis share its positions the same way where they ask, with `true` or a group. |
 | `stack` | Series piled up at each position: bars, areas, and histograms. |
 | `id` | A name other marks and events refer to. |
 | `itemKey` | A category, number, or time field naming each row's item, on marks whose items are rows (lines, areas, bars, points, rugs, error bars, candlesticks, rules, regions, and text over tables, map layers, 3D points and lines, custom marks) ([Item keys](#item-keys)). Python: `item_key`. |
@@ -390,24 +390,45 @@ hg.bar(sales, x="month", y="units", labels=hg.BarLabels(place=hg.LabelPlace(outs
   ranks, which a domain such as `[9.5, -0.5]` runs top to bottom), and
   `orient: "x"` on any x; the other axis' fields are the lengths, in
   numbers.
-- **Number and time positions.** Each position's group is 80% as wide as
-  the smallest gap between neighboring values in view, at most 64 px and
-  at least 2 CSS px. Side-by-side bars divide that width equally, each
-  centered in its slot with a 10% gap; a single bar or stack fills it.
-  Neighboring positions closer than 2 px may overlap: their centers,
-  values, and paint order stay the same, and every eligible observation
-  is drawn and available to inspection. This overlap counts no omission.
-  One pair of close rows narrows every group, so for
-  irregular data (a reading a second after another, among daily ones)
-  give `width: { px: 8 }`, which makes every bar that many pixels thick,
-  in either orientation, whatever the gaps. For bars a width in data
-  units wide (a day, say), draw a [region](#annotations) over the table
-  from each row's start to its end.
+- **Number and time positions.** Positions whose groups stand apart
+  share one width: 80% of the smallest gap beside any of them, at most
+  64 px and at least 2 CSS px. Side-by-side bars divide that width
+  equally, each centered in its slot with a 10% gap; a single bar or stack
+  fills it.
+- **Crowded positions.** Where a group would reach past the midpoint to a
+  neighbor, or a bar in it would be thinner than a CSS pixel, the run of
+  crowded positions is drawn in columns a few pixels wide, as dense lines
+  draw each pixel column's extremes. In a column, each side-by-side bar has
+  a lane at least a CSS pixel and a device pixel wide (whole device pixels
+  at whole pixel ratios), which shows, on each side of zero, the column's bars from zero to the nearest end, then, lighter, on
+  to the farthest. Bars never cover their neighbors, and a crowded run
+  leaves the others their width: a reading a second after another among
+  daily ones shares a column, and the daily bars stay as wide as the days
+  allow. A chart draws a few rectangles per pixel column however many
+  rows it has, every row is still counted (columns leave nothing out),
+  and zooming in to ordinary spacing draws the bars apart again. Lanes
+  are square and unoutlined, with no value labels; bars drawn only by
+  their outlines fill their lanes in the outline's paint, and value
+  animation moves a column's lanes only where both scenes draw the same
+  columns.
+- **Stacks and widths of their own.** Stacked bars are not drawn in
+  columns: they keep each position's 2 px, and positions closer than that
+  may overlap; a stack sharing positions with other marks keeps its lanes
+  in a crowded run, where its positions may overlap one another. `width: { px: 8 }` makes every bar that many pixels thick,
+  in either orientation, whatever the gaps, overlapping where they are
+  closer. For bars a width in data units wide (a day, say), draw a
+  [region](#annotations) over the table from each row's start to its end.
 - **Outlines.** `stroke`, `strokeWidth`, `strokeOpacity`, and `dash` outline
   each bar; `strokeSides: ["top"]` outlines only the named sides as they
   stand on screen (such bars keep square ends).
 - **Picking.** The pointer reads the bar it is in (a stack's segment), and
-  off the bars, the bar whose end is nearest.
+  off the bars, the bar whose end is nearest. On a column's lane, it reads,
+  of the lane's rows whose bars reach the pointer, a highlighted one first,
+  as it paints on top, then the one whose position is nearest the pointer;
+  tooltips, clicks, keyboard reading, and selections name single rows
+  wherever bars are drawn. An anchor on an item whose row stands in a
+  column finds it only where the row's end is the lane's nearest or
+  farthest.
 
 | `labels` (Python `hg.BarLabels`) | Means |
 | --- | --- |
@@ -445,11 +466,16 @@ bar(plan, { x: "month", y: "actual", dodge: { group: "sales" }, width: { px: 8 }
 bar(plan, { x: "month", y: "forecast" });
 // A total behind the grouped bars, over the whole band.
 bar(sales, { x: "month", y: "total", dodge: false, fillOpacity: 0.2 });
+// Along a time axis, where both ask: two bars a month, side by side.
+bar(monthly, { x: "date", y: "revenue", dodge: true });
+bar(monthly, { x: "date", y: "orders", axis: "right", dodge: true });
 ```
 
 ```python
 chart = hg.Chart(sales).bar("month", "revenue").bar("month", "orders", axis="right")
 chart.bar("month", "target", data=plan, dodge={"group": "sales"})
+dated = hg.Chart(monthly).bar("date", "revenue", dodge=True)
+dated.bar("date", "orders", axis="right", dodge=True)
 ```
 
 - **Shares.** Each mark takes a share of the band, in mark order; marks
@@ -471,8 +497,16 @@ chart.bar("month", "target", data=plan, dodge={"group": "sales"})
   chart's, so a series keeps its slot in every panel. Marks sharing a band
   are those on one category axis (or position scale of the chart's own),
   whichever value axis they measure against.
-- Bars on number and time axes and histograms' bins keep their own groups
-  ([above](#bars)).
+- **Number and time positions.** Bar marks on a number or time axis
+  share its positions where they ask, with `dodge: true` or a group, and
+  are placed alike: by the axis or a scale of the chart's own, unmoved, at
+  their automatic width (`width`, frame pixels, or an offset with `dodge`
+  is an error). At every position any of them has, their shares split the
+  width one mark's bars would have, as one mark of several fields splits
+  it, and a mark with no row there leaves its slot empty. Crowded runs
+  stand in columns whose lanes they split the same way. Without `dodge`,
+  a mark's bars keep their own groups, over other marks'; histograms' bins
+  keep theirs.
 
 ## Waterfalls
 

@@ -581,11 +581,26 @@ describe("dodge's forms", () => {
     expect(() => validateSpec(spec({ dodge: {} }))).toThrow("marks[0].dodge.group: required");
   });
 
-  it("refuse a group off a category axis, and dodge: true on a stack", () => {
-    const rows = table({ day: category(["thu"]), n: [1], v: [2] });
-    expect(() => bar(rows, { x: "n", y: "v", dodge: { group: "a" } })).toThrow(
-      'bar dodge.group: shares a slot in the bands of a category axis; "n" is not a category field',
+  it("share number positions where bars ask and are placed alike, and refuse dodge: true on a category stack", () => {
+    const rows = table({ day: category(["thu"]), n: [1], v: [2], px: [10] });
+    expect(() => bar(rows, { x: "n", y: "v", dodge: { group: "a" } })).not.toThrow();
+    expect(() => bar(rows, { x: "n", y: "v", dodge: true, stack: true })).not.toThrow();
+    expect(() => bar(rows, { x: "n", y: "v", dodge: true, width: { px: 4 } })).toThrow(
+      "bar dodge: bars sharing positions take their share of its width; drop width or dodge",
     );
+    expect(() => bar(rows, { x: "n", y: "v", dodge: { group: "a" }, width: { px: 0 } })).toThrow(
+      "bar dodge.group: bars sharing positions take their share of its width; drop width or dodge",
+    );
+    expect(() => bar(rows, { x: { px: { field: "px" } }, y: "v", dodge: true })).toThrow(
+      "bar dodge: bars placed in the frame's pixels share no axis; place them by a field, or drop dodge",
+    );
+    expect(() => bar(rows, { x: { field: "n", offset: 2 }, y: "v", dodge: true })).toThrow(
+      "bar dodge: bars moved off their positions share no column; drop the offset, or dodge",
+    );
+    // Without asking, a width of their own and offsets stay as they are.
+    expect(() =>
+      bar(rows, { x: { field: "n", offset: 2 }, y: "v", width: { px: 4 } }),
+    ).not.toThrow();
     expect(() => bar(rows, { x: "day", y: "v", stack: true, dodge: true })).toThrow(
       "bar dodge: stacked bars pile up in one slot; drop dodge or stack",
     );

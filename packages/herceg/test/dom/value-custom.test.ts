@@ -513,8 +513,9 @@ describe("custom marks changing values", () => {
       lane: new Float64Array(600).fill(1),
     });
     const reads: Read[] = [];
+    // Bars of a width of their own stand apart, so each is an item to move.
     const marks = [
-      bar(bars, { x: "x", y: "v", itemKey: "k" }),
+      bar(bars, { x: "x", y: "v", itemKey: "k", width: { px: 0.5 } }),
       comets(lanes, reads, { y: "lane" } as never),
     ];
     for (const order of [marks, [...marks].reverse()]) {

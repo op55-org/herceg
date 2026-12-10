@@ -39,7 +39,8 @@ write and read holds every chart but those with custom marks.
   [candlesticks](docs/guide/financial-charts.md);
   [waterfalls](docs/guide/marks.md#waterfalls). Bars, box plots, and
   violins of several marks stand side by side in a category's band, marks
-  of one `dodge` group in one slot ([marks sharing a
+  of one `dodge` group in one slot, and bar marks asking with `dodge` at
+  each number or time position ([marks sharing a
   band](docs/guide/marks.md#marks-sharing-a-band)); several value fields
   split by a series field draw a series per pair ([value fields by
   series](docs/guide/marks.md#value-fields-split-by-a-series-field)).
@@ -67,7 +68,10 @@ write and read holds every chart but those with custom marks.
   and grids, and tagged PDF.
   [Accessibility](docs/guide/accessibility.md)
 - **Large data.** Level of detail, Canvas for dense marks, and WebGL for
-  large point clouds, networks, and 3D. [Large data](docs/guide/large-data.md)
+  large point clouds, networks, and 3D. Unstacked bars on a number or time
+  axis too crowded to stand apart are drawn as pixel columns of their
+  ranges, never over their neighbors, and still read row by row ([crowded
+  positions](docs/guide/marks.md#bars)). [Large data](docs/guide/large-data.md)
 - **Export.** SVG, PNG, JPEG, WebP, and PDF; server rendering with
   hydration; specs with their JSON Schema, binary payloads, and page
   fragments. [Export](docs/guide/export.md)

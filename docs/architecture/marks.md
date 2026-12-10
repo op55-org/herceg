@@ -433,7 +433,11 @@ numbers along it.
   distributions, and error bars import the planner; lines, areas, and
   points read it through the feature compiler (`CompiledFeatures.slot`),
   which charts with dodged ones load, so a line chart carries none of it.
-  Bars on number and time axes and histograms split their own positions
+  Bar marks on a number or time axis that ask with `dodge` join the same
+  plan, which also names a share's peers and how many lanes a column of
+  them holds; their placement merges the peers' distinct positions and
+  plans one grid of columns over them (`bar-columns.ts`). Other bars on
+  number and time axes, and histograms, split their own positions
   (`BandShares`).
 - **Dodge and jitter.** Points, error bars, lines, and areas spread series
   across their share of each band; jitter uses a hash of the row's
@@ -471,10 +475,27 @@ notion of orientation. An x axis measuring bar lengths takes the y axis'
 defaults (includes zero, rounds its ends, draws grid lines). Category
 labels longer than 30% of the chart's width are shortened.
 
-On number or time x, bars are 80% as wide as the smallest gap between
-neighboring distinct x values in view (capped at 64 px, and at least 2 px
-so that one close pair leaves no bar invisible), found from values
-sorted once per table version. Stacked series split by a category share one
+On a number or time axis, one plan per scale, roster size, and pixel
+ratio (`marks/bar-columns.ts`) places automatic unstacked bars. The
+distinct positions in view, sorted once per table version, are cut into
+runs wherever neighbors stand more than two columns apart. A run whose
+groups fit, none past the midpoint to a neighbor and each bar at least a
+CSS and a device pixel, stands apart; groups standing apart share one
+width, 80% of the smallest gap beside any of them (2 to 64 px). Other runs
+are drawn in a grid of columns, a lane per side-by-side slot, each lane
+holding its rows' range per side of zero (nearest and farthest tips), so
+drawing is bounded by the plot's pixels. Lanes start at the plot's first
+whole device pixel and are at least a CSS and a device pixel wide, on
+SVG's tenth of a pixel (whole device pixels at whole pixel ratios), so
+lanes side by side share their edges in every renderer. The cut, checked
+again against the columns' painted edges, keeps a column from reaching a
+group standing apart, also where the grid's end column holds positions
+past it. Column geometry is split by side of zero, so value animation
+moves no lane across it.
+`BarPlacement.start` and `thickness` give every consumer, from drawing to
+picking (`partOf` resolves a lane to a row by the pointer), tooltips,
+lasso anchors, and highlights, the same place. Stacks keep the smallest
+gap's width, at least 2 px. Stacked series split by a category share one
 pair of table-sized top and base arrays. `width: { px }` bars are that
 thick through dodging; drawing, picking, the navigator, and exports read the
 same rectangles. Outlines on chosen sides are a mask per rectangle

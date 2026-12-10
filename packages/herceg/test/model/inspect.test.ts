@@ -335,19 +335,18 @@ describe("nearest bars", () => {
     const x = Float64Array.from({ length: n }, (_, i) => i);
     const model = build({ marks: [bar(table({ x, y: x.map(() => 10) }), { x: "x", y: "y" })] });
     const scale = xScale(model)!;
-    // Bars 2 px wide, at least, overlap their neighbors here: as many as
-    // stand within a pixel of the pointer are under it.
-    const under = 2 / Math.abs(scale.map(1) - scale.map(0));
+    // Bars this crowded stand in columns a pixel wide; a bar's lane is
+    // within two columns of its position, and its group's reach of it.
+    const near = 7 / Math.abs(scale.map(1) - scale.map(0));
     const take = vi.spyOn(Nearest.prototype, "take");
     // In a bar, and at its end.
     for (const value of [2, 10]) {
       take.mockClear();
       const [px, py] = [scale.map(n / 2), yScale(model)!.map(value)];
-      // The last painted of the bars under the pointer.
+      // Of the bars in the pointer's column, the one whose position is nearest it.
       const row = model.inspect(px, py, "nearest")?.points[0]?.row as number;
-      expect(Math.abs(scale.map(row) - px)).toBeLessThanOrEqual(1);
-      expect(Math.abs(scale.map(row + 1) - px)).toBeGreaterThan(1);
-      expect(take.mock.calls.length).toBeLessThan(under + 10);
+      expect(row).toBe(n / 2);
+      expect(take.mock.calls.length).toBeLessThan(near + 10);
     }
     take.mockRestore();
   });

@@ -48,6 +48,9 @@ The long-term target covers the major chart families. Not yet available:
 
 - **Cartesian:** drawing tools for financial charts (trend lines and the
   like); waterfalls on log axes and across time breaks.
+- **Crowded stacks:** stacked bars on a number or time axis drawn in
+  columns where positions crowd, as unstacked bars are, with each layer's
+  range kept apart; today stacks closer than 2 px may overlap.
 - **Density:** hexagonal bins; heatmaps, contours, and 2D histograms on
   log axes; labels along contour lines; calendar month labels aligned to
   week columns.
