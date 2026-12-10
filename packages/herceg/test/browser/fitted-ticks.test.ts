@@ -126,11 +126,13 @@ it("keeps A6's sub-second x labels 4 px apart at every size, live and in static 
       const widths = labels.map(({ text, paint }) => measure(text, paint.css));
       for (const gap of gaps(labels.map(({ x }, k) => [x - widths[k]! / 2, x + widths[k]! / 2])))
         expect(gap, where).toBeGreaterThanOrEqual(4 - 1e-9);
-      // Where the count's own interval would put labels closer, the axis steps wider.
+      // Where the count's own interval would put labels closer, the axis
+      // steps wider (judged by the labels after the first, written whole,
+      // which leaves blank those it meets for being whole).
       const count = Math.max(2, Math.round(plot.width / 100));
       const own = chooseInterval(1200, count).duration;
       const step = bottom.ticks.length > 1 ? bottom.ticks[1]!.value - bottom.ticks[0]!.value : 0;
-      if ((plot.width * own) / 1200 < Math.max(...widths) + 4)
+      if ((plot.width * own) / 1200 < Math.max(0, ...widths.slice(1)) + 4)
         expect(step === 0 || step > own, where).toBe(true);
       if (renderer === "svg") {
         // As the page paints them, within the 2 px of hinted advances.

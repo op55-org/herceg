@@ -18,7 +18,7 @@ import type { Format } from "./options.ts";
 import { axisPadding } from "./padding.ts";
 import { type PaintPlan, planPanels } from "./paint.ts";
 import { ownScales } from "./positions.ts";
-import { countOf, stepsFiscal, tickPlanner, writer } from "./ticks.ts";
+import { countOf, type LabelPolicy, stepsFiscal, tickPlanner, writer } from "./ticks.ts";
 
 /**
  * Checks what scales, axes, and guides ask, as the validator checks a
@@ -191,13 +191,17 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
   // The scales whose tick labels have been written in lines, which plain axes lay out as listed ones.
   const lined = new Set<string>();
   let axes: CompiledAxes | undefined;
-  // The duplicates policy of the axis whose ticks the model plans for the
-  // scale: an axis moved off the default side leaves out repeats, as its
-  // other layers do, unless it says otherwise.
-  const repeats = (scale: string) => {
+  // The label policy of the axis whose ticks the model plans for the
+  // scale, where it has one of its own: an axis moved off the default side
+  // leaves out repeats, as its other layers do, unless it says otherwise.
+  const policyOf = (scale: string): LabelPolicy | undefined => {
     const axis = listed.axes.find((one) => one.scale === scale && one.layers[0]!.planned);
     const labels = axis?.layers[0]?.labels;
-    return labels ? (labels.duplicates ?? (axis.home ? undefined : "hide")) : undefined;
+    if (!labels) return undefined;
+    const duplicates = labels.duplicates ?? (axis.home ? undefined : "hide");
+    return duplicates !== undefined || labels.context === false
+      ? { duplicates, context: labels.context }
+      : undefined;
   };
   const legends = plannedLegends(kit, read);
   const context = (asked: AxisContext, scale: string): AxisContext => {
@@ -212,8 +216,8 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
     const plannedValue = planned(tooltipFormat) || (tooltipFormat === undefined && plannedFormat);
     // With field displays, the axis' own tooltipFormat is marked as its own.
     const owned = fields !== undefined && asked.spec?.tooltipFormat !== undefined;
-    // A duplicates policy of its own has the compiler write the axis' labels too.
-    const policy = context.type !== "band" && repeats(scale) !== undefined;
+    // A label policy of its own has the compiler write the axis' labels too.
+    const policy = context.type === "band" ? undefined : policyOf(scale);
     // Padding given replaces the room marks ask for.
     const given = spec.padding === "auto" ? undefined : spec.padding;
     const where = given === undefined ? "" : paddingPath(config, scale, given);
@@ -251,7 +255,7 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
             context,
             scale,
             { ticks: at(ticks, "ticks"), format: at(format, "format") },
-            repeats(scale),
+            policy,
           )
         : undefined;
     const plan: AxisContext["plan"] =

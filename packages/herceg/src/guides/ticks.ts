@@ -42,10 +42,17 @@ const DENSEST = 2;
 /** The most values a list or a function may give. */
 const MOST_VALUES = 10_000;
 
+/** What an axis' labels do beyond their format: show repeats, and write the first whole (`TickLabelsSpec`). */
+export interface LabelPolicy {
+  duplicates?: "hide" | "show" | undefined;
+  context?: boolean | undefined;
+}
+
 /**
  * How an axis of `scale` with `ticks` and `format` plans its ticks; labels
  * repeating the one before them are left blank, their ticks kept, unless
- * `duplicates` is "show".
+ * `policy.duplicates` is "show"; and without a format, a time axis' first
+ * label is written whole unless `policy.context` is false.
  */
 export function tickPlanner(
   kit: GuideKit,
@@ -54,19 +61,27 @@ export function tickPlanner(
   context: AxisContext,
   scale: string,
   paths: SettingPaths,
-  duplicates: "hide" | "show" = "hide",
+  policy: LabelPolicy = {},
 ): Planner {
   const generate = generator(kit, ticks, context, scale, paths.ticks);
   const write = writer(kit, format, context, scale, paths.format);
+  const { duplicates = "hide" } = policy;
   const shown = (labels: string[]) => (duplicates === "show" ? labels : kit.blankRepeats(labels));
+  const whole = policy.context !== false;
   return (ticker, count) => {
     const values = generate?.(ticker, count);
-    if (values) {
-      const labels = write
-        ? write.ticks(values)
-        : defaultLabels(kit, values, ticker, context, false, generate);
-      return { ticks: values, labels: shown(labels) };
-    }
+    if (values)
+      return write
+        ? { ticks: values, labels: shown(write.ticks(values)) }
+        : {
+            ticks: values,
+            ...defaultLabels(kit, values, ticker, context, {
+              shown,
+              whole,
+              count,
+              generated: generate,
+            }),
+          };
     // Automatic ticks, which fit their labels (`TickPlan.auto`): formats
     // other than functions ask for fewer ticks where neighbors read alike,
     // unless duplicates are shown.
@@ -78,11 +93,20 @@ export function tickPlanner(
     const { ticks: auto, labelled } = plan;
     const labelledValues = kit.labelledOf(auto, labelled);
     const written = !write
-      ? defaultLabels(kit, labelledValues, ticker, context, !!labelled)
-      : write.callback
-        ? kit.labelledOf(write.ticks(auto, labelled), labelled)
-        : write.ticks(labelledValues);
-    return { ticks: auto, labels: kit.spread(plan, shown(written)), auto: true };
+      ? defaultLabels(kit, labelledValues, ticker, context, {
+          shown,
+          whole,
+          count,
+          trim: !!labelled,
+        })
+      : {
+          labels: shown(
+            write.callback
+              ? kit.labelledOf(write.ticks(auto, labelled), labelled)
+              : write.ticks(labelledValues),
+          ),
+        };
+    return { ...written, ticks: auto, labels: kit.spread(plan, written.labels), auto: true };
   };
 }
 
@@ -159,29 +183,50 @@ export function writer(
 }
 
 /**
- * Labels without a format: as automatic ticks are labeled (`trim` for log
- * ticks, each with the decimals it needs: "0.2", "1", "1,000"), the
- * interval of time ticks the one they step by (or the closest two are
- * apart), and numbers given one by one as single values are written.
+ * Labels without a format, repeats judged by `shown`: as automatic ticks
+ * are labeled (`trim` for log ticks, each with the decimals it needs:
+ * "0.2", "1", "1,000"; times at the interval of the `count` they were
+ * planned for, the first written `whole`, with it as the others are
+ * written as `lead`), the interval of generated time ticks the one they
+ * step by (or the closest two are apart), and numbers given one by one as
+ * single values are written.
  */
 function defaultLabels(
   kit: GuideKit,
   ticks: number[],
   ticker: PositionScale,
   context: AxisContext,
-  trim: boolean,
-  generated?: Generate,
-): string[] {
+  {
+    shown,
+    whole,
+    count,
+    trim = false,
+    generated,
+  }: {
+    shown: (labels: string[]) => string[];
+    whole: boolean;
+    count: number;
+    trim?: boolean;
+    generated?: Generate | undefined;
+  },
+): Pick<TickPlan, "labels" | "lead"> {
   const { type, zone, locale } = context;
   if (type === "time") {
+    const time = ticker as CalendarScale;
     const interval =
-      generated?.interval ??
-      (generated ? spacing(kit, ticks, ticker) : (ticker as CalendarScale).interval(ticks.length));
-    const contexts = generated ? undefined : (ticker as CalendarScale).tickContexts?.(ticks);
-    return kit.timeTickLabels(ticks, interval, zone, locale, contexts);
+      generated?.interval ?? (generated ? spacing(kit, ticks, ticker) : time.interval(count));
+    const contexts = generated ? undefined : time.tickContexts?.(ticks);
+    // Repeats are judged as written, before the first is written whole.
+    const labels = shown(kit.timeTickLabels(ticks, interval, zone, locale, contexts));
+    if (!whole) return { labels };
+    return {
+      labels: kit.wholeFirst(ticks, labels, interval, zone, locale, contexts),
+      lead: labels.find((label) => label !== ""),
+    };
   }
-  if (generated && !generated.regular) return ticks.map((value) => kit.formatNumber(value, locale));
-  return kit.numberTickLabels(ticks, locale, trim);
+  if (generated && !generated.regular)
+    return { labels: shown(ticks.map((value) => kit.formatNumber(value, locale))) };
+  return { labels: shown(kit.numberTickLabels(ticks, locale, trim)) };
 }
 
 /** The calendar interval nearest the closest two of `ticks`. */

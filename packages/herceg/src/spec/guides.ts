@@ -219,6 +219,14 @@ export interface TickLabelsSpec {
    */
   duplicates?: "hide" | "show";
   /**
+   * On time axes, the first label written whole, with its year and a time
+   * of day's date ("Feb 2024 | Mar | Apr", "Mar 10, 2024, 09:00 | 10:00"),
+   * so the axis says which year and day it shows (true, the default); or
+   * written as the others are (false). Labels a format writes are as it
+   * writes them. @default true
+   */
+  context?: boolean;
+  /**
    * Draw the labels inside the plot, beside their ticks, rather than
    * outside it, taking none of the room outside; rows then advance inward.
    * Flat labels, inside or out, stand at their ticks along the axis as

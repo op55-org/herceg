@@ -54,7 +54,9 @@ write and read holds every chart but those with custom marks.
   exports' reports, and a caption ([what charts leave
   out](docs/guide/data.md#what-charts-leave-out)). [Data](docs/guide/data.md)
 - **Layout and look.** [Small multiples, subplots, and insets](docs/guide/layout.md);
-  [axes and legends](docs/guide/axes-and-legends.md); [field
+  [axes and legends](docs/guide/axes-and-legends.md), whose time axes
+  write their first label whole so they say which year and day they show
+  ([time labels](docs/guide/axes-and-legends.md#time-labels)); [field
   displays](docs/guide/fields.md), which may give a missing category a
   place of its own in every mark (a band, a series, a slice, a spoke, a
   Sankey node, a tree node, a network's group) and in legends' targets;

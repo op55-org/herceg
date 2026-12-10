@@ -537,7 +537,10 @@ class TickLabels:
     labels that would overlap do (``overlap``: ``"show"``, ``"hide"``,
     ``"stagger"``, ``"wrap"``), their ``row`` (0 by the axis line, 1
     beyond), ``priority`` where they overlap, and whether labels repeating
-    the one before them show (``duplicates``). ``inside=True`` draws them
+    the one before them show (``duplicates``). On time axes the first label
+    is written whole, with its year and a time of day's date ("Feb 2024 |
+    Mar | Apr"), so the axis says which year and day it shows;
+    ``context=False`` writes it as the others are. ``inside=True`` draws them
     inside the plot beside their ticks, taking no room outside it. Flat
     labels, inside or out, stand at their ticks along the axis as
     ``style``'s ``tick_label`` aligns them: its ``align`` on x, its
@@ -562,15 +565,18 @@ class TickLabels:
     row: int | None = None
     priority: float | None = None
     duplicates: Literal["hide", "show"] | None = None
+    context: bool | None = None
     inside: bool | None = None
     gap: float | None = None
     ends: TickEnds | None = None
 
     def __post_init__(self) -> None:
-        if self.inside is not None and not isinstance(self.inside, bool):
-            raise ChartError(
-                f"TickLabels inside: expected True or False; received {shown(self.inside)}"
-            )
+        for name in ("context", "inside"):
+            value = getattr(self, name)
+            if value is not None and not isinstance(value, bool):
+                raise ChartError(
+                    f"TickLabels {name}: expected True or False; received {shown(value)}"
+                )
         if self.gap is not None:
             _number(self.gap, "TickLabels gap")
         if self.overlap is not None:

@@ -115,8 +115,10 @@ describe("the outside label column", () => {
       const hours = sceneOf(a6(HOURS)).panels[0]!;
       const last = tickLabels(axisOn(seconds, "bottom")).at(-1)!;
       expect(last.text).toBe("05:39:00.600");
-      // The plot keeps the width it has where no label overhangs.
-      expect(seconds.plot).toEqual(hours.plot);
+      // The plot ends where it does where no label overhangs its end (its
+      // first label, written whole, widens the left margin at each view as
+      // far as that label reaches).
+      expect(right(seconds)).toBe(right(hours));
       // The names stand GAP + 28 px past the plot at both views.
       for (const panel of [seconds, hours]) {
         const names = labelsOf(panel);
@@ -588,13 +590,16 @@ describe("x end tick labels under the labels' track", () => {
     const bare = hidden(undefined);
     expect(tickLabels(axisOn(bare, "bottom")).at(-1)!.text).not.toBe("05:39:00.600");
     expect(axisOn(bare, "bottom")!.ticks.at(-1)).toMatchObject({ label: "" });
-    expect(named.plot).toEqual(sceneOf(a6(HOURS)).panels[0]!.plot);
-    // Tick marks stay with the labels kept and go with those left out.
+    expect(right(named)).toBe(right(sceneOf(a6(HOURS)).panels[0]!));
+    // Tick marks stay with the labels kept and go with those left out. The
+    // first label, written whole, would cross the chart's left edge: it is
+    // written as the others are, which stays inside.
     for (const panel of [named, bare]) {
       const bottom = axisOn(panel, "bottom")!;
-      const labelled = bottom.ticks.filter(({ label }) => label);
+      expect(bottom.ticks[0]!.label).toBe("05:38:59.400");
+      const kept = bottom.ticks.at(-1)!.label ? bottom.ticks : bottom.ticks.slice(0, -1);
       expect(tickMarksOf(bottom).map((mark) => mark.at)).toEqual(
-        labelled.map(({ position }) => Math.round(position)),
+        kept.map(({ position }) => Math.round(position)),
       );
     }
   });
@@ -644,7 +649,7 @@ describe("x end tick labels under the labels' track", () => {
         return made.scene(measure).panels[0]!;
       };
       const panel = scene(SECONDS);
-      expect(panel.plot).toEqual(scene(HOURS).plot);
+      expect(right(panel)).toBe(right(scene(HOURS)));
       for (const name of labelsOf(panel)) expect(name.x).toBeCloseTo(right(panel) + GAP + 28, 6);
       const last = tickLabels(axisOn(panel, "bottom")).at(-1)!;
       expect(last.text).toBe("05:39:00.600");

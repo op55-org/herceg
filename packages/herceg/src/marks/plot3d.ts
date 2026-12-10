@@ -449,7 +449,13 @@ export class Plot3D implements LayoutMark {
         const parts = read().layers.map((layer) => layer.summary());
         const ranges = axes.flatMap((axis) => {
           // The first and last labels written: a log axis leaves some blank.
-          const labels = axis.labels.filter((label) => label);
+          // Times are written whole, as values are, so both ends say their
+          // year and day.
+          const labelled = axis.ticks.filter((_, k) => axis.labels[k]);
+          const labels =
+            axis.type === "time"
+              ? labelled.map((t) => axis.format(t))
+              : axis.labels.filter((label) => label);
           return labels.length
             ? [`${axis.title || axis.name} from ${labels[0]} to ${labels.at(-1)}`]
             : [];

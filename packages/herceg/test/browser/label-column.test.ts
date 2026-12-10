@@ -100,7 +100,7 @@ contractTest(
         for (const name of names) expect(name.x).toBeCloseTo(right + GAP + OFFSET, 6);
         if (view === SECONDS) {
           // The last tick label, as the browser measures it, past the plot
-          // and inside the chart, the plot as wide as at the hours view.
+          // and inside the chart, the plot ending as at the hours view.
           // (How far it reaches under the names depends on the page's
           // fonts; the unit tests place it with a fixed measurer.)
           const bottom = scene.panels[0]!.axes.find(({ side }) => side === "bottom")!;
@@ -137,8 +137,10 @@ contractTest(
           expect(svg(renderToSVG(sized, { measureText: measure }))).toBe(svg(chart.toSVG()));
         }
       }
-      // The plot keeps its width at both views.
-      expect(plots[0]).toEqual(plots[1]);
+      // The plot ends where it does at both views (its first label, written
+      // whole, widens the left margin at each as far as that label reaches).
+      const ends = plots.map(([x, width]) => x! + width!);
+      expect(ends[0]).toBe(ends[1]);
     }
   },
   "stands its offset past the plot at every zoom, the overhanging end label under it, live and in static SVG",
