@@ -93,9 +93,19 @@ describe("export.items", () => {
       const options = { ...config, width: 600, height: 400 };
       const list = () => renderToSVG(options, { report: "items" });
       if (cell.state === "refused") return expectRefused(list, cell);
-      const { output, items } = list();
+      const { output, items, unlisted } = list();
       expect(output.startsWith("<svg")).toBe(true);
-      if (cell.state === "na") return expect(items).toEqual([]);
+      if (cell.state === "na") {
+        expect(items).toEqual([]);
+        const type = options.marks[0]!.spec.type;
+        expect(unlisted).toEqual(
+          ["rule", "region", "text"].includes(type)
+            ? []
+            : [{ panel: "", mark: 0, type, reason: "unsupported-mark" }],
+        );
+        return;
+      }
+      expect(unlisted).toEqual([]);
       expect(items.length, "items listed").toBeGreaterThan(0);
       const mark = options.marks[0]!;
       const nodes = (mark as { nodes?: { length: number } }).nodes;

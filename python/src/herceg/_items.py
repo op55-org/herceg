@@ -54,15 +54,34 @@ class DrawnItem:
     box: Box
 
 
+UnlistedMarkReason = Literal[
+    "crowded-bars", "pixel-sampled", "gpu-points", "unsupported-mark", "unsupported-element"
+]
+
+
+@dataclass(frozen=True)
+class UnlistedMark:
+    """A drawn panel/mark whose items cannot be listed, with its reason."""
+
+    panel: str
+    mark: int
+    mark_id: str | None
+    type: str
+    reason: UnlistedMarkReason
+
+
 @dataclass(frozen=True)
 class SvgItemOutput:
     """An SVG export with ``report="items"``: the SVG as ``output``, what its
     marks left out as ``reports`` (one ``hg.OmissionReport``), and the items it
-    drew as ``items``, by panel, then by mark, then as each mark draws them."""
+    drew as ``items``, by panel, then by mark, then as each mark draws them.
+    ``unlisted`` names drawn panel/marks whose items cannot be listed, with a
+    reason; an empty tuple means the account is complete."""
 
     output: str
     reports: tuple[OmissionReport, ...]
     items: tuple[DrawnItem, ...]
+    unlisted: tuple[UnlistedMark, ...]
 
 
 def item_output_of(written: dict[str, Any]) -> SvgItemOutput:
@@ -71,6 +90,16 @@ def item_output_of(written: dict[str, Any]) -> SvgItemOutput:
         written["output"],
         tuple(report_of(report) for report in written["reports"]),
         tuple(_item(item) for item in written["items"]),
+        tuple(
+            UnlistedMark(
+                panel=mark["panel"],
+                mark=mark["mark"],
+                mark_id=mark.get("markId"),
+                type=mark["type"],
+                reason=mark["reason"],
+            )
+            for mark in written["unlisted"]
+        ),
     )
 
 

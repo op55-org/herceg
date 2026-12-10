@@ -68,8 +68,21 @@ the model to a writer.
   from `itemPositions` (`model/provenance.ts`), which clicks keep by
   identity, so an item is named as a click on it is. The resolver reads
   rows by name through an index built once per field (`indexed`), and the
-  budgets (5,000 items, 50,000 rows) refuse the whole export. It loads
-  with the SVG writer, never with mounted charts.
+  budgets (5,000 items, 50,000 row references) refuse the whole export.
+  Each drawn panel/mark is classified before adding any items: crowded
+  bars (including mixed crowded and separated runs in that panel),
+  pixel-sampled points, GPU point clouds, unsupported histogram elements,
+  and unsupported mark types are named in `unlisted` instead. Its entries
+  carry `panel`, `mark`, optional `markId`, `type`, and a distinct reason
+  (`crowded-bars`, `pixel-sampled`, `gpu-points`, `unsupported-element`, or
+  `unsupported-mark`). Joined map and 3D records name each drawn layer.
+  Other panels and marks remain listed; 2D histogram cells and hexbins
+  retain their aggregate identities and contributor rows. Unlisted marks
+  spend neither budget; hidden marks and annotations have no entry.
+  `SvgItemOutput` always has `unlisted`, empty for a complete account;
+  data omissions stay in `reports`. Python decodes it as a tuple of
+  `UnlistedMark` with `mark_id`. This reader loads with the SVG writer,
+  never with mounted charts, and adds no mounted per-row index.
 - The root has `role="img"`, `<title>`, and `<desc>` with the generated
   summary.
 - Python renders SVG with the same DOM-free renderer in an embedded V8

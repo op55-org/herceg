@@ -22,7 +22,12 @@ export type { Fonts } from "./fonts/registry.ts";
 export type { MarkOmissions, Omission, OmissionReport } from "./model/omissions.ts";
 export type { PdfExportOptions, PdfPageOptions } from "./pdf.ts";
 export type { ReportedOutput } from "./render/export-scene.ts";
-export type { DrawnItem, DrawnItemKind } from "./render/items.ts";
+export type {
+  DrawnItem,
+  DrawnItemKind,
+  UnlistedMark,
+  UnlistedMarkReason,
+} from "./render/items.ts";
 export type { ChartSnapshot, SnapshotOptions } from "./render/snapshot.ts";
 export type { SvgItemOutput, SvgSettings } from "./render/static.ts";
 export { ChartError, type ChartErrorInfo, errorInfo } from "./spec/errors.ts";

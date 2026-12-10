@@ -2,6 +2,8 @@
 line or area observation, sector, and stage, with what a click on it carries
 in a browser, as the engine reads them of the scene the SVG writes."""
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 import herceg as hg
@@ -21,6 +23,7 @@ def test_lists_each_bar_with_what_a_click_carries():
     assert isinstance(written, hg.SvgItemOutput)
     assert written.output.startswith("<svg")
     assert len(written.reports) == 1
+    assert written.unlisted == ()
     first, second = written.items
     assert first == hg.DrawnItem(
         mark=0,
@@ -73,18 +76,75 @@ def test_lists_a_pies_sectors_with_their_rows():
     ]
 
 
-def test_refuses_what_it_does_not_list_in_pythons_names():
+@pytest.mark.contract("export.svg.items.unlisted.python")
+def test_names_unlisted_marks_beside_listed_items():
     latency = {"region": ["N", "N", "S"], "ms": [1.0, 2.0, 3.0]}
-    chart = hg.Chart(latency, width=300, height=200).violin(x="region", y="ms")
-    with pytest.raises(hg.ChartError) as refused:
-        chart.to_svg(report="items")
-    assert str(refused.value) == (
-        'to_svg report: "items" lists bars, points, lines, areas, pies, donuts, funnels, '
-        "treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal "
-        'bins, and box plots, and not yet marks[0] (violin); export without report="items", '
-        "or with that mark in a chart of its own"
+    written = (
+        hg.Chart(latency, width=300, height=200)
+        .point(x="region", y="ms")
+        .violin(x="region", y="ms", id="distribution")
+        .rule(y=1)
+        .to_svg(report="items")
     )
-    assert refused.value.code == "unsupported"
+    assert len(written.items) == 3
+    assert written.unlisted == (
+        hg.UnlistedMark(
+            panel="", mark=1, mark_id="distribution", type="violin", reason="unsupported-mark"
+        ),
+    )
+    for element in ("step", "poly"):
+        written = (
+            hg.Chart(latency, width=300, height=200)
+            .histogram(x="ms", element=element)
+            .to_svg(report="items")
+        )
+        assert written.items == ()
+        assert written.unlisted == (
+            hg.UnlistedMark("", 0, None, "histogram", "unsupported-element"),
+        )
+
+
+def test_novis_crowded_bars_and_a_line():
+    days = [datetime(2020, 1, 1, tzinfo=UTC) + timedelta(days=i) for i in range(2000)]
+    data = {"at": days, "v": [(i % 7) + 1 for i in range(2000)]}
+    chart = hg.Chart(data, width=400, height=200).bar(x="at", y="v")
+    written = chart.to_svg(report="items")
+    assert written.items == ()
+    assert written.unlisted == (hg.UnlistedMark("", 0, None, "bar", "crowded-bars"),)
+    mixed = chart.line(x="at", y="v", id="trend").to_svg(report="items")
+    assert mixed.unlisted == written.unlisted
+    assert len(mixed.items) == 2000
+    assert all(item.mark == 1 and item.kind == "observation" for item in mixed.items)
+
+
+def test_lists_a_bar_marks_sparse_facet_only():
+    x = [i / 1000 for i in range(1000)] + [10, 20, 30]
+    data = {"x": x, "v": [1] * len(x), "region": ["dense"] * 1000 + ["sparse"] * 3}
+    written = (
+        hg.Chart(data, width=600, height=200, facet="region")
+        .bar(x="x", y="v", id="bars")
+        .to_svg(report="items")
+    )
+    assert written.unlisted == (hg.UnlistedMark("dense", 0, "bars", "bar", "crowded-bars"),)
+    assert [(item.panel, item.row, item.rows) for item in written.items] == [
+        ("sparse", 1000, (1000,)),
+        ("sparse", 1001, (1001,)),
+        ("sparse", 1002, (1002,)),
+    ]
+
+
+def test_pixel_sampled_points_and_hidden_marks():
+    data = {"x": [1, 1, 2], "y": [1, 1, 2]}
+    chart = hg.Chart(data, width=300, height=200).point(x="x", y="y", sampling="pixel", id="dots")
+    written = chart.to_svg(report="items")
+    assert written.items == ()
+    assert written.unlisted == (hg.UnlistedMark("", 0, "dots", "point", "pixel-sampled"),)
+    hidden = (
+        hg.Chart(data, width=300, height=200, visibility=['{"mark":"dots"}'])
+        .point(x="x", y="y", sampling="pixel", id="dots")
+        .to_svg(report="items")
+    )
+    assert hidden.items == () and hidden.unlisted == ()
 
 
 def test_lists_cells_and_box_plot_groups_with_their_rows():
@@ -106,6 +166,14 @@ def test_refuses_more_than_its_budget():
     many = {"x": [float(i) for i in range(5001)], "y": [0.0] * 5001}
     with pytest.raises(hg.ChartError, match="lists at most 5000 items"):
         hg.Chart(many, width=300, height=200).point(x="x", y="y").to_svg(report="items")
+
+
+def test_refuses_more_than_its_row_budget():
+    data = {"region": ["N"] * 50001, "amount": [1] * 50001}
+    with pytest.raises(hg.ChartError, match="lists at most 50000 rows of items"):
+        hg.Chart(data, width=300, height=200).pie(category="region", value="amount").to_svg(
+            report="items"
+        )
 
 
 def test_is_svg_exports_alone():

@@ -48,8 +48,9 @@ the generated [capability matrix](../capabilities.md).
 - **Items of an SVG export** (`report: "items"`) list lines, areas, bars,
   points, histograms, 2D histograms, hexbins, box plots, heatmaps, pies,
   funnels, treemaps, sunbursts, Sankey diagrams, and networks; other marks,
-  bars crowded into columns, and points sampled by pixel are refused, and
-  annotations list none. [Export](export.md#what-an-svg-export-drew)
+  bars crowded into columns, pixel-sampled points, and GPU point clouds
+  are named in `unlisted` with a reason while the other marks stay listed.
+  Annotations list none and have no `unlisted` entry. [Export](export.md#what-an-svg-export-drew)
 - **Facets.** Custom marks without series repeat in every panel instead
   of splitting; dendrograms repeat
   (`facet: "repeat"`); 3D facets are refused (use subplots).

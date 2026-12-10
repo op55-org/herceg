@@ -1990,7 +1990,11 @@ class Chart:
         its box. It lists bars, points, lines, areas, pies, donuts, funnels,
         trees, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins,
         and box plots, at most 5,000 items standing for at most 50,000 rows;
-        charts with other marks, or more, are refused.
+        more are refused. ``.unlisted`` is a tuple of ``hg.UnlistedMark``
+        naming each panel/mark whose items cannot be listed (crowded bars,
+        sampled or GPU points, unsupported marks or histogram elements), with
+        a reason. It is empty for a complete account. Annotations and hidden
+        marks have no entry; unlisted marks consume neither budget.
         """
         return _render.svg(
             *self.to_spec(),

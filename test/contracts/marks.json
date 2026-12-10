@@ -1382,21 +1382,11 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.items": {
-          "error": {
-            "code": "unsupported",
-            "path": "report",
-            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (boxen); export without report: \"items\", or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
-            "proofs": ["boxen.export.svg"]
-          }
         }
       },
       "na": {
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
+        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
       }
     },
     "violin": {
@@ -1543,21 +1533,11 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.items": {
-          "error": {
-            "code": "unsupported",
-            "path": "report",
-            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (violin); export without report: \"items\", or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
-            "proofs": ["violin.export.svg"]
-          }
         }
       },
       "na": {
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
+        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
       }
     },
     "rug": {
@@ -1687,21 +1667,11 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.items": {
-          "error": {
-            "code": "unsupported",
-            "path": "report",
-            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (rug); export without report: \"items\", or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
-            "proofs": ["rug.export.svg"]
-          }
         }
       },
       "na": {
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
+        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
       }
     },
     "errorbar": {
@@ -1801,21 +1771,11 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.items": {
-          "error": {
-            "code": "unsupported",
-            "path": "report",
-            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (errorbar); export without report: \"items\", or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
-            "proofs": ["errorbar.export.svg"]
-          }
         }
       },
       "na": {
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
+        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
       }
     },
     "candlestick": {
@@ -1900,23 +1860,13 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.items": {
-          "error": {
-            "code": "unsupported",
-            "path": "report",
-            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (candlestick); export without report: \"items\", or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
-            "proofs": ["candlestick.export.svg"]
-          }
         }
       },
       "na": {
         "legend.categorical": "Candlesticks color by rise and fall, not by a category.",
         "legend.colorbar": "Candlesticks color by rise and fall (rise, fall), of no field.",
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
+        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
       }
     },
     "waterfall": {
@@ -1999,17 +1949,6 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.items": {
-          "error": {
-            "code": "unsupported",
-            "path": "report",
-            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (waterfall); export without report: \"items\", or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
-            "proofs": ["waterfall.export.svg"]
-          }
         }
       },
       "na": {
@@ -2017,7 +1956,8 @@
         "legend.toggle": "Its key explains its colors: hiding a direction would misstate the balance carried, so the key hides nothing.",
         "legend.panel-toggle": "Its key explains its colors: hiding a direction would misstate the balance carried, so the key hides nothing.",
         "legend.colorbar": "Waterfalls color their steps by direction (rise, fall, totalColor), of no field.",
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
+        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
       }
     },
     "waterfall-y": {
@@ -2100,17 +2040,6 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.items": {
-          "error": {
-            "code": "unsupported",
-            "path": "report",
-            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (waterfall); export without report: \"items\", or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
-            "proofs": ["waterfall-y.export.svg"]
-          }
         }
       },
       "na": {
@@ -2118,7 +2047,8 @@
         "legend.toggle": "Its key explains its colors: hiding a direction would misstate the balance carried, so the key hides nothing.",
         "legend.panel-toggle": "Its key explains its colors: hiding a direction would misstate the balance carried, so the key hides nothing.",
         "legend.colorbar": "Waterfalls color their steps by direction (rise, fall, totalColor), of no field.",
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
+        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
       }
     },
     "heatmap": {
@@ -2438,24 +2368,14 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.items": {
-          "error": {
-            "code": "unsupported",
-            "path": "report",
-            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (contour); export without report: \"items\", or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
-            "proofs": ["contour.export.svg"]
-          }
         }
       },
       "na": {
         "legend.categorical": "Contours color their bands by value, on a continuous scale: a colorbar shows it.",
         "legend.toggle": "Contours color their bands by value, on a continuous scale: their colorbar hides nothing.",
         "legend.panel-toggle": "Contours color their bands by value, on a continuous scale: their colorbar hides nothing.",
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
+        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
       }
     },
     "dendrogram": {
@@ -2624,17 +2544,6 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.items": {
-          "error": {
-            "code": "unsupported",
-            "path": "report",
-            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (dendrogram); export without report: \"items\", or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
-            "proofs": ["dendrogram.export.svg"]
-          }
         }
       },
       "na": {
@@ -2649,7 +2558,8 @@
         "reading.fields": "A dendrogram's merges are not rows of its table: it reads nothing under the pointer or with the arrow keys, and its description says what it shows.",
         "events.pin": "A dendrogram's merges are not rows of its table: the tooltip reads nothing of them, so a click on one pins nothing.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
-        "selection.series": "A dendrogram's merges belong to no series: with interaction.select \"series\", a click on one selects nothing."
+        "selection.series": "A dendrogram's merges belong to no series: with interaction.select \"series\", a click on one selects nothing.",
+        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
       }
     },
     "rule": {
@@ -3510,21 +3420,11 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.items": {
-          "error": {
-            "code": "unsupported",
-            "path": "report",
-            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (segment); export without report: \"items\", or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
-            "proofs": ["segment.export.svg"]
-          }
         }
       },
       "na": {
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
+        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
       }
     },
     "custom": {
@@ -3612,17 +3512,6 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.items": {
-          "error": {
-            "code": "unsupported",
-            "path": "report",
-            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (custom); export without report: \"items\", or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
-            "proofs": ["custom.export.svg"]
-          }
         }
       },
       "na": {
@@ -3630,7 +3519,8 @@
         "integration.widget": "It is a TypeScript function: a spec sent from Python cannot hold it.",
         "integration.streamlit": "It is a TypeScript function: a spec sent from Python cannot hold it.",
         "integration.web": "It is a TypeScript function: a spec sent from Python cannot hold it.",
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
+        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
       }
     },
     "pie": {
@@ -4595,17 +4485,6 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.items": {
-          "error": {
-            "code": "unsupported",
-            "path": "report",
-            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (gauge); export without report: \"items\", or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
-            "proofs": ["gauge.export.svg"]
-          }
         }
       },
       "na": {
@@ -4614,7 +4493,8 @@
         "legend.toggle": "A gauge draws one value, listed in no legend.",
         "legend.panel-toggle": "A gauge draws one value, listed in no legend.",
         "lifecycle.view-animation": "It has no axes or view of its own to move.",
-        "selection.series": "Its items are laid out, not drawn in series: with interaction.select \"series\", a click on one selects nothing."
+        "selection.series": "Its items are laid out, not drawn in series: with interaction.select \"series\", a click on one selects nothing.",
+        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
       }
     },
     "funnel": {
@@ -5131,22 +5011,12 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.items": {
-          "error": {
-            "code": "unsupported",
-            "path": "report",
-            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (radar); export without report: \"items\", or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
-            "proofs": ["radar.export.svg"]
-          }
         }
       },
       "na": {
         "lifecycle.view-animation": "It has no axes or view of its own to move.",
-        "selection.series": "Its items are laid out, not drawn in series: with interaction.select \"series\", a click on one selects nothing."
+        "selection.series": "Its items are laid out, not drawn in series: with interaction.select \"series\", a click on one selects nothing.",
+        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
       }
     },
     "sankey": {
@@ -5813,23 +5683,13 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.items": {
-          "error": {
-            "code": "unsupported",
-            "path": "report",
-            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (geoshape); export without report: \"items\", or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
-            "proofs": ["geoshape.export.svg"]
-          }
         }
       },
       "na": {
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
         "events.pin": "A map's regions pin nothing: the tooltip reads them under the pointer, but a click on one does not pin it.",
-        "selection.series": "A map's items name no series: with interaction.select \"series\", a click on one selects nothing."
+        "selection.series": "A map's items name no series: with interaction.select \"series\", a click on one selects nothing.",
+        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
       }
     },
     "geopoint": {
@@ -6034,23 +5894,13 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.items": {
-          "error": {
-            "code": "unsupported",
-            "path": "report",
-            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (geopoint); export without report: \"items\", or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
-            "proofs": ["geopoint.export.svg"]
-          }
         }
       },
       "na": {
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
         "events.pin": "A map's points pin nothing: the tooltip reads them under the pointer, but a click on one does not pin it.",
-        "selection.series": "A map's items name no series: with interaction.select \"series\", a click on one selects nothing."
+        "selection.series": "A map's items name no series: with interaction.select \"series\", a click on one selects nothing.",
+        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
       }
     },
     "point3d": {
@@ -6314,24 +6164,14 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.items": {
-          "error": {
-            "code": "unsupported",
-            "path": "report",
-            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (point3d); export without report: \"items\", or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
-            "proofs": ["point3d.export.svg"]
-          }
         }
       },
       "na": {
         "lifecycle.view-animation": "Its view is its camera, which gestures turn and magnify at once; it has no axes to set a view on.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
         "events.pin": "3D points pin nothing: the tooltip reads them under the pointer, but a click on one does not pin it.",
-        "selection.series": "3D items name no series, though the mark draws them by series: with interaction.select \"series\", a click on one selects nothing."
+        "selection.series": "3D items name no series, though the mark draws them by series: with interaction.select \"series\", a click on one selects nothing.",
+        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
       }
     },
     "line3d": {
@@ -6605,24 +6445,14 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.items": {
-          "error": {
-            "code": "unsupported",
-            "path": "report",
-            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (line3d); export without report: \"items\", or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
-            "proofs": ["line3d.export.svg"]
-          }
         }
       },
       "na": {
         "lifecycle.view-animation": "Its view is its camera, which gestures turn and magnify at once; it has no axes to set a view on.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
         "events.pin": "3D lines' points pin nothing: the tooltip reads them under the pointer, but a click on one does not pin it.",
-        "selection.series": "3D items name no series, though the mark draws them by series: with interaction.select \"series\", a click on one selects nothing."
+        "selection.series": "3D items name no series, though the mark draws them by series: with interaction.select \"series\", a click on one selects nothing.",
+        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
       }
     },
     "surface": {
@@ -6884,17 +6714,6 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.items": {
-          "error": {
-            "code": "unsupported",
-            "path": "report",
-            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (surface); export without report: \"items\", or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
-            "proofs": ["surface.export.svg"]
-          }
         }
       },
       "na": {
@@ -6903,7 +6722,8 @@
         "legend.panel-toggle": "A surface colors by height, on a continuous scale: its colorbar hides nothing.",
         "lifecycle.view-animation": "Its view is its camera, which gestures turn and magnify at once; it has no axes to set a view on.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
-        "selection.series": "Its items are laid out, not drawn in series: with interaction.select \"series\", a click on one selects nothing."
+        "selection.series": "Its items are laid out, not drawn in series: with interaction.select \"series\", a click on one selects nothing.",
+        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
       }
     }
   },

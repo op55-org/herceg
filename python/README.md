@@ -100,6 +100,8 @@ state = hst.chart(chart, key="latency", on_select="rerun")
   native tooltips, up to 5,000 targets; `to_svg(report="items")` lists the
   bars, points, observations, sectors, nodes, cells, bins, and boxes it
   drew, each with the key, series, rows, and box a click on it carries.
+  Its `.unlisted` tuple of `hg.UnlistedMark` names marks it cannot list in
+  each panel, with a reason (such as `"crowded-bars"`); empty means complete.
 - **Errors** are `hg.ChartError`, raised as early as Python can check,
   naming the option and what was meant.
 - **Specs** are the portable chart format the TypeScript library loads;
