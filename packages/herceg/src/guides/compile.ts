@@ -5,16 +5,18 @@
 // configuration; static output imports it.
 
 import { formed, intlOptions } from "../format/patterns.ts";
+import type { Mark } from "../marks/mark.ts";
 import type { AxisContext } from "../model/axis.ts";
 import type { CompiledAxes, CompiledGuides, GuideCompiler, GuideKit } from "../model/guides.ts";
 import type { ChartConfig } from "../model/model.ts";
 import type { ScaleName } from "../model/scales.ts";
 import type { AxisTitleSpec } from "../spec/encoding.ts";
 import { compiledAxes, listedAxes } from "./axes.ts";
+import { rowsOrder } from "./band-order.ts";
 import { layCaption } from "./caption.ts";
 import type { GuideFields } from "./fields.ts";
 import { compiledLegends, plannedLegends } from "./legends.ts";
-import type { Format } from "./options.ts";
+import type { AxisOptions, Format } from "./options.ts";
 import { axisPadding } from "./padding.ts";
 import { type PaintPlan, planPanels } from "./paint.ts";
 import { ownScales } from "./positions.ts";
@@ -67,8 +69,23 @@ function checkSettings(kit: GuideKit, config: ChartConfig): void {
       malformed(`${path}.grid.zIndex`, "a finite number", z);
   };
   for (const [path, settings] of axes) {
-    const { grid, padding } = (settings ?? {}) as { grid?: unknown; padding?: unknown };
+    const { grid, padding, order, domain, type } = (settings ?? {}) as Record<string, unknown>;
     checkGrid(grid, path);
+    // The band order is a list or the rows', of categories.
+    if (order !== undefined) {
+      if (order !== "rows") malformed(`${path}.order`, '"rows"', order);
+      const problem =
+        domain !== undefined
+          ? '"rows" orders bands by the rows, and domain lists them; give one'
+          : type !== undefined &&
+            `orders bands of categories, and a ${JSON.stringify(type)} axis has none; drop order`;
+      if (problem)
+        throw new kit.ChartError({
+          code: "invalid-option",
+          path: `${path}.order`,
+          message: `chart ${path}.order: ${problem}`,
+        });
+    }
     if (typeof padding === "number") {
       if (!(padding >= 0 && padding < 0.5))
         malformed(`${path}.padding`, "a share of the domain from 0 up to 0.5, not 0.5", padding);
@@ -82,6 +99,40 @@ function checkSettings(kit: GuideKit, config: ChartConfig): void {
         padding,
       );
   }
+  // Waterfalls walk before panel bands are placed (facet.ts), so their
+  // balances cannot follow an order a panel chooses for itself.
+  const layout = config.facet ?? config.panels;
+  if (layout)
+    for (const mark of config.marks) {
+      if (mark.spec.type !== "waterfall") continue;
+      const axis = (mark as Mark).tooltip;
+      if (axis !== "x" && axis !== "y") continue;
+      if (
+        (mark as Mark).channelKind(axis) !== "category" ||
+        layout.scopes(config)[axis] === "chart"
+      )
+        continue;
+      const chart = config[axis];
+      const scale = config.scales?.[axis] as { order?: unknown } | undefined;
+      const path = scale?.order !== undefined ? `scales.${axis}` : axis;
+      const check = (order: unknown, at: string) => {
+        if (order === "rows")
+          throw new kit.ChartError({
+            code: "unsupported",
+            path: `${at}.order`,
+            message: `chart ${at}.order: a waterfall's balances run in the chart's band order; use scope: "chart" or no order`,
+          });
+      };
+      if (!config.panels) check(chart?.order, path);
+      else
+        config.panels.declared.forEach((panel, i) => {
+          if (mark.spec.panel !== panel.id && mark.spec.panel !== "*") return;
+          const own = panel[axis];
+          if (own?.order !== undefined || own?.domain !== undefined)
+            check(own.order, `panels[${i}].${axis}`);
+          else check(chart?.order, path);
+        });
+    }
   config.guides?.forEach((guide, i) => {
     if (guide.type === "legend") return;
     if (guide.type === "axis") {
@@ -204,10 +255,24 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
       : undefined;
   };
   const legends = plannedLegends(kit, read);
-  const context = (asked: AxisContext, scale: string): AxisContext => {
+  const sourceOf = (scale: string, panel: number | undefined): AxisSource | undefined => {
+    const panels = config.panels;
+    return panels && panel !== undefined
+      ? { path: `${panels.path(panel)}.${scale}`, spec: panels.list[panel]?.[scale as ScaleName] }
+      : undefined;
+  };
+  const context = (asked: AxisContext, scale: string, panel?: number): AxisContext => {
     const context = fields ? fields.axis(asked, scale, paths) : asked;
     const spec = context.spec;
     if (!spec) return context;
+    if (spec.order !== undefined && context.type !== "band") {
+      const where = settingPath(config, scale, "order", sourceOf(scale, panel));
+      throw new kit.ChartError({
+        code: "invalid-option",
+        path: where,
+        message: `chart ${where}: the axis shows numbers or times; drop order`,
+      });
+    }
     const { ticks, format, tooltipFormat } = spec;
     // The model reads a count of ticks; the compiler plans the other forms.
     const count = countOf(ticks);
@@ -220,7 +285,8 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
     const policy = context.type === "band" ? undefined : policyOf(scale);
     // Padding given replaces the room marks ask for.
     const given = spec.padding === "auto" ? undefined : spec.padding;
-    const where = given === undefined ? "" : paddingPath(config, scale, given);
+    const where =
+      given === undefined ? "" : settingPath(config, scale, "padding", sourceOf(scale, panel));
     if (given !== undefined && context.type === "band")
       throw new kit.ChartError({
         code: "invalid-option",
@@ -302,6 +368,7 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
     context,
     categories: (axis, keys, labels) => fields?.categories(axis, keys, labels),
     values: (field, values) => fields?.values(field, values),
+    rowsOrder,
   };
 }
 
@@ -326,19 +393,28 @@ function titled(config: ChartConfig, fields: GuideFields | undefined): ChartConf
   return read;
 }
 
+interface AxisSource {
+  readonly path: string;
+  readonly spec: AxisOptions | undefined;
+}
+
 /**
- * Where padding `given` on scale `scale` is set, for messages: a subplot's
- * settings, the scale's in `scales`, or the short form's, which the model
- * merges `scales` into (equal shares are told apart by where they are
- * found first).
+ * Where setting `key` of scale `scale` is set, for messages: a
+ * subplot's settings, the scale's in `scales`, or the short form's, which
+ * the model merges `scales` into. The active subplot's unmerged settings
+ * distinguish its own settings from those inherited from the chart.
  */
-function paddingPath(config: ChartConfig, scale: string, given: unknown): string {
-  const of = (settings: unknown) => (settings as { padding?: unknown } | undefined)?.padding;
-  const panel = config.panels?.declared.findIndex((p) => of(p[scale as ScaleName]) === given) ?? -1;
-  if (SCALES.includes(scale as ScaleName) && panel >= 0) return `panels[${panel}].${scale}.padding`;
-  return of(config.scales?.[scale]) === given || !SCALES.includes(scale as ScaleName)
-    ? `${scalePath(scale)}.padding`
-    : `${scale}.padding`;
+function settingPath(
+  config: ChartConfig,
+  scale: string,
+  key: "padding" | "order",
+  source?: AxisSource,
+): string {
+  const of = (settings: unknown) => (settings as Record<string, unknown> | undefined)?.[key];
+  if (source && of(source.spec) !== undefined) return `${source.path}.${key}`;
+  return of(config.scales?.[scale]) !== undefined || !SCALES.includes(scale as ScaleName)
+    ? `${scalePath(scale)}.${key}`
+    : `${scale}.${key}`;
 }
 
 /** Where scale `name` is set: `scales.name`, or of an odd name `scales["p.99"]`. */

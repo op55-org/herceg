@@ -556,7 +556,7 @@ describe("scales", () => {
     const x = { scope: "chart" } as const;
     expect(() => build({ panels: subplots(() => formats[0]!), marks, x })).not.toThrow();
     expect(() => build({ panels: subplots((i) => formats[i]!), marks, x })).toThrow(
-      /panels\[1\]\.x: shares an x scale with others but differs in type, domain, zero, nice, ticks, format/,
+      /panels\[1\]\.x: shares an x scale with others but differs in type, domain, order, zero, nice, ticks, format/,
     );
   });
 });

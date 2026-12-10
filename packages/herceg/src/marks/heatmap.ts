@@ -1888,10 +1888,13 @@ function sameInputs(a: readonly unknown[], b: readonly unknown[]): boolean {
 
 /**
  * How many chart bands an axis of `count` bands reaches, from the first:
- * past its last, which a panel's own categories place last.
+ * past the greatest a panel's own categories place (the last, but in rows' order).
  */
 function lastBand(places: BandPlaces | undefined, count: number): number {
-  return places && count > 0 ? places.band(count - 1) + 1 : count;
+  if (!places) return count;
+  let last = 0;
+  for (let place = 0; place < count; place++) last = Math.max(last, places.band(place) + 1);
+  return last;
 }
 
 /**

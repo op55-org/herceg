@@ -31,7 +31,7 @@ import { region } from "../../src/marks/region.ts";
 import { rug } from "../../src/marks/rug.ts";
 import { rule } from "../../src/marks/rule.ts";
 import type { Series } from "../../src/marks/series.ts";
-import { rowOf, yExtent } from "../../src/marks/series.ts";
+import { placeAt, rowOf, yExtent } from "../../src/marks/series.ts";
 import { text } from "../../src/marks/text.ts";
 import { traceBand } from "../../src/marks/trace.ts";
 import { violin } from "../../src/marks/violin.ts";
@@ -73,7 +73,7 @@ function sceneOf(model: ChartModel) {
 }
 
 /** What primitives draw, read with the chart's code as a picker reads it. */
-const { partOf } = partReader({ rowOf });
+const { partOf } = partReader({ rowOf, placeAt });
 
 /** The marks of the chart each record was drawn by, by key, for `partOf`. */
 const owners = new WeakMap<DrawnMark, Mark>();

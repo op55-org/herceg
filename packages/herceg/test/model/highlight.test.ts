@@ -3,6 +3,7 @@ import { type ColumnInput, time } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { compileExpression, type Expression } from "../../src/data/expression.ts";
 import { RowSet } from "../../src/data/row-set.ts";
+import { rowView } from "../../src/data/row-view.ts";
 import {
   type DataSelection,
   type SelectionStore,
@@ -538,6 +539,53 @@ describe("highlighting", () => {
     const [d, f] = [panel.y.map(0), panel.y.map(2)];
     const whole = clipSpan(panel.plot.x, Math.min(d, f), panel.plot.width, Math.abs(f - d));
     expect(lit.draw.svg(lit, { theme: scene.theme, encodeRaster: undefined })).toContain(whole);
+  });
+
+  it("finds runs through a panel's bands in its own order, as its lines run", () => {
+    // The second panel places its bands a, c, b (its rows' order); the
+    // chart's are b, a, c. Its rows at a and b are not neighbors there.
+    const source = table({
+      region: ["east", "east", "east", "west", "west", "west"],
+      name: ["a", "b", "c", "a", "b", "c"],
+      value: [1, 6, 2, 5, 3, 4],
+    });
+    const byValue = rowView(source, { sort: [{ field: "value", order: "descending" }] });
+    const mark = line(byValue, { x: "name", y: "value" });
+    const store = selectionStore(source);
+    const highlighter = channelHighlighter([{ table: source, store, channel: "focus" }]);
+    const model = new ChartModel(
+      {
+        marks: [mark],
+        facet: facet("region"),
+        x: { order: "rows", scope: "panel" },
+        locale: "en-US",
+        timeZone: "UTC",
+      },
+      undefined,
+      staticCompilers(),
+    );
+    model.setSize(600, 400, 1);
+    model.highlight = (m, series, frame, key) =>
+      highlighter.geometry(m, series, frame, key) ?? m.geometry(series, frame, key);
+    const runOf = (rows: number[]) => {
+      store.set("focus", selectRows(new RowSet(source).addAll(rows)));
+      const scene = model.scene(estimateText);
+      const drawn = scene.panels[1]!.marks;
+      const svg = renderSvg(scene, {});
+      const cap = scene.theme.style.line.strokeWidth / 2;
+      return { dots: ofKind<PointGeometry>(drawn, "point")[0]?.count ?? 0, svg, cap };
+    };
+    // a and b: two rows alone, drawn as dots, with no span between them.
+    const apart = runOf([3, 4]);
+    const panel = model.panels()[1]!;
+    expect(panel.x.categories).toEqual(["a", "c", "b"]);
+    const at = (name: string) => panel.x.map(panel.x.categories!.indexOf(name));
+    expect(apart.dots).toBe(2);
+    expect(apart.svg).not.toContain(clipSpan(at("a"), panel.plot.y, at("b") - at("a")));
+    // c and b: one run, from c to b and over the cap that ends the line there.
+    const run = runOf([4, 5]);
+    expect(run.dots).toBe(0);
+    expect(run.svg).toContain(clipSpan(at("c"), panel.plot.y, at("b") - at("c") + run.cap));
   });
 
   it("keeps a dodged line's slot when its selected rows are drawn over it", () => {

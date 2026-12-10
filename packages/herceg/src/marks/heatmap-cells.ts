@@ -455,14 +455,19 @@ export function stepCell(
       [ra, rb, rc] = [a, b, c];
     }
   };
+  // Places in the chart's order leave cells where the index has them; a
+  // panel's bands in an order of their own (the rows') are found by place.
+  const [xOrdered, yOrdered] = [xPlaces?.ascending !== false, yPlaces?.ascending !== false];
   if (position < 0) {
     // Entering the grid: its top left cell, which places, kept in the
     // chart's order, leave where the index has it; else the first stop in
     // reading order, top row first, left to right.
-    const cell = index.corner(up > 0, right < 0);
-    if (cell < 0 || !stops || stops(cell)) return cell < 0 ? undefined : cell;
+    const cell = xOrdered && yOrdered ? index.corner(up > 0, right < 0) : -1;
+    if (xOrdered && yOrdered && (cell < 0 || !stops || stops(cell)))
+      return cell < 0 ? undefined : cell;
     index.forEachCell((cb, rb, k) => {
-      if (stops(k)) consider(k, -placeOf(yPlaces, rb) * up, placeOf(xPlaces, cb) * right);
+      const [c, r] = [placeOf(xPlaces, cb), placeOf(yPlaces, rb)];
+      if (c >= 0 && r >= 0 && (!stops || stops(k))) consider(k, -up * r, right * c);
     });
     return best < 0 ? undefined : best;
   }
@@ -475,7 +480,7 @@ export function stepCell(
   // while there is one near; jumps and steps off the end scan the cells.
   if (steps !== Number.POSITIVE_INFINITY) {
     if (along) {
-      const near = index.beside(xs[row]!, ys[row]!, ahead > 0);
+      const near = xOrdered ? index.beside(xs[row]!, ys[row]!, ahead > 0) : -1;
       if (near >= 0 && (!stops || stops(near))) return near;
     } else {
       for (let j = 1; j <= LOOKUPS && line + j * ahead >= 0; j++) {

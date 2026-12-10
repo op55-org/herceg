@@ -59,10 +59,12 @@ write and read holds every chart but those with custom marks.
 - **Layout and look.** [Small multiples, subplots, and insets](docs/guide/layout.md);
   [alignment groups](docs/guide/layout.md#alignment-groups), which line up
   separate charts' plots;
-  [axes and legends](docs/guide/axes-and-legends.md), whose time axes
-  write their first label whole so they say which year and day they show
-  ([time labels](docs/guide/axes-and-legends.md#time-labels)); chart titles
-  that wrap to the chart's width in at most `maxLines` lines ([titles and
+  [axes and legends](docs/guide/axes-and-legends.md), whose category bands
+  take a listed order or the rows' (`order: "rows"`, so bars over a view
+  sorted by value are ranked) and whose time axes write their first label
+  whole so they say which year and day they show ([time
+  labels](docs/guide/axes-and-legends.md#time-labels)); chart titles that
+  wrap to the chart's width in at most `maxLines` lines ([titles and
   padding](docs/guide/axes-and-legends.md#titles-and-padding)); [field
   displays](docs/guide/fields.md), which may give a missing category a
   place of its own in every mark (a band, a series, a slice, a spoke, a

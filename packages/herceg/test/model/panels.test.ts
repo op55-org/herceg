@@ -141,7 +141,7 @@ describe("panels", () => {
         ]),
       }),
     ).toThrow(
-      "panels[1].y: shares a y scale with others but differs in type, domain, zero, nice, ticks, format, or tooltipFormat; match them",
+      "panels[1].y: shares a y scale with others but differs in type, domain, order, zero, nice, ticks, format, or tooltipFormat; match them",
     );
   });
 

@@ -172,6 +172,10 @@ createChart(element, { legend: { room: "auto" }, marks: [] });
 createChart(element, { x: { domain: [0, 10] }, y: { domain: ["low", "mid", "high"] }, marks: [] });
 // @ts-expect-error a domain is ends or names, not a mix
 createChart(element, { x: { domain: ["low", 10] }, marks: [] });
+// Or the rows give the bands' order.
+createChart(element, { x: { order: "rows" }, scales: { y: { order: "rows" } }, marks: [] });
+// @ts-expect-error rows' order is the one order of its own
+createChart(element, { x: { order: "value" }, marks: [] });
 // Tick labels align at their ticks, and style roles every text inherits from take no "baseline".
 // @ts-expect-error tick labels align top, middle, or bottom
 axis({ scale: "y", style: { tickLabel: { verticalAlign: "baseline" } } });

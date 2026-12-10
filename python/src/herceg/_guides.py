@@ -149,6 +149,43 @@ def position_domain(domain: Any, role: str, kind: str | None) -> list[Any] | Non
     return [_instant(value, f"{role}[{i}]") for i, value in enumerate(values)]
 
 
+def band_order(order: Any, domain: Any, kind: str | None, role: str) -> str | None:
+    """A position scale's ``order`` as the spec takes it: ``"rows"``, bands of
+    categories in the order the marks' rows give them, which is the band
+    order as a ``domain`` list is, and so takes neither a domain nor a
+    ``type`` (``kind``) of numbers or times."""
+    if order is None:
+        return None
+    if order != "rows":
+        raise ChartError(f'{role}: expected "rows"; received {shown(order)}')
+    if domain is not None:
+        raise ChartError(
+            f'{role}: "rows" orders bands by the rows, and domain lists them; give one'
+        )
+    if kind is not None:
+        raise ChartError(
+            f"{role}: orders bands of categories, and a {shown(kind)} axis has none; drop order"
+        )
+    return order
+
+
+def check_band_orders(spec: Mapping[str, Any]) -> None:
+    """Refuses a band order given twice: by the chart's ``x`` and its
+    ``scales["x"]``, one listing ``domain`` and the other ``order="rows"``
+    (and so for y and y_right), which are one setting."""
+    scales = spec.get("scales") or {}
+    for key, name in (("x", "x"), ("y", "y"), ("yRight", "y_right")):
+        short = (name, spec.get(key) or {})
+        scale = (f"scales.{name}", scales.get(key) or {})
+        for (at, ordered), (other, listing) in ((scale, short), (short, scale)):
+            if "order" in ordered and "domain" in listing:
+                raise ChartError(
+                    f'{at}.order: "rows" orders bands by the rows, and {other}.domain lists '
+                    "them; give one",
+                    path=f"{at}.order",
+                )
+
+
 def _interval(value: Any, role: str) -> Any:
     """A time interval as the spec takes it: calendar steps, or elapsed milliseconds."""
     if isinstance(value, np.timedelta64):
@@ -744,12 +781,14 @@ class Scale:
     ``0`` for none. Padding given also widens a ``domain`` set and a zoomed
     view; ``"auto"`` leaves those exact. ``domain`` is the scale's ends,
     ``(low, high)``, or for ``"x"`` and ``"y"`` over categories, the
-    categories in their bands' order (see ``hg.AxisOptions``). Scales of
-    categories are ``hg.OrdinalScale``."""
+    categories in their bands' order, which ``order="rows"`` takes from the
+    rows instead (see ``hg.AxisOptions``). Scales of categories are
+    ``hg.OrdinalScale``."""
 
     _: KW_ONLY
     type: Literal["linear", "log", "time"] | None = None
     domain: Sequence[Any] | None = None
+    order: Literal["rows"] | None = None
     nice: bool | None = None
     zero: bool | None = None
     scope: Scope | None = None
@@ -760,6 +799,7 @@ class Scale:
         if self.type is not None:
             _choice(self.type, ("linear", "log", "time"), "Scale type")
         padding_spec(self.padding, "Scale padding")
+        band_order(self.order, self.domain, self.type, "Scale order")
         scope_spec(self.scope, "Scale scope")
         for name in ("nice", "zero"):
             value = getattr(self, name)
@@ -770,6 +810,7 @@ class Scale:
         spec = {
             "type": self.type,
             "domain": position_domain(self.domain, "Scale domain", self.type),
+            "order": band_order(self.order, self.domain, self.type, "Scale order"),
             "nice": self.nice,
             "zero": self.zero,
             "scope": scope_spec(self.scope, "Scale scope"),

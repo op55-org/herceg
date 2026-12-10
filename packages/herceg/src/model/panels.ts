@@ -518,9 +518,9 @@ export class Panels implements PanelLayout {
       if (!x && !yAxesOf(inPanel)[axis === "y" ? "left" : "right"]) return;
       const drawn = inPanel.filter((mark) => onAxis(mark, axis));
       const type = spec?.type ?? (x ? undefined : typeOf(drawn, "y"));
-      const { domain, zero, nice, ticks, format, tooltipFormat } = spec ?? {};
+      const { domain, order, zero, nice, ticks, format, tooltipFormat } = spec ?? {};
       const policy = JSON.stringify(
-        [type, domain, zero, nice, ticks, format, tooltipFormat],
+        [type, domain, order, zero, nice, ticks, format, tooltipFormat],
         // Tick generators and formatters agree when they are the same function.
         (_, value) => (typeof value === "function" ? `function ${functionId(value)}` : value),
       );
@@ -528,7 +528,7 @@ export class Panels implements PanelLayout {
       if (seen === undefined) first.set(groupOf[i]!, policy);
       else if (seen !== policy)
         throw new Error(
-          `${this.path(i)}.${axis}: shares ${name} scale with others but differs in type, domain, zero, nice, ticks, format, or tooltipFormat; match them`,
+          `${this.path(i)}.${axis}: shares ${name} scale with others but differs in type, domain, order, zero, nice, ticks, format, or tooltipFormat; match them`,
         );
       const limits = JSON.stringify(
         panelInteraction(options.interaction, interaction)?.limits?.[axis] ?? null,
@@ -597,11 +597,15 @@ export class Panels implements PanelLayout {
       context,
       (axis, p) => {
         if (!this.#draws(axis, this.list[p]!.id, drawing)) return undefined;
-        const categories = listedCategories(this.panelAxis(axis, p, chart.config[axis])?.domain);
-        const own = this.list[p]?.[axis]?.domain !== undefined;
-        return (
-          categories && { categories, path: own ? `${this.path(p)}.${axis}` : `chart ${axis}` }
-        );
+        const spec = this.panelAxis(axis, p, chart.config[axis]);
+        const categories = listedCategories(spec?.domain);
+        const rows = spec?.order === "rows";
+        const own = this.list[p]?.[axis];
+        const path =
+          own?.domain !== undefined || own?.order !== undefined
+            ? `${this.path(p)}.${axis}`
+            : `chart ${axis}`;
+        return categories || rows ? { categories, rows, path } : undefined;
       },
     );
     return split;
@@ -668,10 +672,11 @@ export class Panels implements PanelLayout {
 
   /**
    * The categories the `domain`s of `axis` list, in one order: the chart's
-   * (`chart`), then those the own axes of panels drawing `axis` add (of
-   * `marks`). The order keeps each list's, taking the category listed first
-   * where the lists leave a choice; lists that order two categories both
-   * ways are refused. Merged once for each `chart` and `marks` given.
+   * (`chart`), unless every panel drawing `axis` sets a band order of its
+   * own, then those the own axes of panels drawing `axis` add (of `marks`).
+   * The order keeps each list's, taking the category listed first where
+   * the lists leave a choice; lists that order two categories both ways
+   * are refused. Merged once for each `chart` and `marks` given.
    */
   listed(
     axis: "x" | "y",
@@ -680,12 +685,16 @@ export class Panels implements PanelLayout {
   ): readonly (string | null)[] | undefined {
     const kept = this.#listed[axis];
     if (kept && kept[0] === chart && kept[1] === marks) return kept[2];
-    const lists = [
-      chart,
-      ...this.declared.map((panel) =>
-        this.#draws(axis, panel.id, marks) ? panel[axis] : undefined,
-      ),
-    ]
+    const own = this.declared.map((panel) =>
+      this.#draws(axis, panel.id, marks) ? panel[axis] : undefined,
+    );
+    const inherited = this.declared.some(
+      (panel, i) =>
+        this.#draws(axis, panel.id, marks) &&
+        own[i]?.domain === undefined &&
+        own[i]?.order === undefined,
+    );
+    const lists = [inherited ? chart : undefined, ...own]
       .map((spec) => listedCategories(spec?.domain))
       .filter((list) => list !== undefined);
     let order: readonly (string | null)[] | undefined = lists[0];
@@ -744,14 +753,34 @@ export class Panels implements PanelLayout {
     return groups(new Array<number>(split.panels.length).fill(0), split, axis).first[0]!;
   }
 
-  /** The chart's `x`, `y`, or `yRight`, with the panel's own settings in place of its. */
+  /**
+   * The chart's `x`, `y`, or `yRight`, with the panel's own settings in
+   * place of its; a panel's `domain` or `order`, the band order, in place of both.
+   */
   panelAxis(
     axis: PanelAxis,
     index: number,
     chart: AxisOptions | undefined,
   ): AxisOptions | undefined {
     const own = this.list[index]?.[axis];
-    return own ? { ...chart, ...own } : chart;
+    if (!own) return chart;
+    if (own.domain === undefined && own.order === undefined) return { ...chart, ...own };
+    const { domain: _, order: __, ...rest } = chart ?? {};
+    return { ...rest, ...own };
+  }
+
+  /**
+   * Whether every subplot drawing `axis` with `marks` orders its bands by
+   * rows, as it sets them over the chart's (`chart`): then the chart's
+   * bands are in rows' order too (see `PanelBands` for each subplot's own).
+   */
+  ordersRows(axis: "x" | "y", chart: AxisOptions | undefined, marks: readonly Mark[]): boolean {
+    const drawing = this.list.flatMap((panel, i) =>
+      this.#draws(axis, panel.id, marks) ? [i] : [],
+    );
+    return (
+      drawing.length > 0 && drawing.every((i) => this.panelAxis(axis, i, chart)?.order === "rows")
+    );
   }
 
   /**

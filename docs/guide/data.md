@@ -1104,8 +1104,8 @@ window drops leave the views and groups the same way.
   aggregate, which takes a table rather than a view: each filter step
   makes a new table, and each change computes it again whole.
 - Orders by value: groups keep the order they appeared in, so ranked bars
-  need a view of the groups sorted by their value and a new `domain` each
-  step (the [ranked-bars recipe](axes-and-legends.md#how-bands-are-ordered)).
+  draw a view of the groups sorted by their value on an axis in the
+  [rows' order](axes-and-legends.md#in-the-rows-order).
 - A panel's totals (`rowTotals` of its view) follow its filters; a share of
   the unfiltered total needs a second totals over a view without them.
 - A grid showing groups of its own (`groups`) selects rows in a store of

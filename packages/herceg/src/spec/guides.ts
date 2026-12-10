@@ -323,6 +323,8 @@ export interface ScaleSpec {
    * the short forms).
    */
   domain?: readonly [number, number] | CategoryOrder;
+  /** For x and y over categories, "rows": bands in the order the rows give them (see the short forms). */
+  order?: "rows";
   /** Extend the domain to round values (see the short forms). */
   nice?: boolean;
   /** Include zero in the domain. */

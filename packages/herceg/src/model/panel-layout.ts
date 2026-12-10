@@ -2,7 +2,9 @@
 // values, or subplots, whose marks name their panel. The model reads either
 // through these types; their code loads only with a facet or panels.
 
+import type { MarkRows } from "../data/row-view.ts";
 import type { Table } from "../data/table.ts";
+import { type Appearance, appearance, unordered } from "../guides/band-order.ts";
 import type { AxisOptions, ChartAxisOptions } from "../guides/options.ts";
 import type { Align } from "../layout/place.ts";
 import { centeredLines, fitText, type MeasureText, textHeight, textItem } from "../layout/text.ts";
@@ -1164,22 +1166,39 @@ const numbers = new WeakMap<BandList, number>();
 let numbered = 0;
 
 /** A group's bands: the chart bands its panels hold, and where each is among them. */
+/** A group's bands as rows' order last ranked them, and what it read. */
+interface Ranked {
+  chart: AxisBands;
+  /** The group's bands before ranking. */
+  held: Int32Array;
+  found: readonly (Appearance | undefined)[];
+  order: Int32Array;
+}
+
 interface GroupBands {
   /** The chart's bands they were taken from. */
   chart: AxisBands;
-  /** The chart bands the group's panels hold, ascending. */
+  /** The chart bands the group's panels hold, in their order: the chart's, or in rows' order the group's own. */
   held: Int32Array;
   list: AxisBands;
   /** Undefined when they are the chart's first bands, each at its own place. */
-  places: BandPlaces | undefined;
+  places: Places | undefined;
 }
 
-/** The categories a panel's axis lists (its `domain`), and the path naming that domain ("chart x"). */
-export interface ListedBands {
+/**
+ * How a panel's axis orders its bands: the categories it lists (its
+ * `domain`), or rows' order (`order: "rows"`), and the path naming the
+ * setting ("chart x").
+ */
+export interface BandOrder {
   /** In order; null is the missing category's band. */
-  categories: readonly (string | null)[];
+  categories?: readonly (string | null)[] | undefined;
+  rows?: boolean | undefined;
   path: string;
 }
+
+/** The rows a facet panel draws of a mark that splits, in its order; undefined for every row. */
+export type DrawnRows = (mark: Mark, panel: number) => Uint32Array | undefined;
 
 /**
  * Categories resolved per panel (a scope other than "chart" on a band
@@ -1208,6 +1227,14 @@ export class PanelBands {
   };
   /** A flag per chart band, cleared after each use. */
   #seen = new Uint8Array(0);
+  /** Each chart's band indices by key. */
+  readonly #indexes = new WeakMap<AxisBands, ReadonlyMap<string, number>>();
+  /**
+   * Per axis, each group in rows' order as last ranked, by its panels' keys:
+   * kept while its marks' appearances (found again per rows revision) and
+   * its bands are the same.
+   */
+  #ranked = { x: new Map<string, Ranked>(), y: new Map<string, Ranked>() };
 
   /**
    * Gives `split`'s panels their groups' bands along the axes whose
@@ -1220,7 +1247,8 @@ export class PanelBands {
     bands: ChartBands,
     scopes: Scopes,
     context: BandContext,
-    listed: (axis: "x" | "y", panel: number) => ListedBands | undefined,
+    listed: (axis: "x" | "y", panel: number) => BandOrder | undefined,
+    drawn?: DrawnRows,
   ): void {
     const axes = (["x", "y"] as const).flatMap((axis) => {
       const chart = bands[axis];
@@ -1230,7 +1258,7 @@ export class PanelBands {
         return [
           {
             axis,
-            ...this.#placeAxis(split, groupOf, chart, axis, context, (p) => listed(axis, p)),
+            ...this.#placeAxis(split, groupOf, chart, axis, context, (p) => listed(axis, p), drawn),
           },
         ];
       this.#groups[axis].clear();
@@ -1266,8 +1294,11 @@ export class PanelBands {
           series: series.map((s) => {
             let copy = copied.get(s);
             if (!copy) {
-              const placesSorted = s.sorted && (!places.x || placesHold(s, places.x));
-              copy = { ...s, places, sorted: false, placesSorted };
+              // Bands sorted keep their order at places that ascend.
+              const placesSorted =
+                s.sorted && (!places.x || (places.x.ascending && placesHold(s, places.x)));
+              const ySorted = s.ySorted && (!places.y || places.y.ascending);
+              copy = { ...s, places, sorted: false, placesSorted, ySorted };
               copied.set(s, copy);
             }
             return copy;
@@ -1281,7 +1312,8 @@ export class PanelBands {
    * The groups of `split`'s panels along `axis`, each panel's `groupOf`, and
    * each group's bands from the chart's `chart`: those its rows hold, and
    * the categories its axis' domain lists (`listed`), whether rows hold them
-   * or not. Sets the panels' band lists.
+   * or not, in the chart's order, or in rows' order the group's own. Sets
+   * the panels' band lists.
    */
   #placeAxis(
     split: PanelSplit,
@@ -1289,10 +1321,11 @@ export class PanelBands {
     chart: AxisBands,
     axis: "x" | "y",
     context: BandContext,
-    listed: (panel: number) => ListedBands | undefined,
+    listed: (panel: number) => BandOrder | undefined,
+    drawn: DrawnRows | undefined,
   ): { groupOf: number[]; groups: GroupBands[] } {
     const count = chart.keys.length;
-    let index: Map<string, number> | undefined;
+    let index: ReadonlyMap<string, number> | undefined;
     if (this.#seen.length < count) this.#seen = new Uint8Array(count);
     const panelsOf: number[][] = [];
     groupOf.forEach((g, p) => {
@@ -1301,15 +1334,19 @@ export class PanelBands {
     });
     const last = this.#groups[axis];
     const kept = new Map<string, GroupBands>();
+    const ranked = new Map<string, Ranked>();
     const groups = panelsOf.map((panels) => {
       const found: number[] = [];
-      // Where the group's axis lists categories, which its bands must all be.
+      // Where the group's axis lists categories, which its bands must all be,
+      // or takes rows' order.
       let listing: string | undefined;
+      let rows: string | undefined;
       for (const p of panels) {
         const own = listed(p);
-        if (!own?.categories.length) continue;
+        if (own?.rows) rows ??= own.path;
+        if (!own?.categories?.length) continue;
         listing ??= own.path;
-        index ??= new Map(chart.keys.map((key, i) => [key, i]));
+        index ??= this.#indexOf(chart);
         for (const category of own.categories)
           found.push(index.get(category === null ? MISSING_BAND : `c:${category}`)!);
       }
@@ -1319,7 +1356,7 @@ export class PanelBands {
           // Whole-table marks without series contribute their bands directly.
           if (series.length === 0 && mark.resolveBands) {
             const keys = mark.bands?.(axis, context)?.keys;
-            if (keys?.length) index ??= new Map(chart.keys.map((key, i) => [key, i]));
+            if (keys?.length) index ??= this.#indexOf(chart);
             for (const key of keys ?? []) {
               const band = index!.get(key);
               if (band !== undefined) found.push(band);
@@ -1331,11 +1368,16 @@ export class PanelBands {
       if (listing && found.some((band) => chart.keys[band]!.startsWith("n:")))
         throw unsuitedDomain(listing, true, true);
       const members = JSON.stringify(panels.map((p) => split.keys[p]));
-      const group = this.#group(last.get(members), chart, this.#distinct(found).sort());
+      const held = this.#distinct(found);
+      const ordered = rows
+        ? this.#rowsOrder(members, held, split, panels, chart, axis, context, drawn, rows, ranked)
+        : held.sort();
+      const group = this.#group(last.get(members), chart, ordered);
       kept.set(members, group);
       return group;
     });
     this.#groups[axis] = kept;
+    this.#ranked[axis] = ranked;
     split.bands = { ...split.bands, [axis]: groupOf.map((g) => groups[g]!.list) };
     return { groupOf, groups };
   }
@@ -1382,6 +1424,96 @@ export class PanelBands {
     return held;
   }
 
+  /**
+   * The bands a group holds (`held`) in rows' order: each mark's, in the
+   * chart's order of marks, by the first of the rows it draws in the
+   * group's `panels` (`drawn`; all of them without), as its rows are
+   * ordered; the missing category's band last. Refuses bands of numbers
+   * or times, and bands marks order themselves, as `path` ("chart x") orders them.
+   */
+  #rowsOrder(
+    members: string,
+    held: Int32Array,
+    split: PanelSplit,
+    panels: readonly number[],
+    chart: AxisBands,
+    axis: "x" | "y",
+    context: BandContext,
+    drawn: DrawnRows | undefined,
+    path: string,
+    ranked: Map<string, Ranked>,
+  ): Int32Array {
+    // Each mark's appearances in each of the group's panels (undefined where
+    // it draws none there), in the marks' order.
+    const marks = split.panels[panels[0]!]?.length ?? 0;
+    const found: (Appearance | undefined)[] = [];
+    const read: { list: BandList; rows: MarkRows }[] = [];
+    for (let m = 0; m < marks; m++)
+      for (const p of panels) {
+        const { mark } = split.panels[p]![m]!;
+        const list =
+          split.members?.[p]?.[m] === false || mark.channelKind(axis) !== "category"
+            ? undefined
+            : mark.bands?.(axis, context);
+        const rows = list && mark.rows?.();
+        const one = rows && appearance(list, rows, drawn?.(mark, p));
+        if (list && !one) throw unordered(path, mark, list);
+        found.push(one);
+        if (one) read[found.length - 1] = { list: list!, rows: rows! };
+      }
+    const last = this.#ranked[axis].get(members);
+    if (
+      last?.chart === chart &&
+      same(last.held, held) &&
+      last.found.length === found.length &&
+      last.found.every((one, i) => one === found[i])
+    ) {
+      ranked.set(members, last);
+      held.set(last.order);
+      return held;
+    }
+    const index = this.#indexOf(chart);
+    const unsorted = held.slice();
+    // Each chart band's place in the order, as marks' rows place them.
+    const place = new Map<number, number>();
+    for (let m = 0; m < marks; m++) {
+      // Each band's first row, by its place in the mark's order of rows.
+      const first = new Map<number, number>();
+      for (let i = 0; i < panels.length; i++) {
+        const at = m * panels.length + i;
+        const one = found[at];
+        if (!one) continue;
+        const { list, rows } = read[at]!;
+        for (let k = 0; k < one.bands.length; k++) {
+          const band = index.get(list.keys[one.bands[k]!]!);
+          const row = one.rows[k]!;
+          const rank = rows.rank ? rows.rank(row) : row;
+          if (band !== undefined && !(first.get(band)! <= rank)) first.set(band, rank);
+        }
+      }
+      for (const [band] of [...first].sort((a, b) => a[1] - b[1]))
+        if (!place.has(band) && chart.keys[band] !== MISSING_BAND) place.set(band, place.size);
+    }
+    // Bands no mark's rows place (none drawn there) in the chart's order,
+    // then the missing category's, last.
+    const after = place.size;
+    const rank = (band: number) =>
+      place.get(band) ?? after + band + (chart.keys[band] === MISSING_BAND ? chart.keys.length : 0);
+    held.sort((a, b) => rank(a) - rank(b));
+    ranked.set(members, { chart, held: unsorted, found, order: held.slice() });
+    return held;
+  }
+
+  /** Chart `chart`'s band indices by key, made once per chart. */
+  #indexOf(chart: AxisBands): ReadonlyMap<string, number> {
+    let index = this.#indexes.get(chart);
+    if (!index) {
+      index = new Map(chart.keys.map((key, i) => [key, i]));
+      this.#indexes.set(chart, index);
+    }
+    return index;
+  }
+
   /** The distinct bands of `bands`, in order of first appearance. */
   #distinct(bands: readonly number[]): Int32Array {
     const seen = this.#seen;
@@ -1404,8 +1536,8 @@ const SPAN = 4096;
 const SPREAD = 8;
 
 /**
- * Where chart bands are among the ascending ones a group holds: by an
- * array over the chart bands from its first to its last, when that is
+ * Where chart bands are among those a group holds, at its places: by an
+ * array over the chart bands from its least to its greatest, when that is
  * short or they are close together (as in data sorted by panel), else by a
  * binary search of those it holds, so many panels of few categories each
  * keep nothing as long as the chart's band list per panel.
@@ -1414,12 +1546,29 @@ class Places implements BandPlaces {
   readonly #held: Int32Array;
   readonly #first: number;
   readonly #span: Int32Array | undefined;
+  /** Whether the bands ascend with their places: as the chart orders them, not rows' order. */
+  readonly ascending: boolean;
+  /** For a binary search where they do not: places in the order of their bands. */
+  readonly #byBand: Int32Array | undefined;
 
   constructor(held: Int32Array) {
     this.#held = held;
-    this.#first = held[0] ?? 0;
-    const length = held.length && held[held.length - 1]! - this.#first + 1;
-    if (length > Math.max(SPAN, held.length * SPREAD)) return;
+    let [least, most] = [held[0] ?? 0, held[0] ?? 0];
+    let ascending = true;
+    for (let place = 1; place < held.length; place++) {
+      const band = held[place]!;
+      if (band < held[place - 1]!) ascending = false;
+      least = Math.min(least, band);
+      most = Math.max(most, band);
+    }
+    this.ascending = ascending;
+    this.#first = least;
+    const length = held.length && most - least + 1;
+    if (length > Math.max(SPAN, held.length * SPREAD)) {
+      if (!this.ascending)
+        this.#byBand = Int32Array.from(held.keys()).sort((a, b) => held[a]! - held[b]!);
+      return;
+    }
     const span = new Int32Array(length).fill(-1);
     held.forEach((band, place) => {
       span[band - this.#first] = place;
@@ -1430,23 +1579,45 @@ class Places implements BandPlaces {
   at(band: number): number {
     if (this.#span) return this.#span[band - this.#first] ?? -1;
     const held = this.#held;
+    const order = this.#byBand;
     let lo = 0;
     let hi = held.length;
     while (lo < hi) {
       const mid = (lo + hi) >>> 1;
-      if (held[mid]! < band) lo = mid + 1;
+      if (held[order ? order[mid]! : mid]! < band) lo = mid + 1;
       else hi = mid;
     }
-    return held[lo] === band ? lo : -1;
+    const place = order ? (order[lo] ?? -1) : lo;
+    return held[place] === band ? place : -1;
   }
 
   trace(s: TraceSource, buffers: TraceBuffers, breaks?: Breaks): TraceColumns {
-    return copyTrace(s, buffers, this, breaks);
+    const copied = copyTrace(s, buffers, this, breaks);
+    return this.ascending ? copied : byPlace(copied);
   }
 
   band(place: number): number {
     return this.#held[place] ?? -1;
   }
+}
+
+/**
+ * A trace's points (copied into buffers of their own) in the order of their
+ * places, which bands in rows' order need not keep: as lines and areas on
+ * bands run.
+ */
+function byPlace(trace: TraceColumns): TraceColumns {
+  const { x, length } = trace;
+  const order = Array.from({ length }, (_, k) => k).sort((a, b) => x[a]! - x[b]! || a - b);
+  if (order.every((k, i) => k === i)) return trace;
+  for (const column of [trace.x, trace.y, trace.y0, trace.sources]) {
+    if (!column) continue;
+    const copy = Array.from({ length }, (_, k) => column[order[k]!]!);
+    copy.forEach((value, k) => {
+      (column as Float64Array)[k] = value;
+    });
+  }
+  return trace;
 }
 
 function same<T>(a: ArrayLike<T>, b: ArrayLike<T>): boolean {

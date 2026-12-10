@@ -940,11 +940,30 @@ function positionDomain(type: unknown): Check {
   };
 }
 
+/**
+ * An axis' or position scale's `order`: "rows", which orders bands of
+ * categories, and so takes neither a `domain` (the band order too) nor a
+ * continuous `type`.
+ */
+function bandOrder(spec: Record<string, unknown>): Check {
+  return (v, path) => {
+    oneOf("rows")(v, path);
+    if (spec.domain !== undefined)
+      throw refusal(path, '"rows" orders bands by the rows, and domain lists them; give one');
+    if (spec.type !== undefined)
+      throw refusal(
+        path,
+        `orders bands of categories, and a ${JSON.stringify(spec.type)} axis has none; drop order`,
+      );
+  };
+}
+
 /** The checks of an axis' options. */
 function axisChecks(spec: Record<string, unknown>): ChecksOf<AxisSpec> {
   return {
     type: oneOf("linear", "log", "time"),
     domain: positionDomain(spec.type),
+    order: bandOrder(spec),
     nice: boolean,
     zero: boolean,
     title: axisTitle,
@@ -2124,6 +2143,7 @@ const scaleSettings: Check = (v, path) => {
   properties(spec, path, {
     type: oneOf("linear", "log", "time"),
     domain: positionDomain(spec.type),
+    order: bandOrder(spec),
     nice: boolean,
     zero: boolean,
     scope,
@@ -4476,6 +4496,7 @@ export function findUnknown(spec: unknown): UnknownProperty[] {
   unknownPaths = found;
   try {
     checkChart(spec);
+    checkWaterfallOrders(spec);
     checkDendrogramData(spec);
   } finally {
     unknownPaths = outer;
@@ -4547,6 +4568,57 @@ function edits(a: string, b: string, limit: number): number {
     row = next;
   }
   return row[b.length]!;
+}
+
+/** Refuse panel rows' order where a waterfall's position axis is known. */
+function checkWaterfallOrders(spec: ChartSpec): void {
+  if (!spec.facet && !spec.panels) return;
+  for (const mark of spec.marks) {
+    if (mark.type !== "waterfall") continue;
+    let axis = mark.orient;
+    if (axis === undefined) {
+      const names = Object.keys(spec.data ?? {});
+      let name = mark.data ?? (names.length === 1 ? names[0] : undefined);
+      const seen = new Set<string>();
+      let data = name === undefined ? undefined : spec.data?.[name];
+      while (data && "source" in data && "view" in data && !seen.has(data.source)) {
+        seen.add(data.source);
+        name = data.source;
+        data = spec.data?.[name];
+      }
+      // A loader resolves derived columns and their kinds; do not guess them here.
+      if (!data || !("columns" in data)) continue;
+      const y = data.columns[mark.y];
+      if (y === undefined) continue;
+      const categorical = Array.isArray(y)
+        ? y.some((value) => typeof value === "string")
+        : (y as { type?: string }).type === "category";
+      axis = categorical ? "y" : "x";
+    }
+    const scale = spec.scales?.[axis] as ChartAxisSpec | undefined;
+    const chart = { ...spec[axis], ...scale };
+    const scope =
+      chart.scope ?? (axis === "x" && spec.navigator ? "chart" : spec.panels ? "panel" : "chart");
+    if (scope === "chart") continue;
+    const path = scale?.order !== undefined ? `scales.${axis}` : axis;
+    const check = (order: unknown, at: string) => {
+      if (order === "rows")
+        throw refusal(
+          `${at}.order`,
+          `a waterfall's balances run in the chart's band order; use scope: "chart" or no order`,
+          "unsupported",
+        );
+    };
+    if (!spec.panels) check(chart.order, path);
+    else
+      spec.panels.forEach((panel, i) => {
+        if (mark.panel !== panel.id && mark.panel !== "*") return;
+        const own = panel[axis];
+        if (own?.order !== undefined || own?.domain !== undefined)
+          check(own.order, `panels[${i}].${axis}`);
+        else check(chart.order, path);
+      });
+  }
 }
 
 /** Check inline linkage rows here; the loader checks binary and derived data. */
@@ -4838,7 +4910,24 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
               at,
               `"${name}" is the scale marks read categories through by default, which a scale with a range does not map; give the channel scale another name, and name it in encode`,
             );
-          (["x", "y", "yRight"].includes(name) ? scaleSettings : namedScale)(scale, at);
+          if (!["x", "y", "yRight"].includes(name)) {
+            namedScale(scale, at);
+            continue;
+          }
+          scaleSettings(scale, at);
+          // The band order is one setting, which the short form and the scale cannot both give.
+          const short = chart[name as "x"] as Record<string, unknown> | undefined;
+          const { order, domain } = scale as Record<string, unknown>;
+          if (order !== undefined && short?.domain !== undefined)
+            throw refusal(
+              `${at}.order`,
+              `"rows" orders bands by the rows, and ${name}.domain lists them; give one`,
+            );
+          if (domain !== undefined && short?.order !== undefined)
+            throw refusal(
+              `${name}.order`,
+              `"rows" orders bands by the rows, and ${at}.domain lists them; give one`,
+            );
         }
       },
       guides: guideList((scale) => {
