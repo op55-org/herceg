@@ -14,9 +14,9 @@ const MOST_SHARE = 0.25;
 
 /**
  * The caption saying `sentences` (what each of `marks` left out) in
- * `width` pixels: wrapped at spaces, or where that takes more than three
- * lines or a quarter of the chart's `height`, counted in short. None
- * without sentences.
+ * `width` pixels: wrapped at spaces, a word wider than that shortened
+ * (`wrapText`), or where that takes more than three lines or a quarter of
+ * the chart's `height`, counted in short. None without sentences.
  */
 export function layCaption(
   kit: GuideKit,
@@ -32,9 +32,11 @@ export function layCaption(
   const lineHeight = paint.lineHeight;
   const fits = (lines: readonly string[]) =>
     lines.length <= MOST_LINES && lines.length * lineHeight <= height * MOST_SHARE;
-  let lines = wrap(sentences.join(" "), width, (text) => kit.textWidth(text, paint, measure));
-  if (!fits(lines))
-    lines = wrap(shortly(marks), width, (text) => kit.textWidth(text, paint, measure));
+  // Lines fit inside their box, when the paint has one.
+  const [, right, , left] = paint.background ? paint.padding : [0, 0, 0, 0];
+  const wrap = (text: string) => kit.wrapText(text, width - left - right, measure, paint.css);
+  let lines = wrap(sentences.join(" "));
+  if (!fits(lines)) lines = wrap(shortly(marks));
   return {
     height: lines.length * lineHeight,
     items: (x, y): GuideItem[] =>
@@ -60,19 +62,4 @@ function shortly(marks: readonly MarkOmissions[]): string {
     for (const { unit, count } of omissions) units.set(unit, (units.get(unit) ?? 0) + count);
   const counts = [...units].map(([unit, count]) => `${count} ${unit}${count === 1 ? "" : "s"}`);
   return `Not drawn: ${counts.join(", ")}.`;
-}
-
-/** `text` in lines no wider than `width`, broken at spaces; a word wider than that has a line of its own. */
-function wrap(text: string, width: number, widthOf: (text: string) => number): string[] {
-  const lines: string[] = [];
-  let line = "";
-  for (const word of text.split(" ")) {
-    const longer = line ? `${line} ${word}` : word;
-    if (line && widthOf(longer) > width) {
-      lines.push(line);
-      line = word;
-    } else line = longer;
-  }
-  if (line) lines.push(line);
-  return lines;
 }

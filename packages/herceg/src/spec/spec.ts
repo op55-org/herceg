@@ -802,9 +802,20 @@ export type PanelAxisSpec = Omit<AxisSpec, "title"> & {
   title?: string;
 };
 
-/** The chart's title with where it goes and how it looks. */
+/**
+ * The chart's title with where it goes and how it looks. It wraps to the
+ * chart's width at spaces and at its "\n" breaks; a word wider than the
+ * chart is shortened with an ellipsis.
+ */
 export interface TitleSpec {
   text: string;
+  /**
+   * The most lines the title takes: by default 2, or as many as its "\n"
+   * breaks make. Text past them is cut, the last line ending with an
+   * ellipsis; 1 keeps the title on one line.
+   * @integer @minimum 1
+   */
+  maxLines?: number;
   /** Above the chart (the default) or below it. */
   place?: { side: "top" | "bottom" };
   /** `align` puts it at the start, center, or end of the chart's width. */

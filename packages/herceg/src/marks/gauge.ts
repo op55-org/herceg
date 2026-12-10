@@ -7,7 +7,7 @@ import { textDrawing } from "../draw/labels.ts";
 import { shapesDrawing } from "../draw/shapes.ts";
 import type { ChartFields, ShownField } from "../fields/chart.ts";
 import { type Formatter, formatNumber, lazyFormat, numberFormatter } from "../format/format.ts";
-import { fitText, oneLineText } from "../layout/text.ts";
+import { fitText, isEllipsis, oneLineText } from "../layout/text.ts";
 import type { FormatUser, FormatWrite } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry } from "../model/legend.ts";
@@ -312,9 +312,10 @@ export class GaugeMark implements LayoutMark, FormatUser {
         ),
       );
       const valueY = cy - lineHeight * 0.3;
-      const fitted = fitText(oneLineText(label), 1.7 * r0, measure, font);
+      const given = oneLineText(label);
+      const fitted = fitText(given, 1.7 * r0, measure, font);
       const labels: { text: string; x: number; y: number }[] = [];
-      if (fitted !== "…")
+      if (!isEllipsis(fitted) || fitted === given)
         labels.push({ text: fitted, x: cx, y: valueY + size / 2 + lineHeight / 2 });
       geometry.push({
         kind: "shapes",

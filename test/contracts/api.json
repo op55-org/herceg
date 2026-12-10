@@ -974,7 +974,8 @@
     },
     "settings PanelTitleSpec hg.Title": {
       "only": {
-        "place": "Python's one hg.Title serves the chart and panels; a panel's refuses place (`Panel title place: a panel's title goes above it; drop place`)."
+        "place": "Python's one hg.Title serves the chart and panels; a panel's refuses place (`Panel title place: a panel's title goes above it; drop place`).",
+        "max_lines": "As place: a panel's refuses max_lines (`Panel title max_lines: a panel's title is shortened to its plot's width, not wrapped; drop max_lines`)."
       }
     },
     "settings PanelStyles hg.Style": {

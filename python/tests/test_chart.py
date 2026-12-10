@@ -1295,6 +1295,38 @@ def test_titles_legends_and_padding_reach_the_spec():
     }
 
 
+def test_titles_wrap_to_the_chart_width_in_at_most_max_lines():
+    text = (
+        "Orders by status and channel for every region that reported in the last "
+        "twelve months, net of returns"
+    )
+    chart = hg.Chart(DATA, title=hg.Title(text, max_lines=1), width=480, height=300)
+    assert chart.line(x="t", y="p50").to_spec()[0]["title"] == {"text": text, "maxLines": 1}
+    assert hg.Chart(DATA, title={"text": text, "max_lines": 3}).to_spec()[0]["title"] == {
+        "text": text,
+        "maxLines": 3,
+    }
+    # By default, two lines; the whole title names the chart.
+    svg = hg.Chart(DATA, title=text, width=480, height=300).line(x="t", y="p50").to_svg()
+    assert f">{text}</title>" in svg
+    drawn = re.search(r'<text[^>]*font-size="15"[^>]*>(.*?)</text>', svg)
+    assert drawn is not None
+    lines = re.findall(r"<tspan[^>]*>([^<]*)</tspan>", drawn.group(1))
+    assert " ".join(lines) == text and len(lines) == 2
+    one = chart.line(x="t", y="p50").to_svg()
+    drawn = re.search(r'<text[^>]*font-size="15"[^>]*>([^<]*)</text>', one)
+    assert drawn is not None and drawn.group(1).endswith("\u2026")
+    for given in (0, True, 1.5):
+        with pytest.raises(
+            ValueError, match="Title max_lines: expected a whole number of at least 1"
+        ):
+            hg.Title(text, max_lines=given)  # type: ignore[arg-type]
+    with pytest.raises(
+        ValueError, match="Panel title max_lines: a panel's title is shortened to its plot's"
+    ):
+        hg.Panel("a", title=hg.Title("A", max_lines=2))._spec()
+
+
 def test_marks_say_what_they_are_cut_to():
     chart = (
         hg.Chart(DATA, padding=0)

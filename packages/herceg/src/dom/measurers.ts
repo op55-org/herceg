@@ -17,9 +17,15 @@ const measurers = new WeakMap<Document, MeasureText>();
 const listeners = new WeakMap<Document, Set<() => void>>();
 
 /**
- * `document`'s canvas measurer, made again after faces load there. It
- * measures on a new canvas every 1,000 strings, so the old one and what
- * Chrome keeps of its text can go (`canvasMeasurer`).
+ * What charts in `document` measure text with: its canvas, in the fonts the
+ * page has loaded. Give it to a static export (`measureText`) for the
+ * export to break, fit, and space text as the page's charts do, or measure
+ * text laid out beside a chart with it. It keeps the widths it measured:
+ * faces supplied fonts (`fonts`) load make it anew, so take it when
+ * measuring rather than keeping one; fonts the page loads itself do not,
+ * so measure once they have loaded. It measures on a new canvas every
+ * 1,000 strings, so the old one and what Chrome keeps of its text can go
+ * (`canvasMeasurer`).
  */
 export function measurer(document: Document): MeasureText {
   let measure = measurers.get(document);

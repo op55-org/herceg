@@ -65,6 +65,7 @@ import { LabelBoxes } from "./label-boxes.ts";
 import { separate } from "./separate.ts";
 import type {
   fitText,
+  isEllipsis,
   MeasureText,
   MeasuringContext,
   TextLines,
@@ -72,9 +73,13 @@ import type {
   textLines,
 } from "./text.ts";
 
+/** How labels are shortened: `fitText`, and what it leaves of text that keeps none of itself. */
+export type Fitting = Pick<AttachedKit, "fitText" | "isEllipsis">;
+
 /** The chart's code labels are placed and drawn with (see model/guides.ts `GUIDE_KIT`). */
 export interface AttachedKit {
   readonly fitText: typeof fitText;
+  readonly isEllipsis: typeof isEllipsis;
   readonly textLines: typeof textLines;
   readonly textItem: typeof textItem;
   readonly textItemMarkup: typeof textItemMarkup;
@@ -178,9 +183,10 @@ export function paintedMiddle(context: MeasuringContext | undefined, paint: Text
 export function placeAttached(
   labels: readonly AttachedLabel[],
   frame: Frame,
-  { fitText, textLines, textItem, textItemMarkup, surface, markupOf, n }: AttachedKit,
+  kit: AttachedKit,
   fitted = new FittedLabels(),
 ): { geometry: Map<LabelOwner, Geometry[]>; boxes: Rect[] } {
+  const { textLines, textItem, textItemMarkup, surface, markupOf, n } = kit;
   const { plot, measure } = frame;
   // Each label's block, unturned.
   const blocks: Block[] = [];
@@ -213,7 +219,7 @@ export function placeAttached(
       ? (room?.max ?? Number.POSITIVE_INFINITY) - left - right - reach
       : plot.width - left - right - 2 * reach;
     if (lines.width > fits) {
-      const fit = fitted.fit(text, parts, fits, paint.css, measure, fitText);
+      const fit = fitted.fit(text, parts, fits, paint.css, measure, kit);
       if (!fit) return;
       [text, parts] = fit;
       lines = parts?.lines ?? textLines(text, paint, measure);
@@ -384,7 +390,7 @@ export function fitLabel(
   width: number,
   font: string,
   measure: MeasureText,
-  fit: typeof fitText,
+  kit: Fitting,
 ): [string, PartText | undefined] | undefined {
   if (parts) {
     if (parts.lines.width <= width) return [text, parts];
@@ -394,8 +400,8 @@ export function fitLabel(
   const lines = text.split("\n");
   // Within it, as most are each frame, they stay as they are.
   if (lines.every((line) => measure(line, font) <= width)) return [text, undefined];
-  const fitted = lines.map((line) => fit(line, width, measure, font));
-  return fitted.some((line, k) => line === "…" && measure(lines[k]!, font) > width)
+  const fitted = lines.map((line) => kit.fitText(line, width, measure, font));
+  return fitted.some((line, k) => kit.isEllipsis(line) && measure(lines[k]!, font) > width)
     ? undefined
     : [fitted.join("\n"), undefined];
 }
@@ -434,9 +440,9 @@ export class FittedLabels {
     width: number,
     font: string,
     measure: MeasureText,
-    fit: typeof fitText,
+    kit: Fitting,
   ): [string, PartText | undefined] | undefined {
-    if (parts) return fitLabel(text, parts, width, font, measure, fit);
+    if (parts) return fitLabel(text, parts, width, font, measure, kit);
     const texts = this.#texts;
     const { context } = measure;
     if (measure !== this.#measure?.deref() || context !== this.#context?.deref()) {
@@ -448,7 +454,7 @@ export class FittedLabels {
     const key = `${width} ${font.length} ${font}${text}`;
     let fitted = texts.get(key);
     if (fitted === undefined) {
-      fitted = fitLabel(text, undefined, width, font, measure, fit)?.[0] ?? null;
+      fitted = fitLabel(text, undefined, width, font, measure, kit)?.[0] ?? null;
       if (texts.size >= FITTED) texts.clear();
       texts.set(key, fitted);
     }

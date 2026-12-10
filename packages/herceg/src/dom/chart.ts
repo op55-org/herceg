@@ -15,7 +15,7 @@ import type { Table, TableChange } from "../data/table.ts";
 import { checkFonts, type PageFonts, USE_FONTS } from "../fonts/prepared.ts";
 import type { Fonts } from "../fonts/registry.ts";
 import type { Membership } from "../layout/align.ts";
-import { type MeasureText, shapeOf } from "../layout/text.ts";
+import { fallingBack, type MeasureText, shapeOf } from "../layout/text.ts";
 import { Polyline } from "../lod/polyline.ts";
 import { monotonePolyline } from "../marks/curve.ts";
 import { tablesOf, viewOf } from "../marks/layout-mark.ts";
@@ -679,7 +679,8 @@ export class MountedChart implements Chart, ExportsScene {
       this.#cleanup.push(
         onFacesLoaded(document, () => {
           const measure = this.#page?.measure;
-          if (measure) this.#fontsMeasure = (text, font) => measure(text, font);
+          if (measure)
+            this.#fontsMeasure = fallingBack((text, font) => measure(text, font), measure);
           this.#model.relayout();
           this.#invalidate(true, false);
         }),

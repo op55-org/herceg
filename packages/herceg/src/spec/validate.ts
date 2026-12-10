@@ -1680,6 +1680,7 @@ const title: Check = (v, path) => {
   if (!isRecord(v)) fail(path, "a string or an object with text", v);
   checkProperties(v, path, ["text"], {
     text: string,
+    maxLines: count,
     place: (p, at) => {
       object(p, at);
       checkProperties(p as Record<string, unknown>, at, ["side"], {

@@ -23,6 +23,7 @@ import { aligned } from "../layout/place.ts";
 import {
   centeredLines,
   fitText,
+  isEllipsis,
   type MeasureText,
   shapedMeasure,
   struckThrough,
@@ -31,6 +32,7 @@ import {
   textItem,
   textLines,
   textWidth,
+  wrapText,
 } from "../layout/text.ts";
 import { mapValue } from "../lod/m4.ts";
 import type { Mark } from "../marks/mark.ts";
@@ -137,6 +139,8 @@ export const GUIDE_KIT = {
   struckThrough,
   textLines,
   fitText,
+  isEllipsis,
+  wrapText,
   centeredLines,
   textWidth,
   textHeight,

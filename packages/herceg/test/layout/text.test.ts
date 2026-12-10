@@ -5,11 +5,13 @@ import { anchorBlock } from "../../src/layout/block.ts";
 import {
   canvasMeasurer,
   estimateText,
+  fitText,
   fontKind,
   type MeasuringContext,
   textBox,
   textItem,
   textLines,
+  wrapText,
 } from "../../src/layout/text.ts";
 import { measurePdfText } from "../../src/render/pdf-fonts.ts";
 import { haloOf, type TextPaint, textPaint } from "../../src/style/style.ts";
@@ -250,5 +252,59 @@ describe("text layout", () => {
       opacity: 0.5,
     });
     expect(haloOf(false, "#ffffff")).toBeUndefined();
+  });
+});
+
+describe("wrapped text", () => {
+  // Ten pixels a character, of code points.
+  const tens = (text: string) => Array.from(text).length * 10;
+  const wrap = (text: string, width: number, most?: number) =>
+    wrapText(text, width, tens, "10px sans-serif", most);
+
+  it("breaks at spaces where a line would run past its width", () => {
+    expect(wrap("one two three four", 90)).toEqual(["one two", "three", "four"]);
+    expect(wrap("one two three four", 140)).toEqual(["one two three", "four"]);
+    for (const line of wrap("the quick brown fox jumps over the lazy dog", 100))
+      expect(tens(line)).toBeLessThanOrEqual(100);
+  });
+
+  it("keeps a line that fits as written, and breaks at every line break", () => {
+    expect(wrap("a  b", 100)).toEqual(["a  b"]);
+    expect(wrap("short\n\nlong line here", 100)).toEqual(["short", "", "long line", "here"]);
+  });
+
+  it("shortens a word wider than a line with an ellipsis, between code points", () => {
+    expect(wrap("unbreakable word", 60)).toEqual(["unbre…", "word"]);
+    expect(wrap("😀😀😀😀😀😀😀😀", 40)).toEqual(["😀😀😀…"]);
+  });
+
+  it("takes at most the lines given, the last ending with an ellipsis when text is left", () => {
+    expect(wrap("one two three four", 90, 2)).toEqual(["one two", "three…"]);
+    expect(wrap("one two three four", 50, 2)).toEqual(["one", "two…"]);
+    // A last line too wide for one more character is shortened to take it.
+    expect(wrap("abcde fghij klm", 50, 2)).toEqual(["abcde", "fghi…"]);
+    // Line breaks count, and text left after one ends the last line too.
+    expect(wrap("a\nb\nc", 100, 2)).toEqual(["a", "b…"]);
+    expect(wrap("a\nb", 100, 2)).toEqual(["a", "b"]);
+    // A shortened word already says it is cut.
+    expect(wrap("unbreakable more", 60, 1)).toEqual(["unbre…"]);
+  });
+
+  it("ends with three periods in fonts that refuse an ellipsis", () => {
+    const refusing = (text: string) => {
+      if (text.includes("…")) throw new Error("fonts do not cover U+2026");
+      return tens(text);
+    };
+    const lines = (text: string, width: number, most?: number) =>
+      wrapText(text, width, refusing, "10px sans-serif", most);
+    expect(lines("unbreakable word", 80)).toEqual(["unbre...", "word"]);
+    expect(lines("one two three four", 90, 2)).toEqual(["one two", "three..."]);
+    expect(lines("one two three four", 70, 2)).toEqual(["one two", "thre..."]);
+    expect(fitText("abcdefgh", 60, refusing, "10px sans-serif")).toBe("abc...");
+  });
+
+  it("leaves a line blank where not even an ellipsis fits", () => {
+    expect(wrap("wide", 5)).toEqual([""]);
+    expect(wrap("a b", 5, 1)).toEqual([""]);
   });
 });

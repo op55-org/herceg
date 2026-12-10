@@ -244,8 +244,8 @@ which their labels do not meet, judged as `overlap: "hide"` judges them:
   still meet; a layer of its own in that row fits as drawn.
 - **Static exports** measure text with built-in metrics unless given
   `measureText`, so an axis just at a threshold may take a coarser
-  interval than the page does; with `measureText: measurer(document)` they
-  agree.
+  interval than the page does; with `measureText: measurer(document)`
+  (`measurer` from `herceg`) they agree.
 
 A view of 1.2 seconds on a plot 864 px wide asks for nine ticks: every
 100 ms, 72 px apart, where "05:38:59.400" is about 72 px wide at 12 px. It
@@ -740,9 +740,21 @@ are boxes between their levels, ticked at them. A log ramp
 
 ## Titles and padding
 
-- **Title.** `title` is a string or `{ text, place: { side: "bottom" }, style
-  }` (Python `hg.Title`): at the top by default, aligned by its style's
-  `align`. `description` is read by assistive technology, not drawn.
+- **Title.** `title` is a string or `{ text, place: { side: "bottom" }, style,
+  maxLines }` (Python `hg.Title`, `max_lines`): at the top by default,
+  aligned by its style's `align`. `description` is read by assistive
+  technology, not drawn.
+- **Wrapping.** A title wraps to the chart's width (inside its edges, and
+  its box's padding) at spaces and at its `"\n"` breaks, in at most
+  `maxLines` lines: 2 by default, or as many as its breaks make. Text past
+  them is cut, the last line ending with an ellipsis; `maxLines: 1` keeps
+  it on one line. A word wider than the chart is shortened with an
+  ellipsis, so a run without spaces (a CJK title, a long identifier) is
+  shortened rather than broken. The plots give up the room the lines
+  take, and the whole title still names the chart (its accessible name,
+  static SVG's `<title>`, PDF metadata). Panel titles and facet headers
+  are shortened to their plots' width a line at a time; legend titles are
+  not wrapped.
 - **Lines.** `"\n"` breaks any label into lines, laid out as a block, in
   every output. Names that layout marks fit to one line (pie slices,
   nodes, funnel stages, radar spokes) are shortened rather than broken.
@@ -762,7 +774,7 @@ are boxes between their levels, ticked at them. A log ramp
 
 ```ts
 createChart(element, {
-  title: { text: "Latency\nby service", style: { align: "center" } },
+  title: { text: "Latency\nby service", style: { align: "center" }, maxLines: 3 },
   legend: { place: { inside: "top-right" } },
   padding: { top: 4, right: 12 },
   marks: [/* ... */],
@@ -770,7 +782,8 @@ createChart(element, {
 ```
 
 ```python
-hg.Chart(df, title=hg.Title("Latency\nby service", style=hg.TextStyle(align="center")),
+hg.Chart(df, title=hg.Title("Latency\nby service", style=hg.TextStyle(align="center"),
+                            max_lines=3),
          legend=hg.LegendOptions(place=hg.Place(inside="top-right")),
          padding={"top": 4, "right": 12}).line(x="time", y="latency", series="service")
 ```

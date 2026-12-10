@@ -61,7 +61,9 @@ write and read holds every chart but those with custom marks.
   separate charts' plots;
   [axes and legends](docs/guide/axes-and-legends.md), whose time axes
   write their first label whole so they say which year and day they show
-  ([time labels](docs/guide/axes-and-legends.md#time-labels)); [field
+  ([time labels](docs/guide/axes-and-legends.md#time-labels)); chart titles
+  that wrap to the chart's width in at most `maxLines` lines ([titles and
+  padding](docs/guide/axes-and-legends.md#titles-and-padding)); [field
   displays](docs/guide/fields.md), which may give a missing category a
   place of its own in every mark (a band, a series, a slice, a spoke, a
   Sankey node, a tree node, a network's group) and in legends' targets;
@@ -83,7 +85,9 @@ write and read holds every chart but those with custom marks.
   for bars, points, line and area observations, heatmap cells, pie and
   donut sectors, and funnel stages; server rendering with
   hydration; specs with their JSON Schema, binary payloads, and page
-  fragments. [Export](docs/guide/export.md)
+  fragments; the page's text measurer and the built-in estimate, `measurer`
+  and `estimateText` ([fonts](docs/guide/export.md#fonts)).
+  [Export](docs/guide/export.md)
 - **Grids.** Virtualized grids with grouped rows, totals (whose cells
   without a total columns may name for screen readers), pivots, remote
   data, sorting the application may own, and CSV export, sharing

@@ -27,6 +27,7 @@ import {
   textHeight,
   textItem,
   textWidth,
+  wrapText,
 } from "../layout/text.ts";
 import { stackTracks, type TrackRequest } from "../layout/tracks.ts";
 import { Polyline } from "../lod/polyline.ts";
@@ -3798,14 +3799,24 @@ export class ChartModel {
       (typeof padding === "object" ? padding[side] : padding) === undefined;
     const guides: Guide[] = [];
 
+    // What the title and legends align in: the chart's width inside its edges.
+    const contentLeft = auto("left") ? EDGE : pl;
+    const contentRight = width - (auto("right") ? EDGE : pr);
+    const room = contentRight - contentLeft;
     const title = titleText(config.title);
     const paint = styles.title();
     const titleSide = (typeof config.title === "object" && config.title.place?.side) || "top";
+    const [boxTop, boxRight, boxBottom, boxLeft] = paint.background ? paint.padding : [0, 0, 0, 0];
+    // Drawn in lines that fit the chart's width (inside its box): at most
+    // `maxLines`, by default two or as many as its "\n" breaks make.
+    const maxLines = typeof config.title === "object" ? config.title.maxLines : undefined;
+    const most = title ? (maxLines ?? Math.max(2, lineCount(title))) : 0;
+    const shown =
+      title && wrapText(title, room - boxLeft - boxRight, measure, paint.css, most).join("\n");
     // A title larger than two pixels over the text size takes the extra room,
-    // and lines set further apart than usual theirs; lines after the first
-    // ("\n" breaks them), a line height each; and a background, its box.
-    const breaks = title ? title.split("\n").length - 1 : 0;
-    const [boxTop, , boxBottom] = paint.background ? paint.padding : [0, 0, 0];
+    // and lines set further apart than usual theirs; lines after the first,
+    // a line height each; and a background, its box.
+    const breaks = shown ? lineCount(shown) - 1 : 0;
     const firstLine =
       lineHeight + Math.max(0, Math.round((paint.size - theme.fontSize - 2) * 1.25));
     const spread = paint.lineHeight - Math.round(paint.size * 1.25);
@@ -3815,10 +3826,6 @@ export class ChartModel {
       boxTop +
       boxBottom;
     const legend = config.legend;
-    // What the title and legends align in: the chart's width inside its edges.
-    const contentLeft = auto("left") ? EDGE : pl;
-    const contentRight = width - (auto("right") ? EDGE : pr);
-    const room = contentRight - contentLeft;
     const content: LegendContent = {
       entries,
       parts: this.#legendParts,
@@ -3962,9 +3969,10 @@ export class ChartModel {
         text: title,
         x,
         y,
+        // Its whole text names the chart; the item draws it as it fits.
         items: [
           textItem(
-            title,
+            shown!,
             { x, y: y - (breaks * paint.lineHeight) / 2, anchor, baseline: "middle", angle: 0 },
             paint,
             surface(theme),
@@ -4807,6 +4815,15 @@ function validate(config: ChartConfig): [Mark[], LayoutMark[], number[]] {
     if (sideOf(mark) === "right" && mark.tooltip === "y")
       throw new Error(`${mark.spec.type} axis: marks along y cannot use the right axis; drop axis`);
   }
+  const maxLines = typeof config.title === "object" ? config.title.maxLines : undefined;
+  if (maxLines !== undefined)
+    checkOption(
+      Number.isInteger(maxLines) && maxLines >= 1,
+      "chart",
+      "title.maxLines",
+      "a whole number of at least 1",
+      maxLines,
+    );
   const duration = typeof config.animation === "object" ? config.animation.duration : undefined;
   if (duration !== undefined && !(Number.isFinite(duration) && duration >= 0))
     throw new RangeError(`chart animation.duration: expected 0 or more ms; received ${duration}`);
