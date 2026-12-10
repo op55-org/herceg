@@ -1886,6 +1886,23 @@ function legendOptions(spec: Record<string, unknown>, path: string) {
         throw refusal(at, "a legend inside a plot takes no room; place it on a side");
       room(v, at);
     },
+    maxShare: (v: unknown, at: string) => {
+      if (typeof v !== "number" || !Number.isFinite(v) || v <= 0 || v > 1)
+        throw refusal(
+          at,
+          "expected a finite number greater than 0 and at most 1; give a share such as 1 / 3",
+        );
+      if (spec.room !== undefined)
+        throw refusal(at, "cannot be combined with room; drop room or maxShare");
+      if (
+        spec.panel !== undefined ||
+        (isRecord(spec.place) && ("inside" in spec.place || spec.place.scope === "panel"))
+      )
+        throw refusal(
+          at,
+          "a limit applies to a legend beside the whole chart; drop maxShare, or place the legend beside the chart",
+        );
+    },
     style: rolesOf(["legendLabel", "legendTitle", "tickLabel"]),
     action: (v: unknown, at: string) => {
       if (v !== false) oneOf("hide", "select")(v, at);

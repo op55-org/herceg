@@ -86,6 +86,13 @@ for supported marks and the 5,000-target limit.
   sorts with `setQuery`. Acknowledgement updates the mounted grid without
   emitting another request. See [manual sorting](https://github.com/op55-org/herceg/blob/main/docs/guide/grids.md#sorting-and-selecting).
 
+Legends beside the whole chart accept `legend={{ maxShare: 1 / 3 }}` on `Chart`, or `maxShare={1 / 3}`
+on the `Legend` guide. A legend exceeding that share of the chart's remaining
+height or width is omitted with its track and restored when it fits on resize.
+Series visibility stays intact. See [legend options](https://github.com/op55-org/herceg/blob/main/docs/guide/axes-and-legends.md#legends)
+for the measured share and refusals with `room`, panel scope, panels' and
+insets' own legends, and inside placements.
+
 ## Documentation
 
 - [React, Vue, and Svelte](https://github.com/op55-org/herceg/blob/main/docs/guide/frameworks.md): the full guide

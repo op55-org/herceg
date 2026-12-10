@@ -5845,6 +5845,13 @@
           "description": "Pixels the legend takes on its side, in place of what its entries measure (above or below the plots its height, beside them its width), so that plots line up whether a legend wraps or not; or bounds on what they measure. The gap to the plots and `place.offset` come on top. A legend deeper than its room is drawn whole, from its side's edge toward the plots. Not with a place inside a plot, which takes no room.",
           "$ref": "#/$defs/Room"
         },
+        "maxShare": {
+          "title": "Max share",
+          "description": "For a legend beside the whole chart, omit its drawing and track when its full depth, gap, and offset exceed this share of the chart's height (top/bottom) or width (left/right) left before allocating its track. Equality fits. Not with `room`, panel scope, a panel's or inset's own legend, or an inside placement.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
         "style": { "title": "Style", "$ref": "#/$defs/LegendStyles" },
         "action": {
           "title": "Action",
@@ -5909,6 +5916,13 @@
           "title": "Room",
           "description": "Pixels the legend takes on its side, in place of what its entries measure (above or below the plots its height, beside them its width), so that plots line up whether a legend wraps or not; or bounds on what they measure. The gap to the plots and `place.offset` come on top. A legend deeper than its room is drawn whole, from its side's edge toward the plots. Not with a place inside a plot, which takes no room.",
           "$ref": "#/$defs/Room"
+        },
+        "maxShare": {
+          "title": "Max share",
+          "description": "For a legend beside the whole chart, omit its drawing and track when its full depth, gap, and offset exceed this share of the chart's height (top/bottom) or width (left/right) left before allocating its track. Equality fits. Not with `room`, panel scope, a panel's or inset's own legend, or an inside placement.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
         },
         "style": { "title": "Style", "$ref": "#/$defs/LegendStyles" },
         "action": {

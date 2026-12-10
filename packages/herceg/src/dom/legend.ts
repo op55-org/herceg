@@ -100,16 +100,28 @@ export class Legend {
 
   /** Shows the legends' entries, each legend's in its label style; none without legends. */
   update(legends: readonly LegendGuide[], theme: Theme): void {
+    const seen = new Set(
+      legends.flatMap((legend) => legend.entries.map((item) => entryId(legend, item))),
+    );
+    // Return focus before removing its button, as for content in a tooltip
+    // or anchor that disappears. Retained buttons stay in document order
+    // once the missing ones are gone, without moving their focused node.
+    for (const [key, entry] of this.#entries) {
+      if (seen.has(key)) continue;
+      const page = this.element.getRootNode() as Document | ShadowRoot;
+      if (entry.button.contains(page.activeElement))
+        this.element.parentElement?.focus({ preventScroll: true });
+      entry.button.remove();
+      this.#entries.delete(key);
+    }
     // An empty group would still be announced.
     this.element.hidden = !legends.some((legend) => legend.entries.length > 0);
     const document = this.element.ownerDocument;
-    const seen = new Set<string>();
     let previous: Element | null = null;
     for (const legend of legends)
       for (const item of legend.entries) {
         const labelStyle = labelStyles(legend);
-        const id = entryId(legends, legend, item);
-        seen.add(id);
+        const id = entryId(legend, item);
         let entry = this.#entries.get(id);
         if (!entry) {
           const button = document.createElement("button");
@@ -141,21 +153,12 @@ export class Legend {
         if (button !== expected) this.element.insertBefore(button, expected);
         previous = button;
       }
-    for (const [key, entry] of this.#entries) {
-      if (seen.has(key)) continue;
-      entry.button.remove();
-      this.#entries.delete(key);
-    }
   }
 }
 
 /** The key of a legend entry's button: legends listing a series each have a button of their own for it. */
-export function entryId(
-  legends: readonly LegendGuide[],
-  legend: LegendGuide,
-  item: LegendItem,
-): string {
-  return legends.length > 1 ? JSON.stringify([legend.key, item.key]) : item.key;
+export function entryId(legend: LegendGuide, item: LegendItem): string {
+  return JSON.stringify([legend.key, item.key]);
 }
 
 /**

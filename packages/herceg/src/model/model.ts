@@ -135,6 +135,7 @@ import {
   type MovingAxes,
   needsGuides,
   type OwnScales,
+  type PlacedLegend,
 } from "./guides.ts";
 import {
   identityOf,
@@ -3876,7 +3877,14 @@ export class ChartModel {
       align: ("align" in place && place.align) || "start",
     });
     const place: Place = (typeof legend === "object" && legend.place) || { side: "top" };
-    const legends = this.#compiled?.legends?.(content, text, flow, marks, theme, this) ?? [
+    const legends: PlacedLegend[] = this.#compiled?.legends?.(
+      content,
+      text,
+      flow,
+      marks,
+      theme,
+      this,
+    ) ?? [
       {
         key: "legend",
         place,
@@ -3903,7 +3911,8 @@ export class ChartModel {
     // outside them.
     const beside: Furniture["beside"] = [];
     const listed: TrackRequest[] = [];
-    for (const { key, place, measured } of legends)
+    for (const legend of legends) {
+      const { key, place, measured, maxShare } = legend;
       if (measured && "side" in place) {
         if (place.scope === "panel") {
           if (!config.panels)
@@ -3914,16 +3923,18 @@ export class ChartModel {
           continue;
         }
         const along = across(place.side);
+        const depth = along ? measured.height : measured.width;
+        const gap = (along || auto(place.side) ? 8 : 16) + (place.offset ?? 0);
         (key === "legend" ? requests : listed).push({
           key,
           side: place.side,
-          size: along ? measured.height : measured.width,
-          gap: (along || auto(place.side) ? 8 : 16) + (place.offset ?? 0),
+          size: depth,
+          gap,
+          maxShare,
         });
       }
+    }
     requests.push(...listed.reverse());
-    // The sides the title and legends take room on, marks' labels' tracks apart.
-    const sides = new Set(requests.map((r) => r.side));
     // Marks' labels outside the plots (rules' names, labels following
     // series) take room innermost, beside the y axes, in tracks that only
     // grow while the chart's size and settings stay, as margins do, so
@@ -3955,6 +3966,10 @@ export class ChartModel {
       left: contentLeft,
       right: contentRight,
     });
+    // Only allocated title and legend tracks count, marks' labels' tracks apart.
+    const sides = new Set(
+      requests.filter((r) => tracks.has(r.key) && !r.key.startsWith("labels")).map((r) => r.side),
+    );
     caption.at = [contentLeft, tracks.get("caption") ?? 0, contentRight - contentLeft];
     let { top } = edges;
     // With explicit padding, y labels reaching above the plots get room of
@@ -4003,7 +4018,8 @@ export class ChartModel {
       }
       if (place.scope === "panel") continue;
       const { side, align } = place;
-      const at = tracks.get(key)!;
+      const at = tracks.get(key);
+      if (at === undefined) continue;
       // Automatic spacing centers a top legend's first row on its track's
       // edge, as it always has; side legends stand at the top of the plots' room.
       guides.push(

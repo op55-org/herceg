@@ -550,6 +550,15 @@ export interface LegendOptionsSpec {
    * toward the plots. Not with a place inside a plot, which takes no room.
    */
   room?: Room;
+  /**
+   * For a legend beside the whole chart, omit its drawing and track when
+   * its full depth, gap, and offset exceed this share of the chart's height
+   * (top/bottom) or width (left/right) left before allocating its track.
+   * Equality fits. Not with `room`, panel scope, a panel's or inset's own
+   * legend, or an inside placement.
+   * @exclusiveMinimum 0 @maximum 1
+   */
+  maxShare?: number;
   style?: LegendStyles;
   /**
    * What a click (or Enter) on an entry does: "hide" (the default) hides

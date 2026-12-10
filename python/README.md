@@ -75,6 +75,15 @@ import herceg.streamlit as hst
 state = hst.chart(chart, key="latency", on_select="rerun")
 ```
 
+A legend beside the whole chart can opt out when it takes too much of a small card:
+`hg.Chart(df, legend=hg.LegendOptions(max_share=1/3))`, or
+`guides=[hg.legend(max_share=1/3)]`. The full legend, gap, and offset must fit
+that share of the chart's remaining height (top/bottom) or width (left/right).
+Overflow omits the legend and its room, and a resize can restore it. Series
+visibility is preserved. `max_share` accepts finite `0 < value <= 1`, and is
+refused with `room`, panel scope, panels' and insets' own legends, and inside
+placements.
+
 ## What it does
 
 - **Charts**: line, area, bar, scatter, heatmap, contour, histogram,

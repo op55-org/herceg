@@ -294,6 +294,92 @@ def test_legend_room_lines_plots_up_and_is_refused_inside():
     assert spec["y"]["room"] == {"min": 40}
 
 
+@pytest.mark.contract("legend.max-share.python")
+def test_legend_max_share_serializes_and_returns_the_plot_room():
+    names = [
+        "Count, Delivered",
+        "Count, Shipped",
+        "Count, Paid",
+        "Count, Cancelled",
+        "Sum of Total, Delivered",
+        "Sum of Total, Shipped",
+        "Sum of Total, Paid",
+        "Sum of Total, Cancelled",
+    ]
+    data = {"g": names, "s": names, "v": list(range(1, 9))}
+
+    def card(**options: object) -> hg.Chart:
+        return hg.Chart(data, width=240, height=160, **options).bar(x="v", y="g", series="s")  # type: ignore[arg-type]
+
+    without = plot_of(card(legend=False))
+    assert plot_of(card(legend=hg.LegendOptions()))[1] > without[1] + 100
+    for settings in (
+        {"legend": hg.LegendOptions(max_share=1 / 3)},
+        {"legend": {"max_share": 1 / 3}},
+        {"legend": False, "guides": [hg.legend(max_share=1 / 3)]},
+    ):
+        assert plot_of(card(**settings)) == without
+    assert hg.LegendOptions(max_share=1 / 3)._spec() == {"maxShare": 1 / 3}
+    assert hg.legend(max_share=1)._spec() == {"type": "legend", "maxShare": 1}
+    large = hg.Chart(data, width=240, height=800, legend=hg.LegendOptions(max_share=1 / 3)).bar(
+        x="v", y="g", series="s"
+    )
+    assert plot_of(large)[1] > without[1] + 100
+
+
+@pytest.mark.parametrize(
+    "max_share", [0, -0.1, 1.1, 10**500, float("inf"), float("-inf"), float("nan"), True, "0.3"]
+)
+def test_legend_max_share_refuses_invalid_values_in_python_names(max_share: object):
+    for builder, role in ((hg.LegendOptions, "LegendOptions"), (hg.legend, "legend")):
+        with pytest.raises(hg.ChartError) as error:
+            builder(max_share=max_share)._spec()  # type: ignore[arg-type]
+        assert (
+            str(error.value)
+            == f"{role} max_share: expected a finite number greater than 0 and at most 1; "
+            "give a share such as 1 / 3"
+        )
+
+
+def test_legend_max_share_refuses_room_and_inside_in_python_names():
+    for builder, role in ((hg.LegendOptions, "LegendOptions"), (hg.legend, "legend")):
+        for room in (0, (None, None)):
+            with pytest.raises(hg.ChartError) as error:
+                builder(max_share=1 / 3, room=room)._spec()
+            assert (
+                str(error.value)
+                == f"{role} max_share: cannot be combined with room; drop room or max_share"
+            )
+        with pytest.raises(hg.ChartError) as error:
+            builder(max_share=1 / 3, place=hg.Place(inside="top"))._spec()
+        assert (
+            str(error.value)
+            == f"{role} max_share: a limit applies to a legend beside the whole chart; "
+            "drop max_share, or place the legend beside the chart"
+        )
+
+
+def test_legend_max_share_refuses_panel_and_inset_legends_in_python_names():
+    problem = (
+        "a limit applies to a legend beside the whole chart; "
+        "drop max_share, or place the legend beside the chart"
+    )
+    for builder, role in ((hg.LegendOptions, "LegendOptions"), (hg.legend, "legend")):
+        for place in (hg.Place(side="right", scope="panel"), {"side": "top", "scope": "panel"}):
+            with pytest.raises(hg.ChartError) as error:
+                builder(max_share=1 / 3, place=place)._spec()
+            assert str(error.value) == f"{role} max_share: {problem}"
+    for panel in ("main", "zoom"):
+        for place in (None, hg.Place(side="right", scope="chart")):
+            for show in (False, True):
+                with pytest.raises(hg.ChartError) as error:
+                    hg.legend(panel=panel, place=place, show=show, max_share=1 / 3)._spec()
+                assert str(error.value) == f"legend max_share: {problem}"
+    with pytest.raises(hg.ChartError) as error:
+        hg.Chart(WEEK, legend={"place": {"side": "top", "scope": "panel"}, "max_share": 1 / 3})
+    assert "max_share: " + problem in str(error.value)
+
+
 def plot_of(chart: hg.Chart) -> tuple[float, float, float, float]:
     """The first plot in the chart's static SVG, x, y, width, height: its clip
     rectangle less the 1 px the clip keeps past each fitted end for half a
