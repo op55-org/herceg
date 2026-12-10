@@ -420,7 +420,9 @@ hg.bar(sales, x="month", y="units", labels=hg.BarLabels(place=hg.LabelPlace(outs
   [region](#annotations) over the table from each row's start to its end.
 - **Outlines.** `stroke`, `strokeWidth`, `strokeOpacity`, and `dash` outline
   each bar; `strokeSides: ["top"]` outlines only the named sides as they
-  stand on screen (such bars keep square ends).
+  stand on screen (such bars keep square ends). `outline: true` outlines
+  each bar in its own color unless `stroke` gives one; with
+  `fillOpacity: 0`, bars are outlines only.
 - **Picking.** The pointer reads the bar it is in (a stack's segment), and
   off the bars, the bar whose end is nearest. On a column's lane, it reads,
   of the lane's rows whose bars reach the pointer, a highlighted one first,

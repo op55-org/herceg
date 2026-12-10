@@ -219,6 +219,7 @@ from ._interaction import (
 )
 from ._layout import Align, Cell, GridLayout, GridLayoutCells, Weight
 from ._marks.common import SCHEMES, Dash
+from ._marks.distributions import Bandwidth
 from ._marks.matrices import matrix
 from ._marks.series import Jitter
 from ._marks.tooltips import Tooltip, TooltipField, TooltipTotal
@@ -262,6 +263,7 @@ __all__ = [
     "AxisGuide",
     "AxisLabelTarget",
     "AxisOptions",
+    "Bandwidth",
     "bar",
     "BarLabels",
     "BarStyle",

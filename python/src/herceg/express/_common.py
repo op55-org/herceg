@@ -1167,6 +1167,35 @@ def check_grid_size(grid_size: int, role: str) -> int:
     return int(grid_size)
 
 
+def dodged(
+    dodge: Any,
+    function: str,
+    variables: Mapping[str, Levels],
+    series: str | None,
+    categories: Levels,
+    rows: np.ndarray,
+) -> bool:
+    """Whether a categorical function's series stand side by side: as
+    ``dodge`` says, or with ``"auto"``, as Seaborn's, where some category
+    of some facet panel holds rows of two series levels or more."""
+    if dodge != "auto" and not isinstance(dodge, bool):
+        raise ChartError(
+            f'{function} dodge: expected True, False, or "auto"; received {shown(dodge)}'
+        )
+    if series is None or dodge is False:
+        return False
+    if dodge is True:
+        return True
+    # Each row's place (its facet panel and category), and the place with its
+    # series level, as one number each.
+    place = np.zeros(len(rows), dtype=np.int64)
+    for levels in [*(v for name, v in variables.items() if name != series), categories]:
+        place = place * (len(levels) + 1) + levels.codes[rows] + 1
+    hue = variables[series]
+    pair = place * (len(hue) + 1) + hue.codes[rows] + 1
+    return len(np.unique(place)) != len(np.unique(pair))
+
+
 def check_choice(value: Any, name: str, choices: Sequence[Any]) -> Any:
     """Refuses a value not among `choices`, at `name` (the function and option)."""
     # Only words and numbers are compared: pandas' NA, or an array, has no truth.

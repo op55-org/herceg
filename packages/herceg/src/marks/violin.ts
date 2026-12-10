@@ -1,4 +1,4 @@
-import { type Density, kde, partDensity, silverman, weighedDensity } from "../data/density.ts";
+import { bandwidthOf, type Density, kde, partDensity, weighedDensity } from "../data/density.ts";
 import { type BoxStats, rankAt, type Sorted } from "../data/quantile.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { Schema, Table } from "../data/table.ts";
@@ -16,7 +16,7 @@ import type {
   RectGeometry,
   SegmentGeometry,
 } from "../scene/scene.ts";
-import type { Frozen, ViolinSpec } from "../spec/spec.ts";
+import type { Frozen, ViolinBandwidth, ViolinSpec } from "../spec/spec.ts";
 import { surface } from "../theme.ts";
 import {
   DistributionMark,
@@ -27,7 +27,7 @@ import {
   type Summary,
 } from "./distribution.ts";
 import { definedFields } from "./line.ts";
-import type { AxisFormat, ChartMark, Frame } from "./mark.ts";
+import { type AxisFormat, type ChartMark, checkOption, type Frame, isPixels } from "./mark.ts";
 import type { Grid } from "./rank-trees.ts";
 import { isRowView } from "./rows.ts";
 import { placeAt, rowOf, type Series } from "./series.ts";
@@ -36,10 +36,25 @@ import { refuseValues } from "./still.ts";
 
 export type ViolinOptions<S extends Schema> = DistributionOptions<S> & {
   /**
-   * The kernel's standard deviation in data units, the same for every
-   * violin; by default each violin's by Silverman's rule of thumb.
+   * The kernel's standard deviation: a number in data units, the same for
+   * every violin, or each violin's by a rule, `{ method, adjust }`: the
+   * standard deviation times Scott's ("scott") or SciPy's Silverman
+   * ("silverman") factor, or a number, times `adjust`; by default each
+   * violin's by R's rule of thumb ("nrd0").
    */
-  bandwidth?: number;
+  bandwidth?: number | ViolinBandwidth;
+  /** How many bandwidths past the extreme values each density reaches; 2 by default. */
+  cut?: number;
+  /** How many points each density is estimated at, from 2 to 512; by default by the bandwidth. */
+  gridSize?: number;
+  /**
+   * How violins' widths compare: each as wide at its densest ("width", the
+   * default), on one density scale ("area"), or as wide as its share of
+   * the largest count ("count"), among each series' violins in a panel.
+   */
+  densityNorm?: "width" | "area" | "count";
+  /** Compare widths across every series and panel of the mark. */
+  commonNorm?: boolean;
   /** Two series share a center: first left (below horizontally), second right (above). */
   split?: boolean;
   /** Inner box (default), dashed quartiles with a solid median, or no inner marks. */
@@ -60,8 +75,14 @@ interface Shape {
   min: number;
   max: number;
   density: Density | undefined;
-  /** The density's largest value, which spans the violin's whole width. */
+  /** The density's largest value. */
   peak: number;
+  /**
+   * The density drawn across the violin's whole width: its peak, or as
+   * `densityNorm` compares violins, the largest peak among them ("area"),
+   * or its peak times the largest count over its own ("count").
+   */
+  full: number;
 }
 
 /**
@@ -145,7 +166,8 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
         }
         [c0, w0] = [c, w];
       });
-      if (inside) fill = Math.hypot(px - qx, py - qy);
+      // A body of no fill covers nothing: only its outline is painted.
+      if (inside && this.spec.fillOpacity !== 0) fill = Math.hypot(px - qx, py - qy);
       if (!Number.isNaN(first)) {
         edge(0, c0, w0, c0);
         // A split violin's flat side runs along its center.
@@ -251,7 +273,7 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
         if (Number.isFinite(c)) vertex(c, widthAt(shape, half, across, statistic, c));
       }
       const c = across.map(value);
-      if (Number.isFinite(c)) vertex(c, half * (values[i]! / shape.peak));
+      if (Number.isFinite(c)) vertex(c, half * (values[i]! / shape.full));
     }
   }
 
@@ -260,9 +282,46 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
   protected readonly width = VIOLIN;
 
   constructor(spec: ViolinSpec, table: Table, view?: RowView) {
-    const { bandwidth, split, inner } = spec;
-    if (bandwidth !== undefined && !(bandwidth > 0 && Number.isFinite(bandwidth)))
-      throw new RangeError(`violin bandwidth: expected a positive number; received ${bandwidth}`);
+    const { bandwidth, split, inner, cut, gridSize, densityNorm } = spec;
+    const check = (ok: boolean, path: string, expected: string, value: unknown) =>
+      checkOption(ok, "violin", path, expected, value);
+    const rule = typeof bandwidth === "object" && bandwidth !== null;
+    check(
+      bandwidth === undefined || positive(bandwidth) || rule,
+      "bandwidth",
+      "a positive number or { method, adjust }",
+      bandwidth,
+    );
+    if (rule) {
+      const { method, adjust } = bandwidth;
+      check(
+        method === undefined ||
+          positive(method) ||
+          ["nrd0", "scott", "silverman"].includes(method as string),
+        "bandwidth.method",
+        '"nrd0", "scott", "silverman", or a positive factor',
+        method,
+      );
+      check(
+        adjust === undefined || positive(adjust),
+        "bandwidth.adjust",
+        "a positive number",
+        adjust,
+      );
+    }
+    check(cut === undefined || isPixels(cut), "cut", "a number of at least 0", cut);
+    check(
+      gridSize === undefined || (Number.isInteger(gridSize) && gridSize >= 2 && gridSize <= 512),
+      "gridSize",
+      "a whole number from 2 to 512",
+      gridSize,
+    );
+    check(
+      densityNorm === undefined || ["width", "area", "count"].includes(densityNorm),
+      "densityNorm",
+      '"width", "area", or "count"',
+      densityNorm,
+    );
     if (split !== undefined && typeof split !== "boolean")
       throw new TypeError(
         `violin split: expected true or false; received ${JSON.stringify(split)}`,
@@ -318,7 +377,8 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
 
   protected describeGroup(sorted: Float64Array, stats: BoxStats): Shape {
     const n = stats.count;
-    const density = n > 0 ? kde(sorted, this.spec.bandwidth ?? silverman(sorted)) : undefined;
+    const { bandwidth, cut, gridSize } = this.spec;
+    const density = n > 0 ? kde(sorted, bandwidthOf(sorted, bandwidth), cut, gridSize) : undefined;
     let peak = 0;
     for (const value of density?.values ?? []) peak = Math.max(peak, value);
     return {
@@ -326,7 +386,35 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
       max: n > 0 ? sorted[n - 1]! : Number.NaN,
       density: peak > 0 ? density : undefined,
       peak,
+      full: peak,
     };
+  }
+
+  /**
+   * Violins' widths compared as `densityNorm` says: among the violins of
+   * each series of each summary (a facet panel's), or with `commonNorm`
+   * among all of them.
+   */
+  protected override compareGroups(summaries: readonly Summary<Shape>[]): void {
+    const norm = this.spec.densityNorm ?? "width";
+    if (norm === "width") return;
+    // Each violin's set, and the largest peak and count of each set.
+    const violins = summaries.flatMap(({ table, groups, stats }, p) => {
+      const codes = table.categories("group" as never).codes;
+      return groups.map((shape, g) => ({
+        shape,
+        count: stats.count[g]!,
+        key: this.spec.commonNorm ? "" : `${p} ${codes[g]}`,
+      }));
+    });
+    const peaks = new Map<string, number>();
+    const counts = new Map<string, number>();
+    for (const { shape, count, key } of violins) {
+      peaks.set(key, Math.max(peaks.get(key) ?? 0, shape.peak));
+      counts.set(key, Math.max(counts.get(key) ?? 0, count));
+    }
+    for (const { shape, count, key } of violins)
+      shape.full = norm === "area" ? peaks.get(key)! : (shape.peak * counts.get(key)!) / count;
   }
 
   /**
@@ -355,6 +443,7 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
       max: count > 0 ? rankAt(sorted, count - 1)! : Number.NaN,
       density: part ? within(density, part) : undefined,
       peak: whole.peak,
+      full: whole.full,
     };
   }
 
@@ -695,6 +784,10 @@ export function violin<S extends Schema>(
       "dodge",
       "color",
       "bandwidth",
+      "cut",
+      "gridSize",
+      "densityNorm",
+      "commonNorm",
       "split",
       "inner",
       "fill",
@@ -718,6 +811,10 @@ export function violin<S extends Schema>(
   // Field names were checked against S above; marks work on the erased schema.
   return new ViolinMark(spec, table as unknown as Table, view as RowView | undefined);
 }
+
+/** Whether `value` is a finite number above 0. */
+const positive = (value: unknown): boolean =>
+  typeof value === "number" && value > 0 && Number.isFinite(value);
 
 /** The median dot's radius inside a box `box` pixels wide. */
 function medianRadius(box: number): number {
@@ -746,5 +843,5 @@ function widthAt(
   const p1 = across.map(lo + (i + 1) * step);
   const ok = Number.isFinite;
   const t = ok(p0) && ok(p1) ? (p0 === p1 ? 0 : (c - p0) / (p1 - p0)) : (value - v0) / step;
-  return half * ((values[i]! * (1 - t) + values[i + 1]! * t) / shape.peak);
+  return half * ((values[i]! * (1 - t) + values[i + 1]! * t) / shape.full);
 }

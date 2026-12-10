@@ -88,9 +88,12 @@ write and read holds every chart but those with custom marks.
   selections with charts. [Grids](docs/guide/grids.md)
 - **Python.** `hg.Chart` over pandas, Polars, PyArrow, and NumPy; notebook
   widgets and Streamlit; `herceg.express`, with lineplot's `size` and
-  `style`, pairplot's `kind`s, and clustermap's masks, linkages, and color
-  strips; HTML, SVG, PNG, and PDF files;
-  Flask, Django, and FastAPI pages. [Python](docs/guide/python/README.md)
+  `style`, pairplot's `kind`s, clustermap's masks, linkages, and color
+  strips, Seaborn's categorical `dodge` and `fill`, violins' densities and
+  widths, and histograms' and densities' layouts ([differences from
+  Seaborn](docs/guide/python/express.md#differences-from-seaborn)); HTML,
+  SVG, PNG, and PDF files; Flask, Django, and FastAPI pages.
+  [Python](docs/guide/python/README.md)
 
 ### Experimental
 

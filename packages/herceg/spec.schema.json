@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:herceg:spec:1",
   "title": "Herceg chart spec",
-  "description": "A chart as herceg's portable spec writes it (version 1): what Python's Chart.to_spec() writes, and loadSpec and validateSpec read. Generated from the spec's TypeScript types by scripts/generate-spec-schema.mjs.\n\nvalidateSpec and loadSpec also check what this schema cannot say:\n- Fields name columns of the table an option reads, of the kind it needs: numbers, times, categories, or geometry (dodged, jittered, and swarmed points and dodged lines need a category position; a tree's color is a field of its path), and the values a channel takes as they are (a scale of type identity) are what the channel takes.\n- A string that may be a field or a constant (a color, a shape) names exactly one of them: a field of the table, or a color or shape that is no field.\n- A mark's stack.groupBy and encode.color.seriesPart read the pairs of several value fields and a series field, and need both; what is read once per series (a style map's field, a legend entry's field) does not change within one.\n- Names refer to what the spec declares: a mark's data, a derived table's source, and a table's origin to a table of data (which a mark of a spec of several tables names); a panel to one of panels; a scale to x, y, yRight, or one of scales, of the kind the option needs; a mark to a mark's id; a colorbar to a color scale of the chart's marks; a view's or visibility's axis and panels to the chart's; a buffer to one delivered with the spec.\n- Rules and regions at a field's thresholds need the chart's fields to give that field thresholds, in a table the chart's marks read.\n- Tables hold what their columns' types say, and what counts their rows agrees with them: columns are of one length; times are epoch milliseconds or ISO 8601 times; category codes lie within their dictionary; geometry is nested as GeoArrow nests it (offsets start at 0, ascend, and end at the count of what they divide), at longitudes within ±540 and latitudes within ±90 degrees; a selection's rows are positions among its table's; and a dendrogram labels one leaf more than it has merges.\n- A layout's cells lie within its rows and columns and do not overlap, and every panel is placed once.\n- A log color ramp's colorDomain, colorMidpoint, and a contour's thresholds are above zero, and its color field holds numbers.\n- Ranges ascend (domains, colorDomain, radiusRange, a view's extent, a gauge's and a field display's min and max, a fit box's south and north, a time break's from and to, a value mapping's between), as do bin edges, thresholds, and a gauge's bands within its range.\n- Options of a kind of chart need its marks: projection geographic marks; z, camera, and boxAspect 3D marks, whose box takes no zIndex or padding, and whose axes take a count of ticks and Intl formats; drillRoot a tree; a chart's or a panel's drag a graph.\n- Options that go together or exclude each other beyond the forms here: text at a place or following a mark, once; a radar's category and value, or its fields; a funnel's color only its category; dodging with neither bands nor stacks; a contour's lines or bands, and two thresholds a band; a band's labels along one of its edges; itemKey with data; a rule in the legend with a label; a dragged rule at a value; a graph's node fields with a nodes table; color options of a map with a number color field; a facet's field, or row and column; an operation's field; a range's two ends (an area's, an error bar's) placed alike; a segment's x or y a pair of fields, from one place to another; a label's leader only where labels move (overlap \"move\"); points' outline (stroke, strokeWidth) of one value; an option given once, not also through encode; series' names (series: true) only for channels that read them; a list of channels' entries only up to the first that always gives an output; a series label's attachment, side, and edge only where it does not follow its series; several value fields only along the mark's direction (several x fields with orient \"y\"); a label's content that writes its value or names its series only where the label has one; an axis' side along its axis (top or bottom for x, left or right for y), once among the guides and the short form's place; a stack's inside-out order only for shares or a stream; a rule's labels outside the plot only at its start or end, and their room only where the rule is horizontal; ticks' fiscal years only by months or years, and their anchor only by elapsed time.\n- Colors are CSS colors (hex, rgb(), hsl(), var(), or names), a colors option names a known scheme, and color ramps (a theme's sequential and diverging, a scale's range of colors) are \"#rgb\" or \"#rrggbb\" colors.\n- Conditions (filter, where) give true or false, and each operator takes the number and kinds of operands it reads ([\"field\", name], numbers for \"+\").\n- A scale of scales named other than x, y, or yRight gives its type.\n- locale is a language tag, and timeZone a time zone, the JavaScript engine knows, and Intl's options (digits, currencies, units, calendars, numbering systems) are what its Intl takes.\n- Number patterns (\",.2f\") and time intervals (\"6 hours\") are written as herceg reads them; a break's dates (\"YYYY-MM-DD\") are days of the calendar, \"24:00\" ends its hours but starts none, and its weekdays and hours leave time to show (not every day, not a span of no time or of a whole day).\n- Options of a kind of value need values of that kind, which the data decides: times (time formats and intervals, breaks and seams, and a line's gaps and breaks of time) a time axis, and numbers (number formats, steps, and tick values) a linear one, or a tree's labels, which write numbers.\n- Charts are large enough for what they hold: a scale's padding in pixels leaves room in its plot, an axis' room holds its tick marks, a facet's panels and a layout's tracks fit its chart, and static exports (SVG, PNG, PDF) lay out at most 16384 pixels a side and draw no selection.\n- A position scale's domain lists categories on an axis of categories alone, and gives two ends on the others: herceg refuses categories on an axis of numbers or times (marks placing numbers there, a heatmap banding numbers, a 3D chart's z, a scale of the chart's own, which gives its type), two ends on an axis of categories, and subplots listing the same categories in two orders.\n- A hexbin's grid fits: its bins make at most 32,768 candidate cells ((x + 1)(y + 1) + x y), and its extent is one numbers can split into hexagons, reaching no number too large to hold, with corners numbers keep apart.\n\nThis schema refuses what validateSpec takes in:\n- A 2D histogram's axis: its type has none, and validateSpec takes \"left\", where it draws anyway.\n- Intl's options, which herceg hands to Intl as given: the schema takes the values their TypeScript types name, while Intl converts others (hour12 \"true\") and a format leaves out what it does not read (a date's options in a number's).\n- Dash lengths below 0, which validateSpec takes in an option's dash (not in a dash channel's).\n- A 3D mark's zIndex of 0, the default, which its type leaves out and validateSpec takes.\n- An expression's operators, which herceg checks as it draws: where a mark does not read the option holding the expression (a region's encode.color beside its fill), it takes an operator the schema does not name.",
+  "description": "A chart as herceg's portable spec writes it (version 1): what Python's Chart.to_spec() writes, and loadSpec and validateSpec read. Generated from the spec's TypeScript types by scripts/generate-spec-schema.mjs.\n\nvalidateSpec and loadSpec also check what this schema cannot say:\n- Fields name columns of the table an option reads, of the kind it needs: numbers, times, categories, or geometry (dodged, jittered, and swarmed points and dodged lines need a category position; a tree's color is a field of its path), and the values a channel takes as they are (a scale of type identity) are what the channel takes.\n- A string that may be a field or a constant (a color, a shape) names exactly one of them: a field of the table, or a color or shape that is no field.\n- A mark's stack.groupBy and encode.color.seriesPart read the pairs of several value fields and a series field, and need both; what is read once per series (a style map's field, a legend entry's field) does not change within one.\n- Names refer to what the spec declares: a mark's data, a derived table's source, and a table's origin to a table of data (which a mark of a spec of several tables names); a panel to one of panels; a scale to x, y, yRight, or one of scales, of the kind the option needs; a mark to a mark's id; a colorbar to a color scale of the chart's marks; a view's or visibility's axis and panels to the chart's; a buffer to one delivered with the spec.\n- Rules and regions at a field's thresholds need the chart's fields to give that field thresholds, in a table the chart's marks read.\n- Tables hold what their columns' types say, and what counts their rows agrees with them: columns are of one length; times are epoch milliseconds or ISO 8601 times; category codes lie within their dictionary; geometry is nested as GeoArrow nests it (offsets start at 0, ascend, and end at the count of what they divide), at longitudes within ±540 and latitudes within ±90 degrees; a selection's rows are positions among its table's; and a dendrogram labels one leaf more than it has merges.\n- A layout's cells lie within its rows and columns and do not overlap, and every panel is placed once.\n- A log color ramp's colorDomain, colorMidpoint, and a contour's thresholds are above zero, and its color field holds numbers.\n- Ranges ascend (domains, colorDomain, radiusRange, a view's extent, a gauge's and a field display's min and max, a fit box's south and north, a time break's from and to, a value mapping's between), as do bin edges, thresholds, and a gauge's bands within its range.\n- Options of a kind of chart need its marks: projection geographic marks; z, camera, and boxAspect 3D marks, whose box takes no zIndex or padding, and whose axes take a count of ticks and Intl formats; drillRoot a tree; a chart's or a panel's drag a graph.\n- Options that go together or exclude each other beyond the forms here: text at a place or following a mark, once; a radar's category and value, or its fields; a funnel's color only its category; dodging with neither bands nor stacks; a contour's lines or bands, and two thresholds a band; a band's labels along one of its edges; itemKey with data; a rule in the legend with a label; a dragged rule at a value; a graph's node fields with a nodes table; color options of a map with a number color field; a facet's field, or row and column; an operation's field; a range's two ends (an area's, an error bar's) placed alike; a segment's x or y a pair of fields, from one place to another; a label's leader only where labels move (overlap \"move\"); points' outline (stroke, strokeWidth) of one value; an option given once, not also through encode; series' names (series: true) only for channels that read them; a list of channels' entries only up to the first that always gives an output; a series label's attachment, side, and edge only where it does not follow its series; several value fields only along the mark's direction (several x fields with orient \"y\"); a label's content that writes its value or names its series only where the label has one; an axis' side along its axis (top or bottom for x, left or right for y), once among the guides and the short form's place; a stack's inside-out order only for shares or a stream; a rule's labels outside the plot only at its start or end, and their room only where the rule is horizontal; ticks' fiscal years only by months or years, and their anchor only by elapsed time; a histogram's shrink and outline only for bars.\n- Colors are CSS colors (hex, rgb(), hsl(), var(), or names), a colors option names a known scheme, and color ramps (a theme's sequential and diverging, a scale's range of colors) are \"#rgb\" or \"#rrggbb\" colors.\n- Conditions (filter, where) give true or false, and each operator takes the number and kinds of operands it reads ([\"field\", name], numbers for \"+\").\n- A scale of scales named other than x, y, or yRight gives its type.\n- locale is a language tag, and timeZone a time zone, the JavaScript engine knows, and Intl's options (digits, currencies, units, calendars, numbering systems) are what its Intl takes.\n- Number patterns (\",.2f\") and time intervals (\"6 hours\") are written as herceg reads them; a break's dates (\"YYYY-MM-DD\") are days of the calendar, \"24:00\" ends its hours but starts none, and its weekdays and hours leave time to show (not every day, not a span of no time or of a whole day).\n- Options of a kind of value need values of that kind, which the data decides: times (time formats and intervals, breaks and seams, and a line's gaps and breaks of time) a time axis, and numbers (number formats, steps, and tick values) a linear one, or a tree's labels, which write numbers.\n- Charts are large enough for what they hold: a scale's padding in pixels leaves room in its plot, an axis' room holds its tick marks, a facet's panels and a layout's tracks fit its chart, and static exports (SVG, PNG, PDF) lay out at most 16384 pixels a side and draw no selection.\n- A position scale's domain lists categories on an axis of categories alone, and gives two ends on the others: herceg refuses categories on an axis of numbers or times (marks placing numbers there, a heatmap banding numbers, a 3D chart's z, a scale of the chart's own, which gives its type), two ends on an axis of categories, and subplots listing the same categories in two orders.\n- A hexbin's grid fits: its bins make at most 32,768 candidate cells ((x + 1)(y + 1) + x y), and its extent is one numbers can split into hexagons, reaching no number too large to hold, with corners numbers keep apart.\n\nThis schema refuses what validateSpec takes in:\n- A 2D histogram's axis: its type has none, and validateSpec takes \"left\", where it draws anyway.\n- Intl's options, which herceg hands to Intl as given: the schema takes the values their TypeScript types name, while Intl converts others (hour12 \"true\") and a format leaves out what it does not read (a date's options in a number's).\n- Dash lengths below 0, which validateSpec takes in an option's dash (not in a dash channel's).\n- A 3D mark's zIndex of 0, the default, which its type leaves out and validateSpec takes.\n- An expression's operators, which herceg checks as it draws: where a mark does not read the option holding the expression (a region's encode.color beside its fill), it takes an operator the schema does not name.",
   "$ref": "#/$defs/ChartSpec",
   "$defs": {
     "AggregateOp": {
@@ -741,6 +741,11 @@
           "type": "array",
           "items": { "$ref": "#/$defs/Side" },
           "uniqueItems": true
+        },
+        "outline": {
+          "title": "Outline",
+          "description": "Edges in each bar's own color unless `stroke` gives one (1 pixel wide by default); with `fillOpacity: 0`, bars drawn as outlines only.",
+          "type": "boolean"
         },
         "width": {
           "title": "Width",
@@ -4979,6 +4984,18 @@
         },
         "fill": { "title": "Fill", "type": "string" },
         "fillOpacity": { "title": "Fill opacity", "type": "number", "minimum": 0, "maximum": 1 },
+        "shrink": {
+          "title": "Shrink",
+          "description": "The share of its bin each bar takes, centered (before `dodge` splits it), where that leaves more than the pixel bars of bins wider than 4 pixels keep between them. Bars only.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "outline": {
+          "title": "Outline",
+          "description": "Bars' edges in their series' color; with `fillOpacity: 0`, outlines only. Bars only.",
+          "type": "boolean"
+        },
         "label": { "title": "Label", "$ref": "#/$defs/NameSpec" },
         "x": { "title": "X", "type": "string" },
         "y": { "title": "Y", "type": "string" },
@@ -5082,6 +5099,11 @@
           "title": "Color midpoint",
           "description": "The value at the ramp's middle, for diverging schemes.",
           "type": "number"
+        },
+        "threshold": {
+          "title": "Threshold",
+          "description": "Cells measuring at most this are left empty; by default those holding nothing. `false` draws every cell, empty ones too.",
+          "anyOf": [{ "type": "number", "minimum": 0 }, { "const": false }]
         },
         "colorType": {
           "title": "Color type",
@@ -10847,8 +10869,31 @@
         }
       ]
     },
+    "ViolinBandwidth": {
+      "description": "A violin's kernel bandwidth by rule: each group's standard deviation times the `method`'s factor, times `adjust`.",
+      "type": "object",
+      "properties": {
+        "method": {
+          "title": "Method",
+          "description": "\"nrd0\" (the default), R's rule of thumb, 0.9 min(sd, IQR / 1.34) n^-1/5 in place of the standard deviation times a factor; \"scott\", n^-1/5, and \"silverman\", (3n/4)^-1/5, SciPy's and Seaborn's; or a positive number, the factor itself.",
+          "anyOf": [
+            { "type": "string", "enum": ["nrd0", "scott", "silverman"] },
+            { "type": "number", "exclusiveMinimum": 0 }
+          ],
+          "default": "nrd0"
+        },
+        "adjust": {
+          "title": "Adjust",
+          "description": "Multiplies the bandwidth; 1 by default.",
+          "type": "number",
+          "default": 1,
+          "exclusiveMinimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
     "ViolinSpec": {
-      "description": "Violins: per category, the Gaussian kernel density of a number field's values mirrored about the category's center, each as wide as the others at its densest, reaching two bandwidths past the extreme values. Inside each, a line between the box plot's whisker ends, a narrow box from the lower to the upper quartile, and a dot at the median. One of `x` and `y` is a category field, the other the values.",
+      "description": "Violins: per category, the Gaussian kernel density of a number field's values mirrored about the category's center, each as wide as the others at its densest (see `densityNorm`), reaching two bandwidths past the extreme values (`cut`). Inside each, a line between the box plot's whisker ends, a narrow box from the lower to the upper quartile, and a dot at the median. One of `x` and `y` is a category field, the other the values.",
       "type": "object",
       "properties": {
         "type": { "title": "Type", "const": "violin" },
@@ -10883,9 +10928,37 @@
         },
         "bandwidth": {
           "title": "Bandwidth",
-          "description": "The kernel's standard deviation in data units, the same for every violin; by default each violin's by Silverman's rule of thumb.",
+          "description": "The kernel's standard deviation: a number in data units, the same for every violin, or each violin's by a rule (`ViolinBandwidth`); by default each violin's by R's rule of thumb.",
+          "anyOf": [
+            { "type": "number", "exclusiveMinimum": 0 },
+            { "$ref": "#/$defs/ViolinBandwidth" }
+          ]
+        },
+        "cut": {
+          "title": "Cut",
+          "description": "How many bandwidths past the extreme values each density reaches; 2 by default.",
           "type": "number",
-          "exclusiveMinimum": 0
+          "default": 2,
+          "minimum": 0
+        },
+        "gridSize": {
+          "title": "Grid size",
+          "description": "How many points each density is estimated at, evenly spaced from end to end; by default 100 to 512, a third of a bandwidth apart. Points further apart than that show the density's average around them.",
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 512
+        },
+        "densityNorm": {
+          "title": "Density norm",
+          "description": "How violins' widths compare: \"width\" (the default), each as wide at its densest; \"area\", on one density scale, so that each violin has the same area; \"count\", each as wide at its densest as its share of the largest count of values. They compare among the violins of each series in each panel, or with `commonNorm` among all the mark's.",
+          "type": "string",
+          "enum": ["width", "area", "count"],
+          "default": "width"
+        },
+        "commonNorm": {
+          "title": "Common norm",
+          "description": "Compare violins' widths (`densityNorm`) across every series and panel of the mark.",
+          "type": "boolean"
         },
         "fill": {
           "title": "Fill",

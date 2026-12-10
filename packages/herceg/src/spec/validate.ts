@@ -141,6 +141,7 @@ import {
   type ViewLimitsSpec,
   type ViewSelectionSpec,
   type ViewSpec,
+  type ViolinBandwidth,
   type WaterfallLabelsSpec,
   type WrappedFacetSpec,
   type XAxisSpec,
@@ -258,6 +259,18 @@ const finite: Check = (v, path) => {
 };
 const positive: Check = (v, path) => {
   if (typeof v !== "number" || !(v > 0) || !Number.isFinite(v)) fail(path, "a positive number", v);
+};
+/** A violin's bandwidth: a positive number, or `{ method, adjust }` (see `ViolinBandwidth`). */
+const violinBandwidth: Check = (v, path) => {
+  if (typeof v === "number") return positive(v, path);
+  if (!isRecord(v)) fail(path, "a positive number or { method, adjust }", v);
+  properties(v, path, {
+    method: (m, at) => {
+      if (typeof m === "number") positive(m, at);
+      else oneOf("nrd0", "scott", "silverman")(m, at);
+    },
+    adjust: positive,
+  } satisfies ChecksOf<ViolinBandwidth>);
 };
 /** Grid lines: true or false, or { zIndex }, where they are painted among the marks. */
 const grid: Check = (v, path) => {
@@ -3322,6 +3335,7 @@ const MARKS: MarkChecks = {
       strokeWidth: width,
       strokeOpacity: fraction,
       strokeSides: sideList,
+      outline: boolean,
       width: pixels,
       dash,
       opacity: fraction,
@@ -3448,10 +3462,19 @@ const MARKS: MarkChecks = {
       element: oneOf("bars", "step", "poly"),
       fill: string,
       fillOpacity: fraction,
+      shrink: (v, path) => {
+        if (typeof v !== "number" || !(v > 0 && v <= 1))
+          fail(path, "a share of the bin above 0, up to 1", v);
+      },
+      outline: boolean,
       colors: ramp,
       colorDomain: range,
       colorMidpoint: finite,
       colorType: oneOf("linear", "log"),
+      threshold: (v, path) => {
+        if (v !== false && (typeof v !== "number" || !(v >= 0) || !Number.isFinite(v)))
+          fail(path, "a number of at least 0, or false", v);
+      },
       label: seriesName,
     },
   },
@@ -3712,7 +3735,14 @@ const MARKS: MarkChecks = {
       dodge,
       split: boolean,
       inner: oneOf("box", "quartiles", "none"),
-      bandwidth: positive,
+      bandwidth: violinBandwidth,
+      cut: width,
+      gridSize: (v, path) => {
+        if (!Number.isInteger(v) || (v as number) < 2 || (v as number) > 512)
+          fail(path, "a whole number from 2 to 512", v);
+      },
+      densityNorm: oneOf("width", "area", "count"),
+      commonNorm: boolean,
       fill: string,
       fillOpacity: fraction,
       label: seriesName,

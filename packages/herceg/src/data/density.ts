@@ -1,27 +1,40 @@
 // Kernel density estimates of a group's values, for violins.
 
+import type { ViolinBandwidth } from "../spec/spec.ts";
 import { quantile } from "./quantile.ts";
 
 /**
- * Silverman's rule of thumb for a Gaussian kernel's bandwidth,
- * 0.9 min(sd, IQR / 1.34) n^(-1/5) (R's default), using the standard
- * deviation alone when the interquartile range is zero; 0 when the values
- * do not vary.
+ * A group's kernel bandwidth as a violin's `bandwidth` gives it: the number
+ * itself, or the sample's standard deviation times its rule's factor, times
+ * `adjust`. The rules: R's ("nrd0", the default), 0.9 min(sd, IQR / 1.34)
+ * n^(-1/5) with the standard deviation alone when the interquartile range
+ * is zero; Scott's, n^(-1/5); SciPy's Silverman, (3n/4)^(-1/5); or a number,
+ * the factor itself. 0 when the values do not vary.
  */
-export function silverman(sorted: ArrayLike<number>): number {
+export function bandwidthOf(
+  sorted: ArrayLike<number>,
+  bandwidth: number | Readonly<ViolinBandwidth> | undefined,
+): number {
+  if (typeof bandwidth === "number") return bandwidth;
+  const { method = "nrd0", adjust = 1 } = bandwidth ?? {};
   const n = sorted.length;
-  if (n < 2) return 0;
   // Spreads are measured in halves of the range, so that neither squares nor
   // differences of tiny or huge values underflow or overflow.
-  const half = sorted[n - 1]! / 2 - sorted[0]! / 2;
+  const half = n < 2 ? 0 : sorted[n - 1]! / 2 - sorted[0]! / 2;
   if (!(half > 0)) return 0;
   let mean = 0;
   for (let i = 0; i < n; i++) mean += (sorted[i]! / 2 - mean) / (i + 1);
   let squares = 0;
   for (let i = 0; i < n; i++) squares += ((sorted[i]! / 2 - mean) / half) ** 2;
-  const sd = Math.sqrt(squares / (n - 1));
-  const iqr = (quantile(sorted, 0.75) / 2 - quantile(sorted, 0.25) / 2) / half / 1.34;
-  return 0.9 * 2 * (iqr > 0 ? Math.min(sd, iqr) : sd) * n ** -0.2 * half;
+  let sd = Math.sqrt(squares / (n - 1));
+  let factor = method;
+  if (method === "nrd0") {
+    const iqr = (quantile(sorted, 0.75) / 2 - quantile(sorted, 0.25) / 2) / half / 1.34;
+    if (iqr > 0) sd = Math.min(sd, iqr);
+    factor = 0.9 * n ** -0.2;
+  } else if (method === "scott") factor = n ** -0.2;
+  else if (method === "silverman") factor = (0.75 * n) ** -0.2;
+  return 2 * sd * half * (factor as number) * adjust;
 }
 
 /** A density estimated at evenly spaced values from `lo` to `hi`. */
@@ -47,33 +60,43 @@ const REACH = 8;
 /**
  * The Gaussian kernel density of ascending, finite values, from `cut`
  * bandwidths below the lowest value to `cut` above the highest (Plotly's
- * "soft" span). Values are first split between the two estimation points
- * around them (linear binning), so the cost after sorting is one pass over
- * the values and a convolution of at most 512 points; a third of a bandwidth
- * apart, that changes the estimate by well under a percent of its peak.
+ * "soft" span, 2 by default), at `size` evenly spaced points, or by default
+ * at 100 to 512 points a third of a bandwidth apart. Values are first split
+ * between the two estimation points around them (linear binning), so the
+ * cost after sorting is one pass over the values and a convolution of at
+ * most 512 points; a third of a bandwidth apart, that changes the estimate
+ * by well under a percent of its peak.
  *
- * When the span is too wide for that spacing (a distant outlier, a tiny
+ * When the span is too wide for its spacing (a distant outlier, a tiny
  * bandwidth), each point gets the kernel's average over the interval around
- * it instead of its value there, and the span reaches at least one spacing
- * past the extreme values: features narrower than the spacing cannot be
- * drawn, but their mass stays where it is, and the profile through the
- * points still integrates to 1. Undefined when there are no values, the
- * bandwidth is not positive, or the span or density overflows.
+ * it instead of its value there: features narrower than the spacing cannot
+ * be drawn, but their mass stays where it is. With neither `cut` nor `size`
+ * given, the span then reaches at least one spacing past the extreme values,
+ * so the profile through the points still integrates to 1; given either, it
+ * ends where they say. Undefined when there are no values, the bandwidth is
+ * not positive, or the span or density overflows.
  */
-export function kde(sorted: ArrayLike<number>, bandwidth: number, cut = 2): Density | undefined {
+export function kde(
+  sorted: ArrayLike<number>,
+  bandwidth: number,
+  cut?: number,
+  size?: number,
+): Density | undefined {
   const n = sorted.length;
   if (n === 0 || !(bandwidth > 0)) return undefined;
   const range = sorted[n - 1]! - sorted[0]!;
-  let pad = cut * bandwidth;
+  let pad = (cut ?? 2) * bandwidth;
   if (!Number.isFinite(range + 2 * pad)) return undefined;
-  const points = Math.min(
-    MAX_POINTS,
-    Math.max(MIN_POINTS, Math.ceil((range + 2 * pad) / (bandwidth * STEP)) + 1),
-  );
+  const points =
+    size ??
+    Math.min(
+      MAX_POINTS,
+      Math.max(MIN_POINTS, Math.ceil((range + 2 * pad) / (bandwidth * STEP)) + 1),
+    );
   let step = (range + 2 * pad) / (points - 1);
   // Values within a step of an end would lose part of their mass outside
-  // the profile, so a coarse grid ends a whole step past them.
-  if (step > pad) {
+  // the profile, so a coarse grid of the default span ends a whole step past them.
+  if (cut === undefined && size === undefined && step > pad) {
     step = range / (points - 3);
     pad = step;
   }

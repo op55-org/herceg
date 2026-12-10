@@ -1,4 +1,5 @@
 import json
+import re
 
 import numpy as np
 import pytest
@@ -169,3 +170,42 @@ def test_histogram_weights_steps_fills_and_frequency_serialize_and_draw():
 def test_histogram_new_option_errors(options, message):
     with pytest.raises((ValueError, TypeError), match=message):
         hg.Chart(DATA).histogram("v", series="g", **options)
+
+
+def test_histogram_bars_shrink_and_outline_and_2d_cells_take_a_threshold():
+    data = {"v": [0.0, 1.0, 1.0, 2.0, 3.0], "w": [1.0, 2.0, 2.0, 3.0, 1.0]}
+    spec, _ = hg.histogram(data, x="v", shrink=0.8, outline=True, fill_opacity=0).to_spec()
+    assert spec["marks"][0] | {"data": "data"} == {
+        "type": "histogram",
+        "data": "data",
+        "x": "v",
+        "shrink": 0.8,
+        "outline": True,
+        "fillOpacity": 0,
+    }
+    cells, _ = hg.histogram(data, x="v", y="w", threshold=1).to_spec()
+    assert cells["marks"][0]["threshold"] == 1.0
+    every, _ = hg.histogram(data, x="v", y="w", threshold=False).to_spec()
+    assert every["marks"][0]["threshold"] is False
+    assert "<svg" in hg.histogram(data, x="v", y="w", threshold=False).to_svg()
+    for options, message in (
+        ({"shrink": 0}, "histogram shrink: expected a share of the bin above 0, up to 1"),
+        ({"shrink": 0.5, "element": "step"}, "histogram shrink: for bars"),
+        ({"outline": True, "element": "poly"}, "histogram outline: for bars"),
+        ({"outline": 1}, "histogram outline: expected True or False; received 1"),
+        ({"threshold": 1}, "histogram threshold: colors the cells of 2D histograms"),
+    ):
+        with pytest.raises(ValueError, match=re.escape(message)):
+            hg.histogram(data, x="v", **options)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="histogram shrink: for bars of x or y"):
+        hg.histogram(data, x="v", y="w", shrink=0.5)
+    with pytest.raises(ValueError, match="histogram threshold: expected a number of at least 0"):
+        hg.histogram(data, x="v", y="w", threshold=-1)
+
+
+def test_bars_outline_in_their_own_color():
+    data = {"day": ["mon", "tue"], "n": [3.0, 4.0]}
+    spec, _ = hg.bar(data, x="day", y="n", outline=True, fill_opacity=0).to_spec()
+    assert spec["marks"][0]["outline"] is True and spec["marks"][0]["fillOpacity"] == 0
+    with pytest.raises(ValueError, match="bar outline: expected True or False; received 1"):
+        hg.bar(data, x="day", y="n", outline=1)  # type: ignore[arg-type]

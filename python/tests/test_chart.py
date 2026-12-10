@@ -1604,9 +1604,42 @@ def test_violins_take_a_bandwidth_and_the_box_plot_options():
     ]
     svg = hg.Chart(data, width=300, height=200).violin(x="ms", y="region").to_svg()
     assert 'fill-opacity="0.25"' in svg
-    for bad in (0, -1, float("nan"), True):
+    for bad in (0, -1, float("nan"), True, "scott"):
         with pytest.raises(ValueError, match="violin bandwidth: expected a positive number"):
-            hg.Chart(data).violin(x="region", y="ms", bandwidth=bad)
+            hg.Chart(data).violin(x="region", y="ms", bandwidth=bad)  # type: ignore[arg-type]
+    ruled, _ = hg.violin(
+        data,
+        x="region",
+        y="ms",
+        bandwidth=hg.Bandwidth("scott", adjust=0.5),
+        cut=0,
+        grid_size=50,
+        density_norm="area",
+        common_norm=True,
+    ).to_spec()
+    assert ruled["marks"][0] | {"data": "data"} == {
+        "type": "violin",
+        "data": "data",
+        "x": "region",
+        "y": "ms",
+        "bandwidth": {"method": "scott", "adjust": 0.5},
+        "cut": 0.0,
+        "gridSize": 50,
+        "densityNorm": "area",
+        "commonNorm": True,
+    }
+    assert hg.Bandwidth()._spec() == {} and hg.Bandwidth(0.4)._spec() == {"method": 0.4}
+    assert "<svg" in hg.violin(data, x="region", y="ms", density_norm="count").to_svg()
+    for options, message in (
+        ({"bandwidth": hg.Bandwidth("nrd")}, 'Bandwidth method: expected "nrd0", "scott"'),  # type: ignore[arg-type]
+        ({"bandwidth": hg.Bandwidth(adjust=0)}, "Bandwidth adjust: expected a positive number"),
+        ({"cut": -1}, "violin cut: expected a number of at least 0; received -1"),
+        ({"grid_size": 1}, "violin grid_size: expected a whole number from 2 to 512; received 1"),
+        ({"density_norm": "peak"}, 'violin density_norm: expected "width", "area", or "count"'),
+        ({"common_norm": 1}, "violin common_norm: expected True or False; received 1"),
+    ):
+        with pytest.raises(ValueError, match=re.escape(message)):
+            hg.Chart(data).violin(x="region", y="ms", **options)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="violin axis: horizontal violins have no right axis"):
         hg.Chart(data).violin(x="ms", y="region", axis="right")
     with pytest.raises(hg.ChartError, match="violin y: column 'region' holds category"):

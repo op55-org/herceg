@@ -709,9 +709,11 @@ def test_strip_box_and_violin_plots():
     summary = hx.boxplot(PENGUINS, x="species", y="flipper", outliers=False)
     (mark,) = marks(summary)
     assert mark["outliers"] is False and mark["y"] == "flipper"
-    violin = hx.violinplot(PENGUINS, x="flipper", y="species", bandwidth=2)
+    violin = hx.violinplot(PENGUINS, x="flipper", y="species", bw_adjust=2)
     (mark,) = marks(violin)
-    assert mark["type"] == "violin" and mark["x"] == "flipper" and mark["bandwidth"] == 2
+    assert mark["type"] == "violin" and mark["x"] == "flipper"
+    assert mark["bandwidth"] == {"method": "scott", "adjust": 2.0}
+    assert mark["cut"] == 2 and mark["gridSize"] == 100 and mark["densityNorm"] == "area"
     assert "split" not in mark and "inner" not in mark
     halves = hx.violinplot(
         PENGUINS, x="species", y="flipper", series="sex", split=True, inner="quartiles"
@@ -1885,3 +1887,319 @@ def test_boxenplot_draws_the_boxen_mark_with_seaborns_letter_values():
     for function in (hx.barplot, hx.regplot, hx.ecdfplot):
         with pytest.raises(TypeError, match="no option 'weights'; did you mean 'weight'"):
             function(PENGUINS, x="flipper", y="mass", weights="mass")
+
+
+def _violin_spans(ax):
+    """Each of Seaborn's violins: its values, and its half width at each, from its polygon."""
+    spans = []
+    for collection in ax.collections:
+        vertices = collection.get_paths()[0].vertices
+        values = np.unique(vertices[:, 1])
+        across = [vertices[vertices[:, 1] == value, 0] for value in values]
+        spans.append((values, np.array([(x.max() - x.min()) / 2 for x in across])))
+    return spans
+
+
+def test_violinplot_densities_and_widths_follow_seaborn():
+    plt = _seaborn_axes()
+    import pandas as pd
+    import seaborn as sns
+
+    frame = pd.DataFrame(PENGUINS)
+    for kwargs in (
+        {},
+        {"density_norm": "count"},
+        {"density_norm": "width", "bw_method": "silverman", "bw_adjust": 0.5, "cut": 0},
+        {"hue": "sex", "density_norm": "area"},
+        {"hue": "sex", "density_norm": "count", "common_norm": True, "bw_method": 0.3},
+    ):
+        hue = kwargs.pop("hue", None)
+        chart = hx.violinplot(
+            frame, x="species", y="flipper", series=hue, inner="none", grid_size=40, **kwargs
+        )
+        densities = hx.statistics(chart).tables["densities"]
+        ax = sns.violinplot(
+            frame, x="species", y="flipper", hue=hue, inner=None, gridsize=40, **kwargs
+        )
+        # Seaborn's half width: 0.4 of a category, shared by dodged series.
+        half = 0.4 / (2 if hue else 1)
+        spans = _violin_spans(ax)
+        groups = [("species",)] if hue is None else [("species", "sex")]
+        keys = sorted(
+            {
+                tuple(densities[name][i] for name in groups[0])
+                for i in range(len(densities["flipper"]))
+            }
+        )
+        assert len(spans) == len(keys)
+        for key in keys:
+            rows = np.all(
+                [densities[name] == value for name, value in zip(groups[0], key, strict=True)],
+                axis=0,
+            )
+            grid, width = densities["flipper"][rows], densities["width"][rows]
+            matched = [span for values, span in spans if np.allclose(values, grid, rtol=1e-9)]
+            assert len(matched) == 1, key
+            assert np.allclose(matched[0] / half, width, rtol=1e-6, atol=1e-9), (kwargs, key)
+        plt.close("all")
+    (mark,) = marks(chart)
+    assert mark["bandwidth"] == {"method": 0.3} and mark["gridSize"] == 40
+    assert mark["densityNorm"] == "count" and mark["commonNorm"] is True
+    assert "cut" in mark and "dodge" not in mark
+
+
+def test_categorical_plots_dodge_and_outline_as_seaborn_says():
+    redundant = {
+        "day": ["a", "a", "b", "b"],
+        "sex": ["f", "f", "m", "m"],
+        "tip": [1.0, 2.0, 3.0, 4.0],
+    }
+    for function in (hx.barplot, hx.boxplot, hx.boxenplot, hx.violinplot):
+        name = function.__name__
+        # "auto" dodges where a category holds two series, as Seaborn's _dodge_needed.
+        assert "dodge" not in marks(function(TIPS, x="day", y="tip", series="sex"))[0]
+        assert marks(function(redundant, x="day", y="tip", series="sex"))[0]["dodge"] is False
+        assert (
+            marks(function(TIPS, x="day", y="tip", series="sex", dodge=False))[0]["dodge"] is False
+        )
+        assert (
+            "dodge" not in marks(function(redundant, x="day", y="tip", series="sex", dodge=True))[0]
+        )
+        assert "dodge" not in marks(function(TIPS, x="day", y="tip", dodge=False))[0]
+        outlined = marks(function(TIPS, x="day", y="tip", series="sex", filled=False))[0]
+        assert outlined["fillOpacity"] == 0, name
+        with pytest.raises(ValueError, match=f'{name} dodge: expected True, False, or "auto"'):
+            function(TIPS, x="day", y="tip", dodge="yes")  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match=f"{name} filled: expected True or False"):
+            function(TIPS, x="day", y="tip", filled=1)  # type: ignore[arg-type]
+        assert "<svg" in function(TIPS, x="day", y="tip", series="sex", filled=False).to_svg()
+    bars, errors = marks(hx.barplot(TIPS, x="day", y="tip", series="sex", filled=False))
+    # Outlined bars' intervals take the series' colors.
+    assert bars["outline"] is True and "stroke" not in errors
+    overlapping = marks(hx.barplot(TIPS, x="day", y="tip", series="sex", dodge=False))
+    assert overlapping[0]["dodge"] is False and "dodge" not in overlapping[1]
+    # Split violins share the center whatever dodge says.
+    halves = hx.violinplot(
+        PENGUINS, x="species", y="flipper", series="sex", split=True, dodge=False
+    )
+    assert "dodge" not in marks(halves)[0]
+
+
+def test_violinplot_refuses_kernels_it_cannot_take():
+    for kwargs, message in (
+        ({"bw_method": "nrd0"}, 'violinplot bw_method: expected "scott" or "silverman"'),
+        ({"bw_adjust": 0}, "violinplot bw_adjust: expected a positive number"),
+        ({"cut": -1}, "violinplot cut: expected a number of at least 0"),
+        ({"grid_size": 1}, "violinplot grid_size: expected a whole number of at least 2"),
+        ({"grid_size": 600}, "violinplot grid_size: expected a whole number from 2 to 512"),
+        ({"density_norm": "peak"}, 'violinplot density_norm: expected "area", "count", or "width"'),
+        ({"common_norm": 1}, "violinplot common_norm: expected True or False"),
+    ):
+        with pytest.raises(ValueError, match=re.escape(message)):
+            hx.violinplot(PENGUINS, x="species", y="flipper", **kwargs)  # type: ignore[arg-type]
+    singular = hx.violinplot({"g": ["a", "a", "b", "b"], "v": [1.0, 1.0, 2.0, 3.0]}, x="g", y="v")
+    assert set(hx.statistics(singular).tables["densities"]["g"]) == {"b"}
+    assert "<svg" in singular.to_svg()
+
+
+def test_histplot_shrinks_and_outlines_bars_as_seaborn_does():
+    plt = _seaborn_axes()
+    import seaborn as sns
+
+    chart = hx.histplot(PENGUINS, x="flipper", series="species", shrink=0.6, binwidth=4)
+    (mark,) = marks(chart)
+    assert mark["shrink"] == 0.6 and "outline" not in mark
+    ax = sns.histplot(PENGUINS, x="flipper", hue="species", shrink=0.6, binwidth=4)
+    # Each bar is 0.6 of the spacing between bars of a series.
+    lefts = sorted(patch.get_x() for patch in ax.patches[: len(ax.patches) // 3])
+    assert ax.patches[0].get_width() / (lefts[1] - lefts[0]) == pytest.approx(0.6, rel=1e-9)
+    plt.close("all")
+    assert "each bar 60% of its bin" in hx.statistics(chart).description
+    (outlined,) = marks(hx.histplot(PENGUINS, x="flipper", filled=False))
+    assert outlined["outline"] is True and outlined["fillOpacity"] == 0
+    assert "shrink" not in outlined
+    (steps,) = marks(hx.histplot(PENGUINS, x="flipper", element="step", filled=False))
+    assert steps["fillOpacity"] == 0 and "outline" not in steps
+    for kwargs, message in (
+        ({"shrink": 0}, "histplot shrink: expected a share of the bin above 0, up to 1"),
+        ({"shrink": 0.5, "element": "poly"}, 'histplot shrink: narrows bars; pass element="bars"'),
+        ({"filled": "no"}, "histplot filled: expected True or False"),
+        ({"thresh": 2}, "histplot thresh: leaves out or colors the cells of a bivariate"),
+        ({"pmax": 0.5}, "histplot pmax: leaves out or colors the cells of a bivariate"),
+    ):
+        with pytest.raises(ValueError, match=re.escape(message)):
+            hx.histplot(PENGUINS, x="flipper", **kwargs)  # type: ignore[arg-type]
+    for kwargs, message in (
+        ({"shrink": 0.5}, "histplot shrink: for histograms of x or y alone"),
+        ({"filled": False}, "histplot filled: for histograms of x or y alone"),
+        ({"pthresh": 2}, "histplot pthresh: expected a proportion from 0 to 1"),
+        ({"thresh": -1}, "histplot thresh: expected a number of at least 0, or None"),
+    ):
+        with pytest.raises(ValueError, match=re.escape(message)):
+            hx.histplot(PENGUINS, x="flipper", y="mass", **kwargs)  # type: ignore[arg-type]
+
+
+def test_bivariate_histplot_thresholds_and_color_tops_follow_seaborn():
+    plt = _seaborn_axes()
+    import seaborn as sns
+
+    for kwargs in (
+        {},
+        {"thresh": 3},
+        {"thresh": None},
+        {"pthresh": 0.2},
+        {"pmax": 0.8},
+        {"pthresh": 0.1, "pmax": 0.9, "stat": "density"},
+    ):
+        ours = {("normalize" if k == "stat" else k): v for k, v in kwargs.items()}
+        chart = hx.histplot(PENGUINS, x="flipper", y="mass", bins=8, **ours)
+        (mark,) = marks(chart)
+        ax = sns.histplot(PENGUINS, x="flipper", y="mass", bins=8, **kwargs)
+        mesh = ax.collections[0]
+        heights = np.ma.getdata(mesh.get_array()).ravel()
+        drawn = int(np.ma.count(mesh.get_array()))
+        threshold = mark.get("threshold")
+        if threshold is False:
+            assert drawn == heights.size
+        else:
+            # Cells measuring at most the threshold are left out, as Seaborn masks them.
+            assert int(np.count_nonzero(heights > (threshold or 0))) == drawn, kwargs
+        top = mark.get("colorDomain", [0, heights.max()])[1]
+        assert top == pytest.approx(mesh.norm.vmax, rel=1e-12), kwargs
+        plt.close("all")
+
+
+def _bands(ax):
+    """Each of Seaborn's filled densities: its values, and its band's thickness at each."""
+    return [
+        (
+            np.unique(vertices[:, 0]),
+            np.array(
+                [
+                    np.ptp(vertices[vertices[:, 0] == value, 1])
+                    for value in np.unique(vertices[:, 0])
+                ]
+            ),
+        )
+        for vertices in (c.get_paths()[0].vertices for c in ax.collections)
+    ]
+
+
+def test_kdeplot_stacks_fills_and_shares_grids_as_seaborn_does():
+    plt = _seaborn_axes()
+    import pandas as pd
+    import seaborn as sns
+
+    frame = pd.DataFrame(PENGUINS)
+    for multiple in ("stack", "fill"):
+        chart = hx.kdeplot(
+            frame, x="flipper", series="species", multiple=multiple, grid_size=50, common_norm=True
+        )
+        (mark,) = marks(chart)
+        assert mark["type"] == "area" and mark["stack"] == (True if multiple == "stack" else "fill")
+        assert mark["fillOpacity"] == 0.75
+        density = hx.statistics(chart).tables["density"]
+        levels = ("Adelie", "Gentoo", "Chinstrap")
+        grids = {level: density["flipper"][density["species"] == level] for level in levels}
+        # Stacked densities share one grid.
+        assert all(np.array_equal(grids["Adelie"], grid) for grid in grids.values())
+        curves = {level: density["density"][density["species"] == level] for level in levels}
+        total = sum(curves.values())
+        ax = sns.kdeplot(
+            frame, x="flipper", hue="species", multiple=multiple, gridsize=50, common_norm=True
+        )
+        bands = _bands(ax)
+        for level in levels:
+            thickness = curves[level] / total if multiple == "fill" else curves[level]
+            assert any(
+                np.allclose(values, grids[level], rtol=1e-9)
+                and np.allclose(band, thickness, rtol=1e-6, atol=1e-12)
+                for values, band in bands
+            ), (multiple, level)
+        plt.close("all")
+    # Lines on one grid, as Seaborn's common_grid.
+    shared = hx.kdeplot(
+        frame, x="flipper", series="species", common_grid=True, common_norm=False, grid_size=50
+    )
+    density = hx.statistics(shared).tables["density"]
+    ax = sns.kdeplot(
+        frame, x="flipper", hue="species", common_grid=True, common_norm=False, gridsize=50
+    )
+    curves = _lines_by_x(ax)
+    for level in ("Adelie", "Gentoo", "Chinstrap"):
+        rows = density["species"] == level
+        assert _matches(density["flipper"][rows], density["density"][rows], curves), level
+    plt.close("all")
+    # Panels share it too, as Seaborn's facets do.
+    paneled = hx.kdeplot(frame, x="flipper", facet_column="species", common_grid=True, grid_size=50)
+    density = hx.statistics(paneled).tables["density"]
+    grid = sns.displot(
+        frame,
+        x="flipper",
+        col="species",
+        kind="kde",
+        common_grid=True,
+        common_norm=False,
+        gridsize=50,
+    )
+    for ax in grid.axes.flat:
+        level = ax.get_title().removeprefix("species = ")
+        rows = density["species"] == level
+        assert np.array_equal(density["flipper"][rows], density["flipper"][: rows.sum()])
+        assert _matches(density["flipper"][rows], density["density"][rows], _lines_by_x(ax)), level
+    plt.close("all")
+    outlined = marks(
+        hx.kdeplot(frame, x="flipper", series="species", multiple="stack", filled=False)
+    )
+    assert outlined[0]["fillOpacity"] == 0 and outlined[0]["line"] is True
+    # Stacks are areas, outlined or not, which take no line width.
+    with pytest.raises(ValueError, match="^kdeplot encode: has no stroke_width channel"):
+        hx.kdeplot(
+            frame,
+            x="flipper",
+            series="species",
+            multiple="stack",
+            filled=False,
+            encode={"stroke_width": {"value": 3}},
+        )
+    # Without series, there is nothing to stack: a filled density.
+    (alone,) = marks(hx.kdeplot(frame, x="flipper", multiple="fill"))
+    assert alone["type"] == "area" and "stack" not in alone
+    with pytest.raises(ValueError, match='kdeplot multiple: expected "layer", "stack", or "fill"'):
+        hx.kdeplot(frame, x="flipper", multiple="dodge")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="kdeplot multiple: for densities of x or y alone"):
+        hx.kdeplot(frame, x="flipper", y="mass", multiple="stack")
+
+
+def test_kdeplot_warns_of_singular_densities_unless_told_not_to():
+    data = {"g": ["a", "a", "a", "b", "b"], "v": [1.0, 2.0, 4.0, 3.0, 3.0]}
+    with pytest.warns(UserWarning, match="kdeplot: g 'b' has fewer than two distinct values of v"):
+        hx.kdeplot(data, x="v", series="g")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        quiet = hx.kdeplot(data, x="v", series="g", warn_singular=False)
+    assert set(hx.statistics(quiet).tables["density"]["g"]) == {"a"}
+    flat = {"x": [1.0, 2.0, 3.0, 4.0], "y": [2.0, 4.0, 6.0, 8.0]}
+    with pytest.warns(UserWarning, match="kdeplot: the data has too few or too alike values"):
+        hx.kdeplot(flat, x="x", y="y")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        hx.kdeplot(flat, x="x", y="y", warn_singular=False)
+
+
+def test_rugplot_keeps_its_length_clear_on_the_other_axis():
+    spec, _ = hx.rugplot(PENGUINS, x="flipper", length=10).to_spec()
+    assert spec["y"]["padding"] == {"px": 10.0} and spec["y"]["show"] is False
+    spec, _ = hx.rugplot(PENGUINS, y="flipper").to_spec()
+    assert spec["x"]["padding"] == {"px": 8.0}
+    spec, _ = hx.rugplot(PENGUINS, x="flipper", expand_margins=False).to_spec()
+    assert "padding" not in spec["y"]
+    # The caller's own padding stays.
+    spec, _ = hx.rugplot(PENGUINS, x="flipper", y_axis=hg.AxisOptions(padding=0.1)).to_spec()
+    assert spec["y"]["padding"] == 0.1
+    # Points drawn over the rug stay off its ticks.
+    chart = hx.rugplot(PENGUINS, x="flipper")
+    chart.point("flipper", "mass", data={"flipper": PENGUINS["flipper"], "mass": PENGUINS["mass"]})
+    assert "<svg" in chart.to_svg()
+    with pytest.raises(ValueError, match="rugplot expand_margins: expected True or False"):
+        hx.rugplot(PENGUINS, x="flipper", expand_margins=1)  # type: ignore[arg-type]

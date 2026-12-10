@@ -206,7 +206,7 @@ export const Area = /* @__PURE__ */ markComponent(
 export const Bar = /* @__PURE__ */ markComponent(
   "Bar",
   ({ data, ...options }: WithRows<BarOptions<Schema>, Schema>) => bar(data, options),
-  ["stack", "labels", "dodge", "pick", "inspect"],
+  ["stack", "labels", "dodge", "outline", "pick", "inspect"],
 ) as unknown as <S extends Schema>(props: WithRows<BarOptions<S>, S>) => null;
 
 /** Scatter points. */
@@ -262,7 +262,7 @@ export const Boxen = /* @__PURE__ */ markComponent(
 export const Violin = /* @__PURE__ */ markComponent(
   "Violin",
   ({ data, ...options }: WithRows<ViolinOptions<Schema>, Schema>) => violin(data, options),
-  ["split", "dodge", "pick", "inspect"],
+  ["split", "commonNorm", "dodge", "pick", "inspect"],
 ) as unknown as <S extends Schema>(props: WithRows<ViolinOptions<S>, S>) => null;
 
 /** A treemap of a tree given by `path` fields, or `node` and `parent`; it has its chart, each facet panel, or its `panel` to itself. */
@@ -377,7 +377,7 @@ export const Waterfall = /* @__PURE__ */ markComponent(
 export const Histogram = /* @__PURE__ */ markComponent(
   "Histogram",
   ({ data, ...options }: WithRows<HistogramOptions<Schema>, Schema>) => histogram(data, options),
-  ["stack", "commonNorm", "cumulative", "dodge", "pick", "inspect"],
+  ["stack", "commonNorm", "cumulative", "dodge", "outline", "pick", "inspect"],
 ) as unknown as <S extends Schema>(props: WithRows<HistogramOptions<S>, S>) => null;
 
 /** Hexagonal bins of `x` and `y`, colored by their rows' count or a number field's sum or mean. */

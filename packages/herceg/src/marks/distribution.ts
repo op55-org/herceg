@@ -368,11 +368,20 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
       // Summaries of older rows go.
       for (const [other, { rows: read }] of this.#wholes)
         if (read !== rows) this.#wholes.delete(other);
-      whole = { rows, summary: this.summarizeRows(keep, rows.positions) };
+      const summary = this.summarizeRows(keep, rows.positions);
+      this.compareGroups([summary]);
+      whole = { rows, summary };
       this.#wholes.set(keep, whole);
     }
     return whole.summary;
   }
+
+  /**
+   * Sets what the groups of summaries drawn together keep in common (a
+   * chart's, or its facet panels'), once they are summarized: violins'
+   * widths compared across groups. Nothing by default.
+   */
+  protected compareGroups(_summaries: readonly Summary<G>[]): void {}
 
   /**
    * Each row's group codes: its category's and its series value's, a value
@@ -745,6 +754,7 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
     )
       return cached.summaries;
     const summaries = rows.map((panel) => this.summarizeRows(keep, panel));
+    this.compareGroups(summaries);
     byKeep.set(keep, { revision, rows, summaries });
     return summaries;
   }

@@ -517,6 +517,7 @@ def bar(
     halo: HaloOption | None = None,
     width: Pixels | Mapping[str, float] | None = None,
     stroke_sides: Sequence[Side] | None = None,
+    outline: bool | None = None,
     orient: Orient | None = None,
     z_index: float | None = None,
     pick: bool | None = None,
@@ -546,6 +547,8 @@ def bar(
     ``stroke`` and ``stroke_width`` outline each bar; ``stroke_sides``
     draws only the sides it lists as they stand on screen
     (``["top"]`` caps every bar), and such bars have square ends.
+    ``outline=True`` outlines each bar in its own color unless ``stroke``
+    gives one; with ``fill_opacity=0``, bars are outlines only.
     ``width=hg.Pixels(n)`` makes every bar ``n`` pixels thick whatever
     its band, centered in its slot when grouped.
     ``labels=True`` writes each value at its bar's end (inside each segment
@@ -734,6 +737,7 @@ def bar(
             "strokeSides": self._option(
                 "bar stroke_sides", lambda: _sides(stroke_sides, "bar stroke_sides")
             ),
+            "outline": _flag(outline, "bar outline"),
             "orient": orient,
             "zIndex": z_index,
             "pick": pick,

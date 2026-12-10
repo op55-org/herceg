@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { type Density, kde, silverman } from "../../src/data/density.ts";
+import { bandwidthOf, type Density, kde } from "../../src/data/density.ts";
+
+/** R's rule of thumb, the default bandwidth. */
+const nrd0 = (sorted: ArrayLike<number>) => bandwidthOf(sorted, undefined);
 
 /** The density at `x` by summing every value's kernel. */
 function direct(values: readonly number[], bandwidth: number, x: number): number {
@@ -21,23 +24,23 @@ function profileMass(density: Density, from: number, to: number): number {
   return sum;
 }
 
-describe("silverman", () => {
+describe("nrd0", () => {
   it("takes the smaller of the standard deviation and IQR / 1.34, as R's bw.nrd0 does", () => {
     // R: bw.nrd0(1:5) = 0.9 * min(sd 1.5811, IQR 2 / 1.34) * 5^-0.2
-    expect(silverman([1, 2, 3, 4, 5])).toBeCloseTo(0.9 * (2 / 1.34) * 5 ** -0.2, 12);
+    expect(nrd0([1, 2, 3, 4, 5])).toBeCloseTo(0.9 * (2 / 1.34) * 5 ** -0.2, 12);
     // A zero IQR falls back to the standard deviation.
     const spike = [0, 0, 0, 0, 0, 0, 0, 8];
-    expect(silverman(spike)).toBeCloseTo(0.9 * Math.sqrt(8) * 8 ** -0.2, 12);
+    expect(nrd0(spike)).toBeCloseTo(0.9 * Math.sqrt(8) * 8 ** -0.2, 12);
     // Tiny and huge values neither underflow nor overflow.
-    expect(silverman([1e-200, 2e-200, 3e-200, 4e-200, 5e-200])).toBeCloseTo(
+    expect(nrd0([1e-200, 2e-200, 3e-200, 4e-200, 5e-200])).toBeCloseTo(
       0.9 * (2e-200 / 1.34) * 5 ** -0.2,
       212,
     );
-    expect(Number.isFinite(silverman([0, 0, 0, 0, 0, 0, 0, 1e200]))).toBe(true);
-    expect(silverman([0, 0, 0, 0, 0, 0, 0, 1e200])).toBeGreaterThan(0);
-    expect(silverman([3, 3, 3])).toBe(0);
-    expect(silverman([3])).toBe(0);
-    expect(silverman([])).toBe(0);
+    expect(Number.isFinite(nrd0([0, 0, 0, 0, 0, 0, 0, 1e200]))).toBe(true);
+    expect(nrd0([0, 0, 0, 0, 0, 0, 0, 1e200])).toBeGreaterThan(0);
+    expect(nrd0([3, 3, 3])).toBe(0);
+    expect(nrd0([3])).toBe(0);
+    expect(nrd0([])).toBe(0);
   });
 });
 
@@ -62,7 +65,7 @@ describe("kde", () => {
       return seed / 2147483647;
     };
     const values = Array.from({ length: 5000 }, () => random() ** 3 * 50).sort((a, b) => a - b);
-    const bandwidth = silverman(values);
+    const bandwidth = nrd0(values);
     const density = kde(values, bandwidth)!;
     const step = (density.hi - density.lo) / (density.values.length - 1);
     const peak = Math.max(...density.values);
@@ -76,8 +79,8 @@ describe("kde", () => {
     // A thousand values in [0, 1) and one at 10,000: 512 points are about 20 apart,
     // over 200 bandwidths.
     const values = [...Array.from({ length: 1000 }, (_, i) => i / 1000), 10_000];
-    const density = kde(values, silverman(values))!;
-    expect(step(density)).toBeGreaterThan(100 * silverman(values));
+    const density = kde(values, nrd0(values))!;
+    expect(step(density)).toBeGreaterThan(100 * nrd0(values));
     expect(profileMass(density, -Infinity, Infinity)).toBeCloseTo(1, 6);
     expect(profileMass(density, -Infinity, 1000)).toBeCloseTo(1000 / 1001, 6);
     // Clusters at the ends of the span keep their mass as well as one in the middle.
