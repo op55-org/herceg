@@ -124,7 +124,9 @@ describe("architecture", () => {
   // formats, what channels draw (`outputProblem`), the placement of labels
   // following series, of text blocks, and of text by its baseline, and the
   // boxes bars' labels that hide keep apart by (layout/label-boxes.ts),
-  // keys' layout, and the slots marks sharing a category axis stand in.
+  // the panel placer bars' labels in overlap groups are placed by
+  // (layout/placer.ts, which annotations import too), keys' layout, and the
+  // slots marks sharing a category axis stand in.
   // Charts that import these themselves (grids the first two, points
   // symbols, padding, and keys, bars and box plots the slots) get them in a
   // chunk of their own.
@@ -147,6 +149,7 @@ describe("architecture", () => {
       "layout/baseline.ts",
       "layout/block.ts",
       "layout/label-boxes.ts",
+      "layout/placer.ts",
       "draw/text-items.ts",
       "marks/band-slots.ts",
     ].map((path) => join(SRC, path));

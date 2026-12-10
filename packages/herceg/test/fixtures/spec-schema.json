@@ -896,6 +896,13 @@
         {
           "data": { "data": { "columns": { "t": [0, 1], "v": [1, 2] } } },
           "marks": [{ "type": "segment", "x": "t", "y": "v" }]
+        },
+        {
+          "data": { "data": { "columns": { "t": [0, 1], "v": [1, 2] } } },
+          "marks": [
+            { "type": "line", "x": "t", "y": "v" },
+            { "type": "rule", "y": 1, "legend": true }
+          ]
         }
       ]
     },

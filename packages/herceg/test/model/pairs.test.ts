@@ -1093,10 +1093,10 @@ describe("value fields with a series field", () => {
         ["b, S", 3],
       ]);
       expect(shares.points.map(({ text }) => text)).toEqual([
-        "0.333 share (1 raw)",
-        "0.667 share (2 raw)",
-        "0.4 share (2 raw)",
-        "0.6 share (3 raw)",
+        "33.3% share (1 raw)",
+        "66.7% share (2 raw)",
+        "40% share (2 raw)",
+        "60% share (3 raw)",
       ]);
     });
   });

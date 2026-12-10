@@ -443,7 +443,7 @@ describe("tooltips", () => {
     expect(svg).toContain(">low<");
   });
 
-  it("write a stack's shares as the axis does and its values through their field's display", () => {
+  it("write a stack's shares as percents and its values through their field's display", () => {
     const data = table({
       x: category(["a", "a"]),
       ms: [2_000, 2_000],
@@ -453,7 +453,7 @@ describe("tooltips", () => {
       fields: { ms: { format: { duration: "millisecond" } } },
       marks: [bar(data, { x: "x", y: "ms", series: "kind", stack: "fill" })],
     });
-    expect(tip(model, 0, 0.25)).toBe("0.5 share (2s raw)");
+    expect(tip(model, 0, 0.25)).toBe("50% share (2s raw)");
   });
 
   it("name and write box plots by the field they summarize, in tooltips, facets, and summaries", () => {
