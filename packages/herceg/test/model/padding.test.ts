@@ -9,6 +9,7 @@ import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { NAVIGATOR_PANEL, rangeNavigator } from "../../src/model/navigator.ts";
+import { panels } from "../../src/model/panels.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import type { LineGeometry, ShapesGeometry } from "../../src/scene/scene.ts";
 import { contractTest } from "../helpers/contracts.ts";
@@ -192,6 +193,20 @@ describe("padding given", () => {
       error = thrown;
     }
     expect(error).toMatchObject({ code: "invalid-option", path: "x.padding" });
+    // Equal padding values belong to the subplot being checked: numbers
+    // can use padding in the first, categories in the second cannot.
+    expect(() =>
+      build({
+        panels: panels([
+          { id: "num", x: { padding: 0.1 } },
+          { id: "cat", x: { padding: 0.1 } },
+        ]),
+        marks: [
+          line(rows, { x: "t", y: "v", panel: "num" }),
+          bar(zones, { x: "zone", y: "v", panel: "cat" }),
+        ],
+      }),
+    ).toThrowError(expect.objectContaining({ path: "panels[1].x.padding" }));
   });
 
   contractTest("scale.padding.own", () => {

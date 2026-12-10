@@ -1,6 +1,7 @@
 // Waterfalls: a running total carried across positions, each row a step.
 import { describe, expect, it, vi } from "vitest";
 import { col } from "../../src/data/expr.ts";
+import { rowView } from "../../src/data/row-view.ts";
 import { selectionStore, selectWhere } from "../../src/data/selection.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
@@ -8,7 +9,9 @@ import { waterfall } from "../../src/marks/waterfall.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { panels } from "../../src/model/panels.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
+import { staticCompilers } from "../../src/render/compilers.ts";
 import type { PositionScale } from "../../src/scale/scale.ts";
 import type {
   Panel,
@@ -92,6 +95,105 @@ function labelsInside(panel: Panel, name: string): string[] {
 }
 
 describe("waterfalls", () => {
+  it.each(["x", "y"] as const)("refuse a panel's own rows order along %s", (axis) => {
+    const data = table({
+      region: ["east", "east", "east", "west", "west", "west"],
+      name: ["a", "b", "c", "a", "b", "c"],
+      value: [1, 6, 2, 5, 3, 4],
+    });
+    const view = rowView(data, { sort: [{ field: "value", order: "descending" }] });
+    const options =
+      axis === "x" ? ({ x: "name", y: "value" } as const) : ({ x: "value", y: "name" } as const);
+    const draw = (config: ChartConfig) => {
+      const model = new ChartModel(config, undefined, staticCompilers());
+      model.setSize(600, 300, 1);
+      return model.scene(estimateText);
+    };
+    const marks = [waterfall(view, options)];
+    for (const scope of ["panel", "row", "column"] as const)
+      expect(() =>
+        draw({ [axis]: { order: "rows", scope }, facet: facet("region"), marks }),
+      ).toThrowError(
+        expect.objectContaining({
+          code: "unsupported",
+          path: `${axis}.order`,
+          message: `chart ${axis}.order: a waterfall's balances run in the chart's band order; use scope: "chart" or no order`,
+        }),
+      );
+    expect(() =>
+      draw({
+        scales: { [axis]: { order: "rows", scope: "panel" } },
+        facet: facet("region"),
+        marks,
+      }),
+    ).toThrowError(expect.objectContaining({ path: `scales.${axis}.order` }));
+    // Both remedies still draw one waterfall per facet.
+    expect(
+      draw({ [axis]: { order: "rows", scope: "chart" }, facet: facet("region"), marks }).panels,
+    ).toHaveLength(2);
+    expect(draw({ [axis]: { scope: "panel" }, facet: facet("region"), marks }).panels).toHaveLength(
+      2,
+    );
+    const east = rowView(data, { filter: col("region").eq("east") });
+    const subplotMarks = [waterfall(east, { ...options, panel: "steps" })];
+    expect(() =>
+      draw({
+        panels: panels([{ id: "empty" }, { id: "steps", [axis]: { order: "rows" } }]),
+        marks: subplotMarks,
+      }),
+    ).toThrowError(expect.objectContaining({ path: `panels[1].${axis}.order` }));
+    // A subplot's list replaces the chart's rows order.
+    expect(() =>
+      draw({
+        [axis]: { order: "rows" },
+        panels: panels([{ id: "steps", [axis]: { domain: ["c", "a", "b"] } }]),
+        marks: subplotMarks,
+      }),
+    ).not.toThrow();
+  });
+
+  it.each(["x", "y"] as const)("refuse panel rows order in portable specs along %s", (axis) => {
+    const options = axis === "x" ? { x: "name", y: "value" } : { x: "value", y: "name" };
+    const spec = {
+      version: 1,
+      data: {
+        data: {
+          columns: {
+            region: ["east", "east", "east", "west", "west", "west"],
+            name: ["a", "b", "c", "a", "b", "c"],
+            value: [1, 6, 2, 5, 3, 4],
+          },
+        },
+        ranked: { source: "data", view: { sort: [{ field: "value", order: "descending" }] } },
+      },
+      marks: [{ type: "waterfall", data: "ranked", ...options }],
+      facet: { field: "region" },
+      [axis]: { order: "rows", scope: "panel" },
+    };
+    expect(() => validateSpec(spec)).toThrowError(
+      expect.objectContaining({
+        code: "unsupported",
+        path: `${axis}.order`,
+        message: `${axis}.order: a waterfall's balances run in the chart's band order; use scope: "chart" or no order`,
+      }),
+    );
+    expect(() =>
+      validateSpec({ ...spec, [axis]: undefined, scales: { [axis]: spec[axis] } }),
+    ).toThrowError(expect.objectContaining({ path: `scales.${axis}.order` }));
+    expect(() =>
+      validateSpec({
+        ...spec,
+        facet: undefined,
+        [axis]: undefined,
+        panels: [{ id: "empty" }, { id: "steps", [axis]: { order: "rows" } }],
+        marks: [{ type: "waterfall", data: "ranked", panel: "steps", ...options }],
+      }),
+    ).toThrowError(expect.objectContaining({ path: `panels[1].${axis}.order` }));
+    expect(() =>
+      validateSpec({ ...spec, [axis]: { order: "rows", scope: "chart" } }),
+    ).not.toThrow();
+  });
+
   it("carry the balance: resets, steps, and totals from zero", () => {
     const { scene, model } = build({
       marks: [waterfall(accounts, { x: "stage", y: "amount", measure: "role" })],

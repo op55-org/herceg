@@ -13,7 +13,7 @@ import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { partReader } from "../../src/marks/drawn-parts.ts";
 import type { Mark } from "../../src/marks/mark.ts";
-import { rowOf } from "../../src/marks/series.ts";
+import { placeAt, rowOf } from "../../src/marks/series.ts";
 import { INDEXED_POINTS } from "../../src/marks/trace.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type AxisInspection, type ChartConfig, ChartModel } from "../../src/model/model.ts";
@@ -371,7 +371,7 @@ describe("stack support", () => {
     const { model } = build({ marks: [mark] });
     const [record] = model.drawnMarks();
     const orders = record!.geometry.map((_, g) => {
-      const part = partReader({ rowOf }).partOf(mark as unknown as Mark, record!, g, 0);
+      const part = partReader({ rowOf, placeAt }).partOf(mark as unknown as Mark, record!, g, 0);
       return part?.kind === "trace" ? part.order && Array.from(part.order) : "none";
     });
     expect(orders).toEqual([[1, 2, 0], undefined]);

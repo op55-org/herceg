@@ -694,7 +694,8 @@ function runsOf(
   const sorted = runsAlong(s, frame, along);
   const positionOf = (k: number) => placeAt(s, along, rowOf(s, k));
   let order: Uint32Array | undefined;
-  if (!sorted && edges) {
+  // A stack's layer, or a panel's bands in an order of their own: rows by place.
+  if (!sorted && (edges || frame[along].type === "band")) {
     const placed: number[] = [];
     for (let k = 0; k < s.length; k++) if (Number.isFinite(positionOf(k))) placed.push(k);
     order = Uint32Array.from(placed).sort((a, b) => positionOf(a) - positionOf(b));
@@ -762,10 +763,14 @@ function runsOf(
 
 /**
  * Whether a series' positions ascend along `along` as it is traced: as it
- * says, or over categories, whose rows lines and areas draw in band order.
+ * says, or over categories, whose rows lines and areas draw in band order,
+ * where a panel places its bands in that order.
  */
 function runsAlong(s: Series, frame: Frame, along: "x" | "y"): boolean {
-  return (along === "x" ? s.sorted : (s.ySorted ?? false)) || frame[along].type === "band";
+  return (
+    (along === "x" ? s.sorted : (s.ySorted ?? false)) ||
+    (frame[along].type === "band" && s.places?.[along]?.ascending !== false)
+  );
 }
 
 /**
@@ -790,7 +795,7 @@ function runEnds(
 ): number[] | undefined {
   const edges = s.edges;
   const sorted = runsAlong(s, frame, along);
-  if (!sorted && !edges) return undefined;
+  if (!sorted && !edges && frame[along].type !== "band") return undefined;
   const { at, drawn, shown, count: n } = found;
   // Where the series was traced, as its trace ended its paths (`continuity`, `where`).
   const stops = s.features?.pathEnds?.(s, frame);

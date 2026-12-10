@@ -61,6 +61,46 @@ def test_waterfalls_draw_in_panels():
     assert spec["marks"][0]["panel"] == "cash"
 
 
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_waterfalls_refuse_a_panels_own_rows_order(axis):
+    data = pd.DataFrame(
+        {
+            "region": ["east", "east", "east", "west", "west", "west"],
+            "name": ["a", "b", "c", "a", "b", "c"],
+            "value": [1, 6, 2, 5, 3, 4],
+        }
+    ).sort_values("value", ascending=False)
+    options = {"x": "name", "y": "value"} if axis == "x" else {"x": "value", "y": "name"}
+    for scope in ("panel", "row", "column"):
+        for settings, path in (
+            ({axis: {"order": "rows", "scope": scope}}, f"{axis}.order"),
+            ({"scales": {axis: hg.Scale(order="rows", scope=scope)}}, f"scales.{axis}.order"),
+        ):
+            with pytest.raises(hg.ChartError) as raised:
+                hg.Chart(data, facet="region", **settings).waterfall(**options).to_spec()
+            assert (str(raised.value), raised.value.path, raised.value.code) == (
+                f"{path}: a waterfall's balances run in the chart's band order; "
+                'use scope="chart" or no order',
+                path,
+                "unsupported",
+            )
+    for setting in ({"order": "rows", "scope": "chart"}, {"scope": "panel"}):
+        hg.Chart(data, facet="region", **{axis: setting}).waterfall(**options).to_spec()
+    chart = hg.Chart(
+        data,
+        panels=[hg.Panel(id="empty"), hg.Panel(id="steps", **{axis: {"order": "rows"}})],
+    ).waterfall(**options, panel="steps")
+    with pytest.raises(hg.ChartError) as raised:
+        chart.to_spec()
+    assert raised.value.path == f"panels[1].{axis}.order"
+    # A subplot's list replaces the chart's rows order.
+    hg.Chart(
+        data,
+        **{axis: {"order": "rows"}},
+        panels=[hg.Panel(id="steps", **{axis: {"domain": ["c", "a", "b"]}})],
+    ).waterfall(**options, panel="steps").to_spec()
+
+
 @pytest.mark.parametrize(
     ("call", "message"),
     [

@@ -1359,8 +1359,8 @@ export class ChartModel {
   }
 
   /** An axis' context, with how the guide compiler plans its ticks where it does. */
-  #axisContext(context: AxisContext, scale: ScaleName): AxisContext {
-    return this.#compiled?.context(context, scale) ?? context;
+  #axisContext(context: AxisContext, scale: ScaleName, panel?: number): AxisContext {
+    return this.#compiled?.context(context, scale, panel) ?? context;
   }
 
   #context(): BandContext {
@@ -1432,7 +1432,9 @@ export class ChartModel {
   /**
    * The categories the axis' domains list (the chart's, or its subplots' in
    * one order: `Panels.listed`), each with its band, then the union of the
-   * marks' bands by key, keeping the previous list while unchanged.
+   * marks' bands by key, each mark's in order of first appearance among its
+   * rows where the axis takes rows' order, keeping the previous list while
+   * unchanged.
    */
   #bandList(axis: "x" | "y", context: BandContext): AxisBands {
     const seen = new Set<string>();
@@ -1444,20 +1446,27 @@ export class ChartModel {
     };
     const spec = this.#config[axis];
     // Null in the list reserves the missing category's band.
-    for (const category of this.#config.panels?.listed(axis, spec, this.#marks) ??
-      listedCategories(spec?.domain) ??
-      [])
+    const { panels } = this.#config;
+    for (const category of (panels
+      ? panels.listed(axis, spec, this.#marks)
+      : listedCategories(spec?.domain)) ?? [])
       add(category === null ? MISSING_BAND : `c:${category}`, category);
     // Bands of numbers or times run in their own order, which no list of
-    // categories sets. Checked here where one scale holds the axis' bands;
-    // panels with scales of their own check theirs (`PanelBands`).
-    const checked = seen.size > 0 && this.#scope(axis) === "chart" && !this.#config.panels?.insets;
+    // categories, nor rows' order, sets. Checked here where one scale holds
+    // the axis' bands; panels with scales of their own check theirs (`PanelBands`).
+    const single = this.#scope(axis) === "chart" && !panels?.insets;
+    const checked = seen.size > 0 && single;
+    // Rows' order comes with the guide compiler, which charts asking for it load.
+    const rows =
+      (panels ? panels.ordersRows(axis, spec, this.#marks) : spec?.order === "rows") &&
+      this.#compiled;
     // The missing category's band comes after every mark's others, unless listed.
     let missing = false;
     for (const mark of this.#marks) {
-      const bands = mark.bands?.(axis, context);
+      let bands = mark.bands?.(axis, context);
       if (!bands) continue;
       if (checked && numericBands(bands)) throw unsuitedDomain(`chart ${axis}`, true, true);
+      if (rows) bands = rows.rowsOrder(mark, bands, single ? `chart ${axis}` : undefined) ?? bands;
       for (let i = 0; i < bands.keys.length; i++)
         if (bands.keys[i] === MISSING_BAND) missing = true;
         else add(bands.keys[i]!, bands.labels[i]!);
@@ -2019,9 +2028,8 @@ export class ChartModel {
     const items = split.items;
     const axesIn = (i: number) => !items?.[i];
     // Subplots take their first panel's x settings when every panel shares x.
-    const xSpec = layout
-      ? layout.panelAxis("x", Math.max(0, items?.indexOf(undefined) ?? 0), config.x)
-      : config.x;
+    const xFirst = Math.max(0, items?.indexOf(undefined) ?? 0);
+    const xSpec = layout ? layout.panelAxis("x", xFirst, config.x) : config.x;
     const styles = this.#styles;
     const lineHeight = theme.style.text.lineHeight;
     const padding = (axis: "x" | "y") =>
@@ -2150,8 +2158,12 @@ export class ChartModel {
       ),
       spec: xSpec,
     });
-    const xContexts = (xGroups?.axes ?? [xShared()]).map((scale) =>
-      this.#axisContext({ ...scale, zone, locale, breaks: this.#xBreaks(scale.type, zone) }, "x"),
+    const xContexts = (xGroups?.axes ?? [xShared()]).map((scale, g) =>
+      this.#axisContext(
+        { ...scale, zone, locale, breaks: this.#xBreaks(scale.type, zone) },
+        "x",
+        xGroups?.first[g] ?? xFirst,
+      ),
     );
     const seams = config.x?.seams;
     if (config.x?.breaks && !xContexts.some(({ breaks }) => breaks))
@@ -2332,8 +2344,8 @@ export class ChartModel {
             : [""];
           // What each group draws on this side, and its axis.
           const drawnOn = groups?.drawn ?? [onSide(marks, right)];
-          const unfitted = (groups?.axes ?? [{ type: shared!, spec: config[axis] }]).map((scale) =>
-            this.#axisContext({ ...scale, zone, locale }, axis),
+          const unfitted = (groups?.axes ?? [{ type: shared!, spec: config[axis] }]).map(
+            (scale, g) => this.#axisContext({ ...scale, zone, locale }, axis, groups?.first[g]),
           );
           // Each group is planned over its shortest row with the axis, so what
           // marks draw past their values (points, bar labels) fits in every row;

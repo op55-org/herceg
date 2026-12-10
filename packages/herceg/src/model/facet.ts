@@ -710,9 +710,13 @@ export class Splitter {
       scopes,
       context,
       (axis) => {
-        const categories = listedCategories(chart.config[axis]?.domain);
-        return categories && { categories, path: `chart ${axis}` };
+        const spec = chart.config[axis];
+        const categories = listedCategories(spec?.domain);
+        const rows = spec?.order === "rows";
+        return categories || rows ? { categories, rows, path: `chart ${axis}` } : undefined;
       },
+      // Rows' order within a panel is of the rows it draws.
+      (mark, p) => (splits(mark) ? this.#drawnRows(mark)[p] : undefined),
     );
     return split;
   }

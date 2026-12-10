@@ -1,5 +1,6 @@
 import "./interactive.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { category } from "../../src/data/column.ts";
 import { type RowView, rowView } from "../../src/data/row-view.ts";
 import { type Schema, type Table, table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
@@ -27,6 +28,7 @@ import { facet } from "../../src/model/facet.ts";
 import { panels } from "../../src/model/panels.ts";
 import type { ArcGeometry, RectGeometry, Scene, TextGeometry } from "../../src/scene/scene.ts";
 import type { ChartError } from "../../src/spec/errors.ts";
+import { contractTest } from "../helpers/contracts.ts";
 import { collectGarbage, MOUSE, modelOf } from "./helpers.ts";
 
 const charts: Chart[] = [];
@@ -1186,6 +1188,50 @@ describe("keyed transitions", () => {
     });
     expect(path(chart)).toBe(path(still));
   });
+
+  contractTest(
+    "axis.bands.order.rows.transitions",
+    async () => {
+      // Bars named by their category move to the band their new rank gives them.
+      const brands = table({ name: category(["a", "b", "c"]), value: [30, 20, 10] });
+      const byValue = rowView(brands, { sort: [{ field: "value", order: "descending" }] });
+      const chart = await mount({
+        animation: { values: true, duration: 300 },
+        x: { order: "rows" },
+        y: { domain: [0, 50] },
+        marks: [bar(byValue, { x: "name", y: "value" })],
+      });
+      await controlTime();
+      const scenes = drawn(chart);
+      const centers = (scene: Scene) => {
+        const out = new Map<string | number, number>();
+        for (const mark of barsOf(scene))
+          mark.bars!.names.forEach((name, i) => {
+            const [left, , width] = mark.rects.subarray(i * 4, i * 4 + 4);
+            out.set(name, left! + width! / 2);
+          });
+        return out;
+      };
+      const { x: before } = modelOf(chart).panels()[0]!;
+      const was = new Map(
+        ["a", "b", "c"].map((name) => [name, before.map(before.categories!.indexOf(name))]),
+      );
+      brands.set("value", 2, 40);
+      tick(16);
+      tick(130);
+      const { x: after } = modelOf(chart).panels()[0]!;
+      expect(after.categories).toEqual(["c", "a", "b"]);
+      const now = (name: string) => after.map(after.categories!.indexOf(name));
+      // Midway, each bar is between its band before and its band after.
+      const middle = centers(scenes.at(-1)!);
+      for (const name of ["a", "b", "c"])
+        expect(between(middle.get(name)!, was.get(name)!, now(name)), name).toBe(true);
+      tick(400);
+      const end = centers(scenes.at(-1)!);
+      for (const name of ["a", "b", "c"]) expect(end.get(name)).toBeCloseTo(now(name), 3);
+    },
+    "move bars to the bands of their new ranks",
+  );
 
   const path = (chart: Chart) =>
     chart.root.querySelector(`[data-kind="rect"]`)?.getAttribute("d") ?? "";

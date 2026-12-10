@@ -19,11 +19,12 @@ import {
   tracedBy,
 } from "./drawn.ts";
 import type { Frame, Mark } from "./mark.ts";
-import type { rowOf, Series } from "./series.ts";
+import type { placeAt, rowOf, Series } from "./series.ts";
 
 /** The chart's code parts are read with, handed in (see the top). */
 export interface PartKit {
   rowOf: typeof rowOf;
+  placeAt: typeof placeAt;
 }
 
 /**
@@ -71,7 +72,7 @@ export function ascends(rows: Uint32Array, length: number): boolean {
 
 /** A `PartReader` reading with `kit`. */
 export function partReader(kit: PartKit): PartReader {
-  const { rowOf } = kit;
+  const { rowOf, placeAt } = kit;
   const partOf: PartOf = (mark, drawn, g, painted, at) => {
     if (!drawn.geometry[g] || !(painted >= 0)) return undefined;
     const [geometry, index] = madeIn(drawn.geometry[g], painted);
@@ -212,8 +213,9 @@ export function partReader(kit: PartKit): PartReader {
     const ends = traced.features?.pathEnds?.(traced, frame);
     let positions: Int32Array | undefined;
     let worked = !unsorted;
-    // A stack's layer whose rows do not ascend stacked through them in order.
-    const order = s.edges?.positionOrder;
+    // A stack's layer whose rows do not ascend stacked through them in order;
+    // a panel's bands in rows' order draw the series in the order of their places.
+    const order = byPlace(s, along, s.edges?.positionOrder);
     const placeOf = (row: number) => (order ? order.indexOf(row) : positionIn(s, row));
     const rowAt = (k: number) => (order ? order[k]! : rowOf(s, k));
     return {
@@ -242,6 +244,24 @@ export function partReader(kit: PartKit): PartReader {
         return positions;
       },
     };
+  }
+
+  /**
+   * Rows (those of `order`, else the series') in the order of their places
+   * along `along`, where a panel places its bands in an order of their own
+   * (the rows'): as lines and areas there are drawn. Else `order`.
+   */
+  function byPlace(
+    s: Series,
+    along: "x" | "y",
+    order: Uint32Array | undefined,
+  ): Uint32Array | undefined {
+    if (s.places?.[along]?.ascending !== false) return order;
+    const rows = Array.from({ length: order ? order.length : s.length }, (_, k) =>
+      order ? order[k]! : rowOf(s, k),
+    );
+    // Stable: rows at one place stay in the series' order.
+    return Uint32Array.from(rows.sort((a, b) => placeAt(s, along, a) - placeAt(s, along, b)));
   }
 
   function placeable(scale: Frame["x"], value: number): boolean {

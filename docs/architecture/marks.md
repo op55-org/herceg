@@ -412,12 +412,25 @@ their paths, and labels know which observation owns each edge point.
 A categorical field on a position channel puts the axis on a band scale of
 category indices. The labels are the categories the axis' `domain` lists,
 in that order, then the union of what the marks on that axis contribute, in
-order of appearance (each mark's in its table's dictionary order). Bands are identified by raw value, so
+order of appearance (each mark's in its table's dictionary order, or with
+`order: "rows"` in order of first appearance among its rows: a pass over
+them per rows revision, ending once every category has appeared, which
+reads each row's band from the mark's cached ordinal; `guides/band-order.ts`,
+which the guide compiler brings to charts asking for it). Panels with scales of their own hold their groups'
+bands in the chart's order, or in rows' order each group's own, ranked by
+each band's first row in the mark's order of rows (`PanelBands`), so a
+group's places need not ascend with the chart's bands; where they do not
+(`BandPlaces.ascending`), traces, picking, highlights, and the heatmap
+keyboard go by place. Bands are identified by raw value, so
 values whose formatted labels coincide stay separate. Each row's band index
 is computed once per table version (4 bytes per row). Labels thin to every
 k-th band when neighbors would overlap; the widest label is measured once
 per band list. A categorical axis cannot be shared with marks placing
 numbers along it.
+
+Waterfalls compute their balances before panel band placement, in chart
+band order. Their position axis therefore refuses `order: "rows"` in
+panels with scales of their own; `scope: "chart"` or no `order` is required.
 
 - **Lines and areas on bands** draw rows in band order: rows already
   ascending keep their order, others are sorted into a 4-byte-per-row

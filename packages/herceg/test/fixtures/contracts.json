@@ -705,6 +705,57 @@
       "python": "x.padding: expected a share of the domain from 0 up to 0.5, not 0.5; received 0.5"
     },
     {
+      "contract": "axis.bands.order.by-rows",
+      "name": "bars in the order of their rows",
+      "spec": {
+        "x": { "order": "rows" },
+        "marks": [{ "type": "bar", "x": "region", "y": "w" }]
+      },
+      "builder": {
+        "chart": { "x": { "order": "rows" } },
+        "calls": [{ "method": "bar", "args": { "x": "region", "y": "w" } }]
+      }
+    },
+    {
+      "contract": "axis.bands.order.by-rows.listed",
+      "name": "bands in the rows' order and in a listed one",
+      "spec": {
+        "x": { "order": "rows", "domain": ["us", "eu"] },
+        "marks": [{ "type": "bar", "x": "region", "y": "w" }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "x.order",
+      "message": "x.order: \"rows\" orders bands by the rows, and domain lists them; give one",
+      "builder": {
+        "chart": { "x": { "order": "rows", "domain": ["us", "eu"] } },
+        "calls": [{ "method": "bar", "args": { "x": "region", "y": "w" } }]
+      },
+      "python": "x.order: \"rows\" orders bands by the rows, and domain lists them; give one",
+      "builder_spec": false
+    },
+    {
+      "contract": "axis.bands.order.by-rows.scale",
+      "name": "bands in the rows' order by the x scale, and listed by the x axis",
+      "spec": {
+        "x": { "domain": ["us", "eu"] },
+        "scales": { "x": { "order": "rows" } },
+        "marks": [{ "type": "bar", "x": "region", "y": "w" }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "scales.x.order",
+      "message": "scales.x.order: \"rows\" orders bands by the rows, and x.domain lists them; give one",
+      "builder": {
+        "chart": {
+          "x": { "domain": ["us", "eu"] },
+          "scales": { "x": { "hg": "Scale", "args": { "order": "rows" } } }
+        },
+        "calls": [{ "method": "bar", "args": { "x": "region", "y": "w" } }]
+      },
+      "python": "scales.x.order: \"rows\" orders bands by the rows, and x.domain lists them; give one"
+    },
+    {
       "contract": "scale.padding.share.quoted",
       "name": "a scale of a name with a dot padded by half its span",
       "spec": {

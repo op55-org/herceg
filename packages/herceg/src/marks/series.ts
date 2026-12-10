@@ -174,6 +174,8 @@ export interface BandPlaces {
   at(band: number): number;
   /** The chart band at place `place`, or -1 past the axis' bands. */
   band(place: number): number;
+  /** Whether places ascend with the chart's bands: not where bands are in the rows' order. */
+  readonly ascending: boolean;
   /** Copies a trace through this panel's band positions, without rows hidden by breaks. */
   trace(s: TraceSource, buffers: TraceBuffers, breaks?: Breaks): TraceColumns;
 }

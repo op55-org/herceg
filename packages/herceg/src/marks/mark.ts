@@ -1635,10 +1635,12 @@ export interface ChartBands {
   y?: AxisBands | undefined;
 }
 
-/** Ordered distinct values of a field as bands, with each row's band. */
-interface Ordinal extends BandList {
+/** Ordered distinct values of a field as bands, with each row's band (see guides/band-order.ts). */
+export interface Ordinal extends BandList {
   /** Band index of each row in `keys`, -1 for missing values (unless they have a band, `keep`). */
   own: Int32Array;
+  /** Bands of numbers or times, which keep their own order. */
+  values?: true;
 }
 
 /**
@@ -1747,6 +1749,7 @@ function valueOrdinal(rows: MarkRows, field: string, context: BandContext): Ordi
     keys: Array.from(unique, (v) => `n:${v}`),
     labels: valueLabels(unique, rows.table.kind(field) === "time", context),
     own,
+    values: true,
   };
 }
 

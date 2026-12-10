@@ -679,6 +679,67 @@ def test_a_category_axis_takes_its_bands_order_from_its_domain():
         hg.Chart(sales, y=hg.AxisOptions(domain=["a"])).bar(x="region", y="revenue").to_svg()
 
 
+@pytest.mark.contract("axis.bands.order.rows.python")
+def test_a_category_axis_takes_its_bands_order_from_the_rows():
+    import pandas as pd
+
+    sales = pd.DataFrame(
+        {"region": ["North", "South", "East", "West"], "revenue": [1, 4, 2, 3]}
+    ).astype({"region": "category"})
+    ranked = sales.sort_values("revenue", ascending=False)
+    chart = hg.Chart(ranked, x=hg.AxisOptions(order="rows")).bar(x="region", y="revenue")
+    assert chart.to_spec()[0]["x"] == {"order": "rows"}
+    # The bars ranked by value, as the rows come; without it, the categories'
+    # own order (pandas sorts them).
+    drawn = re.findall(r">(North|South|East|West)</text>", chart.to_svg())
+    assert drawn == ["South", "West", "East", "North"]
+    plain = hg.Chart(ranked).bar(x="region", y="revenue")
+    assert re.findall(r">(North|South|East|West)</text>", plain.to_svg()) == [
+        "East",
+        "North",
+        "South",
+        "West",
+    ]
+    assert hg.Scale(order="rows")._spec() == {"order": "rows"}
+    # The band order is one setting: a domain list, or the rows'.
+    refused = {
+        'AxisOptions order: "rows" orders bands by the rows, and domain lists them; give one': {
+            "order": "rows",
+            "domain": ["a"],
+        },
+        'AxisOptions order: expected "rows"; received "value"': {"order": "value"},
+        'AxisOptions order: orders bands of categories, and a "linear" axis has none; drop order': {
+            "type": "linear",
+            "order": "rows",
+        },
+    }
+    for message, options in refused.items():
+        with pytest.raises(hg.ChartError) as raised:
+            hg.AxisOptions(**options)
+        assert str(raised.value) == message
+    with pytest.raises(hg.ChartError) as raised:
+        hg.Scale(order="rows", domain=["a"])
+    assert str(raised.value).startswith('Scale order: "rows" orders bands by the rows')
+    with pytest.raises(hg.ChartError) as raised:
+        hg.Chart(
+            ranked, x=hg.AxisOptions(domain=["East"]), scales={"x": hg.Scale(order="rows")}
+        ).bar(x="region", y="revenue").to_spec()
+    assert raised.value.path == "scales.x.order"
+    assert str(raised.value) == (
+        'scales.x.order: "rows" orders bands by the rows, and x.domain lists them; give one'
+    )
+    for chart, path in [
+        (hg.Chart(ranked, y=hg.AxisOptions(order="rows")), "y.order"),
+        (hg.Chart(ranked, scales={"y": hg.Scale(order="rows")}), "scales.y.order"),
+    ]:
+        with pytest.raises(hg.ChartError) as raised:
+            chart.bar(x="region", y="revenue").to_svg()
+        assert (str(raised.value), raised.value.path) == (
+            f"chart {path}: the axis shows numbers or times; drop order",
+            path,
+        )
+
+
 def test_time_axes_write_their_first_label_whole_unless_told_not_to():
     def x_labels(chart: hg.Chart) -> list[str]:
         root = ET.fromstring(chart.to_svg())

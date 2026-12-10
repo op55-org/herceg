@@ -73,8 +73,8 @@ settles then); static output brings it along. A chart asks for more with:
 
 - `guides`, `fields`, or a scale in `scales` other than a scale of
   categories (`"ordinal"`) or an `"identity"` scale;
-- on `x`, `y`, `yRight`, or a subplot's own: `padding`, `place`, or
-  `room`; `ticks` other than a number (`{ count }` included); a `title`
+- on `x`, `y`, `yRight`, or a subplot's own: `padding`, `place`,
+  `room`, or `order`; `ticks` other than a number (`{ count }` included); a `title`
   or `grid` object; a `format` or `tooltipFormat` other than Intl options
   (a pattern, a duration, a unit with prefixes, a fiscal year, a
   function);
@@ -107,6 +107,7 @@ without padding, and needs no compiler.
 | --- | --- |
 | `type` | `"linear"`, `"log"`, `"time"`. A continuous axis is a time axis when a mark places times on it. |
 | `domain` | Fixed ends; on a category axis, the categories in their bands' order ([How bands are ordered](#how-bands-are-ordered)). |
+| `order` | `"rows"`: on a category axis, bands in the order the marks' rows give them, so bars over a view sorted by value are ranked ([In the rows' order](#in-the-rows-order)). |
 | `nice`, `zero` | Round the ends to ticks; include zero (bars' value axes do by default). A time domain of a millisecond or less (one instant, such as a lone bar's) is kept as it is, so one bar has one tick along x and y alike. |
 | `padding` | Room past the data: automatic for markers (lines' and areas'), rug ticks, and bar labels, a share, or pixels (Python `hg.Pixels`). A set `domain` takes none unless given. Category axes refuse it: their bands keep room of their own, a fifth of a band's step at each end as between bands (none where a heatmap's cells are on the axis), in which the pointer names the outer band ([`pointer.categories`](interaction.md#events)). |
 | `scope` | Which panels share the scale ([Layout](layout.md#sharing-scales)). |
@@ -130,7 +131,8 @@ A category axis has a band for each category its marks place on it. By
 default the bands follow the first table's category dictionary, where
 categories come in the order they first appear, and other marks'
 categories come after them. Views do not reorder bands: bars over a view
-sorted by value stand in dictionary order, and a filter leaves the
+sorted by value stand in dictionary order unless the axis takes the
+[rows' order](#in-the-rows-order), and a filter leaves the
 remaining bars where they were. A table whose rows are written anew can
 change the order: a [groups' table](data.md#row-groups) drops a group a
 filter empties, and adds it back after the others when the filter clears.
@@ -175,17 +177,45 @@ hg.Chart(totals, x=hg.AxisOptions(domain=["North", "South", "East", "West"])).ba
   (`validateSpec`, Python) also refuse a category listed twice and a list
   mixing names and numbers; TypeScript's types refuse the mix in code.
 
-Ranked bars list their categories in the order of a view sorted by value,
-and give the chart the new list as the values change
-(`chart.update({ x: { domain: ranked } })`):
+#### In the rows' order
+
+`order: "rows"` places the bands in the order the marks' rows give them:
+each category where its first row is, so bars over a view sorted by value
+are ranked, and ranked again as the values change:
 
 ```ts
 const byValue = rowView(brands, { sort: [{ field: "value", order: "descending" }] });
-const { indices, length } = byValue.read();
-const positions = indices?.subarray(0, length) ?? Array.from({ length }, (_, i) => i);
-const ranked = Array.from(positions).flatMap((row) => brands.value("brand", row) ?? []);
-createChart(element, { x: { domain: ranked }, marks: [bar(brands, { x: "brand", y: "value" })] });
+createChart(element, { x: { order: "rows" }, marks: [bar(byValue, { x: "brand", y: "value" })] });
 ```
+
+```python
+ranked = brands.sort_values("value", ascending=False)
+hg.Chart(ranked, x=hg.AxisOptions(order="rows")).bar(x="brand", y="value")
+```
+
+- **Each mark's categories** come in its rows' order, after those of the
+  marks before it. Streamed rows bring new categories in at their place.
+- **Found again** whenever the rows change: a value edited, rows appended
+  or dropped, the view filtered or sorted again. Bars are named by their
+  category, so with value transitions
+  ([Animation](interaction.md#animation)) each moves to its new band.
+- **Colors and legend entries** keep the dictionary's order, as with a list.
+- **The missing category's band**, where a field display gives one, comes
+  last.
+- **Panels.** Facet panels sharing the scale share one order, of all their
+  rows; panels with scales of their own (`scope`) are each in their own
+  rows' order. A subplot's `order` or `domain` replaces both of the chart's:
+  they are one setting, the band order. Known limit: stacked areas whose
+  stack reads neighboring bands (`gaps: "interpolate"`, `support` other
+  than `"union"`, the `"wiggle"` offset, `order: "inside-out"`) stack in
+  the chart's band order, not in such a panel's own.
+- **Refused:** `order` with a `domain` (on one axis, or one on `x` and the
+  other on `scales.x`), on an axis of numbers or times, on bands of numbers
+  or times (a heatmap's `xBanded`), on bands a mark orders itself (a
+  dendrogram's leaves), and on 3D axes, which take a list. A waterfall's
+  balances run in the chart's band order, so its position axis refuses
+  rows' order in panels with scales of their own: use `scope: "chart"`
+  or drop `order`.
 
 ## Ticks
 

@@ -752,6 +752,13 @@ export interface AxisSpec {
    */
   domain?: readonly [number, number] | CategoryOrder;
   /**
+   * On an axis of categories, "rows": bands in the order the marks' rows
+   * give them, each category where its first row is, each mark's after the
+   * last's, so a view sorted by value ranks bars. The band order, as a
+   * `domain` list is: give one.
+   */
+  order?: "rows";
+  /**
    * Extend the domain to round tick values. Default true for y, and for x
    * when it measures horizontal bars.
    */

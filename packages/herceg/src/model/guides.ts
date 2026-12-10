@@ -35,7 +35,7 @@ import {
   wrapText,
 } from "../layout/text.ts";
 import { mapValue } from "../lod/m4.ts";
-import type { Mark } from "../marks/mark.ts";
+import type { BandList, Mark } from "../marks/mark.ts";
 import type { Series } from "../marks/series.ts";
 import type { TooltipWriters } from "../marks/tooltip-fields.ts";
 import { domainExtent, unionExtent } from "../marks/trace.ts";
@@ -191,9 +191,10 @@ export interface CompiledGuides {
   /**
    * `context`, the context of an axis of scale `scale`, with how its ticks
    * are planned and its values written where its settings ask for more
-   * than a count and Intl options.
+   * than a count and Intl options. `panel` identifies the subplot whose
+   * axis settings it reads, in the layout's order, for error paths.
    */
-  context(context: AxisContext, scale: ScaleName): AxisContext;
+  context(context: AxisContext, scale: ScaleName, panel?: number): AxisContext;
   /**
    * Orders what each of `panels` paints by zIndex (`Panel.paint`; see
    * scene/paint.ts), keeping a panel's order while its values stay.
@@ -227,6 +228,12 @@ export interface CompiledGuides {
   ) => readonly string[] | undefined;
   /** The chart's position scales of its own, where `scales` names any (guides/positions.ts). */
   readonly scales?: CompiledScales | undefined;
+  /**
+   * `list`, `mark`'s bands, in rows' order (`order: "rows"`;
+   * guides/band-order.ts); undefined for bands that cannot be ordered so,
+   * or with `path` ("chart x"), a refusal naming it.
+   */
+  readonly rowsOrder: (mark: Mark, list: BandList, path?: string) => BandList | undefined;
   /**
    * With `omissionCaption`, lays out the caption saying `sentences` (what
    * `marks` left out) within `width`, in a chart `height` tall: wrapped,
@@ -568,10 +575,11 @@ export function needsGuides(config: ChartConfig): boolean {
       (axis) =>
         axis &&
         // Tick and grid settings, titles of parts (which name fields by
-        // their labels), padding, and the axis' side and room, which the
-        // guide compiler reads.
+        // their labels), padding, the axis' side and room, and rows' order,
+        // which the guide compiler reads.
         ([axis.ticks, axis.title, axis.grid].some((v) => typeof v === "object") ||
-          (axis.padding ?? axis.room ?? (axis as { place?: unknown }).place) !== undefined ||
+          (axis.padding ?? axis.room ?? (axis as { place?: unknown }).place ?? axis.order) !==
+            undefined ||
           [axis.ticks, axis.format, axis.tooltipFormat].some(
             (setting) =>
               // Patterns, durations, units with prefixes, and Intl options with a fiscal year, which it refuses.

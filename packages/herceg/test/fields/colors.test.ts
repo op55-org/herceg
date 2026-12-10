@@ -23,7 +23,7 @@ import type { Mark } from "../../src/marks/mark.ts";
 import { point } from "../../src/marks/point.ts";
 import { region } from "../../src/marks/region.ts";
 import { rule } from "../../src/marks/rule.ts";
-import { rowOf } from "../../src/marks/series.ts";
+import { placeAt, rowOf } from "../../src/marks/series.ts";
 import { tooltipWriters } from "../../src/marks/tooltip-writers.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
@@ -540,7 +540,7 @@ describe("rules and regions at thresholds", () => {
     );
   /** The parts each record of `model`'s last scene draws, read as a picker reads them. */
   const partsOf = (model: ChartModel, id: string) => {
-    const { partOf } = partReader({ rowOf });
+    const { partOf } = partReader({ rowOf, placeAt });
     const mark = (model.config.marks as Mark[]).find((m) => m.spec.id === id)!;
     const record = model.drawnMarks().find((r: DrawnMark) => r.mark === id)!;
     return record.geometry.flatMap((g, i) =>

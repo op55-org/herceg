@@ -115,6 +115,8 @@ from ._guides import (
     Ticks,
     _check_format,
     axis_place,
+    band_order,
+    check_band_orders,
     format_spec,
     grid_spec,
     guide_problem,
@@ -441,6 +443,12 @@ class AxisOptions:
 
         hg.Chart(sales, x=hg.AxisOptions(domain=["North", "South", "East", "West"]))
 
+    ``order="rows"`` places the bands in the order the marks' rows give them
+    instead, each category where its first row is, so bars of data sorted by
+    value are ranked. It is the band order as ``domain`` is: give one::
+
+        hg.Chart(sales.sort_values("revenue", ascending=False), x=hg.AxisOptions(order="rows"))
+
     ``breaks``, on a time x axis only, leave out spans of time (see ``Break``)::
 
         hg.AxisOptions(
@@ -488,6 +496,7 @@ class AxisOptions:
     _: KW_ONLY
     type: Literal["linear", "log", "time"] | None = None
     domain: tuple[float | _dt.datetime, float | _dt.datetime] | Sequence[str | None] | None = None
+    order: Literal["rows"] | None = None
     title: str | Sequence[str | LabelPart] | None = None
     nice: bool | None = None
     zero: bool | None = None
@@ -508,6 +517,7 @@ class AxisOptions:
     def __post_init__(self) -> None:
         self.place = axis_place(self.place, "AxisOptions place", None)
         room_spec(self.room, "AxisOptions room")
+        band_order(self.order, self.domain, self.type, "AxisOptions order")
         _seams_spec(self.seams)  # checked as made, before its hints are
         for name in ("format", "tooltip_format"):
             value = getattr(self, name)
@@ -538,6 +548,7 @@ class AxisOptions:
         spec = {
             "type": choice_option(self.type, ("linear", "log", "time"), "AxisOptions type"),
             "domain": position_domain(self.domain, "AxisOptions domain", self.type),
+            "order": band_order(self.order, self.domain, self.type, "AxisOptions order"),
             "title": axis_title_spec(self.title, "AxisOptions title"),
             "nice": _flag(self.nice, "AxisOptions nice"),
             "zero": _flag(self.zero, "AxisOptions zero"),
@@ -1690,6 +1701,8 @@ class Chart:
             self._ordered_specs(),
         )
         _check_axes(spec)
+        check_band_orders(spec)
+        self._check_waterfall_orders(spec)
         _check_legend_keys(spec)
         _check_colorbars(spec)
         if any(mark["type"] in _MARKS_3D for mark in spec["marks"]):
@@ -1699,6 +1712,48 @@ class Chart:
     def _layouts(self) -> list[dict[str, Any]]:
         """The specs of the chart's layout marks, in order."""
         return [mark for mark, _ in self._marks if mark["type"] in _LAYOUT_MARKS]
+
+    def _check_waterfall_orders(self, spec: Mapping[str, Any]) -> None:
+        """Waterfalls walk in chart band order, before panels place their bands."""
+        panels = spec.get("panels")
+        if not self._facets and not panels:
+            return
+        for mark, table in self._marks:
+            if mark["type"] != "waterfall" or table is None:
+                continue
+            axis = mark.get("orient") or (
+                "y" if self._kind(table, mark["y"]) == "category" else "x"
+            )
+            if self._kind(table, mark[axis]) != "category":
+                continue
+            scale = (spec.get("scales") or {}).get(axis) or {}
+            chart = {**(spec.get(axis) or {}), **scale}
+            default = (
+                "chart" if axis == "x" and spec.get("navigator") else "panel" if panels else "chart"
+            )
+            if chart.get("scope", default) == "chart":
+                continue
+            path = f"scales.{axis}" if "order" in scale else axis
+            settings = []
+            for i, panel in enumerate(panels or ()):
+                if mark.get("panel") not in (panel["id"], "*"):
+                    continue
+                own = panel.get(axis) or {}
+                settings.append(
+                    (own, f"panels[{i}].{axis}")
+                    if "order" in own or "domain" in own
+                    else (chart, path)
+                )
+            if not panels:
+                settings.append((chart, path))
+            for options, at in settings:
+                if options.get("order") == "rows":
+                    raise ChartError(
+                        f"{at}.order: a waterfall's balances run in the chart's band order; "
+                        'use scope="chart" or no order',
+                        code="unsupported",
+                        path=f"{at}.order",
+                    )
 
     def _check_spec(self) -> None:
         """What the browser checks of the whole chart once every mark is added,
@@ -4621,11 +4676,15 @@ def _column_spec(column: Column, buffers: list[bytes]) -> dict[str, Any]:
 
 
 def _check_axis_dict(axis: Any, at: str) -> None:
-    """Refuses an axis' settings given as a dict whose ``padding`` or grid
-    lines' ``z_index`` is malformed, at its own path (``x.padding``), as the
-    engine's validator does, before the dict makes an ``hg.AxisOptions``."""
+    """Refuses an axis' settings given as a dict whose ``padding``, grid
+    lines' ``z_index``, or ``order`` is malformed, at its own path
+    (``x.padding``), as the engine's validator does, before the dict makes
+    an ``hg.AxisOptions``."""
     if not isinstance(axis, Mapping):
         return
+    if axis.get("order") is not None:
+        order = (axis["order"], axis.get("domain"), axis.get("type"), f"{at}.order")
+        located(f"{at}.order", lambda: band_order(*order))
     padding = axis.get("padding")
     px: Any = padding.get("px") if isinstance(padding, Mapping) else None
     if isinstance(padding, Mapping) and not (_finite(px) and px >= 0):
@@ -4947,6 +5006,14 @@ def _refuse_depth(spec: Mapping[str, Any]) -> None:
             path = f"{at}.padding"
             raise ChartError(
                 f"{path}: a 3D box fits its data, padded as it is drawn; drop padding",
+                code="unsupported",
+                path=path,
+            )
+        if "order" in axis:
+            path = f"{at}.order"
+            raise ChartError(
+                f"{path}: a 3D axis orders its categories by a domain list; give domain, "
+                "or drop order",
                 code="unsupported",
                 path=path,
             )
