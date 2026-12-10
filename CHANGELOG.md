@@ -70,7 +70,9 @@ write and read holds every chart but those with custom marks.
   data, sorting the application may own, and CSV export, sharing
   selections with charts. [Grids](docs/guide/grids.md)
 - **Python.** `hg.Chart` over pandas, Polars, PyArrow, and NumPy; notebook
-  widgets and Streamlit; `herceg.express`; HTML, SVG, PNG, and PDF files;
+  widgets and Streamlit; `herceg.express`, with lineplot's `size` and
+  `style`, pairplot's `kind`s, and clustermap's masks, linkages, and color
+  strips; HTML, SVG, PNG, and PDF files;
   Flask, Django, and FastAPI pages. [Python](docs/guide/python/README.md)
 
 ### Experimental

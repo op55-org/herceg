@@ -8,6 +8,7 @@ Streamlit like any other chart.
 - [Functions](#functions)
 - [Arguments](#arguments)
 - [Estimates and intervals](#estimates-and-intervals)
+- [Lines by size and style](#lines-by-size-and-style)
 - [Regression](#regression)
 - [What was computed](#what-was-computed)
 - [Plots in panels](#plots-in-panels)
@@ -20,7 +21,7 @@ import herceg.express as hx
 
 # The data are Seaborn's examples: tips = seaborn.load_dataset("tips"), and so on.
 hx.barplot(tips, x="day", y="total_bill", series="sex", estimator=np.median)
-hx.lineplot(fmri, x="timepoint", y="signal", series="event", errorbar=("se", 1))
+hx.lineplot(fmri, x="timepoint", y="signal", series="region", style="event", errorbar=("se", 1))
 hx.pointplot(fmri, x="timepoint", y="signal", units="subject")  # repeated measures
 hx.regplot(tips, x="total_bill", y="tip", order=2, facet_column="smoker")
 hx.regplot(titanic, x="age", y="survived", logistic=True)
@@ -29,7 +30,7 @@ hx.kdeplot(geyser, x="waiting", y="duration", levels=5, thresh=0.1, filled=True)
 hx.jointplot(penguins, x="bill_length_mm", y="bill_depth_mm", kind="hist")
 hx.swarmplot(tips, x="day", y="total_bill", series="sex", dodge=True)
 hx.boxenplot(diamonds, x="clarity", y="carat")
-hx.pairplot(penguins, series="species")
+hx.pairplot(penguins, series="species", kind="reg")
 hx.clustermap(flights_wide, z_score=1)
 ```
 
@@ -38,16 +39,16 @@ hx.clustermap(flights_wide, z_score=1)
 | Function | Computes | Draws |
 | --- | --- | --- |
 | `barplot`, `pointplot` | An `estimator` per category, and an interval | Bars, or points joined by lines, with error bars dodged by `series` |
-| `lineplot` | The estimate and interval at each x, or a line per unit | Lines with bands (`error_style="band"`) or error bars |
+| `lineplot` | The estimate and interval at each x (or y), or a line per unit | Lines with bands (`error_style="band"`) or error bars, a line per level of `series`, `size`, and `style` |
 | `regplot`, `lmplot` | Polynomial, logistic, robust, log-x, or lowess fits with bootstrap bands | Points (or binned estimates), fit lines, bands |
-| `residplot` | Residuals of a polynomial or robust fit, optionally a lowess line | Points around a rule at 0 |
+| `residplot` | Residuals of a polynomial or robust fit, optionally a lowess line | Points around a rule at 0, in one `color` |
 | `histplot` | Seaborn's bin edges; KDE overlays scaled to them | The [histogram mark](../statistical-charts.md#histograms) as bars, steps, or polygons; 2D cells for x and y |
 | `kdeplot` | Gaussian kernel densities, 1D or 2D; Seaborn's contour levels | Lines or filled areas; contour lines or bands |
 | `ecdfplot` | The empirical distribution | Step lines |
 | `rugplot`, `stripplot`, `swarmplot` | Swarm packing | Rug ticks; jittered points; packed swarms |
 | `boxplot`, `boxenplot`, `violinplot` | Quartiles, letter values, densities | The box plot, boxen, and violin marks |
-| `pairplot`, `jointplot` | Bins, densities, fits | Subplots of scatter plots, contours, or 2D histograms, with marginals |
-| `clustermap` | Hierarchical clustering of rows and columns | A reordered heatmap with [dendrograms](../statistical-charts.md#dendrograms) |
+| `pairplot`, `jointplot` | Bins, densities, fits | Subplots of scatter plots, fits, contours, or 2D histograms (`kind`), with marginals |
+| `clustermap` | Hierarchical clustering of rows and columns, or linkages given | A reordered heatmap with [dendrograms](../statistical-charts.md#dendrograms), strips of row and column colors, masked cells |
 
 SciPy is optional (`pip install 'herceg[stats]'`): `clustermap` uses its
 clustering when installed and the same agglomeration in NumPy otherwise.
@@ -113,6 +114,29 @@ Each group's resampling draws indices as Seaborn's `bootstrap` does, so a
 seed gives Seaborn's intervals exactly. Groups of one value have no
 interval. Resampling, densities, and fits work in chunks of about 8 MiB,
 so 1,000 resamples of 100,000 values peak at about 3 MiB.
+
+## Lines by size and style
+
+`lineplot` draws a line per level of `series`, `size`, and `style`
+together, as Seaborn does: `series` sets the lines' colors, `size` their
+widths, and `style` their dashes, each with a legend.
+
+```python
+hx.lineplot(fmri, x="timepoint", y="signal", series="region", style="event")
+hx.lineplot(dots, x="time", y="firing_rate", size="coherence", sizes=(1, 6))
+```
+
+| Option | Values |
+| --- | --- |
+| `sizes` | Widths in pixels: `(smallest, largest)` (half to twice the theme's line width by default), a list per level, or a dict by level |
+| `size_norm` | `(low, high)`: the values mapped onto the ends of `sizes`; others are clipped |
+| `size_order`, `style_order` | Which levels, in which order |
+| `dashes` | `True` (Seaborn's dashes), `False` (solid lines, still apart), or a list or dict of dashes: `""` for solid, lengths on and off in line widths such as `(4, 1.5)`, or `"--"`, `":"`, `"-."` |
+
+A number `size` column takes widths linearly by value; a category column,
+widths evenly spaced from the widest. Dashes scale with each line's width,
+as Matplotlib's do. `orient="y"` runs the lines along y, estimating x at
+each y.
 
 ## Regression
 
@@ -202,6 +226,10 @@ Timings of express charts against Seaborn are in the
 | `violinplot` with Scott's bandwidth; `inner="stick"`, `"point"` | Silverman's rule per violin, or one `bandwidth`; `inner="box"`, `"quartiles"`, `"none"`; `split=True` |
 | `jointplot(kind="hex")` | Not available; `"scatter"`, `"reg"`, `"kde"`, `"hist"` |
 | `x_jitter`, `y_jitter` | Refused |
+| Line `sizes` in points | Widths in pixels |
+| `pairplot(size=)`, Seaborn's old name for `height` | `height`, the whole chart's in pixels |
+| `marker` as Matplotlib's code | A shape's name (`"square"`), or the codes `"o"`, `"s"`, `"^"`, `"v"`, `"D"`, `"d"`, `"+"`, `"P"`, `"x"`, `"X"`, `"*"` |
+| Clustermap colors as any Matplotlib color, missing ones white | Hex, CSS names, or RGB tuples from 0 to 1; missing ones leave their cells empty |
 
 Also: `("se", k)` takes the mean only; weights take the mean and `("ci",
 ...)` only; weights and units together are refused (Seaborn ignores
@@ -211,4 +239,11 @@ units). `pointplot` dodges with grouped bars' arithmetic and takes no
 `series`, `thresh`, `pthresh`, `pmax`, or `cbar`, and its steps and
 polygons are always filled. Bivariate `kdeplot`s take no `series`, and
 with facets resolve levels over every panel together. `pairplot` gives the
-diagonal its own y scales. Boxen levels are shaded by fill opacity.
+diagonal its own y scales, and its `"kde"` and `"hist"` kinds take no
+`series`; its `"reg"` kind draws regplot's defaults (95% bands of 1,000
+resamples, seed 0). `jointplot`'s `space` is a share of the chart's size,
+where Seaborn's is of its axes'. `lineplot`'s size and style legends are
+legends of their own (`hg.legend`), placed as the chart's `legend` option
+says, beside the series' colors; their entries explain the widths and
+dashes, and clicking them hides nothing (the series' entries hide their
+lines). Boxen levels are shaded by fill opacity.

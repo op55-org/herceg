@@ -11,6 +11,7 @@ from typing import Any, Literal, Unpack
 import numpy as np
 
 from .._chart import Chart
+from .._colors import is_color
 from .._data import Column
 from .._encoding import Encodings, SeriesLabels
 from .._errors import ChartError, is_integer, is_number
@@ -37,6 +38,7 @@ from ._common import (
     keyed_table,
     level_label,
     make_chart,
+    marker_symbol,
     neutral,
     number_column,
     readable,
@@ -93,6 +95,7 @@ def regplot(
     fit_reg: bool = True,
     truncate: bool = True,
     grid_size: int = 100,
+    marker: str = "circle",
     z_index: float | None = None,
     encode: Encodings | Mapping[str, Any] | None = None,
     labels: SeriesLabels | Mapping[str, Any] | None = None,
@@ -125,7 +128,8 @@ def regplot(
     None); the fit still uses every row. ``x_partial`` and ``y_partial``
     name columns whose linear effect is removed from ``x`` and ``y``
     first. ``scatter=False`` leaves out the points, ``fit_reg=False`` the
-    fit.
+    fit. ``marker`` is the points' shape: a shape's name (``"square"``), or
+    Matplotlib's code for it, as Seaborn takes it (``"s"``, ``"+"``).
 
     ``z_index``, ``encode``, and ``labels`` go to the fit lines, as
     ``Chart.line`` takes them; the points, estimates, and band take their
@@ -134,6 +138,9 @@ def regplot(
     beside x, y, and the series must have one value per series.
     """
     model = _model(order, logistic, robust, lowess, logx, "regplot")
+    # Circles are the point mark's own shape.
+    shape = marker_symbol(marker, "regplot marker")
+    symbol = None if shape == "circle" else shape
     marks = mark_options(
         "regplot",
         z_index=z_index,
@@ -389,6 +396,7 @@ def regplot(
             data=estimate_table,
             series=series,
             label=label,
+            symbol=symbol,
             **marks.supporting(estimate_table, paint, "fill"),
         )
         if x_ci is not None and not (x_ci == "ci" and ci is None):
@@ -403,7 +411,12 @@ def regplot(
             )
     elif scatter:
         chart.point(
-            x, fitted, series=series, label=label, **marks.supporting(point_table, paint, "fill")
+            x,
+            fitted,
+            series=series,
+            label=label,
+            symbol=symbol,
+            **marks.supporting(point_table, paint, "fill"),
         )
     if banded:
         # A band per series, of the fit line's table: each stands for what its
@@ -765,6 +778,7 @@ def residplot(
     delta: float = 0.0,
     x_partial: str | None = None,
     y_partial: str | None = None,
+    color: str | None = None,
     z_index: float | None = None,
     encode: Encodings | Mapping[str, Any] | None = None,
     **options: Unpack[ExpressOptions],
@@ -776,11 +790,23 @@ def residplot(
     ``x``, around a rule at zero. ``lowess=True`` adds a lowess line
     through the residuals, showing structure the fit missed.
     ``x_partial`` and ``y_partial`` remove the linear effect of other
-    columns first, as in ``regplot``. ``z_index`` and ``encode`` go to the
-    points, as ``Chart.point`` takes them, reading any column of the data.
+    columns first, as in ``regplot``. ``color`` is one color for the
+    points and the lowess line, as Seaborn's. ``z_index`` and ``encode`` go
+    to the points, as ``Chart.point`` takes them, reading any column of the
+    data.
     """
     model = _model(order, False, robust, False, False, "residplot")
     marks = mark_options("residplot", z_index=z_index, encode=encode, channels=_POINT_CHANNELS)
+    if color is not None and not (isinstance(color, str) and is_color(color)):
+        raise ChartError(
+            "residplot color: expected one color for the points and the lowess line, such as "
+            f'"#4c72b0"; received {shown(color)}'
+        )
+    if color is not None and marks.colored:
+        raise ChartError(
+            "residplot color: colors the points, and so does encode.color; give one",
+            path="color",
+        )
     if not isinstance(lowess, bool):
         raise ChartError(f"residplot lowess: expected True or False; received {shown(lowess)}")
     _check_lowess(frac, it, delta, "residplot")
@@ -827,12 +853,24 @@ def residplot(
     sentence += "." + dropped_sentence(dropped, [x, y, x_partial, y_partial])
     chart = make_chart(table, options, sentence=sentence, x_label=x, y_label=f"{y} residual")
     chart.rule(y=0, stroke=neutral(options.get("theme")), dash=[3, 3])
-    chart.point(x, name, label=f"{y} residual", **marks.primary())
+    chart.point(
+        x,
+        name,
+        label=f"{y} residual",
+        color=color,
+        **marks.primary(),
+    )
     tables: dict[str, Any] = {"residuals": readable(table)}
     if lowess:
         grid, smooth = regression.lowess(xv, residual, frac, it, delta)
         line_table = {x: number_column(grid), name: number_column(smooth)}
-        chart.line(x, name, data=line_table, label="lowess", stroke=neutral(options.get("theme")))
+        chart.line(
+            x,
+            name,
+            data=line_table,
+            label="lowess",
+            stroke=color if color is not None else neutral(options.get("theme")),
+        )
         tables["lowess"] = readable(line_table)
     return record(chart, Statistics("residplot", sentence, tables, None, dropped))
 

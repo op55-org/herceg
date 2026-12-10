@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal, Unpack, cast
@@ -10,8 +11,9 @@ import numpy as np
 
 from .._chart import Chart
 from .._data import Column, listlike
-from .._encoding import BarLabels, Encodings, SeriesLabels
-from .._errors import ChartError
+from .._encoding import BarLabels, Channel, Encodings, SeriesLabels
+from .._errors import ChartError, is_number
+from .._guides import LegendGuide
 from .._marks.common import Dash
 from .._marks.series import _BAR_CHANNELS, _LINE_CHANNELS, _POINT_CHANNELS
 from . import _numerics as numerics
@@ -39,6 +41,7 @@ from ._common import (
     facets,
     function_name,
     group,
+    host_option,
     keyed_table,
     levels,
     make_chart,
@@ -59,6 +62,7 @@ from ._common import (
     weights_of,
 )
 from ._forward import MarkOptions, Outputs, carry, keys_of, mark_options
+from ._line_looks import LineLooks, base_width, reads_column, size_semantic, style_semantic
 from ._numerics import ErrorFunction, Estimator
 
 Orient = Literal["v", "h", "x", "y"]
@@ -293,12 +297,20 @@ def lineplot(
     series: str | None = None,
     color: str | None = None,
     series_order: Sequence[Any] | None = None,
+    size: str | None = None,
+    style: str | None = None,
+    sizes: tuple[float, float] | Sequence[float] | Mapping[Any, float] | None = None,
+    size_order: Sequence[Any] | None = None,
+    size_norm: tuple[float, float] | None = None,
+    dashes: bool | Sequence[Any] | Mapping[Any, Any] = True,
+    style_order: Sequence[Any] | None = None,
     estimator: Estimator | None = "mean",
     errorbar: ErrorBar = ("ci", 95),
     n_boot: int = 1000,
     seed: int | None = 0,
     weight: str | None = None,
     units: str | None = None,
+    orient: Orient = "x",
     error_style: Literal["band", "bars"] = "band",
     sort: bool = True,
     z_index: float | None = None,
@@ -315,7 +327,18 @@ def lineplot(
     in ``barplot``. ``estimator=None`` draws the rows themselves (with
     ``errorbar=None``), in ``x`` order unless ``sort=False``; with
     ``units``, as Seaborn's, one line per sampling unit in each series'
-    color (a spaghetti plot of repeated measures).
+    color (a spaghetti plot of repeated measures). ``orient="y"`` (or
+    ``"h"``) runs the lines along y: estimates of ``x`` at each distinct
+    ``y``.
+
+    ``size`` and ``style`` draw a line per level of more columns too, as
+    Seaborn's: ``size`` sets the lines' widths, in pixels (numbers linearly
+    from ``size_norm``, or their extent, onto ``sizes``, by default half to
+    twice the theme's line width; categories evenly from the widest, in
+    ``size_order``; or ``sizes`` as a list or dict of each level's), and
+    ``style`` their dashes (``dashes``: Seaborn's own, ``False`` for solid
+    lines, or a list or dict of dashes, each ``""`` for solid or lengths on
+    and off in line widths, in ``style_order``). A legend shows each.
 
     ``z_index``, ``encode``, and ``labels`` go to the lines, as
     ``Chart.line`` takes them; a band takes their color binding (a column
@@ -325,6 +348,7 @@ def lineplot(
     rows.
     """
     check_choice(error_style, "lineplot error_style", ("band", "bars"))
+    check_choice(orient, "lineplot orient", ("x", "y", "v", "h"))
     estimator = check_estimator(estimator, "lineplot estimator", none=True)
     marks = mark_options(
         "lineplot",
@@ -334,27 +358,42 @@ def lineplot(
         channels=_LINE_CHANNELS,
         labels_of=SeriesLabels,
     )
+    along = "y" if orient in ("y", "h") else "x"
+    # The column lines run along, and the one estimated at each of its values.
+    position, value = (y, x) if along == "y" else (x, y)
     facet_row, facet_column = facets(options, "lineplot")
     source = Source(data)
-    xc = source.column(x, "lineplot x", ("number", "time"))
-    yc = source.column(y, "lineplot y", ("number",))
+    pc = source.column(position, f"lineplot {along}", ("number", "time"))
+    vc = source.column(value, f"lineplot {'x' if along == 'y' else 'y'}", ("number",))
     variables = variables_of(
         source, "lineplot", facet_row, facet_column, series, series_order, axes=[x, y]
     )
+    looks = _looks(
+        source,
+        variables,
+        series,
+        (x, y),
+        host_option(options, "theme"),
+        marks.encode,
+        size=(size, sizes, size_order, size_norm),
+        style=(style, dashes, style_order),
+    )
+    if looks is not None:
+        variables = {**variables, **looks.grouping}
     weight_values = weight_column(source, weight, "lineplot", [x, y, *variables])
     ranked = unit_ranks(source, units, "lineplot", [x, y, weight, *variables])
     outputs = Outputs(source, marks, {x, y, *variables})
     rows = complete(
-        len(xc),
-        xc,
-        yc,
+        len(pc),
+        pc,
+        vc,
         weight_values,
         None if ranked is None else ranked[1],
-        levels_of=list(variables.values()),
+        levels_of=[*variables.values(), *([] if looks is None else looks.levels)],
     )
     weights = weights_of(weight_values, rows, weight, "lineplot")
-    dropped = len(xc) - len(rows)
-    xv, yv = values(xc), values(yc)
+    dropped = len(pc) - len(rows)
+    pv, vv = values(pc), values(vc)
     names = [*variables]
     roles = [x, y, weight, units, *names]
     if estimator is None:
@@ -370,8 +409,9 @@ def lineplot(
         return _lines_of_rows(
             variables,
             rows,
-            (x, xv, xc.kind),
-            (y, yv),
+            (position, pv, pc.kind),
+            (value, vv),
+            along,
             series,
             units,
             None if ranked is None else ranked[0],
@@ -382,6 +422,7 @@ def lineplot(
             palette,
             marks,
             outputs,
+            looks,
         )
     if units is not None:
         raise ChartError(
@@ -389,30 +430,29 @@ def lineplot(
             "errorbar=None, or drop units"
         )
     aggregation = _Aggregation("lineplot", estimator, errorbar, n_boot, seed, weight, None)
-    # One group per facet panel, series, and distinct x, in that order.
-    x_levels = levels(xc)
-    grouping = group([*variables.values(), x_levels], rows)
-    # The estimates' column: y's name, unless x has it too.
-    # The estimates under y's name, which the mark options read as y, but
-    # x's when y is x.
-    (estimated,) = [y] if y != x else outputs.named(y)
+    # One group per facet panel, series, size, style, and distinct position, in that order.
+    p_levels = levels(pc)
+    grouping = group([*variables.values(), p_levels], rows)
+    # The estimates under the value's name, which the mark options read as
+    # it, but the position's when they are one column.
+    (estimated,) = [value] if value != position else outputs.named(value)
     low, high, count = outputs.named("low", "high", "n")
-    out: dict[str, list[float]] = {x: [], estimated: [], low: [], high: [], count: []}
+    out: dict[str, list[float]] = {position: [], estimated: [], low: [], high: [], count: []}
     keys: list[tuple[int, ...]] = []
     for key, members in grouping:
 
         def where(key: tuple[int, ...] = key) -> str:
-            return f"{x} {x_levels.labels[key[-1]]!r}"
+            return f"{position} {p_levels.labels[key[-1]]!r}"
 
-        center, lo, hi = aggregation(yv[members], weights, None, members, where)
+        center, lo, hi = aggregation(vv[members], weights, None, members, where)
         keys.append(key[:-1])
-        out[x].append(float(xv[members[0]]))
+        out[position].append(float(pv[members[0]]))
         out[estimated].append(center)
         out[low].append(lo)
         out[high].append(hi)
         out[count].append(len(members))
     table = keyed_table(variables, keys)
-    table[x] = number_column(out[x], xc.kind)
+    table[position] = number_column(out[position], pc.kind)
     table[estimated] = number_column(out[estimated])
     interval = aggregation.interval
     if interval is not None:
@@ -423,15 +463,15 @@ def lineplot(
         table,
         outputs.per_group(
             grouping,
-            [*names, x],
+            [*names, position],
             grouping.keys,
             drawn="estimate",
             instead="split the lines by it with series, precompute one value per series "
-            "and x, or draw the rows with estimator=None and errorbar=None",
+            f"and {along}, or draw the rows with estimator=None and errorbar=None",
         ),
     )
     sentence = (
-        f"Lines show {aggregation.of(y)} at each {x}{by(series)}"
+        f"Lines show {aggregation.of(value)} at each {position}{by(series)}{_by_looks(looks)}"
         + (
             f"; {'bands' if error_style == 'band' else 'error bars'} show "
             + aggregation.describe_interval()
@@ -441,35 +481,201 @@ def lineplot(
         + "."
         + dropped_sentence(dropped, roles, series_order is not None)
     )
-    chart = make_chart(table, options, sentence=sentence, palette=palette, x_label=x, y_label=y)
-    label = None if series else column_name(chart, y)
+    drawn, line_series, line_look, color_encode = _drawn(
+        table, looks, series, outputs, options, marks
+    )
+    chart = make_chart(
+        drawn,
+        _with_legends(options, looks, series),
+        sentence=sentence,
+        palette=palette,
+        x_label=x,
+        y_label=y,
+    )
+    label = None if series or looks is not None else column_name(chart, value)
+    xy: dict[str, Any] = (
+        {"x": position, "y": estimated}
+        if along == "x"
+        else {"x": estimated, "y": position, "orient": "y"}
+    )
+    ends: dict[str, Any] = {"y1": low, "y2": high} if along == "x" else {"x1": low, "x2": high}
+    at: dict[str, Any] = {along: position}
+    supporting: dict[str, Any] = (
+        {"encode": color_encode}
+        if color_encode is not None
+        else marks.supporting(drawn, neutral(options.get("theme")))
+    )
     if interval is not None and error_style == "band":
-        # A band per series, of the line's table: each stands for what its
+        # A band per line, of the line's table: each stands for what its
         # line does, sharing its color, legend entry, and visibility.
         chart.area(
-            x,
-            y1=low,
-            y2=high,
-            series=series,
+            **at,
+            **ends,
+            orient="y" if along == "y" else None,
+            series=line_series,
             label=label,
             fill_opacity=0.2,
-            **marks.supporting(table, neutral(options.get("theme"))),
+            legend=line_look.get("legend"),
+            **supporting,
         )
     if interval is not None and error_style == "bars":
         stroke = neutral(options.get("theme")) if marks.colored else None
-        chart.errorbar(x=x, y1=low, y2=high, series=series, label=label, stroke=stroke)
-    chart.line(x, estimated, series=series, label=label, **marks.primary())
+        chart.errorbar(**at, **ends, series=series, label=label, stroke=stroke)
+    chart.line(**xy, series=line_series, label=label, **line_look, **_primary(marks, color_encode))
     stats = Statistics(
         "lineplot", sentence, {"estimates": readable(table)}, aggregation.seed, dropped
     )
     return record(chart, stats)
 
 
+def _looks(
+    source: Source,
+    variables: Mapping[str, Levels],
+    series: str | None,
+    axes: Sequence[str],
+    theme: Any,
+    encode: Encodings | None,
+    *,
+    size: tuple[str | None, Any, Sequence[Any] | None, Any],
+    style: tuple[str | None, Any, Sequence[Any] | None],
+) -> LineLooks | None:
+    """lineplot's size and style, checked, or None without either."""
+    size_column, sizes, size_order, size_norm = size
+    style_column, dashes, style_order = style
+    for column, option, given in (
+        (size_column, "sizes", sizes),
+        (size_column, "size_order", size_order),
+        (size_column, "size_norm", size_norm),
+        (style_column, "style_order", style_order),
+        (style_column, "dashes", None if dashes is True else dashes),
+    ):
+        if column is None and given is not None:
+            name = "size" if option.startswith("size") else "style"
+            raise ChartError(
+                f"lineplot {option}: applies to the {name} column, and none is given; give {name}"
+            )
+    if size_column is None and style_column is None:
+        return None
+    for column, option, channel in (
+        (size_column, "size", "stroke_width"),
+        (style_column, "style", "dash"),
+    ):
+        if column is None:
+            continue
+        if column in axes:
+            raise ChartError(
+                f"lineplot {option}: column {column!r} is also plotted on an axis; to group by "
+                "it, pass a copy of the column under another name"
+            )
+        if column in variables and column != series:
+            raise ChartError(
+                f"lineplot {option}: column {column!r} already facets the chart; give {option} "
+                "another column"
+            )
+        if encode is not None and getattr(encode, channel) is not None:
+            raise ChartError(
+                f"lineplot encode: {option}= sets the lines' "
+                f"{'widths' if option == 'size' else 'dashes'}, and so does encode.{channel}; "
+                "give one"
+            )
+    width = base_width(theme)
+    # Without size, the lines' width is the caller's constant one, which
+    # their dashes scale with, or the theme's.
+    given = None if encode is None else encode.stroke_width
+    constant = (
+        given.value
+        if isinstance(given, Channel)
+        else given.get("value")
+        if isinstance(given, Mapping)
+        else None
+    )
+    return LineLooks(
+        series,
+        None
+        if size_column is None
+        else size_semantic(source, size_column, sizes, size_order, size_norm, width),
+        None if style_column is None else style_semantic(source, style_column, dashes, style_order),
+        theme,
+        float(constant) if is_number(constant) and not isinstance(constant, bool) else width,
+    )
+
+
+def _by_looks(looks: LineLooks | None) -> str:
+    """How a description says what sets the lines' widths and dashes."""
+    if looks is None:
+        return ""
+    parts = [
+        f"{what} by {semantic.column}"
+        for what, semantic in (("widths", looks.size), ("dashes", looks.style))
+        if semantic is not None
+    ]
+    return f", {' and '.join(parts)}"
+
+
+def _drawn(
+    table: dict[str, Column],
+    looks: LineLooks | None,
+    series: str | None,
+    outputs: Outputs,
+    options: Mapping[str, Any],
+    marks: MarkOptions,
+) -> tuple[dict[str, Column], str | None, dict[str, Any], Encodings | None]:
+    """What lineplot's lines draw: the table, with a line per combination of
+    levels where size or style is given; the lines' series column, their
+    keywords (``style=``, and ``legend=False`` where one color stands for
+    no series), and the color channel, which bands share too."""
+    if looks is None:
+        return table, series, {}, None
+    (line, single) = outputs.named("line", "lines")
+    combos, style = looks.lines(table)
+    drawn = {**table, line: combos}
+    color = looks.color(marks.encode)
+    keywords: dict[str, Any] = {"style": style}
+    if color is None or not reads_column(color):
+        # Lines of one color, or of colors of their own, stand for no series
+        # a legend lists.
+        keywords["legend"] = False
+    if color is None:
+        # One color for every line: one value of a column, so they share one
+        # identity, and so the palette's first color.
+        drawn[single] = category_column(np.zeros(len(combos.values), dtype=np.int64), ["lines"])
+        color = Channel(field=single)
+    return drawn, line, keywords, Encodings(color=color)
+
+
+def _primary(marks: MarkOptions, color: Encodings | None) -> dict[str, Any]:
+    """The lines' keywords: the caller's, with the color channel lines of
+    size and style read."""
+    given = marks.primary()
+    if color is None:
+        return given
+    encode = marks.encode
+    given["encode"] = color if encode is None else dataclasses.replace(encode, color=color.color)
+    return given
+
+
+def _with_legends(
+    options: Mapping[str, Any], looks: LineLooks | None, series: str | None
+) -> Mapping[str, Any]:
+    """The chart's options with legends of the lines' widths and dashes,
+    and of their series' colors (which those replace), unless the chart
+    shows no legend."""
+    legend_option = host_option(options, "legend")
+    if looks is None or legend_option is False:
+        return options
+    given = list(options.get("guides") or [])
+    # A legend of the caller's own lists the series' colors in its place.
+    owned = any(isinstance(guide, LegendGuide) for guide in given)
+    legends = looks.legends(series, legend_option, owned)
+    return {**options, "guides": [*given, *legends]}
+
+
 def _lines_of_rows(
     variables: Mapping[str, Levels],
     rows: np.ndarray,
-    x_values: tuple[str, np.ndarray, str],
-    y_values: tuple[str, np.ndarray],
+    positions: tuple[str, np.ndarray, str],
+    value_values: tuple[str, np.ndarray],
+    along: str,
     series: str | None,
     units: str | None,
     ranks: np.ndarray | None,
@@ -480,12 +686,14 @@ def _lines_of_rows(
     palette: Sequence[str] | None,
     marks: MarkOptions,
     outputs: Outputs,
+    looks: LineLooks | None,
 ) -> Chart:
-    """lineplot without an estimator: the complete `rows` joined in x order
-    (or as given), with `units` one line per unit of each series."""
-    (x, xv, x_kind), (y, yv) = x_values, y_values
+    """lineplot without an estimator: the complete `rows` joined in the
+    order of their positions (or as given), with `units` one line per unit
+    of each series."""
+    (position, pv, p_kind), (value, vv) = positions, value_values
     if sort:
-        rows = rows[np.argsort(xv[rows], kind="stable")]
+        rows = rows[np.argsort(pv[rows], kind="stable")]
     lines = ""
     if ranks is not None:
         # Each unit's rows, unit after unit, in each panel and series.
@@ -493,27 +701,46 @@ def _lines_of_rows(
         rows = rows[np.lexsort((ranks[rows], *reversed(keys)))]
         lines = f", one line per {units}"
     table = rows_table(variables, rows)
-    table[x] = number_column(xv[rows], x_kind)
-    table[y] = number_column(yv[rows])
+    table[position] = number_column(pv[rows], p_kind)
+    table[value] = number_column(vv[rows])
     carry(table, outputs.rows(rows))
     drawn = table
     if ranks is not None and len(rows):
-        # A copy of the row before each change of unit, its y missing, breaks
-        # the line there.
+        # A copy of the row before each change of unit, its value missing,
+        # breaks the line there.
         ends = np.flatnonzero(np.diff(ranks[rows]) != 0) + 1
-        positions = np.insert(np.arange(len(rows)), ends, ends - 1)
+        at = np.insert(np.arange(len(rows)), ends, ends - 1)
         drawn = {
-            name: Column(column.kind, column.values[positions], column.dictionary)
+            name: Column(column.kind, column.values[at], column.dictionary)
             for name, column in table.items()
         }
-        broken = drawn[y].values.copy()
+        broken = drawn[value].values.copy()
         broken[ends + np.arange(len(ends))] = np.nan
-        drawn[y] = number_column(broken)
-    order = f"in {x} order" if sort else "in the data's order"
-    sentence = f"Lines join the rows' {y} {order}{by(series)}{lines}." + left_out
-    chart = make_chart(drawn, options, sentence=sentence, palette=palette, x_label=x, y_label=y)
+        drawn[value] = number_column(broken)
+    order = f"in {position} order" if sort else "in the data's order"
+    sentence = (
+        f"Lines join the rows' {value} {order}{by(series)}{_by_looks(looks)}{lines}." + left_out
+    )
+    drawn, line_series, line_look, color_encode = _drawn(
+        drawn, looks, series, outputs, options, marks
+    )
+    chart = make_chart(
+        drawn,
+        _with_legends(options, looks, series),
+        sentence=sentence,
+        palette=palette,
+        x_label=position if along == "x" else value,
+        y_label=value if along == "x" else position,
+    )
+    xy: dict[str, Any] = (
+        {"x": position, "y": value} if along == "x" else {"x": value, "y": position, "orient": "y"}
+    )
     chart.line(
-        x, y, series=series, label=None if series else column_name(chart, y), **marks.primary()
+        **xy,
+        series=line_series,
+        label=None if series or looks is not None else column_name(chart, value),
+        **line_look,
+        **_primary(marks, color_encode),
     )
     stats = Statistics("lineplot", sentence, {"rows": readable(table)}, None, dropped)
     return record(chart, stats)
