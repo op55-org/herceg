@@ -68,7 +68,8 @@ write and read holds every chart but those with custom marks.
 - **Export.** SVG, PNG, JPEG, WebP, and PDF; server rendering with
   hydration; specs with their JSON Schema, binary payloads, and page
   fragments. [Export](docs/guide/export.md)
-- **Grids.** Virtualized grids with grouped rows, totals, pivots, remote
+- **Grids.** Virtualized grids with grouped rows, totals (whose cells
+  without a total columns may name for screen readers), pivots, remote
   data, sorting the application may own, and CSV export, sharing
   selections with charts. [Grids](docs/guide/grids.md)
 - **Python.** `hg.Chart` over pandas, Polars, PyArrow, and NumPy; notebook

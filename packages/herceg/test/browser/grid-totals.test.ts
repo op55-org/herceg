@@ -309,6 +309,76 @@ describe("totals rows", () => {
     expect(totalsRow(wide.grid).getAttribute("aria-label")).toBe("Total");
   });
 
+  it("name cells without a total by their columns, as columns move, hide, pin, and scroll", async () => {
+    const names = (grid: { root: HTMLElement }) =>
+      [...totalsRow(grid).querySelectorAll("[role=gridcell]")].map((cell) =>
+        cell.getAttribute("aria-label"),
+      );
+    const { model, grid } = mount(5, [
+      { field: "service", noTotalName: "Services are not totalled" },
+      { field: "region", noTotalName: "Regions are not totalled" },
+      { field: "ms", aggregate: "ms", noTotalName: "Never read" },
+    ]);
+    await frame();
+    expect(totalsText(grid)).toEqual(["Total", "", "12"]);
+    expect(names(grid)).toEqual([null, "Regions are not totalled", null]);
+    model.update({ totalsLabel: { column: "region" } });
+    await frame();
+    expect(totalsText(grid)).toEqual(["", "Total", "12"]);
+    expect(names(grid)).toEqual(["Services are not totalled", null, null]);
+    // The cells keep their places as columns move: the name goes with its column, not its cell.
+    model.moveColumn("service", null);
+    await frame();
+    expect(totalsText(grid)).toEqual(["Total", "12", ""]);
+    expect(names(grid)).toEqual([null, null, "Services are not totalled"]);
+    model.pinColumn("service", "left");
+    await frame();
+    expect(names(grid)).toEqual(["Services are not totalled", null, null]);
+    model.setColumnVisible("service", false);
+    await frame();
+    expect(names(grid)).toEqual([null, null]);
+    model.setColumnVisible("service", true);
+    model.setColumns([{ field: "service" }, { field: "region" }, { field: "ms", aggregate: "ms" }]);
+    await frame();
+    expect(names(grid)).toEqual([null, null, null]);
+    // Cells reused for other columns as the grid scrolls drop the names of the columns they showed.
+    const wide = mount(
+      5,
+      Array.from({ length: 12 }, (_, i) => ({
+        field: "region",
+        id: `r${i}`,
+        noTotalName: `Region ${i} is not totalled`,
+      })),
+      { width: 400, totalsLabel: { column: null } },
+    );
+    await frame();
+    const named = () =>
+      [...totalsRow(wide.grid).querySelectorAll("[role=gridcell]")].map((cell) => [
+        Number(cell.getAttribute("aria-colindex")) - 1,
+        cell.getAttribute("aria-label"),
+      ]);
+    expect(named().every(([i, name]) => name === `Region ${i} is not totalled`)).toBe(true);
+    wide.model.scrollTo({ left: 6 * 120 });
+    await frame();
+    expect(named()[0]![0]).toBeGreaterThan(0);
+    expect(named().every(([i, name]) => name === `Region ${i} is not totalled`)).toBe(true);
+    // A pivot's rows column, where the label is not.
+    const pivot = createPivotGridModel({
+      data: pivotRows(rowView(requests(6)), {
+        rows: "service",
+        pivot: "region",
+        ops: { n: count() },
+        totals: true,
+      }),
+      rowColumn: { noTotalName: "Every service" },
+      totalsLabel: { column: null },
+    });
+    const pivotGrid = createPivotGrid(hostOf(), { model: pivot, ariaLabel: "Requests" });
+    grids.push(pivotGrid);
+    await frame();
+    expect(names(pivotGrid)).toEqual(["Every service", null, null, null]);
+  });
+
   it("take the focus from the last row and Ctrl+End, keep it as rows append, and select nothing", async () => {
     const { t, model, grid } = mount(3, COLUMNS);
     grid.focusCell(2, "ms");

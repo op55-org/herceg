@@ -18,4 +18,5 @@ export {
   type PivotColumnOptions,
   type PivotGridModel,
   type PivotGridModelOptions,
+  type PivotRowColumnOptions,
 } from "./grid/pivot.ts";

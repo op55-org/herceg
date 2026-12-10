@@ -205,6 +205,45 @@ describe("resizing grid columns by dragging", () => {
     expect(header(grid, "f29").getBoundingClientRect().width).toBe(150);
   });
 
+  it("keeps a right-pinned number column's mark beside its menu button, which opens, and its left edge resizing", async () => {
+    const grid = mount([
+      { field: "host" },
+      { field: "id", width: 80 },
+      { field: "ms", title: "Latency", width: 90, pin: "right" },
+    ]);
+    grid.model.setSort([{ field: "id" }, { field: "ms" }]);
+    await frames();
+    const latency = header(grid, "Latency");
+    await userEvent.hover(latency);
+    const button = latency.querySelector(".hg-menu-button")!.getBoundingClientRect();
+    const mark = latency.querySelector(".hg-sort")!;
+    const grip = latency.querySelector(".hg-resize")!.getBoundingClientRect();
+    expect(mark.textContent).toBe("▲2");
+    // The button at the start, clear of the grip there; the title and its mark at the end.
+    expect(button.width).toBe(18);
+    expect(button.left).toBeGreaterThanOrEqual(grip.right);
+    expect(button.right).toBeLessThanOrEqual(mark.getBoundingClientRect().left);
+    expect(mark.getBoundingClientRect().right).toBeLessThanOrEqual(
+      latency.getBoundingClientRect().right,
+    );
+    await userEvent.click(latency.querySelector(".hg-menu-button")!);
+    expect(menu(grid)!.getAttribute("aria-label")).toBe("Latency column");
+    await userEvent.keyboard("{Escape}");
+    const [x, y] = middle(latency.querySelector(".hg-resize")!);
+    await mouse.drag([x, y], [x - 50, y]);
+    await frames();
+    expect(grid.model.columnLayout.at(-1)!.width).toBe(140);
+    expect(grid.model.sort).toEqual([{ field: "id" }, { field: "ms" }]);
+    // Too narrow for both, the button gives way at the start: the mark stays whole.
+    grid.model.resizeColumn("ms", 48);
+    await frames();
+    await userEvent.hover(header(grid, "Latency"));
+    const narrow = header(grid, "Latency").getBoundingClientRect();
+    const box = header(grid, "Latency").querySelector(".hg-sort")!.getBoundingClientRect();
+    expect(box.left).toBeGreaterThanOrEqual(narrow.left);
+    expect(box.right).toBeLessThanOrEqual(narrow.right);
+  });
+
   it("puts back the width it had on Escape, though the grid narrowed meanwhile", async () => {
     const grid = mount(
       [

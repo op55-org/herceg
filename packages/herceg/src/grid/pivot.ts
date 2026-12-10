@@ -76,6 +76,15 @@ export interface PivotColumnOptions<K = "number" | "time"> {
 }
 
 /**
+ * How a pivot grid's rows column shows: as other columns do, and the
+ * accessible name of its totals cell where that cell shows no label
+ * (`noTotalName`, see `GridColumn`), as with `totalsLabel: { column: null }`.
+ */
+export interface PivotRowColumnOptions<K = "number" | "time"> extends PivotColumnOptions<K> {
+  noTotalName?: string;
+}
+
+/**
  * How an aggregate's columns show, and how their cells look (`encode`),
  * read from each cell's combination: its row of the pivot's table (the
  * rows' and the pivot's values, and every aggregate), a total column's
@@ -112,7 +121,7 @@ export interface PivotGridModelOptions<
   /** The pivot to show; the application owns it. */
   data: RowPivot<S, R, P, O>;
   /** The rows field's column, titled by the field's label (with `fields`), else the field, by default. */
-  rowColumn?: PivotColumnOptions<S[R & keyof S]>;
+  rowColumn?: PivotRowColumnOptions<S[R & keyof S]>;
   /**
    * Each aggregate's columns, by its name, titled by it by default: formats
    * of its result's kind, and looks read from each cell's combination.
@@ -203,7 +212,7 @@ export function createPivotGridModel<S extends Schema, R extends string, P exten
   const pivot = data as unknown as RowPivot;
   const layout = new PivotLayout(pivot, {
     // Typed by kind for callers; checked by kind as the grid is made.
-    rowColumn: (rowColumn ?? {}) as PivotColumnOptions,
+    rowColumn: (rowColumn ?? {}) as PivotRowColumnOptions,
     // Encodings copied, so a caller's later changes do not reach looks.
     aggregates: Object.fromEntries(
       Object.entries(aggregates ?? {}).map(([name, given]) => [
@@ -235,7 +244,7 @@ type Layout = Pick<GridColumn, "width" | "pin" | "hidden">;
 type Column = GridColumn & { readonly id: string };
 
 interface LayoutOptions {
-  readonly rowColumn: PivotColumnOptions;
+  readonly rowColumn: PivotRowColumnOptions;
   readonly aggregates: Record<string, PivotAggregateOptions | undefined>;
   readonly valueFormat: NumberFormatSpec | TimeFormatSpec | undefined;
 }
@@ -645,12 +654,13 @@ class PivotLayout implements GridPivot {
   /** The rows field's column: through its display where the grid has displays, a missing key as group keys are written. */
   #describeRows(settings: FormatSettings): Described {
     const field = this.#pivot.rows;
-    const { title, width, align, format } = this.#options.rowColumn;
+    const { title, width, align, format, noTotalName } = this.#options.rowColumn;
     const column = {
       field,
       ...(title !== undefined && { title }),
       ...(align !== undefined && { align }),
       ...(format !== undefined && { format }),
+      ...(noTotalName !== undefined && { noTotalName }),
     } as GridColumn;
     const content = describeColumn(this.rows, column, settings, `${settings.surface} rowColumn`);
     return {

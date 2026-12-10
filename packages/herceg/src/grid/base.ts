@@ -163,6 +163,11 @@ export interface GridCellRead {
   readonly bar?: readonly [number, number] | undefined;
   /** A sparkline cell's series (`sparklineCell`): what it draws, its window, and its domain. */
   readonly sparkline?: SparklineRead | undefined;
+  /**
+   * A totals cell's accessible name where it shows no total and no label:
+   * its column's `noTotalName`; undefined elsewhere, where its text names it.
+   */
+  readonly name?: string | undefined;
 }
 
 /**
@@ -186,7 +191,11 @@ export interface GridTotalsRow {
   textAt(columnIndex: number): string;
   /** The look of shown column `columnIndex`'s cell (its column's `aggregateEncode` of the totals). */
   lookAt(columnIndex: number): CellLook | undefined;
-  /** Shown column `columnIndex`'s cell read whole: its total's value and kind (`empty` without one), text, and look. */
+  /**
+   * Shown column `columnIndex`'s cell read whole: its total's value and kind
+   * (`empty` without one), text, look, and where it shows neither a total
+   * nor the label, its column's `noTotalName` as its `name`.
+   */
   cellAt(columnIndex: number): GridCellRead;
 }
 
@@ -251,7 +260,9 @@ export function totalsRow(
         : write && read.kind
           ? resultText(read, column.content, write)
           : "";
-    return { ...read, text, look: of.look(column), link: undefined };
+    // A column with a total is named by it, even where it writes it blank (missing, loading).
+    const name = write || text ? undefined : column.content.noTotalName;
+    return { ...read, text, look: of.look(column), link: undefined, name };
   };
   return {
     get version() {

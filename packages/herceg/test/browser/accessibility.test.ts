@@ -6,12 +6,13 @@
 import axe from "axe-core";
 import { afterEach, describe, expect, it } from "vitest";
 import { server } from "vitest/browser";
-import { count, mean } from "../../src/data/aggregations.ts";
+import { count, mean, sum } from "../../src/data/aggregations.ts";
 import { category, time } from "../../src/data/column.ts";
 import { groupRows } from "../../src/data/groups.ts";
 import { pivotColumnId, pivotRows } from "../../src/data/pivot.ts";
 import { rowView } from "../../src/data/row-view.ts";
 import { table } from "../../src/data/table.ts";
+import { rowTotals } from "../../src/data/totals.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import { createGrid, type Grid } from "../../src/dom/grid.ts";
 import { createPivotGrid } from "../../src/dom/grid-pivot.ts";
@@ -968,6 +969,34 @@ describe("grids", () => {
     expect(focused.filter((line) => line.includes("focused=true"))).toEqual([
       '    gridcell "259" focused=true',
     ]);
+  });
+
+  it("expose a totals row whose cells without a total take their columns' names, and pass audits", async () => {
+    const host = document.createElement("div");
+    host.style.cssText = "width:600px;height:300px;background:#ffffff";
+    document.body.append(host);
+    const view = rowView(table({ average: [1.5, 2.5], team: category(["A", "B"]), count: [3, 4] }));
+    const model = createGridModel({
+      data: view,
+      totals: rowTotals(view, { ops: { count: sum("count") } }),
+      totalsLabel: { column: "team" },
+      columns: [
+        { field: "average", noTotalName: "Average is not totalled" },
+        { field: "team" },
+        { field: "count", aggregate: "count" },
+      ],
+      locale: "en-US",
+    });
+    grids.push(createGrid(host, { model, ariaLabel: "Teams" }) as unknown as Grid<never>);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const tree = outline(await treeUnder("grid", []));
+    const totals = tree.findIndex((line) => line.startsWith('  row "Total'));
+    expect(tree.slice(totals + 1, totals + 4)).toEqual([
+      '    gridcell "Average is not totalled"',
+      '    gridcell "Total"',
+      '    gridcell "7"',
+    ]);
+    expect(await violations(host)).toEqual([]);
   });
 
   /** The requests grouped by host: api expanded and partly selected, web selected, a row focused. */

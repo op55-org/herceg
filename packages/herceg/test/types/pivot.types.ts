@@ -109,6 +109,17 @@ createPivotGridModel({
   rowColumn: { format: { time: "%Y-%m-%d" } },
   valueFormat: { binary: "B" },
 });
+// The rows column names its totals cell where the label is not; aggregates' columns always show totals.
+createPivotGridModel({
+  data: pivot,
+  rowColumn: { noTotalName: "Every region" },
+  totalsLabel: { column: null },
+});
+createPivotGridModel({
+  data: pivot,
+  // @ts-expect-error an aggregate's columns show its totals
+  aggregates: { avg: { noTotalName: "Never read" } },
+});
 createPivotGridModel({
   data: pivot,
   // @ts-expect-error the pivot field holds categories, which take no format

@@ -615,6 +615,79 @@ describe("grid sorting", () => {
       ["at", null],
     ]);
   });
+
+  for (const sortMode of ["auto", "manual"] as const)
+    for (const focus of ["keys", "pointer"] as const)
+      it(`keep a focused header's mark beside its menu button, shortening the title first (${sortMode}, ${focus})`, async () => {
+        const ids = ["host", "at", "ms", "id"] as const;
+        const all = ids.map((field) => ({ field, order: "ascending" as const }));
+        // Narrow and wide columns, of text at the start and numbers at the end.
+        const grid = mount(
+          createGridModel({
+            data: rowView(requests(500)),
+            sortMode,
+            locale: "en-US",
+            columns: [
+              { field: "host", title: "Host of the request", width: 70 },
+              { field: "at", width: 200 },
+              { field: "ms", title: "Latency", width: 70 },
+              { field: "id", width: 200 },
+            ],
+          }),
+        );
+        const { model } = grid;
+        if (sortMode === "manual") grid.on("sortRequest", ({ sort }) => model.setSort(sort));
+        const headerOf = (id: string) =>
+          grid.root.querySelector<HTMLElement>(
+            `[role=columnheader][aria-colindex="${ids.indexOf(id as never) + 1}"]`,
+          )!;
+        // Sorted by every column, each added with Shift.
+        for (const [i, id] of ids.entries()) {
+          if (focus === "keys") {
+            grid.focusCell(-1, id);
+            await userEvent.keyboard(i === 0 ? "{Enter}" : "{Shift>}{Enter}{/Shift}");
+          } else await userEvent.click(headerOf(id), { modifiers: i === 0 ? [] : ["Shift"] });
+        }
+        expect(model.sort).toEqual(all);
+        for (const [i, id] of ids.entries()) {
+          const cell = headerOf(id);
+          const title = cell.querySelector(".hg-title")!;
+          // The title's edges from its header's start, wherever a click scrolled the page.
+          const edges = () => {
+            const { left, right } = title.getBoundingClientRect();
+            const start = cell.getBoundingClientRect().left;
+            return [left - start, right - start];
+          };
+          const before = edges();
+          if (focus === "keys") grid.focusCell(-1, id);
+          else {
+            await userEvent.click(cell);
+            // The click sorts by its column alone: put the keys back.
+            model.setSort(all);
+          }
+          await frames();
+          expect(document.activeElement).toBe(cell);
+          const button = cell.querySelector(".hg-menu-button")!.getBoundingClientRect();
+          const mark = cell.querySelector(".hg-sort")!;
+          const box = mark.getBoundingClientRect();
+          const own = cell.getBoundingClientRect();
+          expect(mark.textContent).toBe(`▲${i + 1}`);
+          expect(button.width).toBe(18);
+          // The mark is whole in its header, and the button beside it, not over it.
+          expect(box.left).toBeGreaterThanOrEqual(own.left);
+          expect(box.right).toBeLessThanOrEqual(own.right);
+          expect(Math.min(box.right, button.right) - Math.max(box.left, button.left)).toBeLessThan(
+            0.5,
+          );
+          if (own.width > 100) {
+            // Wide: the title stays where it was; numbers' with their digits, the button at the start.
+            expect(edges()).toEqual(before);
+            expect(button.right <= title.getBoundingClientRect().left).toBe(
+              cell.dataset.align === "end",
+            );
+          } else expect(title.scrollWidth).toBeGreaterThan(title.clientWidth);
+        }
+      });
 });
 
 describe("streaming grids", () => {

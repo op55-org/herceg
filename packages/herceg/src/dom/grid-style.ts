@@ -68,7 +68,10 @@ ${G} [role=gridcell]{line-height:calc(var(--hg-row-height) - 1px)}
 ${G} [role=columnheader]{line-height:calc(var(--hg-header-height) - 1px);color:var(--hg-muted);font-weight:600;user-select:none;cursor:default}
 ${G} [data-align=end]{text-align:end;font-variant-numeric:tabular-nums}
 ${G} [data-align=center]{text-align:center}
-${G} .hg-sort{margin-inline-start:4px;font-size:0.85em}
+${G} .hg-head{display:flex}
+${G} .hg-title{min-width:0;overflow:clip;text-overflow:ellipsis}
+${G} .hg-sort{flex:none;margin-inline-start:4px;font-size:0.85em}
+${G} .hg-sort:empty{margin:0}
 ${G} [data-selection=all]{background:var(--hg-selected);box-shadow:inset 3px 0 var(--hg-accent)}
 ${G} [role=gridcell]:focus,${G} [role=columnheader]:focus{outline:2px solid var(--hg-accent);outline-offset:-2px}
 ${G} [data-pin]{position:sticky;top:auto;flex:none;z-index:1;background:var(--hg-surface)}
@@ -81,14 +84,18 @@ ${G} [data-look~=color]{color:var(--hg-look-color)}
 ${G} [data-look~=fill]{background:linear-gradient(var(--hg-look-fill),var(--hg-look-fill)) var(--hg-under);color:var(--hg-look-color,var(--hg-look-ink))}
 ${G} [data-selection=all]>[data-look~=fill]{background:linear-gradient(var(--hg-selected),var(--hg-selected)),linear-gradient(var(--hg-look-fill),var(--hg-look-fill)) var(--hg-under);color:var(--hg-look-color,var(--hg-look-ink-selected))}
 ${G} [data-selection=all]>[data-look~=fill][aria-colindex="1"]{box-shadow:inset 3px 0 var(--hg-accent)}
-${G} .hg-menu-button{position:absolute;top:0;right:6px;display:none;width:18px;height:100%;text-align:center;cursor:pointer;color:var(--hg-muted);background:var(--hg-surface)}
+${G} .hg-menu-button{display:none;flex:none;width:18px;margin-inline-start:auto;text-align:center;cursor:pointer;color:var(--hg-muted)}
 ${G} .hg-menu-button::before{content:"\\22EE"}
-${G} [role=columnheader]:hover>.hg-menu-button,${G} [role=columnheader]:focus>.hg-menu-button{display:block}
+${G} .hg-head:hover>.hg-menu-button,${G} .hg-head:focus>.hg-menu-button{display:block}
+${G} .hg-head[data-align=end]>.hg-title,${G} .hg-head[data-align=center]>.hg-title{margin-inline-start:auto}
+${G} .hg-head[data-align=center]>.hg-sort{margin-inline-end:auto}
+${G} .hg-head[data-align=center]>.hg-menu-button{margin-inline-start:0}
+${G} .hg-head[data-align=end]{justify-content:flex-end}
+${G} .hg-head[data-align=end]>.hg-menu-button{order:-1;margin-inline-start:0}
 ${G} .hg-resize{position:absolute;top:0;right:0;width:6px;height:100%;cursor:col-resize;touch-action:none}
 ${G} [role=columnheader]:hover>.hg-resize{background:linear-gradient(var(--hg-rule),var(--hg-rule)) right/2px 50% no-repeat}
 ${G} [data-pin=right]>.hg-resize{right:auto;left:0}
 ${G} [role=columnheader][data-pin=right]:hover>.hg-resize{background-position:left}
-${G} [data-pin=right]>.hg-menu-button{right:2px}
 ${G}[data-dragging=resize] .hg-scroller{cursor:col-resize}
 ${G}[data-dragging=move] .hg-scroller{cursor:grabbing}
 ${G} [data-moving]{opacity:0.5}
