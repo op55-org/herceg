@@ -650,6 +650,7 @@ function paintMark(
           evenOdd: true,
           stroke: mark.strokeWidth > 0 ? mark.stroke : undefined,
           strokeWidth: mark.strokeWidth,
+          strokeOpacity: mark.strokeOpacity,
           join: "round",
         });
       });

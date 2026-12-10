@@ -1001,6 +1001,8 @@ export interface PolygonGeometry extends Geometry {
   stroke: string;
   /** 0 for no border. */
   strokeWidth: number;
+  /** The border's opacity; 1 when absent. */
+  strokeOpacity?: number | undefined;
   /**
    * Where the shapes' points are drawn when not where they are (a map
    * zoomed or panned, which reuses shapes projected at a nearby scale):

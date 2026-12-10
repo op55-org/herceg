@@ -31,7 +31,14 @@ from ._encoding import (
 from ._errors import ChartError, Role, UnknownOption, refusing
 from ._guides import Format
 from ._marks.common import Clip, ColorType, Dash, Dodge, _own_options, _unknown_option
-from ._marks.distributions import BinsByAxis, HistogramElement, HistogramNormalize
+from ._marks.distributions import (
+    BinsByAxis,
+    HexbinAggregate,
+    HexbinExtent,
+    HexbinsByAxis,
+    HistogramElement,
+    HistogramNormalize,
+)
 from ._marks.matrices import CellReduce, HeatmapSampling
 from ._marks.networks import GraphLayout
 from ._marks.series import AreaStack, BarStack, Curve, Jitter, Orient
@@ -813,6 +820,57 @@ def histogram(
         color_type=color_type,
         label=label,
         axis=axis,
+        panel=panel,
+        clip=clip,
+        z_index=z_index,
+        pick=pick,
+        selected=selected,
+        unselected=unselected,
+        partial=partial,
+        inspect=inspect,
+        id=id,
+    )
+
+
+@helper
+def hexbin(
+    data: Any,
+    x: str,
+    y: str,
+    *,
+    bins: int | HexbinsByAxis | None = None,
+    extent: HexbinExtent | None = None,
+    aggregate: HexbinAggregate | None = None,
+    min_count: int | None = None,
+    colors: str | Sequence[str] | None = None,
+    color_domain: tuple[float, float] | None = None,
+    color_midpoint: float | None = None,
+    color_type: ColorType | None = None,
+    label: str | None = None,
+    panel: str | None = None,
+    clip: Clip | None = None,
+    z_index: float | None = None,
+    pick: bool | None = None,
+    selected: Look | Mapping[str, Any] | None = None,
+    unselected: Look | Mapping[str, Any] | None = None,
+    partial: Look | Mapping[str, Any] | None = None,
+    inspect: bool | None = None,
+    id: str | None = None,
+    **options: Unpack[HelperOptions],
+) -> Chart:
+    """Hexagonal bins of ``x`` and ``y`` (see ``Chart.hexbin``)."""
+    return _chart_of(data, options).hexbin(
+        x,
+        y,
+        bins=bins,
+        extent=extent,
+        aggregate=aggregate,
+        min_count=min_count,
+        colors=colors,
+        color_domain=color_domain,
+        color_midpoint=color_midpoint,
+        color_type=color_type,
+        label=label,
         panel=panel,
         clip=clip,
         z_index=z_index,

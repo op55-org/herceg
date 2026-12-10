@@ -178,6 +178,7 @@
     "geopoint.lifecycle.value-animation.off": "herceg-browser",
     "geoshape.lifecycle.value-animation.off": "herceg-browser",
     "graph.lifecycle.value-animation.off": "herceg-browser",
+    "hexbin.lifecycle.value-animation.off": "herceg-browser",
     "highlight.clouds.order": "herceg-unit",
     "highlight.lines.order": "herceg-unit",
     "identity.table-names.simple": "herceg-unit",

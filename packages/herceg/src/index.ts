@@ -213,6 +213,7 @@ export { type GeoPointOptions, geopoint } from "./marks/geopoint.ts";
 export { type GeoShapeOptions, geoshape } from "./marks/geoshape.ts";
 export { type GraphOptions, graph } from "./marks/graph.ts";
 export { type HeatmapOptions, heatmap } from "./marks/heatmap.ts";
+export { type HexbinOptions, hexbin } from "./marks/hexbin.ts";
 export { type HistogramOptions, histogram } from "./marks/histogram.ts";
 export type { ItemInfo } from "./marks/layout-mark.ts";
 export { type LineOptions, line } from "./marks/line.ts";

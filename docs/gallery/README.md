@@ -25,6 +25,7 @@ which `npm run typecheck` checks; CI fails when they are stale.
 - [Waterfall](#waterfall)
 - [Split violins](#split-violins)
 - [Histogram](#histogram)
+- [Hexagonal bins](#hexagonal-bins)
 - [Donut](#donut)
 - [Sunburst](#sunburst)
 - [Sankey](#sankey)
@@ -460,6 +461,39 @@ export const options = {
   marks: [histogram(flights, { x: "delay", series: "airport", bins: { step: 4 } })],
   x: { title: "minutes late" },
   y: { title: "flights" },
+} satisfies ChartConfig;
+```
+
+## Hexagonal bins
+
+20,000 points counted in hexagons, colored by how many each holds.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="images/hexbin-dark.svg">
+<img alt="Hexagonal bins of taxi fares against distance, densest at short rides and thinning along a rising line." src="images/hexbin-light.svg" width="720" height="360">
+</picture>
+
+[`examples/hexbin.ts`](examples/hexbin.ts)
+
+```ts
+import { type ChartConfig, fromRows, hexbin } from "herceg";
+import { random } from "../data/random.ts";
+
+// 20,000 taxi rides: distance in kilometers and the fare paid.
+const { normal, uniform } = random(11);
+const rides = fromRows(
+  Array.from({ length: 20_000 }, () => {
+    // Gamma-shaped distances: most rides a few kilometers, some much longer.
+    const km = Math.min(30, 0.5 - 3 * Math.log((1 - uniform()) * (1 - uniform())));
+    return { km, fare: 3.5 + 1.9 * km + normal(0, 1 + 0.15 * km) };
+  }),
+);
+
+export const options = {
+  title: "Taxi fares by distance",
+  marks: [hexbin(rides, { x: "km", y: "fare", bins: 36 })],
+  x: { title: "kilometers" },
+  y: { title: "fare" },
 } satisfies ChartConfig;
 ```
 

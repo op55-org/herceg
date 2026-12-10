@@ -949,6 +949,130 @@
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
       }
     },
+    "hexbin": {
+      "title": "hexbin",
+      "inventory": {
+        "spec": "hexbin",
+        "typescript": "hexbin",
+        "python": "Chart.hexbin",
+        "helper": "hexbin",
+        "react": "Hexbin",
+        "vue": "Hexbin",
+        "svelte": "Hexbin"
+      },
+      "works": [
+        "placement.panel",
+        "placement.facet",
+        "placement.nested",
+        "placement.span",
+        "placement.inset",
+        "legend.colorbar",
+        "export.pdf",
+        "legend.entry",
+        "selection.rows-x",
+        "selection.rows-y",
+        "selection.rows-xy",
+        "selection.click",
+        "selection.receive",
+        "selection.highlight",
+        "reading.nearest-x",
+        "reading.nearest-y",
+        "reading.nearest",
+        "reading.keyboard",
+        "reading.description",
+        "rendering.svg",
+        "rendering.canvas",
+        "rendering.auto",
+        "export.svg",
+        "export.png",
+        "lifecycle.hydration",
+        "selection.brush-x",
+        "selection.brush-y",
+        "selection.brush-xy",
+        "selection.lasso",
+        "lifecycle.view-animation",
+        "lifecycle.cursor-sync",
+        "lifecycle.viewport-sync",
+        "lifecycle.selection-sync",
+        "integration.react",
+        "integration.vue",
+        "integration.svelte",
+        "integration.widget",
+        "integration.streamlit",
+        "integration.web",
+        "events.click",
+        "events.pin",
+        "selection.items",
+        "selection.series"
+      ],
+      "refused": {
+        "lifecycle.value-animation": {
+          "error": {
+            "code": "unsupported",
+            "path": "animation.values",
+            "message": "animation.values: hexbin does not move to new values; leave values out, and new values show at once"
+          },
+          "alternative": {
+            "text": "Leave animation.values out: changed values show at once.",
+            "proofs": ["hexbin.lifecycle.value-animation.off"]
+          }
+        },
+        "placement.facet-in-cell": {
+          "error": {
+            "code": "unsupported",
+            "path": "facet",
+            "message": "facet: a chart with panels cannot also split into facets; put each group's marks in a panel of the layout, or facet a chart of its own"
+          },
+          "alternative": {
+            "text": "Put each group's marks in a panel of the layout (a table filtered to the group each), or facet a chart of its own.",
+            "proofs": ["hexbin.placement.nested", "hexbin.placement.facet"]
+          }
+        },
+        "selection.rows-lasso": {
+          "error": {
+            "code": "unsupported",
+            "path": "interaction.brush",
+            "message": "hexbin brush: lassos cannot select its rows yet; leave \"lasso\" out of rowSelection events"
+          },
+          "alternative": {
+            "text": "Brush a rectangle for the rows in it, or click a hexagon for exactly its rows; a lasso without a store reports its outline, without rows.",
+            "proofs": [
+              "hexbin.selection.rows-xy",
+              "hexbin.selection.click",
+              "hexbin.selection.lasso"
+            ]
+          }
+        },
+        "reading.fields": {
+          "error": {
+            "code": "unsupported",
+            "path": "marks[0].tooltip.fields",
+            "message": "marks[0].tooltip.fields: a hexbin's hexagons count rows, so a field has no one value to read; brush them to select their rows, and read the rows' fields in a chart that draws them"
+          },
+          "alternative": {
+            "text": "Click a hexagon or brush to select the rows it counts (a selection store), and read their fields in a chart that draws them, such as points receiving the store's rows.",
+            "proofs": ["hexbin.selection.click", "point.selection.receive", "point.reading.fields"]
+          }
+        },
+        "events.item-move": {
+          "error": {
+            "code": "invalid-option",
+            "path": "interaction.drag",
+            "message": "interaction.drag: expected a spec with a graph mark, whose nodes dragging moves; received true"
+          },
+          "alternative": {
+            "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
+            "proofs": ["graph.events.item-move", "rule.events.item-move"]
+          }
+        }
+      },
+      "na": {
+        "legend.categorical": "A hexbin colors its hexagons by what they count, on a continuous scale: a colorbar shows it.",
+        "legend.toggle": "A hexbin colors its hexagons by what they count, on a continuous scale: its colorbar hides nothing.",
+        "legend.panel-toggle": "A hexbin colors its hexagons by what they count, on a continuous scale: its colorbar hides nothing.",
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
+      }
+    },
     "boxplot": {
       "title": "boxplot",
       "inventory": {

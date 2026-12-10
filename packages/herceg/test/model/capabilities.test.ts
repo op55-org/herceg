@@ -31,6 +31,7 @@ import { geopoint } from "../../src/marks/geopoint.ts";
 import { geoshape } from "../../src/marks/geoshape.ts";
 import { graph } from "../../src/marks/graph.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
+import { hexbin } from "../../src/marks/hexbin.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import { tablesOf } from "../../src/marks/layout-mark.ts";
 import { line } from "../../src/marks/line.ts";
@@ -285,6 +286,13 @@ const cartesian: MarkCase[] = [
     make: (p) => histogram(samples, { x: "x", y: "y", bins: 2, ...(p as object) }),
     kind: "raster",
     animates: true,
+    noLegend: true,
+  },
+  {
+    name: "hexbin",
+    make: (p) => hexbin(samples, { x: "x", y: "y", bins: 2, ...(p as object) }),
+    kind: "polygons",
+    still: true,
     noLegend: true,
   },
   {
@@ -933,7 +941,10 @@ describe("capabilities: right axis", () => {
   // and regions (and take no axis),
   // and a rule at an x and a rug of x values have no y value to place.
   const valued = cartesian.filter(
-    (c) => !["heatmap", "histogram 2d", "contour", "rule", "rug", "line along y"].includes(c.name),
+    (c) =>
+      !["heatmap", "histogram 2d", "hexbin", "contour", "rule", "rug", "line along y"].includes(
+        c.name,
+      ),
   );
   const rightOf = (panel: Panel) => panel.axes.find((a) => a.side === "right");
 
@@ -1362,6 +1373,7 @@ describe("capabilities: row selection", () => {
       "point swarm",
       "histogram",
       "histogram 2d",
+      "hexbin",
       "boxplot",
       "boxen",
       "violin",
@@ -1389,6 +1401,7 @@ describe("capabilities: row selection", () => {
     "rug",
     "histogram",
     "histogram 2d",
+    "hexbin",
     "boxplot",
     "boxen",
     "violin",
@@ -1563,6 +1576,7 @@ describe("capabilities: row selection through lineage", () => {
   const summaries: { name: string; make: (t: Table) => ChartMark; grid?: true }[] = [
     { name: "histogram", make: (t) => histogram(t, { x: "y", bins: 3 }) },
     { name: "histogram 2d", make: (t) => histogram(t, { x: "x", y: "y", bins: 2 }) as ChartMark },
+    { name: "hexbin", make: (t) => hexbin(t, { x: "x", y: "y", bins: 2 }) },
     { name: "boxplot", make: (t) => boxplot(t, { x: "category", y: "y" }) },
     { name: "boxen", make: (t) => boxen(t, { x: "category", y: "y" }) },
     { name: "violin", make: (t) => violin(t, { x: "group", y: "y" }) },
@@ -2727,6 +2741,7 @@ describe("capabilities: color ramps", () => {
   it.each([
     ["heatmap", () => heatmap(samples, { x: "category", y: "group", color: "low", ...log })],
     ["2D histogram", () => histogram(samples, { x: "x", y: "y", ...log })],
+    ["hexbin", () => hexbin(samples, { x: "x", y: "y", ...log })],
     ["point", () => point(samples, { x: "x", y: "y", color: "low", ...log })],
     ["geoshape", () => geoshape(regions, { color: "v", ...log })],
     ["geopoint", () => geopoint(samples, { longitude: "x", latitude: "y", color: "y", ...log })],

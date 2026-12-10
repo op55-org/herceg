@@ -170,6 +170,8 @@ function elements(mark: PolygonGeometry): SvgElement[] {
         }
       : {};
   if (mark.fillOpacity < 1) border["fill-opacity"] = String(mark.fillOpacity);
+  if (mark.strokeWidth > 0 && mark.strokeOpacity !== undefined && mark.strokeOpacity < 1)
+    border["stroke-opacity"] = String(mark.strokeOpacity);
   // The scale in full: shapes zoomed far are thousands of pixels from the
   // origin, where a rounded scale would move them pixels away.
   if (t) border.transform = `matrix(${t.k} 0 0 ${t.k} ${n(t.x)} ${n(t.y)})`;
@@ -203,16 +205,20 @@ export const polygonsDrawing: Drawing<PolygonGeometry> = {
   svg: (mark) => markupOf(elements(mark)),
   canvas(context, mark) {
     context.save();
+    // Within what the context already fades (a highlight's dimmed shapes).
+    const alpha = context.globalAlpha;
     context.lineJoin = "round";
     context.strokeStyle = mark.stroke;
     context.lineWidth = mark.strokeWidth;
     mark.shapes.forEach((shape, i) => {
       const path = shapePath(shape, mark.transform, mark.strokeWidth === 0);
-      context.globalAlpha = mark.fillOpacity;
+      context.globalAlpha = alpha * mark.fillOpacity;
       context.fillStyle = mark.colors[mark.colorIndex[i]!]!;
       context.fill(path, "evenodd");
-      context.globalAlpha = 1;
-      if (mark.strokeWidth > 0) context.stroke(path);
+      if (mark.strokeWidth > 0) {
+        context.globalAlpha = alpha * (mark.strokeOpacity ?? 1);
+        context.stroke(path);
+      }
     });
     context.restore();
   },

@@ -89,6 +89,7 @@ How the reduction and indexes work is in
 | Heatmaps, 2D histograms | One image of at most the plot's device pixels, whatever the number of cells. Cells smaller than a pixel are averaged (`sampling: { reduce: "max" }` or `"min"` keeps extremes). |
 | Contours | Traced once per grid and projected again as the view moves; every traced vertex in view is drawn, so a noisy field draws millions at an overview. |
 | Histograms | At most a thousand bars; bins are counted, values not kept. |
+| Hexagonal bins | At most 32,768 hexagons, whatever the number of rows. Rows are classified once (appends classify only theirs), and hover and zoom read none; each hexagon's list of rows costs 4 bytes a row. |
 | Candlesticks, OHLC | With more candles than pixel columns, one candle per column: first open, last close, highest high, lowest low. |
 | Bars on a number or time axis | Unstacked bars too crowded to stand apart are drawn in columns, a lane per side-by-side bar at least a CSS and a device pixel wide: from zero to the column's nearest end, then lighter to its farthest, on each side of zero. Each row is still read and counted ([crowded positions](marks.md#bars)). |
 

@@ -33,7 +33,8 @@ write and read holds every chart but those with custom marks.
   [Getting started](docs/guide/getting-started.md)
 - **Charts.** [Lines, areas, bars, points, heatmaps, annotations, and
   custom marks](docs/guide/marks.md);
-  [statistical charts](docs/guide/statistical-charts.md); [pies, treemaps,
+  [statistical charts](docs/guide/statistical-charts.md), hexagonal bins
+  among them; [pies, treemaps,
   Sankey diagrams, and networks](docs/guide/hierarchy-and-flow.md);
   [maps](docs/guide/maps.md); [3D charts](docs/guide/three-dimensional.md);
   [candlesticks](docs/guide/financial-charts.md);

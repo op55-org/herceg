@@ -37,6 +37,7 @@ import type {
   Geometry,
   LineGeometry,
   PointGeometry,
+  PolygonGeometry,
   RasterGeometry,
   RectGeometry,
   SvgElement,
@@ -1584,6 +1585,23 @@ export function inLook(geometry: Geometry, look: Look, frame: Frame): Geometry {
   } else if (geometry.kind === "area") {
     set("fill", color(fill, "fill"));
     set("fillOpacity", fillOpacity);
+    set("stroke", color(stroke, "stroke"));
+    set("strokeWidth", strokeWidth);
+    set("strokeOpacity", strokeOpacity);
+  } else if (geometry.kind === "polygons") {
+    // Polygons (hexagons): every shape in the fill, at the fill opacity; a
+    // border in the shapes' own color (hexagons' seam hairline) follows the
+    // fill, and leaves with a fill opacity, where it would outline them.
+    const polygons = geometry as PolygonGeometry;
+    const paint = color(fill, "fill");
+    const seam = polygons.colors.length === 1 && polygons.stroke === polygons.colors[0];
+    if (paint !== undefined) {
+      g.colors = [paint];
+      g.colorIndex = new Uint32Array(polygons.shapes.length);
+      if (seam) g.stroke = paint;
+    }
+    set("fillOpacity", fillOpacity);
+    if (seam && fillOpacity !== undefined && stroke === undefined) g.strokeWidth = 0;
     set("stroke", color(stroke, "stroke"));
     set("strokeWidth", strokeWidth);
     set("strokeOpacity", strokeOpacity);

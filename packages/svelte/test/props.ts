@@ -31,6 +31,7 @@ import type {
   geoshape,
   graph,
   heatmap,
+  hexbin,
   histogram,
   LegendGuideOptions,
   line,
@@ -83,6 +84,7 @@ import type {
   GeoShape,
   Graph,
   Heatmap,
+  Hexbin,
   Histogram,
   Line,
   Line3D,
@@ -126,6 +128,7 @@ true satisfies Takes<PropsOf<typeof GeoPoint<Mixed>>, MarkProps<typeof geopoint<
 true satisfies Takes<PropsOf<typeof GeoShape<Mixed>>, MarkProps<typeof geoshape<Mixed>>>;
 true satisfies Takes<PropsOf<typeof Graph<Mixed, Mixed>>, MarkProps<typeof graph<Mixed, Mixed>>>;
 true satisfies Takes<PropsOf<typeof Heatmap<Mixed>>, MarkProps<typeof heatmap<Mixed>>>;
+true satisfies Takes<PropsOf<typeof Hexbin<Mixed>>, MarkProps<typeof hexbin<Mixed>>>;
 true satisfies Takes<PropsOf<typeof Histogram<Mixed>>, MarkProps<typeof histogram<Mixed>>>;
 true satisfies Takes<PropsOf<typeof Line<Mixed>>, MarkProps<typeof line<Mixed>>>;
 true satisfies Takes<PropsOf<typeof Line3D<Mixed>>, MarkProps<typeof line3d<Mixed>>>;

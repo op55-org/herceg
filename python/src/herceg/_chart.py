@@ -236,7 +236,7 @@ class Seams(TypedDict, total=False):
 _VIEW_MARKS = frozenset(
     (
         *("line", "area", "bar", "point", "heatmap", "rug", "errorbar", "candlestick"),
-        *("waterfall", "histogram", "boxplot", "boxen", "violin"),
+        *("waterfall", "histogram", "hexbin", "boxplot", "boxen", "violin"),
     )
 )
 
@@ -1544,6 +1544,7 @@ class Chart:
 
     # Distributions (_marks/distributions.py)
     histogram = _marks.distributions.histogram
+    hexbin = _marks.distributions.hexbin
     boxplot = _marks.distributions.boxplot
     boxen = _marks.distributions.boxen
     violin = _marks.distributions.violin
@@ -2361,7 +2362,7 @@ class Chart:
             kind = mark["type"]
             if table is None or table_name(self._selected(table)) != name:
                 continue
-            if brush == "lasso" and kind in ("histogram", "boxplot", "boxen", "violin"):
+            if brush == "lasso" and kind in ("histogram", "hexbin", "boxplot", "boxen", "violin"):
                 raise ChartError(
                     f"SelectionBinding events: lassos cannot select the rows of {kind} marks "
                     'yet; leave out "lasso"',
@@ -3934,6 +3935,7 @@ class Panel:
     segment = _in_panel(Chart.segment)
     point = _in_panel(Chart.point)
     histogram = _in_panel(Chart.histogram)
+    hexbin = _in_panel(Chart.hexbin)
     candlestick = _in_panel(Chart.candlestick)
     waterfall = _in_panel(Chart.waterfall)
     pie = _in_panel(Chart.pie)
@@ -4458,6 +4460,10 @@ def _fields(spec: dict[str, Any]) -> set[str]:
         elif (field := coordinate_field_spec(value)) is not None:
             # A column's place, or the share or pixels a column gives.
             fields.add(field)
+    # The column a hexbin's sum or mean reads.
+    aggregate = spec.get("aggregate")
+    if isinstance(aggregate, dict) and isinstance(aggregate.get("field"), str):
+        fields.add(aggregate["field"])
     # Text's places in `at`, and a rule's span.
     for place in [*(spec.get("at") or {}).values(), *(spec.get("span") or ())]:
         field = coordinate_field_spec(place)

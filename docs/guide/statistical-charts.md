@@ -1,12 +1,14 @@
 # Statistical charts
 
-Marks that summarize rows: histograms (one and two dimensions), box plots,
-letter-value plots, violins, error bars, rugs, contours, and dendrograms.
+Marks that summarize rows: histograms (one and two dimensions), hexagonal
+bins, box plots, letter-value plots, violins, error bars, rugs, contours,
+and dendrograms.
 Python's `herceg.express` computes Seaborn-style statistics in one call and
 returns ordinary charts of these marks (see [Express](python/express.md)).
 
 - [Histograms](#histograms)
 - [2D histograms](#2d-histograms)
+- [Hexagonal bins](#hexagonal-bins)
 - [Box plots](#box-plots)
 - [Letter-value plots](#letter-value-plots)
 - [Violins](#violins)
@@ -88,6 +90,61 @@ hg.histogram(penguins, x="flipper", y="mass", bins={"x": 30, "y": 20})
   12 ms (Node); static SVG holds the image (about 18 KB for those bins).
 - **Limits.** One distribution: no `series` (facet instead), stacks,
   dodges, cumulative counts, or elements. No log axes or time breaks.
+
+## Hexagonal bins
+
+`hexbin` counts rows into pointy-top hexagons, as Matplotlib's `hexbin`
+lays them out, and colors each by its rows' count, or the sum or mean of a
+number field.
+
+```ts
+hexbin(flights, { x: "distance", y: "delay", bins: { x: 40, y: 23 },
+  aggregate: { op: "mean", field: "fare" }, minCount: 3 });
+```
+
+```python
+hg.hexbin(flights, x="distance", y="delay", bins={"x": 40, "y": 23},
+          aggregate={"op": "mean", "field": "fare"}, min_count=3)
+```
+
+- **The grid** is fixed in data coordinates over `extent`
+  (`{ x: [lo, hi], y: [lo, hi] }`, either or both), or by default over the
+  rows' x and y ranges (shared by panels that share a scale). `bins` gives
+  hexagons across, or `{ x, y }` across and down: 40 across by default, and
+  down that over √3, rounded. Zooming, resizing, and reversing an axis only
+  stretch the hexagons; a row stays in its hexagon in every view.
+- **Classification.** A row counts in the hexagon whose center is nearest.
+  Ties go to the whole lattice (centers at whole columns and rows), then to
+  the lower column and row; Matplotlib gives exact ties to the offset
+  lattice. Rows outside a given extent are left out, never moved into an
+  edge hexagon, and both ends of the extent count.
+- **Aggregates.** `{ op: "count" }` by default, or `{ op: "sum" | "mean",
+  field }` over a number field's finite values (rows missing it are left
+  out and counted among omissions). Hexagons holding fewer than `minCount`
+  rows (1 by default) are not drawn and have no tooltip or keyboard stop.
+- **Colors** run from 0 to the fullest count, or from the least to the
+  greatest sum or mean (`colors`, `colorDomain`, `colorMidpoint` as for
+  heatmaps). With `colorType: "log"`, they run by their logarithms from
+  the least above zero; hexagons whose sum or mean is at or below zero
+  are not drawn, and their rows are counted among omissions.
+- **Reading.** Tooltips name a hexagon's center, what it shows, and for
+  sums and means its rows; the keyboard steps across drawn hexagons in
+  screen order. A click selects exactly its rows (`event.target.rows()`),
+  read from the hexagon's own list of rows rather than a pass over the
+  table; its `provenance.condition` is null, since no condition on x and y
+  says which rows a hexagon holds. A synced cursor's crosshair stands at
+  the center of the hexagon it reads, up to half a hexagon from the value
+  shared, as a 2D histogram's stands at its cell's center.
+- **Appends** classify only the appended rows while the grid stays: always
+  with a given extent, and with an inferred one while the new rows stay
+  within it. Drops, edits of x, y, or the aggregated field, and a view's
+  changed rows count every row again. Hover and zoom read no rows.
+- **Limits.** At most 32,768 candidate cells (`(x + 1)(y + 1) + x y`). A
+  range numbers cannot split into hexagons (too wide for a hexagon's width
+  to be a number, or too narrow for its corners to differ) is refused:
+  given, at `extent`; inferred from the rows, with a request for one. No
+  log axes, time breaks, value animation (new values show at once), lasso
+  selection, or `tooltip.fields`.
 
 ## Box plots
 
