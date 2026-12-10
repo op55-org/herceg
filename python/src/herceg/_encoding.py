@@ -1442,12 +1442,21 @@ def _label_layout(owner: Any, role: str) -> None:
         _choice(owner.overlap, _OVERLAPS, f"{role} overlap")
     if owner.leader is not None and not isinstance(owner.leader, bool):
         owner.leader = _built(owner.leader, StrokeStyle, f"{role} leader")
-    if owner.priority is not None and (
-        isinstance(owner.priority, bool)
-        or not is_number(owner.priority)
-        or not math.isfinite(owner.priority)
+    _priority(owner.priority, f"{role} priority")
+
+
+def _priority(value: Any, role: str) -> None:
+    """Refuses a label's priority unless a finite number."""
+    if value is not None and (
+        isinstance(value, bool) or not is_number(value) or not math.isfinite(value)
     ):
-        raise ChartError(f"{role} priority: expected a number; received {shown(owner.priority)}")
+        raise ChartError(f"{role}: expected a number; received {shown(value)}")
+
+
+def _group_name(value: Any, role: str) -> None:
+    """Refuses an overlap group's name unless text, not empty."""
+    if value is not None and (not isinstance(value, str) or not value):
+        raise ChartError(f"{role}: expected a group's name; received {shown(value)}")
 
 
 def _moves_with_leader(owner: Any, role: str, default: str) -> None:
@@ -1564,8 +1573,9 @@ class Label:
     of parts (see ``hg.LabelPart``), styled by ``style`` (an
     ``hg.TextStyle``) and placed by ``place`` (an ``hg.LabelPlace``).
 
-    Where it would cover another label of its mark, or of every mark naming
-    the same ``overlap_group`` in its panel, it is drawn anyway
+    Where it would cover another label of its overlap group (of every mark
+    naming the same ``overlap_group`` in its panel; without one, every label
+    of the panel naming none, bars' value labels too), it is drawn anyway
     (``overlap="show"``, the default), left out (``"hide"``), or moved to the
     nearest free place (``"move"``: along its rule, around its point) and left
     out where none is; higher ``priority`` labels are placed first.
@@ -1593,13 +1603,7 @@ class Label:
         content_spec(self.content, "Label content")
         self.style = _built(self.style, TextStyle, "Label style")
         self.place = _built(self.place, LabelPlace, "Label place")
-        if self.overlap_group is not None and (
-            not isinstance(self.overlap_group, str) or not self.overlap_group
-        ):
-            raise ChartError(
-                "Label overlap_group: expected a group's name; "
-                f"received {shown(self.overlap_group)}"
-            )
+        _group_name(self.overlap_group, "Label overlap_group")
         _label_layout(self, "Label")
 
     def _spec(self) -> dict[str, Any]:
@@ -1662,8 +1666,14 @@ class BarLabels:
     default); by default they go past each bar's end, and inside stacked
     bars' segments. Its ``offset`` is the pixels between a label and the
     bar's edge it stands at (4 by default); centered labels take none.
-    ``overlap="hide"`` leaves out those that would cover an earlier one's;
-    ``"show"`` (the default) draws them all."""
+
+    They keep apart from other labels as ``hg.Label`` does, in the panel's
+    overlap group they name (``overlap_group``; without one, with every
+    label of the panel naming none): ``overlap="hide"`` leaves out those
+    that would cover one placed before them (by higher ``priority``, then
+    mark order, then series and row order); ``"show"`` (the default) draws
+    them all, where labels that hide or move keep off them. Bars' labels
+    stay at their bars: they take no ``"move"`` and no leader."""
 
     _: KW_ONLY
     field: str | None = None
@@ -1673,6 +1683,8 @@ class BarLabels:
     min_length: float | None = None
     place: LabelPlace | Mapping[str, Any] | None = None
     overlap: Literal["show", "hide"] | None = None
+    overlap_group: str | None = None
+    priority: float | None = None
 
     def __post_init__(self) -> None:
         if self.content is not None and (self.field is not None or self.format is not None):
@@ -1708,6 +1720,8 @@ class BarLabels:
             )
         if self.overlap is not None:
             _choice(self.overlap, ("show", "hide"), "BarLabels overlap")
+        _group_name(self.overlap_group, "BarLabels overlap_group")
+        _priority(self.priority, "BarLabels priority")
 
     def _spec(self) -> dict[str, Any]:
         spec = {
@@ -1718,6 +1732,8 @@ class BarLabels:
             "minLength": self.min_length,
             "place": _spec(self.place) if self.place is not None else None,
             "overlap": self.overlap,
+            "overlapGroup": self.overlap_group,
+            "priority": self.priority,
         }
         return {key: value for key, value in spec.items() if value is not None}
 

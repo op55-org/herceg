@@ -3364,6 +3364,77 @@
       }
     },
     {
+      "contract": "bar.labels.group",
+      "name": "bars' labels in an overlap group with a rule's label, which moves off them",
+      "spec": {
+        "y": {
+          "domain": [0, 5]
+        },
+        "marks": [
+          {
+            "type": "bar",
+            "x": "region",
+            "y": "v",
+            "labels": {
+              "overlap": "hide",
+              "overlapGroup": "values",
+              "priority": 1
+            }
+          },
+          {
+            "type": "rule",
+            "y": 3.2,
+            "label": {
+              "text": "Goal",
+              "overlap": "move",
+              "overlapGroup": "values"
+            }
+          }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "y": {
+            "hg": "AxisOptions",
+            "args": {
+              "domain": [0, 5]
+            }
+          }
+        },
+        "calls": [
+          {
+            "method": "bar",
+            "args": {
+              "x": "region",
+              "y": "v",
+              "labels": {
+                "hg": "BarLabels",
+                "args": {
+                  "overlap": "hide",
+                  "overlap_group": "values",
+                  "priority": 1
+                }
+              }
+            }
+          },
+          {
+            "method": "rule",
+            "args": {
+              "y": 3.2,
+              "label": {
+                "hg": "Label",
+                "args": {
+                  "text": "Goal",
+                  "overlap": "move",
+                  "overlap_group": "values"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
       "contract": "label.content.empty",
       "name": "bars' labels of no parts",
       "spec": {

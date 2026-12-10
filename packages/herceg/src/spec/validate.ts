@@ -258,6 +258,10 @@ const dodge: Check = (v, path) => {
     },
   });
 };
+/** An overlap group's name, which labels naming it share in their panel. */
+const groupName: Check = (v, path) => {
+  if (typeof v !== "string" || v === "") fail(path, "a group's name", v);
+};
 const finite: Check = (v, path) => {
   if (typeof v !== "number" || !Number.isFinite(v)) fail(path, "a finite number", v);
 };
@@ -2862,7 +2866,7 @@ function labelOf(place: Check, overlap = "show"): Check {
       style: labelStyle,
       place,
       overlap: labelOverlap,
-      overlapGroup: string,
+      overlapGroup: groupName,
       leader: labelLeader,
       priority: finite,
     } satisfies ChecksOf<LabelSpec>);
@@ -3490,11 +3494,6 @@ const MARKS: MarkChecks = {
         if ("content" in l && "field" in l)
           fail(`${path}.field`, "no field beside content: give it as a part, { field }", l.field);
         contentAlone(l, path);
-        if (l.overlapGroup !== undefined)
-          throw refusal(
-            `${path}.overlapGroup`,
-            "bar labels keep apart within their mark; drop overlapGroup",
-          );
         if (l.leader !== undefined)
           throw refusal(
             `${path}.leader`,
@@ -3507,6 +3506,8 @@ const MARKS: MarkChecks = {
           );
         properties(l, path, {
           overlap: oneOf("show", "hide"),
+          overlapGroup: groupName,
+          priority: finite,
           field,
           content: labelContent,
           format: axisFormat(undefined),

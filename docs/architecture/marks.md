@@ -698,8 +698,9 @@ loader binds a table only to annotations that read one.
   (`ruleLabel`, `RuleGeometry.labelIn`), so SVG, Canvas, PNG, and PDF agree.
   `scale/css-color.ts` parses colors without DOM APIs for static output.
 - **Placement.** `shiftInside` (`layout/placer.ts`) mirrors a rule's
-  label across the rule, then moves any label in. Labels with an
-  `overlap` rule or an `overlapGroup` are placed by the panel placer
+  label across the rule, then moves any label in. Labels of an overlap
+  group in which some label hides or moves (named, or the panel's labels
+  naming none), bars' value labels too, are placed by the panel placer
   (`placePanel`, see [layout](layout.md)), by priority, then mark and row
   order; moved labels try their kind's near places, then farther ones,
   with a leader line when asked.

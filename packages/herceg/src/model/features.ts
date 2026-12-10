@@ -16,7 +16,7 @@ import type { Bounds } from "../guides/axes.ts";
 import type { GuideFields } from "../guides/fields.ts";
 import type { AttachedLabel } from "../layout/attached.ts";
 import type { baseline } from "../layout/baseline.ts";
-import type { PanelDrawing } from "../layout/placer.ts";
+import type { PanelDrawing, PlacePanel } from "../layout/placer.ts";
 import type { MeasureText } from "../layout/text.ts";
 import type { Breaks } from "../lod/m4.ts";
 import type { RangeIndex } from "../lod/minmax-index.ts";
@@ -38,7 +38,6 @@ import type { Geometry, Rect } from "../scene/scene.ts";
 import type { ChannelsSpec, SymbolName } from "../spec/encoding.ts";
 import type { FormatSpec, SwatchSpec } from "../spec/guides.ts";
 import type { Dash } from "../spec/spec.ts";
-import type { ResolvedHalo, TextPaint } from "../style/style.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import type { clearDomain } from "./clearance.ts";
 import type { GuideKit } from "./guides.ts";
@@ -146,6 +145,12 @@ export interface CompiledFeatures {
    * (layout/placer.ts).
    */
   labels?(drawings: readonly PanelDrawing[]): Rect[];
+  /**
+   * The panel placer (layout/placer.ts), for panels whose labels that give
+   * way are bars' alone, as no mark brings one: series labels first
+   * (`labels`), then every mark's labels together.
+   */
+  placer?: PlacePanel;
   /** What `mark` takes from the features; undefined for a mark that uses none. */
   of(mark: Mark): MarkFeatures | undefined;
   /**
@@ -339,27 +344,12 @@ export interface MarkFeatures {
   ): string | number | undefined;
   /** Numbers and color-ramp steps as drawn, copied only for custom value transitions. */
   copyEncoded?(): ReadonlyMap<string, Float64Array>;
-  /**
-   * Labels placed so far, which later ones keep off (bars' labels that
-   * "hide"), as painted in `paint`: past their boxes by its box's outline,
-   * or by `halo` past its padding where a label draws one.
-   */
-  labelBoxes?(paint: TextPaint, halo: ResolvedHalo | undefined): LabelBoxSet;
 }
 
 /** Rows' looks (see `MarkFeatures.rowLooks`). */
 export interface RowLooks {
   readonly paints: readonly RowPaint[];
   of(row: number): number;
-}
-
-/** Labels placed so far, as painted (see `MarkFeatures.labelBoxes`). */
-export interface LabelBoxSet {
-  /**
-   * Whether a label's box at (x, y), `width` by `height`, drawing its halo
-   * or not, covers none placed so far; where it covers none, it is placed.
-   */
-  takes(x: number, y: number, width: number, height: number, halo: boolean): boolean;
 }
 
 /**

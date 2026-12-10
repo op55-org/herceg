@@ -95,7 +95,7 @@ interface TextStyle {
  * Text's label: its text, or each row's `field`, styled (`style`: color,
  * font, size, box, `align`), and kept apart from other labels as its
  * layout says: those that would cover one of its overlap group (by
- * default, the mark's own labels) drawn anyway ("show", the default), left
+ * default, the panel's labels naming none) drawn anyway ("show", the default), left
  * out ("hide"), or moved ("move"): kept where they are put when that is
  * free and in the plot, else tried above, below, beside, and at the
  * corners of their point, then farther out, off the other labels' points,
@@ -249,6 +249,7 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
     | { frame: Frame; key: MarkKey; rows: RowParts | undefined; labels: TextLabels }
     | undefined;
   readonly placer = placePanel;
+  readonly labelLayout: Mark["labelLayout"];
   /** Its place on each axis: `at`'s, or the short forms'. */
   readonly #x: Frozen<AnnotationPosition>;
   readonly #y: Frozen<AnnotationPosition>;
@@ -296,6 +297,7 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
         y: spec.axis === "right" ? "yRight" : "y",
       },
     );
+    this.labelLayout = this.#data.layout;
     // Rows a constant annotation does not read have no items to name.
     checkOptionalItemKey(this.#data.table, this.spec.itemKey, "text");
     // Labels of patterns and parts, and labels placed by their baseline, need the feature compiler.
@@ -412,7 +414,7 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
    * leaves shown, each at its place.
    */
   geometry(_series: unknown, frame: Frame, key: MarkKey, panelRows?: RowParts): Geometry[] {
-    if (this.#placed) return [];
+    if (this.#placed(frame)) return [];
     const labels = this.#labels(frame, key, panelRows);
     const drawn = labels.items.map((item) => labels.at(item, item.cx - item.shift, item.cy));
     return this.#drawn(frame, key, labels, drawn, labels.items, []);
@@ -424,7 +426,7 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
    * otherwise, its geometry drawing them where they are.
    */
   labelRequests(frame: Frame, key: MarkKey, panelRows?: RowParts): readonly LabelRequest[] {
-    if (!this.#placed) return [];
+    if (!this.#placed(frame)) return [];
     const labels = this.#labels(frame, key, panelRows);
     // Asked for none, it is not asked to draw: keep no frame.
     this.#asked = labels.items.length > 0 ? { frame, key, rows: panelRows, labels } : undefined;
@@ -459,10 +461,14 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
     return this.#drawn(frame, key, labels, drawn, items, leaders);
   }
 
-  /** Whether the panel's placer places its labels. */
-  get #placed(): boolean {
+  /**
+   * Whether the panel's placer places its labels in `frame`: those that
+   * hide or move, or name a group, and those that show where another
+   * label of the panel naming no group gives way.
+   */
+  #placed(frame: Frame): boolean {
     const { overlap, group } = this.#data.layout;
-    return overlap !== "show" || group !== undefined;
+    return overlap !== "show" || group !== undefined || !!frame.placedGroups?.has(undefined);
   }
 
   /**
@@ -595,7 +601,7 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
       { ...x, coordinate: { ...x.coordinate, offset: 0 } },
       { ...y, coordinate: { ...y.coordinate, offset: 0 } },
     ];
-    const placed = this.#placed;
+    const placed = this.#placed(frame);
     const items: TextItemLabel[] = [];
     data.each(rows, (row) => {
       const px = data.pixel(px0, "x", row, frame.x, frame) ?? Number.NaN;

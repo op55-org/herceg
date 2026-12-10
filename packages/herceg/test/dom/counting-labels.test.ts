@@ -317,6 +317,59 @@ describe("counting labels' frames", () => {
     }
   });
 
+  contractTest("label.group.counting", () => {
+    // A race whose labels hide where a note shows: B's, under the note, is
+    // left out until its bar moves away (coming in with it); A's and C's
+    // count on by their names.
+    const brands = category(["A", "B", "C"]);
+    const data = table({ brand: brands, value: [40_000, 60_000, 80_000], rank: [0, 1, 2] });
+    const model = new ChartModel(
+      {
+        locale: "en-US",
+        animation: { duration: 200, values: true, easing: "linear" },
+        marks: [
+          bar(data as unknown as Table as never, {
+            itemKey: "brand",
+            orient: "y",
+            x: "value",
+            y: "rank",
+            labels: { overlap: "hide" },
+          }),
+          text(table({ value: [60_000], rank: [1] }), {
+            x: "value",
+            y: "rank",
+            label: { text: "note" },
+          }),
+        ],
+        x: { domain: [0, 100_000] },
+        y: { domain: [2.5, -0.5] },
+      },
+      undefined,
+      staticCompilers(),
+    );
+    model.setSize(800, 300, 1);
+    const { spy, seen } = spying();
+    const { tween } = change(
+      model,
+      () => data.reset({ brand: brands, value: [50_000, 20_000, 90_000], rank: [0, 1, 2] }),
+      spy,
+      seen,
+    );
+    const counted = labelTexts(frameAt(tween, 100));
+    for (const [name, from, to] of [
+      ["A", 40_000, 50_000],
+      ["C", 80_000, 90_000],
+    ] as const) {
+      const { text: written, value } = counted.get(name)!;
+      expect(value).toBeGreaterThan(from);
+      expect(value).toBeLessThan(to);
+      expect(written).toBe(grouped(value));
+    }
+    expect([...labelTexts(model.scene(proportional)).keys()]).toEqual(
+      expect.arrayContaining(["A", "B", "C"]),
+    );
+  });
+
   it("lay out digits of other families by their own zeros: Arabic-Indic, scientific, and times", () => {
     const { spy, seen } = spying();
     const { data, model, rows } = race(

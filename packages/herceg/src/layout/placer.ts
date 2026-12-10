@@ -1,27 +1,31 @@
 // The panel placer: where a panel's labels go, once its marks are drawn.
 // Series labels (lines' and areas' `labels`, text `from` a series) are
 // placed first, together (layout/attached.ts, through the feature
-// compiler); annotation labels (text, rule, and region labels) are then
-// placed together among their boxes, each mark giving *label requests*:
-// its labels' blocks, the places their kind allows, and their policy. A
-// mark's labels keep apart from one another, and labels of every mark
-// naming one `overlapGroup` keep apart as one group: those that "show"
-// stay at their first place, then by `priority` (the higher first), mark
-// order, and their own order, those that "hide" are left out where they
-// would cover a label placed before them, and those that "move" take the
-// first free place their kind allows, nearest first, and are left out
-// where none is. Places far from a label's point are tried only after
-// every label of the panel has tried its near ones, so a far place never
-// takes a nearer label's room; with `leader`, a line joins a label placed
-// far to its point, clear of other labels, points, and leaders. Every
-// label that moves or hides keeps off series labels. Requests are made per
-// panel and frame and used in that frame; nothing is kept between frames,
-// panels, or charts sharing a mark.
+// compiler); text, rule, region, and bar value labels are then placed
+// together among their boxes, each mark giving *label requests*: its
+// labels' blocks, the places their kind allows, and their policy. Labels
+// of every mark naming one `overlapGroup` keep apart as one group, and
+// those naming none as the panel's group: those that "show" stay at their
+// first place, then by `priority` (the higher first), mark order, and
+// their own order, those that "hide" are left out where they would cover
+// a label placed before them, and those that "move" take the first free
+// place their kind allows, nearest first, and are left out where none is.
+// Places far from a label's point are tried only after every label of the
+// panel has tried its near ones, so a far place never takes a nearer
+// label's room; with `leader`, a line joins a label placed far to its
+// point, clear of other labels, points, and leaders. Every label that
+// moves or hides keeps off series labels. A group in which every label
+// shows is not placed: its marks draw their labels as they draw
+// themselves (see `Frame.placedGroups`). Requests are made per panel and
+// frame and used in that frame; nothing is kept between frames, panels,
+// or charts sharing a mark.
 
+import { madeIn } from "../marks/drawn.ts";
 import type { Frame, Mark, MarkKey, RowParts } from "../marks/mark.ts";
 import type { CompiledFeatures } from "../model/features.ts";
-import type { Geometry, Rect } from "../scene/scene.ts";
+import type { Geometry, LabelsGeometry, Rect, TextGeometry } from "../scene/scene.ts";
 import type { Overlap } from "../spec/encoding.ts";
+import { type DrawnLabels, drawnLabels } from "./drawn-labels.ts";
 import { LabelBoxes, segmentMeetsBox, segmentsMeet } from "./label-boxes.ts";
 
 /**
@@ -33,7 +37,7 @@ export interface LabelRequest {
   readonly mark: MarkKey;
   /** The mark's own index of the label, to draw its placement back. */
   readonly index: number;
-  /** Annotation labels of marks naming one group are placed together; by default, a mark's own. */
+  /** Labels of marks naming one group are placed together; undefined: the panel's labels naming none. */
   readonly group: string | undefined;
   readonly overlap: Overlap;
   readonly priority: number;
@@ -104,7 +108,9 @@ export type PlaceLabels = (
  * A mark whose labels a panel's placer places (rule, region, and text
  * marks): asked as its geometry is, with the frame, its key, and its
  * panel's rows; its geometry draws its other parts. Requests are made per
- * panel and frame, and nothing is kept between them.
+ * panel and frame, and nothing is kept between them. Marks that draw their
+ * labels as they draw themselves (bars) record them instead
+ * (layout/drawn-labels.ts).
  */
 export interface LabelledMark {
   labelRequests(frame: Frame, key: MarkKey, panelRows?: RowParts): readonly LabelRequest[];
@@ -130,48 +136,221 @@ export interface PanelDrawing {
 }
 
 /** Places a panel's labels once its marks are drawn, adding them to the marks' geometry. */
-export type PlacePanel = (
-  drawings: readonly PanelDrawing[],
-  features: CompiledFeatures | undefined,
-) => void;
+export interface PlacePanel {
+  (drawings: readonly PanelDrawing[], features: CompiledFeatures | undefined): void;
+  /** Collects the groups that give way in a panel or navigator strip. */
+  readonly groups: PanelGroups;
+  /** Prepares the collector once per configuration; all-show charts need none. */
+  prepareGroups(marks: readonly Mark[]): PanelGroups | undefined;
+}
+
+/** A prepared collector of the groups whose labels give way in a panel. */
+export type PanelGroups = (
+  marks: readonly { readonly mark: Mark }[],
+  members?: readonly unknown[],
+) => ReadonlySet<string | undefined> | undefined;
+
+function prepareGroups(marks: readonly Mark[]): PanelGroups | undefined {
+  return marks.some((mark) => {
+    const layout = mark.labelLayout;
+    return layout !== undefined && layout.overlap !== "show";
+  })
+    ? placedGroups
+    : undefined;
+}
+
+/**
+ * The overlap groups whose labels a panel's placer places
+ * (`Frame.placedGroups`): those in which a label of the panel's `marks`
+ * (those `members` keeps, where given) hides or moves. Undefined, with
+ * nothing made, where every label shows, as in a chart of labelled bars
+ * alone.
+ */
+function placedGroups(
+  marks: readonly { readonly mark: Mark }[],
+  members?: readonly unknown[],
+): ReadonlySet<string | undefined> | undefined {
+  let groups: Set<string | undefined> | undefined;
+  for (let i = 0; i < marks.length; i++) {
+    const layout = marks[i]!.mark.labelLayout;
+    if (layout && layout.overlap !== "show" && (!members || members[i])) {
+      groups ??= new Set();
+      groups.add(layout.group);
+    }
+  }
+  return groups;
+}
 
 /**
  * Places the labels of a panel's marks, `drawings`: series labels first
- * (by the feature compiler, `features.labels`), whose boxes annotation
- * labels then keep off; then every labelled mark's requests together.
+ * (by the feature compiler, `features.labels`), whose boxes the others
+ * keep off; then every labelled mark's requests and the labels marks drew
+ * as they drew themselves (`drawnLabels`) together.
  */
-export const placePanel: PlacePanel = (drawings, features) => {
-  const obstacles = features?.labels?.(drawings) ?? [];
-  const requests: LabelRequest[] = [];
-  const asked: [drawing: PanelDrawing, from: number, to: number][] = [];
-  for (const drawing of drawings) {
-    const mark = drawing.of as Mark & Partial<LabelledMark>;
-    if (!mark.labelRequests) continue;
-    const own = mark.labelRequests(drawing.frame, drawing.mark, drawing.rows);
-    if (own.length === 0) continue;
-    asked.push([drawing, requests.length, requests.length + own.length]);
-    requests.push(...own);
-  }
-  if (requests.length === 0) return;
-  const placements = placeLabels(requests, obstacles);
-  for (const [drawing, from, to] of asked)
-    drawing.geometry.push(
-      ...(drawing.of as Mark & LabelledMark).drawLabels(
+export const placePanel: PlacePanel = Object.assign(
+  (drawings: readonly PanelDrawing[], features: CompiledFeatures | undefined) => {
+    const obstacles = features?.labels?.(drawings) ?? [];
+    const requests: LabelRequest[] = [];
+    const asked: [drawing: PanelDrawing, from: number, to: number][] = [];
+    let drawn: [found: Found, from: number][] | undefined;
+    let indexed: Map<Mark, PanelDrawing[]> | undefined;
+    for (const drawing of drawings) {
+      const mark = drawing.of as Mark & Partial<LabelledMark>;
+      if (!mark.labelRequests) {
+        // A mark drawn more than once (a navigator's strip draws one a
+        // facet) asks for all its labels at its first drawing, in its turns.
+        if (!drawing.frame.placedGroups) continue;
+        const layout = mark.labelLayout;
+        if (!layout || !drawing.frame.placedGroups.has(layout.group)) continue;
+        indexed ??= indexDrawn(drawings);
+        const own = indexed.get(mark);
+        if (!own) continue;
+        indexed.delete(mark);
+        const from = requests.length;
+        const found = foundIn(own, layout, requests);
+        if (found?.hides) {
+          drawn ??= [];
+          drawn.push([found, from]);
+        }
+        continue;
+      }
+      const own = mark.labelRequests(drawing.frame, drawing.mark, drawing.rows);
+      if (own.length === 0) continue;
+      asked.push([drawing, requests.length, requests.length + own.length]);
+      // One at a time: a mark may ask for more labels than a call takes arguments.
+      for (const request of own) requests.push(request);
+    }
+    if (requests.length === 0) return;
+    const placements = placeLabels(requests, obstacles);
+    for (const [drawing, from, to] of asked) {
+      const labels = (drawing.of as Mark & LabelledMark).drawLabels(
         drawing.frame,
         drawing.mark,
         drawing.rows,
         placements.slice(from, to),
-      ),
-    );
-};
+      );
+      for (const g of labels) drawing.geometry.push(g);
+    }
+    if (drawn) for (const [found, from] of drawn) leaveOut(found, placements, from);
+  },
+  { groups: placedGroups, prepareGroups },
+);
 
-/** A group's labels placed so far: their boxes, the points moved labels keep off, and leaders. */
+/** Index only drawings whose already drawn labels take part in placement. */
+function indexDrawn(drawings: readonly PanelDrawing[]): Map<Mark, PanelDrawing[]> {
+  const indexed = new Map<Mark, PanelDrawing[]>();
+  for (const drawing of drawings) {
+    if (!drawing.frame.placedGroups) continue;
+    const mark = drawing.of as Mark & Partial<LabelledMark>;
+    if (mark.labelRequests) continue;
+    const layout = mark.labelLayout;
+    if (!layout || !drawing.frame.placedGroups.has(layout.group)) continue;
+    (indexed.get(mark) ?? indexed.set(mark, []).get(mark)!).push(drawing);
+  }
+  return indexed;
+}
+
+/**
+ * The labels `mark` drew as it drew itself in `drawings`, where its group
+ * is placed: where each geometry drawing some is (its drawing's list and
+ * its index there, by what it records, `drawnLabels`, its copies too), and
+ * each label in its mark's turns, whose requests (boxes as painted, pinned
+ * where they show) are added to `requests`.
+ */
+interface Found {
+  readonly sources: Map<DrawnLabels, [geometry: Geometry[], at: number][]>;
+  readonly labels: readonly [source: DrawnLabels, label: number][];
+  /** Whether they hide where they would cover another (else they show, all placed). */
+  readonly hides: boolean;
+}
+
+function foundIn(
+  drawings: readonly PanelDrawing[],
+  layout: NonNullable<Mark["labelLayout"]>,
+  requests: LabelRequest[],
+): Found | undefined {
+  let sources: Found["sources"] | undefined;
+  const key = drawings[0]!.mark;
+  for (const { geometry } of drawings) {
+    geometry.forEach((g, at) => {
+      const source = drawnLabels.get(madeIn(g, 0)[0]);
+      if (!source) return;
+      sources ??= new Map();
+      (sources.get(source) ?? sources.set(source, []).get(source)!).push([geometry, at]);
+    });
+  }
+  if (!sources) return undefined;
+  const labels: [DrawnLabels, number][] = [];
+  for (const source of sources.keys())
+    for (let k = 0; k < source.turns.length; k++) labels.push([source, k]);
+  labels.sort(([a, i], [b, j]) => a.turns[i]! - b.turns[j]!);
+  labels.forEach(([{ boxes }, k], index) => {
+    const at = k * 4;
+    requests.push({
+      mark: key,
+      index,
+      group: layout.group,
+      overlap: layout.overlap,
+      priority: layout.priority,
+      anchor: { x: boxes[at]!, y: boxes[at + 1]! },
+      block: { width: boxes[at + 2]!, height: boxes[at + 3]! },
+      places: [],
+      leader: false,
+      bounds: null,
+    });
+  });
+  return { sources, labels, hides: layout.overlap !== "show" };
+}
+
+/**
+ * Takes the labels `found` that `placements` (from `from`) leave out from
+ * the drawings: each geometry drawing some drawn again with the rest
+ * alone, in its own look (a highlight's), or taken away where none is left.
+ */
+function leaveOut(found: Found, placements: readonly LabelPlacement[], from: number): void {
+  const kept = new Map<DrawnLabels, number[]>();
+  found.labels.forEach(([source, k], i) => {
+    const list = kept.get(source) ?? kept.set(source, []).get(source)!;
+    if (placements[from + i]) list.push(k);
+  });
+  const replaced = new Map<Geometry[], [at: number, by: Geometry | undefined][]>();
+  for (const [source, list] of kept) {
+    if (list.length === source.turns.length) continue;
+    const fresh = list.length > 0 ? source.subset(list.sort((a, b) => a - b)) : undefined;
+    for (const [geometry, at] of found.sources.get(source)!)
+      (replaced.get(geometry) ?? replaced.set(geometry, []).get(geometry)!).push([
+        at,
+        fresh && relabelled(geometry[at]!, fresh),
+      ]);
+  }
+  // From the last, so that those before keep their places.
+  for (const [geometry, list] of replaced)
+    for (const [at, by] of list.sort((a, b) => b[0] - a[0]))
+      if (by) geometry[at] = by;
+      else geometry.splice(at, 1);
+}
+
+/** `drawn`, labels geometry in a look of its own (a highlight's copy), with `fresh`'s labels instead of its own. */
+function relabelled(drawn: Geometry, fresh: Geometry): Geometry {
+  const labels = fresh as TextGeometry | LabelsGeometry;
+  const own =
+    labels.kind === "text"
+      ? { coords: labels.coords, labels: labels.labels, count: labels.count, named: labels.named }
+      : { items: labels.items, named: labels.named };
+  return { ...drawn, ...own };
+}
+
+/**
+ * A group's labels placed so far: their boxes, the points moved labels
+ * keep off (each point once, by where it is to half a pixel), and leaders.
+ */
 interface Group {
   /** Whether any of its labels hides or moves (others need no boxes kept), and moves. */
   tight: boolean;
   moving: boolean;
   readonly boxes: LabelBoxes;
   points: LabelBoxes | undefined;
+  shared: Map<string, number> | undefined;
   readonly leaders: number[];
 }
 
@@ -182,21 +361,20 @@ interface Group {
  */
 export const placeLabels: PlaceLabels = (requests, obstacles) => {
   const placements: LabelPlacement[] = requests.map(() => null);
-  const groups = new Map<string, Group>();
-  const keyOf = (request: LabelRequest) =>
-    request.group === undefined ? `m${JSON.stringify(request.mark)}` : `g${request.group}`;
+  // By name; the panel's labels naming none under undefined.
+  const groups = new Map<string | undefined, Group>();
   const groupOf = requests.map((request) => {
-    const key = keyOf(request);
-    let group = groups.get(key);
+    let group = groups.get(request.group);
     if (!group) {
       group = {
         tight: false,
         moving: false,
         boxes: new LabelBoxes(),
         points: undefined,
+        shared: undefined,
         leaders: [],
       };
-      groups.set(key, group);
+      groups.set(request.group, group);
     }
     if (request.overlap !== "show") group.tight = true;
     if (request.overlap === "move") group.moving = true;
@@ -205,18 +383,18 @@ export const placeLabels: PlaceLabels = (requests, obstacles) => {
   // Moved labels keep off the points of the others in their group; labels
   // at one point (to half a pixel) share it, as their own.
   const pointOf = new Int32Array(requests.length).fill(-1);
-  const shared = new Map<string, number>();
   requests.forEach((request, i) => {
     const { point } = request;
     const group = groupOf[i]!;
     if (!point || !group.moving) return;
     group.points ??= new LabelBoxes();
+    group.shared ??= new Map();
     const { x, y, size } = point;
-    const at = `${keyOf(request)} ${Math.round(x * 2)} ${Math.round(y * 2)}`;
-    let index = shared.get(at);
+    const at = `${Math.round(x * 2)} ${Math.round(y * 2)}`;
+    let index = group.shared.get(at);
     if (index === undefined) {
       index = group.points.add(x - size, y - size, x + size, y + size);
-      shared.set(at, index);
+      group.shared.set(at, index);
     }
     pointOf[i] = index;
   });

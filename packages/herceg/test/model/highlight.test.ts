@@ -13,6 +13,7 @@ import {
 } from "../../src/data/selection.ts";
 import { type Table, table as typed } from "../../src/data/table.ts";
 
+import { textDrawing } from "../../src/draw/labels.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
@@ -24,6 +25,7 @@ import { DIM } from "../../src/marks/mark.ts";
 import { point } from "../../src/marks/point.ts";
 import { rug } from "../../src/marks/rug.ts";
 import { rule } from "../../src/marks/rule.ts";
+import { text } from "../../src/marks/text.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
 import type { Compilers } from "../../src/model/guides.ts";
@@ -42,6 +44,7 @@ import type {
   PointGeometry,
   RectGeometry,
   SegmentGeometry,
+  TextGeometry,
 } from "../../src/scene/scene.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { channelHighlighter } from "../helpers/highlight.ts";
@@ -424,6 +427,43 @@ describe("highlighting", () => {
     const x = (r: RectGeometry) => Array.from(r.rects.subarray(0, r.count * 4));
     expect([...x(rects[0]!), ...x(rects[2]!)].sort()).toEqual(x(plain[0]!).sort());
     expect([...x(rects[1]!), ...x(rects[3]!)].sort()).toEqual(x(plain[1]!).sort());
+  });
+
+  contractTest("label.group.highlight", () => {
+    // Bars' labels that hide where a note shows, under a selection: a's,
+    // under the note, is left out of its dimmed part; b's is lit, and c's
+    // keeps its dimmed look.
+    const rows = table({ g: ["a", "b", "c"], v: [50, 60, 70] });
+    const mark = bar(rows, { x: "g", y: "v", labels: { overlap: "hide" } });
+    const note = text(typed({ g: ["a"], v: [50] }), { x: "g", y: "v", label: { text: "note" } });
+    const { store, geometry } = highlighted(rows, [mark, note], staticCompilers());
+    store.set("focus", selectRows(new RowSet(rows).add(1)));
+    const labels = ofKind<TextGeometry>(geometry(), "text").filter((g) =>
+      g.key.includes("|labels"),
+    );
+    const written = (g: TextGeometry) => g.labels.slice(0, g.count);
+    expect(labels.flatMap(written).sort()).toEqual(["60", "70"]);
+    const lit = labels.find((g) => written(g).includes("60"))!;
+    const dimmed = labels.find((g) => written(g).includes("70"))!;
+    expect(lit.draw).toBe(textDrawing);
+    expect(dimmed.draw).not.toBe(textDrawing);
+  });
+
+  contractTest("label.group.highlight.order", () => {
+    // Two bars at one place whose labels hide: the first row's label stays,
+    // whichever of them a selection lights.
+    const rows = table({ t: [1, 1], v: [10, 10.2], name: ["row0", "row1"] });
+    const mark = bar(rows, { x: "t", y: "v", labels: { field: "name", overlap: "hide" } });
+    const { store, geometry } = highlighted(rows, [mark], staticCompilers());
+    const written = () =>
+      ofKind<TextGeometry>(geometry(), "text")
+        .filter((g) => g.key.includes("|labels"))
+        .flatMap((g) => g.labels.slice(0, g.count));
+    expect(written()).toEqual(["row0"]);
+    for (const row of [0, 1]) {
+      store.set("focus", selectRows(new RowSet(rows).add(row)));
+      expect(written()).toEqual(["row0"]);
+    }
   });
 
   it("dims a line and draws it again over its runs of selected rows, with dots for lone rows", () => {

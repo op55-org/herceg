@@ -255,6 +255,8 @@ export type BarLabels<S extends Schema> = (
   minLength?: number;
   place?: BarLabelPlaceSpec;
   overlap?: "show" | "hide";
+  overlapGroup?: string;
+  priority?: number;
 };
 
 /** CSS's named colors. */

@@ -88,9 +88,23 @@ describe("annotation labels of an overlap group", () => {
     const grouped = labelBoxes(build({ marks: events("events"), x: { domain: [0, 10] } }));
     expect(grouped.map(({ text }) => text)).toEqual(["Black Friday", "Outage"]);
     expect(overlaps(grouped[0]!.box, grouped[1]!.box)).toBe(false);
-    // Without a group, each mark's labels keep apart from its own only.
-    const alone = labelBoxes(build({ marks: events(undefined), x: { domain: [0, 10] } }));
-    expect(overlaps(alone[0]!.box, alone[1]!.box)).toBe(true);
+    // Without a group, as the panel's labels naming none.
+    const panel = labelBoxes(build({ marks: events(undefined), x: { domain: [0, 10] } }));
+    expect(overlaps(panel[0]!.box, panel[1]!.box)).toBe(false);
+    // A named group keeps apart from its own labels only: neither from
+    // another group's nor from the panel's labels naming none.
+    const [named] = events("events");
+    for (const overlapGroup of ["other", undefined]) {
+      const outage = {
+        text: "Outage",
+        overlap: "move" as const,
+        ...(overlapGroup && { overlapGroup }),
+      };
+      const apart = labelBoxes(
+        build({ marks: [named!, rule({ x: 5.2, label: outage })], x: { domain: [0, 10] } }),
+      );
+      expect(overlaps(apart[0]!.box, apart[1]!.box)).toBe(true);
+    }
   });
 
   contractTest("label.group.priority", () => {
@@ -104,8 +118,14 @@ describe("annotation labels of an overlap group", () => {
     };
     const plain = by([0, 0]);
     const ranked = by([0, 1]);
-    const alone = labelBoxes(build({ marks: events(undefined), x: { domain: [0, 10] } }));
-    const own = (name: string) => alone.find(({ text }) => text === name)!.box;
+    // Each label at its first place: drawn alone.
+    const own = (name: string) =>
+      labelBoxes(
+        build({
+          marks: events(undefined).filter((_, i) => (i === 0) === (name === "Black Friday")),
+          x: { domain: [0, 10] },
+        }),
+      )[0]!.box;
     // By default the earlier mark's label stays; with priority, the later one's.
     expect(plain("Black Friday")).toEqual(own("Black Friday"));
     expect(plain("Outage").x).toBeLessThan(own("Outage").x);
@@ -445,9 +465,10 @@ describe("what each kind of label takes", () => {
       marks: [bar(rows, { x: "g", y: "v", labels: labels as never })],
     });
     throwsOn(
-      bars({ overlapGroup: "x" }),
-      /labels\.overlapGroup: bar labels keep apart within their mark; drop overlapGroup/,
+      bars({ overlapGroup: "" }),
+      /labels\.overlapGroup: expected a group's name; received ""/,
     );
+    throwsOn(bars({ priority: Number.NaN }), /labels\.priority: expected a number; received null/);
     throwsOn(
       bars({ leader: true }),
       /labels\.leader: bar labels stay at their bars and draw none; drop leader/,
@@ -456,10 +477,10 @@ describe("what each kind of label takes", () => {
       bars({ overlap: "move" }),
       /labels\.overlap: bar labels fit at their bar or are left out; use "show" or "hide"/,
     );
-    throwsOn(
-      bars({ priority: 2 }),
-      /labels\.priority: bar labels that would cover an earlier one are left out, the later in series and row order; drop priority/,
-    );
+    // A group and a priority are what bars' labels share with other labels.
+    expect(() =>
+      build(bars({ overlapGroup: "values", priority: -2, overlap: "hide" })),
+    ).not.toThrow();
   });
 
   contractTest("label.refused.spec", () => {
@@ -485,11 +506,17 @@ describe("what each kind of label takes", () => {
     ).toThrow(
       "marks[0].label.leader: region labels slide along their side and draw none; drop leader",
     );
-    expect(() =>
-      validateSpec(spec({ type: "bar", y: "v", labels: { overlapGroup: "g" } })),
-    ).toThrow(
-      "marks[0].labels.overlapGroup: bar labels keep apart within their mark; drop overlapGroup",
+    expect(() => validateSpec(spec({ type: "bar", y: "v", labels: { leader: true } }))).toThrow(
+      "marks[0].labels.leader: bar labels stay at their bars and draw none; drop leader",
     );
+    expect(() => validateSpec(spec({ type: "bar", y: "v", labels: { overlapGroup: "" } }))).toThrow(
+      'marks[0].labels.overlapGroup: expected a group\'s name; received ""',
+    );
+    expect(() =>
+      validateSpec(
+        spec({ type: "bar", y: "v", labels: { overlapGroup: "g", priority: 1, overlap: "hide" } }),
+      ),
+    ).not.toThrow();
     expect(() =>
       validateSpec(spec({ type: "line", y: "v", labels: { at: "last", overlap: "allow" } })),
     ).toThrow(/marks\[0\]\.labels\.overlap: expected "show", "hide", or "move"/);
@@ -516,7 +543,8 @@ describe("bar labels", () => {
       v: [10, 10.2, 20, 20.1],
       s: ["x", "y", "x", "y"],
     });
-    const boxes = (overlap?: "show" | "hide") => {
+    let plotTop = 0;
+    const boxes = (overlap?: "show" | "hide", top?: number) => {
       const scene = build({
         marks: [
           bar(rows, {
@@ -527,8 +555,10 @@ describe("bar labels", () => {
             labels: overlap ? { overlap } : true,
           }),
         ],
+        ...(top !== undefined && { y: { domain: [0, top] } }),
       });
       const font = `${scene.theme.fontSize}px ${scene.theme.font}`;
+      plotTop = scene.panels[0]!.plot.y;
       return scene.panels[0]!.marks.filter((g): g is TextGeometry => g.kind === "text").flatMap(
         (g) =>
           g.labels.map((label, k) => {
@@ -543,8 +573,17 @@ describe("bar labels", () => {
       list.some((a, i) => list.some((b, j) => j > i && overlaps(a, b)));
     expect(crossing(boxes())).toBe(true);
     expect(crossing(boxes("show"))).toBe(true);
-    // The later labels that would cover earlier ones go inside their bars, or are left out.
-    expect(crossing(boxes("hide"))).toBe(false);
+    // The later labels that would cover earlier ones are left out: the
+    // first series' two stay, past their bars' ends.
+    const hidden = boxes("hide");
+    expect(crossing(hidden)).toBe(false);
+    expect(hidden).toHaveLength(2);
+    // A label past its bar's end that would leave the plot goes inside it
+    // (its bar ends a pixel below the plot's top), and still keeps apart.
+    const inside = boxes("hide", 20.1);
+    expect(crossing(inside)).toBe(false);
+    expect(inside).toHaveLength(2);
+    expect(inside[1]!.y).toBeGreaterThan(plotTop + 4);
   });
 
   it("keep labels that hide apart as painted, box outlines too", () => {

@@ -668,10 +668,20 @@
         "place": { "title": "Place", "$ref": "#/$defs/BarLabelPlaceSpec" },
         "overlap": {
           "title": "Overlap",
-          "description": "Labels that would cover another of the mark's: drawn anyway (\"show\", the default), or left out (\"hide\"), the later in series and row order.",
+          "description": "Labels that would cover another of their overlap group: drawn anyway (\"show\", the default, keeping their place from labels that give way), or left out (\"hide\"), the lower `priority`, then the later mark, then the later in series and row order. Bars' labels stay at their bars: a value moved away could read as its neighbor's.",
           "type": "string",
           "enum": ["show", "hide"],
           "default": "show"
+        },
+        "overlapGroup": {
+          "title": "Overlap group",
+          "description": "The labels these keep apart from: those of every mark in the panel naming the group; by default, every label of the panel naming none (see `LabelLayoutSpec`).",
+          "type": "string"
+        },
+        "priority": {
+          "title": "Priority",
+          "description": "Which labels stay where some must give way: the higher; 0 by default.",
+          "type": "number"
         }
       },
       "anyOf": [
@@ -9685,7 +9695,7 @@
       "additionalProperties": false
     },
     "TextLabelSpec": {
-      "description": "Text's label: its text (`LabelTextSpec`), kept apart from others as its layout says (`LabelLayoutSpec`). Text at a place is drawn there, where \"move\" may move it around its point, and keeps apart from the labels of its `overlapGroup`; text following a series (`from`) is placed as series' labels are (`place`: outside the plot, keeping room or not, in a `room` of its own where given, and its offset), and takes no group.",
+      "description": "Text's label: its text (`LabelTextSpec`), kept apart from others as its layout says (`LabelLayoutSpec`). Text at a place is drawn there, where \"move\" may move it around its point, and keeps apart from the labels of its `overlapGroup` (by default, the panel's labels naming none); text following a series (`from`) is placed as series' labels are (`place`: outside the plot, keeping room or not, in a `room` of its own where given, and its offset), and takes no group.",
       "type": "object",
       "properties": {
         "text": { "title": "Text", "type": "string" },

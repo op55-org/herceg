@@ -20,6 +20,7 @@ import type {
 } from "../guides/options.ts";
 import type { AlignGroup } from "../layout/align.ts";
 import { aligned, alignedAt, insideAt } from "../layout/place.ts";
+import type { PanelGroups } from "../layout/placer.ts";
 import {
   fitText,
   lineCount,
@@ -629,6 +630,11 @@ export class ChartModel {
   /** What draws the marks' features (see model/features.ts), when the chart has it, and its compilation. */
   #features: FeatureCompiler | undefined;
   #featured: CompiledFeatures | undefined;
+  /**
+   * The optional placer's prepared collector of each panel's groups, absent
+   * where every label shows; replaced with each configuration.
+   */
+  #labelGroups: PanelGroups | undefined;
   /** The chart's marks along axes, and its layout marks. */
   #marks: readonly Mark[] = [];
   #layouts: readonly LayoutMark[] = [];
@@ -978,6 +984,9 @@ export class ChartModel {
       pairings,
     ];
     this.#config = read;
+    this.#labelGroups = (
+      marks.find((mark) => mark.placer)?.placer ?? featured?.placer
+    )?.prepareGroups(marks);
     // What was counted of the options before is let go of, with their tables.
     this.#tallied = undefined;
     this.#captionRead = undefined;
@@ -3458,6 +3467,9 @@ export class ChartModel {
       const plotPaint = styles.plot(i);
       const panelGroups = groupsIn(key);
       const panelHidden = panelGroups.hidden;
+      // Marks keep their index in the chart as their identity in every panel.
+      const members = split.members?.[i];
+      const panelMarks = split.panels[i]!;
       const frame: Frame = {
         x,
         y: yAt.scale,
@@ -3476,6 +3488,7 @@ export class ChartModel {
         scene,
         clouds,
         measure,
+        placedGroups: this.#labelGroups?.(panelMarks, members),
         keyed,
         features: this.#featured,
         chart,
@@ -3499,9 +3512,6 @@ export class ChartModel {
           ? { ...own, clouds: false }
           : own;
       };
-      // Marks keep their index in the chart as their identity in every panel.
-      const members = split.members?.[i];
-      const panelMarks = split.panels[i]!;
       const drawn = panelMarks.flatMap(({ mark, series, rows }, index) => {
         if (members && !members[index]) return [];
         const id = mark.spec.id ?? this.#positions[index]!;
@@ -3520,11 +3530,13 @@ export class ChartModel {
           },
         ];
       });
-      // Labels, placed together once the panel's marks are drawn (layout/placer.ts).
-      (drawn.find((d) => d.of.placer)?.of.placer ?? this.#featured?.labels)?.(
-        drawn,
-        this.#featured,
-      );
+      // Labels, placed together once the panel's marks are drawn (layout/placer.ts):
+      // by a mark's placer, or where only bars' labels give way, the feature
+      // compiler's; series labels alone, by the feature compiler.
+      (
+        drawn.find((d) => d.of.placer)?.of.placer ??
+        (frame.placedGroups ? this.#featured?.placer : this.#featured?.labels)
+      )?.(drawn, this.#featured);
       records.push(...drawn);
       for (const { of: mark, frame: own, series } of drawn)
         if (series.length > 0) seriesMarks.push({ mark, frame: own, series });

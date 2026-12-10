@@ -21,6 +21,7 @@ import { NAVIGATOR_PANEL, Navigator, rangeNavigator } from "../../src/model/navi
 import { panels } from "../../src/model/panels.ts";
 import { clickedRows } from "../../src/model/selected-rows.ts";
 import { renderToPDF } from "../../src/pdf.ts";
+import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
 import type {
@@ -35,6 +36,7 @@ import type {
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
+import { contractTest } from "../helpers/contracts.ts";
 import { gridAt } from "../helpers/grid.ts";
 import { headersOf } from "../helpers/guides.ts";
 import { withPicker } from "../helpers/picker.ts";
@@ -153,6 +155,59 @@ describe("a navigator's strip", () => {
       ...["line", "area", "rect", "point", "segments", "segments", "rect"],
       ...["shapes", "text"],
     ]);
+  });
+
+  contractTest("label.group.navigator", () => {
+    // Two bars at one place whose labels hide: the strip keeps the first, as the panel does.
+    const rows = table({ t: [1, 1], v: [10, 10.2], name: ["row0", "row1"] });
+    const model = new ChartModel(
+      {
+        locale: "en-US",
+        timeZone: "UTC",
+        x: { domain: [0, 2] },
+        marks: [bar(rows, { x: "t", y: "v", labels: { field: "name", overlap: "hide" } })],
+        navigator: rangeNavigator(),
+      },
+      undefined,
+      staticCompilers(),
+    );
+    model.setSize(600, 300, 1);
+    const scene = model.scene(estimateText);
+    const written = (panel: Panel) =>
+      panel.marks
+        .filter((g): g is TextGeometry => g.kind === "text" && g.key.includes("|labels"))
+        .flatMap((g) => g.labels.slice(0, g.count));
+    expect(written(scene.panels[0]!)).toEqual(["row0"]);
+    expect(written(stripOf(scene))).toEqual(["row0"]);
+    // In facets the strip draws each panel's bars over the others': the earlier row stays.
+    const faceted = new ChartModel(
+      {
+        locale: "en-US",
+        timeZone: "UTC",
+        facet: facet("panel"),
+        x: { domain: [0, 2] },
+        y: { domain: [0, 20] },
+        marks: [
+          bar(
+            table({
+              t: [1, 1, 1],
+              v: [Number.NaN, 10, 10.2],
+              panel: ["A", "B", "A"],
+              name: ["none", "row1", "row2"],
+            }),
+            { x: "t", y: "v", labels: { field: "name", overlap: "hide" } },
+          ),
+        ],
+        navigator: rangeNavigator(),
+      },
+      undefined,
+      staticCompilers(),
+    );
+    faceted.setSize(600, 300, 1);
+    const panels = faceted.scene(estimateText);
+    expect(written(panels.panels[0]!)).toEqual(["row2"]);
+    expect(written(panels.panels[1]!)).toEqual(["row1"]);
+    expect(written(stripOf(panels))).toEqual(["row1"]);
   });
 
   it("draws only the marks it names, or none", () => {
