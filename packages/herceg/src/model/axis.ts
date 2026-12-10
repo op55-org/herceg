@@ -81,6 +81,17 @@ export interface AxisContext {
   /** Time a time axis leaves out, resolved in `zone` (scale/breaks.ts). */
   breaks?: AxisBreaks | undefined;
   /**
+   * How fine its automatic ticks may go (`TicksSpec.finest`, which the
+   * guide compiler checks): a step on number axes, a unit on time axes.
+   */
+  finest?: number | TimeUnit | undefined;
+  /**
+   * Whether its settings choose its ticks (every, values, a function),
+   * which are chosen over the domain where automatic ones would tick a
+   * lone instant (see `planAxis`).
+   */
+  chosen?: boolean | undefined;
+  /**
    * The ticks and labels of `ticker` (the scale over the domain ticks are
    * chosen in) for about `count` ticks, for axes whose ticks or format the
    * guide compiler plans (forms other than a count and Intl options):
@@ -147,8 +158,12 @@ export interface AxisBreaks extends Breaks {
     options: NonNullable<XAxisSpec["seams"]>,
     color: string,
   ): SegmentGeometry | undefined;
-  /** A time scale over `domain` that leaves the breaks out. */
-  scale(domain: readonly [number, number], range: readonly [number, number]): PositionScale;
+  /** A time scale over `domain` that leaves the breaks out, its ticks no finer than `finest`. */
+  scale(
+    domain: readonly [number, number],
+    range: readonly [number, number],
+    finest?: TimeUnit,
+  ): PositionScale;
   /** `domain` changed by `change` in positions (time shown), as room at its ends is. */
   inPositions(
     domain: [number, number],
@@ -176,7 +191,19 @@ export function usableDomain(
   return [lo - pad, lo + pad];
 }
 
-/** Applies the axis' nice option to a domain. */
+/**
+ * Where a fitted time axis whose marks place one instant (an `extent` of
+ * no width) chooses its automatic ticks: at that instant alone, not across
+ * the hour either side `usableDomain` shows (see `planAxis`).
+ */
+export function loneInstant(
+  extent: readonly [number, number] | undefined,
+  type: AxisType,
+): [number, number] | undefined {
+  return type === "time" && extent && extent[0] === extent[1] ? [extent[0], extent[0]] : undefined;
+}
+
+/** Applies the axis' nice option to a domain: its ends on ticks no finer than its `finest`. */
 export function niceAxisDomain(
   domain: [number, number],
   context: AxisContext,
@@ -184,14 +211,15 @@ export function niceAxisDomain(
   nice: boolean,
 ): [number, number] {
   if (!nice) return domain;
-  if (context.type === "log") return niceLogDomain(domain[0], domain[1]);
-  if (context.type === "time") {
+  const { type, finest } = context;
+  if (type === "log") return niceLogDomain(domain[0], domain[1]);
+  if (type === "time") {
     const breaks = context.breaks;
     // With breaks, the interval follows the time shown.
     const span = breaks && breaks.collapse(domain[1]) - breaks.collapse(domain[0]);
-    return niceTimeDomain(domain[0], domain[1], count, context.zone, span);
+    return niceTimeDomain(domain[0], domain[1], count, context.zone, span, finest as TimeUnit);
   }
-  return niceDomain(domain[0], domain[1], count);
+  return niceDomain(domain[0], domain[1], count, finest as number);
 }
 
 export function createScale(
@@ -199,10 +227,11 @@ export function createScale(
   domain: readonly [number, number],
   range: readonly [number, number],
 ): PositionScale {
-  if (context.type === "log") return new LogScale(domain, range);
-  if (context.type === "time" && context.breaks) return context.breaks.scale(domain, range);
-  if (context.type === "time") return new TimeScale(domain, range, context.zone);
-  return new LinearScale(domain, range);
+  const { type, breaks, finest } = context;
+  if (type === "log") return new LogScale(domain, range);
+  if (type === "time" && breaks) return breaks.scale(domain, range, finest as TimeUnit);
+  if (type === "time") return new TimeScale(domain, range, context.zone, finest as TimeUnit);
+  return new LinearScale(domain, range, finest as number);
 }
 
 /**
@@ -210,7 +239,9 @@ export function createScale(
  * (part of the domain): a domain rounded to nice values and then widened
  * for glyphs keeps the nice values as its ticks, while choosing in the
  * widened domain could step past them (a span just over a threshold takes
- * a coarser step, and a short axis can keep only one tick).
+ * a coarser step, and a short axis can keep only one tick). A `within` of
+ * one value (a lone instant, fitted) is the one automatic ticks tick;
+ * ticks the settings choose are chosen in the domain.
  */
 export function planAxis(
   context: AxisContext,
@@ -220,7 +251,8 @@ export function planAxis(
   within: readonly [number, number] = domain,
 ): AxisPlan {
   const scale = createScale(context, domain, range);
-  const ticker = within === domain ? scale : createScale(context, within, range);
+  const ticksIn = context.chosen && within[0] === within[1] ? domain : within;
+  const ticker = ticksIn === domain ? scale : createScale(context, ticksIn, range);
   const planned = (n: number) => ticksOf(context, ticker, n);
   let plan = planned(count);
   const { meets } = context;
@@ -228,7 +260,7 @@ export function planAxis(
     plan = fitted(plan, planned, count, scale, meets, ticker);
   else if (meets && plan.lead !== undefined) plan = cleared(plan, scale, meets);
   const { ticks, labels, lead } = plan;
-  return { scale, ticks, labels, within, context, count, lead };
+  return { scale, ticks, labels, within: ticksIn, context, count, lead };
 }
 
 /** Pixels kept between neighbouring labels side by side, as "hide" keeps them (guides/axes.ts). */

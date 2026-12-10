@@ -23,6 +23,9 @@ const TYPES = ["linear", "log", "time"];
 /** Ticks a domain of the chart's own is rounded for: it is set before any plot's size is known. */
 const COUNT = 5;
 
+/** A scale instance's domain, and where its ticks go when fitted to one instant (`loneInstant`). */
+type Instance = readonly [domain: [number, number], lone?: [number, number] | undefined];
+
 /** The places of marks a scale of the chart's own may be named at. */
 const PLACES = ["x", "y", "x1", "x2", "y1", "y2"];
 
@@ -83,7 +86,7 @@ export function ownScales(
     return axis ? { ...spec, format: axis.format! } : spec;
   };
   // Each instance's domain, by what it was found from, kept while that stays.
-  const kept = new Map<string, readonly [string, [number, number]]>();
+  const kept = new Map<string, readonly [string, Instance]>();
   return {
     resolve({ split, hidden, groups, zone, locale, instances, room, headroom, length, features }) {
       const contexts = new Map(
@@ -92,12 +95,15 @@ export function ownScales(
           context({ type: spec.type!, spec: specOf(name, spec), zone, locale }, name),
         ]),
       );
-      /** The domain of `name` over what `among` draws. */
-      const domainOf = (name: string, among: readonly MarkSeries[]): [number, number] => {
+      /**
+       * The domain of `name` over what `among` draws, and where its ticks
+       * go when fitted to one instant (`loneInstant`).
+       */
+      const domainOf = (name: string, among: readonly MarkSeries[]): Instance => {
         const ctx = contexts.get(name)!;
         const spec = own.get(name)!;
         if (spec.domain)
-          return kit.usableDomain(spec.domain as readonly [number, number], ctx.type);
+          return [kit.usableDomain(spec.domain as readonly [number, number], ctx.type)];
         const log = ctx.type === "log";
         // Zero where the settings say, else where marks stand on it (bars).
         let stands = false;
@@ -130,12 +136,13 @@ export function ownScales(
         );
         let extent = kit.domainExtent(extents);
         if ((spec.zero ?? stands) && !log && extent) extent = kit.unionExtent([extent, [0, 0]]);
-        return kit.niceAxisDomain(
+        const domain = kit.niceAxisDomain(
           kit.usableDomain(extent, ctx.type),
           ctx,
           COUNT,
           spec.nice ?? true,
         );
+        return [domain, kit.loneInstant(extent, ctx.type)];
       };
       /**
        * What a domain is found from: the marks, their tables' versions and
@@ -154,7 +161,7 @@ export function ownScales(
       // instance's domain, and what its panels draw.
       const domains = new Map<
         string,
-        { of: readonly number[]; instances: [number, number][]; among: MarkSeries[][] }
+        { of: readonly number[]; instances: Instance[]; among: MarkSeries[][] }
       >();
       for (const [name, spec] of own) {
         const of = instances(spec.scope, `chart ${path(name)}.scope`);
@@ -166,7 +173,7 @@ export function ownScales(
             ...entries.filter((_, m) => split.members?.[i]?.[m] !== false),
           ];
         });
-        const found = Array.from(among, (entries = [], g): [number, number] => {
+        const found = Array.from(among, (entries = [], g): Instance => {
           const key = `${name} ${g}`;
           const from = drawn(entries);
           const cached = kept.get(key);
@@ -177,11 +184,13 @@ export function ownScales(
         });
         domains.set(name, { of, instances: found, among });
       }
-      /** Scale `name`'s domain in panel `i`. */
-      const domain = (name: string, i: number) => {
+      /** Scale `name`'s instance in panel `i`. */
+      const instance = (name: string, i: number) => {
         const { of, instances: found } = domains.get(name)!;
         return found[of[i] ?? 0] ?? found[0]!;
       };
+      /** Scale `name`'s domain in panel `i`. */
+      const domain = (name: string, i: number) => instance(name, i)[0];
       /**
        * What scale `name` shows in panel `i` along `axis`, `pixels` long
        * (by default the shortest of the instance's plots): its domain with
@@ -242,7 +251,8 @@ export function ownScales(
           // Ticks within the domain, inside its padding; before panels are
           // placed (no `start`), padded for the size given.
           const shows = shown(name, i, across ? "x" : "y", start === undefined ? size : undefined);
-          return kit.planAxis(context, shows, range, count, domain(name, i));
+          const [fitted, lone] = instance(name, i);
+          return kit.planAxis(context, shows, range, count, lone ?? fitted);
         },
         formats(mark, i, plot) {
           const formats: { x?: Formatter; y?: Formatter } = {};

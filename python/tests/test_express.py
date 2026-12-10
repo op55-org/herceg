@@ -4,6 +4,7 @@ import json
 import math
 import re
 import warnings
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
@@ -436,6 +437,41 @@ def test_histplot_kde_overlays_match_seaborns_lines():
             rows = kde["species"] == level
             assert _matches(kde["flipper"][rows], kde["density"][rows], curves), (normalize, level)
         plt.close("all")
+
+
+def test_count_axes_tick_whole_numbers_where_counts_are_whole():
+    def ticks(chart: hg.Chart, axis: str = "y") -> Any:
+        spec, _ = chart.to_spec()
+        return spec.get(axis, {}).get("ticks")
+
+    whole = {"finest": 1}
+    # Rows counted, along y or x: whole numbers.
+    assert ticks(hx.histplot(PENGUINS, x="flipper")) == whole
+    assert ticks(hx.histplot(PENGUINS, y="flipper"), "x") == whole
+    assert ticks(hx.histplot(PENGUINS, x="flipper", cumulative=True)) == whole
+    assert ticks(hx.histplot(PENGUINS, x="flipper", series="species", multiple="stack")) == whole
+    assert ticks(hx.ecdfplot(PENGUINS, x="flipper", normalize="count")) == whole
+    # Weights, densities, shares, and a log axis' powers of ten: no floor.
+    assert ticks(hx.histplot(PENGUINS, x="flipper", normalize="density")) is None
+    assert ticks(hx.histplot(PENGUINS, x="flipper", series="species", multiple="fill")) is None
+    assert ticks(hx.ecdfplot(PENGUINS, x="flipper")) is None
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        weighted = hx.histplot(PENGUINS, x="flipper", weight="mass")
+    assert ticks(weighted) is None
+    log = hx.histplot(PENGUINS, x="flipper", y_axis=hg.AxisOptions(type="log"))
+    assert ticks(log) is None
+    # The caller's own ticks stand.
+    assert ticks(hx.histplot(PENGUINS, x="flipper", y_axis={"ticks": 3})) == 3
+    # A few rows count to whole numbers alone.
+    few = hx.histplot({"n": [1.0, 2.0, 2.0]}, x="n", bins=2, width=400, height=300)
+    root = ET.fromstring(few.to_svg())
+    numbers = [
+        text.text
+        for text in root.iter("{http://www.w3.org/2000/svg}text")
+        if text.get("text-anchor") == "end" and re.fullmatch(r"-?[\d.]+", text.text or "")
+    ]
+    assert numbers and all("." not in number for number in numbers)
 
 
 def test_histplot_layouts_orientation_and_refusals():

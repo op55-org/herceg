@@ -25,7 +25,7 @@ import {
 } from "./axes.ts";
 import type { ColorbarOptions } from "./options.ts";
 import { restroke, restyle } from "./paints.ts";
-import { countOf, tickPlanner } from "./ticks.ts";
+import { chosenTicks, countOf, finestOf, tickPlanner } from "./ticks.ts";
 
 /** Pixels across a colorbar, its ticks' length, from its ticks to its labels, between rows and its title and ramp. */
 const THICKNESS = 12;
@@ -134,11 +134,14 @@ export function measureColorbar(
   const field = scale.kind === "ramp" ? scale.ramp.field : scale.field;
   const time = field?.kind === "time";
   const log = (scale.kind === "ramp" ? scale.ramp.type : scale.type) === "log";
+  const type = log ? "log" : time ? "time" : "linear";
   const context: AxisContext = {
-    type: log ? "log" : time ? "time" : "linear",
+    type,
     spec: undefined,
     zone: time ? field.zone : "UTC",
     locale: text.locale,
+    finest: finestOf(ticks, type, `${plan.path}.ticks`),
+    chosen: chosenTicks(ticks),
   };
   const major = axis.layers[0]!;
   const planner = tickPlanner(

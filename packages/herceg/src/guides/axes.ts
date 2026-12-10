@@ -27,7 +27,7 @@ import type {
 import type { StrokePaint, TextPaint } from "../style/style.ts";
 import type { AxisGuideOptions, ChartAxisOptions, Format, GuideOptions, Ticks } from "./options.ts";
 import { type Read, restroke, restyle } from "./paints.ts";
-import { countOf, tickPlanner } from "./ticks.ts";
+import { chosenTicks, countOf, finestOf, tickPlanner } from "./ticks.ts";
 
 /** The side each scale's automatic axis is on. */
 const HOME: Record<ScaleName, Side> = { x: "bottom", y: "left", yRight: "right" };
@@ -1763,12 +1763,13 @@ function alongWithin(
 /**
  * A layer's own plan over the scale of the axis' plan `plan`: about its own
  * count of ticks, or the axis'; automatic ticks fitting its labels as
- * `meets` says, not the axis' plan's.
+ * `meets` says, not the axis' plan's, and as fine as its own ticks let
+ * them go, or without any, its axis' (its first layer's), or the scale's.
  */
 function planLayer(
   kit: GuideKit,
   layer: Layer,
-  axis: { scale: string },
+  axis: { scale: string; layers: readonly Layer[] },
   plan: AxisPlan,
   meets: LabelsMeet | undefined,
 ): AxisPlan {
@@ -1788,8 +1789,11 @@ function planLayer(
   );
   const [from, to] = plan.scale.range as [number, number];
   const count = countOf(layer.ticks);
+  const set = [layer, axis.layers[0]!].find((one) => one.ticks !== undefined);
+  const finest = set ? finestOf(set.ticks, context.type, `${set.path}.ticks`) : context.finest;
+  const chosen = chosenTicks(layer.ticks);
   return kit.planAxis(
-    { ...context, plan: planner, meets },
+    { ...context, plan: planner, meets, finest, chosen },
     plan.scale.domain as [number, number],
     [from, to],
     count === undefined ? plan.count : kit.wholeCount(count, Math.abs(to - from)),

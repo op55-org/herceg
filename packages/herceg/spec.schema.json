@@ -9998,6 +9998,10 @@
       "type": "string",
       "enum": ["room", "hide"]
     },
+    "TickFloor": {
+      "description": "How fine automatic ticks may go: on a number axis a step, the ticks multiples of it from 0 (1 for whole numbers); on a time axis a calendar unit in the chart's time zone, the ticks on its boundaries (\"week\": Mondays). Coarser ticks keep to them: steps of 1, 2, 5, 10, ... times the step, and Mondays a few weeks apart, never month starts.",
+      "anyOf": [{ "type": "number", "exclusiveMinimum": 0 }, { "$ref": "#/$defs/TimeUnit" }]
+    },
     "TickLabelsSpec": {
       "description": "How a layer's tick labels are written and placed.",
       "type": "object",
@@ -10122,12 +10126,14 @@
       "enum": ["show", "hide", "stagger", "wrap"]
     },
     "TicksSpec": {
-      "description": "Which ticks an axis draws: about `count` round values (a number alone is the same), fewer where their labels would meet; one every `every` (a number on number axes, from `anchor`, 0 by default; a time interval on time axes; on category axes, every n-th category); or exactly `values` (numbers, epoch milliseconds on time axes, or categories), those inside the axis' domain.",
+      "description": "Which ticks an axis draws: about `count` round values (a number alone is the same), fewer where their labels would meet, and none finer than `finest`; one every `every` (a number on number axes, from `anchor`, 0 by default; a time interval on time axes; on category axes, every n-th category); or exactly `values` (numbers, epoch milliseconds on time axes, or categories), those inside the axis' domain.",
       "anyOf": [
         {
           "type": "object",
           "properties": {
             "count": { "title": "Count", "type": "number", "exclusiveMinimum": 0 },
+            "finest": { "title": "Finest", "$ref": "#/$defs/TickFloor" },
+            "anchor": { "title": "Anchor", "type": "number" },
             "fiscal": { "title": "Fiscal", "$ref": "#/$defs/FiscalSpec" },
             "every": {
               "title": "Every",
@@ -10136,7 +10142,6 @@
                 { "$ref": "#/$defs/TimeInterval" }
               ]
             },
-            "anchor": { "title": "Anchor", "type": "number" },
             "values": {
               "title": "Values",
               "type": "array",
@@ -10146,12 +10151,17 @@
           "anyOf": [
             {
               "required": ["count"],
-              "properties": { "fiscal": false, "every": false, "anchor": false, "values": false }
+              "properties": { "anchor": false, "fiscal": false, "every": false, "values": false }
+            },
+            {
+              "required": ["finest"],
+              "properties": { "anchor": false, "fiscal": false, "every": false, "values": false }
             },
             {
               "required": ["every"],
               "properties": {
                 "count": false,
+                "finest": false,
                 "fiscal": false,
                 "every": { "type": "number", "exclusiveMinimum": 0 },
                 "values": false
@@ -10161,13 +10171,20 @@
               "required": ["every"],
               "properties": {
                 "count": false,
+                "finest": false,
                 "every": { "$ref": "#/$defs/TimeInterval" },
                 "values": false
               }
             },
             {
               "required": ["values"],
-              "properties": { "count": false, "fiscal": false, "every": false, "anchor": false }
+              "properties": {
+                "count": false,
+                "finest": false,
+                "anchor": false,
+                "fiscal": false,
+                "every": false
+              }
             }
           ],
           "additionalProperties": false

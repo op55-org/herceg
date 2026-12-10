@@ -76,6 +76,8 @@ TickOverlap = Literal["show", "hide", "stagger", "wrap"]
 TickEnds = Literal["room", "hide"]
 Channel = Literal["series", "color", "size", "symbol"]
 
+#: Calendar units of time, as time axes step through them (``hg.Ticks(finest=...)``).
+TimeUnit = Literal["millisecond", "second", "minute", "hour", "day", "week", "month", "year"]
 _UNITS = ("millisecond", "second", "minute", "hour", "day", "week", "month", "year")
 _INTERVAL = re.compile(r"^(?:(\d+) )?([a-z]+?)s?$")
 _NUMBER = re.compile(r"^([-+( ])?(,)?(?:\.(\d{1,2}))?(~)?([defgs%]?)$")
@@ -259,14 +261,23 @@ class Fiscal:
 @dataclass
 class Ticks:
     """Which ticks an axis draws: about ``count`` round values, fewer where
-    their labels would meet; one ``every`` so often (a number on number
-    axes, from ``anchor``; on time axes a calendar interval in the chart's
-    time zone, ``"day"`` or ``"6 hours"``, or a ``timedelta`` of elapsed
-    time); or exactly ``values`` (numbers or datetimes). Category axes take
-    a count only. Give one of them::
+    their labels would meet, and none finer than ``finest``; one ``every``
+    so often (a number on number axes, from ``anchor``; on time axes a
+    calendar interval in the chart's time zone, ``"day"`` or ``"6 hours"``,
+    or a ``timedelta`` of elapsed time); or exactly ``values`` (numbers or
+    datetimes). Category axes take a count only. Give one of them, or
+    ``finest`` alone or with a count::
 
         hg.Ticks(every="6 hours")
         hg.Ticks(values=[15, 95])
+        hg.Ticks(finest=1)  # whole numbers
+        hg.Ticks(count=6, finest="month")
+
+    ``finest`` is a step on number axes, the ticks its multiples from 0, or
+    on time axes a calendar unit (``"day"``, ``"week"``, ``"month"``), the
+    ticks on its boundaries. Coarser ticks keep to them: 1, 2, 5, 10, ...
+    steps, and Mondays a few weeks apart, never month starts. Log and
+    category axes take none.
 
     Steps of months and years start in January, or with ``fiscal`` (an
     ``hg.Fiscal``) in its year's first month.
@@ -274,6 +285,7 @@ class Ticks:
 
     _: KW_ONLY
     count: int | None = None
+    finest: float | TimeUnit | None = None
     every: float | str | _dt.timedelta | np.timedelta64 | None = None
     anchor: float | _dt.datetime | None = None
     values: Sequence[Any] | None = None
@@ -281,14 +293,44 @@ class Ticks:
 
     def __post_init__(self) -> None:
         given = [name for name in ("count", "every", "values") if getattr(self, name) is not None]
-        if len(given) != 1:
+        chosen = [name for name in given if name != "count"]
+        if self.finest is not None:
+            if chosen:
+                raise ChartError(
+                    f"Ticks finest: {chosen[0]} chooses the ticks, and finest limits automatic "
+                    "ones; drop one of them"
+                )
+            finest = self.finest
+            unit = isinstance(finest, str) and finest in _UNITS
+            step = (
+                not isinstance(finest, (str, bool))
+                and is_number(finest)
+                and math.isfinite(finest)
+                and finest > 0
+            )
+            if not (unit or step):
+                raise ChartError(
+                    f"Ticks finest: {shown(finest)} is not a step above 0 or a time unit; "
+                    f"give a positive finite step, or one of {listed(_UNITS)}"
+                )
+        elif len(given) != 1:
             raise ChartError(
-                f"Ticks: give one of count, every, or values; received {listed(given) or 'none'}"
+                "Ticks: give one of count, every, or values, or finest; "
+                f"received {listed(given) or 'none'}"
             )
         if self.count is not None:
             _number(self.count, "Ticks count", positive=True)
+        automatic = "both count and finest" if self.count is not None else "finest"
         if self.anchor is not None and self.every is None:
-            raise ChartError("Ticks anchor: starts the steps of every; give every or drop anchor")
+            # Calendar steps start at calendar boundaries, so a unit's every takes no anchor either.
+            correction = (
+                "drop anchor"
+                if isinstance(self.finest, str)
+                else f"drop anchor, or replace {automatic} with every"
+                if self.finest is not None
+                else "give every or drop anchor"
+            )
+            raise ChartError(f"Ticks anchor: starts the steps of every; {correction}")
         if isinstance(self.every, str) and self.anchor is not None:
             raise ChartError(
                 "Ticks anchor: calendar steps start at calendar boundaries; drop anchor, "
@@ -297,9 +339,14 @@ class Ticks:
         self.fiscal = _built(self.fiscal, Fiscal, "Ticks fiscal")
         if self.fiscal is not None:
             if not isinstance(self.every, str):
+                correction = (
+                    f'drop fiscal, or replace {automatic} with every="3 months"'
+                    if self.finest is not None
+                    else 'give every="3 months", or drop fiscal'
+                )
                 raise ChartError(
                     "Ticks fiscal: fiscal years step through time, by calendar months or years; "
-                    'give every="3 months", or drop fiscal'
+                    f"{correction}"
                 )
             unit = _interval(self.every, "Ticks every")["unit"]
             if unit not in ("month", "year"):
@@ -309,6 +356,12 @@ class Ticks:
                 )
 
     def _spec(self) -> Any:
+        if self.finest is not None:
+            # An object whenever finest is given: a bare count would drop it.
+            return {
+                **({"count": self.count} if self.count is not None else {}),
+                "finest": self.finest,
+            }
         if self.count is not None:
             return self.count
         if self.values is not None:

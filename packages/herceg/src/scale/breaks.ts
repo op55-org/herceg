@@ -23,6 +23,7 @@ import type { TimeBreakSpec, XAxisSpec } from "../spec/spec.ts";
 import { parseRules, type Rule } from "./break-rules.ts";
 import { BrokenTimeScale } from "./broken-time.ts";
 import type { PositionScale } from "./scale.ts";
+import type { TimeUnit } from "./time.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -604,9 +605,13 @@ export class Calendar implements Breaks {
     brokenM4(this, x, y, start, end, xMap, yMap, pixelRatio, out, rows, index);
   }
 
-  /** A time scale over `domain` that leaves the breaks out. */
-  scale(domain: readonly [number, number], range: readonly [number, number]): PositionScale {
+  /** A time scale over `domain` that leaves the breaks out, its ticks no finer than `finest`. */
+  scale(
+    domain: readonly [number, number],
+    range: readonly [number, number],
+    finest?: TimeUnit,
+  ): PositionScale {
     this.cover(domain[0], domain[1]);
-    return new BrokenTimeScale(domain, range, this);
+    return new BrokenTimeScale(domain, range, this, finest);
   }
 }

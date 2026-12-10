@@ -19,7 +19,7 @@ import {
 } from "../fields/check.ts";
 import { intlWrites, NUMBER_OPTIONS, TIME_OPTIONS } from "../format/intl-options.ts";
 import { formatWriter, formOf } from "../format/patterns.ts";
-import { calendarInterval } from "../guides/ticks.ts";
+import { calendarInterval, checkFinest, finestConflict } from "../guides/ticks.ts";
 import { areaFormError } from "../marks/area.ts";
 import { boxPlotFormError } from "../marks/boxplot-input.ts";
 import { contourFormError } from "../marks/contour-input.ts";
@@ -32,6 +32,7 @@ import { pointSizeForm } from "../marks/point.ts";
 import { REGION_ROOM, regionFormError } from "../marks/region.ts";
 import { ruleFormError, VERTICAL_ROOM } from "../marks/rule.ts";
 import { treeFormError } from "../marks/tree-input.ts";
+import type { AxisType } from "../model/axis.ts";
 import { Bindings } from "../model/bindings.ts";
 import { GUIDE_KIT } from "../model/guides.ts";
 import { panelInteraction } from "../model/panel-interaction.ts";
@@ -1019,19 +1020,33 @@ function noFunction(v: unknown, path: string, instead: string): void {
 }
 
 /**
- * Which ticks an axis of `type` draws: a count, `{ count }`, `{ every,
- * anchor }`, or `{ values }`.
+ * Which ticks an axis of `type` draws: a count, `{ count, finest }`,
+ * `{ every, anchor }`, or `{ values }`.
  */
 function ticks(type: unknown): Check {
   return (v, path) => {
     noFunction(v, path, "give a count, { every }, or { values }");
     if (typeof v === "number") return positive(v, path);
-    if (!isRecord(v)) fail(path, "a count, or an object with count, every, or values", v);
+    if (!isRecord(v)) fail(path, "a count, or an object with count, finest, every, or values", v);
     if ("fiscal" in v && !("every" in v))
       throw refusal(
         `${path}.fiscal`,
-        "fiscal years step ticks through months and years; give every, or drop fiscal",
+        `fiscal years step ticks through months and years; ${"finest" in v ? `drop fiscal, or replace ${"count" in v ? "both count and finest" : "finest"} with every` : "give every, or drop fiscal"}`,
       );
+    if ("finest" in v) {
+      const conflict = finestConflict(v, path);
+      if (conflict) throw refusal(...conflict);
+      return properties(v, path, {
+        count: positive,
+        finest: (finest, at) => {
+          try {
+            checkFinest(finest, type as AxisType | undefined, at);
+          } catch (error) {
+            throw delegated(at, error);
+          }
+        },
+      });
+    }
     if ("count" in v) return checkProperties(v, path, ["count"], { count: positive });
     if ("values" in v)
       return checkProperties(v, path, ["values"], {
@@ -1045,7 +1060,7 @@ function ticks(type: unknown): Check {
           });
         },
       });
-    if (!("every" in v)) fail(path, "an object with count, every, or values", v);
+    if (!("every" in v)) fail(path, "an object with count, finest, every, or values", v);
     const every = v.every;
     const calendar = typeof every === "string" || (isRecord(every) && "unit" in every);
     checkProperties(v, path, ["every"], {

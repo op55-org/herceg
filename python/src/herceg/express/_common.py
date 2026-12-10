@@ -38,7 +38,7 @@ from .._errors import (
     shown,
 )
 from .._fields import Match
-from .._guides import LegendGuide
+from .._guides import LegendGuide, Ticks
 from .._helpers import _chart_of, helper
 from .._marks.common import _colors
 from .._rows import SelectionBinding
@@ -1226,6 +1226,16 @@ def axis_defaults(settings: dict[str, Any], axis: str, **defaults: Any) -> None:
     else:
         unset = {name: value for name, value in defaults.items() if getattr(given, name) is None}
         settings[axis] = dataclasses.replace(given, **unset)
+
+
+def whole_counts(settings: dict[str, Any], axis: str) -> None:
+    """Gives the chart's ``axis``, of counts of rows, ticks no finer than
+    whole numbers, unless its caller's own axis sets ticks or is a log axis
+    (whose ticks follow powers of ten)."""
+    given = settings.get(axis)
+    kind = given.get("type") if isinstance(given, Mapping) else getattr(given, "type", None)
+    if kind != "log":
+        axis_defaults(settings, axis, ticks=Ticks(finest=1))
 
 
 def column_name(chart: Chart | Mapping[str, Any], column: str) -> Any:

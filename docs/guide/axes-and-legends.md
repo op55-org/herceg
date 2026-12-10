@@ -222,6 +222,7 @@ hg.Chart(ranked, x=hg.AxisOptions(order="rows")).bar(x="brand", y="value")
 | `ticks` (Python `hg.Ticks`) | Ticks |
 | --- | --- |
 | `6`, `{ count: 6 }` | About six round values, fewer where their labels would meet under `overlap: "show"` ([below](#automatic-ticks-and-their-labels)) (default: a count from the axis' length). |
+| `{ finest: 1 }`, `{ count: 6, finest: "month" }` | Automatic ticks, none finer than a step or a calendar unit ([below](#how-fine-automatic-ticks-go)). |
 | `{ every: 10, anchor?: 5 }` | One every 10 on a number axis, from `anchor` (0). |
 | `{ every: "6 hours" }`, `{ every: { unit, step? } }` | Calendar steps in the chart's `timeZone` (`"day"`, `"2 weeks"`, `"month"`; millisecond to year), at the same places whatever the view: weeks from a Monday, months within the year. |
 | `{ every: { milliseconds: 21600000 }, anchor? }` | Elapsed time, the same length across daylight saving changes (Python: a `timedelta`). |
@@ -230,14 +231,14 @@ hg.Chart(ranked, x=hg.AxisOptions(order="rows")).bar(x="brand", y="value")
 | `(context) => values` | JavaScript only: from `{ scale, type, domain, pixels, count, timeZone, locale }`. |
 
 - Log axes take a count or values ([below](#log-axes)); category axes label
-  the categories that fit and take neither.
+  the categories that fit and take neither. Neither takes `finest`.
 - Zoomed far out, steps closer than two pixels give way to coarser ones on
   the same boundaries.
 - Ticks inside time-axis breaks are left out.
 
 ### Automatic ticks and their labels
 
-Automatic ticks (no `ticks`, a count, or `{ count }`) take an interval at
+Automatic ticks (no `ticks`, a count, `{ count }`, or `finest`) take an interval at
 which their labels do not meet, judged as `overlap: "hide"` judges them:
 
 - **x labels** stand at least 4 px apart, by their widths with their
@@ -281,6 +282,54 @@ A view of 1.2 seconds on a plot 864 px wide asks for nine ticks: every
 100 ms, 72 px apart, where "05:38:59.400" is about 72 px wide at 12 px. It
 steps every 200 ms instead, 144 px apart.
 
+### How fine automatic ticks go
+
+`finest` keeps automatic ticks off values that mean nothing for the data:
+a count of orders between whole numbers, a monthly total between month
+starts. Automatic ticks still thin where their labels would meet, but only
+to coarser ticks of the same kind.
+
+| `finest` | Ticks | Coarser ticks |
+| --- | --- | --- |
+| A step: `1`, `0.25`, `5` | Multiples of it from 0 | 1, 2, 5, 10, 20, ... times it |
+| A unit: `"day"`, `"month"`, ... | Its starts in the chart's `timeZone` | Steps of it, and of larger units: days, weeks, months, quarters, years |
+| `"week"` | Mondays at midnight | Mondays 2, 5, 10, ... weeks apart, never month starts |
+
+```ts
+x: { ticks: { finest: 1 } }                  // whole numbers: 1 · 2 · 3 · 4 · 5
+x: { ticks: { count: 6, finest: "month" } }  // months, quarters, years
+// Python: hg.AxisOptions(ticks=hg.Ticks(finest=1)),
+//         hg.Ticks(count=6, finest="month")
+// Spec:   { "x": { "ticks": { "finest": 1 } } }
+```
+
+- **Units** are `"millisecond"`, `"second"`, `"minute"`, `"hour"`, `"day"`,
+  `"week"`, `"month"`, and `"year"`, on time axes; steps are numbers above
+  0, on number axes.
+- **Rounded domains** (`nice`) end on the same ticks: quantities from 0.3
+  to 4.3 round to 0–5 by whole numbers, and four month starts to their
+  first and last.
+- **Few or no ticks.** A domain or view between two multiples or two
+  boundaries has no ticks, and one narrower than the step has one at
+  most, never a fraction.
+- **Labels** are written at the interval chosen: months as "Feb 2025 ·
+  Mar · Apr", whatever a finer interval would write.
+- **Everywhere automatic ticks are:** short forms, listed axes, tick layers,
+  and colorbars. A layer's own `ticks` say how fine its ticks go; a layer
+  without `ticks` keeps its axis'.
+- **Breaks.** A tick moved out of a break to the session it opens stands
+  for the day (or month, or year) that begins in the break, so it is kept;
+  a tick moved within a day (an hour moved past a lunch break) is left out
+  where it is not on its unit's boundary.
+- **Refused** with `every`, `values`, or a function, which choose the ticks
+  themselves, and with `anchor` and `fiscal`, which go with `every`; on log
+  axes, whose ticks are powers of ten and their digits, and on category
+  axes. A step on a time axis and a unit on a number axis are refused too.
+- **Defaults** stay as they are: whole numbers and calendar units are
+  never read from the data. Python's `herceg.express` gives the count axes
+  of `histplot` and `ecdfplot(normalize="count")` `finest=1` where they
+  count rows unweighted.
+
 ### Time labels
 
 Without a format, each tick of a time axis is written to the finest
@@ -311,6 +360,10 @@ view does:
   2026" (not "2026", which reads as the whole year), and others "Mar 10,
   2026" or "Mar 10, 2026, 09:30". A lone tick of a yearly axis is its
   year. An empty axis writes nothing.
+- **A lone instant.** A fitted time axis whose marks place one instant
+  shows the hour either side of it, and ticks that instant alone (with a
+  `finest` unit, where it is one of the unit's boundaries). A domain or
+  view set, and `every`, `values`, or a function, plan their own ticks.
 - **Panning and streaming.** The first label in view carries it, so it
   moves to the next tick as ticks scroll out; the others stay as written.
 - **Neighbours.** Automatic ticks fit their labels as written plain.

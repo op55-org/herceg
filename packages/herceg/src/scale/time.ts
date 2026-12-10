@@ -27,6 +27,9 @@ const WEEK = 7 * DAY;
 const MONTH = 30 * DAY;
 const YEAR = 365 * DAY;
 
+/** A Monday, 1970-01-05, which steps of weeks count from. */
+const MONDAY = 4 * DAY;
+
 const UNIT_MS: Record<TimeUnit, number> = {
   millisecond: 1,
   second: SECOND,
@@ -71,16 +74,30 @@ const INTERVALS: TimeInterval[] = LADDER.map(([unit, step]) => ({
   duration: UNIT_MS[unit] * step,
 }));
 
-/** The calendar interval that gives about `count` ticks across `span` ms. */
-export function chooseInterval(span: number, count: number): TimeInterval {
+/**
+ * The calendar interval that gives about `count` ticks across `span` ms;
+ * with a unit `finest` (`TicksSpec.finest`), one on its boundaries: none
+ * finer, and of weeks, which months and years do not start on, 1, 2, 5,
+ * 10, ... of them.
+ */
+export function chooseInterval(span: number, count: number, finest?: TimeUnit): TimeInterval {
   const target = span / Math.max(1, count);
-  if (target < SECOND) {
+  if (finest === "week") {
+    const step = Math.max(1, tickStep(0, span / WEEK, count));
+    return { unit: "week", step, duration: step * WEEK };
+  }
+  const floor = finest ? UNIT_MS[finest] : 0;
+  if (target < SECOND && floor < SECOND) {
     const step = Math.max(1, tickStep(0, span, count));
     return { unit: "millisecond", step, duration: step };
   }
   for (let i = 0; i < INTERVALS.length - 1; i++) {
     const interval = INTERVALS[i]!;
-    if (target < Math.sqrt(interval.duration * INTERVALS[i + 1]!.duration)) return interval;
+    if (
+      interval.duration >= floor &&
+      target < Math.sqrt(interval.duration * INTERVALS[i + 1]!.duration)
+    )
+      return interval;
   }
   // Multi-year spans: 1, 2, 5, 10, 20, ... years.
   const step = Math.max(1, tickStep(0, span / YEAR, count));
@@ -107,9 +124,11 @@ function floorWall(wall: number, interval: TimeInterval): number {
     return Date.UTC(year, month, dayOfMonth - ((dayOfMonth - 1) % step));
   }
   if (unit === "week") {
-    // Weeks start on Monday.
-    const dayOfMonth = date.getUTCDate() - ((date.getUTCDay() + 6) % 7);
-    return Date.UTC(year, month, dayOfMonth);
+    // Weeks start on Monday, and steps of them count from one, so they stay
+    // where they are as a view pans.
+    const monday = Date.UTC(year, month, date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+    const size = step * WEEK;
+    return MONDAY + Math.floor((monday - MONDAY) / size) * size;
   }
   if (unit === "month") return Date.UTC(year, month - (month % step), 1);
   return Date.UTC(year - (year % step), 0, 1);
@@ -247,31 +266,40 @@ export class TimeScale extends LinearScale implements CalendarScale {
   override readonly type = "time" as const;
 
   readonly zone: TimeZone;
+  /** The finest unit its ticks take (`TicksSpec.finest`). */
+  readonly #finest: TimeUnit | undefined;
 
   constructor(
     domain: readonly [number, number],
     range: readonly [number, number],
     zone: TimeZone = "local",
+    finest?: TimeUnit,
   ) {
     super(domain, range);
     this.zone = zone;
+    this.#finest = finest;
   }
 
   interval(count: number): TimeInterval {
-    return chooseInterval(Math.abs(this.domain[1] - this.domain[0]), count);
+    return chooseInterval(Math.abs(this.domain[1] - this.domain[0]), count, this.#finest);
   }
 
   override ticks(count: number): number[] {
-    return timeTicks(this.domain[0], this.domain[1], this.interval(count), this.zone);
+    const [a, b] = this.domain;
+    // One instant (a lone one) ticks itself, between whole milliseconds too,
+    // unless a finest unit says which instants are ticks.
+    if (a === b && !this.#finest) return [a];
+    return timeTicks(a, b, this.interval(count), this.zone);
   }
 }
 
 /**
  * Extends a time domain to boundaries of the tick interval for `span`
  * milliseconds (by default the domain's; on an axis with breaks, the time it
- * shows). A domain of a millisecond or less is one instant, padded for what
- * a mark draws there (a lone bar's width): it is kept, since rounding it to
- * whole milliseconds would tick the instants either side.
+ * shows), no finer than `finest`. A domain of a millisecond or less is one
+ * instant, padded for what a mark draws there (a lone bar's width): it is
+ * kept, since rounding it to whole milliseconds would tick the instants
+ * either side.
  */
 export function niceTimeDomain(
   start: number,
@@ -279,9 +307,10 @@ export function niceTimeDomain(
   count: number,
   zone: TimeZone,
   span = stop - start,
+  finest?: TimeUnit,
 ): [number, number] {
   if (!(stop - start > 1)) return [start, stop];
-  const interval = chooseInterval(span, count);
+  const interval = chooseInterval(span, count, finest);
   const lo = fromWall(zone, floorWall(toWall(zone, start), interval));
   let hiWall = floorWall(toWall(zone, stop), interval);
   if (fromWall(zone, hiWall) < stop) hiWall = addWall(hiWall, interval, 1);
