@@ -12,6 +12,13 @@ release may change.
 
 ## Unreleased
 
+- Automatic ticks take a floor, `ticks: { finest }`: a step on number axes
+  (`1` for whole numbers) or a calendar unit on time axes (`"month"`),
+  thinned on it where labels would meet, on axes, tick layers, and
+  colorbars (Python `hg.Ticks(finest=1)`). `herceg.express` gives
+  unweighted count axes of `histplot` and `ecdfplot` `finest=1`.
+- A fitted time axis whose marks place one instant ticks that instant
+  alone ("Jan 2025"), not the hour either side.
 - Legends beside the whole chart accept opt-in `maxShare` (Python
   `max_share`): omit their drawing and track when full depth, gap, and offset
   exceed that share of the chart's remaining height or width before their
@@ -22,7 +29,6 @@ release may change.
   Surviving buttons retain focus, and
   omitted focused buttons return focus to the chart. Available on chart options
   and legend guides in TypeScript, the spec, Python, React, Vue, and Svelte.
-
 - SVG `report: "items"` returns other marks' items when a mark cannot be
   listed, naming it per panel in `unlisted` with a reason. Crowded bars,
   pixel-sampled points, GPU clouds, and unsupported mark representations

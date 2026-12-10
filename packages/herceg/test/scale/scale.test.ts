@@ -38,6 +38,50 @@ describe("linear ticks", () => {
     expect(linearTicks(0, 3e-9, 3)).toEqual([0, 1e-9, 2e-9, 3e-9]);
   });
 
+  it("keeps the quantum when multiplying a coarser step overflows", () => {
+    expect(tickStep(0, 1.3e308, 1, 4e307)).toBe(4e307);
+    expect(linearTicks(0, 1.3e308, 1, 4e307)).toEqual([0, 4e307, 8e307, 1.2e308]);
+    expect(linearTicks(1.3e308, 0, 1, 4e307)).toEqual([0, 4e307, 8e307, 1.2e308]);
+    expect(linearTicks(-1.3e308, 0, 1, 4e307)).toEqual([-1.2e308, -8e307, -4e307, 0]);
+    expect(linearTicks(0, 1.7e308, 1, 1e308)).toEqual([0, 1e308]);
+    expect(linearTicks(1.1e308, 1.3e308, 1, 1e308)).toEqual([]);
+    expect(niceDomain(0, 1.3e308, 1, 4e307)).toEqual([0, 1.6e308]);
+  });
+
+  it("preserves safe integer products and the quantum's significant digits", () => {
+    for (const q of [1234567890123456, 0.1234567890123456]) {
+      expect(linearTicks(0, q, 5, q)).toEqual([0, q]);
+      expect(linearTicks(q, 0, 5, q)).toEqual([0, q]);
+      expect(linearTicks(-q, 0, 5, q)).toEqual([-q, 0]);
+      expect(niceDomain(q, 2 * q, 5, q)).toEqual([q, 2 * q]);
+      expect(niceDomain(2 * q, q, 5, q)).toEqual([2 * q, q]);
+      expect(niceDomain(-2 * q, -q, 5, q)).toEqual([-2 * q, -q]);
+    }
+    // Multiplication can need more significant digits than the quantum.
+    expect(linearTicks(11, 12, 5, 1.23456789012345)).toEqual([11.11111101111105]);
+  });
+
+  it("cleans decimal multiplication noise, including coarsened steps", () => {
+    expect(linearTicks(0, 0.3, 5, 0.1)).toEqual([0, 0.1, 0.2, 0.3]);
+    expect(linearTicks(0, 1.4, 4, 0.07)).toEqual([0, 0.35, 0.7, 1.05, 1.4]);
+    expect(niceDomain(0.3, 0.9, 10, 0.1)).toEqual([0.3, 0.9]);
+  });
+
+  it("keeps ticks inside the domain and rounds nice domains outward near a multiple", () => {
+    const lo = 0.3 - 1e-12;
+    const hi = 0.9 + 1e-12;
+    expect(linearTicks(0.3 + 1e-12, 0.9 - 1e-12, 10, 0.1)).toEqual([0.4, 0.5, 0.6, 0.7, 0.8]);
+    expect(niceDomain(lo, hi, 10, 0.1)).toEqual([0.2, 1]);
+    expect(niceDomain(hi, lo, 10, 0.1)).toEqual([1, 0.2]);
+  });
+
+  it("keeps a domain whose multiples of the step no double holds as it was", () => {
+    // 7e15 / 0.07 is past the safe integers: no multiple there can be told apart.
+    expect(niceDomain(7000000000000001, 7000000000000003, 5, 0.07)).toEqual([
+      7000000000000001, 7000000000000003,
+    ]);
+  });
+
   it("labels a zero tick without a minus sign", () => {
     // Math.ceil(-0.25) is -0, so ticks across zero can start at negative zero.
     const ticks = linearTicks(-0.5, 21.5, 10);

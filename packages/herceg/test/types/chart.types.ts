@@ -117,6 +117,19 @@ axis({ scale: "x", ticks: { count: 4, fiscal } });
 // @ts-expect-error nor ticks by values
 axis({ scale: "x", ticks: { values: [0, 1], fiscal } });
 
+// How fine automatic ticks go: a step or a calendar unit, alone or with a count.
+axis({ scale: "x", ticks: { finest: 1 } });
+axis({ scale: "x", ticks: { count: 6, finest: "month" } });
+colorbar({ ticks: { finest: 0.5 } });
+// @ts-expect-error a unit is singular
+axis({ scale: "x", ticks: { finest: "months" } });
+// @ts-expect-error every chooses the ticks itself
+axis({ scale: "x", ticks: { every: 2, finest: 1 } });
+// @ts-expect-error and so do values
+axis({ scale: "x", ticks: { values: [0, 1], finest: 1 } });
+// @ts-expect-error anchor starts every's steps
+axis({ scale: "x", ticks: { finest: 1, anchor: 0.5 } });
+
 // End labels: an axis' labels and its layers' take `ends`; a colorbar's do not.
 axis({ scale: "x", labels: { ends: "hide" }, layers: [{ id: "days", labels: { ends: "room" } }] });
 // @ts-expect-error an end policy the axis does not know

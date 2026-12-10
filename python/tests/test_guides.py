@@ -162,6 +162,121 @@ def test_ticks_and_formats_refuse_what_they_cannot_say_in_python_names():
         hg.Chart(WEEK, y=hg.AxisOptions(format=lambda v: str(v))).line(x="t", y="v").to_spec()
 
 
+def axis_labels(chart: hg.Chart) -> list[str]:
+    """The x axis' labels of a chart's SVG: the texts centered under their ticks."""
+    root = ET.fromstring(chart.to_svg())
+    return [
+        text.text or ""
+        for text in root.iter("{http://www.w3.org/2000/svg}text")
+        if text.get("text-anchor") == "middle" and text.get("dominant-baseline") == "hanging"
+    ]
+
+
+@pytest.mark.contract("ticks.finest.step.python")
+def test_ticks_no_finer_than_a_step_are_an_object_and_tick_whole_numbers():
+    assert hg.Ticks(finest=1)._spec() == {"finest": 1}
+    # With a count too, never collapsed to the count alone.
+    assert hg.Ticks(count=6, finest=0.5)._spec() == {"count": 6, "finest": 0.5}
+    # Novi's quantities 1 to 5 tick halves by themselves.
+    data = {"q": [1, 2, 3, 4, 5], "v": [3, 5, 4, 6, 2]}
+
+    def labels(x: hg.AxisOptions) -> list[str]:
+        return axis_labels(hg.Chart(data, width=640, height=300, x=x).point(x="q", y="v"))
+
+    assert labels(hg.AxisOptions()) == [
+        "1.0",
+        "1.5",
+        "2.0",
+        "2.5",
+        "3.0",
+        "3.5",
+        "4.0",
+        "4.5",
+        "5.0",
+    ]
+    assert labels(hg.AxisOptions(ticks=hg.Ticks(finest=1))) == ["1", "2", "3", "4", "5"]
+    assert labels(hg.AxisOptions(ticks={"finest": 1})) == ["1", "2", "3", "4", "5"]
+
+
+@pytest.mark.contract("ticks.finest.unit.python")
+def test_ticks_no_finer_than_a_calendar_unit_tick_and_thin_on_it():
+    four = {"at": [dt.datetime(2025, 2 + i, 1) for i in range(4)], "v": [1, 2, 3, 4]}
+    monthly = hg.AxisOptions(ticks=hg.Ticks(finest="month"))
+    chart = hg.Chart(four, width=900, height=300, time_zone="UTC", x=monthly).line(x="at", y="v")
+    assert spec_of(chart)["x"] == {"ticks": {"finest": "month"}}
+    assert axis_labels(chart) == ["Feb 2025", "Mar", "Apr", "May"]
+    # Thirty-five months on a phone: every year.
+    many = {
+        "at": [dt.datetime(2025 + i // 12, 1 + i % 12, 1) for i in range(35)],
+        "v": list(range(35)),
+    }
+    phone = hg.Chart(many, width=320, height=300, time_zone="UTC", x=monthly).line(x="at", y="v")
+    assert axis_labels(phone) == ["2025", "2026", "2027"]
+
+
+def test_ticks_no_finer_than_finest_refuse_what_they_cannot_say_in_python_names():
+    units = '"millisecond", "second", "minute", "hour", "day", "week", "month", or "year"'
+    correction = f"give a positive finite step, or one of {units}"
+    for options, message in [
+        ({"every": 2, "finest": 1}, "Ticks finest: every chooses the ticks, and finest limits"),
+        ({"values": [1], "finest": 1}, "Ticks finest: values chooses the ticks, and finest"),
+        (
+            {"finest": 1, "anchor": 2},
+            "Ticks anchor: starts the steps of every; drop anchor, or replace finest with every",
+        ),
+        (
+            {"finest": "month", "fiscal": hg.Fiscal(start=7)},
+            "Ticks fiscal: fiscal years step through time, by calendar months or years; "
+            'drop fiscal, or replace finest with every="3 months"',
+        ),
+        (
+            {"finest": "months"},
+            f'Ticks finest: "months" is not a step above 0 or a time unit; {correction}',
+        ),
+        ({"finest": 0}, f"Ticks finest: 0 is not a step above 0 or a time unit; {correction}"),
+        (
+            {"finest": True},
+            f"Ticks finest: True is not a step above 0 or a time unit; {correction}",
+        ),
+    ]:
+        with pytest.raises(hg.ChartError, match=re.escape(message)):
+            hg.Ticks(**options)
+    # What only the axis' type decides is refused as the chart is drawn.
+    log = hg.Chart(WEEK, y=hg.AxisOptions(type="log", ticks=hg.Ticks(finest=1))).line(x="t", y="v")
+    with pytest.raises(hg.ChartError, match="y.ticks.finest: a log axis ticks at powers of ten"):
+        log.to_svg()
+    timed = hg.Chart(WEEK, x=hg.AxisOptions(ticks=hg.Ticks(finest=1))).line(x="t", y="v")
+    with pytest.raises(hg.ChartError, match="x.ticks.finest: a time axis ticks on calendar"):
+        timed.to_svg()
+
+
+def test_a_calendar_finest_offers_only_to_drop_the_anchor():
+    with pytest.raises(
+        hg.ChartError, match=r"Ticks anchor: starts the steps of every; drop anchor$"
+    ):
+        hg.Ticks(count=6, finest="month", anchor=dt.datetime(2025, 1, 1))
+
+
+@pytest.mark.parametrize(
+    "options, setting, corrected",
+    [
+        ({"count": 6, "finest": 1, "anchor": 2}, "anchor", {"every": 1, "anchor": 2}),
+        (
+            {"count": 6, "finest": "month", "fiscal": hg.Fiscal(start=7)},
+            "fiscal",
+            {"every": "3 months", "fiscal": hg.Fiscal(start=7)},
+        ),
+    ],
+)
+def test_finest_corrections_replace_count_too(options, setting, corrected):
+    message = f"drop {setting}, or replace both count and finest with every"
+    if setting == "fiscal":
+        message += '="3 months"'
+    with pytest.raises(hg.ChartError, match=re.escape(message)):
+        hg.Ticks(**options)
+    assert "every" in hg.Ticks(**corrected)._spec()
+
+
 @pytest.mark.contract("format.fiscal.python")
 def test_fiscal_years_write_quarters_and_step_ticks_in_both_namings():
     days = [dt.datetime(2025, 1, 1) + dt.timedelta(days=i) for i in range(730)]

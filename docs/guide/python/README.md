@@ -119,6 +119,7 @@ ys}`.
 | `fig.legend(ncol=3, loc="lower center")` | `legend=hg.LegendOptions(columns=3, place=hg.Place(side="bottom", align="center"))` |
 | `fig.colorbar(m, label="°C")` | `guides=[hg.colorbar(title="°C")]` |
 | `HourLocator(interval=6)`, `MultipleLocator(10)` | `hg.AxisOptions(ticks=hg.Ticks(every="6 hours"))`, `hg.Ticks(every=10)` |
+| `MaxNLocator(integer=True)` | `hg.AxisOptions(ticks=hg.Ticks(finest=1))`; on time axes `hg.Ticks(finest="month")` keeps automatic ticks on month starts ([How fine automatic ticks go](../axes-and-legends.md#how-fine-automatic-ticks-go)) |
 | `DateFormatter("%H:%M")`, `StrMethodFormatter("{x:,.2f}")` | `hg.Format(time="%H:%M")`, `hg.Format(number=",.2f")` |
 | `ConciseDateFormatter` (its offset) | Time axes' default labels: the first says its year and day, as "Mar 10, 2024, 09:00 · 10:00 · 11:00" ([Time labels](../axes-and-legends.md#time-labels)); `hg.TickLabels(context=False)` leaves it plain |
 | `MaxNLocator(prune="both")` | `guides=[hg.axis("x", labels=hg.TickLabels(ends="hide"))]`: end labels crossing the chart's edge are left out with their tick marks, their grid lines kept |

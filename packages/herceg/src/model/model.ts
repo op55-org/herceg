@@ -113,6 +113,7 @@ import {
   type AxisType,
   type LabelsMeet,
   labelsMeet,
+  loneInstant,
   niceAxisDomain,
   planAxis,
   planBandAxis,
@@ -2191,6 +2192,8 @@ export class ChartModel {
     const xHas: boolean[] = [];
     const xDomains: [number, number][] = [];
     const xSources: RangeSource[] = [];
+    // Where fitted ticks go when the marks place one instant (`loneInstant`).
+    const xLone: ([number, number] | undefined)[] = [];
     xContexts.forEach(({ type, spec }, h) => {
       // y extents read band axes' every category.
       xDomains[h] = [-Infinity, Infinity];
@@ -2219,6 +2222,7 @@ export class ChartModel {
       );
       if (breaks) xDomains[h] = breaks.showing(xDomains[h]!, !view && ends !== undefined);
       xSources[h] = shown?.x ? "drawn" : view || ends ? "set" : "fit";
+      if (!view && !ends) xLone[h] = loneInstant(dataX, type);
     });
     // What y extents read: marks' series within an x scale's domain or view.
     const part = (among: readonly MarkSeries[], h: number): YPart => {
@@ -2401,7 +2405,12 @@ export class ChartModel {
             const extent = groups || !fixed ? this.#yData(parts, own, spec) : undefined;
             if (groups && !extent) empty.add(g);
             const base = usableDomain(fixed ?? extent, own);
-            const ticks = shown?.ticks?.[axis];
+            // Where its ticks go: a change of view playing says; else a lone instant fitted.
+            const ticks = playing
+              ? shown?.ticks?.[axis]
+              : fixed
+                ? undefined
+                : loneInstant(extent, own);
             plans[g] = planValueAxis(contexts[g]!, base, among, source, heightOf(g), ticks);
           });
           // Every panel's plan: its group's moved to its row. A row of another
@@ -2553,7 +2562,7 @@ export class ChartModel {
         const context = xContexts[h]!;
         return context.type === "band"
           ? planBandAxis(bandsOf("x", i), [0, pixels], 0, 0)
-          : planAxis(context, xDomains[h]!, [0, pixels], xTicks(context, pixels));
+          : planAxis(context, xDomains[h]!, [0, pixels], xTicks(context, pixels), xLone[h]);
       },
     });
     /**
@@ -2729,7 +2738,9 @@ export class ChartModel {
      * their ticks on the rounded values, then widened by the padding given
      * or by `clear`, for what marks draw past their values, and run from
      * high to low where `marks` ask (`Mark.descends`). Ranges drawn already
-     * have their padding, and say what their ticks were chosen in (`within`).
+     * have their padding, and say what their ticks were chosen in (`within`);
+     * a fitted range's `within` is the instant its marks place where they
+     * place one (`loneInstant`), and none otherwise.
      */
     const planRange = (
       context: AxisContext,
@@ -2752,14 +2763,19 @@ export class ChartModel {
           : source !== "fit"
             ? base
             : clear(rounded);
-      // Ticks go inside the padding: of a range drawn already, where they were.
-      const ticksIn = !padding
-        ? nice
-          ? rounded
-          : domain
-        : source === "drawn"
-          ? (within ?? padding.unpad(base, pixels))
-          : rounded;
+      // Only a fitted lone instant overrides the usual range. Drawn
+      // ranges keep their inner ticks with explicit padding; otherwise
+      // they tick the whole displayed domain, including glyph clearance.
+      const ticksIn =
+        source === "fit" && within
+          ? within
+          : !padding
+            ? nice
+              ? rounded
+              : domain
+            : source === "drawn"
+              ? (within ?? padding.unpad(base, pixels))
+              : rounded;
       const down = source === "fit" && descends(marks, axis);
       const turn = (d: readonly [number, number]) => (down ? ([d[1], d[0]] as const) : d);
       const plan = planAxis(context, turn(domain), range, count, turn(ticksIn));
@@ -2947,7 +2963,9 @@ export class ChartModel {
       groupWidths = groupWidths.map((w) => (w < Infinity ? w : widths[0]!));
       // A change of view playing says where its ticks are.
       const ticks = shown?.ticks?.x ?? undefined;
-      xPlans = xContexts.map((_, h) => planX(groupWidths[h]!, h, undefined, undefined, ticks));
+      xPlans = xContexts.map((_, h) =>
+        planX(groupWidths[h]!, h, undefined, undefined, ticks ?? xLone[h]),
+      );
       ends.clear();
     };
     /**

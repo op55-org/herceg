@@ -45,6 +45,7 @@ from ._common import (
     variables_of,
     weight_column,
     weights_of,
+    whole_counts,
 )
 from ._forward import Outputs, carry, keys_of, mark_options
 from ._numerics import Normalize
@@ -400,8 +401,12 @@ def histplot(
         tables["kde"] = readable(kde_table)
     sentence += dropped_sentence(dropped, [name, *variables], series_order is not None)
     x_label, y_label = (name, measured) if is_x else (measured, name)
+    settings: dict[str, Any] = dict(options)
+    # Rows counted, unweighted, are whole numbers; shares of a bin are not.
+    if normalize == "count" and weight is None and arranged != "fill":
+        whole_counts(settings, "y_axis" if is_x else "x_axis")
     chart = make_chart(
-        table, options, sentence=sentence, palette=palette, x_label=x_label, y_label=y_label
+        table, settings, sentence=sentence, palette=palette, x_label=x_label, y_label=y_label
     )
     chart.histogram(
         name if is_x else None,
@@ -781,9 +786,13 @@ def ecdfplot(
         + dropped_sentence(dropped, [name, weight, *variables], series_order is not None)
     )
     is_x = axis == "x"
+    settings: dict[str, Any] = dict(options)
+    # Rows counted, unweighted, are whole numbers.
+    if normalize == "count" and weight is None:
+        whole_counts(settings, "y_axis" if is_x else "x_axis")
     chart = make_chart(
         table,
-        options,
+        settings,
         sentence=sentence,
         palette=palette,
         x_label=name if is_x else share,

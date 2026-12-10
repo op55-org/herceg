@@ -237,7 +237,14 @@ the model's `lacks` adds state only the compiler's legends read
   plots, label ends, `fits`, each panel's axes), and `legends`.
 - **Ticks** (`guides/ticks.ts`) are counts, steps (numbers from an anchor;
   calendar steps at the same places whatever the view; elapsed
-  milliseconds), values, or functions. Steps closer than two pixels give way
+  milliseconds), values, or functions. How fine automatic ticks go
+  (`finest`) is checked there and carried on the axis context to the
+  scales (`createScale`): `LinearScale` steps by round multiples of its
+  step, `TimeScale` and `BrokenTimeScale` choose intervals on its unit's
+  boundaries (`chooseInterval`), and rounded domains end on the same
+  steps, so every plan, retry, and layer keeps to it. A fitted time axis
+  of one instant plans its automatic ticks within that instant
+  (`loneInstant`), its domain the hour either side. Steps closer than two pixels give way
   to coarser ones on the same boundaries, generated directly, so work
   follows ticks drawn. Formats are Intl options, patterns
   (`format/patterns.ts`: d3-format and strftime subsets, compiled once), or

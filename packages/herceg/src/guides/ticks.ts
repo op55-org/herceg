@@ -114,13 +114,96 @@ export function tickPlanner(
 export function stepsFiscal(ticks: Ticks | undefined, path: string): void {
   if (typeof ticks === "object" && ticks.fiscal !== undefined && !("every" in ticks))
     throw new Error(
-      `${path}.fiscal: fiscal years step ticks through months and years; give every, or drop fiscal`,
+      `${path}.fiscal: fiscal years step ticks through months and years; ${"finest" in ticks ? `drop fiscal, or replace ${"count" in ticks ? "both count and finest" : "finest"} with every` : "give every, or drop fiscal"}`,
     );
 }
 
 /** How many ticks `ticks` asks for, when it is a count. */
 export function countOf(ticks: Ticks | undefined): number | undefined {
   return typeof ticks === "number" ? ticks : ticks && "count" in ticks ? ticks.count : undefined;
+}
+
+/** Whether `ticks` chooses the ticks itself (every, values, a function), not automatic ones. */
+export function chosenTicks(ticks: Ticks | undefined): boolean {
+  return (
+    ticks !== undefined && typeof ticks !== "number" && !("count" in ticks) && !("finest" in ticks)
+  );
+}
+
+/**
+ * How fine `ticks` lets automatic ticks go (`TicksSpec.finest`) on an axis
+ * of `type`, checked; `path` names the ticks.
+ */
+export function finestOf(
+  ticks: Ticks | undefined,
+  type: AxisType,
+  path: string,
+): number | TimeUnit | undefined {
+  const finest = (ticks as { finest?: number | TimeUnit } | undefined)?.finest;
+  if (finest === undefined) return undefined;
+  const conflict = finestConflict(ticks as object, path);
+  if (conflict) throw new Error(`${conflict[0]}: ${conflict[1]}`);
+  checkFinest(finest, type, `${path}.finest`);
+  return finest;
+}
+
+/**
+ * Where and why `finest` cannot go with the rest of `ticks` (at `path`):
+ * beside ticks the settings choose (every, values, a function), and with
+ * the anchor that starts every's steps; undefined where it can.
+ */
+export function finestConflict(ticks: object, path: string): [string, string] | undefined {
+  const chosen =
+    typeof ticks === "function"
+      ? "a function"
+      : "every" in ticks
+        ? "every"
+        : "values" in ticks
+          ? "values"
+          : undefined;
+  if (chosen)
+    return [
+      `${path}.finest`,
+      `${chosen} chooses the ticks, and finest limits automatic ones; drop one of them`,
+    ];
+  if ("anchor" in ticks)
+    return [
+      `${path}.anchor`,
+      // Calendar steps start at calendar boundaries, so a unit's every takes no anchor either.
+      `anchor starts every's steps, and finest's ticks are its multiples from 0; drop anchor${typeof (ticks as { finest?: unknown }).finest === "string" ? "" : `, or replace ${"count" in ticks ? "both count and finest" : "finest"} with every`}`,
+    ];
+  return undefined;
+}
+
+/**
+ * Refuses a `finest` (at `path`) that an axis of `type` (any, where it is
+ * not known yet) cannot keep to: a step above 0 on number axes, a calendar
+ * unit on time axes, and none on log and category axes, whose ticks follow
+ * powers of ten and categories.
+ */
+export function checkFinest(finest: unknown, type: AxisType | undefined, path: string): void {
+  if (type === "log" || type === "band")
+    throw new Error(
+      `${path}: ${type === "log" ? "a log axis ticks at powers of ten and their digits" : "a category axis labels the categories that fit"}; drop finest`,
+    );
+  const unit = typeof finest === "string" && UNITS.includes(finest as TimeUnit);
+  if (!unit && !(typeof finest === "number" && finest > 0 && Number.isFinite(finest))) {
+    const correction =
+      type === "linear"
+        ? "a positive finite step"
+        : `${type === "time" ? "" : "a positive finite step, or "}one of ${UNITS.map((u) => `"${u}"`).join(", ")}`;
+    throw new Error(
+      `${path}: ${typeof finest === "string" ? JSON.stringify(finest) : String(finest)} is not a step above 0 or a time unit; give ${correction}`,
+    );
+  }
+  if (type === "time" && !unit)
+    throw new Error(
+      `${path}: a time axis ticks on calendar boundaries; give a unit such as "day" or "month"`,
+    );
+  if (type === "linear" && unit)
+    throw new Error(
+      `${path}: ${JSON.stringify(finest)} is a unit of time, and a number axis steps by numbers; give a step such as 1`,
+    );
 }
 
 /**
@@ -243,7 +326,7 @@ type Generate = ((ticker: PositionScale, count: number) => number[]) & {
   regular?: boolean;
 };
 
-/** How ticks are generated; undefined for automatic ticks (a count, or none). */
+/** How ticks are generated; undefined for automatic ticks (a count, a finest, or none). */
 function generator(
   kit: GuideKit,
   ticks: Ticks | undefined,
@@ -252,7 +335,9 @@ function generator(
   path: string,
 ): Generate | undefined {
   stepsFiscal(ticks, path);
-  if (ticks === undefined || typeof ticks === "number" || "count" in ticks) return undefined;
+  // Automatic ticks, as `chosenTicks` tells them apart.
+  if (ticks === undefined || typeof ticks === "number" || "count" in ticks || "finest" in ticks)
+    return undefined;
   const { type, zone, locale, breaks } = context;
   const kind = type === "band" ? "linear" : type;
   if (typeof ticks === "function")

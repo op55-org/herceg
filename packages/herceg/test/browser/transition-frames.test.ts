@@ -5,6 +5,7 @@
 
 import "./interactive.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import { lastFrameTime } from "../../src/dom/scheduler.ts";
@@ -13,6 +14,7 @@ import { ViewAnimation } from "../../src/dom/transition.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { custom } from "../../src/marks/custom.ts";
 import { line } from "../../src/marks/line.ts";
+import { point } from "../../src/marks/point.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { modelOf } from "./helpers.ts";
 
@@ -414,5 +416,47 @@ describe("view transitions judged by their own frames", () => {
     expect(x(chart)).not.toEqual([20_000, 40_000]);
     tick();
     expect(x(chart)).toEqual([20_000, 40_000]);
+  });
+});
+
+describe("ticks during a playing view", () => {
+  it.each([false, true])("keeps the finest steps, time axis: %s", async (temporal) => {
+    const at = Array.from({ length: 5 }, (_, i) => Date.UTC(2025, i));
+    const chart = await mount({
+      animation: { duration: 300, easing: "linear" },
+      locale: "en-US",
+      timeZone: "UTC",
+      x: { nice: true, ticks: { count: 20, finest: temporal ? "month" : 2 } },
+      y: { ticks: { count: 20, finest: 2 } },
+      marks: [
+        point(table({ x: temporal ? time(at) : [0, 2, 4, 6, 8], y: [0, 2, 4, 6, 8] }), {
+          x: "x",
+          y: "y",
+        }),
+      ],
+    });
+    await controlTime();
+    charge(chart, { build: 1, paint: 1 });
+    const target = temporal ? [Date.UTC(2025, 0, 15), Date.UTC(2025, 2, 15)] : [0.5, 3.5];
+    chart.setViewport({ x: target as [number, number], y: [0.5, 3.5] });
+    const starts: number[] = [];
+    for (let frame = 0; frame < 6; frame++) {
+      tick(32);
+      const { x, y } = modelOf(chart).panels()[0]!.plans;
+      starts.push(x.scale.domain[0]!);
+      expect(x.ticks.length).toBeGreaterThan(0);
+      expect(y.ticks.length).toBeGreaterThan(0);
+      for (const value of x.ticks) {
+        if (temporal) {
+          const date = new Date(value);
+          expect([date.getUTCDate(), date.getUTCHours(), date.getUTCMinutes()]).toEqual([1, 0, 0]);
+        } else expect(Math.abs(value % 2)).toBe(0);
+      }
+      for (const value of y.ticks) expect(Math.abs(value % 2)).toBe(0);
+    }
+    expect(new Set(starts).size).toBe(6);
+    expect(starts.at(-1)).toBeLessThan(target[0]!);
+    tick(400);
+    expect(modelOf(chart).panels()[0]!.x.domain).toEqual(target);
   });
 });

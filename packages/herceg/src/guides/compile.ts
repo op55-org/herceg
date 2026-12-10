@@ -20,7 +20,7 @@ import type { AxisOptions, Format } from "./options.ts";
 import { axisPadding } from "./padding.ts";
 import { type PaintPlan, planPanels } from "./paint.ts";
 import { ownScales } from "./positions.ts";
-import { countOf, type LabelPolicy, stepsFiscal, tickPlanner, writer } from "./ticks.ts";
+import { countOf, finestOf, type LabelPolicy, stepsFiscal, tickPlanner, writer } from "./ticks.ts";
 
 /**
  * Checks what scales, axes, and guides ask, as the validator checks a
@@ -274,9 +274,6 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
       });
     }
     const { ticks, format, tooltipFormat } = spec;
-    // The model reads a count of ticks; the compiler plans the other forms.
-    const count = countOf(ticks);
-    const plannedTicks = ticks !== undefined && count === undefined;
     const plannedFormat = planned(format);
     const plannedValue = planned(tooltipFormat) || (tooltipFormat === undefined && plannedFormat);
     // With field displays, the axis' own tooltipFormat is marked as its own.
@@ -298,6 +295,10 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
       `chart ${paths.get(value as object) ?? `${scale}.${fallback}`}`;
     // A count and Intl options, which the model plans and writes, have no fiscal year either.
     stepsFiscal(ticks, at(ticks, "ticks"));
+    // The model reads a count of ticks and how fine they go; the compiler plans the other forms.
+    const count = countOf(ticks);
+    const finest = finestOf(ticks, context.type, at(ticks, "ticks"));
+    const plannedTicks = ticks !== undefined && count === undefined && finest === undefined;
     for (const [shown, name] of [
       [format, "format"],
       [tooltipFormat, "tooltipFormat"],
@@ -348,6 +349,8 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
       plan,
       formatValue,
       padding,
+      finest,
+      chosen: plannedTicks,
     };
   };
   const plans = new Map<string, PaintPlan>();

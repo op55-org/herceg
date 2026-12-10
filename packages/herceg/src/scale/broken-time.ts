@@ -11,6 +11,7 @@ import {
   floorTime,
   type TickContext,
   type TimeInterval,
+  type TimeUnit,
   timeTicks,
 } from "./time.ts";
 
@@ -43,6 +44,8 @@ export class BrokenTimeScale implements CalendarScale {
   readonly domain: readonly [number, number];
   readonly range: readonly [number, number];
   readonly breaks: Calendar;
+  /** The finest unit its ticks take (`TicksSpec.finest`). */
+  readonly #finest: TimeUnit | undefined;
   readonly #origin: number;
   readonly #offset: number;
   readonly #factor: number;
@@ -55,10 +58,12 @@ export class BrokenTimeScale implements CalendarScale {
     domain: readonly [number, number],
     range: readonly [number, number],
     breaks: Calendar,
+    finest?: TimeUnit,
   ) {
     this.domain = domain;
     this.range = range;
     this.breaks = breaks;
+    this.#finest = finest;
     // The linear part, over positions, measured from the domain's start as LinearScale does.
     const shown = new LinearScale([breaks.collapse(domain[0]), breaks.collapse(domain[1])], range);
     this.#origin = shown.origin;
@@ -116,8 +121,9 @@ export class BrokenTimeScale implements CalendarScale {
    * a week of sessions gets hours rather than days. Calendar ticks inside a
    * break move to its end, where the session after it opens, labeled by the
    * day, month, or year that changes across the break; regular ticks too
-   * close to a moved one give way. When breaks keep moving ticks (many
-   * short sessions), coarser intervals are tried.
+   * close to a moved one give way. With a finest unit, a tick moved within
+   * a day is kept where it is one of its boundaries. When breaks keep moving
+   * ticks (many short sessions), coarser intervals are tried.
    */
   #planFor(count: number): TickPlan {
     if (this.#plan?.count === count) return this.#plan;
@@ -127,7 +133,7 @@ export class BrokenTimeScale implements CalendarScale {
     let span = this.span || 1;
     let plan: TickPlan;
     for (;;) {
-      const interval = chooseInterval(span, target);
+      const interval = chooseInterval(span, target, this.#finest);
       plan = this.#thin(this.#candidates(interval), count, interval);
       if (plan.ticks.length <= 1.5 * target + 1 || span >= longest) break;
       span = Math.min(longest, span * 2);
@@ -143,14 +149,22 @@ export class BrokenTimeScale implements CalendarScale {
     const zone = breaks.zone;
     const lo = Math.min(this.domain[0], this.domain[1]);
     const hi = Math.max(this.domain[0], this.domain[1]);
+    // One instant ticks itself where it is shown, as on a time axis without breaks.
+    if (lo === hi && !this.#finest) {
+      const ticks = breaks.hides(lo) ? [] : [lo];
+      return { ticks, contexts: ticks.map(() => undefined), moved: new Set() };
+    }
     const regular: number[] = [];
     // Moved ticks by the index of their break.
     const moved = new Map<number, TickContext | undefined>();
     const within = breaks.within(lo, hi);
     const { from, to } = within;
+    const finest = this.#finest && { unit: this.#finest, step: 1, duration: 0 };
     const move = (i: number) => {
-      if (!moved.has(i) && to[i]! >= lo && to[i]! <= hi)
-        moved.set(i, this.#context(from[i]!, to[i]!));
+      if (moved.has(i) || !(to[i]! >= lo && to[i]! <= hi)) return;
+      // Moved across a day, it stands for the day (or month, or year) beginning in the break.
+      const context = this.#context(from[i]!, to[i]!);
+      if (context || !finest || floorTime(to[i]!, finest, zone) === to[i]) moved.set(i, context);
     };
     // Breaks are walked by index from the one before; ticks come in order.
     let cursor = within.start;

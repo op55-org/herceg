@@ -67,7 +67,7 @@ export type ValueFormatter = (value: number, context: FormatContext) => string;
 /** Which ticks an axis draws (see `TicksSpec`), or a function choosing them. */
 export type Ticks =
   | Exclude<TicksSpec, { values: unknown }>
-  | { values: readonly (number | string | Date)[]; fiscal?: never }
+  | { values: readonly (number | string | Date)[]; finest?: never; fiscal?: never }
   | TickGenerator;
 
 /** How values are written (see `FormatSpec`), or a function writing them. */

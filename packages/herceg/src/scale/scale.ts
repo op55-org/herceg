@@ -42,10 +42,13 @@ export class LinearScale implements PositionScale {
   readonly origin: number;
   readonly offset: number;
   readonly factor: number;
+  /** The finest step its ticks take (`TicksSpec.finest`), 0 for any. */
+  readonly #finest: number;
 
-  constructor(domain: readonly [number, number], range: readonly [number, number]) {
+  constructor(domain: readonly [number, number], range: readonly [number, number], finest = 0) {
     this.domain = domain;
     this.range = range;
+    this.#finest = finest;
     // Halving first avoids overflow for opposite-sign extremes.
     const halfSpan = domain[1] / 2 - domain[0] / 2;
     const zero = halfSpan === 0 || !Number.isFinite(halfSpan);
@@ -64,7 +67,7 @@ export class LinearScale implements PositionScale {
   }
 
   ticks(count: number): number[] {
-    return linearTicks(this.domain[0], this.domain[1], count);
+    return linearTicks(this.domain[0], this.domain[1], count, this.#finest);
   }
 
   mapping(): Mapping {

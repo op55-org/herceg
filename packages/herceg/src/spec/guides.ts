@@ -47,12 +47,22 @@ export type TimeInterval =
     };
 
 /**
+ * How fine automatic ticks may go: on a number axis a step, the ticks
+ * multiples of it from 0 (1 for whole numbers); on a time axis a calendar
+ * unit in the chart's time zone, the ticks on its boundaries ("week":
+ * Mondays). Coarser ticks keep to them: steps of 1, 2, 5, 10, ... times
+ * the step, and Mondays a few weeks apart, never month starts.
+ * @exclusiveMinimum 0
+ */
+export type TickFloor = number | TimeUnit;
+
+/**
  * Which ticks an axis draws: about `count` round values (a number alone is
- * the same), fewer where their labels would meet; one every `every` (a
- * number on number axes, from `anchor`, 0 by default; a time interval on
- * time axes; on category axes, every n-th category); or exactly `values`
- * (numbers, epoch milliseconds on time axes, or categories), those inside
- * the axis' domain.
+ * the same), fewer where their labels would meet, and none finer than
+ * `finest`; one every `every` (a number on number axes, from `anchor`, 0 by
+ * default; a time interval on time axes; on category axes, every n-th
+ * category); or exactly `values` (numbers, epoch milliseconds on time axes,
+ * or categories), those inside the axis' domain.
  * @exclusiveMinimum 0
  */
 export type TicksSpec =
@@ -60,16 +70,26 @@ export type TicksSpec =
   | {
       /** @exclusiveMinimum 0 */
       count: number;
+      finest?: TickFloor;
+      anchor?: never;
+      fiscal?: never;
+    }
+  | {
+      /** @exclusiveMinimum 0 */
+      count?: number;
+      finest: TickFloor;
+      anchor?: never;
       fiscal?: never;
     }
   | {
       /** @exclusiveMinimum 0 */
       every: number;
       anchor?: number;
+      finest?: never;
       fiscal?: never;
     }
-  | { every: TimeInterval; anchor?: number; fiscal?: FiscalSpec }
-  | { values: readonly (number | string)[]; fiscal?: never };
+  | { every: TimeInterval; anchor?: number; finest?: never; fiscal?: FiscalSpec }
+  | { values: readonly (number | string)[]; finest?: never; fiscal?: never };
 
 /**
  * A fiscal year: it starts on the first of month `start` (1 to 12) and is

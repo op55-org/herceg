@@ -1645,6 +1645,92 @@
       "builder_spec": false
     },
     {
+      "contract": "ticks.finest",
+      "name": "automatic ticks no finer than whole numbers",
+      "spec": {
+        "x": {
+          "ticks": {
+            "finest": 1
+          }
+        },
+        "marks": [
+          {
+            "type": "line",
+            "x": "t",
+            "y": "v"
+          }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "x": {
+            "hg": "AxisOptions",
+            "args": {
+              "ticks": {
+                "hg": "Ticks",
+                "args": {
+                  "finest": 1
+                }
+              }
+            }
+          }
+        },
+        "calls": [
+          {
+            "method": "line",
+            "args": {
+              "x": "t",
+              "y": "v"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "contract": "ticks.finest.chosen",
+      "name": "a finest step beside ticks every so often",
+      "spec": {
+        "x": {
+          "ticks": {
+            "every": 1,
+            "finest": 1
+          }
+        },
+        "marks": [
+          {
+            "type": "line",
+            "x": "t",
+            "y": "v"
+          }
+        ]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "x.ticks.finest",
+      "message": "x.ticks.finest: every chooses the ticks, and finest limits automatic ones; drop one of them",
+      "builder": {
+        "chart": {
+          "x": {
+            "ticks": {
+              "every": 1,
+              "finest": 1
+            }
+          }
+        },
+        "calls": [
+          {
+            "method": "line",
+            "args": {
+              "x": "t",
+              "y": "v"
+            }
+          }
+        ]
+      },
+      "python": "Ticks finest: every chooses the ticks, and finest limits automatic ones; drop one of them",
+      "builder_spec": false
+    },
+    {
       "contract": "colorbar.labels.ends",
       "name": "a colorbar's labels told what to do at the chart's edge",
       "spec": {

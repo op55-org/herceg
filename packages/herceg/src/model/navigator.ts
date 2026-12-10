@@ -38,7 +38,14 @@ import {
 import type { NavigatorSpec } from "../spec/spec.ts";
 import type { Halo } from "../spec/style.ts";
 import { surface, type Theme } from "../theme.ts";
-import { type AxisContext, type AxisPlan, createScale, usableDomain } from "./axis.ts";
+import {
+  type AxisContext,
+  type AxisPlan,
+  createScale,
+  loneInstant,
+  planAxis,
+  usableDomain,
+} from "./axis.ts";
 import type { CompiledFeatures } from "./features.ts";
 import type { InspectedMark, Inspector, MarkSeries } from "./inspect.ts";
 import type { ChartConfig, ChartModel, RangeSource } from "./model.ts";
@@ -619,12 +626,24 @@ function railPlan(
   const ends = domainEnds(spec?.domain);
   let domain = usableDomain(ends ?? data, type);
   if (breaks) domain = breaks.showing(domain, ends !== undefined);
-  let full = plan(narrowest, domain, ends === undefined ? "fit" : "set");
+  let full = plan(
+    narrowest,
+    domain,
+    ends === undefined ? "fit" : "set",
+    ends === undefined ? loneInstant(data, type) : undefined,
+  );
   // A strip wider than the narrowest plot (under columns of panels) keeps
   // that domain, rounded and padded as the plots have it, with ticks for its
   // own width: planned again for the strip, a shown reset could fall short of it.
   const [d0, d1] = full.scale.domain;
-  if (width !== narrowest) full = plan(width, [d0, d1], "drawn", full.within);
+  if (width !== narrowest) {
+    const within = full.within;
+    full = plan(width, [d0, d1], "drawn", within);
+    // This is still the fitted rail, not a playing view. Keep its lone
+    // instant when re-planning ticks over the strip's wider range.
+    if (within && within[0] === within[1])
+      full = planAxis(context, full.scale.domain, full.scale.range, full.count!, within);
+  }
   const labeled = data !== undefined || ends !== undefined;
   const [lo, hi] = ascending(full.scale.domain);
   if (shown[0] >= lo && shown[1] <= hi) return { rail: full, labeled };
