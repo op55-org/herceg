@@ -1694,6 +1694,20 @@ export type Orient = "x" | "y";
  * give several lines. A category position places points at its bands'
  * centers, in band order.
  */
+/**
+ * A name of its own for the series of a pair of a value field and a series
+ * field's value (`SeriesPair`), of a mark of several value fields split by
+ * a series field: legends, tooltips, the keyboard, and descriptions write
+ * it in place of the name the mark's `label` or the fields' displays give.
+ */
+export interface PairName {
+  /** The pair's value field, one of the mark's. */
+  field: Field;
+  /** The pair's series value; null for rows missing it (see `includeMissingCategory`). */
+  value: string | null;
+  name: string;
+}
+
 export interface LineSpec extends SeriesBase, SeriesTooltip, RowItems {
   type: "line";
   /**
@@ -1732,6 +1746,8 @@ export interface LineSpec extends SeriesBase, SeriesTooltip, RowItems {
   curve?: Curve;
   /** Legend and tooltip name for a single-field line without `series`. */
   label?: NameSpec;
+  /** Names of their own for pairs of several value fields and a series field's values. */
+  pairNames?: readonly PairName[];
   /**
    * The lines' color: a category field (a line per value, unless `series`
    * says otherwise), or a color. The short form of `encode.color`;
@@ -1810,6 +1826,8 @@ interface AreaStyle extends SeriesBase, RowItems {
    */
   curve?: Curve;
   label?: NameSpec;
+  /** Names of their own for pairs of several value fields and a series field's values. */
+  pairNames?: readonly PairName[];
   /** A label following each area's value edge (a band's `edge`). */
   labels?: AreaLabelsSpec;
 }
@@ -2193,6 +2211,8 @@ export interface BarSpec extends SeriesBase, SeriesTooltip, RowItems {
   /** Looks by value: by series, or with `field`, by each bar's value. */
   style?: Pick<MarkStyleSpec, "by">;
   label?: NameSpec;
+  /** Names of their own for pairs of several value fields and a series field's values. */
+  pairNames?: readonly PairName[];
   /**
    * Write each bar's value at its end (or, stacked, inside each segment):
    * `true`, or how. Labels that do not fit are left out.

@@ -79,8 +79,10 @@ export function itemLegends(
       const out = entries.map((entry) => {
         const prefix = prefixes.find((prefix) => entry.key.startsWith(prefix));
         if (prefix === undefined || owned.has(entry.key)) return entry;
-        // A missing category (null) is named by the missing text until written.
-        const { value } = JSON.parse(entry.key) as { value: string | null };
+        // A missing category (null) is named by the missing text until
+        // written; a pair (`[field, value]`) by the mark that draws it.
+        const { value } = JSON.parse(entry.key) as { value: string | null | unknown[] };
+        if (Array.isArray(value)) return entry;
         const reads = namers.get(prefix)!;
         const written =
           entry.label === (value ?? "–") ||

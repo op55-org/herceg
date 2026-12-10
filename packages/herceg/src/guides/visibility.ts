@@ -21,7 +21,9 @@ type MarkKey = string | number;
 export const markKey = (mark: MarkKey) => JSON.stringify({ mark });
 export const rowKey = (mark: MarkKey, field: string, value: Named) =>
   JSON.stringify({ mark, field, equals: value });
-export const seriesKey = (mark: MarkKey, value: Named) => JSON.stringify([mark, value]);
+/** A series' key, a pair's (`{ field, value }`, in that order) too. */
+export const seriesKey = (mark: MarkKey, value: Named | { field: string; value: Named }) =>
+  JSON.stringify([mark, value]);
 
 /**
  * A value row predicates name: a category's, or a number's as text; null

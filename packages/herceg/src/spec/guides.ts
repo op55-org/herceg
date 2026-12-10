@@ -13,6 +13,7 @@ import type {
 } from "./encoding.ts";
 import type { Place, Side } from "./place.ts";
 import type { CategoryOrder, Dash, ScaleScope } from "./spec.ts";
+import type { SeriesPair } from "./state.ts";
 import type { AxisStyles, LegendStyles, TextStyle } from "./style.ts";
 
 /** A calendar unit of time, as time axes step through it in their time zone. */
@@ -483,15 +484,20 @@ export type SwatchSpec =
 /**
  * What a legend entry of your own hides and shows: a mark whole, the rows
  * of a mark whose `field` holds one of `values`, or the values of one of
- * the chart's scales (in every mark reading it). null among `values` names
- * rows missing a value (a series field's, the missing category's series),
- * or a scale's missing category. The entry is hidden when everything it
- * targets is.
+ * the chart's scales (in every mark reading it; a pair's by its parts,
+ * `{ field, value }`). null among `values` names rows missing a value (a
+ * series field's, the missing category's series), or a scale's missing
+ * category. The entry is hidden when everything it targets is.
  */
 export type LegendTarget =
   | { mark: string; field?: never; values?: never; scale?: never }
   | { mark: string; field: string; values: readonly (string | null)[]; scale?: never }
-  | { scale: string; values: readonly (string | null)[]; mark?: never; field?: never };
+  | {
+      scale: string;
+      values: readonly (string | null | SeriesPair)[];
+      mark?: never;
+      field?: never;
+    };
 
 /**
  * A legend entry of your own: its label, and either a swatch or a sample

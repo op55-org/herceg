@@ -140,6 +140,14 @@ hg.line(sales, x="month", y=["revenue", "cost"], series="region",
   "region"` does. Parts are the series': a table's field named `"field"`
   is no part. Other marks and channels refuse `seriesPart`, as do these
   marks without both several value fields and a series field.
+- **Keys.** A pair is keyed by its parts, never by the text its name
+  writes: the field "a" of the value "b, c" and the field "a, b" of the
+  value "c" both write "a, b, c", and stay two colors, two entries, and two
+  hidden keys. A scale of categories names a pair by its parts in its
+  `domain` and `map` (`{ field, value }`, Python `hg.SeriesPair(column,
+  value)`; see [Scales of categories](styling.md#scales-of-categories)), as
+  legend entries' targets do; the text "a, b, c" there is a category, which
+  colors no pair.
 - **Grouping and stacks.** Bars stand side by side, every pair in a slot;
   on bands of their own series values (`x: "region", series: "region"`),
   each band's pairs stand apart by value field.
@@ -151,8 +159,33 @@ hg.line(sales, x="month", y=["revenue", "cost"], series="region",
   alike, their stacks over each other; with `groupBy: "series"` they take
   the offsets `"zero"` and `"fill"`, and no `order`. Lines trace each pair.
 - **Names.** A pair's name is its value field's label and its series
-  value's display ([Names](fields.md#names)); a `label` part `{ field }`
-  naming the series field writes the series value alone.
+  value's display, joined by ", " ([Names](fields.md#names)). `label`
+  parts order and join them: `{ seriesPart: "field" }` writes the value
+  field's label, `{ seriesPart: "series" }` the series value (as `{ field }`
+  naming the series field does), and `pairNames` gives pairs names of
+  their own, each by both parts, over every other name:
+
+  ```ts
+  bar(sales, {
+    x: "month",
+    y: ["revenue", "cost"],
+    series: "region",
+    label: [{ seriesPart: "series" }, ": ", { seriesPart: "field" }], // "North: Revenue"
+    pairNames: [{ field: "cost", value: "South", name: "Southern costs" }],
+  });
+  ```
+
+  ```python
+  hg.bar(sales, x="month", y=["revenue", "cost"], series="region",
+         label=[hg.LabelPart(series_part="series"), ": ", hg.LabelPart(series_part="field")],
+         pair_names={hg.SeriesPair("cost", "South"): "Southern costs"})
+  ```
+
+  The name reaches the legend, tooltips, the keyboard, the text
+  alternative, and inspection; an entry the pairs of a part share (`color:
+  "region"`) keeps that part's name. A pair named of a value field the
+  mark does not have is refused, and of a series value no row holds yet,
+  named for when it comes; `null` names the missing category's pair.
 - **References.** A pair's series is named by both parts:
   `{ mark: "money", series: { field: "cost", value: "South" } }`, Python
   `hg.SeriesReference("money", hg.SeriesPair("cost", "South"))`, in

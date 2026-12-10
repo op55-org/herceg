@@ -86,8 +86,6 @@ export type PanelVisibility = Readonly<
  */
 export class HiddenKeys extends Keys {
   readonly groups = new Map<string, string>();
-  /** Structured identities' lookup-value targets, independent of their legend identities. */
-  readonly aliases = new Map<string, string>();
   /**
    * Per panel, series and item keys hidden (true) or shown (false) there
    * unlike in the rest of the chart, as a panel's legend set them.
@@ -97,12 +95,7 @@ export class HiddenKeys extends Keys {
   #joined = new Set<string>();
 
   override has(key: string): boolean {
-    const identity = this.groups.get(key) ?? key;
-    return (
-      super.has(key) ||
-      super.has(identity) ||
-      (this.aliases.size > 0 && super.has(this.aliases.get(identity) ?? identity))
-    );
+    return super.has(key) || super.has(this.groups.get(key) ?? key);
   }
 
   /**
@@ -115,7 +108,6 @@ export class HiddenKeys extends Keys {
     return (
       own?.get(key) ??
       own?.get(this.groups.get(key)!) ??
-      own?.get(this.aliases.get(this.groups.get(key) ?? key)!) ??
       (own?.size ? own.get(wholeOf(key)!) : undefined) ??
       this.has(key)
     );
@@ -135,7 +127,6 @@ export class HiddenKeys extends Keys {
    */
   prune(): void {
     for (const key of this.groups.keys()) if (!this.#joined.has(key)) this.groups.delete(key);
-    for (const key of this.aliases.keys()) if (!this.#joined.has(key)) this.aliases.delete(key);
     this.#joined = new Set();
   }
 

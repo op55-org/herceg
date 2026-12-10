@@ -1145,6 +1145,14 @@ class LabelPart:
 
         content=["Peak ", hg.LabelPart(value=True, format=hg.Format(number=".1f"))]
 
+    In a series' name (a mark's ``label``) of several value columns split
+    by a series column, ``series_part`` writes one part of the series'
+    pair: ``"field"`` its value column's label, ``"series"`` its series
+    value, which orders and joins the two::
+
+        chart.bar(x="month", y=["revenue", "cost"], series="region", label=[
+            hg.LabelPart(series_part="series"), ": ", hg.LabelPart(series_part="field")])
+
     ``style`` (an ``hg.TextStyle``) gives the part a look of its own: its
     ``font_size``, ``font_weight``, ``font_style``, ``color``, and
     ``opacity``. The label's block (its font, line height, alignment, halo,
@@ -1175,6 +1183,7 @@ class LabelPart:
     style: TextStyle | Mapping[str, Any] | None = None
     path: bool | None = None
     separator: str | None = None
+    series_part: Literal["field", "series"] | None = None
 
     def __post_init__(self) -> None:
         given = [name for name in _PART_KINDS if getattr(self, name) is not None]
@@ -1183,8 +1192,15 @@ class LabelPart:
             raise ChartError(f"LabelPart path: names a node's levels alone; drop {other}")
         if len(given) != 1:
             raise ChartError(
-                "LabelPart: give field, series=True, value=True, or label, one of them"
+                "LabelPart: give field, series=True, value=True, label, or series_part, one of them"
             )
+        if self.series_part is not None:
+            _choice(self.series_part, ("field", "series"), "LabelPart series_part")
+            if self.format is not None or self.style is not None:
+                raise ChartError(
+                    "LabelPart series_part: a series' name is written in the legend's and "
+                    "tooltip's look; drop format and style"
+                )
         if self.separator is not None and not isinstance(self.separator, str):
             raise ChartError(
                 f"LabelPart separator: expected a string; received {shown(self.separator)}"
@@ -1233,6 +1249,8 @@ class LabelPart:
             if self.series
             else {"path": True}
             if self.path
+            else {"seriesPart": self.series_part}
+            if self.series_part is not None
             else {"value": True}
         )
         if self.separator is not None:
@@ -1245,7 +1263,7 @@ class LabelPart:
 
 
 #: The kinds of parts, one of which each part is.
-_PART_KINDS = ("field", "series", "value", "label", "path")
+_PART_KINDS = ("field", "series", "value", "label", "path", "series_part")
 
 #: What a label's block has once, which its parts' styles leave to it.
 _PART_BLOCK = ("font", "line_height", "align", "vertical_align", "halo", "background", "padding")
@@ -1272,14 +1290,21 @@ def content_spec(value: Any, role: str, paths: bool = False) -> Any:
                 f"{role}[{i}] path: only treemaps' and sunbursts' nodes have levels; give "
                 "hg.LabelPart(series=True) or (field=...)"
             )
+        if isinstance(part, dict) and "seriesPart" in part:
+            raise ChartError(
+                f"{role}[{i}] series_part: names a part of a pair in a series' name alone; "
+                "give it in the mark's label, or use hg.LabelPart(series=True)"
+            )
     return parts
 
 
-def name_spec(value: Any, mark: str) -> Any:
+def name_spec(value: Any, mark: str, pairs: bool = False) -> Any:
     """A series' ``label`` as the spec takes it: text, or parts naming each
     series: text, ``hg.LabelPart(series=True)``, ``(field=...)`` of the
-    series or color column, and ``(label=...)``, in the legend's and
-    tooltip's look. ``mark`` is the method's name, which refusals say."""
+    series or color column, ``(label=...)``, and a pair's
+    ``(series_part=...)`` where the mark's series may be pairs (``pairs``:
+    lines, areas, and bars), in the legend's and tooltip's look. ``mark`` is
+    the method's name, which refusals say."""
     if value is None or isinstance(value, str):
         return value
     role = Role(f"{mark} label", "label")
@@ -1310,6 +1335,11 @@ def name_spec(value: Any, mark: str) -> Any:
                 raise at.field(name).error(
                     f"a name is written in the legend's and tooltip's look; drop {name}"
                 )
+        if built.series_part is not None and not pairs:
+            raise at.field("series_part").error(
+                "names a part of the pairs of a line's, area's, or bar's several value columns "
+                "split by a series column; use hg.LabelPart(series=True)"
+            )
         parts.append(built._spec())
     return parts
 

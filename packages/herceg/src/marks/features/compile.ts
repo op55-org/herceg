@@ -8,7 +8,12 @@
 import type { MarkRows } from "../../data/row-view.ts";
 import type { Table } from "../../data/table.ts";
 import { symbolReach } from "../../draw/symbol-shapes.ts";
-import { type CategoryScale, OrdinalScale } from "../../encoding/category-scales.ts";
+import {
+  type CategoryScale,
+  isPairValue,
+  OrdinalScale,
+  ordinalKey,
+} from "../../encoding/category-scales.ts";
 import { ChannelScale, channelScaleProblem, wholeTable } from "../../encoding/channel-scales.ts";
 import {
   checkOutputs,
@@ -57,6 +62,7 @@ import type {
 import type { ChartErrorCode } from "../../spec/errors.ts";
 import type { FormatSpec } from "../../spec/guides.ts";
 import type { AreaSpec, BarSpec, LineSpec, TextSpec } from "../../spec/spec.ts";
+import type { SeriesPair } from "../../spec/state.ts";
 import type { PaintReader, Theme } from "../../theme.ts";
 import { bandShare, bandSlot } from "../band-slots.ts";
 import { keyLegendWith } from "../key-legend.ts";
@@ -70,8 +76,9 @@ import { bandRuns, indexedBand, Topology } from "./continuity.ts";
 import { type DrawChannel, encodedChannels } from "./encoded.ts";
 import {
   type MarkScope,
+  pairOfKey,
   scaledIdentity,
-  scaledName,
+  scaledValue,
   scalePrefix,
   scopeOfMark,
   sourceOf,
@@ -232,6 +239,22 @@ function compile(
       });
     // Position scales of the chart's own are the guide compiler's (guides/positions.ts).
     if (spec.type === "linear" || spec.type === "log" || spec.type === "time") continue;
+    // A value has one output: entries naming it twice, as the validator refuses them.
+    const { map } = spec as OrdinalScaleSpec;
+    if (Array.isArray(map)) {
+      const seen = new Map<string, number>();
+      map.forEach(([value], i) => {
+        const key = ordinalKey(value);
+        const first = seen.get(key);
+        if (first !== undefined)
+          throw new kit.ChartError({
+            code: "invalid-option",
+            path: `${scalePath(name)}.map[${i}][0]`,
+            message: `chart ${scalePath(name)}.map[${i}][0]: this value already has an output at map[${first}]; give it one output`,
+          });
+        seen.set(key, i);
+      });
+    }
     if (spec.type === "identity") {
       unmapped.add(name);
       continue;
@@ -376,10 +399,31 @@ function compile(
     if (source) readers.reads.push(source);
     listed.set(prefix, readers);
   };
-  const listedKeys = new Map<string, string[]>();
-  /** The keys of a declared domain's values, in its order; none without one. */
-  const domainKeys = (prefix: string, scale: CategoryScale) =>
-    (scale.spec?.domain ?? []).map((value) => `${prefix}${JSON.stringify(value)}}`);
+  /**
+   * The keys of a declared domain's values, in its order (none without
+   * one), which `mark` owns, where given: every category, and the pairs
+   * of its value fields where it colors whole pairs.
+   */
+  const domainKeys = (prefix: string, scale: CategoryScale, mark?: ChartMark) =>
+    (scale.spec?.domain ?? []).flatMap((value) =>
+      mark && isPairValue(value) && !colorsPair(mark as Mark, value)
+        ? []
+        : [`${prefix}${ordinalKey(value)}}`],
+    );
+  /** Pairs' names, by the marks naming them by their displays and parts (see `naming`). */
+  const pairNamers = new Map<ChartMark, (pair: SeriesPair) => string>();
+  /**
+   * The name of a pair a domain lists before any mark draws it: as the
+   * first mark of `readers` coloring whole pairs of its value field names
+   * it, else by its raw parts.
+   */
+  const reservedName = (readers: Iterable<ChartMark>, pair: SeriesPair) => {
+    for (const mark of readers) {
+      const name = colorsPair(mark as Mark, pair) ? pairNamers.get(mark)?.(pair) : undefined;
+      if (name !== undefined) return name;
+    }
+    return `${pair.field}, ${pair.value ?? "–"}`;
+  };
   const byMark = new Map<Mark, MarkFeatures & { use(theme: Theme, paint: PaintReader): void }>();
   /**
    * Regions painted per row whose legend entries are their labels' values,
@@ -450,6 +494,7 @@ function compile(
           where,
           entryDisplays,
           itemNames,
+          pairNamers,
         );
       if (named)
         byMark.set(mark, named(byMark.get(mark) ?? { use() {}, palette: (p) => p, attach() {} }));
@@ -548,8 +593,11 @@ function compile(
         : (read(scope.scale, `${path} ${scope.option ?? "color"}`) as CategoryScale);
     if (scale) {
       checkOutputs(scale, outputCheck("color", kit.isColor), `${path} color`);
-      // The scale reads the values that color the mark, not series it colors otherwise.
-      if (scope!.field !== undefined) scale.read(mark.table!, scope!.field);
+      // The scale reads the values that color the mark, not series it colors
+      // otherwise: no series field's values where the mark's pairs, or their
+      // value fields, take the colors.
+      if (scope!.field !== undefined && (scope!.pairs ?? "series") === "series")
+        scale.read(mark.table!, scope!.field);
       const prefix = scalePrefix(scale.name, ofPanels.has(scale.name) ? (panel ?? "") : undefined);
       if (scope!.color === prefix) list(prefix, scale, mark, [mark.table, scope!.field]);
     }
@@ -636,20 +684,6 @@ function compile(
       );
     return scope;
   }
-  // Pair entries belong to readers, even when several read the same scale.
-  const pairEntries = new Map<ChartMark, Set<string>>();
-  for (const [mark, features] of byMark) {
-    if (!mark.identity?.pairs) continue;
-    const keys = new Set<string>();
-    pairEntries.set(mark, keys);
-    byMark.set(mark, {
-      ...features,
-      attach(s) {
-        features.attach?.(s);
-        if (s.entry) keys.add(s.entry);
-      },
-    });
-  }
   // Layout marks' items follow a declared color scale too, reading their fields' values into it.
   let theme: Theme | undefined;
   let paint: PaintReader | undefined;
@@ -727,7 +761,6 @@ function compile(
     labels: (drawings) => panelLabels(kit, drawings, (mark) => byMark.get(mark), fitted),
     listDomains: (entries, plain, parts) => {
       let out = itemNames?.write(entries, parts, theme, paint) ?? [...entries];
-      listedKeys.clear();
       // Marks colored by display colors show a key of them, which they own
       // as marks own their own keys (points theirs): marks left out of
       // legends only where guides name them.
@@ -763,32 +796,21 @@ function compile(
         // without one; values drawn outside the domain (in its `unknown`) follow.
         const at = out.findIndex(({ key }) => key.startsWith(prefix));
         const look = out[at];
+        // A pair's entry has the key of its identity, drawn or not.
         const keys = domainKeys(prefix, scale);
         const drawn = new Map(out.map((entry) => [entry.key, entry]));
-        // A domain orders color lookup names. Several structured pairs can
-        // read one name, and each keeps its own active legend entry.
-        const pairs = new Map<string, LegendEntry[]>();
-        for (const entry of out) {
-          if (!entry.key.startsWith(prefix)) continue;
-          const value = (JSON.parse(entry.key) as { value: unknown }).value;
-          if (!Array.isArray(value)) continue;
-          const name = value[1] === null ? JSON.stringify(value) : `${value[0]}, ${value[1]}`;
-          pairs.set(name, [...(pairs.get(name) ?? []), entry]);
-        }
-        const listing = domain.flatMap((value, i): LegendEntry[] => {
-          const matches = [
-            ...(drawn.has(keys[i]!) ? [drawn.get(keys[i]!)!] : []),
-            ...(pairs.get(value!) ?? []),
-          ];
-          if (matches.length) return matches;
+        const listing = domain.map((value, i): LegendEntry => {
+          const entry = drawn.get(keys[i]!);
+          if (entry) return entry;
           const color = paint!(scale.output(value, theme!.palette, theme!.muted), path);
           const glyph = look?.glyph;
           // Named as the marks reading the scale write the value, where they all write it alike.
-          const label = fields?.entry(reads, value) ?? value ?? "–";
-          return [{ key: keys[i]!, label, color, ...(glyph && { glyph }) }];
+          const label = isPairValue(value)
+            ? reservedName(marks, value)
+            : (fields?.entry(reads, value) ?? value ?? "–");
+          return { key: keys[i]!, label, color, ...(glyph && { glyph }) };
         });
         const included = new Set(listing.map(({ key }) => key));
-        listedKeys.set(prefix, [...included]);
         const outside = out.filter(({ key }) => key.startsWith(prefix) && !included.has(key));
         out = out.filter(({ key }) => !key.startsWith(prefix));
         out.splice(at < 0 ? out.length : at, 0, ...listing, ...outside);
@@ -806,13 +828,7 @@ function compile(
     },
     domainKeys: (mark) =>
       [...listed].flatMap(([prefix, { scale, marks }]) =>
-        marks.has(mark)
-          ? (listedKeys.get(prefix) ?? domainKeys(prefix, scale)).filter(
-              (key) =>
-                !Array.isArray((JSON.parse(key) as { value: unknown }).value) ||
-                pairEntries.get(mark)?.has(key),
-            )
-          : [],
+        marks.has(mark) ? domainKeys(prefix, scale, mark) : [],
       ),
     frame: (frame, bound) => boundFrame(kit, frame, bound),
     slot: bandSlot,
@@ -820,7 +836,6 @@ function compile(
     update(t, slot, p) {
       theme = t;
       paint = p;
-      for (const keys of pairEntries.values()) keys.clear();
       fitted.use(t);
       itemNames?.scene();
       chart.slot = slot;
@@ -974,6 +989,12 @@ function placed(kit: FeatureKit, error: unknown, where: Where): unknown {
   return new kit.ChartError({ code, path, mark: where.mark, message }, error);
 }
 
+/** Whether `mark` colors whole pairs of value fields and series values, `pair`'s field one of its. */
+function colorsPair(mark: Mark, pair: SeriesPair): boolean {
+  const identity = mark.identity;
+  return identity?.pairs?.color === "pair" && identity.values.includes(pair.field);
+}
+
 /** Which mark features are compiled for: its name in messages, its index among the chart's marks, and its id or index. */
 export interface Where {
   readonly path: string;
@@ -1016,7 +1037,7 @@ function scaledPalette(
     const own = color(key, label, given);
     const t = theme();
     // The missing category's series is null's (`label` null), its source too.
-    const name = scaledName(scope, key, label);
+    const name = scaledValue(scope, key, label);
     return base(
       key,
       label,
@@ -1257,7 +1278,7 @@ function lineFeatures(
         scope,
         scale,
         () => theme,
-        (key, label, given) => styles.color(sourceOf(key), given, label),
+        (key, label, given) => styles.color(sourceOf(key), given, pairOfKey(key) ?? label),
       ),
     attach(s) {
       const paint = styles.paint(s, sourceOf(s.key));
@@ -1616,7 +1637,7 @@ function barFeatures(
         scope,
         styles.byRow ? undefined : scale,
         () => theme,
-        (key, label, given) => styles.color(sourceOf(key), given, label),
+        (key, label, given) => styles.color(sourceOf(key), given, pairOfKey(key) ?? label),
       ),
     attach(s) {
       identify(s, scope, undefined);
@@ -1879,7 +1900,7 @@ function areaFeatures(
         scope,
         scale,
         () => theme,
-        (key, label, given) => styles.color(sourceOf(key), given, label),
+        (key, label, given) => styles.color(sourceOf(key), given, pairOfKey(key) ?? label),
       ),
     attach(s) {
       const paint = styles.paint(s, sourceOf(s.key));

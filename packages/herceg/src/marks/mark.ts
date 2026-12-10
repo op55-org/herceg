@@ -554,12 +554,19 @@ export type PairPart = "pair" | "field" | "series";
  * field's values are told apart (see `MarkSources.pairs`), undefined for a
  * mark without them. Their colors follow each pair; the part
  * `encode.color: { seriesPart }` names; or the series value where the
- * color names the series field (which a series may be inferred from).
+ * color names the series field (which a series may be inferred from),
+ * unless the series are named through a scale (`{ series: true }`, as the
+ * color or the mark's own paint, as marks/features/identity.ts reads it),
+ * which reads each pair whole.
  */
 export function pairsOf(
   spec: {
     readonly color?: string | object | undefined;
-    readonly encode?: { readonly color?: unknown } | undefined;
+    readonly fill?: string | undefined;
+    readonly stroke?: string | undefined;
+    readonly encode?:
+      | { readonly color?: unknown; readonly fill?: unknown; readonly stroke?: unknown }
+      | undefined;
   },
   mark: string,
   axis: string,
@@ -580,8 +587,19 @@ export function pairsOf(
       message: `${mark} encode.color.seriesPart: colors the series of several ${axis} fields split by a series field by a part of them; give both, or another color`,
     });
   }
-  const color =
-    part ?? ((typeof given === "object" ? given.field : given) === series ? "series" : "pair");
+  // A list's channel coloring the series is the one ending it.
+  const last = (channel: unknown) =>
+    (Array.isArray(channel) ? channel[channel.length - 1] : channel) as
+      | { series?: unknown }
+      | undefined;
+  const paint = mark === "line" ? "stroke" : "fill";
+  const named =
+    last(spec.encode?.color)?.series === true ||
+    (spec[paint] === undefined && last(spec.encode?.[paint])?.series === true);
+  // A series channel painting the pairs keeps each pair whole, whatever the color says.
+  const color = named
+    ? "pair"
+    : (part ?? ((typeof given === "object" ? given.field : given) === series ? "series" : "pair"));
   return { color, slot };
 }
 

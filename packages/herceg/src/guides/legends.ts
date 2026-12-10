@@ -35,6 +35,7 @@ import type {
   ScaleRef,
   SwatchSpec,
 } from "../spec/spec.ts";
+import type { SeriesPair } from "../spec/state.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import { roomOf, within } from "./axes.ts";
 import { type ColorbarPlan, measureColorbar, plannedColorbars } from "./colorbars.ts";
@@ -238,6 +239,18 @@ function channelsOf(mark: MarkSeries["mark"]): unknown[] {
   return [...CHANNELS.map((key) => spec[key]), ...Object.values(spec.encode ?? {})].flatMap(
     (channel) => (Array.isArray(channel) ? channel : [channel]),
   );
+}
+
+/**
+ * Whether `mark` names its series through scale `name` in a channel other
+ * than the one its colors follow (`encode.opacity: { series: true, scale }`).
+ */
+function seriesThrough(mark: MarkSeries["mark"], name: string): boolean {
+  const painting = seriesChannel(mark);
+  return channelsOf(mark).some((channel) => {
+    const { series, scale } = (channel ?? {}) as { series?: unknown; scale?: unknown };
+    return series === true && scale === name && channel !== painting;
+  });
 }
 
 /** Whether `mark` reads scale `name`: through a channel, or as the chart's "color", by its series. */
@@ -559,31 +572,34 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
                 : [];
             }),
           );
-          return target.values.flatMap((value) => [
-            ...within.flatMap((p) => {
-              const prefix = `{"scale":${scale},${p === undefined ? "" : `"panel":${JSON.stringify(p)},`}"value":`;
-              // Lookup names can color several pairs; target their structured
-              // identities beside the scalar key reserved for future values.
-              const paired = marks.flatMap(({ series }) =>
-                series.flatMap((s) => {
-                  if (
-                    !s.pair ||
-                    !s.entry?.startsWith(prefix) ||
-                    !Array.isArray((JSON.parse(s.entry) as { value: unknown }).value)
-                  )
-                    return [];
-                  const pair = s.pair;
-                  const name =
-                    pair.value === null
-                      ? JSON.stringify([pair.field, null])
-                      : `${pair.field}, ${pair.value}`;
-                  return name === value ? [s.entry] : [];
-                }),
-              );
-              return [`${prefix}${JSON.stringify(value)}}`, ...paired];
-            }),
-            ...readers.map((key) => key(value)),
-          ]);
+          // Marks naming their pairs through it in a channel other than
+          // their colors' (`{ series: true, scale }`), whose series keep
+          // their colors' identities: the series of a pair, by its parts,
+          // which its key names whatever the pair's name writes.
+          const named = marks.flatMap(({ mark }) =>
+            mark.identity?.pairs && seriesThrough(mark, name)
+              ? [
+                  (value: string | null | SeriesPair) =>
+                    value === null || typeof value === "string"
+                      ? []
+                      : [seriesKey(places.get(mark)!, { field: value.field, value: value.value })],
+                ]
+              : [],
+          );
+          return target.values.flatMap((value) => {
+            const pair = value !== null && typeof value === "object" ? value : undefined;
+            return [
+              ...named.flatMap((keys) => keys(value)),
+              // The value's identity in each panel's scale, a pair's by its
+              // parts (as encoding/category-scales.ts `ordinalKey` writes it).
+              ...within.map(
+                (p) =>
+                  `{"scale":${scale},${p === undefined ? "" : `"panel":${JSON.stringify(p)},`}"value":${JSON.stringify(pair ? [pair.field, pair.value] : value)}}`,
+              ),
+              // Rows and series holding a category (null: missing one); a pair is no field's value.
+              ...(pair ? [] : readers.map((key) => key(value as string | null))),
+            ];
+          });
         }
         // A mark of series, or one drawing its own layout, which hides whole too.
         const layout = layouts.get(target.mark);
@@ -601,10 +617,16 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
         if (target.field === undefined) return [markKey(place)];
         const { field, values } = target;
         const by = mark.identity?.field;
-        // A series field's values are its series (a layout mark's items, keyed its way).
+        // A series field's values are its series (a layout mark's items,
+        // keyed its way): with several value fields, each value's pairs.
         if (field === by) {
           const keyOf = layout?.identity?.key;
-          return values.map((value) => keyOf?.(place, value) ?? seriesKey(place, value));
+          const paired = series?.identity?.pairs ? series.identity.values : undefined;
+          return values.flatMap((value) =>
+            paired
+              ? paired.map((y) => seriesKey(place, { field: y, value }))
+              : [keyOf?.(place, value) ?? seriesKey(place, value)],
+          );
         }
         const { type } = mark.spec;
         if (!series || !byRows(series))

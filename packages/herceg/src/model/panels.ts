@@ -819,7 +819,6 @@ class PanelKeys extends Set<string> {
     const copy = new HiddenKeys();
     for (const key of hidden) copy.add(key);
     for (const [key, identity] of hidden.groups) copy.groups.set(key, identity);
-    for (const [key, alias] of hidden.aliases) copy.aliases.set(key, alias);
     const own = new Map(hidden.panels.get(panel));
     copy.panels = new Map([[panel, own]]);
     this.#in = (key) => copy.hiddenIn(key, panel);

@@ -16,13 +16,19 @@ const build = (config: ChartConfig) => {
   return { model, scene: model.scene(estimateText) };
 };
 const values = (keys: readonly { key: string }[]) => keys.map(({ key }) => JSON.parse(key).value);
+const PAIRS = [
+  { field: "a", value: "N" },
+  { field: "a", value: "S" },
+  { field: "b", value: "N" },
+  { field: "b", value: "S" },
+];
 
-it("keeps reserved lookup values hidden as pairs arrive, in both orientations and all families", () => {
+it("keeps a reserved pair hidden as it arrives, in both orientations and all families", () => {
   for (const horizontal of [false, true])
     for (const make of [line, area, bar]) {
       const data = table({ p: ["x"], r: ["N"], a: [1], b: [2] });
       const { model } = build({
-        scales: { color: { type: "ordinal", domain: ["a, N", "a, S", "b, N", "b, S"] } },
+        scales: { color: { type: "ordinal", domain: PAIRS } },
         marks: [
           make(data, {
             id: "m",
@@ -52,7 +58,7 @@ it("keeps reserved lookup values hidden as pairs arrive, in both orientations an
 
 it("keeps a scalar mark's guide free of other readers' pair identities", () => {
   const { scene } = build({
-    scales: { color: { type: "ordinal", domain: ["a, N"] } },
+    scales: { color: { type: "ordinal", domain: ["a, N", { field: "a", value: "N" }] } },
     legend: false,
     guides: [legend({ include: [{ mark: "scalar" }] })],
     marks: [
@@ -68,11 +74,11 @@ it("keeps a scalar mark's guide free of other readers' pair identities", () => {
   expect(values(guidesOf(scene, "legend")[0]!.entries)).toEqual(["a, N"]);
 });
 
-it("assigns resolved pair domain entries only to their panel's reader", () => {
+it("assigns a domain's pairs only to their panel's reader", () => {
   const layout = panels([{ id: "A" }, { id: "B" }]);
   const { model, scene } = build({
     panels: layout,
-    scales: { color: { type: "ordinal", domain: ["a, b, c"] } },
+    scales: { color: { type: "ordinal", domain: [{ field: "a", value: "b, c" }, "a, b, c"] } },
     legend: false,
     guides: [legend({ panel: "A" }), legend({ panel: "B" })],
     marks: [
@@ -94,14 +100,10 @@ it("assigns resolved pair domain entries only to their panel's reader", () => {
   });
   const entries = (s: typeof scene, panel: string) =>
     guidesOf(s, "legend").find((g) => g.panel === panel)!.entries;
-  expect(values(entries(scene, "A"))).toEqual([
-    ["a", "b, c"],
-    ["extraA", "b, c"],
-  ]);
-  expect(values(entries(scene, "B"))).toEqual([
-    ["a, b", "c"],
-    ["extraB", "c"],
-  ]);
+  // A pair of the domain is its value field's reader's, never one of the
+  // same written name; a category of that name, every reader's.
+  expect(values(entries(scene, "A"))).toEqual([["a", "b, c"], "a, b, c", ["extraA", "b, c"]]);
+  expect(values(entries(scene, "B"))).toEqual(["a, b, c", ["a, b", "c"], ["extraB", "c"]]);
   const own = entries(scene, "A")[0]!;
   model.hidden.panels = layout.visibility(model.hidden, own.targets ?? [own.key], false, "A");
   const after = model.scene(estimateText);
@@ -109,12 +111,12 @@ it("assigns resolved pair domain entries only to their panel's reader", () => {
   expect(entries(after, "B").every((e) => !e.hidden)).toBe(true);
 });
 
-it("keeps a panel's reserved lookup target hidden when a pair arrives", () => {
+it("keeps a panel's reserved pair hidden there when it arrives", () => {
   const layout = panels([{ id: "A" }, { id: "B" }]);
   const data = table({ p: ["x"], r: ["N"], a: [1], b: [2] });
   const { model, scene } = build({
     panels: layout,
-    scales: { color: { type: "ordinal", domain: ["a, N", "a, S", "b, N", "b, S"] } },
+    scales: { color: { type: "ordinal", domain: PAIRS } },
     legend: false,
     guides: [legend({ panel: "A" }), legend({ panel: "B" })],
     marks: [

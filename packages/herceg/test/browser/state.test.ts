@@ -249,7 +249,7 @@ describe("state options", () => {
     expect(chart.selection).toBeNull();
   });
 
-  it("name a pair's series by its value field and series value, from a spec Python writes", () => {
+  it("name a pair's series by its value field and series value, from a spec Python writes", async () => {
     const { python, columns } = pairReferences;
     const chart = chartFromSpec(host, { ...python, data: { data: { columns } } } as never);
     charts.push(chart);
@@ -264,6 +264,26 @@ describe("state options", () => {
       mark: "money",
       series: { field: "cost", value: "South" },
     });
+    // Named by its own name, the others by their parts reversed, and
+    // colored through the scale by its parts, once the code naming them loaded.
+    await chart.loading;
+    chart.render();
+    expect(
+      modelOf(chart)
+        .series()
+        .map((s) => [s.label, s.key === key ? s.color : ""]),
+    ).toEqual([
+      ["North: revenue", ""],
+      ["South: revenue", ""],
+      ["North: cost", ""],
+      ["Southern costs", "#e0464f"],
+    ]);
+    expect(chart.getLegend().map((entry) => entry.label)).toEqual([
+      "Southern costs",
+      "North: revenue",
+      "South: revenue",
+      "North: cost",
+    ]);
     // A pair written in either order names one series.
     const turned = { value: "North", field: "revenue" };
     chart.select({ kind: "series", series: [{ mark: "money", series: turned }] });

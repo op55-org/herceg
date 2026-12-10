@@ -1,5 +1,5 @@
 {
-  "about": "The spec's contracts as the engine and the Python package both keep them. Each case is a chart: its portable spec (spec), which the engine loads and draws, and the same chart made in Python (builder: the Chart's options, then its methods' calls; an object with \"hg\" is that class of herceg's, built with \"args\"). A case with code is refused, when the engine loads the spec or draws it (stage) and in Python by the methods or to_spec, with the code, path (python_path where Python spells it otherwise), and messages given (python, Python's); pending names the stream that draws it, until which its refusal says so, and Python's spec with the refusal set aside is the case's, unless builder_spec is false (the builder refuses it before it can write it). A case without code is drawn, its legends listing legend's labels where given, and Python's spec is the case's. Read by packages/herceg/test/model/contracts.test.ts and python/tests/test_contracts.py.",
+  "about": "The spec's contracts as the engine and the Python package both keep them. Each case is a chart: its portable spec (spec), which the engine loads and draws, and the same chart made in Python (builder: the Chart's options, then its methods' calls; an object with \"hg\" is that class of herceg's, built with \"args\", and one with \"dict\" a dict of its [key, value] entries, whose keys may be such objects). A case with code is refused, when the engine loads the spec or draws it (stage) and in Python by the methods or to_spec, with the code, path (python_path where Python spells it otherwise), and messages given (python, Python's); pending names the stream that draws it, until which its refusal says so, and Python's spec with the refusal set aside is the case's, unless builder_spec is false (the builder refuses it before it can write it). A case without code is drawn, its legends listing legend's labels where given, and Python's spec is the case's. Read by packages/herceg/test/model/contracts.test.ts and python/tests/test_contracts.py.",
   "data": {
     "t": [0, 1, 2, 3],
     "v": [1, 2, 3, 4],
@@ -4503,6 +4503,266 @@
       "message": "colors the series of several y fields split by a series field by a part of them; give both, or another color",
       "python": "colors the series of several y columns split by a series column by a part of them; give both, or another color",
       "stage": "load"
+    },
+    {
+      "contract": "bar.pairs.names",
+      "name": "a pair named by a name of its own, the rest by their parts reversed",
+      "spec": {
+        "marks": [
+          {
+            "type": "bar",
+            "x": "t",
+            "y": ["v", "w"],
+            "series": "region",
+            "label": [
+              {
+                "seriesPart": "series"
+              },
+              " ",
+              {
+                "seriesPart": "field"
+              }
+            ],
+            "pairNames": [
+              {
+                "field": "w",
+                "value": "us",
+                "name": "US w"
+              }
+            ]
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "bar",
+            "args": {
+              "x": "t",
+              "y": ["v", "w"],
+              "series": "region",
+              "label": [
+                {
+                  "hg": "LabelPart",
+                  "args": {
+                    "series_part": "series"
+                  }
+                },
+                " ",
+                {
+                  "hg": "LabelPart",
+                  "args": {
+                    "series_part": "field"
+                  }
+                }
+              ],
+              "pair_names": {
+                "dict": [
+                  [
+                    {
+                      "hg": "SeriesPair",
+                      "args": {
+                        "field": "w",
+                        "value": "us"
+                      }
+                    },
+                    "US w"
+                  ]
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "legend": ["eu v", "us v", "eu w", "US w"]
+    },
+    {
+      "contract": "bar.pairs.scale",
+      "name": "a scale naming pairs by their parts in its domain and map",
+      "spec": {
+        "scales": {
+          "color": {
+            "type": "ordinal",
+            "domain": [
+              {
+                "field": "w",
+                "value": "us"
+              },
+              {
+                "field": "v",
+                "value": "eu"
+              }
+            ],
+            "map": [
+              [
+                {
+                  "field": "w",
+                  "value": "us"
+                },
+                "#e0464f"
+              ]
+            ]
+          }
+        },
+        "marks": [
+          {
+            "type": "bar",
+            "x": "t",
+            "y": ["v", "w"],
+            "series": "region"
+          }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "scales": {
+            "color": {
+              "hg": "OrdinalScale",
+              "args": {
+                "domain": [
+                  {
+                    "hg": "SeriesPair",
+                    "args": {
+                      "field": "w",
+                      "value": "us"
+                    }
+                  },
+                  {
+                    "hg": "SeriesPair",
+                    "args": {
+                      "field": "v",
+                      "value": "eu"
+                    }
+                  }
+                ],
+                "map": {
+                  "dict": [
+                    [
+                      {
+                        "hg": "SeriesPair",
+                        "args": {
+                          "field": "w",
+                          "value": "us"
+                        }
+                      },
+                      "#e0464f"
+                    ]
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "calls": [
+          {
+            "method": "bar",
+            "args": {
+              "x": "t",
+              "y": ["v", "w"],
+              "series": "region"
+            }
+          }
+        ]
+      },
+      "legend": ["w, us", "v, eu", "v, us", "w, eu"]
+    },
+    {
+      "contract": "bar.pairs.names.refused",
+      "name": "a pair named of a field that is not one of the mark's value fields",
+      "spec": {
+        "marks": [
+          {
+            "type": "bar",
+            "x": "t",
+            "y": ["v", "w"],
+            "series": "region",
+            "pairNames": [
+              {
+                "field": "t",
+                "value": "us",
+                "name": "n"
+              }
+            ]
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "bar",
+            "args": {
+              "x": "t",
+              "y": ["v", "w"],
+              "series": "region",
+              "pair_names": {
+                "dict": [
+                  [
+                    {
+                      "hg": "SeriesPair",
+                      "args": {
+                        "field": "t",
+                        "value": "us"
+                      }
+                    },
+                    "n"
+                  ]
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "code": "invalid-option",
+      "path": "marks[0].pairNames[0].field",
+      "python_path": "marks[0].pair_names[0].field",
+      "message": "\"t\" is not one of this bar's value fields; use \"v\" or \"w\"",
+      "python": "\"t\" is not one of this bar's value columns; use \"v\" or \"w\"",
+      "stage": "draw"
+    },
+    {
+      "contract": "bar.pairs.name-part.refused",
+      "name": "a part of a pair in the name of a mark without pairs",
+      "spec": {
+        "marks": [
+          {
+            "type": "bar",
+            "x": "t",
+            "y": "v",
+            "series": "region",
+            "label": [
+              {
+                "seriesPart": "field"
+              }
+            ]
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "bar",
+            "args": {
+              "x": "t",
+              "y": "v",
+              "series": "region",
+              "label": [
+                {
+                  "hg": "LabelPart",
+                  "args": {
+                    "series_part": "field"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "code": "invalid-option",
+      "path": "marks[0].label[0].seriesPart",
+      "python_path": "marks[0].label[0].series_part",
+      "message": "names a part of the pairs of several y fields split by a series field; give both, or use { series: true }",
+      "python": "names a part of the pairs of several y columns split by a series column; give both, or use hg.LabelPart(series=True)",
+      "stage": "draw"
     },
     {
       "contract": "color.log",

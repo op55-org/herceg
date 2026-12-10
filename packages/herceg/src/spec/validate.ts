@@ -8,6 +8,7 @@
 // property meant where one is close, so misspellings do not go unnoticed.
 
 import { checkBins } from "../data/bins.ts";
+import { ordinalKey } from "../encoding/category-scales.ts";
 import {
   checkKinds,
   KINDS,
@@ -54,6 +55,7 @@ import type {
   MarkStyleSpec,
   NamePart,
   OrdinalScaleSpec,
+  OrdinalValue,
   PartStyle,
   SeriesStyle,
   StackSpec,
@@ -112,6 +114,7 @@ import {
   type MarkSpec,
   type NavigatorSpec,
   type PaintStyle,
+  type PairName,
   type PanelAxisSpec,
   type PanelInteractionSpec,
   type PanelLayoutSpec,
@@ -146,7 +149,7 @@ import {
   type WrappedFacetSpec,
   type XAxisSpec,
 } from "./spec.ts";
-import type { Look } from "./state.ts";
+import type { Look, SeriesPair } from "./state.ts";
 
 type Check = (value: unknown, path: string) => void;
 
@@ -590,6 +593,17 @@ const ends: Check = (v, path) => {
     fail(path, "two finite numbers, or null", v);
 };
 
+/** A pair of a value field and a series field's value, by its parts (`SeriesPair`). */
+const seriesPair: Check = (v, path) => {
+  object(v, path);
+  checkProperties(v as Record<string, unknown>, path, ["field", "value"], {
+    field: string,
+    value: (value: unknown, at: string) => {
+      if (value !== null && typeof value !== "string") fail(at, "a string, or null", value);
+    },
+  } satisfies ChecksOf<SeriesPair>);
+};
+
 /** A list of keys, or of references to a mark's items or series (`ItemReference`, `SeriesReference`). */
 function keysOr(reference: "item" | "series"): Check {
   return (v, path) => {
@@ -604,14 +618,7 @@ function keysOr(reference: "item" | "series"): Check {
           reference === "series"
             ? // Null names the series of rows missing its category; a pair, its two parts.
               (name: unknown, where: string) => {
-                if (isRecord(name))
-                  checkProperties(name, where, ["field", "value"], {
-                    field: string,
-                    value: (value: unknown, at: string) => {
-                      if (value !== null && typeof value !== "string")
-                        fail(at, "a string, or null", value);
-                    },
-                  });
+                if (isRecord(name)) seriesPair(name, where);
                 else if (name !== null && typeof name !== "string")
                   fail(where, "a string, null, or a pair { field, value }", name);
               }
@@ -1809,7 +1816,17 @@ const legendEntry: Check = (v, path) => {
           {
             mark: string,
             field,
-            values: stringsOrNull,
+            values:
+              "scale" in spec
+                ? (list, at) => {
+                    // A scale's values name pairs by their parts, too.
+                    if (!Array.isArray(list)) fail(at, "an array of values", list);
+                    for (const [k, value] of list.entries())
+                      if (isRecord(value)) seriesPair(value, `${at}[${k}]`);
+                      else if (value !== null && typeof value !== "string")
+                        fail(`${at}[${k}]`, "a string, null, or a pair { field, value }", value);
+                  }
+                : stringsOrNull,
             scale: string,
           } satisfies ChecksOf<LegendTarget>,
         );
@@ -2191,11 +2208,45 @@ const ordinalScale: Check = (v, path) => {
   properties(v as Record<string, unknown>, path, {
     type,
     scope: oneOf("chart", "panel"),
-    domain: categories,
+    domain: (d, at) => {
+      if (!Array.isArray(d)) fail(at, "an array of categories", d);
+      for (const [i, item] of d.entries())
+        if (isRecord(item)) seriesPair(item, `${at}[${i}]`);
+        else if (typeof item !== "string" && item !== null)
+          fail(`${at}[${i}]`, "text, null, or a pair { field, value }", item);
+    },
     map: (m, at) => {
-      object(m, at);
-      for (const [key, value] of Object.entries(m as Record<string, unknown>))
-        output(value, `${at}.${JSON.stringify(key)}`);
+      if (!Array.isArray(m)) {
+        object(m, at);
+        for (const [key, value] of Object.entries(m as Record<string, unknown>))
+          output(value, `${at}.${JSON.stringify(key)}`);
+        return;
+      }
+      // Entries name pairs by their parts, which a record's keys cannot.
+      const seen = new Map<string, number>();
+      for (const [i, entry] of m.entries()) {
+        const where = `${at}[${i}]`;
+        if (!Array.isArray(entry) || entry.length !== 2)
+          fail(where, 'a [value, output] entry, such as ["North", "#4269ad"]', entry);
+        const [value, given] = entry as [unknown, unknown];
+        if (value === null)
+          throw refusal(
+            `${where}[0]`,
+            "null names no category; place the missing category with null in domain, or give its field's display a missing color",
+          );
+        if (isRecord(value)) seriesPair(value, `${where}[0]`);
+        else if (typeof value !== "string")
+          fail(`${where}[0]`, "a category, or a pair { field, value }", value);
+        output(given, `${where}[1]`);
+        const key = ordinalKey(value as OrdinalValue);
+        const first = seen.get(key);
+        if (first !== undefined)
+          throw refusal(
+            `${where}[0]`,
+            `this value already has an output at map[${first}]; give it one output`,
+          );
+        seen.set(key, i);
+      }
     },
     unknown: output,
   } satisfies ChecksOf<OrdinalScaleSpec>);
@@ -2625,15 +2676,47 @@ const seriesName: Check = (v, path) => {
           `${at}.${look}`,
           `a name is written in the legend's and tooltip's look; drop ${look}`,
         );
-    if (keys.length !== 1 || !["series", "field", "label"].includes(keys[0]!))
-      fail(at, "text, { series: true }, { field }, or { label }", part);
+    if (keys.length !== 1 || !["series", "field", "label", "seriesPart"].includes(keys[0]!))
+      fail(at, "text, { series: true }, { field }, { label }, or { seriesPart }", part);
     properties(part as Record<string, unknown>, at, {
       series: (t, p) => {
         if (t !== true) fail(p, "true", t);
       },
       field,
       label: field,
+      seriesPart: oneOf("field", "series"),
     } satisfies ChecksOf<Exclude<NamePart, string>>);
+  }
+};
+
+/**
+ * Pairs' names of their own: each pair by its parts, once. Which value
+ * fields a mark has is checked where charts draw it.
+ */
+const pairNames: Check = (v, path) => {
+  if (!Array.isArray(v))
+    fail(
+      path,
+      'a list of names, such as [{ field: "cost", value: "South", name: "Southern costs" }]',
+      v,
+    );
+  const seen = new Map<string, number>();
+  for (const [i, entry] of v.entries()) {
+    const at = `${path}[${i}]`;
+    object(entry, at);
+    const named = entry as Record<string, unknown>;
+    checkProperties(named, at, ["field", "value", "name"], {
+      field,
+      value: (value: unknown, where: string) => {
+        if (value !== null && typeof value !== "string") fail(where, "a string, or null", value);
+      },
+      name: string,
+    } satisfies ChecksOf<PairName>);
+    const key = ordinalKey(named as unknown as SeriesPair);
+    const first = seen.get(key);
+    if (first !== undefined)
+      throw refusal(at, `this pair already has a name at pairNames[${first}]; give it one name`);
+    seen.set(key, i);
   }
 };
 
@@ -3145,6 +3228,7 @@ const MARKS: MarkChecks = {
       strokeOpacity: fraction,
       curve,
       label: seriesName,
+      pairNames,
       labels: seriesLabels(false),
       color: string,
       encode: encodings(MARK_CHANNELS.line!.encode, false, true),
@@ -3197,6 +3281,7 @@ const MARKS: MarkChecks = {
       opacity: fraction,
       curve,
       label: seriesName,
+      pairNames,
       labels: seriesLabels(true),
       color: string,
       encode: encodings(MARK_CHANNELS.area!.encode, false, true),
@@ -3343,6 +3428,7 @@ const MARKS: MarkChecks = {
       encode: encodings(MARK_CHANNELS.bar!.encode, false, true),
       style: markStyle(true),
       label: seriesName,
+      pairNames,
       labels: (v, path) => {
         if (typeof v === "boolean") return;
         object(v, path);

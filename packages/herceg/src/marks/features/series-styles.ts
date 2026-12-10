@@ -23,6 +23,7 @@ import type { Geometry } from "../../scene/scene.ts";
 import type {
   ChannelsSpec,
   EncodingsSpec,
+  OrdinalValue,
   SeriesStyle,
   StyleMapSpec,
 } from "../../spec/encoding.ts";
@@ -79,8 +80,11 @@ export interface SeriesStyleSpec {
 }
 
 /** A series' value of a channel: by its rows, its source, or its name. */
-/** A look of a series of source `id` (null: the missing category's), named `label`. */
-type Reader<V> = (s: Series | undefined, id: string | null, label?: string | null) => V | undefined;
+/**
+ * A look of a series of source `id` (null: the missing category's), named
+ * `named` through a scale: its raw name, or a pair by its parts.
+ */
+type Reader<V> = (s: Series | undefined, id: string | null, named?: OrdinalValue) => V | undefined;
 
 /**
  * A series' one value of something its rows each have, as last checked:
@@ -388,9 +392,10 @@ export class SeriesStyles {
   #reader<V>(channel: Channel<V>, defaults: () => readonly V[], fallback: () => V): Reader<V> {
     if (channel.kind === "value") return () => channel.value;
     if (channel.kind === "series")
-      return (s, id, label) =>
+      // Pairs are named by their parts, never by what their names write.
+      return (s, id, named) =>
         channel.scale.output(
-          label !== undefined ? label : s && !s.missing ? s.label : id,
+          s?.pair ?? (named !== undefined ? named : s && !s.missing ? s.label : id),
           defaults(),
           fallback(),
         );
@@ -569,17 +574,17 @@ export class SeriesStyles {
    * style map's, the mark's constant `given`, its channels', or the
    * palette's (undefined). Empty when its rows decide it (`attach` sets it).
    */
-  color(id: string | null, given: string | undefined, label?: string | null): string | undefined {
+  color(id: string | null, given: string | undefined, named?: OrdinalValue): string | undefined {
     if (this.#byRows && !this.#paintTail) return "";
     return (
-      this.#by?.(undefined, id)?.[this.#primary] ?? given ?? this.#paintOf(undefined, id, label)
+      this.#by?.(undefined, id)?.[this.#primary] ?? given ?? this.#paintOf(undefined, id, named)
     );
   }
 
-  #paintOf(s: Series | undefined, id: string | null, label?: string | null): string | undefined {
+  #paintOf(s: Series | undefined, id: string | null, named?: OrdinalValue): string | undefined {
     return (
-      (this.#primary === "stroke" ? this.#stroke : this.#fill)?.(s, id, label) ??
-      this.#color?.(s, id, label)
+      (this.#primary === "stroke" ? this.#stroke : this.#fill)?.(s, id, named) ??
+      this.#color?.(s, id, named)
     );
   }
 

@@ -454,8 +454,13 @@ export function checkOutputs(
   owner = "chart",
 ): void {
   const at = `${owner} ${scalePath(scale.name)}`;
-  for (const [value, output] of Object.entries(scale.spec?.map ?? {}))
-    check(output, `${at}.map[${JSON.stringify(value)}] (read by ${path})`);
+  const map = scale.spec?.map;
+  if (Array.isArray(map))
+    for (const [i, [, output]] of map.entries())
+      check(output, `${at}.map[${i}][1] (read by ${path})`);
+  else
+    for (const [value, output] of Object.entries(map ?? {}))
+      check(output, `${at}.map[${JSON.stringify(value)}] (read by ${path})`);
   if (scale.spec?.unknown !== undefined)
     check(scale.spec.unknown, `${at}.unknown (read by ${path})`);
 }

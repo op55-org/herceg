@@ -1,16 +1,20 @@
 // Series' names and value writers from the chart's field displays and a
 // mark's `label` parts (docs/guide/fields.md, "Names"): a series is named
 // by its parts, else by its value field's label (wide data, one series) or
-// its series value as its field's display writes it (long data); legend
-// entries several series share through a color field are named by that
-// value; and each series writes its values through its value field's
-// display. Names are text only: identities, keys, and colors stay raw.
+// its series value as its field's display writes it (long data); a pair of
+// a value field and a series value by a name of its own (`pairNames`),
+// else by its parts or both displays; legend entries several series share
+// through a color field are named by that value; and each series writes
+// its values through its value field's display. Names are text only:
+// identities, keys, and colors stay raw.
 
 import type { Table } from "../../data/table.ts";
 import type { ChartFields, ShownField } from "../../fields/chart.ts";
 import type { FeatureKit, MarkFeatures } from "../../model/features.ts";
 import type { NamePart } from "../../spec/encoding.ts";
-import type { Mark } from "../mark.ts";
+import type { PairName } from "../../spec/spec.ts";
+import type { SeriesPair } from "../../spec/state.ts";
+import type { ChartMark, Mark } from "../mark.ts";
 import type { Series } from "../series.ts";
 import type { MarkScope } from "./identity.ts";
 import type { ItemNames } from "./item-legends.ts";
@@ -34,8 +38,9 @@ interface NamedAt {
  * the text their displays all write (`ChartFields.entry`), else by its raw
  * value. `items` learns the fields the mark names its entries by, and the
  * entries its own parts name, which displays never rename (see
- * `itemLegends`). Throws, naming the
- * part, for parts a name cannot read; undefined where nothing names them.
+ * `itemLegends`). `pairs` learns how the mark names a pair it may not
+ * draw yet, which a scale's domain lists. Throws, naming the part, for
+ * parts a name cannot read; undefined where nothing names them.
  */
 export function naming(
   kit: FeatureKit,
@@ -46,13 +51,16 @@ export function naming(
   at: NamedAt,
   entries: Map<string, [Table, string][]>,
   items: ItemNames | undefined,
+  pairs: Map<ChartMark, (pair: SeriesPair) => string>,
 ): (<F extends MarkFeatures>(features: F) => F) | undefined {
   const label = (mark.spec as { label?: unknown }).label;
   const parts = Array.isArray(label) ? (label as readonly NamePart[]) : undefined;
+  const given = (mark.spec as { pairNames?: readonly PairName[] }).pairNames;
   if (scope) items?.series(scope.color, mark.table, scope.field);
-  if (!fields && !parts) return undefined;
+  if (!fields && !parts && !given) return undefined;
   const table = mark.table;
   const series = mark.identity?.field;
+  const ownNames = given && pairNamesOf(kit, given, mark, at);
   // A line's or area's color field it keeps one color per series by, other than its series field.
   const color =
     scope?.field !== undefined &&
@@ -62,6 +70,7 @@ export function naming(
       ? scope.field
       : undefined;
   if (parts) checkParts(kit, parts, mark, series, color, at);
+  const paired = !!mark.identity?.pairs;
   const of = (field: string | undefined) =>
     field === undefined ? undefined : fields?.of(table, field);
   const bySeries = of(series);
@@ -92,18 +101,41 @@ export function naming(
   const valueName = (value: string | null) => (seriesText ? seriesText(value) : (value ?? "–"));
   /** A value field's label. */
   const fieldName = (field: string) => of(field)?.label ?? field;
+  /** A pair's default name: both parts as their displays write them ("Revenue, North"). */
+  const pairName = (pair: SeriesPair) => `${fieldName(pair.field)}, ${valueName(pair.value)}`;
   /**
    * A series' own name: its value field's label (a summary's field, of
-   * counts too), its series value as written, or a pair's both ("Revenue,
-   * North").
+   * counts too), its series value as written, or a pair's both.
    */
   const ownName = (s: Series, source: string | null): string => {
-    if (s.pair) return `${fieldName(s.pair.field)}, ${valueName(s.pair.value)}`;
+    if (s.pair) return pairName(s.pair);
     if (series !== undefined) return valueName(source);
     // Without a series field, sources are value fields.
     const field = mark.summarizes ? low! : (s.field ?? source!);
     return of(field)?.label ?? (mark.summarizes ? field : source!);
   };
+  // How a pair a scale's domain lists is named before the mark draws it:
+  // by its own name, else its parts where they read nothing of its rows.
+  if (paired)
+    pairs.set(mark, (pair) => {
+      const named = ownNames?.get(pairKey(pair));
+      if (named !== undefined) return named;
+      if (!parts) return pairName(pair);
+      const written = parts.map((part) =>
+        typeof part === "string"
+          ? part
+          : part.series
+            ? pairName(pair)
+            : part.seriesPart === "field"
+              ? fieldName(pair.field)
+              : part.seriesPart === "series" || part.field === series
+                ? valueName(pair.value)
+                : part.label !== undefined
+                  ? (of(part.label)?.label ?? part.label)
+                  : undefined,
+      );
+      return written.every((text) => text !== undefined) ? written.join("") : pairName(pair);
+    });
   /** What a part of a series' identity reads, raw: its parts' text, a field's name for its label. */
   const raw = (source: string) =>
     parts!.map((part) => (typeof part === "string" ? part : (part.label ?? source))).join("");
@@ -132,30 +164,41 @@ export function naming(
         color !== undefined && scope?.color !== undefined && s.entry?.startsWith(scope.color)
           ? (JSON.parse(s.entry) as { value: string | null }).value
           : undefined;
-      s.label = parts
-        ? parts
-            .map((part, i) => {
-              if (typeof part === "string") return part;
-              if (part.series) return ownName(s, source);
-              if (part.label !== undefined) return of(part.label)?.label ?? part.label;
-              if (part.field === series) return s.pair ? valueName(source) : ownName(s, source);
-              // Missing throughout the series, it is its missing text.
-              if (held === undefined && missingIn(s, table!, part.field))
-                return colorText ? colorText(null) : "–";
-              if (held === undefined)
-                throw new kit.ChartError({
-                  code: "series-varies",
-                  path: `marks[${at.index}].label[${i}].field`,
-                  mark: at.mark,
-                  message: `${at.path} label[${i}].field: "${part.field}" changes within series "${ownName(s, source)}"; a name reads a field constant within each series`,
-                });
-              return colorText ? colorText(held) : (held ?? "–");
-            })
-            .join("")
-        : // A single series' name the mark gives wins, its field's name too.
-          series === undefined && typeof label === "string" && s.label === label
-          ? s.label
-          : ownName(s, source);
+      // A pair's name of its own wins over every other, which it leaves unread.
+      const named = s.pair && ownNames?.get(pairKey(s.pair));
+      if (named !== undefined) {
+        s.label = named;
+        if (s.entry !== undefined && s.entryLabel === undefined) items?.own(s.entry);
+      } else
+        s.label = parts
+          ? parts
+              .map((part, i) => {
+                if (typeof part === "string") return part;
+                if (part.series) return ownName(s, source);
+                if (part.seriesPart !== undefined)
+                  return part.seriesPart === "field"
+                    ? fieldName(s.pair!.field)
+                    : valueName(s.pair!.value);
+                if (part.label !== undefined) return of(part.label)?.label ?? part.label;
+                if (part.field === series) return s.pair ? valueName(source) : ownName(s, source);
+                // Missing throughout the series, it is its missing text.
+                if (held === undefined && missingIn(s, table!, part.field))
+                  return colorText ? colorText(null) : "–";
+                if (held === undefined)
+                  throw new kit.ChartError({
+                    code: "series-varies",
+                    path: `marks[${at.index}].label[${i}].field`,
+                    mark: at.mark,
+                    message: `${at.path} label[${i}].field: "${part.field}" changes within series "${ownName(s, source)}"; a name reads a field constant within each series`,
+                  });
+                return colorText ? colorText(held) : (held ?? "–");
+              })
+              .join("")
+          : // A single series' name the mark gives wins, its field's name too.
+            series === undefined && typeof label === "string" && s.label === label
+            ? s.label
+            : ownName(s, source);
+
       // An entry shared through the color field is named by its value, as
       // the marks sharing it write it where they all write it alike; one a
       // pair's part names, by that part.
@@ -205,9 +248,67 @@ function valueWriter(mark: Mark, shown: ShownField | undefined): Series["write"]
   return (fallback) => shown.over(fallback, numbers);
 }
 
+/** The marks whose series may be pairs of several value fields and a series field's values. */
+const PAIRED: readonly string[] = ["line", "area", "bar"];
+
+/** The axis a mark's values lie along: y, or x for marks inspected along y (horizontal bars). */
+function valueAxis(mark: Mark): "x" | "y" {
+  return mark.tooltip === "y" ? "x" : "y";
+}
+
+/** A pair's key among a mark's names of pairs: its parts. */
+function pairKey(pair: SeriesPair): string {
+  return JSON.stringify([pair.field, pair.value]);
+}
+
 /**
- * Refuses parts a series' name cannot read: values, looks, and fields
- * other than the mark's series field and a line's or area's color field.
+ * A mark's pairs' names of their own, by their parts (`pairKey`).
+ * Throws for a mark without pairs, and for a pair of a field other than
+ * the mark's value fields; a series value the mark does not draw yet is
+ * named for when it comes.
+ */
+function pairNamesOf(
+  kit: FeatureKit,
+  given: readonly PairName[],
+  mark: Mark,
+  at: NamedAt,
+): Map<string, string> {
+  const refuse = (key: string, why: string): never => {
+    throw new kit.ChartError({
+      code: "invalid-option",
+      path: `marks[${at.index}].pairNames${key}`,
+      mark: at.mark,
+      message: `${at.path} pairNames${key}: ${why}`,
+    });
+  };
+  const identity = mark.identity;
+  if (!identity?.pairs)
+    refuse(
+      "",
+      `names the pairs of several ${valueAxis(mark)} fields split by a series field; give both, or drop pairNames`,
+    );
+  const names = new Map<string, string>();
+  const firsts = new Map<string, number>();
+  given.forEach(({ field, value, name }, i) => {
+    if (!identity!.values.includes(field))
+      refuse(
+        `[${i}].field`,
+        `"${field}" is not one of this ${mark.spec.type}'s value fields; use ${identity!.values.map((f) => JSON.stringify(f)).join(" or ")}`,
+      );
+    const key = pairKey({ field, value });
+    const first = firsts.get(key);
+    if (first !== undefined)
+      refuse(`[${i}]`, `this pair already has a name at pairNames[${first}]; give it one name`);
+    firsts.set(key, i);
+    names.set(key, name);
+  });
+  return names;
+}
+
+/**
+ * Refuses parts a series' name cannot read: values, looks, fields other
+ * than the mark's series field and a line's or area's color field, and
+ * parts of pairs a mark without them does not have.
  */
 function checkParts(
   kit: FeatureKit,
@@ -236,9 +337,29 @@ function checkParts(
     for (const key of ["style", "format"])
       if (given.includes(key))
         refuse(i, `.${key}`, `a name is written in the legend's and tooltip's look; drop ${key}`);
-    const ways = given.filter((key) => key === "series" || key === "field" || key === "label");
+    const ways = given.filter(
+      (key) => key === "series" || key === "field" || key === "label" || key === "seriesPart",
+    );
     if (ways.length !== 1 || given.length !== 1)
-      refuse(i, "", "expected text, { series: true }, { field }, or { label }");
+      refuse(i, "", "expected text, { series: true }, { field }, { label }, or { seriesPart }");
+    const { seriesPart } = part as { seriesPart?: unknown };
+    if (seriesPart !== undefined) {
+      if (seriesPart !== "field" && seriesPart !== "series")
+        refuse(
+          i,
+          ".seriesPart",
+          `expected "field" or "series"; received ${JSON.stringify(seriesPart)}`,
+        );
+      if (!mark.identity?.pairs)
+        refuse(
+          i,
+          ".seriesPart",
+          PAIRED.includes(mark.spec.type)
+            ? `names a part of the pairs of several ${valueAxis(mark)} fields split by a series field; give both, or use { series: true }`
+            : `names a part of the pairs of a line's, area's, or bar's several value fields split by a series field; use { series: true }`,
+        );
+      return;
+    }
     const { series: one } = part as { series?: unknown };
     if (one !== undefined && one !== true)
       refuse(i, ".series", `expected true; received ${JSON.stringify(one)}`);

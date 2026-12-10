@@ -1527,16 +1527,6 @@ export class ChartModel {
               hidden.groups.get(key) ??
               identityOf(scope, label === undefined ? key : label);
             hidden.join(key, identity);
-            if (pair && entry && Array.isArray((JSON.parse(entry) as { value: unknown }).value))
-              hidden.aliases.set(
-                identity,
-                identityOf(
-                  keyPrefix(entry)!,
-                  pair.value === null
-                    ? JSON.stringify([pair.field, null])
-                    : `${pair.field}, ${pair.value}`,
-                ),
-              );
             return this.#palette(identity, label, own(color));
           }
         : (key, label, color) => this.#palette(key, label, own(color));

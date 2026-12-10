@@ -44,7 +44,9 @@ write and read holds every chart but those with custom marks.
   each number or time position ([marks sharing a
   band](docs/guide/marks.md#marks-sharing-a-band)); several value fields
   split by a series field draw a series per pair ([value fields by
-  series](docs/guide/marks.md#value-fields-split-by-a-series-field)).
+  series](docs/guide/marks.md#value-fields-split-by-a-series-field)),
+  keyed by its parts in scales and legends, and named by `pairNames` or
+  `label` parts that order and join them.
 - **Data.** Columnar tables over typed arrays, streaming appends, rolling
   windows, derived tables, row views, row selections that charts and grids
   share, row groups, totals, and pivots. Their `first`, `last`, `min`,

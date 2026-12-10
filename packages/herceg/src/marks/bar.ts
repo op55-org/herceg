@@ -59,6 +59,7 @@ import type {
   FieldCoordinate,
   ItemKeyed,
   MarkStyle,
+  PairNameOf,
   SeriesEncodings,
   SeriesName,
 } from "./encoding.ts";
@@ -192,6 +193,13 @@ interface BarStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
   /** Looks by value: by series, or with `field`, by each bar's value. */
   style?: Pick<MarkStyle<S>, "by">;
   label?: SeriesName<S>;
+  /**
+   * Names of their own for the series of several value fields split by a
+   * series field, each pair by its parts: `[{ field: "cost", value:
+   * "South", name: "Southern costs" }]`. Pairs not named here take `label`'s
+   * parts, else "Revenue, North".
+   */
+  pairNames?: readonly PairNameOf<S>[];
   /**
    * Write each bar's value at its end (or, stacked, inside each segment):
    * `true`, or how (`format`, `style`, `minLength`, or a `field` to write).
@@ -2495,6 +2503,7 @@ export function bar<S extends Schema>(
       "inspect",
       "opacity",
       "label",
+      "pairNames",
       "legend",
       "labels",
       "halo",

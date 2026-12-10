@@ -9,6 +9,7 @@ import { legend } from "../../src/guides/options.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
+import { modelOf } from "./helpers.ts";
 
 let host: HTMLDivElement;
 const charts: Chart[] = [];
@@ -181,7 +182,12 @@ describe("a legend that hides", () => {
 
 describe("paired legend entries", () => {
   it("hides and selects only one pair when joined labels coincide on a color scale", async () => {
-    for (const domain of [undefined, ["a, b, c", "a, c", "a, b, b, c"]])
+    const listed = [
+      { field: "a", value: "b, c" },
+      { field: "a", value: "c" },
+      { field: "a, b", value: "b, c" },
+    ];
+    for (const domain of [undefined, listed])
       for (const action of ["hide", "select"] as const) {
         const chart = await mount({
           scales: { color: { type: "ordinal", ...(domain && { domain }) } },
@@ -217,15 +223,14 @@ describe("paired legend entries", () => {
         chart.destroy();
       }
   });
-  it("targets all structured pairs reading an explicit scale lookup name", async () => {
+  it("targets a scale's pair by its parts, never the pairs its name writes alike", async () => {
     const data = table({ x: ["p"], r: ["b, c"], a: [1], "a, b": [3] });
+    const pair = { field: "a", value: "b, c" };
     const chart = await mount({
-      scales: { color: { type: "ordinal", domain: ["a, b, c"] } },
+      scales: { color: { type: "ordinal", domain: [pair] } },
       legend: {
         include: [],
-        entries: [
-          { key: "both", label: "Both", targets: [{ scale: "color", values: ["a, b, c"] }] },
-        ],
+        entries: [{ key: "one", label: "One", targets: [{ scale: "color", values: [pair] }] }],
       },
       marks: [
         bar(data, {
@@ -237,19 +242,22 @@ describe("paired legend entries", () => {
       ],
     });
     const clicks = heard(chart, "click");
-    press(chart, "Both");
+    press(chart, "One");
     const target = clicks.at(-1)?.target;
     expect(target?.kind).toBe("legendEntry");
     if (target?.kind === "legendEntry") expect(target.references).toHaveLength(1);
-    expect(
-      chart.getHiddenKeys().filter((key) => Array.isArray(JSON.parse(key).value)),
-    ).toHaveLength(1);
+    expect(chart.getHiddenKeys()).toEqual(['{"scale":"color","value":["a","b, c"]}']);
+    // The pair "a, b" of "c", which writes "a, b, c" too, arrives shown.
     data.append({ x: ["p"], r: ["c"], a: [2], "a, b": [4] });
     chart.render();
-    expect(entry(chart, "Both").getAttribute("aria-pressed")).toBe("false");
-    press(chart, "Both");
-    const shown = clicks.at(-1)?.target;
-    if (shown?.kind === "legendEntry") expect(shown.references).toHaveLength(2);
+    expect(entry(chart, "One").getAttribute("aria-pressed")).toBe("false");
+    expect(
+      modelOf(chart)
+        .series()
+        .filter((s) => modelOf(chart).hidden.has(s.key))
+        .map((s) => s.pair),
+    ).toEqual([pair]);
+    press(chart, "One");
     expect(chart.getHiddenKeys()).toEqual([]);
   });
 });

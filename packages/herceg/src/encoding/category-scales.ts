@@ -8,10 +8,28 @@
 // (marks/features/identity-colors.ts). A missing category, where a field
 // display includes it, is the value null: its place is null's in a given
 // domain, else after the values read before it; `map` names categories
-// only (its key "null" is the category "null").
+// only (its key "null" is the category "null"). A pair of a value field and
+// a series value (`{ field, value }`) is a value of its own, by its parts,
+// apart from every category whatever their text.
 
 import type { Table } from "../data/table.ts";
-import type { OrdinalScaleSpec } from "../spec/encoding.ts";
+import type { OrdinalOutput, OrdinalScaleSpec, OrdinalValue } from "../spec/encoding.ts";
+import type { SeriesPair } from "../spec/state.ts";
+
+/**
+ * A value of a scale of categories as identity keys write it (see
+ * model/identity.ts): a category (null, the missing category) as JSON, a
+ * pair as its parts `["revenue","North"]`, so that no two values, whatever
+ * they write, share one.
+ */
+export function ordinalKey(value: OrdinalValue): string {
+  return JSON.stringify(isPairValue(value) ? [value.field, value.value] : value);
+}
+
+/** Whether a scale's value is a pair (`{ field, value }`) rather than a category. */
+export function isPairValue(value: OrdinalValue): value is SeriesPair {
+  return value !== null && typeof value === "object";
+}
 
 /**
  * The outputs values take by their place in a scale's domain where its
@@ -27,9 +45,9 @@ export interface CategoryScale {
   /** Reads `field` of `table` into the domain from now on. */
   read(table: Table, field: string): void;
   /** A value's place in the domain (null: the missing category's); undefined outside an explicit domain. */
-  place(value: string | null): number | undefined;
+  place(value: OrdinalValue): number | undefined;
   /** A value's output, as `OrdinalScale.output`. */
-  output<V>(value: string | null, defaults: Defaults<V>, fallback: V): V;
+  output<V>(value: OrdinalValue, defaults: Defaults<V>, fallback: V): V;
   /** The output of missing values, where the scale gives them one. */
   missing?(): string | undefined;
 }
@@ -45,8 +63,14 @@ interface Source {
 export class OrdinalScale implements CategoryScale {
   readonly name: string;
   readonly spec: OrdinalScaleSpec | undefined;
-  /** Each value's place in the domain, in order: sticky once given. */
+  /** Each category's place in the domain: sticky once given. */
   readonly #places = new Map<string | null, number>();
+  /** Each pair's place, by its parts (`ordinalKey`), in the same order as categories'. */
+  readonly #pairs = new Map<string, number>();
+  /** The domain's values, in order. */
+  readonly #values: OrdinalValue[] = [];
+  /** `map`'s outputs of categories and of pairs (by `ordinalKey`), where given as entries. */
+  readonly #mapped: Map<string, OrdinalOutput> | undefined;
   readonly #sources: Source[] = [];
 
   /**
@@ -56,9 +80,12 @@ export class OrdinalScale implements CategoryScale {
   constructor(name: string, spec: OrdinalScaleSpec | undefined, previous?: OrdinalScale) {
     this.name = name;
     this.spec = spec;
-    if (previous) for (const [value, place] of previous.#places) this.#places.set(value, place);
-    for (const value of spec?.domain ?? [])
-      if (!this.#places.has(value)) this.#places.set(value, this.#places.size);
+    const map = spec?.map;
+    this.#mapped = Array.isArray(map)
+      ? new Map(map.map(([value, output]) => [ordinalKey(value), output]))
+      : undefined;
+    if (previous) for (const value of previous.#values) this.#add(value);
+    for (const value of spec?.domain ?? []) this.#add(value);
   }
 
   /** Reads `field` of `table` into the domain from now on, unless the domain is given. */
@@ -82,19 +109,25 @@ export class OrdinalScale implements CategoryScale {
     }
   }
 
-  #add(value: string | null): void {
-    if (!this.#places.has(value)) this.#places.set(value, this.#places.size);
+  #add(value: OrdinalValue): void {
+    if (isPairValue(value)) {
+      const key = ordinalKey(value);
+      if (this.#pairs.has(key)) return;
+      this.#pairs.set(key, this.#values.length);
+    } else if (!this.#places.has(value)) this.#places.set(value, this.#values.length);
+    else return;
+    this.#values.push(value);
   }
 
   /** A value's place in the domain; undefined outside an explicit domain. */
-  place(value: string | null): number | undefined {
+  place(value: OrdinalValue): number | undefined {
     if (!this.spec?.domain) this.#add(value);
-    return this.#places.get(value);
+    return isPairValue(value) ? this.#pairs.get(ordinalKey(value)) : this.#places.get(value);
   }
 
   /** The domain's values, in order. */
-  get domain(): readonly (string | null)[] {
-    return [...this.#places.keys()];
+  get domain(): readonly OrdinalValue[] {
+    return this.#values;
   }
 
   /**
@@ -102,9 +135,19 @@ export class OrdinalScale implements CategoryScale {
    * `defaults` (cycled), else (outside an explicit domain, or with no
    * defaults) `unknown`, or `fallback` without one.
    */
-  output<V>(value: string | null, defaults: Defaults<V>, fallback: V): V {
+  output<V>(value: OrdinalValue, defaults: Defaults<V>, fallback: V): V {
+    // A pair takes its place as it is looked up, mapped or not, since no
+    // field's dictionary reads pairs in: a mapped pair moves no other's.
+    if (isPairValue(value)) this.place(value);
     const map = this.spec?.map;
-    const mapped = map && value !== null && Object.hasOwn(map, value) ? map[value] : undefined;
+    const mapped =
+      value === null
+        ? undefined
+        : this.#mapped
+          ? this.#mapped.get(ordinalKey(value))
+          : typeof value === "string" && map && Object.hasOwn(map, value)
+            ? (map as Readonly<Record<string, OrdinalOutput>>)[value]
+            : undefined;
     if (mapped !== undefined) return mapped as V;
     const place = this.place(value);
     const output = place === undefined ? undefined : defaultAt(defaults, place);

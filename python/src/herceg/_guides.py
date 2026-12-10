@@ -31,6 +31,7 @@ from ._errors import (
     shown,
     unknown_option,
 )
+from ._events import SeriesPair
 from ._style import (
     AXIS_ROLES,
     LEGEND_ROLES,
@@ -800,11 +801,18 @@ class OrdinalScale:
     places the missing category of columns whose display includes it
     (``hg.FieldDisplay(include_missing_category=True)``); left out of a
     domain, it takes ``unknown``, as other values do. With
-    ``scope="panel"``, each panel maps its own values."""
+    ``scope="panel"``, each panel maps its own values.
+
+    The series of several value columns split by a series column stand for
+    pairs of the two, which ``domain`` and ``map`` name by their parts,
+    ``hg.SeriesPair("cost", "South")``, never by the text their names write::
+
+        hg.OrdinalScale(map={hg.SeriesPair("cost", "South"): "#e0464f", "North": "#4269ad"})
+    """
 
     _: KW_ONLY
-    domain: Sequence[str | None] | None = None
-    map: Mapping[str, Any] | None = None
+    domain: Sequence[str | SeriesPair | None] | None = None
+    map: Mapping[str | SeriesPair, Any] | None = None
     unknown: Any = None
     scope: Literal["chart", "panel"] | None = None
 
@@ -813,12 +821,16 @@ class OrdinalScale:
             _choice(self.scope, ("chart", "panel"), "OrdinalScale scope")
         if self.domain is not None and (
             not listlike(self.domain)
-            or any(not (isinstance(v, str) or v is None) for v in self.domain)
+            or any(not (isinstance(v, (str, SeriesPair)) or v is None) for v in self.domain)
         ):
             raise ChartError(
                 "OrdinalScale domain: a scale of categories' domain is their values, such as "
-                f'["A", "B"], and None for the missing category; received {shown(self.domain)}'
+                '["A", "B"], None for the missing category, and hg.SeriesPair(column, value) '
+                f"for a pair; received {shown(self.domain)}"
             )
+        for i, value in enumerate(self.domain or ()):
+            if isinstance(value, SeriesPair):
+                _check_pair(value, f"OrdinalScale domain[{i}]")
         if self.map is not None and not isinstance(self.map, Mapping):
             raise ChartError(
                 'OrdinalScale map: expected a dict of outputs by value, such as {"A": "#00ab41"}; '
@@ -829,18 +841,45 @@ class OrdinalScale:
                 "OrdinalScale map: None names no category; place the missing category with "
                 "None in domain, or give its column's display a missing color"
             )
+        for key in self.map or {}:
+            if isinstance(key, SeriesPair):
+                _check_pair(key, f"OrdinalScale map[{shown(key)}]")
+            elif not isinstance(key, str):
+                raise ChartError(
+                    "OrdinalScale map: its keys are categories and hg.SeriesPair(column, value); "
+                    f"received {shown(key)}"
+                )
 
     def _spec(self) -> dict[str, Any]:
         out: dict[str, Any] = {"type": "ordinal"}
         if self.scope is not None:
             out["scope"] = self.scope
         if self.domain is not None:
-            out["domain"] = list(self.domain)
-        if self.map is not None:
+            out["domain"] = [_ordinal_value(value) for value in self.domain]
+        if self.map is not None and any(isinstance(key, SeriesPair) for key in self.map):
+            # Pairs are named by their parts, which only entries can hold.
+            out["map"] = [[_ordinal_value(key), _output(value)] for key, value in self.map.items()]
+        elif self.map is not None:
             out["map"] = {str(key): _output(value) for key, value in self.map.items()}
         if self.unknown is not None:
             out["unknown"] = _output(self.unknown, "OrdinalScale unknown")
         return out
+
+
+def _check_pair(pair: SeriesPair, role: str) -> None:
+    """Refuses a pair whose parts are not a column's name and a value (or None)."""
+    if not isinstance(pair.field, str) or not (pair.value is None or isinstance(pair.value, str)):
+        raise ChartError(
+            f"{role}: expected hg.SeriesPair(column, value), a value a string or None; "
+            f"received {shown(pair)}"
+        )
+
+
+def _ordinal_value(value: str | SeriesPair | None) -> Any:
+    """A scale's value as the spec writes it: a pair as ``{ field, value }``."""
+    if isinstance(value, SeriesPair):
+        return {"field": value.field, "value": value.value}
+    return value
 
 
 @dataclass(frozen=True)
@@ -1073,12 +1112,13 @@ class LegendTarget:
     """What a legend entry of your own hides and shows besides whole marks
     (named by id): the rows of ``mark`` whose ``field`` holds one of
     ``values``, or with ``scale`` (and no mark), the ``values`` of one of
-    the chart's scales in every mark reading it. ``None`` among ``values``
-    names rows missing a value (a series column's: the missing category's
+    the chart's scales in every mark reading it, a pair's by its parts
+    (``hg.SeriesPair("cost", "South")``). ``None`` among ``values`` names
+    rows missing a value (a series column's: the missing category's
     series), or a scale's missing category."""
 
     _: KW_ONLY
-    values: Sequence[str | None]
+    values: Sequence[str | SeriesPair | None]
     mark: str | None = None
     field: str | None = None
     scale: str | None = None
@@ -1088,12 +1128,20 @@ class LegendTarget:
         if (
             isinstance(self.values, (str, bytes))
             or not isinstance(self.values, Sequence)
-            or any(v is not None and not isinstance(v, str) for v in self.values)
+            or any(v is not None and not isinstance(v, (str, SeriesPair)) for v in self.values)
         ):
             raise ChartError(
                 "LegendTarget values: expected a list of values (text, or None for rows missing "
                 f"one); received {shown(self.values)}"
             )
+        for i, value in enumerate(self.values):
+            if isinstance(value, SeriesPair):
+                _check_pair(value, f"LegendTarget values[{i}]")
+                if self.scale is None:
+                    raise ChartError(
+                        f"LegendTarget values[{i}]: a column's rows hold values, not pairs; "
+                        "give the value, or target the pair through its scale with scale="
+                    )
         for name in ("mark", "field", "scale"):
             value = getattr(self, name)
             if value is not None and not (isinstance(value, str) and value):
@@ -1109,7 +1157,7 @@ class LegendTarget:
             if self.scale is not None
             else {"mark": self.mark, "field": self.field}
         )
-        spec["values"] = list(self.values)
+        spec["values"] = [_ordinal_value(value) for value in self.values]
         return spec
 
 
