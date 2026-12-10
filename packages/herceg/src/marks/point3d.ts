@@ -36,7 +36,7 @@ import {
   type LayoutItem,
   type LayoutMark,
   type LayoutResult,
-  memberOf,
+  memberKeys,
   ownOr,
   withSeries,
 } from "./layout-mark.ts";
@@ -201,7 +201,7 @@ export class Point3DMark implements Layer3D {
     this.identity =
       this.spec.series === undefined
         ? undefined
-        : { field: this.spec.series, read: memberOf("series") };
+        : { field: this.spec.series, ...memberKeys("series") };
   }
 
   join(

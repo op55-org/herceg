@@ -57,7 +57,7 @@ hg.sunburst(org, node="team", parent="parent_team", value="cost")
 
 | Tree from | Means |
 | --- | --- |
-| `path` | Category fields from the outermost group in. A row ends at its first missing one; its value belongs to the node there. |
+| `path` | Category fields from the outermost group in. A row ends at its first missing one; its value belongs to the node there. Where a field display includes the missing category, a row missing a level's value goes on through a node of its own there instead ([Missing categories](fields.md#missing-categories)). |
 | `node`, `parent` | Each row's node and parent. Rows without a parent are top-level; duplicate nodes, unknown parents, and cycles are errors. |
 
 - A node's value is the sum of `value` over its rows and descendants (or
@@ -267,6 +267,10 @@ hg.radar(players, fields=["speed", "power", "range"], series="name")
 
 - A polygon per series, filled at `fillOpacity` (0.15 by default), with a
   dot at each value (`points: false` leaves them out). 3 to 100 spokes.
+  Where a field display includes the missing category, rows missing the
+  `category` take a spoke of their own, last (beside up to 100 named
+  ones), and rows missing `series` a polygon
+  ([Missing categories](fields.md#missing-categories)).
 - A series' rows on one spoke combine by `reduce`: `"last"` (the default)
   keeps the last with a value, and `"mean"`, `"sum"`, `"min"`, and `"max"`
   combine those with one, as a heatmap's cells do. The combined value is
@@ -309,7 +313,9 @@ hg.sankey(energy, "source", "target", "twh")
   sum of `value` (or the row count).
 - Rows with missing names or nonpositive or infinite values, self-links,
   and links that would close a cycle are left out; the chart's description
-  says how many.
+  says how many. Where the source's or the target's field display
+  includes the missing category, rows missing that name flow from or to
+  one node of their own ([Missing categories](fields.md#missing-categories)).
 - Nodes stand in columns by their longest path from a node nothing flows
   into, as d3-sankey's "justify" alignment does, and settle near the nodes
   they connect to (`sort: "input"` or `"value"` instead). `nodeWidth` sets
@@ -361,7 +367,9 @@ hg.graph(reports, "manager", "employee", layout={"type": "layered", "direction":
   where it covers nothing.
 - Nodes are circles of 5 px, or sized by area with `size` (3 to 14 px),
   ringed in the background color. With `color`, nodes and the links within
-  a category take its color, and the legend toggles categories.
+  a category take its color, and the legend toggles categories; nodes
+  whose row misses it are muted, or a group of their own where its display
+  includes the missing category ([Missing categories](fields.md#missing-categories)).
 - Names stand beside the most connected nodes (all of up to 50), never
   covering another node or name (`labels: false` turns them off).
 

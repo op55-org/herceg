@@ -13,26 +13,28 @@ import type { LayoutMark } from "../marks/layout-mark.ts";
 import type { Mark, RowParts } from "../marks/mark.ts";
 import type { Series } from "../marks/series.ts";
 import type { MarkSeries } from "../model/inspect.ts";
-import type { HiddenKeys, LegendContent } from "../model/legend.ts";
+import { type HiddenKeys, type LegendContent, wholeOf } from "../model/legend.ts";
 
 type MarkKey = string | number;
 
 /** The keys a legend entry names to hide and show, as marks/hidden.ts and seriesKey make them. */
 export const markKey = (mark: MarkKey) => JSON.stringify({ mark });
-export const rowKey = (mark: MarkKey, field: string, value: string) =>
+export const rowKey = (mark: MarkKey, field: string, value: Named) =>
   JSON.stringify({ mark, field, equals: value });
-export const seriesKey = (mark: MarkKey, value: string) => JSON.stringify([mark, value]);
+export const seriesKey = (mark: MarkKey, value: Named) => JSON.stringify([mark, value]);
+
+/**
+ * A value row predicates name: a category's, or a number's as text; null
+ * names rows missing a value (and "null", too, a number field's).
+ */
+type Named = string | null;
 
 /** A row predicate's key, read; undefined for other keys. */
-function predicateOf(key: string): { mark: MarkKey; field: string; equals: string } | undefined {
+function predicateOf(key: string): { mark: MarkKey; field: string; equals: Named } | undefined {
   if (!key.startsWith('{"mark":')) return undefined;
-  const parsed = JSON.parse(key) as { mark: MarkKey; field?: string; equals?: string };
+  const parsed = JSON.parse(key) as { mark: MarkKey; field?: string; equals?: Named };
   return parsed.field === undefined ? undefined : (parsed as ReturnType<typeof predicateOf>);
 }
-
-/** The key hiding the mark of a series' or item's key (`[M, ...]`) whole; undefined for others. */
-const ownerOf = (key: string) =>
-  key[0] === "[" ? markKey((JSON.parse(key) as [MarkKey])[0]) : undefined;
 
 /** Where things are drawn: the chart, or a panel of subplots, and what is hidden there. */
 interface Scope {
@@ -46,7 +48,7 @@ interface Scope {
   /** The keys set there, which row predicates are among. */
   readonly keys: () => Iterable<string>;
   /** Per mark, the values of each field whose rows are hidden there; read once asked. */
-  values?: Map<MarkKey, Map<string, Set<string>>>;
+  values?: Map<MarkKey, Map<string, Set<Named>>>;
 }
 
 /**
@@ -78,20 +80,20 @@ const NO_ROWS: RowParts = [];
 export interface Drawn {
   readonly byKey: Map<string, Unit[]>;
   readonly byMark: Map<MarkKey, Unit[]>;
-  /** Layout marks' items drawn in panels, by their identities' keys: their own keys there. */
+  /** Layout marks' items drawn in panels, by their own keys and identities. */
   readonly items: Map<string, { panel: string; key: string }[]>;
 }
 
 /** What a scene's visibility shares with those showing entries would leave (see `shows`). */
 interface Shared {
   /** Per mark, the values of each field entries name. */
-  readonly named: Map<MarkKey, Map<string, Set<string>>>;
+  readonly named: Map<MarkKey, Map<string, Set<Named>>>;
   /** Per category dictionary, the codes of values entries name. */
   readonly codes: Map<readonly string[], Map<string, number>>;
   /** Per unit and field, how many rows hold each value named, as the scene counted them. */
-  readonly counts: Map<Unit, Map<string, Map<string, number>>>;
+  readonly counts: Map<Unit, Map<string, Map<Named, number>>>;
   /** Per unit and field, the rows holding each value named, found once what showing would leave asks. */
-  readonly rows: Map<Unit, Map<string, Map<string, Int32Array | undefined>>>;
+  readonly rows: Map<Unit, Map<string, Map<Named, Int32Array | undefined>>>;
 }
 
 /** Rows of a unit (of a value of a field): how many, and how many are hidden. */
@@ -114,12 +116,12 @@ export class Visibility {
   readonly #scopes = new Map<string | undefined, Scope>();
   /** Per unit, the tally of its rows, what hides them, and its rows by the values of each field entries name. */
   readonly #totals = new Map<Unit, Tally>();
-  readonly #hidingOf = new Map<Unit, Map<string, Set<string>>>();
+  readonly #hidingOf = new Map<Unit, Map<string, Set<Named>>>();
   readonly #byField = new Map<Unit, Map<string, ByValue>>();
   readonly #checksOf = new Map<Unit, Check[] | undefined>();
   /** What this scene's visibility shares with those showing entries would leave (`shows`). */
   #shared: Shared = { named: new Map(), codes: new Map(), counts: new Map(), rows: new Map() };
-  /** Layout marks' items outside panels by what they stand for (`#itemsOf`), read once asked. */
+  /** Layout keys outside panels, by their own keys and identities (`#itemsOf`), read once asked. */
   #loose: Map<string, string[]> | undefined;
   /** Whether a key hidden stands for more (`#standing`), read once asked. */
   #raw: boolean | undefined;
@@ -168,11 +170,11 @@ export class Visibility {
   }
 
   /** The values of a mark's field entries name. */
-  #asked(mark: MarkKey, field: string): Set<string> {
+  #asked(mark: MarkKey, field: string): Set<Named> {
     const { named } = this.#shared;
-    const fields = named.get(mark) ?? new Map<string, Set<string>>();
+    const fields = named.get(mark) ?? new Map<string, Set<Named>>();
     named.set(mark, fields);
-    const values = fields.get(field) ?? new Set<string>();
+    const values = fields.get(field) ?? new Set<Named>();
     fields.set(field, values);
     return values;
   }
@@ -268,7 +270,14 @@ export class Visibility {
       const predicate = predicateOf(key);
       if (predicate && (byMark.get(predicate.mark) ?? []).some(unitTouched)) return true;
       for (const { panel: where, key: own } of items.get(key) ?? [])
-        if (touches(where, [own, key], (JSON.parse(own) as [MarkKey])[0])) return true;
+        if (
+          touches(
+            where,
+            [own, groups?.get(own)],
+            (JSON.parse(wholeOf(own) ?? own) as { mark: MarkKey }).mark,
+          )
+        )
+          return true;
     }
     return false;
   }
@@ -342,40 +351,42 @@ export class Visibility {
         found = true;
         const scope = this.#scope(where);
         visit(scope.hides(own) ? ALL : NONE, () =>
-          this.#deciding(scope, [own, key, ownerOf(own)], panel, shown),
+          this.#deciding(scope, [own, groups?.get(own), wholeOf(own)], panel, shown),
         );
       }
       // What marks do not draw as series or rows is as the chart has it:
       // layout marks' items outside panels, by their own keys or what they
       // stand for, and what annotations' labels stand for. Keys of series,
       // marks, and scales naming nothing drawn have no say.
-      if (!found && !key.startsWith('{"mark":')) {
+      if (!found) {
         const own = key[0] === "[" ? (this.#item(key) ? [key] : []) : this.#itemsOf(key);
-        if (!own && key.startsWith('{"scale":')) continue;
+        if (!own && (key.startsWith('{"scale":') || key.startsWith('{"mark":'))) continue;
         const scope = this.#scope(panel);
         for (const item of own ?? [key])
           visit(scope.hides(item) ? ALL : NONE, () =>
-            this.#deciding(scope, [item, groups?.get(item), ownerOf(item)], panel, shown),
+            this.#deciding(scope, [item, groups?.get(item), wholeOf(item)], panel, shown),
           );
       }
     }
   }
 
-  /** Whether `key` (`[M, ...]`) is a layout mark's item's: its mark draws no series or rows here. */
+  /** Whether an item's or group's key belongs to a layout mark: no series or rows here. */
   #item(key: string): boolean {
-    return !this.#drawn.byMark.has((JSON.parse(key) as [MarkKey])[0]);
+    const parsed = JSON.parse(key) as [MarkKey] | { mark: MarkKey };
+    return !this.#drawn.byMark.has(Array.isArray(parsed) ? parsed[0] : parsed.mark);
   }
 
-  /** The keys of layout marks' items outside panels standing for `identity`; undefined for none. */
+  /** Layout keys outside panels, indexed by their own keys and identities; undefined for none. */
   #itemsOf(identity: string): string[] | undefined {
     if (!this.#loose) {
       this.#loose = new Map();
-      for (const [key, of] of this.#content.hidden.groups ?? [])
-        if (key[0] === "[" && this.#item(key)) {
-          const keys = this.#loose.get(of) ?? [];
-          keys.push(key);
-          this.#loose.set(of, keys);
-        }
+      for (const [key, identity] of this.#content.hidden.groups ?? [])
+        if ((key[0] === "[" || key.startsWith('{"mark":')) && this.#item(key))
+          for (const of of new Set([key, identity])) {
+            const keys = this.#loose.get(of) ?? [];
+            keys.push(key);
+            this.#loose.set(of, keys);
+          }
     }
     return this.#loose.get(identity);
   }
@@ -460,11 +471,11 @@ export class Visibility {
     unit: Unit,
     panel: string | undefined,
     shown?: ReadonlySet<string>,
-    value?: readonly [field: string, equals: string],
+    value?: readonly [field: string, equals: Named],
   ): string[] {
     const checks = this.#checks(unit);
     if (!checks) return [];
-    let hiding: Map<string, Set<string>> | undefined;
+    let hiding: Map<string, Set<Named>> | undefined;
     if (value) hiding = this.#byValue(unit, value[0]).hiding(value[1]);
     else {
       hiding = this.#hidingOf.get(unit);
@@ -484,16 +495,16 @@ export class Visibility {
   }
 
   /** The values of each field whose rows of the unit's mark are hidden in its scope, if any are. */
-  #values(unit: Unit): Map<string, Set<string>> | undefined {
+  #values(unit: Unit): Map<string, Set<Named>> | undefined {
     const scope = this.#scope(unit.panel);
     if (!scope.values) {
       scope.values = new Map();
       for (const key of scope.keys()) {
         const predicate = predicateOf(key);
         if (!predicate || !scope.hides(key)) continue;
-        const fields = scope.values.get(predicate.mark) ?? new Map<string, Set<string>>();
+        const fields = scope.values.get(predicate.mark) ?? new Map<string, Set<Named>>();
         scope.values.set(predicate.mark, fields);
-        const values = fields.get(predicate.field) ?? new Set<string>();
+        const values = fields.get(predicate.field) ?? new Set<Named>();
         fields.set(predicate.field, values);
         values.add(predicate.equals);
       }
@@ -566,11 +577,11 @@ export class Visibility {
    * an eighth of them, whose rows are read in passes instead (at most eight
    * values are), so that the rows kept take less room than the unit's.
    */
-  #rowsOf(unit: Unit, field: string, value: string): Int32Array | undefined {
+  #rowsOf(unit: Unit, field: string, value: Named): Int32Array | undefined {
     const { rows } = this.#shared;
-    const fields = rows.get(unit) ?? new Map<string, Map<string, Int32Array | undefined>>();
+    const fields = rows.get(unit) ?? new Map<string, Map<Named, Int32Array | undefined>>();
     rows.set(unit, fields);
-    const found = fields.get(field) ?? new Map<string, Int32Array | undefined>();
+    const found = fields.get(field) ?? new Map<Named, Int32Array | undefined>();
     fields.set(field, found);
     if (!found.has(value)) {
       const asked = this.#asked(unit.place, field).add(value);
@@ -578,7 +589,7 @@ export class Visibility {
       const most = Math.max(64, sizeOf(unit) >> 3);
       // As many rows as the scene counted, where it did; dense values none.
       const counted = this.#shared.counts.get(unit)?.get(field);
-      const kept = new Map<string, { rows: Int32Array; n: number }>();
+      const kept = new Map<Named, { rows: Int32Array; n: number }>();
       for (const v of values) {
         const count = counted?.get(v);
         if (count === undefined) kept.set(v, { rows: new Int32Array(16), n: 0 });
@@ -592,19 +603,20 @@ export class Visibility {
       );
       if (held.size > 0)
         eachRow(unit, (row) => {
-          const v = held.get(at[row]!);
-          const k = v === undefined ? undefined : kept.get(v);
-          if (!k) return;
-          if (k.n === most) {
-            kept.delete(v!);
-            return;
+          for (const v of held.get(at[row]!) ?? NAMED_NONE) {
+            const k = kept.get(v);
+            if (!k) continue;
+            if (k.n === most) {
+              kept.delete(v);
+              continue;
+            }
+            if (k.n === k.rows.length) {
+              const grown = new Int32Array(Math.min(most, k.n * 2));
+              grown.set(k.rows);
+              k.rows = grown;
+            }
+            k.rows[k.n++] = row;
           }
-          if (k.n === k.rows.length) {
-            const grown = new Int32Array(Math.min(most, k.n * 2));
-            grown.set(k.rows);
-            k.rows = grown;
-          }
-          k.rows[k.n++] = row;
         });
       for (const v of values) {
         const k = kept.get(v);
@@ -623,44 +635,66 @@ export class Visibility {
       values &&
       [...values]
         .filter(([name]) => table.has(name))
-        .map(([name, values]) => ({ name, values, at: reader(table, name) }));
+        .map(([name, values]) => ({ name, hiding: hidingValues(table, name, values) }));
     this.#checksOf.set(unit, checks);
     return checks;
   }
 }
 
-/** A field predicates hide rows by, the values they hide, and a reader of it. */
+/** A field predicates hide rows by, and which of the values they hide a row holds. */
 interface Check {
   readonly name: string;
-  readonly values: ReadonlySet<string>;
-  readonly at: (row: number) => string | undefined;
+  /** The values hidden naming the row's: none, one, or, of a missing number, both spellings named. */
+  readonly hiding: (row: number) => readonly Named[];
+}
+
+const NAMED_NONE: readonly Named[] = [];
+
+/**
+ * Which of `values` (as row predicates name them) a row of `table` holds
+ * in `field`: its category, null where it misses one; its number written
+ * as text, or where it misses one, null and "null".
+ */
+function hidingValues(
+  table: Table,
+  field: string,
+  values: ReadonlySet<Named>,
+): (row: number) => readonly Named[] {
+  // Each value hidden, alone, as rows holding it return it.
+  const alone = new Map([...values].map((value) => [value, [value]]));
+  if (table.kind(field) !== "category") {
+    const missing = [...values].filter((value) => value === null || value === "null");
+    return (row) => {
+      const value = table.value(field as never, row);
+      return value === null ? missing : (alone.get(String(value)) ?? NAMED_NONE);
+    };
+  }
+  const { codes, dictionary } = table.categories(field as never);
+  const missing = alone.get(null) ?? NAMED_NONE;
+  return (row) => {
+    const code = codes[row]!;
+    return code < 0 ? missing : (alone.get(dictionary[code]!) ?? NAMED_NONE);
+  };
 }
 
 /** Whether `checks` hide a row; undefined without checks. */
 function hiderOf(checks: readonly Check[] | undefined): ((row: number) => boolean) | undefined {
-  return (
-    checks &&
-    ((row) =>
-      checks.some(({ values, at }) => {
-        const held = at(row);
-        return held !== undefined && values.has(held);
-      }))
-  );
+  return checks && ((row) => checks.some(({ hiding }) => hiding(row).length > 0));
 }
 
 /**
  * Of rows (`each` visits them, each with a key) `checks` hide, by key: the
  * values of each field hiding them.
  */
-function hidingBy(
-  each: (visit: (row: number, key: string) => void) => void,
+function hidingBy<K>(
+  each: (visit: (row: number, key: K) => void) => void,
   checks: readonly Check[],
-): Map<string, Map<string, Set<string>>> {
-  const out = new Map<string, Map<string, Set<string>>>();
+): Map<K, Map<string, Set<Named>>> {
+  const out = new Map<K, Map<string, Set<Named>>>();
   each((row, of) => {
-    for (const { name, values, at } of checks) {
-      const held = at(row);
-      if (held === undefined || !values.has(held)) continue;
+    for (const { name, hiding: values } of checks) {
+      const held = values(row);
+      if (held.length === 0) continue;
       let fields = out.get(of);
       if (!fields) {
         fields = new Map();
@@ -671,7 +705,7 @@ function hidingBy(
         hiding = new Set();
         fields.set(name, hiding);
       }
-      hiding.add(held);
+      for (const value of held) hiding.add(value);
     }
   });
   return out;
@@ -699,8 +733,8 @@ function kept(hidden: HiddenKeys, keys: readonly string[], panel: string | undef
  * (`Visibility.states`) in one pass.
  */
 interface ByValue {
-  tally(value: string): Tally;
-  hiding(value: string): Map<string, Set<string>> | undefined;
+  tally(value: Named): Tally;
+  hiding(value: Named): Map<string, Set<Named>> | undefined;
 }
 
 function byValue(
@@ -710,33 +744,33 @@ function byValue(
   /** Values' codes in a category's dictionary; -1 for none. */
   codesOf: (dictionary: readonly string[], values: readonly string[]) => number[],
   /** The values entries name, which grow as they ask. */
-  asked: Set<string>,
+  asked: Set<Named>,
   {
     rowsOf,
     counts,
   }: {
     /** The rows holding a value, where they are kept (see `Visibility.#rowsOf`); else rows are read in a pass. */
-    rowsOf?: (value: string) => Int32Array | undefined;
+    rowsOf?: (value: Named) => Int32Array | undefined;
     /** Where to note how many rows hold each value counted. */
-    counts?: Map<string, number>;
+    counts?: Map<Named, number>;
   },
 ): ByValue {
   const table = unit.mark.table!;
   const hides = hiderOf(checks);
-  const tallies = new Map<string, Tally>();
-  const blockers = new Map<string, Map<string, Set<string>> | undefined>();
+  const tallies = new Map<Named, Tally>();
+  const blockers = new Map<Named, Map<string, Set<Named>> | undefined>();
   /**
    * The values to read with `value`: those asked of it whose `done` is not
    * read yet, where a pass reads them; alone where its rows are found.
    */
-  const batch = (value: string, done: Map<string, unknown>) => {
+  const batch = (value: Named, done: Map<Named, unknown>) => {
     asked.add(value);
     return rowsOf ? [value] : [...asked].filter((v) => !done.has(v));
   };
-  /** Visits the rows holding `values`, each with the value it holds. */
-  const each = (values: readonly string[]) => (visit: (row: number, value: string) => void) => {
+  /** Visits the rows holding `values`, each with each value it holds. */
+  const each = (values: readonly Named[]) => (visit: (row: number, value: Named) => void) => {
     // Values whose rows are kept, read from them; the others in a pass.
-    const passed: string[] = rowsOf ? [] : [...values];
+    const passed: Named[] = rowsOf ? [] : [...values];
     if (rowsOf) {
       for (const v of values) {
         const rows = rowsOf(v);
@@ -747,11 +781,10 @@ function byValue(
     }
     const { at, held } = heldValues(table, field, passed, codesOf);
     eachRow(unit, (row) => {
-      const v = held.get(at[row]!);
-      if (v !== undefined) visit(row, v);
+      for (const v of held.get(at[row]!) ?? NAMED_NONE) visit(row, v);
     });
   };
-  const count = (values: readonly string[]) => {
+  const count = (values: readonly Named[]) => {
     const tallied = new Map(values.map((v) => [v, { count: 0, hidden: 0 }]));
     for (const [v, tally] of tallied) tallies.set(v, tally);
     each(values)((row, v) => {
@@ -780,28 +813,36 @@ function byValue(
 
 /**
  * `values` (as row predicates name them) as rows of `table` hold `field`:
- * a category's codes, or numbers ("null" a missing one, NaN; others
- * written one way, as `String(Number(text))`, and "NaN" naming none), and
- * where rows hold them.
+ * a category's codes (null a missing one, -1), or numbers (null and
+ * "null" a missing one, NaN; others written one way, as
+ * `String(Number(text))`, and "NaN" naming none), and where rows hold
+ * them: per code or number, the values naming it.
  */
 function heldValues(
   table: Table,
   field: string,
-  values: readonly string[],
+  values: readonly Named[],
   codesOf: (dictionary: readonly string[], values: readonly string[]) => number[],
-): { at: ArrayLike<number>; held: Map<number, string> } {
-  const held = new Map<number, string>();
+): { at: ArrayLike<number>; held: Map<number, Named[]> } {
+  const held = new Map<number, Named[]>();
+  const add = (at: number, value: Named) => {
+    const known = held.get(at);
+    if (known) known.push(value);
+    else held.set(at, [value]);
+  };
   if (table.kind(field as never) === "category") {
     const { codes, dictionary } = table.categories(field as never);
-    const found = codesOf(dictionary, values);
-    values.forEach((v, i) => {
-      if (found[i]! >= 0) held.set(found[i]!, v);
+    const named = values.filter((v): v is string => v !== null);
+    const found = codesOf(dictionary, named);
+    named.forEach((v, i) => {
+      if (found[i]! >= 0) add(found[i]!, v);
     });
+    if (values.includes(null)) add(-1, null);
     return { at: codes, held };
   }
   for (const v of values) {
-    const n = v === "null" ? Number.NaN : Number(v);
-    if (v === "null" || (!Number.isNaN(n) && String(n) === v)) held.set(n, v);
+    if (v === null || v === "null") add(Number.NaN, v);
+    else if (String(Number(v)) === v && !Number.isNaN(Number(v))) add(Number(v), v);
   }
   return { at: table.numbers(field as never), held };
 }
@@ -884,18 +925,14 @@ export function drawnOf(
     for (const mark of item?.layers ?? (item ? [item] : [])) addLayout(panel, mark);
   });
   for (const [panel, identity, keys] of items) {
-    const list = drawn.items.get(identity) ?? [];
-    for (const key of keys) list.push({ panel, key });
-    drawn.items.set(identity, list);
+    for (const key of keys)
+      for (const of of new Set([key, identity])) {
+        const list = drawn.items.get(of) ?? [];
+        list.push({ panel, key });
+        drawn.items.set(of, list);
+      }
   }
   return drawn;
-}
-
-/** A field's value at a row as row predicates name it (`hiddenRows`): a category's by its code. */
-function reader(table: Table, field: string): (row: number) => string | undefined {
-  if (table.kind(field) !== "category") return (row) => String(table.value(field as never, row));
-  const { codes, dictionary } = table.categories(field as never);
-  return (row) => dictionary[codes[row]!];
 }
 
 /** The map `outer` holds under `key`, made there where it has none. */

@@ -51,10 +51,12 @@ import {
   type ChartMark,
   type Frame,
   frozen,
+  keepsMissing,
   type MARK,
   type Mark,
   type MarkKey,
   type MarkSources,
+  MISSING_TEXT,
   NUMERIC,
   type Palette,
   painted,
@@ -198,10 +200,18 @@ interface Binned {
   counted: Counted[];
 }
 
+/** The series a split histogram lists (null: the missing category's), and each one's series code. */
+interface Present {
+  sources: { id: string | null; label: string }[];
+  codes: number[];
+}
+
 /** A facet split's counts: each binned axis group's bins and each panel's counts, as of what they were made from. */
 interface PanelCounts {
   revision: string;
   zone: TimeZone;
+  /** Whether rows missing the series field's category were counted as a series of their own. */
+  keep: boolean;
   /** The panels' rows, and the binned axis group of each. */
   rows: readonly Uint32Array[];
   groups: string;
@@ -237,12 +247,13 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
   /** With `dodge`, each series' share of the bins. */
   readonly #shares: BandShares | undefined;
   readonly #split: SeriesSplitter;
-  /** One chart's bins per time zone (calendar bins depend on it), as of the mark's rows. */
-  readonly #binned = new Map<TimeZone, Binned & { rows: MarkRows }>();
-  /** The series a split histogram lists, as of the mark's rows (see `#present`). */
-  #seriesPresent:
-    | { rows: MarkRows; sources: { id: string; label: string }[]; codes: number[] }
-    | undefined;
+  /**
+   * One chart's bins per time zone (calendar bins depend on it), as of the
+   * mark's rows and whether the missing category has a series (`keep`).
+   */
+  readonly #binned = new Map<TimeZone, Binned & { rows: MarkRows; keep: boolean }>();
+  /** The series a split histogram lists, as of the mark's rows and `keep` (see `#present`). */
+  #seriesPresent: ({ rows: MarkRows; keep: boolean } & Present) | undefined;
   /** Facet splits' counts, by their first panel's rows: charts split rows apart. */
   readonly #panels = new WeakMap<Uint32Array, PanelCounts>();
   /**
@@ -319,17 +330,18 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     split = false,
   ): Series[] {
     this.#binnings.clear();
-    // Facets count each panel's rows (summarizePanels), so need no rows by
-    // series. Histograms give the missing category no series of its own.
-    const sources = split ? this.#present().sources : this.#split.sources(undefined);
+    const keep = this.#keeps(context);
+    // Facets count each panel's rows (summarizePanels), so need no rows by series.
+    const sources = split ? this.#present(keep).sources : this.#split.sourcesKeeping(keep);
     const roster = sources.map((source) => {
       const id = seriesKey(key, source.id);
-      const color = palette(id, source.label, this.spec.fill);
+      const missing = source.id === null;
+      const color = palette(id, missing ? null : source.label, this.spec.fill);
       const own = painted(context.paint, this.spec.fill, "histogram fill");
-      return { key: id, label: source.label, color: own ?? color };
+      return { key: id, label: source.label, color: own ?? color, missing };
     });
-    if (split) return roster.map(({ key, label, color }) => withoutBins(key, label, color));
-    const { edges, centers, counted } = this.#binsIn(context.zone);
+    if (split) return roster.map((entry) => withoutBins(entry));
+    const { edges, centers, counted } = this.#binsIn(context.zone, keep);
     return this.#bars(roster, edges, centers, counted, hidden);
   }
 
@@ -345,8 +357,9 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
   ): Series[][] {
     this.#binnings.clear();
     const groupOf = this.#horizontal ? yGroupOf : xGroupOf;
-    const { bins, counted } = this.#panelCounts(rows, groupOf, context.zone);
-    const { codes } = this.#present();
+    const keep = this.#keeps(context);
+    const { bins, counted } = this.#panelCounts(rows, groupOf, context.zone, keep);
+    const { codes } = this.#present(keep);
     return rows.map((_, p) => {
       const { edges, centers } = bins[groupOf[p]!]!;
       const found = codes.map((code) => counted[p]!.get(code));
@@ -361,7 +374,7 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
    * rows here has no bars.
    */
   #bars(
-    roster: readonly Pick<Series, "key" | "label" | "color">[],
+    roster: readonly Pick<Series, "key" | "label" | "color" | "missing">[],
     edges: Float64Array,
     centers: Float64Array,
     counted: readonly (Counted | undefined)[],
@@ -387,7 +400,7 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
       const found = counted[i];
       const measured = measures[i];
       if (!found || !measured) {
-        const empty = withoutBins(entry.key, entry.label, entry.color);
+        const empty = withoutBins(entry);
         this.#bins.set(empty.values, { edges, ...NOTHING });
         return empty;
       }
@@ -410,6 +423,7 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
         key: entry.key,
         label: entry.label,
         color: entry.color,
+        missing: entry.missing,
         x: this.#horizontal ? y : centers,
         y: this.#horizontal ? centers : y,
         x0: this.#horizontal ? y0 : undefined,
@@ -618,7 +632,7 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     const binned = binGroup(this.#field, bin, this.#binnings, cumulative);
     if (!binned) return undefined;
     const groups = [binned];
-    if (series !== undefined) groups.push({ field: series, value: parts[1] as string });
+    if (series !== undefined) groups.push({ field: series, value: parts[1] as string | null });
     if (weight !== undefined) groups.push(weighed(weight));
     return groups;
   }
@@ -723,7 +737,9 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
    */
   selectionIndexes(zone: TimeZone): number {
     let bins = 0;
-    for (const { counts } of this.#binsIn(zone).counted) bins += counts.length;
+    // Of the series one chart last counted, missing category's or not.
+    const keep = this.#binned.get(zone)?.keep ?? false;
+    for (const { counts } of this.#binsIn(zone, keep).counted) bins += counts.length;
     return countedBytes(this.table.length, bins);
   }
 
@@ -776,12 +792,19 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
   ): void {
     if (edges.length < 2) return;
     const values = this.table.numbers(this.#field as never);
-    const codes = code < 0 ? undefined : this.table.categories(this.spec.series as never).codes;
+    const categories = code < 0 ? undefined : this.table.categories(this.spec.series as never);
+    const codes = categories?.codes;
+    // Rows missing a category are coded past the dictionary's (see `#countRows`).
+    const none = categories?.dictionary.length;
     const step = this.#explicit ? 0 : evenStep(edges);
     const length = rows ? rows.length : values.length;
     for (let k = 0; k < length; k++) {
       const row = rows ? rows[k]! : k;
-      if ((selected && selected[row] !== 1) || (codes && codes[row] !== code)) continue;
+      if (
+        (selected && selected[row] !== 1) ||
+        (codes && (codes[row]! < 0 ? none : codes[row]) !== code)
+      )
+        continue;
       // As counted: rows without a usable weight are in no bin.
       const weight = weights ? weights[row]! : 1;
       if (!(weight >= 0 && weight < Infinity)) continue;
@@ -1036,7 +1059,9 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     const values = this.table.numbers(this.#field as never);
     const field = this.spec.series;
     const codes = field === undefined ? undefined : this.table.categories(field as never);
-    const code = codes?.dictionary.indexOf(String((JSON.parse(series.key) as unknown[])[1]));
+    // The missing category's series (keyed null) holds the rows missing one.
+    const name = (JSON.parse(series.key) as unknown[])[1];
+    const code = name === null ? -1 : codes?.dictionary.indexOf(String(name));
     // Rows without a usable weight count in no bin.
     const weights = this.#weights();
     return (row) => {
@@ -1146,17 +1171,25 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     return weight === undefined ? undefined : this.table.numbers(weight as never);
   }
 
+  /** Whether the chart of `context` gives rows missing the series field's category a series. */
+  #keeps(context: Pick<BandContext, "features"> | undefined): boolean {
+    const field = this.spec.series;
+    return field !== undefined && keepsMissing(context?.features, this.table, field);
+  }
+
   /**
    * The series a split histogram lists, as one chart's sources list them
-   * (each series value with rows, in the field's order), and each one's
-   * series code (0 without a series field): one pass over the codes per
-   * revision of the mark's rows, without grouping rows.
+   * (each series value with rows, in the field's order, and with `keep`
+   * the missing category's last, coded past the dictionary's), and each
+   * one's series code (0 without a series field): one pass over the codes
+   * per revision of the mark's rows, without grouping rows.
    */
-  #present(): { sources: { id: string; label: string }[]; codes: number[] } {
+  #present(keep: boolean): Present {
     const rows = this.rows();
-    if (this.#seriesPresent?.rows === rows) return this.#seriesPresent;
+    if (this.#seriesPresent?.rows === rows && this.#seriesPresent.keep === keep)
+      return this.#seriesPresent;
     const field = this.spec.series;
-    let present: { sources: { id: string; label: string }[]; codes: number[] };
+    let present: Present;
     if (field === undefined) {
       present = {
         // A name of parts is the series' label until the feature compiler names it.
@@ -1167,30 +1200,35 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
       };
     } else {
       const { codes, dictionary } = rows.table.categories(field as never);
-      const seen = new Uint8Array(dictionary.length);
+      const none = dictionary.length;
+      const seen = new Uint8Array(none + 1);
       for (let k = 0; k < rowCount(rows); k++) {
         const code = codes[rowAt(rows, k)]!;
-        if (code >= 0) seen[code] = 1;
+        seen[code < 0 ? none : code] = 1;
       }
-      const found = Array.from(dictionary, (_, code) => code).filter((code) => seen[code]);
+      if (!keep) seen[none] = 0;
+      const found = Array.from(seen.keys()).filter((code) => seen[code]);
       present = {
-        sources: found.map((code) => ({ id: dictionary[code]!, label: dictionary[code]! })),
+        sources: found.map((code) => {
+          const name = dictionary[code] ?? null;
+          return { id: name, label: name ?? MISSING_TEXT };
+        }),
         codes: found,
       };
     }
-    this.#seriesPresent = { rows, ...present };
+    this.#seriesPresent = { rows, keep, ...present };
     return present;
   }
 
   /** One chart's bins, from all of the field's values the mark reads, counted again when they change. */
-  #binsIn(zone: TimeZone): Binned {
+  #binsIn(zone: TimeZone, keep: boolean): Binned {
     const rows = this.rows();
     const cached = this.#binned.get(zone);
-    if (cached?.rows === rows) return cached;
+    if (cached?.rows === rows && cached.keep === keep) return cached;
     const values = rows.table.numbers(this.#field as never);
     const edges = this.#edges(finiteRange(values, rows.positions), zone);
-    const binned = { edges, centers: centersOf(edges), counted: this.#countSources(edges) };
-    this.#binned.set(zone, { ...binned, rows });
+    const binned = { edges, centers: centersOf(edges), counted: this.#countSources(edges, keep) };
+    this.#binned.set(zone, { ...binned, rows, keep });
     this.#collect(binned.counted.map((counted) => ({ counted, edges })));
     return binned;
   }
@@ -1201,7 +1239,12 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
    * Kept while the mark's rows, the panels' rows, their scale groups, and the zone are
    * the same, so redrawing and hiding series count nothing again.
    */
-  #panelCounts(rows: readonly Uint32Array[], groupOf: readonly number[], zone: TimeZone) {
+  #panelCounts(
+    rows: readonly Uint32Array[],
+    groupOf: readonly number[],
+    zone: TimeZone,
+    keep: boolean,
+  ) {
     const { table, revision } = this.rows();
     const groups = groupOf.join();
     const key = rows[0]!;
@@ -1209,6 +1252,7 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     if (
       cached?.revision === revision &&
       cached.zone === zone &&
+      cached.keep === keep &&
       cached.groups === groups &&
       cached.rows.length === rows.length &&
       cached.rows.every((r, p) => r === rows[p])
@@ -1225,18 +1269,22 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
       return { edges, centers: centersOf(edges) };
     });
     // Each series code's place among those a panel counts, -1 until it has
-    // one: one array for every panel, which each leaves as it found it.
+    // one (the missing category's past the dictionary's): one array for
+    // every panel, which each leaves as it found it.
     const field = this.spec.series;
     const slots = new Int32Array(
-      field === undefined ? 1 : table.categories(field as never).dictionary.length,
+      field === undefined ? 1 : table.categories(field as never).dictionary.length + 1,
     ).fill(-1);
     const counts: PanelCounts = {
       revision,
       zone,
+      keep,
       rows,
       groups,
       bins,
-      counted: rows.map((panel, p) => this.#countRows(bins[groupOf[p]!]!.edges, panel, slots)),
+      counted: rows.map((panel, p) =>
+        this.#countRows(bins[groupOf[p]!]!.edges, panel, slots, keep),
+      ),
     };
     // Facet panels' bars count a selection by a pass, as other summaries'
     // panels do: following it would keep a set of items a split.
@@ -1245,7 +1293,7 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
   }
 
   /** What each series source counted in the bins of `edges`, over its rows. */
-  #countSources(edges: Float64Array): Counted[] {
+  #countSources(edges: Float64Array, keep: boolean): Counted[] {
     const values = this.table.numbers(this.#field as never);
     const bins = Math.max(0, edges.length - 1);
     const step = this.#explicit ? 0 : evenStep(edges);
@@ -1253,7 +1301,7 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     // the counting loop about a tenth more time.
     const weights = this.#weights();
     const counted: Counted[] = [];
-    for (const { rows } of this.#split.sources(undefined)) {
+    for (const { rows } of this.#split.sourcesKeeping(keep)) {
       const counts = new Float64Array(bins);
       let total = 0;
       let finite = 0;
@@ -1279,14 +1327,21 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
 
   /**
    * What each series code counted at a panel's `rows` in the bins of
-   * `edges`, in one pass: rows without a series value are not counted.
+   * `edges`, in one pass: rows without a series value are not counted,
+   * unless `keep` gives them a series, coded past the dictionary's.
    * `slots` holds -1 for every code, as it does again after.
    */
-  #countRows(edges: Float64Array, rows: Uint32Array, slots: Int32Array): Map<number, Counted> {
+  #countRows(
+    edges: Float64Array,
+    rows: Uint32Array,
+    slots: Int32Array,
+    keep: boolean,
+  ): Map<number, Counted> {
     const values = this.table.numbers(this.#field as never);
     const field = this.spec.series;
     const categories = field === undefined ? undefined : this.table.categories(field as never);
     const codes = categories?.codes;
+    const none = keep && categories ? categories.dictionary.length : -1;
     const bins = Math.max(0, edges.length - 1);
     const step = this.#explicit ? 0 : evenStep(edges);
     const weights = this.#weights();
@@ -1297,7 +1352,8 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     let buffer = new Float64Array(4 * width);
     for (let k = 0; k < rows.length; k++) {
       const row = rows[k]!;
-      const code = codes ? codes[row]! : 0;
+      let code = codes ? codes[row]! : 0;
+      if (code < 0) code = none;
       if (code < 0) continue;
       let slot = slots[code]!;
       if (slot < 0) {
@@ -1360,12 +1416,18 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
 }
 
 /** A series of no bars (yet), with its own empty values, which name its bins. */
-function withoutBins(key: string, label: string, color: string): Series {
+function withoutBins({
+  key,
+  label,
+  color,
+  missing,
+}: Pick<Series, "key" | "label" | "color" | "missing">): Series {
   const values = new Float64Array(0);
   return {
     key,
     label,
     color,
+    missing,
     x: NO_BINS,
     y: values,
     y0: undefined,

@@ -1166,6 +1166,50 @@ describe("panel legends of what legends compose", () => {
     ]);
   });
 
+  it.each([undefined, "share"])(
+    "restore a targeted layout group after redraw from the legend in %s",
+    (where) => {
+      const places = table({ lon: [0, 1, 2, 3], lat: [0, 1, 0, 1], kind: ["a", "a", "b", "b"] });
+      const of = panels(columns([1, 1], [panel("share"), panel("other")]));
+      const entries = [
+        { key: "mine", label: "Mine", targets: [{ mark: "m", field: "kind", values: ["a"] }] },
+      ];
+      const chart = model({
+        marks: [
+          geopoint(places, {
+            longitude: "lon",
+            latitude: "lat",
+            series: "kind",
+            panel: "share",
+            id: "m",
+          }),
+        ],
+        panels: of,
+        legend: { entries },
+        guides: [legend({ panel: "share", entries })],
+      });
+      const entry = () =>
+        legends(chart.scene(estimateText))
+          .find((g) => g.panel === where)!
+          .entries.find(({ key }) => key === "mine")!;
+      expect(entry().hidden).toBe(false);
+      expect(drawnIn(chart.scene(estimateText), "share")).toBe(4);
+      press(chart, entry(), where, of);
+      expect(entry().hidden).toBe(true);
+      expect(drawnIn(chart.scene(estimateText), "share")).toBe(2);
+      press(chart, entry(), where, of);
+      expect(entry().hidden).toBe(false);
+      expect(drawnIn(chart.scene(estimateText), "share")).toBe(4);
+      chart.hidden.panels.clear();
+      chart.hidden.add('{"mark":"m"}');
+      expect(entry().hidden).toBe(true);
+      expect(drawnIn(chart.scene(estimateText), "share")).toBe(0);
+      press(chart, entry(), where, of);
+      expect(entry().hidden).toBe(false);
+      expect(drawnIn(chart.scene(estimateText), "share")).toBe(where === undefined ? 4 : 2);
+    },
+  );
+
   it("let go of a layout mark hidden whole where the chart's entry shows its items", () => {
     const rows = table({ kind: ["a", "b"], v: [1, 2] });
     const of = panels(columns([1, 1], [panel("share"), panel("other")]));

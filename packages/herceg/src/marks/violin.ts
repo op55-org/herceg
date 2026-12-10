@@ -21,6 +21,7 @@ import { surface } from "../theme.ts";
 import {
   DistributionMark,
   type DistributionOptions,
+  type Keeps,
   type Placement,
   type Stat,
   type Summary,
@@ -276,18 +277,19 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
     this.#checkSplit();
   }
 
-  #checkSplit(): void {
+  /** Refuses a split violin of more than two series: rows missing the series field's value too, where kept. */
+  #checkSplit(keep?: Keeps): void {
     if (!this.spec.split) return;
-    const count = this.rosterIds().length;
-    if (count > 2)
+    const ids = this.rosterIds(keep);
+    if (ids.length > 2)
       throw new RangeError(
-        `violin split: expected at most two series; series field "${this.spec.series}" has ${count} values`,
+        `violin split: expected at most two series; series field "${this.spec.series}" has ${ids.length} values${ids.includes(null) ? ", its missing value among them" : ""}; give split: false`,
       );
   }
 
-  protected override summarizeRows(rows?: Uint32Array): Summary<Shape> {
-    this.#checkSplit();
-    return super.summarizeRows(rows);
+  protected override summarizeRows(keep: Keeps, rows?: Uint32Array): Summary<Shape> {
+    this.#checkSplit(keep);
+    return super.summarizeRows(keep, rows);
   }
 
   /**
@@ -298,10 +300,15 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
   override placement(s: Series, frame: Frame): Placement {
     const placed = super.placement(s, frame);
     if (!this.spec.split) return placed;
-    this.#checkSplit();
+    const keep = this.keeps(frame);
+    this.#checkSplit(keep);
     const share = placed.share / 2;
-    // The first series' half is on the left (vertical) or the top (horizontal).
-    const side = (this.rosterIds().indexOf(s.label) === 0 ? -1 : 1) * (this.horizontal ? -1 : 1);
+    // The first series' half is on the left (vertical) or the top (horizontal),
+    // known by what it is of, not by its label, which two halves may share.
+    const id = (JSON.parse((s.whole ?? s).key) as unknown[])[1];
+    const side =
+      (this.rosterIds(keep).indexOf(id as string | null) === 0 ? -1 : 1) *
+      (this.horizontal ? -1 : 1);
     return {
       offset: placed.offset + (side * share * VIOLIN) / 2,
       share,

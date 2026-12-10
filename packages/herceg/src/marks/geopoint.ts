@@ -34,7 +34,7 @@ import {
   type LayoutItem,
   type LayoutMark,
   type LayoutResult,
-  memberOf,
+  memberKeys,
   ownOr,
   withSeries,
 } from "./layout-mark.ts";
@@ -219,7 +219,7 @@ export class GeoPointMark implements GeoLayer {
     this.identity =
       this.spec.series === undefined
         ? undefined
-        : { field: this.spec.series, read: memberOf("series") };
+        : { field: this.spec.series, ...memberKeys("series") };
     this.#largest = this.#sizeField !== undefined ? range[1] : (spec.radius ?? RADIUS);
     // Rings reach half their width past the points.
     this.reach = this.#largest + (spec.strokeWidth ?? RING) / 2;

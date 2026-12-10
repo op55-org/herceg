@@ -45,12 +45,17 @@ HELPER_AXES = {"x": "x_axis", "y": "y_axis", "z": "z_axis"}
 
 def one_helper(case: dict[str, Any]) -> bool:
     """Whether the case is one mark that has a helper, without bars'
-    ``width``: a helper's width is its chart's (see test_chart.py)."""
+    ``width``: a helper's width is its chart's (see test_chart.py); nor
+    with an option of the chart named as one of the mark's (a radar's
+    ``fields`` beside the chart's field displays), which a helper cannot
+    take both of."""
     calls = case["builder"]["calls"]
+    chart = {HELPER_AXES.get(key, key) for key in case["builder"].get("chart", {})}
     return (
         len(calls) == 1
         and callable(getattr(hg, calls[0]["method"], None))
         and not (calls[0]["method"] == "bar" and "width" in calls[0]["args"])
+        and not chart & set(calls[0]["args"])
     )
 
 

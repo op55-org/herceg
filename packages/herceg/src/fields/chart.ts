@@ -134,8 +134,11 @@ export interface ItemText {
   scale(fields: readonly string[]): ((value: number) => string) | undefined;
   /** Field `field`'s label, else its name. */
   label(field: string): string;
-  /** `values`, values of field `field` (a radar's series), as its display writes them; as they are without one. */
-  texts(field: string | undefined, values: readonly string[]): readonly string[];
+  /**
+   * `values`, values of field `field` (a radar's series; null its missing
+   * category's), as its display writes them; as they are without one.
+   */
+  texts(field: string | undefined, values: readonly (string | null)[]): readonly string[];
   /**
    * `view`, a view of a tree its `encoding` names, with its nodes' names and
    * the names of the path to its root as the display of each level's field
@@ -238,7 +241,7 @@ export interface ChartFields {
    */
   names(
     reads: readonly (readonly [Table | undefined, string | undefined])[],
-    values: readonly string[],
+    values: readonly (string | null)[],
   ): string[];
 }
 
@@ -470,7 +473,7 @@ export function chartFields(
         label: (field) => shown(field)?.label ?? field,
         texts: (field, values) => {
           const write = shown(field)?.text;
-          return write ? values.map(write) : values;
+          return write ? values.map(write) : values.map((value) => value ?? "–");
         },
         tree: (view, encoding) => {
           let written = trees.get(view);
@@ -478,9 +481,12 @@ export function chartFields(
           const writers = ("path" in encoding ? encoding.path : [encoding.id]).map(
             (field) => shown(field)?.text,
           );
-          // A name at level -1, the whole tree's root, is as it is.
-          const at = (name: string, level: number) =>
-            (level < 0 ? undefined : writers[Math.min(level, writers.length - 1)])?.(name) ?? name;
+          // A name at level -1, the whole tree's root, is as it is; a missing
+          // value's node (null) as its display writes it, else as surfaces do.
+          const at = (name: string | null, level: number) =>
+            (level < 0 ? undefined : writers[Math.min(level, writers.length - 1)])?.(name) ??
+            name ??
+            "–";
           const { tree, prefix } = view;
           written = {
             ...view,

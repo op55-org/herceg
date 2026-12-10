@@ -2,7 +2,8 @@
 // the rows of marks of rows (points, bars, annotations of tables) whose
 // field holds a value. Each is a key of its own in the chart's hidden set,
 // which legend entries name as their targets and the visibility methods
-// take: `{"mark":"maintenance"}`, and `{"mark":2,"field":"kind","equals":"x"}`.
+// take: `{"mark":"maintenance"}`, and `{"mark":2,"field":"kind","equals":"x"}`
+// (`"equals":null` the rows missing a value: "null" too, of a number field).
 // Keys name their mark, so they stay while it does (`keepsKey`).
 
 import type { Table } from "../data/table.ts";
@@ -14,8 +15,11 @@ export function markKey(mark: MarkKey): string {
   return JSON.stringify({ mark });
 }
 
-/** The key hiding the rows of mark `mark` whose `field` holds `value` (numbers as text). */
-export function rowKey(mark: MarkKey, field: string, value: string): string {
+/**
+ * The key hiding the rows of mark `mark` whose `field` holds `value`
+ * (numbers as text; null, rows missing a value).
+ */
+export function rowKey(mark: MarkKey, field: string, value: string | null): string {
   return JSON.stringify({ mark, field, equals: value });
 }
 
@@ -29,22 +33,29 @@ export function hiddenRows(
   table: Table,
 ): ((row: number) => boolean) | undefined {
   const start = `${markKey(mark).slice(0, -1)},"field":`;
-  const values = new Map<string, Set<string>>();
+  const values = new Map<string, Set<string | null>>();
   for (const key of hidden)
     if (key.startsWith(start)) {
-      const { field, equals } = JSON.parse(key) as { field: string; equals: string };
+      const { field, equals } = JSON.parse(key) as { field: string; equals: string | null };
       if (!table.has(field)) continue;
       const of = values.get(field) ?? values.set(field, new Set()).get(field)!;
       of.add(equals);
     }
   if (values.size === 0) return undefined;
   const tests = [...values].map(([field, of]): ((row: number) => boolean) => {
-    if (table.kind(field) !== "category")
-      return (row) => of.has(String(table.value(field as never, row)));
-    // A category's values by code.
+    if (table.kind(field) !== "category") {
+      // A missing number is null, which "null" names too.
+      const missing = of.has(null);
+      return (row) => {
+        const value = table.value(field as never, row);
+        return (value === null && missing) || of.has(String(value));
+      };
+    }
+    // A category's values by code, and past them, rows missing one.
     const { codes, dictionary } = table.categories(field as never);
     const hides = dictionary.map((value) => of.has(value));
-    return (row) => hides[codes[row]!] === true;
+    hides.push(of.has(null));
+    return (row) => hides[codes[row]! < 0 ? dictionary.length : codes[row]!] === true;
   });
   return (row) => tests.some((hides) => hides(row));
 }

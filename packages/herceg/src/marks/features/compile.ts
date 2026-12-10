@@ -2355,12 +2355,17 @@ function rowPainted(
 ): LegendEntry[] {
   const looks = of();
   if (!looks) return entries;
-  const first = new Map<string, number>();
-  for (let row = table.length - 1; row >= 0; row--)
-    first.set(String(table.value(field as never, row)), row);
+  // The first row holding each value, null a missing one's ("null" names a missing number too).
+  const first = new Map<string | null, number>();
+  for (let row = table.length - 1; row >= 0; row--) {
+    const value = table.value(field as never, row);
+    first.set(value === null ? null : String(value), row);
+  }
+  const numeric = table.kind(field as never) !== "category";
   return entries.map((entry) => {
-    const { equals } = JSON.parse(entry.key) as { equals?: string };
-    const row = equals === undefined ? undefined : first.get(equals);
+    const { equals } = JSON.parse(entry.key) as { equals?: string | null };
+    const row =
+      equals === undefined ? undefined : first.get(numeric && equals === "null" ? null : equals);
     if (row === undefined) return entry;
     const look = looks.paints[looks.of(row)]!;
     const color = look.fill ?? entry.color;

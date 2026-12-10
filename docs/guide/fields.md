@@ -149,10 +149,23 @@ createChart(element, {
 ```
 
 - **Where it goes.** Marks on a category axis (bars, points, lines,
-  heatmap cells) give it a band after the others; a field splitting series
-  gives it a series, and the legend an entry; pies give it a slice,
-  funnels a stage, facets a panel. Its rows are drawn, so they are no
+  heatmap cells, box plots, violins, letter-value plots) give it a band
+  after the others; a field splitting series (histograms' and box plots'
+  too) gives it a series, and the legend an entry; pies give it a slice,
+  funnels a stage, facets a panel. Radars give it a spoke, or with
+  `series` a polygon. A Sankey diagram gives rows missing a source or a
+  target one node, keyed `[mark, null]` with its flows drawn (rows missing
+  both would flow from it to itself, a `cycle`). Treemaps and sunbursts
+  give rows missing a level's value a node at that level, the rest of
+  their path beneath it (`["EU", null, "Paris"]`), and nodes after their
+  siblings where sorted by input; `setDrillRoot(["EU", null])`, or the
+  `drillRoot` option, drills into it. A network's nodes whose row of `nodes` misses the `color` field's
+  value take a group of their own. Its rows are drawn, so they are no
   longer counted as left out.
+- **Identity is not a category.** A tree's missing `node` id, a
+  network's missing node id or link end, and a missing `parent` (which
+  makes a top-level node) are structure, not values: those rows stay as
+  they are whatever the displays say.
 - **Its key is the missing value, null, never its text.** A real category
   "(none)" beside it keeps a band, a series, and an entry of its own, and
   changing `missing` keeps what is selected or hidden. Series keys hold
@@ -177,10 +190,12 @@ createChart(element, {
 - **Grids and pivots** keep missing group keys whatever the displays say;
   group headings, pivot columns, and cells write them with the same text,
   and pivot columns are keyed by null ([Grids](#grids)).
-- **Not yet:** histograms, box plots, violins, letter-value plots,
-  radars, Sankey diagrams, networks, treemaps, and sunbursts leave such
-  rows out, as without the setting; so do legends' row targets declared by
-  value (`{ mark, field, equals }`).
+- **Legends' targets.** `null` among a legend entry's `targets` values
+  names the rows missing the field's value (`{ mark, field, values:
+  [null] }`, the series of the missing category where `field` splits the
+  mark's series), or a scale's missing category (`{ scale, values: [null]
+  }`), whether or not displays include it; a number field's `"null"` names
+  its missing values too. Python writes `hg.LegendTarget(values=[None])`.
 
 ## Mappings
 
@@ -646,7 +661,8 @@ p99 = hg.FieldDisplay(
   `include_missing_category=True` gives rows missing a categorical
   column's value a category of their own ([Missing categories](#missing-categories)),
   which `None` places in `hg.AxisOptions(domain=...)` and
-  `hg.OrdinalScale(domain=...)` and names in `hg.SeriesReference(mark, None)`;
+  `hg.OrdinalScale(domain=...)` and names in `hg.SeriesReference(mark, None)`
+  and `hg.LegendTarget(values=[None])`;
   `hg.Thresholds(steps=[(value, color), ...], base=..., mode="percent")`
   takes steps as pairs or dicts.
 - `rule(y=hg.AtThresholds("p99"))` and `region(y=hg.AtThresholds("p99"))`

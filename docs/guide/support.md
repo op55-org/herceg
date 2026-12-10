@@ -104,6 +104,13 @@ the generated [capability matrix](../capabilities.md).
   `unreported: true` instead, an empty list that promises nothing; rules,
   regions, and text of constants leave nothing out.
   [What charts leave out](data.md#what-charts-leave-out)
+- **Missing categories.** Every mark that places or groups rows by a
+  category field gives rows missing its value a place of their own where
+  a field display includes the missing category: a band, a series, a
+  slice, a stage, a spoke, a Sankey node, a tree node, or a network's node
+  group, keyed by null. Ids, a network's link ends, and a tree's parents
+  are structure, not categories, and take none.
+  [Missing categories](fields.md#missing-categories)
 - **Dragging.** Rules at a number or a time drag (`drag: true`); rules of
   a table's rows, rules placed by shares or pixels, regions, and text do
   not. Network nodes drag with `interaction.drag`.

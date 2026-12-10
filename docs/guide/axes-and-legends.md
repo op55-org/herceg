@@ -607,7 +607,7 @@ hg.Chart(df, legend=hg.LegendOptions(place=hg.Place(side="bottom", align="center
 | `order` | `"row"` (default with `columns`) or `"column"` (default with `rows`). |
 | `title` | Text, or `{ text, style }`. |
 | `include` | What it lists: `{ mark, channel }` (`"series"`, `"color"`, `"size"`, `"symbol"`), `{ scale }` (a scale of categories), `{ mark }` (a mark whole); `[]` for `entries` alone. Every scale by default. |
-| `entries` | Entries of your own: `{ key, label, swatch? \| sample?: { mark }, targets? }`. A `swatch` is a `line`, `rect`, `symbol`, or `composite`; `targets` (`{ mark }`, `{ mark, field, values }`, `{ scale, values }`) are what it hides; entries without targets explain. |
+| `entries` | Entries of your own: `{ key, label, swatch? \| sample?: { mark }, targets? }`. A `swatch` is a `line`, `rect`, `symbol`, or `composite`; `targets` (`{ mark }`, `{ mark, field, values }`, `{ scale, values }`) are what it hides, `null` among values the rows missing one ([Missing categories](fields.md#missing-categories)); entries without targets explain. |
 | `swatches` | `"mark"`: swatches that look like the marks (dash, width, markers, fill, symbol). |
 | `room` | The pixels it takes on its side in place of what its entries measure (above or below the plots its height, beside them its width), so plots line up whether a legend wraps or not (`room: 30`), or bounds on what they measure (`{ min: 40 }`; Python `room=(40, None)`), as an [axis'](#axes) `room`. The gap and `place.offset` come on top. Refused inside a plot. |
 | `style` | `legendLabel`, `legendTitle`, `tickLabel`. |

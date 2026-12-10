@@ -16,7 +16,6 @@ import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { funnel } from "../../src/marks/funnel.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
-import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
 import { type Mark, referenceOf } from "../../src/marks/mark.ts";
 import { pie } from "../../src/marks/pie.ts";
@@ -717,12 +716,6 @@ describe("marks of rows colored by a missing category", () => {
     model.hidden.add('{"scale":"color","value":null}');
     model.scene(estimateText);
     expect(model.series().filter((s) => model.hidden.has(s.key))).toHaveLength(2);
-  });
-
-  it("give histograms no series of it: they leave its rows out", () => {
-    const t = table({ v: [1, 2, 3, 4], g: category(["a", null, "b", "null"]) });
-    const { model } = build({ fields: KEEP, marks: [histogram(t, { x: "v", series: "g" })] });
-    expect(model.series().map((s) => s.key)).toEqual(['[0,"a"]', '[0,"b"]', '[0,"null"]']);
   });
 });
 

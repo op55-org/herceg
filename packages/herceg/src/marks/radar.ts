@@ -38,7 +38,16 @@ import {
   RowsCache,
   secondOf,
 } from "./layout-mark.ts";
-import { CATEGORY, type ChartMark, frozen, type MARK, type MarkKey, requireField } from "./mark.ts";
+import {
+  CATEGORY,
+  type ChartMark,
+  frozen,
+  keepsMissing,
+  type MARK,
+  type MarkKey,
+  MISSING_TEXT,
+  requireField,
+} from "./mark.ts";
 import { refuseValues } from "./still.ts";
 import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
 
@@ -100,8 +109,10 @@ const REACH = 24;
  * series and spoke pairs they fill.
  */
 interface Values {
-  spokes: readonly string[];
-  series: readonly string[];
+  /** Spokes' names: categories or value fields; null, the missing category's spoke. */
+  spokes: readonly (string | null)[];
+  /** Series' names; null, the missing category's polygon. */
+  series: readonly (string | null)[];
   /** Series s's values are entries `starts[s]` to `starts[s + 1]`. */
   starts: Int32Array;
   /** Each entry's spoke (there are at most MAX_SPOKES) and its finite value. */
@@ -148,10 +159,15 @@ export class RadarMark implements LayoutMark {
   readonly measure: string;
   readonly measureField: string | undefined;
   readonly identity: ItemSources;
-  /** The series and spokes the table names, every facet panel's, and the table version. */
-  #named: { version: number; series: Used | undefined; spokes: Used | undefined } | undefined;
-  /** The values of all rows and of each facet panel's. */
-  readonly #read = new RowsCache<Values>();
+  /**
+   * The series and spokes the table names, every facet panel's, as of the
+   * table version and what is kept of rows missing them (see `#keeps`).
+   */
+  #named:
+    | { version: number; keep: Keep; series: Used | undefined; spokes: Used | undefined }
+    | undefined;
+  /** The values of all rows and of each facet panel's, by what is kept of rows missing a category. */
+  readonly #read = new Map<Keep, RowsCache<Values>>();
 
   constructor(input: RadarSpec, table: Table) {
     this.spec = frozen(input);
@@ -196,17 +212,36 @@ export class RadarMark implements LayoutMark {
       spec.series === undefined
         ? { value: this.measure, values: spec.fields ?? [spec.value!], read: secondOf }
         : { field: spec.series, read: secondOf };
-    // The spokes of a long table are its data: with rows, too few or too many is a mistake now.
-    if (long && table.length > 0) checkSpokes(this.#values().spokes.length, "category");
+    // The spokes of a long table are its data: with rows, too few or too
+    // many is a mistake now, whether or not a chart's displays give rows
+    // missing the category a spoke of their own (two named spokes and the
+    // missing one are three; the chart says, as it draws).
+    if (long && table.length > 0) {
+      const { names, missing } = used(table, spec.category!, true);
+      const named = names.length - +(missing >= 0);
+      if (named > MAX_SPOKES || names.length < 3) checkSpokes(named, "category");
+    }
   }
 
-  /** The series and spoke categories the table's rows hold, found when it changes. */
-  #names(): { series: Used | undefined; spokes: Used | undefined } {
+  /**
+   * What the chart of `features` keeps of rows missing a category (see
+   * `keepsMissing`): a spoke for those missing the spoke field's, a polygon
+   * for those missing the series field's.
+   */
+  #keeps(features: Pick<CompiledFeatures, "fields"> | undefined): Keep {
     const { table, spec } = this;
-    if (this.#named?.version !== table.version) {
-      const series = spec.series === undefined ? undefined : used(table, spec.series);
-      const spokes = spec.fields ? undefined : used(table, spec.category!);
-      this.#named = { version: table.version, series, spokes };
+    const spokes = spec.category !== undefined && keepsMissing(features, table, spec.category);
+    const series = spec.series !== undefined && keepsMissing(features, table, spec.series);
+    return KEEPS[+spokes * 2 + +series]!;
+  }
+
+  /** The series and spoke categories the table's rows hold, found when it or `keep` changes. */
+  #names(keep: Keep): { series: Used | undefined; spokes: Used | undefined } {
+    const { table, spec } = this;
+    if (this.#named?.version !== table.version || this.#named.keep !== keep) {
+      const series = spec.series === undefined ? undefined : used(table, spec.series, keep.series);
+      const spokes = spec.fields ? undefined : used(table, spec.category!, keep.spokes);
+      this.#named = { version: table.version, keep, series, spokes };
     }
     return this.#named;
   }
@@ -219,14 +254,19 @@ export class RadarMark implements LayoutMark {
    * value; without `series` every row is one series. The series and spokes
    * are the table's, so that facet panels share them.
    */
-  #values(rows?: Uint32Array): Values {
-    return this.#read.get(this.table, rows, () => this.#gather(rows));
+  #values(keep: Keep, rows?: Uint32Array): Values {
+    let read = this.#read.get(keep);
+    if (!read) {
+      read = new RowsCache<Values>();
+      this.#read.set(keep, read);
+    }
+    return read.get(this.table, rows, () => this.#gather(keep, rows));
   }
 
   /** The values of `rows` (all rows without them); see `#values`. */
-  #gather(rows: Uint32Array | undefined): Values {
+  #gather(keep: Keep, rows: Uint32Array | undefined): Values {
     const { table, spec } = this;
-    const { series, spokes: category } = this.#names();
+    const { series, spokes: category } = this.#names(keep);
     const names = series ? series.names : table.length > 0 ? [this.measure] : [];
     const spokes = category ? category.names : [...spec.fields!];
     const starts = new Int32Array(names.length + 1);
@@ -235,16 +275,17 @@ export class RadarMark implements LayoutMark {
     const row: number[] = [];
     const left: (readonly Omission[])[] = [];
     let unsplit = 0;
-    // Too many spokes are not drawn, so not read: that would cost time per series and spoke.
-    if (spokes.length <= MAX_SPOKES) {
+    // Too many spokes are not drawn, so not read: that would cost time per
+    // series and spoke. The missing category's spoke counts on top of them.
+    if (spokes.length - +(category !== undefined && category.missing >= 0) <= MAX_SPOKES) {
       const { offsets, order } = rowsBySeries(rows, table.length, names.length, (row) => {
         if (!series) return 0;
         const code = series.codes[row]!;
-        return code < 0 ? -1 : series.place[code]!;
+        return code < 0 ? series.missing : series.place[code]!;
       });
       unsplit = (rows ? rows.length : table.length) - offsets[names.length]!;
       const numbers = category ? table.numbers(spec.value!) : undefined;
-      const columns = category ? [] : spokes.map((field) => table.numbers(field));
+      const columns = category ? [] : spokes.map((field) => table.numbers(field!));
       const reduce = spec.reduce ?? "last";
       // One series at a time: per spoke, its values so far combined, how
       // many, and the row whose value it is.
@@ -280,8 +321,9 @@ export class RadarMark implements LayoutMark {
           const at = order[i]!;
           if (category) {
             const code = category.codes[at]!;
-            if (code < 0) uncategorized++;
-            else take(category.place[code]!, numbers![at]!, at);
+            const k = code < 0 ? category.missing : category.place[code]!;
+            if (k < 0) uncategorized++;
+            else take(k, numbers![at]!, at);
           } else for (let k = 0; k < columns.length; k++) take(k, columns[k]![at]!, at);
         }
         const tally = new Tally();
@@ -290,7 +332,7 @@ export class RadarMark implements LayoutMark {
           // A long table's row is one observation; a row of fields has one per field.
           const [unit, field] = category
             ? (["row", spec.value] as const)
-            : (["observation", spokes[k]] as const);
+            : (["observation", spokes[k]!] as const);
           tally.add("missing-value", unit, missing[k]!, field);
           if (reduce === "last")
             tally.add("replaced", unit, counts[k]! - 1, category ? undefined : field);
@@ -322,7 +364,7 @@ export class RadarMark implements LayoutMark {
     };
   }
 
-  #key(id: string | number, series: string): string {
+  #key(id: string | number, series: string | null): string {
     return JSON.stringify([id, series]);
   }
 
@@ -333,7 +375,8 @@ export class RadarMark implements LayoutMark {
     paint: PaintReader,
     features?: Pick<CompiledFeatures, "fields">,
   ): LegendEntry[] {
-    const series = this.spec.series === undefined ? [this.measure] : this.#values().series;
+    const series =
+      this.spec.series === undefined ? [this.measure] : this.#values(this.#keeps(features)).series;
     return series.map((label) => {
       const key = this.#key(id, label);
       const title =
@@ -342,23 +385,28 @@ export class RadarMark implements LayoutMark {
           : undefined;
       return {
         key,
-        label: title ?? label,
+        label: title ?? label ?? MISSING_TEXT,
         color: ownOr(this.spec.color, color(key), paint, "radar color"),
       };
     });
   }
 
   /** Rows of a series the legend hides with its polygon. */
-  hides(hidden: ReadonlySet<string>, id: MarkKey): ((row: number) => boolean) | undefined {
+  hides(
+    hidden: ReadonlySet<string>,
+    id: MarkKey,
+    features?: Pick<CompiledFeatures, "fields">,
+  ): ((row: number) => boolean) | undefined {
     const { series } = this.spec;
-    if (series !== undefined) return hiddenBy(this.table, series, hidden, id);
+    if (series !== undefined)
+      return hiddenBy(this.table, series, hidden, id, this.#keeps(features).series);
     return hidden.has(this.#key(id, this.measure)) ? () => true : undefined;
   }
 
   draw(frame: LayoutFrame): LayoutResult {
     refuseValues(frame.keyed, this.spec.type);
     const { bounds, theme, measure, hidden, locale } = frame;
-    const data = this.#values(frame.rows);
+    const data = this.#values(this.#keeps(frame.features), frame.rows);
     const { spoke, value } = data;
     // Spokes, series, and values as the chart's field displays write them,
     // where it has any (a radar of value fields, its spokes by their labels).
@@ -368,7 +416,7 @@ export class RadarMark implements LayoutMark {
     const { spokes, series } = fieldText
       ? {
           spokes: spec.fields
-            ? data.spokes.map((field) => fieldText.label(field))
+            ? data.spokes.map((field) => fieldText.label(field!))
             : fieldText.texts(spec.category, data.spokes),
           // One polygon without a series field is named by what it measures.
           series:
@@ -376,11 +424,17 @@ export class RadarMark implements LayoutMark {
               ? data.series.map(() => fieldText.label(measureField))
               : fieldText.texts(spec.series, data.series),
         }
-      : data;
+      : {
+          spokes: data.spokes.map((name) => name ?? MISSING_TEXT),
+          series: data.series.map((name) => name ?? MISSING_TEXT),
+        };
     const count = spokes.length;
     const keys = data.series.map((name) => this.#key(frame.id, name));
     const shown = series.flatMap((_, s) => (hidden.has(keys[s]!) ? [] : [s]));
-    if (count < 3 || count > MAX_SPOKES) return this.#empty(shown.length, count, fieldText);
+    // At most MAX_SPOKES named spokes, and the missing category's beside them.
+    const named = count - +data.spokes.includes(null);
+    if (count < 3) return this.#empty(shown.length, count, fieldText);
+    if (named > MAX_SPOKES) return this.#empty(shown.length, named, fieldText);
     // What the polygons shown leave out, and rows without a series, which none holds.
     const omissions = () => {
       const tally = new Tally();
@@ -447,7 +501,7 @@ export class RadarMark implements LayoutMark {
     const { entries, owners, at } = drawn;
     const f = scale ?? ((v: number) => formatNumber(v, locale));
     // Each spoke's values: of the value field, or of the spoke's own field.
-    const write = (k: number) => fieldText?.value(spec.value ?? spec.fields![k]) ?? f;
+    const write = (k: number) => fieldText?.value(spec.value ?? spec.fields![k]!) ?? f;
     const keyOf = (i: number) =>
       JSON.stringify([frame.id, data.series[owners[i]!], data.spokes[spoke[entries[i]!]!]]);
     const itemOf = (i: number): LayoutItem => {
@@ -782,26 +836,48 @@ function count(n: number, one: string, many: string): string {
 /** A category field's values that rows hold, and each code's place among them. */
 interface Used {
   codes: Int32Array;
-  names: string[];
+  /** The values, null last for the missing category's where kept. */
+  names: (string | null)[];
   place: Int32Array;
+  /** The place of rows missing a value, where kept and a row misses one; -1 otherwise. */
+  missing: number;
 }
+
+/** What a radar keeps of rows missing its spoke field's and series field's categories. */
+interface Keep {
+  readonly spokes: boolean;
+  readonly series: boolean;
+}
+
+/** Every policy, as one object each, which caches key values by. */
+const KEEPS: readonly Keep[] = [
+  { spokes: false, series: false },
+  { spokes: false, series: true },
+  { spokes: true, series: false },
+  { spokes: true, series: true },
+];
 
 /**
  * The values of a category field that rows hold, in dictionary order, and
- * each code's place among them (-1 for codes no row holds).
+ * each code's place among them (-1 for codes no row holds); with `keep`,
+ * the missing category's last, where a row misses one.
  */
-function used(table: Table, field: string): Used {
+function used(table: Table, field: string, keep: boolean): Used {
   const { codes, dictionary } = table.categories(field);
   const held = new Uint8Array(dictionary.length);
-  for (let row = 0; row < table.length; row++) if (codes[row]! >= 0) held[codes[row]!] = 1;
+  let lacking = false;
+  for (let row = 0; row < table.length; row++)
+    if (codes[row]! >= 0) held[codes[row]!] = 1;
+    else lacking = true;
   const place = new Int32Array(dictionary.length).fill(-1);
-  const names: string[] = [];
+  const names: (string | null)[] = [];
   for (let code = 0; code < dictionary.length; code++) {
     if (!held[code]) continue;
     place[code] = names.length;
     names.push(dictionary[code]!);
   }
-  return { codes, names, place };
+  const missing = keep && lacking ? names.push(null) - 1 : -1;
+  return { codes, names, place, missing };
 }
 
 /**

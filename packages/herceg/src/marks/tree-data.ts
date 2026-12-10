@@ -20,6 +20,7 @@ import { textDrawing } from "../draw/labels.ts";
 import type { ItemText } from "../fields/chart.ts";
 import { formatNumber } from "../format/format.ts";
 import { fitText, oneLineText } from "../layout/text.ts";
+import type { CompiledFeatures } from "../model/features.ts";
 import type { InspectedCoverage } from "../model/inspect.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
@@ -38,7 +39,7 @@ import {
   SelectionCache,
   SoleRows,
 } from "./layout-mark.ts";
-import { CATEGORY, requireField } from "./mark.ts";
+import { CATEGORY, keepsMissing, MISSING_TEXT, requireField } from "./mark.ts";
 import { countedBytes } from "./summary-budget.ts";
 import { type Followed, Following } from "./summary-following.ts";
 import { treeFormError } from "./tree-input.ts";
@@ -60,7 +61,8 @@ export interface TreeFields {
 /** A top-level node with a value, for summaries. */
 export interface Branch {
   node: number;
-  label: string;
+  /** Its name: null for the node of rows missing the top level's value, where kept. */
+  label: string | null;
 }
 
 /**
@@ -82,7 +84,13 @@ export interface TreeView {
   /** The top-level nodes with a value, largest over the whole table first. */
   tops: readonly Branch[];
   /** In a drilled view, the names of the path to its root, which its items' keys begin with. */
-  prefix: readonly string[];
+  prefix: readonly (string | null)[];
+  /**
+   * Which levels of a path give rows missing their value a node of their
+   * own (see `TreeData.use`), as "0" or "1" per level: the policy the view,
+   * and the whole tree it is part of, were made with.
+   */
+  keep: string;
   /** Each node's node in the whole tree; undefined for the whole tree. */
   nodes?: Int32Array | undefined;
   /** The rows the view's values are of (a facet panel's), ascending; all of them when undefined. */
@@ -115,7 +123,7 @@ export interface Drill extends DrillRoot {
   /** The path's steps as the breadcrumbs name them, drawn or not: through the chart's field displays. */
   readonly labels: readonly string[];
   /** The item key of a node named by its key or its names from the top level down; undefined for none. */
-  find(node: string | readonly string[]): string | undefined;
+  find(node: string | readonly (string | null)[]): string | undefined;
   /** The path to the node keyed `key`, from the top level down to it. */
   pathTo(key: string): DrillStep[];
   /** Whether the node keyed `key` has nodes under it with a value, to drill into. */
@@ -139,6 +147,8 @@ const ALL = "All";
 const SEPARATOR = " / ";
 /** What steps folded away for want of room are drawn as. */
 const FOLD = "…";
+/** How many policies of what is kept of missing values (`TreeData.use`) keep trees made with them. */
+const POLICIES_KEPT = 4;
 
 /** Clicks and Enter drill into a tree's nodes with `interaction.zoom`; Backspace goes up. */
 const DRILL: LayoutControls = {
@@ -185,21 +195,35 @@ export class TreeData {
   readonly #following = new Following();
   /** The one row each node of the whole tree stands for, of each view's rows. */
   readonly #soles = new WeakMap<TreeView, SoleRows>();
-  /** The whole table's tree, its color groups' names, and the table version they are for. */
-  #whole:
-    | { version: number; view: TreeView; groups: readonly string[]; index: Map<string, number> }
-    | undefined;
-  /** The part of the tree each facet panel's rows give a value. */
-  readonly #parts = new RowsCache<TreeView>();
-  /** Each node of the whole tree's own rows' weight (rows ending there), per row set. */
-  readonly #own = new RowsCache<Float64Array>();
-  /** The subtree last drilled into, for the table version and node of the whole tree. */
-  #drilled: { version: number; root: number; view: TreeView } | undefined;
+  /**
+   * The whole table's tree, its color groups' names, and the table version
+   * they are for, by what is kept of rows missing a level's value (`keep`).
+   */
+  readonly #whole = new Map<
+    string,
+    {
+      version: number;
+      view: TreeView;
+      groups: readonly (string | null)[];
+      index: Map<string | null, number>;
+    }
+  >();
+  /** The part of the tree each facet panel's rows give a value, by `keep`. */
+  readonly #parts = new Map<string, RowsCache<TreeView>>();
+  /** Each node of the whole tree's own rows' weight (rows ending there), per row set, by `keep`. */
+  readonly #own = new Map<string, RowsCache<Float64Array>>();
+  /** The subtree last drilled into, for the table version, `keep`, and node of the whole tree. */
+  #drilled: { version: number; keep: string; root: number; view: TreeView } | undefined;
   /** The subtree each facet panel's rows last drilled into, by the rows. */
   readonly #drilledParts = new WeakMap<
     Uint32Array,
-    { version: number; root: number; view: TreeView }
+    { version: number; keep: string; root: number; view: TreeView }
   >();
+  /**
+   * Which levels keep rows missing their value, as the chart last drawing
+   * the tree says (`use`): what views made without one name are made with.
+   */
+  #keep = "";
 
   constructor(table: Table, fields: TreeFields, role: string) {
     const problem = treeFormError(fields, role);
@@ -243,6 +267,19 @@ export class TreeData {
   }
 
   /**
+   * Takes what the chart of `features` keeps of rows missing a path's
+   * value: at each level whose field's displays include the missing
+   * category (see `keepsMissing`), a node of their own, named null, with
+   * the rest of their path beneath it. Trees of node and parent fields
+   * keep nothing: a missing id or parent is structure, not a value.
+   */
+  use(features: Pick<CompiledFeatures, "fields"> | undefined): void {
+    const { path } = this.encoding as { path?: readonly string[] };
+    const levels = path?.map((field) => +keepsMissing(features, this.table, field)).join("");
+    this.#keep = levels?.includes("1") ? levels : "";
+  }
+
+  /**
    * The tree the table describes, each node's total, and each node's
    * top-level ancestor, rebuilt when the table changes; with `rows` (a facet
    * panel's), the part of it those rows give a value, as a tree of its own,
@@ -254,29 +291,18 @@ export class TreeData {
     return countedBytes(this.table.length, this.view().tree.size);
   }
 
-  view(rows?: Uint32Array): TreeView {
+  view(rows?: Uint32Array, keep = this.#keep): TreeView {
     const table = this.table;
-    if (this.#whole?.version !== table.version) {
-      const tree = hierarchy(table, this.encoding);
-      const values = subtreeValues(tree, this.#weights());
-      const tops = Array.from(tree.children.subarray(tree.childStart[0]!, tree.childStart[1]!))
-        .filter((node) => values[node]! > 0)
-        .sort((a, b) => values[b]! - values[a]! || a - b)
-        .map((node) => ({ node, label: tree.names[node]! }));
-      const groups = groupNames(tree, values, this.#level + 1, this.byValue);
-      const index = new Map(groups.map((name, i) => [name, i]));
-      const group = groupsOf(tree, [], this.#level, index);
-      this.#whole = {
-        version: table.version,
-        view: { tree, values, group, tops, prefix: [] },
-        groups,
-        index,
-      };
-    }
-    const whole = this.#whole.view;
+    const made = this.#wholeOf(keep);
+    const whole = made.view;
     if (!rows) return whole;
-    const { index } = this.#whole;
-    return this.#parts.get(table, rows, () => {
+    const { index } = made;
+    let parts = this.#parts.get(keep);
+    if (!parts) {
+      parts = new RowsCache<TreeView>();
+      this.#parts.set(keep, parts);
+    }
+    return parts.get(table, rows, () => {
       const totals = subtreeValues(whole.tree, this.#weights(), rows);
       const part = pruneHierarchy(whole.tree, totals);
       const { tree, values, nodes } = part;
@@ -284,22 +310,58 @@ export class TreeData {
         part.index[top.node]! > 0 ? [{ ...top, node: part.index[top.node]! }] : [],
       );
       const group = groupsOf(tree, [], this.#level, index);
-      return { tree, values, group, tops, prefix: [], nodes, rows };
+      return { tree, values, group, tops, prefix: [], nodes, rows, keep };
     });
   }
 
-  /**
-   * The names of the color groups of the whole tree, in the legend's order:
-   * those at the color field's level with a value, largest total first, or
-   * in the table's order with `sort: "input"`.
-   */
-  groups(): readonly string[] {
-    this.view();
-    return this.#whole!.groups;
+  /** The whole table's tree made with `keep`, its groups, and their index, rebuilt when the table changes. */
+  #wholeOf(keep: string) {
+    const table = this.table;
+    const known = this.#whole.get(keep);
+    if (known?.version === table.version) return known;
+    // Trees of an older table go, and so do those of the policies drawn
+    // longest ago past the last few (a mark is drawn by a chart or a few).
+    for (const [other, { version }] of this.#whole)
+      if (version !== table.version || this.#whole.size >= POLICIES_KEPT) this.#forget(other);
+    const levels = keep === "" ? undefined : Array.from(keep, (bit) => bit === "1");
+    const tree = hierarchy(table, this.encoding, levels);
+    const values = subtreeValues(tree, this.#weights());
+    const tops = Array.from(tree.children.subarray(tree.childStart[0]!, tree.childStart[1]!))
+      .filter((node) => values[node]! > 0)
+      .sort((a, b) => values[b]! - values[a]! || a - b)
+      .map((node) => ({ node, label: tree.names[node]! }));
+    const groups = groupNames(tree, values, this.#level + 1, this.byValue);
+    const index = new Map(groups.map((name, i) => [name, i]));
+    const group = groupsOf(tree, [], this.#level, index);
+    const made = {
+      version: table.version,
+      view: { tree, values, group, tops, prefix: [], keep },
+      groups,
+      index,
+    };
+    this.#whole.set(keep, made);
+    return made;
   }
 
-  /** The legend key of the color group named `name`, of the mark `id`. */
-  groupKey(id: string | number, name: string): string {
+  /** Drops the trees made with `keep`, and their parts' and rows' caches. */
+  #forget(keep: string): void {
+    this.#whole.delete(keep);
+    this.#parts.delete(keep);
+    this.#own.delete(keep);
+  }
+
+  /**
+   * The names of the color groups of the whole tree made with `keep`, in
+   * the legend's order: those at the color field's level with a value,
+   * largest total first, or in the table's order with `sort: "input"` (the
+   * group of a missing value, null, after the others).
+   */
+  groups(keep = this.#keep): readonly (string | null)[] {
+    return this.#wholeOf(keep).groups;
+  }
+
+  /** The legend key of the color group named `name` (null: a missing value's), of the mark `id`. */
+  groupKey(id: string | number, name: string | null): string {
     return JSON.stringify([id, name]);
   }
 
@@ -309,11 +371,11 @@ export class TreeData {
    * the top-level node they are under. With `rows` (a facet panel's), the
    * part of it those rows give a value: only its root where they give none.
    */
-  drilled(root: number, rows?: Uint32Array): TreeView {
-    const whole = this.view();
+  drilled(root: number, rows?: Uint32Array, keep = this.#keep): TreeView {
+    const whole = this.view(undefined, keep);
     const version = this.table.version;
     const kept = rows ? this.#drilledParts.get(rows) : this.#drilled;
-    if (kept?.version === version && kept.root === root) return kept.view;
+    if (kept?.version === version && kept.keep === keep && kept.root === root) return kept.view;
     let { tree, values, nodes } = subtreeOf(
       whole.tree,
       rows ? subtreeValues(whole.tree, this.#weights(), rows) : whole.values,
@@ -331,10 +393,10 @@ export class TreeData {
       .sort((a, b) => whole.values[nodes[b]!]! - whole.values[nodes[a]!]! || a - b)
       .map((node) => ({ node, label: tree.names[node]! }));
     const prefix = pathOf(whole.tree, root);
-    const group = groupsOf(tree, prefix, this.#level, this.#whole!.index);
-    const view = { tree, values, group, tops, prefix, nodes, rows };
-    if (rows) this.#drilledParts.set(rows, { version, root, view });
-    else this.#drilled = { version, root, view };
+    const group = groupsOf(tree, prefix, this.#level, this.#wholeOf(keep).index);
+    const view = { tree, values, group, tops, prefix, nodes, rows, keep };
+    if (rows) this.#drilledParts.set(rows, { version, keep, root, view });
+    else this.#drilled = { version, keep, root, view };
     return view;
   }
 
@@ -342,7 +404,7 @@ export class TreeData {
   legend(id: string | number, color: (key: string) => string): LegendEntry[] {
     return this.groups().map((label) => {
       const key = this.groupKey(id, label);
-      return { key, label, color: color(key) };
+      return { key, label: label ?? MISSING_TEXT, color: color(key) };
     });
   }
 
@@ -353,7 +415,7 @@ export class TreeData {
   shown(id: string | number, view: TreeView, hidden: ReadonlySet<string>): Float64Array {
     const { tree, values, group } = view;
     const out = values.slice();
-    const off = this.hiddenGroups(id, hidden);
+    const off = this.hiddenGroups(id, hidden, view.keep);
     if (!off) return out;
     // Totals again from the leaves up (children come after their parents in
     // `order`): a color group's items, whose subtrees share it, all or
@@ -361,7 +423,7 @@ export class TreeData {
     // from the rows, and its children's totals. Never a total less what is
     // hidden, which would round what is left away beside a much larger
     // hidden group.
-    const own = this.#ownWeights(view.rows);
+    const own = this.#ownWeights(view.rows, view.keep);
     for (let at = tree.size - 1; at >= 0; at--) {
       const node = tree.order[at]!;
       const g = group[node]!;
@@ -378,18 +440,27 @@ export class TreeData {
   }
 
   /** Which color groups the legend hides (1) for the mark `id`; undefined where it hides none. */
-  hiddenGroups(id: string | number, hidden: ReadonlySet<string>): Uint8Array | undefined {
+  hiddenGroups(
+    id: string | number,
+    hidden: ReadonlySet<string>,
+    keep = this.#keep,
+  ): Uint8Array | undefined {
     if (hidden.size === 0) return undefined;
-    const off = Uint8Array.from(this.groups(), (name) =>
+    const off = Uint8Array.from(this.groups(keep), (name) =>
       hidden.has(this.groupKey(id, name)) ? 1 : 0,
     );
     return off.includes(1) ? off : undefined;
   }
 
-  /** Each node of the whole tree's own rows' weight, of `rows` (a facet panel's) or all. */
-  #ownWeights(rows: Uint32Array | undefined): Float64Array {
-    return this.#own.get(this.table, rows, () => {
-      const { tree } = this.view();
+  /** Each node of the whole tree made with `keep`'s own rows' weight, of `rows` (a facet panel's) or all. */
+  #ownWeights(rows: Uint32Array | undefined, keep: string): Float64Array {
+    let own = this.#own.get(keep);
+    if (!own) {
+      own = new RowsCache<Float64Array>();
+      this.#own.set(keep, own);
+    }
+    return own.get(this.table, rows, () => {
+      const { tree } = this.view(undefined, keep);
       const weights = this.#weights();
       const own = new Float64Array(tree.size);
       const count = rows ? rows.length : tree.nodeOfRow.length;
@@ -420,7 +491,7 @@ export class TreeData {
   /** The key of the parent, in the whole tree, of `view`'s root; undefined at the top level. */
   parentKey(id: string | number, view: TreeView): string | undefined {
     if (view.prefix.length < 2) return undefined;
-    const whole = this.view();
+    const whole = this.view(undefined, view.keep);
     const parent = whole.tree.parent[childAlong(whole.tree, view.prefix)]!;
     return parent > 0 ? this.keyOf(id, whole, parent) : undefined;
   }
@@ -442,7 +513,7 @@ export class TreeData {
     }
     // A drilled view's keys go through its root.
     if (names.length <= prefix.length || prefix.some((name, i) => names[i + 1] !== name)) return -1;
-    return childAlong(tree, names.slice(1 + prefix.length) as string[]);
+    return childAlong(tree, names.slice(1 + prefix.length) as (string | null)[]);
   }
 
   /**
@@ -474,15 +545,16 @@ export class TreeData {
     out?: (x: number, y: number) => boolean,
   ): Drill {
     const { id } = frame;
-    const whole = this.view();
+    const whole = this.view(undefined, view.keep);
     // Steps named as the breadcrumbs name them, for announcements.
-    const names = this.#names(frame);
+    const names = this.#names(frame, view.keep);
     const labels: string[] = [];
     for (let at = root; at > 0; at = whole.tree.parent[at]!) labels.unshift(names[at]!);
+    // Steps by their names; a missing value's node, as its display writes it.
     const pathTo = (node: number): DrillStep[] => {
       const steps: DrillStep[] = [];
       for (let at = node; at > 0; at = whole.tree.parent[at]!)
-        steps.push({ key: this.keyOf(id, whole, at), label: whole.tree.names[at]! });
+        steps.push({ key: this.keyOf(id, whole, at), label: whole.tree.names[at] ?? names[at]! });
       return steps.reverse();
     };
     // Whether a node of `tree` has nodes under it there.
@@ -510,16 +582,17 @@ export class TreeData {
       },
       opens: (key) => opens(view, key),
       // The panel's whole tree: its own rows', not the table's.
-      opensInTree: (key) => opens(this.view(view.rows), key),
+      opensInTree: (key) => opens(this.view(view.rows, view.keep), key),
       ...(out && { out }),
     };
   }
 
-  /** The whole tree's names as the chart's field displays on `frame` write them, where it has any. */
-  #names(frame: LayoutFrame): readonly string[] {
-    const whole = this.view();
+  /** The whole tree's names (made with `keep`) as the chart's field displays on `frame` write them, where it has any. */
+  #names(frame: LayoutFrame, keep: string): readonly string[] {
+    const whole = this.view(undefined, keep);
+    // Only displays keep a missing value's node, null, and they write it.
     return (frame.features?.fields?.items(this.table).tree(whole, this.encoding) ?? whole).tree
-      .names;
+      .names as readonly string[];
   }
 
   /**
@@ -537,14 +610,14 @@ export class TreeData {
     const font = `${theme.fontSize}px ${theme.font}`;
     const lineHeight = Math.round(theme.fontSize * 1.25);
     const height = lineHeight + 6;
-    const whole = this.view();
+    const whole = this.view(undefined, view.keep);
     // The whole tree, then the path from the top level down to the view's root.
     const path: number[] = [];
     if (view.nodes)
       for (let at = view.nodes[0]!; at > 0; at = whole.tree.parent[at]!) path.push(at);
     const nodes: (number | null)[] = [null, ...path.reverse()];
     // Steps named as the chart's field displays write them, keyed raw.
-    const names = this.#names(frame);
+    const names = this.#names(frame, view.keep);
     const labelOf = (node: number | null) => (node === null ? ALL : names[node]!);
     // Steps' names as the strip writes them, on its one line.
     const oneLine = (node: number | null) => oneLineText(labelOf(node));
@@ -633,7 +706,8 @@ export class TreeData {
    */
   groupsOf(key: string): readonly ProvenanceGroup[] | undefined {
     const { path } = this.encoding as { path?: readonly string[] };
-    const names = (JSON.parse(key) as string[]).slice(1);
+    // null: the node of rows missing a level's value, which groups them by it.
+    const names = (JSON.parse(key) as (string | null)[]).slice(1);
     if (!path || names.length === 0 || names.length > path.length) return undefined;
     return names.map((name, i) => ({ field: path[i]!, value: name }));
   }
@@ -645,7 +719,7 @@ export class TreeData {
   rowsOf(id: string | number, view: TreeView, key: string): number[] | undefined {
     const node = this.nodeOf(id, view, key);
     if (node < 0) return undefined;
-    const whole = this.view();
+    const whole = this.view(undefined, view.keep);
     const under = underNode(whole.tree, view.nodes?.[node] ?? node);
     const { nodeOfRow } = whole.tree;
     const rows: number[] = [];
@@ -665,7 +739,7 @@ export class TreeData {
     if (node < 0) return undefined;
     let soles = this.#soles.get(view);
     if (!soles) {
-      const { tree } = this.view();
+      const { tree } = this.view(undefined, view.keep);
       const { nodeOfRow } = tree;
       const found = new SoleRows(tree.size);
       eachRow(view, nodeOfRow.length, (row) => {
@@ -724,7 +798,7 @@ export class TreeData {
    * changes (selected-counts.ts) and passed up to their ancestors.
    */
   #followed(view: TreeView, selected: Uint8Array, { membership, followers }: Followed): Held {
-    const { tree } = this.view();
+    const { tree } = this.view(undefined, view.keep);
     const { nodeOfRow } = tree;
     const weights = this.#weights();
     const items = followers.countedRows(
@@ -788,7 +862,7 @@ export class TreeData {
     covered: RowsCoverage | undefined,
   ): Omit<Held, "of"> {
     const measured = !covered || covered.measured(this.#value);
-    const { tree, group } = this.view();
+    const { tree, group } = this.view(undefined, view.keep);
     const { nodeOfRow } = tree;
     const weights = this.#weights();
     const hits = new Int32Array(tree.size);
@@ -940,7 +1014,7 @@ function eachRow(view: TreeView, length: number, each: (row: number) => void): v
 }
 
 /** The node reached from the root down children named `names`, in order; -1 when one is missing. */
-function childAlong(tree: Hierarchy, names: readonly string[]): number {
+function childAlong(tree: Hierarchy, names: readonly (string | null)[]): number {
   let node = 0;
   for (const name of names) {
     let next = -1;
@@ -956,15 +1030,15 @@ function childAlong(tree: Hierarchy, names: readonly string[]): number {
 /**
  * The names of the nodes of `tree` at `depth` with a value, once each:
  * largest total first (`byValue`), or in the order the table first gives
- * them, nodes being made in that order.
+ * them, nodes being made in that order, and a missing value's (null) last.
  */
 function groupNames(
   tree: Hierarchy,
   values: Float64Array,
   depth: number,
   byValue: boolean,
-): string[] {
-  const totals = new Map<string, { total: number; first: number }>();
+): (string | null)[] {
+  const totals = new Map<string | null, { total: number; first: number }>();
   for (let node = 1; node < tree.size; node++) {
     if (tree.depth[node] !== depth || !(values[node]! > 0)) continue;
     const name = tree.names[node]!;
@@ -972,8 +1046,12 @@ function groupNames(
     if (known) known.total += values[node]!;
     else totals.set(name, { total: values[node]!, first: node });
   }
+  const last = (name: string | null) => (!byValue && name === null ? 1 : 0);
   return [...totals]
-    .sort(([, a], [, b]) => (byValue ? b.total - a.total : 0) || a.first - b.first)
+    .sort(
+      ([n, a], [m, b]) =>
+        last(n) - last(m) || (byValue ? b.total - a.total : 0) || a.first - b.first,
+    )
     .map(([name]) => name);
 }
 
@@ -984,9 +1062,9 @@ function groupNames(
  */
 function groupsOf(
   tree: Hierarchy,
-  prefix: readonly string[],
+  prefix: readonly (string | null)[],
   level: number,
-  index: ReadonlyMap<string, number>,
+  index: ReadonlyMap<string | null, number>,
 ): Int32Array {
   const group = new Int32Array(tree.size).fill(-1);
   // A view drilled below the level is in the group its path names there.
@@ -1002,7 +1080,9 @@ function groupsOf(
 
 /** A sentence's part naming where a drilled tree is: " in Europe / France"; "" for the whole tree. */
 export function where(view: TreeView): string {
-  return view.prefix.length > 0 ? ` in ${view.prefix.join(" / ")}` : "";
+  return view.prefix.length > 0
+    ? ` in ${view.prefix.map((name) => name ?? MISSING_TEXT).join(" / ")}`
+    : "";
 }
 
 /** "1 group", "2 groups". */

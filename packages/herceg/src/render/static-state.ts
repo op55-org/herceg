@@ -47,7 +47,7 @@ export function drawInState(model: ChartModel, options: ChartConfig, draw: () =>
   }
   for (const [panel, node] of eachPanel(drillRoot)) {
     if (!model.items) throw new Error("drillRoot: the chart has no tree to drill");
-    model.items.setDrillRoot(node as string | readonly string[] | null, panel);
+    model.items.setDrillRoot(node as string | readonly (string | null)[] | null, panel);
   }
   return draw();
 }

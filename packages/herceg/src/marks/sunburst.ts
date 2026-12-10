@@ -14,6 +14,7 @@ import type { ItemText } from "../fields/chart.ts";
 import { formatNumber, numberFormatter } from "../format/format.ts";
 import { layoutPartition } from "../layout/partition.ts";
 import { labelFor, oneLineText, textItem } from "../layout/text.ts";
+import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
@@ -241,7 +242,14 @@ export class SunburstMark implements LayoutMark {
     this.#labels.use(text);
   }
 
-  legend(id: string | number, color: (key: string) => string): LegendEntry[] {
+  legend(
+    id: string | number,
+    color: (key: string) => string,
+    _theme?: unknown,
+    _paint?: unknown,
+    features?: Pick<CompiledFeatures, "fields">,
+  ): LegendEntry[] {
+    this.#data.use(features);
     return this.#data.legend(id, color);
   }
 
@@ -252,6 +260,8 @@ export class SunburstMark implements LayoutMark {
   draw(frame: LayoutFrame): LayoutResult {
     const { theme, locale } = frame;
     const data = this.#data;
+    // Rows missing a path's value have a node of their own where the chart's displays keep them.
+    data.use(frame.features);
     // A facet panel draws the part of the tree its rows give a value; a
     // chart drilled into a node, the subtree under it, the node in the middle.
     const root = frame.root?.length ? data.rootOf(frame.id, frame.root) : 0;
@@ -670,7 +680,7 @@ export class SunburstMark implements LayoutMark {
       rowsOf: (key, of) => (of === this.table ? data.rowsOf(frame.id, view, key) : undefined),
       // In the panel's whole tree: a sector leaving a drill's frames holds its rows too.
       holdsRows: (key, of) =>
-        of === this.table && data.nodeOf(frame.id, data.view(frame.rows), key) >= 0,
+        of === this.table && data.nodeOf(frame.id, data.view(frame.rows, view.keep), key) >= 0,
       soleRow: (key, of) => (of === this.table ? data.soleRow(frame.id, view, key) : undefined),
       // An empty center goes up a level when clicked, though it is no item.
       drill: data.drill(

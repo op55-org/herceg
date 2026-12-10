@@ -18,6 +18,7 @@ import { boxPlotFormError } from "./boxplot-input.ts";
 import {
   DistributionMark,
   type DistributionOptions,
+  type Keeps,
   STATS,
   type Stat,
   type Summary,
@@ -167,9 +168,11 @@ export class BoxPlotMark extends DistributionMark<BoxPlotSpec, readonly number[]
     if (!groups || this.spec.median === undefined) return groups;
     const table = this.table;
     const [category, series] = [groups[0]!, this.spec.series === undefined ? undefined : groups[1]];
+    // A group of a missing value (null) holds the rows missing it: code -1.
     const codeOf = (group: ProvenanceGroup) => {
       const { codes, dictionary } = table.categories(group.field as never);
-      return [codes, dictionary.indexOf((group as { value: string }).value)] as const;
+      const { value } = group as { value: string | null };
+      return [codes, value === null ? -1 : dictionary.indexOf(value)] as const;
     };
     const [categories, c] = codeOf(category);
     const [seriesCodes, s] = series ? codeOf(series) : [undefined, -1];
@@ -196,24 +199,23 @@ export class BoxPlotMark extends DistributionMark<BoxPlotSpec, readonly number[]
     return (at) => at === row;
   }
 
-  protected override summarizeRows(rows?: Uint32Array): Summary<readonly number[]> {
+  protected override summarizeRows(keep: Keeps, rows?: Uint32Array): Summary<readonly number[]> {
     const spec = this.spec;
-    if (spec.median === undefined) return super.summarizeRows(rows);
+    if (spec.median === undefined) return super.summarizeRows(keep, rows);
     const source = this.table;
-    const categories = source.categories(this.category as never).codes;
-    const series = spec.series !== undefined ? source.categories(spec.series as never) : undefined;
+    // Boxes of missing values `keep` keeps are coded after the others.
+    const codes = this.groupCodes(keep);
     const first: number[] = [];
     const length = rows?.length ?? source.length;
     for (let k = 0; k < length; k++) {
       const row = rows ? rows[k]! : k;
-      if (categories[row]! >= 0 && (!series || series.codes[row]! >= 0) && this.acceptsRow(row))
+      if (codes.category(row) >= 0 && codes.series(row) >= 0 && this.acceptsRow(row))
         first.push(row);
     }
     // Match raw summaries' category/series order, keeping repeated boxes as
     // separate rows in the order read (a view's), as the sort is stable.
     first.sort(
-      (a, b) =>
-        categories[a]! - categories[b]! || (series ? series.codes[a]! - series.codes[b]! : 0),
+      (a, b) => codes.category(a) - codes.category(b) || codes.series(a) - codes.series(b),
     );
     const columns = Object.fromEntries(
       STATS.map((stat) => [stat, new Float64Array(first.length)]),
@@ -242,6 +244,7 @@ export class BoxPlotMark extends DistributionMark<BoxPlotSpec, readonly number[]
       columns,
       first.map(() => NO_OUTLIERS),
       rows,
+      keep,
     );
   }
 

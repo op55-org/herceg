@@ -27,7 +27,7 @@ import {
   type LayoutItem,
   type LayoutMark,
   type LayoutResult,
-  memberOf,
+  memberKeys,
 } from "./layout-mark.ts";
 import { legendParts } from "./legend-parts.ts";
 import { definedFields } from "./line.ts";
@@ -180,7 +180,7 @@ export class GeoShapeMark implements GeoLayer {
     // Regions of a category color stand for its values, as series of it do.
     this.identity =
       this.#colorKind === "category"
-        ? { field: spec.color!, read: memberOf("category") }
+        ? { field: spec.color!, ...memberKeys("category") }
         : undefined;
     this.reach = width / 2;
   }
