@@ -826,6 +826,14 @@
         }
       }
     },
+    "express pairplot": {
+      "choices": {
+        "kind": {
+          "takes": ["hist", "kde", "reg", "scatter"],
+          "reason": "As seaborn's pairplot, which takes no \"hex\": a grid of small panels has too few pixels for hexagons; jointplot takes it."
+        }
+      }
+    },
     "express jointplot": {
       "choices": {
         "bins": {
