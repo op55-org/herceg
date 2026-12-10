@@ -147,6 +147,8 @@ interface ItemView extends ItemPanel {
   state: string;
   /** The rows of the mark's table it drew there: all of them when undefined. */
   rows: Uint32Array | undefined;
+  /** For a map: the rows of each layer's table it drew there, all of a layer's when undefined. */
+  layerRows: readonly (Uint32Array | undefined)[] | undefined;
 }
 
 /** A panel of a scene: its key, its name, and its room. */
@@ -1058,6 +1060,7 @@ export class ItemViews {
       marks,
       state: key,
       rows,
+      layerRows,
     });
     // Every panel of a state draws the same root and layout: the first says what they are.
     if (this.#views.findIndex((view) => view.state === key) === this.#views.length - 1)
@@ -1801,27 +1804,32 @@ export class ItemViews {
 
   /**
    * What each layout mark left out as last drawn, by its index among the
-   * chart's marks: over the panels facets split its rows into, and once
-   * for a mark drawing all its rows in several panels; null for a mark
-   * that counts none of it (`LayoutResult.omissions`).
+   * chart's marks (each layer of a map or a 3D box by its own): over the
+   * panels facets split its rows into, and once for a mark drawing all its
+   * rows in several panels; null for a mark that counts none of it
+   * (`LayoutResult.omissions`).
    */
   omissions(): Map<number, Tally | null> {
     const tallies = new Map<number, Tally | null>();
     const seen = new Map<number, Set<Uint32Array | undefined>>();
-    for (const { result, index, rows } of this.#views) {
-      const drawn = seen.get(index) ?? new Set();
-      seen.set(index, drawn);
-      if (drawn.has(rows)) continue;
-      drawn.add(rows);
-      const tally = tallies.get(index);
-      if (tally === null) continue;
-      if (!result.omissions) {
-        tallies.set(index, null);
-        continue;
-      }
-      const counts = tally ?? new Tally();
-      tallies.set(index, counts);
-      counts.addAll(result.omissions());
+    for (const { result, index, indices, rows, layerRows } of this.#views) {
+      (indices ?? [index]).forEach((at, layer) => {
+        const read = indices ? layerRows?.[layer] : rows;
+        const drawn = seen.get(at) ?? new Set();
+        seen.set(at, drawn);
+        if (drawn.has(read)) return;
+        drawn.add(read);
+        const tally = tallies.get(at);
+        if (tally === null) return;
+        const left = result.omissions?.(layer);
+        if (!left) {
+          tallies.set(at, null);
+          return;
+        }
+        const counts = tally ?? new Tally();
+        tallies.set(at, counts);
+        counts.addAll(left);
+      });
     }
     return tallies;
   }

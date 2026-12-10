@@ -12,6 +12,7 @@ import { extendExtent, type GeoExtent, type ProjectionPlan } from "../geo/projec
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import type { ChartConfig } from "../model/model.ts";
+import { Tally } from "../model/omissions.ts";
 import {
   checkColorScale,
   checkRamp,
@@ -49,6 +50,7 @@ import {
   type GlyphKey,
   type LegendScale,
   type MARK,
+  type MarkKey,
   painted,
   requireField,
 } from "./mark.ts";
@@ -287,6 +289,15 @@ export class GeoPointMark implements GeoLayer {
     );
   }
 
+  /** The rows of series the legend hides, which facets' rows in no panel do not count (`LayoutMark.hides`). */
+  hides(hidden: ReadonlySet<string>, id: MarkKey): ((row: number) => boolean) | undefined {
+    const field = this.spec.series;
+    if (field === undefined) return hidden.has(groupKey(id, undefined)) ? () => true : undefined;
+    const { codes, dictionary } = this.table.categories(field as never);
+    const off = dictionary.map((category) => hidden.has(groupKey(id, category)));
+    return off.includes(true) ? (row) => codes[row]! >= 0 && off[codes[row]!]! : undefined;
+  }
+
   /** Entries per series; with a number `color` coloring the points, in a neutral color. */
   legend(
     id: string | number,
@@ -447,7 +458,8 @@ export class GeoPointMark implements GeoLayer {
     // In a facet panel, its rows only.
     const inPanel = frame.rows && new Uint8Array(table.length);
     for (const row of frame.rows ?? []) inPanel![row] = 1;
-    for (const group of drawable ? this.#groups() : []) {
+    const lost = this.#lost(frame.rows, plan.clipper.limit);
+    for (const group of this.#groups()) {
       const key = groupKey(id, group.category);
       if (hidden.has(key)) continue;
       const fill = ownOr(this.#fill, frame.color(key), paint, "geopoint fill");
@@ -456,6 +468,8 @@ export class GeoPointMark implements GeoLayer {
       const all = group.rows ?? Uint32Array.from({ length: table.length }, (_, i) => i);
       for (const row of all) {
         if (inPanel && !inPanel[row]) continue;
+        // Points off the room are out of view, not left out.
+        if (lost.counts(row) || !drawable) continue;
         const x = t.x0 + t.k * xy[row * 2]!;
         const y = t.y0 - t.k * xy[row * 2 + 1]!;
         const r = radiusOf(row);
@@ -546,7 +560,58 @@ export class GeoPointMark implements GeoLayer {
     };
     // Reading order (by row) to drawing order.
     const drawOrder = new Map(rows.map((row, i) => [row, i]));
-    return this.#result(geometry, drawn, drawOrder, frame, ringWidth / 2);
+    const result = this.#result(geometry, drawn, drawOrder, frame, ringWidth / 2);
+    return { ...result, omissions: () => lost.tally.list() };
+  }
+
+  /**
+   * Counts what the points leave out (model/omissions.ts) of `rows`, a
+   * facet panel's or all: rows without a category of `series`, here; and
+   * through `counts`, which tests a row of a series shown, those missing a
+   * longitude, a latitude, a size, or a color, then those past the
+   * projection's latitudes (`limit`, Mercator's or the poles), then on a
+   * log ramp those at or below zero.
+   */
+  #lost(rows: Uint32Array | undefined, limit: number) {
+    const { spec, table } = this;
+    const tally = new Tally();
+    const count = rows ? rows.length : table.length;
+    if (spec.series !== undefined) {
+      const { codes } = table.categories(spec.series as never);
+      let none = 0;
+      for (let k = 0; k < count; k++) if (codes[rows ? rows[k]! : k]! < 0) none++;
+      tally.add("missing-category", "row", none, spec.series);
+    }
+    const lon = table.numbers(spec.longitude as never);
+    const lat = table.numbers(spec.latitude as never);
+    const sizes =
+      this.#sizeField === undefined ? undefined : table.numbers(this.#sizeField as never);
+    const tones =
+      this.#toneField === undefined ? undefined : table.numbers(this.#toneField as never);
+    const log = spec.colorType === "log";
+    const lacking = (field: string) => {
+      tally.add("missing-value", "row", 1, field);
+      return true;
+    };
+    return {
+      tally,
+      counts(row: number): boolean {
+        const latitude = lat[row]!;
+        if (!Number.isFinite(lon[row]!)) return lacking(spec.longitude);
+        if (!Number.isFinite(latitude)) return lacking(spec.latitude);
+        if (sizes && !Number.isFinite(sizes[row]!)) return lacking(spec.size!);
+        if (tones && !Number.isFinite(tones[row]!)) return lacking(spec.color!);
+        if (!(Math.abs(latitude) <= limit)) {
+          tally.add("limit", "row", 1, spec.latitude);
+          return true;
+        }
+        if (tones && log && !(tones[row]! > 0)) {
+          tally.add("non-positive-log", "row", 1, spec.color);
+          return true;
+        }
+        return false;
+      },
+    };
   }
 
   #result(

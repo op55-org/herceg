@@ -82,10 +82,35 @@ def test_a_mark_in_subplots_of_other_scales_names_the_panel_that_left_rows_out()
 
 
 def test_marks_that_count_nothing_say_so():
-    data = {"v": [1.0, 2.0, None]}
-    (report,) = hg.Chart(data).histogram("v").to_svg(report=True).reports
+    data = {"x0": [1.0, None], "x1": [2.0, 3.0], "y0": [1.0, 2.0], "y1": [2.0, 3.0]}
+    (report,) = hg.Chart(data).segment(("x0", "x1"), ("y0", "y1")).to_svg(report=True).reports
     assert report.marks[0].unreported
     assert report.marks[0].omissions == ()
+
+
+def test_map_points_trees_and_summaries_count_what_they_leave_out():
+    points = {"lat": [42.4, None], "lon": [19.2, 18.8]}
+    (report,) = hg.Chart(points).geopoint("lon", "lat").to_svg(report=True).reports
+    assert report.marks == (
+        hg.MarkOmissions(mark=0, omissions=(hg.Omission("missing-value", "row", 1, "lat"),)),
+    )
+
+    sales = {"region": ["north", "north", "south"], "amount": [5.0, None, -2.0]}
+    (report,) = hg.Chart(sales).treemap(["region"], "amount").to_svg(report=True).reports
+    assert left_out(report) == [
+        ("missing-value", "row", 1, "amount"),
+        ("negative", "row", 1, "amount"),
+    ]
+
+    values = {"g": ["a", "a", None], "v": [1.0, None, 3.0]}
+    for chart in (hg.Chart(values).histogram("v"), hg.Chart(values).boxplot(x="g", y="v")):
+        (report,) = chart.to_svg(report=True).reports
+        assert not report.marks[0].unreported
+    (report,) = hg.Chart(values).boxplot(x="g", y="v").to_svg(report=True).reports
+    assert left_out(report) == [
+        ("missing-category", "row", 1, "g"),
+        ("missing-value", "row", 1, "v"),
+    ]
 
 
 def test_report_is_true_or_false():

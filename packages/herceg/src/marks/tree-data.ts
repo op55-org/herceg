@@ -5,6 +5,7 @@
 // a node stands for, for row selection.
 
 import {
+  addedWeight,
   childrenByValue,
   type Hierarchy,
   type HierarchyEncoding,
@@ -13,6 +14,7 @@ import {
   pruneHierarchy,
   subtreeOf,
   subtreeValues,
+  type TreeLosses,
   underNode,
 } from "../data/hierarchy.ts";
 import type { Table } from "../data/table.ts";
@@ -26,6 +28,7 @@ import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import type { RowsCoverage } from "../model/lineage-kit.ts";
 import type { Membership } from "../model/memberships.ts";
+import { type Omission, Tally } from "../model/omissions.ts";
 import type { Rect, TextGeometry } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { InteractionSpec } from "../spec/spec.ts";
@@ -95,6 +98,11 @@ export interface TreeView {
   nodes?: Int32Array | undefined;
   /** The rows the view's values are of (a facet panel's), ascending; all of them when undefined. */
   rows?: Uint32Array | undefined;
+  /**
+   * What its rows' totals left out, by color group: in the whole tree's
+   * view and a facet panel's, not in a drilled one.
+   */
+  lost?: GroupLosses | undefined;
 }
 
 /** A node on a drilled tree's path: its item key and its name. */
@@ -303,14 +311,16 @@ export class TreeData {
       this.#parts.set(keep, parts);
     }
     return parts.get(table, rows, () => {
-      const totals = subtreeValues(whole.tree, this.#weights(), rows);
+      const lost = noLosses();
+      const totals = subtreeValues(whole.tree, this.#weights(), rows, lost);
       const part = pruneHierarchy(whole.tree, totals);
       const { tree, values, nodes } = part;
       const tops = whole.tops.flatMap((top) =>
         part.index[top.node]! > 0 ? [{ ...top, node: part.index[top.node]! }] : [],
       );
       const group = groupsOf(tree, [], this.#level, index);
-      return { tree, values, group, tops, prefix: [], nodes, rows, keep };
+      const byGroup = groupLosses(lost, whole.group, made.groups.length);
+      return { tree, values, group, tops, prefix: [], nodes, rows, keep, lost: byGroup };
     });
   }
 
@@ -325,7 +335,8 @@ export class TreeData {
       if (version !== table.version || this.#whole.size >= POLICIES_KEPT) this.#forget(other);
     const levels = keep === "" ? undefined : Array.from(keep, (bit) => bit === "1");
     const tree = hierarchy(table, this.encoding, levels);
-    const values = subtreeValues(tree, this.#weights());
+    const lost = noLosses();
+    const values = subtreeValues(tree, this.#weights(), undefined, lost);
     const tops = Array.from(tree.children.subarray(tree.childStart[0]!, tree.childStart[1]!))
       .filter((node) => values[node]! > 0)
       .sort((a, b) => values[b]! - values[a]! || a - b)
@@ -335,7 +346,15 @@ export class TreeData {
     const group = groupsOf(tree, [], this.#level, index);
     const made = {
       version: table.version,
-      view: { tree, values, group, tops, prefix: [], keep },
+      view: {
+        tree,
+        values,
+        group,
+        tops,
+        prefix: [],
+        keep,
+        lost: groupLosses(lost, group, groups.length),
+      },
       groups,
       index,
     };
@@ -439,6 +458,47 @@ export class TreeData {
     return out;
   }
 
+  /**
+   * What the tree made with `keep` (as drawn) leaves out
+   * (model/omissions.ts) of `rows`, a facet panel's, or of all of them,
+   * drilled into or not: rows outside it, without the first level's value
+   * or a node's id, then rows of a missing or negative value, but for
+   * those of color groups the legend hides.
+   */
+  omissions(
+    id: string | number,
+    hidden: ReadonlySet<string>,
+    rows: Uint32Array | undefined,
+    keep: string,
+  ): Omission[] {
+    const lost = this.view(rows, keep).lost!;
+    const off = this.hiddenGroups(id, hidden, keep);
+    const sum = (counts: Uint32Array | undefined) => {
+      let n = 0;
+      counts?.forEach((count, g) => {
+        if (!off?.[g]) n += count;
+      });
+      return n;
+    };
+    const { path, id: node } = this.encoding as { path?: readonly string[]; id?: string };
+    const tally = new Tally();
+    tally.add("missing-category", "row", lost.outside, path?.[0] ?? node);
+    tally.add("missing-value", "row", sum(lost.missing), this.#value);
+    tally.add("negative", "row", sum(lost.negative), this.#value);
+    return tally.list();
+  }
+
+  /** The rows of color groups the legend hides, which facets' rows in no panel do not count (`LayoutMark.hides`). */
+  hides(hidden: ReadonlySet<string>, id: string | number): ((row: number) => boolean) | undefined {
+    const off = this.hiddenGroups(id, hidden);
+    if (!off) return undefined;
+    const { tree, group } = this.view();
+    return (row) => {
+      const node = tree.nodeOfRow[row]!;
+      return node >= 0 && group[node]! >= 0 && off[group[node]!] === 1;
+    };
+  }
+
   /** Which color groups the legend hides (1) for the mark `id`; undefined where it hides none. */
   hiddenGroups(
     id: string | number,
@@ -467,8 +527,7 @@ export class TreeData {
       for (let k = 0; k < count; k++) {
         const row = rows ? rows[k]! : k;
         const node = tree.nodeOfRow[row]!;
-        const weight = weights ? weights[row]! : 1;
-        if (node >= 0 && !Number.isNaN(weight)) own[node]! += weight;
+        if (node >= 0) own[node]! += weights ? addedWeight(weights[row]!) : 1;
       }
       return own;
     });
@@ -811,7 +870,7 @@ export class TreeData {
           if (node >= 0) visit(node, row);
         }),
       // As totals weigh rows: one without a weight adds nothing.
-      weights && ((position) => (Number.isNaN(weights[position]!) ? 0 : weights[position]!)),
+      weights && ((position) => addedWeight(weights[position]!)),
     );
     const counts = followers.selectedCounts(items, membership, selected);
     const hits = Int32Array.from(counts.rows);
@@ -879,14 +938,14 @@ export class TreeData {
         rows[node]! += covered.total(row, field);
         hits[node]! += covered.selected(row, field);
         const part = covered.part(row, field);
-        if (part !== undefined && !Number.isNaN(weight))
+        if (part !== undefined && addedWeight(weight) === weight)
           values[node]! += field === undefined ? part * weight : part;
         return;
       }
       rows[node]!++;
       if (!selected[row]) return;
       hits[node]!++;
-      if (!Number.isNaN(weight)) values[node]! += weight;
+      values[node]! += addedWeight(weight);
     });
     for (let at = tree.size - 1; at > 0; at--) {
       const node = tree.order[at]!;
@@ -1008,6 +1067,38 @@ export class TreeData {
 }
 
 /** Calls `each` with every row of the table `view` counts: its rows, or all `length` of them. */
+/** Counts of rows left out, none yet. */
+function noLosses(): TreeLosses {
+  return { outside: 0, missing: undefined, negative: undefined };
+}
+
+/**
+ * What a tree's totals left out (`TreeLosses`), by color group, the last
+ * place for nodes of none: a view keeps these, not a count per node.
+ */
+interface GroupLosses {
+  outside: number;
+  missing: Uint32Array | undefined;
+  negative: Uint32Array | undefined;
+}
+
+/** `lost` by the color groups of `group` (each node's of `groups`, -1 for none). */
+function groupLosses(lost: TreeLosses, group: Int32Array, groups: number): GroupLosses {
+  const byGroup = (counts: Uint32Array | undefined) => {
+    if (!counts) return undefined;
+    const out = new Uint32Array(groups + 1);
+    counts.forEach((count, node) => {
+      if (count > 0) out[group[node]! < 0 ? groups : group[node]!]! += count;
+    });
+    return out;
+  };
+  return {
+    outside: lost.outside,
+    missing: byGroup(lost.missing),
+    negative: byGroup(lost.negative),
+  };
+}
+
 function eachRow(view: TreeView, length: number, each: (row: number) => void): void {
   if (view.rows) for (const row of view.rows) each(row);
   else for (let row = 0; row < length; row++) each(row);

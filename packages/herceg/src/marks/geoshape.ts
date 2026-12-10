@@ -14,6 +14,7 @@ import { boxOfCodes, pixelShape, planeAnchor, planeBoxOf } from "../geo/shapes.t
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import type { ChartConfig } from "../model/model.ts";
+import { Tally } from "../model/omissions.ts";
 import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/color.ts";
 import type { PolygonGeometry, ShapeTransform } from "../scene/scene.ts";
 import type { ColorType, Frozen, GeoShapeSpec } from "../spec/spec.ts";
@@ -327,13 +328,29 @@ export class GeoShapeMark implements GeoLayer {
     // A log ramp draws regions above zero, and those without a value only
     // beside some: without a ramp it has none.
     const log = values && spec.colorType === "log";
+    // What it leaves out (model/omissions.ts): rows without a shape (or of
+    // one without coordinates), then on a log ramp those of a color at or
+    // below zero, or without one where no region has a color. Regions cut
+    // away or out of the room are out of view.
+    let [noShape, noColor, nonPositive] = [0, 0, 0];
+    const { geometryOffsets, polygonOffsets, ringOffsets } = set;
+    const empty = (g: number) =>
+      ringOffsets[polygonOffsets[geometryOffsets[g]!]!] ===
+      ringOffsets[polygonOffsets[geometryOffsets[g + 1]!]!];
     // A facet panel's rows, or every row.
     const count = frame.rows?.length ?? codes.length;
     for (let at = 0; at < count; at++) {
       const row = frame.rows ? frame.rows[at]! : at;
       const g = codes[row]!;
-      if (g < 0) continue;
-      if (log && (Number.isFinite(values[row]!) ? !(values[row]! > 0) : !ramp)) continue;
+      if (g < 0 || empty(g)) {
+        noShape++;
+        continue;
+      }
+      if (log && (Number.isFinite(values[row]!) ? !(values[row]! > 0) : !ramp)) {
+        if (Number.isFinite(values[row]!)) nonPositive++;
+        else noColor++;
+        continue;
+      }
       if (projected) {
         const [x0, y0, x1, y1] = planeBoxOf(set, g, plan);
         const { k } = transform;
@@ -451,6 +468,13 @@ export class GeoShapeMark implements GeoLayer {
       return place.get(parts[1]) ?? -1;
     };
     return {
+      omissions: () => {
+        const tally = new Tally();
+        tally.add("missing-value", "row", noShape, this.field);
+        tally.add("missing-value", "row", noColor, spec.color);
+        tally.add("non-positive-log", "row", nonPositive, spec.color);
+        return tally.list();
+      },
       geometry: selected ? highlighted(geometry, drawn.rows, selected) : [geometry],
       itemAt(px, py) {
         // Zoomed shapes reach past the room, where they are not drawn.

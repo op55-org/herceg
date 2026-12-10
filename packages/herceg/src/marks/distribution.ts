@@ -14,6 +14,7 @@ import {
 } from "../data/table.ts";
 import { clearDomain } from "../model/clearance.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
+import type { Tally } from "../model/omissions.ts";
 import type { Geometry, Rect } from "../scene/scene.ts";
 import type { BoxenSpec, BoxPlotSpec, Clip, Dodge, Frozen, ViolinSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
@@ -22,6 +23,7 @@ import { colored } from "./colored.ts";
 import { dodgeGroup } from "./dodge.ts";
 import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
 import type { CssColor, SeriesName } from "./encoding.ts";
+import { markKey } from "./hidden.ts";
 import {
   type AxisFormat,
   type BandContext,
@@ -36,6 +38,7 @@ import {
   frozen,
   type Hit,
   keepsMissing,
+  keyOwner,
   type MARK,
   type Mark,
   type MarkKey,
@@ -55,6 +58,7 @@ import { type MarkRows, rowAt, rowCount, rowsOf } from "./rows.ts";
 import { placeAt, rowOf, type Series } from "./series.ts";
 import { SUMMARY_BUDGET } from "./summary-budget.ts";
 import { Following } from "./summary-following.ts";
+import { inNoPanel } from "./summary-losses.ts";
 
 /** Options box plots and violins share. */
 export type DistributionOptions<S extends Schema> = (
@@ -152,12 +156,39 @@ export interface Summary<G> {
   keep: Keeps;
   /** The table rows it summarizes (a facet panel's, or the mark's when it reads some); every row when undefined. */
   rows: Uint32Array | undefined;
+  /** The rows it left out of its groups; none where undefined. */
+  lost?: Losses | undefined;
   /**
    * For the summary of a selection's rows, drawn over the whole's: the
    * whole's, whose groups it has, in its order (those the selection holds
    * no value of with missing statistics).
    */
   whole?: Summary<G> | undefined;
+}
+
+/**
+ * Rows a summary leaves out of its groups (model/omissions.ts), counted as
+ * it groups them: by the field they lack (a category, a series value, a
+ * value, or the first of a precomputed box's statistics), how many of each
+ * series code, the last place for rows of none.
+ */
+export class Losses {
+  readonly #width: number;
+  readonly counts = new Map<string, Uint32Array>();
+
+  /** For `width` series codes. */
+  constructor(width: number) {
+    this.#width = width;
+  }
+
+  add(field: string, series: number): void {
+    let counts = this.counts.get(field);
+    if (!counts) {
+      counts = new Uint32Array(this.#width + 1);
+      this.counts.set(field, counts);
+    }
+    counts[series < 0 ? this.#width : series]!++;
+  }
 }
 
 /** How wide the shapes of a selection's rows are, as a fraction of the whole's they are drawn over. */
@@ -207,6 +238,7 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
   readonly identity: MarkSources;
   readonly tooltip: "x" | "y";
   readonly summarizes = "values";
+  readonly inNoPanel = inNoPanel;
   readonly bandPadding = 0.2;
   abstract readonly inset: { readonly x: number; readonly y: number };
   /** True when categories are on y and values on x. */
@@ -428,13 +460,18 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
     // The values of each group, keyed by category and series code, and a row of it.
     const lists = new Map<number, number[]>();
     const firsts = new Map<number, number>();
+    let lost: Losses | undefined;
     const length = rows ? rows.length : source.length;
     for (let k = 0; k < length; k++) {
       const row = rows ? rows[k]! : k;
       const c = codes.category(row);
       const s = codes.series(row);
       const value = values[row]!;
-      if (c < 0 || s < 0 || !Number.isFinite(value)) continue;
+      if (c < 0 || s < 0 || !Number.isFinite(value)) {
+        lost ??= new Losses(width);
+        lost.add(this.missingField(row, c, s)!, s);
+        continue;
+      }
       const key = c * width + s;
       let list = lists.get(key);
       if (!list) {
@@ -453,13 +490,110 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
       for (const stat of STATS) columns[stat]![i] = stats[stat];
       groups.push(this.describeGroup(sorted, stats));
     });
-    return this.buildSummary(
+    const summary = this.buildSummary(
       Uint32Array.from(keys, (key) => firsts.get(key)!),
       columns as Record<Stat, Float64Array>,
       groups,
       rows,
       keep,
     );
+    summary.lost = lost;
+    return summary;
+  }
+
+  /** How many rows group `g` of `summary` stands for: its values. */
+  protected groupRows(summary: Summary<G>, g: number): number {
+    return summary.stats.count[g]!;
+  }
+
+  /** Without a series in any panel, no row has what a shape needs (`Mark.omitsAll`). */
+  omitsAll(tally: Tally, context: Pick<BandContext, "features" | "reserves">): void {
+    const rows = this.rows();
+    const codes = this.groupCodes(this.keeps(context));
+    const lost = new Losses(codes.width);
+    for (let k = 0; k < rowCount(rows); k++) {
+      const row = rowAt(rows, k);
+      const field = this.missingField(row, codes.category(row), codes.series(row));
+      if (field !== undefined) lost.add(field, -1);
+    }
+    for (const [reason, field] of this.#lacks())
+      tally.add(reason, "row", lost.counts.get(field)?.[codes.width] ?? 0, field);
+  }
+
+  /** The fields a row may lack, in the order they are tested, with what a report calls lacking each. */
+  #lacks() {
+    const { series } = this.spec;
+    const places = series === undefined ? [this.category] : [this.category, series];
+    // A field named twice (statistics of one field) is counted once, as first named.
+    const fields = new Set<string>();
+    return [
+      ...places.map((field) => ["missing-category", field] as const),
+      ...this.counted().map((field) => ["missing-value", field] as const),
+    ].filter(([, field]) => !fields.has(field) && !!fields.add(field));
+  }
+
+  /**
+   * The field a row of category code `c` and series code `s` lacks first:
+   * its category, its series value, or a value it needs (`counted`);
+   * undefined for a row lacking none.
+   */
+  protected missingField(row: number, c: number, s: number): string | undefined {
+    if (c < 0) return this.category;
+    if (s < 0) return this.spec.series!;
+    const source = this.table;
+    return this.counted().find((field) => !Number.isFinite(source.numbers(field as never)[row]!));
+  }
+
+  /**
+   * What the shapes of `parts` leave out of their panel's rows
+   * (model/omissions.ts): rows without a category, then without a series
+   * value, then without a value (a precomputed box's first missing
+   * statistic), but rows of series the legend hides; then on a log axis,
+   * the rows of groups whose median is at or below zero, which it does
+   * not place.
+   */
+  omissions(
+    parts: readonly Series[],
+    frame: Frame,
+    tally: Tally,
+    all: readonly Series[] = parts,
+  ): void {
+    if ((this.horizontal ? frame.x : frame.y).type === "log")
+      for (const part of parts) {
+        const summary = this.summaryOf(part);
+        let unplaced = 0;
+        for (let k = 0; k < part.length; k++) {
+          const g = rowOf(part, k);
+          if (!(summary.stats.median[g]! > 0)) unplaced += this.groupRows(summary, g);
+        }
+        tally.add("non-positive-log", "row", unplaced, this.value);
+      }
+    // Rows of a series hidden are not counted; those of none are.
+    const summaries = new Set<Summary<G>>();
+    for (const part of all) {
+      const summary = this.#summaries.get(part.values);
+      if (summary?.lost) summaries.add(summary);
+    }
+    if (summaries.size === 0) return;
+    const { series } = this.spec;
+    const names =
+      series === undefined ? undefined : this.table.categories(series as never).dictionary;
+    const owner = keyOwner(all[0]!.key);
+    // Rows of no series code stay hidden with the mark whole.
+    const shown = (s: number) =>
+      owner === undefined ||
+      (!names || s > names.length
+        ? !frame.hidden.has(markKey(owner))
+        : !frame.hidden.has(seriesKey(owner, names[s] ?? null)));
+    const lacks = this.#lacks();
+    for (const summary of summaries)
+      for (const [reason, field] of lacks) {
+        let lost = 0;
+        summary.lost!.counts.get(field)?.forEach((count, s) => {
+          if (count > 0 && shown(s)) lost += count;
+        });
+        tally.add(reason, "row", lost, field);
+      }
   }
 
   /** Raw statistics; box plots may choose a different whisker rule. */

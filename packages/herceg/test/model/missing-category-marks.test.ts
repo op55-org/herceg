@@ -92,8 +92,8 @@ describe("histograms", () => {
       ['{"field":"g","value":"(none)"}', "(none)"],
       ['{"field":"g","value":null}', "(none)"],
     ]);
-    // Summaries count nothing they leave out: the report promises nothing either way.
-    expect(model.omissions()).toEqual([{ mark: "h", omissions: [], unreported: true }]);
+    // Rows missing the series field are a series: nothing is left out.
+    expect(model.omissions()).toEqual([{ mark: "h", omissions: [] }]);
   });
 
   it("without the setting, leave those rows out", () => {
@@ -206,7 +206,7 @@ describe("box plots, violins, and boxen plots", () => {
     const missing = model.series()[1]!;
     const bands = Array.from({ length: missing.length }, (_, k) => missing.x[rowOf(missing, k)]);
     expect(bands).toEqual([0, 2, 3]);
-    expect(model.omissions()).toEqual([{ mark: "d", omissions: [], unreported: true }]);
+    expect(model.omissions()).toEqual([{ mark: "d", omissions: [] }]);
   });
 
   it("place rows missing the category in a band null in the axis' order reserves", () => {
@@ -754,7 +754,7 @@ describe("treemaps and sunbursts", () => {
         ['{"field":"region","value":null}', "(none)"],
         ['{"field":"region","value":"EU"}', "EU"],
       ]);
-      expect(model.omissions()).toEqual([{ mark: "t", omissions: [], unreported: true }]);
+      expect(model.omissions()).toEqual([{ mark: "t", omissions: [] }]);
     });
   }
 

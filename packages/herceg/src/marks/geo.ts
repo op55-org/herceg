@@ -297,6 +297,7 @@ export class GeoMap implements LayoutMark {
         }
         return -1;
       },
+      omissions: (layer = 0) => results[layer]?.omissions?.(),
       summary: () =>
         results
           .filter((_, l) => !hidden[l])

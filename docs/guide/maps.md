@@ -79,8 +79,9 @@ longitude and latitude (degrees, WGS 84).
 | `labelField` | Names points in tooltips and keyboard reading. |
 
 Points are drawn at 0.8 opacity, ringed in the background color, largest
-first so smaller points stay on top. Points missing an encoded value are
-left out.
+first so smaller points stay on top. Points missing an encoded value, or
+beyond the projection's latitudes, are left out and counted ([what charts
+leave out](data.md#what-charts-leave-out)), as are regions without a shape.
 
 ## Projections
 

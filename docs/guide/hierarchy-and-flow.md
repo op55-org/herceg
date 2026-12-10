@@ -61,7 +61,10 @@ hg.sunburst(org, node="team", parent="parent_team", value="cost")
 | `node`, `parent` | Each row's node and parent. Rows without a parent are top-level; duplicate nodes, unknown parents, and cycles are errors. |
 
 - A node's value is the sum of `value` over its rows and descendants (or
-  their count). Negative or infinite values are errors.
+  their count). Rows missing a value (or of an infinite one), or of a
+  negative one, add nothing, and the chart counts them among what it
+  leaves out, as it does rows outside the tree; a total too large for a
+  double is an error.
 - **Treemaps** fill the room with nested rectangles (squarified, largest
   first), groups named in a strip along their top. **Sunbursts** draw a
   ring per depth around an empty middle, each node's angle its share of

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { category } from "../../src/data/column.ts";
-import { hierarchy, pathOf, pruneHierarchy, subtreeValues } from "../../src/data/hierarchy.ts";
+import {
+  hierarchy,
+  pathOf,
+  pruneHierarchy,
+  subtreeValues,
+  type TreeLosses,
+} from "../../src/data/hierarchy.ts";
 import { table } from "../../src/data/table.ts";
 
 const names = (tree: { names: readonly (string | null)[] }, nodes: ArrayLike<number>) =>
@@ -79,7 +85,7 @@ describe("hierarchy", () => {
     expect(pathOf(tree, tree.nodeOfRow[2]!)).toEqual(["ceo", "cto", "dev"]);
   });
 
-  it("refuses duplicate ids, unknown parents, cycles, and negative weights", () => {
+  it("refuses duplicate ids, unknown parents, cycles, and totals past a double", () => {
     const build = (id: (string | null)[], parent: (string | null)[]) =>
       hierarchy(table({ id: category(id), parent: category(parent) }), {
         id: "id",
@@ -89,14 +95,6 @@ describe("hierarchy", () => {
     expect(() => build(["a"], ["z"])).toThrow('"a" has the parent "z"');
     expect(() => build(["a", "b", "c"], [null, "c", "b"])).toThrow("is its own ancestor");
     expect(() => build(["a"], ["a"])).toThrow('"a" is its own ancestor');
-    const t = table({ g: ["a"], w: [-1] });
-    expect(() => subtreeValues(hierarchy(t, { path: ["g"] }), t.numbers("w"))).toThrow(
-      "has the weight -1",
-    );
-    const odd = table({ g: ["a", "b", "c"], w: [Number.POSITIVE_INFINITY, 1, Number.NaN] });
-    expect(() => subtreeValues(hierarchy(odd, { path: ["g"] }), odd.numbers("w"))).toThrow(
-      "has the weight Infinity",
-    );
     const huge = table({ g: ["a", "b"], w: [1e308, 1e308] });
     expect(() => subtreeValues(hierarchy(huge, { path: ["g"] }), huge.numbers("w"))).toThrow(
       "more than a double holds",
@@ -106,6 +104,26 @@ describe("hierarchy", () => {
     expect(Array.from(subtreeValues(hierarchy(gaps, { path: ["g"] }), gaps.numbers("w")))).toEqual([
       2, 2, 0,
     ]);
+  });
+
+  it("adds nothing of missing, infinite, and negative weights, and counts them with rows outside the tree", () => {
+    const odd = table({
+      g: category(["a", "b", "c", "d", null, "a"]),
+      w: [Number.POSITIVE_INFINITY, 1, Number.NaN, -1, 5, Number.NEGATIVE_INFINITY],
+    });
+    const tree = hierarchy(odd, { path: ["g"] });
+    const lost: TreeLosses = { outside: 0, missing: undefined, negative: undefined };
+    expect(Array.from(subtreeValues(tree, odd.numbers("w"), undefined, lost))).toEqual([
+      1, 0, 1, 0, 0,
+    ]);
+    const [a, , c, d] = [1, 2, 3, 4];
+    expect(lost.outside).toBe(1);
+    expect(Array.from(lost.missing!)).toEqual(
+      Array.from({ length: 5 }, (_, node) => (node === a ? 2 : node === c ? 1 : 0)),
+    );
+    expect(Array.from(lost.negative!)).toEqual(
+      Array.from({ length: 5 }, (_, node) => (node === d ? 1 : 0)),
+    );
   });
 
   it("keeps depths of chains deeper than 65,536 nodes", () => {

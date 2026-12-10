@@ -188,6 +188,15 @@ export class TreemapMark implements LayoutMark {
     return this.#data.legend(id, color);
   }
 
+  hides(
+    hidden: ReadonlySet<string>,
+    id: string | number,
+    features?: Pick<CompiledFeatures, "fields">,
+  ): ((row: number) => boolean) | undefined {
+    this.#data.use(features);
+    return this.#data.hides(hidden, id);
+  }
+
   controls(interaction: InteractionSpec | undefined): LayoutControls | undefined {
     return drillControls(interaction);
   }
@@ -516,6 +525,7 @@ export class TreemapMark implements LayoutMark {
       item: navigation.item,
       indexOf: navigation.indexOf,
       summary: () => this.#summary(written, shown, percent, amount, fieldText),
+      omissions: () => data.omissions(frame.id, frame.hidden, frame.rows, view.keep),
       rowsOf: (key, of) => (of === this.table ? data.rowsOf(frame.id, view, key) : undefined),
       holdsRows: (key, of) => of === this.table && data.nodeOf(frame.id, view, key) >= 0,
       soleRow: (key, of) => (of === this.table ? data.soleRow(frame.id, view, key) : undefined),

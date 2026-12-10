@@ -322,10 +322,12 @@ export interface LayoutResult {
    */
   summary(): string;
   /**
-   * What the mark left out of the rows it laid out (model/omissions.ts):
-   * none where undefined.
+   * What the mark left out of the rows it laid out (model/omissions.ts);
+   * for a mark drawing several of the chart's marks as one (a map's
+   * layers), what layer `layer` (its place among them) left out. Undefined,
+   * or undefined for a layer, where it counts none of it.
    */
-  omissions?(): readonly Omission[];
+  omissions?(layer?: number): readonly Omission[] | undefined;
   /**
    * The rows of `table` the item keyed `key` stands for (a region's row, a
    * node's subtree's rows), for row selection; undefined when it stands for

@@ -176,7 +176,9 @@ hg.boxplot(requests, x="region", y="latency", series="version")
 Quartiles interpolate linearly, as NumPy and pandas compute them. `series`
 (or a category `color`) puts boxes side by side. Raw input costs a pass and
 a sort per group when the table changes; precomputed input reads columns.
-On log axes, parts that cannot be placed are left out.
+On log axes, parts that cannot be placed are left out; the rows of a group
+whose median is at or below zero, which has no keyboard stop, are counted
+among omissions ([what charts leave out](data.md#what-charts-leave-out)).
 
 Box plots, boxen plots, and violins take a slot in each band beside other
 marks on the axis, as bars do ([Marks sharing a

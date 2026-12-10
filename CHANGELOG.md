@@ -54,8 +54,10 @@ write and read holds every chart but those with custom marks.
   field's kind, and `result()` says whether each gives one value, none, or
   several; a sum over no values is missing, as a mean is. Charts count
   the rows their marks could not draw, by reason, for `getOmissions()`,
-  exports' reports, and a caption ([what charts leave
-  out](docs/guide/data.md#what-charts-leave-out)). [Data](docs/guide/data.md)
+  exports' reports, and a caption, map points and regions, trees,
+  histograms, and box plots, violins, and boxen included ([what charts
+  leave out](docs/guide/data.md#what-charts-leave-out)); trees leave out
+  rows of a missing or negative value as pies do. [Data](docs/guide/data.md)
 - **Layout and look.** [Small multiples, subplots, and insets](docs/guide/layout.md);
   [alignment groups](docs/guide/layout.md#alignment-groups), which line up
   separate charts' plots;
