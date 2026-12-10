@@ -163,6 +163,11 @@ interface BarStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
   /** The sides `stroke` outlines, such as ["top"]: every side by default. */
   strokeSides?: readonly Side[];
   /**
+   * Edges in each bar's own color unless `stroke` gives one; with
+   * `fillOpacity: 0`, bars drawn as outlines only.
+   */
+  outline?: boolean;
+  /**
    * Each bar's thickness across its value direction, in pixels, in place
    * of a share of its band; grouped bars keep their centers.
    */
@@ -1059,7 +1064,9 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
           rows: drawnRows[part],
         };
         const outline = outlines[part];
-        if (outline) bars.edge = outline;
+        // Outlines in the bars' own color, unless a stroke is given.
+        const own = spec.outline && look?.stroke === undefined && spec.stroke === undefined;
+        if (outline) bars.edge = own ? { ...outline, stroke: bars.fill } : outline;
         out.push(bars);
       }
       if (ranges) out.push(...this.#columnGeometry(s, ranges, placement, frame, fillOpacityOf));
@@ -1268,7 +1275,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
     const { spec } = this;
     const stroke = look?.stroke ?? painted(frame.paint, spec.stroke, "bar stroke");
     const width = look?.strokeWidth ?? spec.strokeWidth;
-    if (stroke === undefined && width === undefined) return undefined;
+    if (stroke === undefined && width === undefined && !spec.outline) return undefined;
     const strokeWidth = width ?? 1;
     if (strokeWidth <= 0 || this.#sides === 0) return undefined;
     return {
@@ -2481,6 +2488,7 @@ export function bar<S extends Schema>(
       "strokeOpacity",
       "dash",
       "strokeSides",
+      "outline",
       "width",
       "zIndex",
       "pick",

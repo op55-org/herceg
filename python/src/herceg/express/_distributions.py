@@ -12,7 +12,7 @@ import numpy as np
 from .. import _data as hg_data
 from .._chart import AxisOptions, Chart, HelperOptions
 from .._data import Column, listlike
-from .._encoding import Encodings, SeriesLabels
+from .._encoding import Encodings, Pixels, SeriesLabels
 from .._errors import ChartError, Role, is_number, listed, located
 from .._marks.series import _AREA_CHANNELS, _LINE_CHANNELS
 from . import _numerics as numerics
@@ -21,6 +21,7 @@ from ._common import (
     Levels,
     Source,
     Statistics,
+    axis_defaults,
     by,
     check_choice,
     check_grid_size,
@@ -101,8 +102,13 @@ def histplot(
     common_norm: bool = False,
     multiple: Multiple = "layer",
     element: Element = "bars",
+    shrink: float = 1,
+    filled: bool = True,
     kde: bool = False,
     kde_options: KdeOptions | None = None,
+    thresh: float | None = 0,
+    pthresh: float | None = None,
+    pmax: float | None = None,
     colors: str | Sequence[str] | None = None,
     z_index: float | None = None,
     palette: Sequence[str] | None = None,
@@ -125,7 +131,10 @@ def histplot(
     layers the series, stacks them, dodges their bars side by side, or
     (``"fill"``) stacks them as shares of each bin. ``element`` draws bars,
     ``"step"`` areas stepping across the bins, or ``"poly"`` areas through
-    their centers. ``kde=True`` adds each series' kernel density (see
+    their centers; ``shrink`` narrows bars to that share of their bins
+    (from above 0 to 1, keeping a pixel between bars as Seaborn keeps its
+    bars' edges), centered, and ``filled=False`` draws outlines
+    only. ``kde=True`` adds each series' kernel density (see
     ``kdeplot``; ``kde_options`` takes its options, with ``cut`` 0), scaled
     to its bins, for layered series, along y for horizontal histograms.
 
@@ -134,14 +143,26 @@ def histplot(
     histograms: each axis' edges from its own values, with ``bins``,
     ``binwidth``, ``binrange``, and ``discrete`` for both axes or, as pairs,
     for each (two bins are a pair: give a pair of edges for edges of two).
-    Cells holding nothing are empty. ``normalize`` measures counts per unit
-    of bin area for ``"frequency"`` and ``"density"``. It takes no series
-    (facet instead), cumulative counts, multiples, elements, or kde.
+    Cells measuring at most ``thresh`` are empty (0: those holding nothing;
+    None draws every cell), or with ``pthresh``, those holding that
+    proportion of the mass, the emptiest first; ``pmax`` tops the color
+    scale at the cell bounding that proportion of the mass, the fullest
+    first, as Seaborn's (with facets, over every panel's cells).
+    ``normalize`` measures counts per unit of bin area for ``"frequency"``
+    and ``"density"``. It takes no series (facet instead), cumulative
+    counts, multiples, elements, shrink, outlines, or kde.
 
     ``z_index`` goes to the histogram, as ``Chart.histogram`` takes it.
     """
     _check_bins(bins, binwidth, binrange, discrete, y is not None and x is not None)
     marks = mark_options("histplot", z_index=z_index)
+    if isinstance(shrink, bool) or not (real(shrink) and 0 < shrink <= 1):
+        raise ChartError(
+            "histplot shrink: expected a share of the bin above 0, up to 1; "
+            f"received {shown(shrink)}"
+        )
+    if not isinstance(filled, bool):
+        raise ChartError(f"histplot filled: expected True or False; received {shown(filled)}")
     if x is not None and y is not None:
         unused = {
             "series": series is not None,
@@ -150,6 +171,8 @@ def histplot(
             "multiple": multiple != "layer",
             "element": element != "bars",
             "common_norm": common_norm,
+            "shrink": shrink != 1,
+            "filled": not filled,
         }
         given = next((name for name, on in unused.items() if on), None)
         if given == "series":
@@ -163,6 +186,19 @@ def histplot(
                 "none, so drop it"
             )
         check_choice(normalize, "histplot normalize", tuple(_MEASURES))
+        for name, proportion in (("pthresh", pthresh), ("pmax", pmax)):
+            if proportion is not None and (
+                isinstance(proportion, bool) or not (real(proportion) and 0 <= proportion <= 1)
+            ):
+                raise ChartError(
+                    f"histplot {name}: expected a proportion from 0 to 1; "
+                    f"received {shown(proportion)}"
+                )
+        if thresh is not None and (isinstance(thresh, bool) or not (real(thresh) and thresh >= 0)):
+            raise ChartError(
+                "histplot thresh: expected a number of at least 0, or None; "
+                f"received {shown(thresh)}"
+            )
         return _histplot_2d(
             data,
             x,
@@ -176,7 +212,20 @@ def histplot(
             colors,
             options,
             marks.z_index,
+            (thresh, pthresh, pmax),
         )
+    for option, cells_only in (
+        ("thresh", thresh != 0),
+        ("pthresh", pthresh is not None),
+        ("pmax", pmax is not None),
+    ):
+        if cells_only:
+            raise ChartError(
+                f"histplot {option}: leaves out or colors the cells of a bivariate histplot, "
+                "of x and y; drop it"
+            )
+    if shrink != 1 and element != "bars":
+        raise ChartError('histplot shrink: narrows bars; pass element="bars", or drop shrink')
     if colors is not None:
         raise ChartError(
             "histplot colors: colors the cells of a bivariate histplot, of x and y; "
@@ -274,6 +323,8 @@ def histplot(
         + f" in {len(edges) - 1} bins from "
         f"{_number(edges[0])} to {_number(edges[-1])}{by(series)}"
         + (", cumulative" if cumulative else "")
+        + (f", each bar {shrink:.0%} of its bin" if shrink != 1 else "")
+        + (", as outlines" if not filled else "")
         + (
             {
                 "stack": ", stacked",
@@ -365,7 +416,13 @@ def histplot(
         dodge=arranged == "dodge",
         element=None if element == "bars" else element,
         # Densities over one series' bars show through them, as in Seaborn.
-        fill_opacity=0.5 if kde and not grouped and element == "bars" else None,
+        fill_opacity=0
+        if not filled
+        else 0.5
+        if kde and not grouped and element == "bars"
+        else None,
+        shrink=None if shrink == 1 else float(shrink),
+        outline=True if not filled and element == "bars" else None,
         label=None if series else column_name(chart, name),
         z_index=marks.z_index,
     )
@@ -397,9 +454,12 @@ def kdeplot(
     cut: float = 3.0,
     grid_size: int = 200,
     clip: tuple[float | None, float | None] | None = None,
-    filled: bool = False,
+    filled: bool | None = None,
+    multiple: Literal["layer", "stack", "fill"] = "layer",
     common_norm: bool = False,
+    common_grid: bool = False,
     cumulative: bool = False,
+    warn_singular: bool = True,
     levels: int | Sequence[float] | None = None,
     thresh: float | None = None,
     colors: str | Sequence[str] | None = None,
@@ -433,9 +493,15 @@ def kdeplot(
     They are evaluated at ``grid_size`` points from ``cut`` kernel deviations
     below the lowest value to as far above the highest, within ``clip``;
     with ``common_norm=True``, each series' density is weighted by its share
-    of the panel's rows, so all of them together integrate to 1.
-    ``cumulative`` integrates them; ``filled`` fills under them. A series
-    with fewer than two distinct values has no density.
+    of the panel's rows, so all of them together integrate to 1. With
+    ``common_grid=True``, every series and panel is evaluated on one grid,
+    over all the rows. ``cumulative`` integrates them; ``filled`` fills under them
+    (by default when stacked). ``multiple`` layers the series' densities,
+    stacks them (``"stack"``, on one grid), or stacks them as shares of
+    each value (``"fill"``); stacked densities stand in series order from
+    the baseline up, and a hidden series leaves the stack. A series (or
+    panel) with fewer than two distinct values has no density, which is
+    warned of unless ``warn_singular=False``.
 
     ``z_index``, ``encode``, and ``labels`` go to the density curves (lines,
     or with ``filled``, areas), as ``Chart.line`` and ``Chart.area`` take
@@ -444,6 +510,14 @@ def kdeplot(
     density's contours take ``z_index`` alone.
     """
     facet_row, facet_column = facets(options, "kdeplot")
+    check_choice(multiple, "kdeplot multiple", ("layer", "stack", "fill"))
+    for name, flag in (
+        ("common_grid", common_grid),
+        ("warn_singular", warn_singular),
+        ("filled", True if filled is None else filled),
+    ):
+        if not isinstance(flag, bool):
+            raise ChartError(f"kdeplot {name}: expected True or False; received {shown(flag)}")
     if x is not None and y is not None:
         for option, value in (("encode", encode), ("labels", labels)):
             if value is not None:
@@ -451,6 +525,12 @@ def kdeplot(
                     f"kdeplot {option}: a bivariate density's contours take none; drop "
                     f"{option}, or give x or y alone",
                     path=option,
+                )
+        for option, unused in (("multiple", multiple != "layer"), ("common_grid", common_grid)):
+            if unused:
+                raise ChartError(
+                    f"kdeplot {option}: for densities of x or y alone; a bivariate density takes "
+                    "none, so drop it"
                 )
         return _bivariate(
             data,
@@ -466,21 +546,28 @@ def kdeplot(
             colors,
             10 if levels is None else levels,
             0.05 if thresh is None else thresh,
-            filled,
+            bool(filled),
             facet_row,
             facet_column,
             options,
             weight,
             mark_options("kdeplot", z_index=z_index).z_index,
+            warn_singular,
         )
+    grouped = series is not None
+    # Without series, Seaborn's multiples have nothing to arrange.
+    arranged = multiple if grouped else "layer"
+    filled = multiple != "layer" if filled is None else filled
+    # Filled or stacked densities are areas (outlined when not filled), others lines.
+    banded = filled or arranged != "layer"
     marks = mark_options(
         "kdeplot",
         z_index=z_index,
         encode=encode,
         labels=labels,
-        channels=_AREA_CHANNELS if filled else _LINE_CHANNELS,
+        channels=_AREA_CHANNELS if banded else _LINE_CHANNELS,
         labels_of=SeriesLabels,
-        edges=filled,
+        edges=banded,
     )
     for name, given in (("levels", levels), ("thresh", thresh)):
         if given is not None:
@@ -505,7 +592,6 @@ def kdeplot(
     w = weights_of(weight_values, rows, weight, "kdeplot")
     dropped = len(column) - len(rows)
     v = values(column)
-    grouped = series is not None
     table, note, density = densities(
         v,
         variables,
@@ -522,8 +608,11 @@ def kdeplot(
         scale=None,
         value_kind=column.kind,
         role="kdeplot",
+        # Stacks share their grid, as Seaborn's; so do panels, with common_grid.
+        common_grid=common_grid or arranged != "layer",
         weights=w,
         column=outputs.named("density")[0],
+        warn_singular=warn_singular,
     )
     carry(
         table,
@@ -536,11 +625,18 @@ def kdeplot(
         ),
     )
     measured = "Cumulative probability" if cumulative else "Density"
+    if arranged == "fill":
+        measured = f"Share of {measured[0].lower()}{measured[1:]}"
     sentence = (
-        "Lines show "
+        ("Areas show " if filled else "Lines show ")
         + note
         + (f", each row weighted by {weight}" if weight is not None else "")
         + by(series)
+        + {
+            "layer": "",
+            "stack": ", stacked in series order",
+            "fill": ", stacked as shares of each value in series order",
+        }[arranged]
         + "."
         + dropped_sentence(dropped, [name, weight, *variables], series_order is not None)
     )
@@ -557,12 +653,15 @@ def kdeplot(
     # Densities of y run along y, read by y in tooltips and the keyboard.
     xy = (name, density) if is_x else (density, name)
     orient: Literal["x", "y"] = "x" if is_x else "y"
-    if filled:
+    if banded:
         chart.area(
             *xy,
             orient=orient,
             series=series,
-            fill_opacity=0.25,
+            stack=False if arranged == "layer" else True if arranged == "stack" else "fill",
+            # Seaborn's alphas: layered densities show through each other.
+            fill_opacity=(0.25 if arranged == "layer" else 0.75) if filled else 0,
+            line=None if filled else True,
             label=label,
             **marks.primary(),
         )
@@ -735,6 +834,7 @@ def rugplot(
     color: str | None = None,
     series_order: Sequence[Any] | None = None,
     length: float = 8,
+    expand_margins: bool = True,
     item_key: str | None = None,
     z_index: float | None = None,
     palette: Sequence[str] | None = None,
@@ -743,10 +843,17 @@ def rugplot(
     """Experimental: may change in a minor release without a deprecation period.
 
     A tick per value of ``x`` along the bottom of the plot (or of ``y``
-    along its left), ``length`` pixels long, per ``series``. ``z_index``
+    along its left), ``length`` pixels long, per ``series``. With
+    ``expand_margins`` (the default), the other axis keeps ``length``
+    pixels clear at each end, as its padding (unless its options give
+    one), so that what else the plot draws stays off the ticks. ``z_index``
     and ``item_key`` (the column naming each tick) go to the rug, as
     ``Chart.rug`` takes them, reading any column of the data."""
     marks = mark_options("rugplot", z_index=z_index, item_key=item_key)
+    if not isinstance(expand_margins, bool):
+        raise ChartError(
+            f"rugplot expand_margins: expected True or False; received {shown(expand_margins)}"
+        )
     axis, name = _one_axis(x, y, "rugplot")
     facet_row, facet_column = facets(options, "rugplot")
     source = Source(data)
@@ -765,7 +872,10 @@ def rugplot(
     is_x = axis == "x"
     # A rug alone has nothing on its other axis.
     settings: dict[str, Any] = dict(options)
-    settings.setdefault("y_axis" if is_x else "x_axis", AxisOptions(show=False, grid=False))
+    other = "y_axis" if is_x else "x_axis"
+    settings.setdefault(other, AxisOptions(show=False, grid=False))
+    if expand_margins and is_number(length) and length > 0:
+        axis_defaults(settings, other, padding=Pixels(float(length)))
     chart = make_chart(
         table,
         settings,
@@ -803,8 +913,11 @@ def _histplot_2d(
     colors: str | Sequence[str] | None,
     options: HelperOptions,
     z_index: float | None,
+    limits: tuple[float | None, float | None, float | None],
 ) -> Chart:
-    """histplot of two columns: cells counting pairs in each axis' bins."""
+    """histplot of two columns: cells counting pairs in each axis' bins,
+    those measuring at most a threshold left out and the color scale
+    topped as `limits` (Seaborn's thresh, pthresh, and pmax) say."""
     facet_row, facet_column = facets(options, "histplot")
     source = Source(data)
     xc = source.column(x, "histplot x", ("number", "time"))
@@ -895,11 +1008,35 @@ def _histplot_2d(
         xv[rows], yv[rows], bins=[x_edges, y_edges], weights=None if w is None else w[rows]
     )
     measured = _MEASURES[normalize]
+    thresh, pthresh, pmax = limits
+    top = None
+    if pthresh is not None or pmax is not None:
+        # Seaborn's levels are of the cells' measures, every panel's together.
+        heights = np.concatenate(
+            [
+                _cell_heights(xv, yv, w, members, x_edges, y_edges, normalize)
+                for _, members in group(list(variables.values()), rows)
+            ]
+            or [np.zeros(0)]
+        )
+        if pthresh is not None and len(heights):
+            thresh = float(numerics.mass_levels(heights, np.asarray(pthresh)))
+        if pmax is not None and len(heights):
+            top = float(numerics.mass_levels(heights, np.asarray(pmax)))
     sentence = (
         f"Cells measure the {normalize} of rows by {x} and {y}"
         + (f", each weighted by {weight}," if weight is not None else "")
         + f" in {len(x_edges) - 1} by {len(y_edges) - 1} bins from {_number(x_edges[0])} to "
-        f"{_number(x_edges[-1])} and {_number(y_edges[0])} to {_number(y_edges[-1])}."
+        f"{_number(x_edges[-1])} and {_number(y_edges[0])} to {_number(y_edges[-1])}"
+        + (
+            "; every cell is drawn"
+            if thresh is None
+            else f"; cells measuring at most {_number(thresh)} are empty"
+            if thresh > 0
+            else ""
+        )
+        + (f"; colors top out at {_number(top)}" if top else "")
+        + "."
         + dropped_sentence(dropped, [x, y, *variables])
     )
     chart = make_chart(table, options, sentence=sentence, x_label=x, y_label=y)
@@ -910,6 +1047,9 @@ def _histplot_2d(
         weight=weight,
         normalize=normalize,
         colors=colors,
+        # A scale of no span (every cell empty) is left to the mark.
+        color_domain=(0.0, top) if top else None,
+        threshold=False if thresh is None else thresh or None,
         label=measured,
         z_index=z_index,
     )
@@ -927,6 +1067,31 @@ def _histplot_2d(
         "cells": cells,
     }
     return record(chart, Statistics("histplot", sentence, tables, None, dropped))
+
+
+def _cell_heights(
+    xv: np.ndarray,
+    yv: np.ndarray,
+    w: np.ndarray | None,
+    members: np.ndarray,
+    x_edges: np.ndarray,
+    y_edges: np.ndarray,
+    normalize: Normalize,
+) -> np.ndarray:
+    """One panel's cells as Seaborn's bivariate histogram measures them, and
+    the histogram mark: counts, shares of the cells' total, or per unit of
+    bin area."""
+    counts, _, _ = np.histogram2d(
+        xv[members], yv[members], bins=[x_edges, y_edges], weights=None if w is None else w[members]
+    )
+    total = counts.sum()
+    if normalize in ("probability", "percent", "density"):
+        counts = counts / total if total > 0 else counts
+    if normalize == "percent":
+        counts = counts * 100
+    if normalize in ("frequency", "density"):
+        counts = counts / np.outer(np.diff(x_edges), np.diff(y_edges))
+    return counts.ravel()
 
 
 def _one_axis(x: str | None, y: str | None, function: str) -> tuple[str, str]:
@@ -1068,12 +1233,14 @@ def densities(
     common_grid: bool = False,
     weights: np.ndarray | None = None,
     column: str | None = None,
+    warn_singular: bool = False,
 ) -> tuple[dict[str, Column], str, str]:
     """Each group's density on its own grid (or with ``common_grid`` on its
     panel's, as Seaborn's histograms put theirs), as one table, and how it
     was computed; rows weigh as `weights` say, when given. The density's
     column is `column`, or "density" where x and the variables have no
-    such name."""
+    such name. With `warn_singular`, each group with no density is warned of,
+    as Seaborn warns."""
     _check_kernel(bw_method, bw_adjust, cut, grid_size, clip, role)
     panels = [n for n in variables if n != series]
     grouping = group(list(variables.values()), rows)
@@ -1110,29 +1277,42 @@ def densities(
             return None
         return numerics.support(v[members], deviation, cut, clip, grid_size)
 
-    shared: dict[tuple[int, ...], np.ndarray] = {}
-    if common_grid:
-        for panel, parts in members_of.items():
-            whole = np.concatenate(parts)
-            grid = grid_of(whole, deviation_of(whole))
-            if grid is not None:
-                shared[panel] = grid
+    # One grid over every row, in every panel, as Seaborn's common grid.
+    common = grid_of(rows, deviation_of(rows)) if common_grid and len(rows) else None
+    shared = dict.fromkeys(members_of, common) if common is not None else {}
     keys: list[np.ndarray] = []
     grids: list[np.ndarray] = []
     densities: list[np.ndarray] = []
     singular = 0
+
+    def skip(key: tuple[int, ...]) -> None:
+        """Counts a group with no density, and warns of it when asked."""
+        nonlocal singular
+        singular += 1
+        if not warn_singular:
+            return
+        where = ", ".join(
+            f"{field} {held.labels[key[i]]!r}" for i, (field, held) in enumerate(variables.items())
+        )
+        warnings.warn(
+            f"{role}: {where or 'the data'} has fewer than two distinct values of {name}, so it "
+            "has no density; pass warn_singular=False to leave this unsaid",
+            UserWarning,
+            stacklevel=4,
+        )
+
     for key, members in grouping:
         deviation = deviation_of(members)
         panel = key[: len(panels)]
         if not math.isfinite(deviation) or (common_grid and panel not in shared):
-            singular += 1
+            skip(key)
             continue
         kept = members if weights is None else members[weights[members] > 0]
         sample = v[kept]
         mass = None if weights is None else weights[kept]
         grid = shared[panel] if common_grid else grid_of(members, deviation)
         if grid is None:
-            singular += 1
+            skip(key)
             continue
         if cumulative:
             density = numerics.cumulative_density(sample, mass, deviation, grid)
@@ -1203,6 +1383,7 @@ def bivariate(
     thresh: float,
     filled: bool,
     role: str,
+    warn_singular: bool = False,
 ) -> Bivariate:
     """The bivariate kernel density of each panel's rows on one grid (SciPy's
     gaussian_kde, as Seaborn's, rows weighted by ``w``), and Seaborn's contour
@@ -1247,21 +1428,39 @@ def bivariate(
     xs = numerics.support(whole[0], math.sqrt(spread[0, 0]), cut, limits, grid_size)
     ys = numerics.support(whole[1], math.sqrt(spread[1, 1]), cut, limits, grid_size)
     panels: list[tuple[tuple[int, ...], np.ndarray]] = []
+
+    def singular(key: tuple[int, ...]) -> None:
+        """Warns of a panel with no density, as Seaborn warns, when asked."""
+        if not warn_singular:
+            return
+        where = ", ".join(
+            f"{field} {held.labels[key[i]]!r}" for i, (field, held) in enumerate(variables.items())
+        )
+        warnings.warn(
+            f"{role}: {where or 'the data'} has too few or too alike values of {x} and {y} for "
+            "a density; pass warn_singular=False to leave this unsaid",
+            UserWarning,
+            stacklevel=5,
+        )
+
     for key, members in group(list(variables.values()), rows):
         # Rows of no weight carry no density.
         if w is not None:
             members = members[w[members] > 0]
         if len(members) < 3:
+            singular(key)
             continue
         pair = np.vstack([xv[members], yv[members]])
         mass = None if w is None else w[members]
         covariance = numerics.kernel_covariance(pair, mass, bw_method, bw_adjust)
         if not np.isfinite(covariance).all() or np.linalg.det(covariance) <= 0:
+            singular(key)
             continue
         try:
             grid = numerics.density_2d(pair[0], pair[1], mass, covariance, xs, ys)
         except np.linalg.LinAlgError:
             # A covariance rounding leaves short of positive definite: singular too.
+            singular(key)
             continue
         panels.append((key, grid))
     pooled = np.concatenate([grid.ravel() for _, grid in panels]) if panels else np.zeros(0)
@@ -1328,6 +1527,7 @@ def _bivariate(
     options: HelperOptions,
     weight: str | None,
     z_index: float | None,
+    warn_singular: bool,
 ) -> Chart:
     """kdeplot of two columns: contours of the density of each facet panel, on one grid."""
     if series is not None:
@@ -1369,6 +1569,7 @@ def _bivariate(
         thresh=thresh,
         filled=filled,
         role="kdeplot",
+        warn_singular=warn_singular,
     )
     xs, ys, panels = found["xs"], found["ys"], found["panels"]
     (density,) = fresh(["density"], {x, y, *variables})

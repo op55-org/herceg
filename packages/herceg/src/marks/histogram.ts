@@ -106,6 +106,10 @@ interface HistogramStyle<S extends Schema> extends SelectionLooks {
    * or 0.25 overlaid.
    */
   fillOpacity?: number;
+  /** The share of its bin each bar takes, centered, from above 0 to 1; by default a pixel less. */
+  shrink?: number;
+  /** Bars' edges in their series' color; with `fillOpacity: 0`, bars drawn as outlines only. */
+  outline?: boolean;
   label?: SeriesName<S>;
   /** Draw all rows in every facet panel instead of counting that panel's rows. */
   facet?: "repeat";
@@ -578,6 +582,9 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
         rects,
         count,
         ...(bars && { bars }),
+        ...(this.spec.outline && {
+          edge: { stroke: s.color, width: 1, opacity: 1, dash: undefined },
+        }),
       };
       this.#drawnBins.set(geometry, drawnBins);
       out.push(geometry);
@@ -1010,11 +1017,17 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     return this.#horizontal ? across.map(Math.min(...across.domain)) : across.range[0];
   }
 
-  /** Where a bin's bar is drawn across a bin from pixel `a` to `b`: a pixel's gap, and with `dodge` the series' share. */
+  /**
+   * Where a bin's bar is drawn across a bin from pixel `a` to `b`: a
+   * pixel's gap, or `shrink`'s share of the bin if narrower, centered, and
+   * with `dodge` the series' share of that.
+   */
   #bar(s: Series, a: number, b: number): { start: number; share: number } {
     const width = Math.abs(b - a);
+    const { shrink = 1 } = this.spec;
     // A pixel apart when bins are wide enough to spare it; steps and polygons fill their bins.
-    const gap = width > 4 * GAP && (this.spec.element ?? "bars") === "bars" ? GAP : 0;
+    const pixel = width > 4 * GAP && (this.spec.element ?? "bars") === "bars" ? GAP : 0;
+    const gap = Math.max(pixel, width * (1 - shrink));
     const start = Math.min(a, b) + gap / 2;
     if (!this.#shares) return { start, share: width - gap };
     const { center, width: share } = this.#shares.of(s, width - gap);
@@ -1484,6 +1497,7 @@ export function histogram<S extends Schema>(
         "normalize",
         "colorMidpoint",
         "colorType",
+        "threshold",
         "label",
         "legend",
         "facet",
@@ -1521,6 +1535,8 @@ export function histogram<S extends Schema>(
       "element",
       "fill",
       "fillOpacity",
+      "shrink",
+      "outline",
       "label",
       "legend",
       "axis",

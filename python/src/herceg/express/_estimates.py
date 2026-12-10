@@ -35,6 +35,7 @@ from ._common import (
     column_name,
     complete,
     describe_interval,
+    dodged,
     dropped_sentence,
     error_method,
     express,
@@ -87,6 +88,8 @@ def barplot(
     seed: int | None = 0,
     weight: str | None = None,
     units: str | None = None,
+    dodge: bool | Literal["auto"] = "auto",
+    filled: bool = True,
     z_index: float | None = None,
     encode: Encodings | Mapping[str, Any] | None = None,
     labels: bool | BarLabels | Mapping[str, Any] | None = None,
@@ -100,7 +103,11 @@ def barplot(
 
     One of ``x`` and ``y`` names categories, the other the values; a
     category ``y`` (or ``orient="h"``) lays the bars along y. ``series``
-    splits each category's bars by another column, side by side. The
+    splits each category's bars by another column, side by side, or with
+    ``dodge=False`` overlapping in the middle of the category; ``"auto"``
+    (the default, Seaborn's) dodges where some category holds two series
+    or more. ``filled=False`` draws the bars as outlines in their series'
+    colors, the error bars in those colors too. The
     ``estimator`` is ``"mean"``, ``"median"``, ``"sum"``, ``"min"``,
     ``"max"``, or a function of a group's values returning one number
     (``numpy.median``, a lambda). ``errorbar`` is ``("ci", level)``, a
@@ -150,8 +157,20 @@ def barplot(
     )
     label = None if series else column_name(chart, est.value)
     xy = (est.value, est.category) if est.horizontal else (est.category, est.value)
-    chart.bar(*xy, series=series, label=label, **marks.primary())
-    est.error_bars(chart, dodge=series is not None, stroke=neutral(options.get("theme")))
+    apart = dodged(dodge, "barplot", est.variables, series, est.categories, est.rows)
+    if not isinstance(filled, bool):
+        raise ChartError(f"barplot filled: expected True or False; received {shown(filled)}")
+    chart.bar(
+        *xy,
+        series=series,
+        dodge=None if apart or series is None else False,
+        label=label,
+        outline=None if filled else True,
+        fill_opacity=None if filled else 0,
+        **marks.primary(),
+    )
+    # Outlined bars' intervals take their series' colors, as Seaborn's do.
+    est.error_bars(chart, dodge=apart, stroke=neutral(options.get("theme")) if filled else None)
     return record(chart, est.statistics("barplot"))
 
 
@@ -922,6 +941,7 @@ class _CategoryEstimates:
             levels_of=[*variables.values(), cats],
         )
         weights = weights_of(weight_values, rows, aggregation.weight, function)
+        self.rows = rows
         self.dropped = len(vc) - len(rows)
         names = [*variables]
         outputs = Outputs(source, marks, {x, y, *variables})

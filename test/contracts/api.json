@@ -451,14 +451,18 @@
     },
     "express barplot seaborn": {
       "without": {
-        "dodge": "Not offered yet.",
-        "ci": "Seaborn 0.12 deprecates it for errorbar, which Express takes.",
-        "fill": "Not offered yet."
+        "ci": "Seaborn 0.12 deprecates it for errorbar, which Express takes."
       },
       "only": {
         "z_index": "The marks' drawing order among the chart's, as the core's marks take it.",
         "encode": "The marks' encodings (hg.Encodings), as the core's marks take them.",
         "labels": "The marks' labels, as the core's marks take them."
+      },
+      "spelled": {
+        "fill": {
+          "as": "filled",
+          "reason": "Whether the shapes are filled: Herceg's fill names a color."
+        }
       }
     },
     "express boxenplot options": {
@@ -479,11 +483,11 @@
         "showfliers": {
           "as": "outliers",
           "reason": "The core boxen's name for it."
+        },
+        "fill": {
+          "as": "filled",
+          "reason": "Whether the shapes are filled: Herceg's fill names a color."
         }
-      },
-      "without": {
-        "dodge": "Not offered yet.",
-        "fill": "Not offered yet."
       },
       "only": {
         "z_index": "The marks' drawing order among the chart's, as the core's marks take it."
@@ -499,16 +503,16 @@
         "whis": {
           "as": "whiskers",
           "reason": "The core boxplot's name for it."
+        },
+        "fill": {
+          "as": "filled",
+          "reason": "Whether the shapes are filled: Herceg's fill names a color."
         }
       },
       "only": {
         "outliers": "The core boxplot's outliers (seaborn's boxplot takes matplotlib's showfliers through **kwargs).",
         "notch": "The core boxplot's notch (matplotlib's, which seaborn's boxplot takes through **kwargs).",
         "z_index": "The marks' drawing order among the chart's, as the core's marks take it."
-      },
-      "without": {
-        "dodge": "Not offered yet.",
-        "fill": "Not offered yet."
       }
     },
     "express clustermap seaborn": {
@@ -556,15 +560,14 @@
         "kde_kws": {
           "as": "kde_options",
           "reason": "The density's keywords, typed (hx.KdeOptions) where seaborn takes a dict."
+        },
+        "fill": {
+          "as": "filled",
+          "reason": "Whether the shapes are filled: Herceg's fill names a color."
         }
       },
       "without": {
-        "common_bins": "Not offered yet.",
-        "shrink": "Not offered yet.",
-        "thresh": "Not offered yet.",
-        "pthresh": "Not offered yet.",
-        "pmax": "Not offered yet.",
-        "fill": "Not offered yet."
+        "common_bins": "Not offered yet."
       },
       "only": {
         "colors": "The colors of the color scale, as the core's marks take them (seaborn's cmap, which it takes through **kwargs).",
@@ -602,11 +605,6 @@
           "as": "grid_size",
           "reason": "Python's word break, as Express's other keywords."
         }
-      },
-      "without": {
-        "multiple": "Not offered yet.",
-        "common_grid": "Not offered yet.",
-        "warn_singular": "Not offered yet."
       },
       "only": {
         "colors": "The colors of the color scale, as the core's marks take them (seaborn's cmap, which it takes through **kwargs).",
@@ -712,9 +710,6 @@
           "reason": "The core rug's name for its ticks' length."
         }
       },
-      "without": {
-        "expand_margins": "Not offered yet."
-      },
       "only": {
         "item_key": "The column naming each tick, as the core's marks take it, so that selections and transitions follow ticks across replaced data.",
         "z_index": "The marks' drawing order among the chart's, as the core's marks take it."
@@ -764,19 +759,20 @@
     },
     "express violinplot seaborn": {
       "without": {
-        "gridsize": "Not offered yet.",
-        "cut": "Not offered yet.",
-        "bw_method": "Not offered yet.",
-        "bw_adjust": "Not offered yet.",
-        "density_norm": "Not offered yet.",
-        "common_norm": "Not offered yet.",
-        "inner_kws": "A dict of matplotlib keywords for one of its artists; Herceg's marks are styled by the chart's theme (theme=), and by encode= where the function takes it.",
-        "dodge": "Not offered yet.",
-        "fill": "Not offered yet."
+        "inner_kws": "A dict of matplotlib keywords for one of its artists; Herceg's marks are styled by the chart's theme (theme=), and by encode= where the function takes it."
       },
       "only": {
-        "bandwidth": "The core violin's bandwidth, in data units.",
         "z_index": "The marks' drawing order among the chart's, as the core's marks take it."
+      },
+      "spelled": {
+        "fill": {
+          "as": "filled",
+          "reason": "Whether the shapes are filled: Herceg's fill names a color."
+        },
+        "gridsize": {
+          "as": "grid_size",
+          "reason": "Python's word break, as Express's other keywords."
+        }
       }
     },
     "express histplot kde_options": {
@@ -795,6 +791,10 @@
         "clip": {
           "takes": [],
           "reason": "Deliberately seaborn's clip, the range the density is evaluated over, as people moving from seaborn expect; the core's marks' clip is the region they are drawn in (\"chart\" or \"plot\")."
+        },
+        "multiple": {
+          "takes": ["fill", "layer", "stack"],
+          "reason": "Densities have no bars to stand side by side; seaborn's kdeplot takes no \"dodge\" either."
         }
       }
     },
@@ -831,6 +831,38 @@
         "bins": {
           "takes": ["*"],
           "reason": "Express takes NumPy's bin rules by name (\"auto\", \"fd\") too, as seaborn does, and gives the core's histogram the edges they make."
+        }
+      }
+    },
+    "express barplot": {
+      "choices": {
+        "dodge": {
+          "takes": ["auto"],
+          "reason": "Seaborn's default \"auto\", which dodges where some category of a panel holds two series or more, beside True and False."
+        }
+      }
+    },
+    "express boxplot": {
+      "choices": {
+        "dodge": {
+          "takes": ["auto"],
+          "reason": "Seaborn's default \"auto\", which dodges where some category of a panel holds two series or more, beside True and False."
+        }
+      }
+    },
+    "express boxenplot": {
+      "choices": {
+        "dodge": {
+          "takes": ["auto"],
+          "reason": "Seaborn's default \"auto\", which dodges where some category of a panel holds two series or more, beside True and False."
+        }
+      }
+    },
+    "express violinplot": {
+      "choices": {
+        "dodge": {
+          "takes": ["auto"],
+          "reason": "Seaborn's default \"auto\", which dodges where some category of a panel holds two series or more, beside True and False."
         }
       }
     },

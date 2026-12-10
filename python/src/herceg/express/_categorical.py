@@ -13,6 +13,7 @@ from .._chart import Chart
 from .._data import Column
 from .._encoding import Encodings
 from .._errors import ChartError, is_integer, is_number
+from .._marks.distributions import Bandwidth
 from .._marks.series import _POINT_CHANNELS, Jitter
 from . import _numerics as numerics
 from . import _swarm
@@ -26,6 +27,7 @@ from ._common import (
     check_choice,
     column_name,
     complete,
+    dodged,
     dropped_sentence,
     express,
     facets,
@@ -35,7 +37,6 @@ from ._common import (
     make_chart,
     number_column,
     readable,
-    real,
     record,
     rows_table,
     seed_of,
@@ -44,10 +45,13 @@ from ._common import (
     values,
     variables_of,
 )
+from ._distributions import _check_kernel
 from ._forward import MarkOptions, Outputs, carry, mark_options
+from ._numerics import BandwidthMethod
 
 Orient = Literal["v", "h", "x", "y"]
 Whiskers = Literal["tukey", "range"] | float
+DensityNorm = Literal["area", "count", "width"]
 
 
 @express
@@ -354,6 +358,8 @@ def boxplot(
     whiskers: Whiskers = "tukey",
     notch: bool = False,
     outliers: bool = True,
+    dodge: bool | Literal["auto"] = "auto",
+    filled: bool = True,
     z_index: float | None = None,
     palette: Sequence[str] | None = None,
     **options: Unpack[ExpressOptions],
@@ -367,13 +373,16 @@ def boxplot(
     another multiple of it (``whiskers=2``), or over the whole range
     (``"range"``), as the box plot mark draws them. Values beyond the
     whiskers are points unless ``outliers=False``. ``notch`` draws
-    1.57 IQR / sqrt(n) notches. ``z_index`` goes to the boxes, as
+    1.57 IQR / sqrt(n) notches. ``dodge`` and ``filled`` place and fill
+    the boxes as for ``violinplot``. ``z_index`` goes to the boxes, as
     ``Chart.boxplot`` takes it."""
     marks = mark_options("boxplot", z_index=z_index)
     reach = _whisker_reach(whiskers)
-    if not isinstance(outliers, bool):
-        raise ChartError(f"boxplot outliers: expected True or False; received {shown(outliers)}")
+    for name, flag in (("outliers", outliers), ("filled", filled)):
+        if not isinstance(flag, bool):
+            raise ChartError(f"boxplot {name}: expected True or False; received {shown(flag)}")
     layout = _Categories(data, x, y, series, order, series_order, orient, options, "boxplot")
+    apart = layout.dodged(dodge, "boxplot")
     boxes, _ = _box_statistics(layout, reach)
     within = "the whole range" if math.isinf(reach) else f"{reach:g} IQR of the box"
     sentence = (
@@ -391,9 +400,11 @@ def boxplot(
     chart.boxplot(
         *layout.xy,
         series=series,
+        dodge=None if apart or series is None else False,
         whiskers=None if whiskers == "tukey" else whiskers,
         notch=notch or None,
         outliers=None if outliers else False,
+        fill_opacity=None if filled else 0,
         label=None if series else column_name(chart, layout.value),
         z_index=marks.z_index,
     )
@@ -418,6 +429,8 @@ def boxenplot(
     trust_alpha: float = 0.05,
     width_method: Literal["exponential", "linear", "area"] = "exponential",
     outliers: bool = True,
+    dodge: bool | Literal["auto"] = "auto",
+    filled: bool = True,
     z_index: float | None = None,
     palette: Sequence[str] | None = None,
     **options: Unpack[ExpressOptions],
@@ -435,8 +448,9 @@ def boxenplot(
     value's confidence interval at ``trust_alpha`` would overlap the next,
     "full" reaches every value, or a number of levels. ``width_method``
     narrows levels by half ("exponential"), by equal steps ("linear"), or
-    to their share of values over their height ("area"). ``z_index`` goes
-    to the boxes, as ``Chart.boxen`` takes it."""
+    to their share of values over their height ("area"). ``dodge`` and
+    ``filled`` place and fill the boxes as for ``violinplot``. ``z_index``
+    goes to the boxes, as ``Chart.boxen`` takes it."""
     marks = mark_options("boxenplot", z_index=z_index)
     check_choice(width_method, "boxenplot width_method", ("exponential", "linear", "area"))
     if depth not in ("tukey", "proportion", "trustworthy", "full") and not (
@@ -453,9 +467,11 @@ def boxenplot(
             raise ChartError(
                 f"boxenplot {name}: expected a number between 0 and 1; received {shown(value)}"
             )
-    if not isinstance(outliers, bool):
-        raise ChartError(f"boxenplot outliers: expected True or False; received {shown(outliers)}")
+    for name, flag in (("outliers", outliers), ("filled", filled)):
+        if not isinstance(flag, bool):
+            raise ChartError(f"boxenplot {name}: expected True or False; received {shown(flag)}")
     layout = _Categories(data, x, y, series, order, series_order, orient, options, "boxenplot")
+    apart = layout.dodged(dodge, "boxenplot")
     letters = _letter_statistics(layout, depth, float(outlier_proportion), float(trust_alpha))
     rule = (
         f"{depth} levels"
@@ -480,6 +496,8 @@ def boxenplot(
     chart.boxen(
         *layout.xy,
         series=series,
+        dodge=None if apart or series is None else False,
+        fill_opacity=None if filled else 0,
         depth=None if depth == "tukey" else depth,
         outlier_proportion=None if outlier_proportion == 0.007 else outlier_proportion,
         trust_alpha=None if trust_alpha == 0.05 else trust_alpha,
@@ -568,9 +586,16 @@ def violinplot(
     order: Sequence[Any] | None = None,
     series_order: Sequence[Any] | None = None,
     orient: Orient | None = None,
-    bandwidth: float | None = None,
+    bw_method: BandwidthMethod = "scott",
+    bw_adjust: float = 1.0,
+    cut: float = 2,
+    grid_size: int = 100,
+    density_norm: DensityNorm = "area",
+    common_norm: bool = False,
     split: bool = False,
     inner: Literal["box", "quartiles", "none"] = "box",
+    dodge: bool | Literal["auto"] = "auto",
+    filled: bool = True,
     z_index: float | None = None,
     palette: Sequence[str] | None = None,
     **options: Unpack[ExpressOptions],
@@ -579,18 +604,42 @@ def violinplot(
 
     Violins of a number column per category (and ``series``, side by
     side): each the Gaussian kernel density of its values, mirrored, as
-    herceg's violin mark draws them (each violin as wide at its densest;
-    ``bandwidth`` in data units for all of them, or by default each its own
-    by Silverman's rule of thumb, R's). ``inner`` draws a box of the
-    quartiles inside (``"box"``), dashed quartile lines and the median
-    (``"quartiles"``), or nothing (``"none"``); ``split=True`` draws a
-    ``series`` of two levels as the two halves of one violin. ``z_index``
-    goes to the violins, as ``Chart.violin`` takes it."""
+    herceg's violin mark draws them. Densities are Seaborn's: each
+    violin's kernel deviation is its values' standard deviation times
+    ``bw_method``'s factor (Scott's rule n^(-1/5) by default,
+    ``"silverman"``, or a number) times ``bw_adjust``, evaluated at
+    ``grid_size`` points (2 to 512) from ``cut`` deviations below the
+    lowest value to as far above the highest. ``density_norm`` compares
+    violins' widths: ``"area"``, on one density scale, so each has the same
+    area; ``"count"``, each as wide as its share of the largest count;
+    ``"width"``, each as wide at its densest; among each series' violins
+    in a facet panel, or with ``common_norm=True`` among all of them.
+    ``hx.statistics(chart)`` records the densities, computed in NumPy as
+    SciPy's ``gaussian_kde``, and the widths they are drawn at; the
+    browser draws them by linear binning, within a percent of the peak.
+
+    ``inner`` draws a box of the quartiles inside (``"box"``), dashed
+    quartile lines and the median (``"quartiles"``), or nothing
+    (``"none"``); ``split=True`` draws a ``series`` of two levels as the
+    two halves of one violin, sharing the category's center. Series stand
+    side by side, or with ``dodge=False`` overlap in the middle of the
+    category; ``"auto"`` (the default, Seaborn's) dodges where some
+    category holds two series or more. ``filled=False`` draws the violins'
+    outlines only. ``z_index`` goes to the violins, as ``Chart.violin``
+    takes it."""
     marks = mark_options("violinplot", z_index=z_index)
-    if not isinstance(split, bool):
-        raise ChartError(f"violinplot split: expected True or False; received {shown(split)}")
+    for name, flag in (("split", split), ("common_norm", common_norm), ("filled", filled)):
+        if not isinstance(flag, bool):
+            raise ChartError(f"violinplot {name}: expected True or False; received {shown(flag)}")
     check_choice(inner, "violinplot inner", ("box", "quartiles", "none"))
+    check_choice(density_norm, "violinplot density_norm", ("area", "count", "width"))
+    _check_kernel(bw_method, bw_adjust, cut, grid_size, (None, None), "violinplot")
+    if grid_size > 512:
+        raise ChartError(
+            f"violinplot grid_size: expected a whole number from 2 to 512; received {grid_size}"
+        )
     layout = _Categories(data, x, y, series, order, series_order, orient, options, "violinplot")
+    apart = layout.dodged(dodge, "violinplot")
     if split:
         if series is None:
             raise ChartError(
@@ -603,19 +652,26 @@ def violinplot(
                 f"violinplot split: needs a series of at most two levels; {series!r} has "
                 f"{count}, so pass split=False or a series_order of two"
             )
-    if bandwidth is not None and not (real(bandwidth) and bandwidth > 0):
-        raise ChartError(
-            f"violinplot bandwidth: expected a positive number; received {shown(bandwidth)}"
-        )
-    rule = f"bandwidth {bandwidth:g}" if bandwidth is not None else "Silverman's rule of thumb"
+    rule = (
+        "Scott's rule"
+        if bw_method == "scott"
+        else "Silverman's rule"
+        if bw_method == "silverman"
+        else f"factor {bw_method:g}"
+    ) + (f" × {bw_adjust:g}" if bw_adjust != 1 else "")
+    scaled = {
+        "area": "on one density scale",
+        "count": "as wide as their share of the largest count",
+        "width": "each as wide at its densest",
+    }[density_norm] + (" across every violin" if common_norm else "")
     inside = {
         "box": ", with a box of the quartiles inside",
         "quartiles": ", with dashed quartile lines and the median inside",
         "none": "",
     }[inner]
     sentence = (
-        f"Violins show the kernel density ({rule}) of {layout.value} for each "
-        f"{layout.category}{by(series)}"
+        f"Violins show the Gaussian kernel density ({rule}, {grid_size} points, cut {cut:g}) "
+        f"of {layout.value} for each {layout.category}{by(series)}, {scaled}"
         + (f", each level of {series} on one side" if split else "")
         + inside
         + "."
@@ -627,17 +683,104 @@ def violinplot(
     chart.violin(
         *layout.xy,
         series=series,
-        bandwidth=bandwidth,
+        # Split halves share the category's center whatever dodge says.
+        dodge=None if apart or split or series is None else False,
+        bandwidth=Bandwidth(bw_method, adjust=bw_adjust),
+        cut=cut,
+        grid_size=grid_size,
+        density_norm=density_norm,
+        common_norm=common_norm or None,
         split=split or None,
         inner=None if inner == "box" else inner,
+        fill_opacity=None if filled else 0,
         label=None if series else column_name(chart, layout.value),
         z_index=marks.z_index,
     )
     boxes, _ = _box_statistics(layout, 1.5)
+    densities = _violin_densities(
+        layout, bw_method, bw_adjust, cut, grid_size, density_norm, common_norm
+    )
     return record(
         chart,
-        Statistics("violinplot", sentence, {"quartiles": readable(boxes)}, None, layout.dropped),
+        Statistics(
+            "violinplot",
+            sentence,
+            {"quartiles": readable(boxes), "densities": readable(densities)},
+            None,
+            layout.dropped,
+        ),
     )
+
+
+def _violin_densities(
+    layout: _Categories,
+    bw_method: BandwidthMethod,
+    bw_adjust: float,
+    cut: float,
+    grid_size: int,
+    density_norm: DensityNorm,
+    common_norm: bool,
+) -> dict[str, Column]:
+    """Each violin's density as Seaborn computes it (SciPy's gaussian_kde on
+    its own grid), and the share of its half width it is drawn at: by
+    ``density_norm``, among the violins of each series of each facet panel,
+    or with ``common_norm`` among all. Violins whose values do not vary have
+    none."""
+    variables = [*layout.variables.values(), layout.categories]
+    columns = [*layout.variables, layout.category]
+    taken = {*columns, layout.value}
+    density_name, width_name, bandwidth_name = fresh(["density", "width", "bandwidth"], taken)
+    found: list[tuple[tuple[int, ...], int, float, np.ndarray, np.ndarray]] = []
+    for key, members in group(variables, layout.rows):
+        sample = layout.values[members]
+        if len(sample) < 2 or not np.ptp(sample) > 0:
+            found.append((key, len(sample), math.nan, np.empty(0), np.empty(0)))
+            continue
+        covariance = numerics.kernel_covariance(sample, None, bw_method, bw_adjust)
+        deviation = math.sqrt(float(covariance[0, 0]))
+        grid = numerics.support(sample, deviation, cut, (None, None), grid_size)
+        found.append(
+            (key, len(sample), deviation, grid, numerics.density(sample, None, deviation, grid))
+        )
+    # The largest peak and count of the violins each is compared with.
+    peaks: dict[tuple[int, ...], float] = {}
+    counts: dict[tuple[int, ...], int] = {}
+    for key, n, _, _, density in found:
+        compared = () if common_norm else key[:-1]
+        peaks[compared] = max(peaks.get(compared, 0.0), float(density.max(initial=0)))
+        counts[compared] = max(counts.get(compared, 0), n)
+    keys: list[tuple[int, ...]] = []
+    out: dict[str, list[np.ndarray]] = {
+        "value": [],
+        density_name: [],
+        width_name: [],
+        bandwidth_name: [],
+    }
+    for key, n, deviation, grid, density in found:
+        if not len(grid):
+            continue
+        compared = () if common_norm else key[:-1]
+        peak = float(density.max())
+        full = (
+            peaks[compared]
+            if density_norm == "area"
+            else peak * counts[compared] / n
+            if density_norm == "count"
+            else peak
+        )
+        keys.extend([key] * len(grid))
+        out["value"].append(grid)
+        out[density_name].append(density)
+        out[width_name].append(density / full)
+        out[bandwidth_name].append(np.full(len(grid), deviation))
+    table: dict[str, Column] = {
+        name: variable.column([k[i] for k in keys])
+        for i, (name, variable) in enumerate(zip(columns, variables, strict=True))
+    }
+    table[layout.value] = number_column(np.concatenate(out["value"]) if keys else [])
+    for name in (density_name, width_name, bandwidth_name):
+        table[name] = number_column(np.concatenate(out[name]) if keys else [])
+    return table
 
 
 # Shared --------------------------------------------------------------------------
@@ -704,6 +847,11 @@ class _Categories:
         self.xy = (self.value, self.category) if horizontal else (self.category, self.value)
         self.roles = [x, y, *variables]
         self.ordered = order is not None or series_order is not None
+        self.series = series
+
+    def dodged(self, dodge: Any, function: str) -> bool:
+        """Whether the series stand side by side (see ``dodged``)."""
+        return dodged(dodge, function, self.variables, self.series, self.categories, self.rows)
 
 
 #: What each box's statistics are called, before names the data takes.

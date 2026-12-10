@@ -50,6 +50,8 @@ horizontal ones (lengths from x = 0), or both for a
 | `stack` | `true`, or `"fill"`: shares of each bin, reaching 1. |
 | `dodge` | Visible series side by side in each bin (excludes `stack`). |
 | `element` | `"bars"` (default), `"step"` (an area stepping across bins), `"poly"` (through the bins' centers). |
+| `shrink` | Bars only: the share of its bin each bar takes, centered, above 0 up to 1 (before dodging). Bars of bins wider than 4 pixels keep at least a pixel between them, so a share near 1 changes nothing. Default: 1. |
+| `outline` | Bars only: edges in each series' color; with `fillOpacity: 0`, outlines only (steps and polygons already draw theirs). |
 
 - **Bins** are shared by every series. Default edges are round numbers or
   calendar intervals in the chart's time zone. Each bin holds
@@ -86,6 +88,8 @@ hg.histogram(penguins, x="flipper", y="mass", bins={"x": 30, "y": 20})
   emptiest cell by their logarithms. `"frequency"` and `"density"` are
   per unit of bin area.
 - Empty cells are not drawn and have no tooltip, as in Seaborn.
+  `threshold` leaves out the cells measuring at most it (in the measure's
+  units), and `threshold: false` draws every cell, empty ones too.
 - Counting a million pairs into 50 × 50 bins and drawing them takes about
   12 ms (Node); static SVG holds the image (about 18 KB for those bins).
 - **Limits.** One distribution: no `series` (facet instead), stacks,
@@ -215,21 +219,36 @@ bandwidths past the extremes (Plotly's "soft" span).
 ```ts
 violin(requests, { x: "region", y: "latency" });
 violin(requests, { x: "region", y: "latency", series: "version", split: true, inner: "quartiles" });
+// Seaborn's violins: Scott's rule, 100 points, on one density scale.
+violin(requests, { x: "region", y: "latency", bandwidth: { method: "scott" }, gridSize: 100, densityNorm: "area" });
 ```
 
 ```python
 hg.violin(requests, x="region", y="latency", series="version", split=True, inner="quartiles")
+hg.violin(requests, x="region", y="latency", bandwidth=hg.Bandwidth("scott"), density_norm="area")
 ```
 
 | Option | Means |
 | --- | --- |
-| `bandwidth` | In data units for all groups. Default: each group's Silverman rule, 0.9 min(sd, IQR / 1.34) n^-1/5. |
+| `bandwidth` | In data units for all groups, or each group's by a rule, `{ method, adjust }` (Python `hg.Bandwidth`): the standard deviation times `"scott"`'s n^-1/5, `"silverman"`'s (3n/4)^-1/5 (SciPy's), or a number, times `adjust`; `"nrd0"`, the default, is R's rule, 0.9 min(sd, IQR / 1.34) n^-1/5. |
+| `cut` | How many bandwidths past the extreme values each density reaches; 2 by default. |
+| `gridSize` | How many points each density is estimated at, 2 to 512, from end to end. Default: 100 to 512, a third of a bandwidth apart. |
+| `densityNorm` | How widths compare: `"width"` (default) each as wide at its densest; `"area"`, on one density scale; `"count"`, as wide as each group's share of the largest count. Among each series' violins in a panel, or with `commonNorm: true` among all of the mark's, in every panel. |
 | `inner` | `"box"` (default: whisker line, quartile box, median dot), `"quartiles"` (dashed Q1 and Q3, solid median), `"none"`. |
 | `split` | Two series as halves either side of the violin's slot's center, first left (or below), second right (or above). Needs a `series` with at most two observed values; more is an error naming the field. |
 
 A group whose values do not vary is a line across the violin. Densities
 are of the values, not their logarithms: on a log axis the same density is
 drawn on a stretched axis and the part at zero or below is left out.
+They are estimated by linear binning onto their points and a
+convolution, within a percent of the peak of the exact sum of kernels
+while the points are at most a third of a bandwidth apart. Points further
+apart (a small `gridSize` over a wide span, a distant outlier) each show
+the kernels' average over the interval around them: a peak narrower than
+the spacing is drawn lower and wider, its mass in place. With `cut` or
+`gridSize` given, each density ends exactly where they say. A selection's
+violin is drawn at the whole's scale. `fillOpacity: 0` draws box plots,
+boxen, and violins as outlines only, in their series' colors.
 
 ## Error bars
 

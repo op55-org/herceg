@@ -12,10 +12,12 @@ const BARS_ONLY = [
   "commonNorm",
   "fill",
   "fillOpacity",
+  "shrink",
+  "outline",
 ] as const;
 
 /** Options of 2D histograms' color scale. */
-const CELLS_ONLY = ["colors", "colorDomain", "colorMidpoint", "colorType"] as const;
+const CELLS_ONLY = ["colors", "colorDomain", "colorMidpoint", "colorType", "threshold"] as const;
 
 const NORMALIZE = ["count", "frequency", "probability", "percent", "density"];
 
@@ -55,6 +57,13 @@ export function histogramFormError(spec: Record<string, unknown>): string | unde
       if (extra !== undefined)
         return `histogram bins.${extra}: bins of a 2D histogram are { x, y }; drop ${extra}`;
     }
+    const { threshold } = spec;
+    if (
+      threshold !== undefined &&
+      threshold !== false &&
+      !(typeof threshold === "number" && threshold >= 0 && Number.isFinite(threshold))
+    )
+      return `histogram threshold: expected a number of at least 0, or false; received ${JSON.stringify(threshold)}`;
     return undefined;
   }
   const cells = CELLS_ONLY.find((name) => spec[name] !== undefined);
@@ -64,7 +73,7 @@ export function histogramFormError(spec: Record<string, unknown>): string | unde
     return `histogram bins: { x, y } bins both axes of a 2D histogram; give one bin definition for ${spec.x !== undefined ? "x" : "y"}`;
   if (spec.y !== undefined && spec.axis === "right")
     return 'histogram axis: horizontal histograms have no right axis; drop axis: "right"';
-  for (const name of ["commonNorm", "cumulative", "dodge"] as const)
+  for (const name of ["commonNorm", "cumulative", "dodge", "outline"] as const)
     if (spec[name] !== undefined && typeof spec[name] !== "boolean")
       return `histogram ${name}: expected true or false; received ${JSON.stringify(spec[name])}`;
   if (spec.stack !== undefined && typeof spec.stack !== "boolean" && spec.stack !== "fill")
@@ -74,5 +83,11 @@ export function histogramFormError(spec: Record<string, unknown>): string | unde
     return `histogram element: expected "bars", "step", or "poly"; received ${JSON.stringify(spec.element)}`;
   if (spec.dodge === true && spec.element !== undefined && spec.element !== "bars")
     return `histogram dodge: places bars side by side in each bin; drop dodge, or draw element: "bars"`;
+  const { shrink } = spec;
+  if (shrink !== undefined && !(typeof shrink === "number" && shrink > 0 && shrink <= 1))
+    return `histogram shrink: expected a share of the bin above 0, up to 1; received ${JSON.stringify(shrink)}`;
+  for (const name of ["shrink", "outline"] as const)
+    if (spec[name] !== undefined && spec.element !== undefined && spec.element !== "bars")
+      return `histogram ${name}: for bars, whose steps and polygons fill their bins and draw their outlines; drop ${name}, or draw element: "bars"`;
   return undefined;
 }

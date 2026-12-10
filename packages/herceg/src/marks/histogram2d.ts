@@ -117,6 +117,11 @@ export interface Histogram2DOptions<S extends Schema> extends SelectionLooks {
   /** The value at the ramp's middle, for diverging ramps. */
   colorMidpoint?: number;
   /**
+   * Cells measuring at most this are left empty; by default those holding
+   * nothing. `false` draws every cell, empty ones too.
+   */
+  threshold?: number | false;
+  /**
    * How the ramp places values: in proportion ("linear", the default), or
    * by their logarithm ("log"), which spreads sparse and full cells apart.
    */
@@ -471,21 +476,30 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
         inBins++;
       }
     }
-    // The cells holding something, in cell order.
-    const columns = new Int32Array(filled);
-    const lines = new Int32Array(filled);
-    const counts = new Float64Array(filled);
+    // The cells holding something (with `threshold: false`, every cell), in cell order.
+    const { threshold } = this.spec;
+    const every = threshold === false;
+    const length = every ? grid.length : filled;
+    let columns = new Int32Array(length);
+    let lines = new Int32Array(length);
+    let counts = new Float64Array(length);
     const centers = { x: centersOf(xEdges), y: centersOf(yEdges) };
-    const x = new Float64Array(filled);
-    const y = new Float64Array(filled);
+    let x = new Float64Array(length);
+    let y = new Float64Array(length);
     for (let at = 0, k = 0; at < grid.length; at++) {
-      if (!(grid[at]! > 0)) continue;
+      if (!every && !(grid[at]! > 0)) continue;
       const [c, r] = [at % nx, Math.floor(at / nx)];
       [columns[k], lines[k], counts[k]] = [c, r, grid[at]!];
       [x[k], y[k]] = [centers.x[c]!, centers.y[r]!];
       k++;
     }
-    const values = this.#measure(counts, columns, lines, xEdges, yEdges, total);
+    let values = this.#measure(counts, columns, lines, xEdges, yEdges, total);
+    if (typeof threshold === "number" && threshold > 0) {
+      // Cells measuring at most the threshold are left out; totals keep their rows.
+      const kept = (_: number, k: number) => values[k]! > threshold;
+      [columns, lines, counts] = [columns.filter(kept), lines.filter(kept), counts.filter(kept)];
+      [x, y, values] = [x.filter(kept), y.filter(kept), values.filter(kept)];
+    }
     for (const value of values) {
       if (value > scale.max) scale.max = value;
       // A cell's share can be too small for a float and measure 0, which a
@@ -517,7 +531,7 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
       values,
       range: false,
       rows: undefined,
-      length: filled,
+      length: values.length,
       sorted: false,
     };
     this.#cells.set(values, cells);
@@ -748,19 +762,25 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
 
   /**
    * The scale coloring cells: over `colorDomain`, or from 0 (on a log
-   * scale, the emptiest cell, as every cell holds more than nothing) to
-   * the fullest cell.
+   * scale, the emptiest cell holding something) to the fullest cell; when
+   * every cell is drawn and all are empty, a linear scale from 0 to 1, so
+   * that they take its lowest color.
    */
   #colorScale(
     cells: Cells | undefined,
     theme: Theme,
     paint: PaintReader,
   ): SequentialScale | undefined {
-    const { colorDomain, colorType, colorMidpoint } = this.spec;
+    const { colorDomain, colorType, colorMidpoint, threshold } = this.spec;
     const scale = cells?.scale;
     const low = colorType === "log" ? scale?.min : 0;
     const domain =
-      colorDomain ?? (scale && scale.max > 0 ? ([low!, scale.max] as const) : undefined);
+      colorDomain ??
+      (scale && scale.max > 0
+        ? ([low!, scale.max] as const)
+        : scale && threshold === false && colorType !== "log"
+          ? ([0, 1] as const)
+          : undefined);
     if (!domain) return undefined;
     return new SequentialScale(domain, this.#ramp(theme, paint), colorMidpoint, colorType);
   }
@@ -805,7 +825,11 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     return this.#edgeExtent(series, "y", log);
   }
 
-  /** The outer edges of the bins of every panel's cells along an axis. */
+  /**
+   * The outer edges of the bins of every panel with rows in its bins along
+   * an axis, whether or not `threshold` leaves cells to draw, or with cells
+   * drawn though empty (`threshold: false`).
+   */
   #edgeExtent(
     series: readonly Series[],
     axis: "x" | "y",
@@ -819,7 +843,7 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     let hi = -Infinity;
     for (const s of series) {
       const cells = this.cellsOf(s);
-      if (!cells || s.length === 0) continue;
+      if (!cells || (cells.inBins === 0 && s.length === 0)) continue;
       const edges = axis === "x" ? cells.xEdges : cells.yEdges;
       lo = Math.min(lo, edges[0]!);
       hi = Math.max(hi, edges[edges.length - 1]!);
@@ -1103,14 +1127,20 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
       outside > 0
         ? `; ${f(outside)} missing ${this.spec.x} or ${this.spec.y}${weight === undefined ? "" : ` or ${weight}`}, or outside the bins`
         : "";
-    if (values === 0 || !fullest || !grid) return `${name}: no values in bins${left}`;
-    const { cells, k, count } = fullest;
-    const [c, r] = [cells.columns[k]!, cells.rows[k]!];
+    // Cells a threshold leaves out, every one of them.
+    const { threshold = 0 } = this.spec;
+    const hidden = threshold !== false && threshold > 0;
+    if (values === 0 || !grid || (!fullest && !hidden)) return `${name}: no values in bins${left}`;
     const where = shared
       ? `${grid.nx} by ${grid.ny} bins of ${this.spec.x} from ${format.x(grid.x[0])} to ${format.x(grid.x[1])} and ${this.spec.y} from ${format.y(grid.y[0])} to ${format.y(grid.y[1])}`
       : "the bins of each panel";
+    const counted = `${f(values)} ${values === 1 ? "value" : "values"}`;
+    if (!fullest)
+      return `${name}: ${counted} in ${where}, every cell measuring at most ${f(+threshold)}${left}`;
+    const { cells, k, count } = fullest;
+    const [c, r] = [cells.columns[k]!, cells.rows[k]!];
     return (
-      `${name}: ${f(values)} ${values === 1 ? "value" : "values"} in ${f(cellCount)} ` +
+      `${name}: ${counted} in ${f(cellCount)} ` +
       `${cellCount === 1 ? "cell" : "cells"} of ${where}; the fullest, ${this.spec.x} ` +
       `${format.x(cells.xEdges[c]!)} – ${format.x(cells.xEdges[c + 1]!)} and ${this.spec.y} ` +
       `${format.y(cells.yEdges[r]!)} – ${format.y(cells.yEdges[r + 1]!)}, holds ` +

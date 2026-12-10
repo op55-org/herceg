@@ -1225,6 +1225,34 @@ describe("the rule", () => {
     expect(at(violins(above(low, 2)), center + 30, low)?.mark).toBe(2);
   });
 
+  it("leaves what is under a violin of no fill to be picked through its body", () => {
+    const samples = table({ g: ["a", "a", "a", "a", "a"], v: [1, 3, 5, 7, 9] });
+    // A point at 4 under the violin, which draws no inner marks.
+    const violins = (fillOpacity?: number) =>
+      build({
+        marks: [
+          point(table({ g: ["a"], y: [4] }), { x: "g", y: "y" }),
+          violin(samples, {
+            x: "g",
+            y: "v",
+            inner: "none",
+            ...(fillOpacity !== undefined && { fillOpacity }),
+          }),
+        ],
+        legend: false,
+        y: { domain: [0, 10], nice: false },
+      });
+    const [center, low] = pixel(violins(), 0, 4);
+    expect(at(violins(), center, low)?.mark).toBe(1);
+    const outlined = violins(0);
+    expect(at(outlined, center, low)?.mark).toBe(0);
+    // Its outline still picks it, out along the same row.
+    let out = 1;
+    while (out < 400 && at(outlined, center + out, low)?.mark !== 1) out++;
+    expect(out).toBeGreaterThan(5);
+    expect(out).toBeLessThan(400);
+  });
+
   it("names a box plot's outlier for its own group beside a narrow neighbour", () => {
     // 125 groups 4.45 px apart; g010's outlier at 30, the others' whiskers reaching 35.
     const groups = Array.from({ length: 125 }, (_, i) => `g${String(i).padStart(3, "0")}`);

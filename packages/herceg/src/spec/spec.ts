@@ -2169,6 +2169,11 @@ export interface BarSpec extends SeriesBase, SeriesTooltip, RowItems {
    */
   strokeSides?: readonly Side[];
   /**
+   * Edges in each bar's own color unless `stroke` gives one (1 pixel wide
+   * by default); with `fillOpacity: 0`, bars drawn as outlines only.
+   */
+  outline?: boolean;
+  /**
    * Each bar's thickness across its value direction, in pixels, whatever
    * its band's width; grouped bars stand centered in their slots.
    */
@@ -2609,12 +2614,29 @@ export interface BoxenSpec extends SeriesBase {
 }
 
 /**
+ * A violin's kernel bandwidth by rule: each group's standard deviation times
+ * the `method`'s factor, times `adjust`.
+ */
+export interface ViolinBandwidth {
+  /**
+   * "nrd0" (the default), R's rule of thumb, 0.9 min(sd, IQR / 1.34)
+   * n^-1/5 in place of the standard deviation times a factor; "scott",
+   * n^-1/5, and "silverman", (3n/4)^-1/5, SciPy's and Seaborn's; or a
+   * positive number, the factor itself. @exclusiveMinimum 0 @default "nrd0"
+   */
+  method?: "nrd0" | "scott" | "silverman" | number;
+  /** Multiplies the bandwidth; 1 by default. @exclusiveMinimum 0 @default 1 */
+  adjust?: number;
+}
+
+/**
  * Violins: per category, the Gaussian kernel density of a number field's
  * values mirrored about the category's center, each as wide as the others
- * at its densest, reaching two bandwidths past the extreme values. Inside
- * each, a line between the box plot's whisker ends, a narrow box from the
- * lower to the upper quartile, and a dot at the median. One of `x` and `y`
- * is a category field, the other the values.
+ * at its densest (see `densityNorm`), reaching two bandwidths past the
+ * extreme values (`cut`). Inside each, a line between the box plot's
+ * whisker ends, a narrow box from the lower to the upper quartile, and a
+ * dot at the median. One of `x` and `y` is a category field, the other the
+ * values.
  */
 export interface ViolinSpec extends SeriesBase {
   type: "violin";
@@ -2642,10 +2664,33 @@ export interface ViolinSpec extends SeriesBase {
    */
   inner?: "box" | "quartiles" | "none";
   /**
-   * The kernel's standard deviation in data units, the same for every
-   * violin; by default each violin's by Silverman's rule of thumb. @exclusiveMinimum 0
+   * The kernel's standard deviation: a number in data units, the same for
+   * every violin, or each violin's by a rule (`ViolinBandwidth`); by default
+   * each violin's by R's rule of thumb. @exclusiveMinimum 0
    */
-  bandwidth?: number;
+  bandwidth?: number | ViolinBandwidth;
+  /**
+   * How many bandwidths past the extreme values each density reaches; 2 by
+   * default. @minimum 0 @default 2
+   */
+  cut?: number;
+  /**
+   * How many points each density is estimated at, evenly spaced from end
+   * to end; by default 100 to 512, a third of a bandwidth apart. Points
+   * further apart than that show the density's average around them.
+   * @integer @minimum 2 @maximum 512
+   */
+  gridSize?: number;
+  /**
+   * How violins' widths compare: "width" (the default), each as wide at its
+   * densest; "area", on one density scale, so that each violin has the same
+   * area; "count", each as wide at its densest as its share of the largest
+   * count of values. They compare among the violins of each series in each
+   * panel, or with `commonNorm` among all the mark's. @default "width"
+   */
+  densityNorm?: "width" | "area" | "count";
+  /** Compare violins' widths (`densityNorm`) across every series and panel of the mark. */
+  commonNorm?: boolean;
   /** Constant color for every shape; colors come from the palette otherwise. */
   fill?: string;
   /** Opacity of the violins' fill; 0.25 by default. @minimum 0 @maximum 1 @default 0.25 */
@@ -3207,6 +3252,15 @@ export type Histogram1DSpec = SeriesBase & {
   fill?: string;
   /** @minimum 0 @maximum 1 */
   fillOpacity?: number;
+  /**
+   * The share of its bin each bar takes, centered (before `dodge` splits
+   * it), where that leaves more than the pixel bars of bins wider than 4
+   * pixels keep between them. Bars only.
+   * @exclusiveMinimum 0 @maximum 1
+   */
+  shrink?: number;
+  /** Bars' edges in their series' color; with `fillOpacity: 0`, outlines only. Bars only. */
+  outline?: boolean;
   label?: NameSpec;
 } & ({ x: Field; y?: never; axis?: "left" | "right" } | { y: Field; x?: never; axis?: "left" }) &
   // Stacked (with "fill", as shares of each bin), or with `dodge` side by side within each bin.
@@ -3240,6 +3294,11 @@ export interface Histogram2DSpec extends Omit<MarkBase, "axis">, Legended {
   colorDomain?: readonly [number, number];
   /** The value at the ramp's middle, for diverging schemes. */
   colorMidpoint?: number;
+  /**
+   * Cells measuring at most this are left empty; by default those holding
+   * nothing. `false` draws every cell, empty ones too. @minimum 0
+   */
+  threshold?: number | false;
   /**
    * How the ramp places values: in proportion ("linear", the default), or
    * by their logarithm ("log"), which colors values above zero only and by

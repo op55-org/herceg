@@ -13,6 +13,7 @@ import herceg as hg
 POSITIONAL = {
     "Align": ("group",),
     "AtThresholds": ("field",),
+    "Bandwidth": ("method",),
     "Binding": ("gesture", "action"),
     "Brush": ("shape",),
     "Channels": ("channels",),
@@ -48,7 +49,7 @@ def _option_classes() -> dict[str, type]:
 
 def test_option_classes_take_keywords_after_their_positional_fields():
     classes = _option_classes()
-    assert len(classes) == 93
+    assert len(classes) == 94
     positional = {}
     for name, kind in classes.items():
         parameters = inspect.signature(kind).parameters.values()

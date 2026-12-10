@@ -1878,6 +1878,219 @@
       }
     },
     {
+      "contract": "bar.outline",
+      "name": "bars outlined in their own colors",
+      "spec": {
+        "marks": [
+          {
+            "type": "bar",
+            "x": "region",
+            "y": "v",
+            "outline": true,
+            "fillOpacity": 0
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "bar",
+            "args": {
+              "x": "region",
+              "y": "v",
+              "outline": true,
+              "fill_opacity": 0
+            }
+          }
+        ]
+      }
+    },
+    {
+      "contract": "histogram.shrink",
+      "name": "histogram bars narrower than their bins, outlined",
+      "spec": {
+        "marks": [
+          {
+            "type": "histogram",
+            "x": "v",
+            "shrink": 0.5,
+            "outline": true
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "histogram",
+            "args": {
+              "x": "v",
+              "shrink": 0.5,
+              "outline": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "contract": "histogram.shrink.element",
+      "name": "steps narrowed as bars",
+      "spec": {
+        "marks": [
+          {
+            "type": "histogram",
+            "x": "v",
+            "element": "step",
+            "shrink": 0.5
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "histogram",
+            "args": {
+              "x": "v",
+              "element": "step",
+              "shrink": 0.5
+            }
+          }
+        ]
+      },
+      "code": "invalid-option",
+      "path": "marks[0]",
+      "python_path": "marks[0].shrink",
+      "message": "histogram shrink: for bars, whose steps and polygons fill their bins and draw their outlines; drop shrink, or draw element: \"bars\"",
+      "python": "histogram shrink: for bars, whose steps and polygons fill their bins and draw their outlines; drop shrink, or draw element=\"bars\"",
+      "stage": "load"
+    },
+    {
+      "contract": "histogram.threshold",
+      "name": "2D histogram cells above a threshold",
+      "spec": {
+        "marks": [
+          {
+            "type": "histogram",
+            "x": "t",
+            "y": "v",
+            "threshold": 1
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "histogram",
+            "args": {
+              "x": "t",
+              "y": "v",
+              "threshold": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "contract": "histogram.threshold.every",
+      "name": "2D histogram cells, empty ones too",
+      "spec": {
+        "marks": [
+          {
+            "type": "histogram",
+            "x": "t",
+            "y": "v",
+            "threshold": false
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "histogram",
+            "args": {
+              "x": "t",
+              "y": "v",
+              "threshold": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "contract": "violin.density",
+      "name": "violins by Scott's rule on a grid of their own, on one density scale",
+      "spec": {
+        "marks": [
+          {
+            "type": "violin",
+            "x": "region",
+            "y": "v",
+            "bandwidth": {
+              "method": "scott",
+              "adjust": 0.5
+            },
+            "cut": 0,
+            "gridSize": 50,
+            "densityNorm": "area",
+            "commonNorm": true
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "violin",
+            "args": {
+              "x": "region",
+              "y": "v",
+              "bandwidth": {
+                "hg": "Bandwidth",
+                "args": {
+                  "method": "scott",
+                  "adjust": 0.5
+                }
+              },
+              "cut": 0,
+              "grid_size": 50,
+              "density_norm": "area",
+              "common_norm": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "contract": "violin.grid-size",
+      "name": "violins estimated at too many points",
+      "spec": {
+        "marks": [
+          {
+            "type": "violin",
+            "x": "region",
+            "y": "v",
+            "gridSize": 600
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "violin",
+            "args": {
+              "x": "region",
+              "y": "v",
+              "grid_size": 600
+            }
+          }
+        ]
+      },
+      "code": "invalid-option",
+      "path": "marks[0].gridSize",
+      "python_path": "marks[0].grid_size",
+      "message": "gridSize: expected a whole number from 2 to 512",
+      "python": "violin grid_size: expected a whole number from 2 to 512; received 600",
+      "stage": "load"
+    },
+    {
       "contract": "region.stroke",
       "name": "a region outlined",
       "spec": {

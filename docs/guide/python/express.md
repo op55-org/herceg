@@ -70,13 +70,15 @@ Herceg takes Herceg's names:
 | `weight` | A column of weights from 0 up, in histplot, kdeplot, ecdfplot, regplot, barplot, pointplot, and lineplot. |
 | `normalize`, `element`, `common_norm` | histplot's, as the histogram mark takes them. |
 | `whiskers`, `outliers`, `depth`, `inner`, ... | The box plot, boxen, and violin marks' options. |
+| `dodge`, `filled` | barplot's, boxplot's, boxenplot's, and violinplot's: series side by side (`"auto"`, the default, where some category holds two series or more; `False` overlaps them in the middle of the category), and `filled=False` for outlines in the series' colors (histplot's and kdeplot's `filled` too). |
 | `jitter` | stripplot's spread as a fraction of the band (`True` is 0.5; `hg.Jitter` brings a seed). |
 | `z_index`, `encode`, `labels` | Passed to the mark drawing the plot's result (barplot's bars, lineplot's lines, ...). |
 | Chart options | `title`, `width`, `height`, `theme`, `x_axis`, `scales`, `legend`, `guides`, `inspection`, `tooltip`, `fields`, ... as the one-call helpers take them: `guides=[hg.axis("x", labels=hg.TickLabels(ends="hide"))]` leaves out end labels crossing the chart's edge ([Axes and legends](../axes-and-legends.md#labels-at-the-charts-edge)). |
 
 Statistical options keep Seaborn's names: `estimator`, `errorbar`,
-`n_boot`, `bw_method`, `bw_adjust`, `ci`, `multiple`, `linestyles`,
-`warn_thresh`, and so on.
+`n_boot`, `bw_method`, `bw_adjust`, `cut`, `density_norm`, `ci`,
+`multiple`, `shrink`, `thresh`, `pthresh`, `pmax`, `expand_margins`,
+`linestyles`, `warn_thresh`, `warn_singular`, and so on.
 
 ```python
 groups = {"groups": hg.OrdinalScale(map={"control": "#7f7f7f", "treated": "#d62728"})}
@@ -223,7 +225,11 @@ Timings of express charts against Seaborn are in the
 | A new random seed each call | Seed 0 unless given |
 | Any pandas aggregation by name | `"mean"`, `"median"`, `"sum"`, `"min"`, `"max"`, or a function (given NumPy arrays) |
 | `common_norm` on | Off unless asked for |
-| `violinplot` with Scott's bandwidth; `inner="stick"`, `"point"` | Silverman's rule per violin, or one `bandwidth`; `inner="box"`, `"quartiles"`, `"none"`; `split=True` |
+| `violinplot` densities drawn exactly | Seaborn's densities in `hx.statistics`; the browser draws them by linear binning, within a percent of the peak while grid points are at most a third of a bandwidth apart. Further apart, each point shows the density's average around it, where Seaborn's value at the point depends on where the grid falls; `grid_size` at most 512 |
+| `violinplot(inner="stick")`, `"point"` | `inner="box"`, `"quartiles"`, `"none"`; `split=True` halves share the category's center whatever `dodge` says |
+| `kdeplot(multiple="stack")` stacks the last series lowest | Series stack in their order from the baseline up; a series hidden from the legend leaves the stack |
+| `rugplot(expand_margins=True)` widens margins by twice the rug's height, a share of the axes | Keeps the rug's `length` in pixels clear at each end of the other axis, as its padding |
+| `histplot(common_bins=False)` | Not available: series share their bins |
 | `jointplot(kind="hex")` | Not available; `"scatter"`, `"reg"`, `"kde"`, `"hist"` |
 | `x_jitter`, `y_jitter` | Refused |
 | Line `sizes` in points | Widths in pixels |
@@ -235,15 +241,16 @@ Also: `("se", k)` takes the mean only; weights take the mean and `("ci",
 ...)` only; weights and units together are refused (Seaborn ignores
 units). `pointplot` dodges with grouped bars' arithmetic and takes no
 `markers`. Swarms pack about as tightly, not point for point alike.
-`histplot` draws densities over layered series only, its 2D form takes no
-`series`, `thresh`, `pthresh`, `pmax`, or `cbar`, and its steps and
-polygons are always filled. Bivariate `kdeplot`s take no `series`, and
-with facets resolve levels over every panel together. `pairplot` gives the
-diagonal its own y scales, and its `"kde"` and `"hist"` kinds take no
-`series`; its `"reg"` kind draws regplot's defaults (95% bands of 1,000
-resamples, seed 0). `jointplot`'s `space` is a share of the chart's size,
-where Seaborn's is of its axes'. `lineplot`'s size and style legends are
-legends of their own (`hg.legend`), placed as the chart's `legend` option
-says, beside the series' colors; their entries explain the widths and
-dashes, and clicking them hides nothing (the series' entries hide their
-lines). Boxen levels are shaded by fill opacity.
+`histplot` draws densities over layered series only, and its 2D form
+takes no `series` or `cbar`; with facets, `pthresh` and `pmax` are
+resolved over every panel's cells together. Bivariate `kdeplot`s take no
+`series`, and with facets resolve levels over every panel together.
+Outlined (`filled=False`) plots keep solid legend swatches. `pairplot`
+gives the diagonal its own y scales, and its `"kde"` and `"hist"` kinds
+take no `series`; its `"reg"` kind draws regplot's defaults (95% bands of
+1,000 resamples, seed 0). `jointplot`'s `space` is a share of the chart's
+size, where Seaborn's is of its axes'. `lineplot`'s size and style legends
+are legends of their own (`hg.legend`), placed as the chart's `legend`
+option says, beside the series' colors; their entries explain the widths
+and dashes, and clicking them hides nothing (the series' entries hide
+their lines). Boxen levels are shaded by fill opacity.

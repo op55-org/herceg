@@ -406,6 +406,11 @@ SLOTS: dict[str, tuple[str, Any, dict[str, Any]]] = {
         lambda o: hg.Chart(DATA).sunburst(path=["s"], value="v", labels=o),
         {},
     ),
+    "Bandwidth": (
+        "marks[0].bandwidth",
+        lambda o: hg.Chart(DATA).violin(x="s", y="v", bandwidth=o),
+        {},
+    ),
     "Measure": (
         "marks[0].fill_opacity",
         lambda o: hg.Chart(DATA).treemap(path=["s"], value="v", fill_opacity=o),

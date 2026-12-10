@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { silverman } from "../../src/data/density.ts";
+import { bandwidthOf } from "../../src/data/density.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import type { Polyline } from "../../src/lod/polyline.ts";
@@ -20,6 +20,9 @@ import type {
 import { loadSpec } from "../../src/spec/load.ts";
 import { legendOf } from "../helpers/guides.ts";
 import { panelSeries, xScale, yScale } from "../helpers/scales.ts";
+
+/** R's rule of thumb, the default bandwidth. */
+const nrd0 = (sorted: ArrayLike<number>) => bandwidthOf(sorted, undefined);
 
 const latency = table({
   region: ["n", "n", "n", "n", "n", "s", "s", "s", "s", "s", "s", "s", "s"],
@@ -71,7 +74,7 @@ describe("violin", () => {
     // Median dots are the surface's color, over the colored box.
     expect(medians[0]!.fill).toBe("#ffffff");
     // The y domain reaches two bandwidths past the extreme values.
-    const tail = 100 + 2 * silverman([8, 9, 10, 11, 100]);
+    const tail = 100 + 2 * nrd0([8, 9, 10, 11, 100]);
     expect(yScale(model)!.domain[1]).toBeGreaterThanOrEqual(tail);
   });
 
@@ -182,7 +185,7 @@ describe("violin", () => {
   it("refuses bandwidths that are not positive numbers", () => {
     for (const bandwidth of [0, -1, Number.NaN, Number.POSITIVE_INFINITY])
       expect(() => violin(latency, { x: "region", y: "ms", bandwidth })).toThrow(
-        "violin bandwidth: expected a positive number; received",
+        "violin bandwidth: expected a positive number or { method, adjust }; received",
       );
   });
 

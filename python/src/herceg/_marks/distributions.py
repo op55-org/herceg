@@ -5,11 +5,12 @@ from __future__ import annotations
 import math
 import sys
 from collections.abc import Mapping, Sequence
+from dataclasses import KW_ONLY, dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 from .._derive import BinSpec, bin_spec
 from .._encoding import LabelPart, fraction_option, name_spec
-from .._errors import ChartError, is_integer, is_number, keys_shown, shown
+from .._errors import ChartError, is_integer, is_number, keys_shown, refuses, shown
 from .._style import Look, look_spec
 from .common import (
     _NUMERIC,
@@ -43,6 +44,56 @@ class BinsByAxis(TypedDict, total=False):
     y: BinSpec | None
 
 
+@refuses
+@dataclass
+class Bandwidth:
+    """A violin's kernel bandwidth by rule (``Chart.violin``'s ``bandwidth``):
+    each violin's standard deviation times ``method``'s factor, Scott's
+    n^-1/5 (``"scott"``) or SciPy's Silverman (3n/4)^-1/5
+    (``"silverman"``), or a number, the factor itself; or ``"nrd0"``, R's
+    rule of thumb, 0.9 min(sd, IQR / 1.34) n^-1/5; times ``adjust``.
+    ``hg.Bandwidth("scott")`` is Seaborn's and SciPy's default."""
+
+    method: Literal["nrd0", "scott", "silverman"] | float = "nrd0"
+    _: KW_ONLY
+    adjust: float = 1.0
+
+    def _spec(self) -> dict[str, Any]:
+        method = self.method
+        if method not in ("nrd0", "scott", "silverman") and not _positive(method):
+            raise ChartError(
+                'Bandwidth method: expected "nrd0", "scott", "silverman", or a positive factor; '
+                f"received {shown(method)}"
+            )
+        if not _positive(self.adjust):
+            raise ChartError(
+                f"Bandwidth adjust: expected a positive number; received {shown(self.adjust)}"
+            )
+        spec: dict[str, Any] = {}
+        if method != "nrd0":
+            spec["method"] = method if isinstance(method, str) else float(method)
+        if self.adjust != 1:
+            spec["adjust"] = float(self.adjust)
+        return spec
+
+
+def _positive(value: Any) -> bool:
+    """Whether `value` is a finite number above 0 (not a bool)."""
+    return is_number(value) and not isinstance(value, bool) and math.isfinite(value) and value > 0
+
+
+def _threshold(value: Any) -> float | Literal[False] | None:
+    """A 2D histogram's ``threshold`` as the spec takes it."""
+    if value is None or value is False:
+        return value
+    if isinstance(value, bool) or not (is_number(value) and math.isfinite(value) and value >= 0):
+        raise ChartError(
+            "histogram threshold: expected a number of at least 0, or False; "
+            f"received {shown(value)}"
+        )
+    return float(value)
+
+
 @_check_method_options
 def histogram(
     self,  # type: Chart
@@ -62,10 +113,13 @@ def histogram(
     data: Any = None,
     fill: str | None = None,
     fill_opacity: float | None = None,
+    shrink: float | None = None,
+    outline: bool | None = None,
     colors: str | Sequence[str] | None = None,
     color_domain: tuple[float, float] | None = None,
     color_midpoint: float | None = None,
     color_type: ColorType | None = None,
+    threshold: float | Literal[False] | None = None,
     label: str | Sequence[str | LabelPart] | None = None,
     legend: Literal[False] | None = None,
     axis: Literal["left", "right"] | None = None,
@@ -96,14 +150,19 @@ def histogram(
     and ``stack="fill"`` as shares of each bin; dodge places visible
     series side by side and excludes stack. ``element="step"`` draws
     each series as an area stepping across its bins, and ``"poly"`` as
-    one through their centers.
+    one through their centers. Bars take ``shrink``, the share of its bin
+    each bar takes, centered (before dodging; bars of bins wider than 4
+    pixels keep at least a pixel between them), and ``outline=True``, edges
+    in each series' color (with ``fill_opacity=0``, outlines only).
 
     A 2D histogram counts the rows whose ``x`` and ``y`` both fall in a
     bin of each, colored by ``colors`` (a scheme name or hex colors)
     from 0 to the fullest cell, or over ``color_domain``; cells holding
-    nothing are left empty. ``color_type="log"`` places counts by their
-    logarithm, from the emptiest cell to the fullest. It takes no series (facet instead), stacks,
-    dodges, cumulative counts, or elements.
+    nothing are left empty, or with ``threshold``, cells measuring at most
+    it (``threshold=False`` draws every cell). ``color_type="log"`` places
+    counts by their logarithm, from the emptiest cell to the fullest. It
+    takes no series (facet instead), stacks, dodges, cumulative counts, or
+    elements.
     """
     if x is None and y is None:
         raise ChartError("histogram: needs x, y, or both")
@@ -125,6 +184,8 @@ def histogram(
             "element": element,
             "fill": fill,
             "fill_opacity": fill_opacity,
+            "shrink": shrink,
+            "outline": outline,
         }
         given = next((name for name, value in bars.items() if value is not None), None)
         if label is not None and not isinstance(label, str):
@@ -159,6 +220,7 @@ def histogram(
                 "colorDomain": _range(color_domain, "histogram color_domain"),
                 "colorMidpoint": _midpoint(color_midpoint, color_domain, "histogram"),
                 "colorType": _color_type(color_type, color_domain, color_midpoint, "histogram"),
+                "threshold": _threshold(threshold),
                 "label": label,
                 "legend": _mark_legend(legend, "histogram"),
                 "facet": _mark_facet(facet, "histogram"),
@@ -182,6 +244,7 @@ def histogram(
                 ("color_domain", color_domain),
                 ("color_midpoint", color_midpoint),
                 ("color_type", color_type),
+                ("threshold", threshold),
             )
             if value is not None
         ),
@@ -217,6 +280,20 @@ def histogram(
             "histogram dodge: places bars side by side in each bin; drop dodge, or draw "
             'element="bars"'
         )
+    if shrink is not None and (
+        isinstance(shrink, bool) or not (is_number(shrink) and 0 < shrink <= 1)
+    ):
+        raise ChartError(
+            "histogram shrink: expected a share of the bin above 0, up to 1; "
+            f"received {shown(shrink)}"
+        )
+    _flag(outline, "histogram outline")
+    for name, value in (("shrink", shrink), ("outline", outline)):
+        if value is not None and element not in (None, "bars"):
+            raise ChartError(
+                f"histogram {name}: for bars, whose steps and polygons fill their bins and draw "
+                f'their outlines; drop {name}, or draw element="bars"'
+            )
     if isinstance(bins, Mapping) and ("x" in bins or "y" in bins):
         raise ChartError(
             'histogram bins: {"x": ..., "y": ...} bins both axes of a 2D histogram; '
@@ -248,6 +325,8 @@ def histogram(
             "element": element,
             "fill": fill,
             "fillOpacity": fraction_option(fill_opacity, "histogram fill_opacity"),
+            "shrink": None if shrink is None else float(shrink),
+            "outline": outline,
             "label": name_spec(label, "histogram"),
             "legend": _mark_legend(legend, "histogram"),
             "axis": axis,
@@ -720,7 +799,11 @@ def violin(
     series: str | None = None,
     dodge: Dodge | None = None,
     color: str | None = None,
-    bandwidth: float | None = None,
+    bandwidth: float | Bandwidth | None = None,
+    cut: float | None = None,
+    grid_size: int | None = None,
+    density_norm: Literal["width", "area", "count"] | None = None,
+    common_norm: bool | None = None,
     split: bool | None = None,
     inner: Literal["box", "quartiles", "none"] | None = None,
     fill: str | None = None,
@@ -744,11 +827,17 @@ def violin(
     One of ``x`` and ``y`` is a category column, the other the values:
     a category ``y`` lays the violins along the y axis. Each violin is
     its values' Gaussian kernel density mirrored about its center,
-    reaching two bandwidths past the extreme values, with the quartiles
-    as a narrow box and the median as a dot inside. Every violin is as
-    wide at its densest. ``bandwidth`` sets the kernel's standard
-    deviation in data units for every violin; by default each has its
-    own by Silverman's rule of thumb. ``series`` puts a violin per value
+    reaching ``cut`` bandwidths past the extreme values (2), with the
+    quartiles as a narrow box and the median as a dot inside.
+    ``bandwidth`` sets the kernel's standard deviation: in data units for
+    every violin, or each violin's by a rule, ``hg.Bandwidth(method,
+    adjust)``; by default each has its own by R's rule of thumb. Each
+    density is estimated at ``grid_size`` points from end to end (2 to
+    512; by default 100 to 512 by the bandwidth). ``density_norm`` says how
+    widths compare: ``"width"`` (the default), every violin as wide at its
+    densest; ``"area"``, on one density scale; ``"count"``, each as wide
+    as its share of the largest count, among each series' violins in a
+    panel, or with ``common_norm=True`` among all. ``series`` puts a violin per value
     of a category column side by side (``color`` names it too). ``fill`` gives every violin one
     color instead of the palette's. ``split=True`` shares the category
     center between two series (first left, or below horizontally); a
@@ -759,14 +848,28 @@ def violin(
     marks naming that group (a box plot over a violin), and ``dodge=False``
     overlays the whole band.
     """
-    if bandwidth is not None and not (
-        is_number(bandwidth)
-        and not isinstance(bandwidth, bool)
-        and math.isfinite(bandwidth)
-        and bandwidth > 0
+    kernel: Any = (
+        self._option("violin bandwidth", bandwidth._spec)
+        if isinstance(bandwidth, Bandwidth)
+        else bandwidth
+    )
+    if bandwidth is not None and not isinstance(bandwidth, Bandwidth) and not _positive(bandwidth):
+        raise ChartError(
+            "violin bandwidth: expected a positive number or hg.Bandwidth(...); "
+            f"received {shown(bandwidth)}"
+        )
+    if cut is not None and not (_positive(cut) or cut == 0):
+        raise ChartError(f"violin cut: expected a number of at least 0; received {shown(cut)}")
+    if grid_size is not None and (
+        isinstance(grid_size, bool) or not is_integer(grid_size) or not 2 <= grid_size <= 512
     ):
         raise ChartError(
-            f"violin bandwidth: expected a positive number; received {shown(bandwidth)}"
+            f"violin grid_size: expected a whole number from 2 to 512; received {shown(grid_size)}"
+        )
+    if density_norm not in (None, "width", "area", "count"):
+        raise ChartError(
+            'violin density_norm: expected "width", "area", or "count"; '
+            f"received {shown(density_norm)}"
         )
     if split is not None and not isinstance(split, bool):
         raise ChartError(f"violin split: expected True or False; received {shown(split)}")
@@ -779,7 +882,11 @@ def violin(
             "type": "violin",
             "dodge": _dodge(dodge, "violin dodge"),
             "color": color,
-            "bandwidth": bandwidth,
+            "bandwidth": kernel,
+            "cut": None if cut is None else float(cut),
+            "gridSize": None if grid_size is None else int(grid_size),
+            "densityNorm": density_norm,
+            "commonNorm": _flag(common_norm, "violin common_norm"),
             "fill": fill,
             "split": split,
             "inner": inner,

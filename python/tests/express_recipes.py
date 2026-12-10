@@ -323,6 +323,32 @@ def densities(frame: pd.DataFrame, column: str) -> dict[str, np.ndarray]:
     return {"h": labels(keys), column: np.concatenate(grids), "density": np.concatenate(values)}
 
 
+def violins(frame: pd.DataFrame) -> Tables:
+    """Box quartiles, and each violin's density as Seaborn's defaults compute
+    it (Scott's bandwidth, 100 points reaching 2 bandwidths past its values),
+    and the share of its half width it is drawn at: of the largest peak among
+    its series' violins (density_norm "area")."""
+    found = []
+    for (h, g), part in groups(frame, ["h", "g"]):
+        values = part["v"].to_numpy(float)
+        grid, density = kde(values, size=100, cut=2)
+        found.append((h, g, values.std(ddof=1) * len(values) ** (-1 / 5), grid, density))
+    tops: dict[str, float] = {}
+    for h, _, _, _, density in found:
+        tops[h] = max(tops.get(h, 0.0), float(density.max()))
+    return {
+        **boxes(frame, "quartiles"),
+        "densities": {
+            "h": labels([h for h, _, _, grid, _ in found for _ in grid]),
+            "g": labels([g for _, g, _, grid, _ in found for _ in grid]),
+            "v": np.concatenate([grid for *_, grid, _ in found]),
+            "density": np.concatenate([density for *_, density in found]),
+            "width": np.concatenate([density / tops[h] for h, *_, density in found]),
+            "bandwidth": np.concatenate([np.full(len(grid), b) for _, _, b, grid, _ in found]),
+        },
+    }
+
+
 def histogram_counts(values: np.ndarray, edges: np.ndarray) -> np.ndarray:
     return np.histogram(values, edges)[0].astype(float)
 
@@ -1162,7 +1188,7 @@ RECIPES: dict[str, Recipe] = {
             more=MORE_QUANTILES,
             size=(640, 400),
         ),
-        _categorical("violinplot", _violin_places, lambda frame: boxes(frame, "quartiles")),
+        _categorical("violinplot", _violin_places, violins),
         Recipe(
             name="histplot",
             fixture="x=v hue=h",
