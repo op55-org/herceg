@@ -7,6 +7,7 @@ import warnings
 from pathlib import Path
 from typing import Any
 
+import jsonschema
 import numpy as np
 import pytest
 
@@ -922,10 +923,73 @@ def test_jointplots_of_densities_and_2d_histograms():
     # The strips' histograms share the cells' bins.
     assert marks_[0]["bins"]["x"] == marks_[1]["bins"]
     assert marks_[0]["bins"]["y"] == marks_[2]["bins"]
-    with pytest.raises(ValueError, match='jointplot series: kind="kde" draws one distribution'):
-        hx.jointplot(PENGUINS, x="flipper", y="mass", kind="kde", series="species")
     with pytest.raises(ValueError, match='jointplot filled: fills kind="kde"'):
         hx.jointplot(PENGUINS, x="flipper", y="mass", filled=True)
+
+
+@pytest.mark.parametrize("bins", ["auto", 1, 12])
+def test_jointplot_hex_counts_rows_with_the_hist_kinds_marginal_edges(bins):
+    data = {"x": np.arange(100.0), "y": np.random.default_rng(7).exponential(size=100)}
+    chart = hx.jointplot(data, x="x", y="y", kind="hex", bins=bins)
+    spec, _ = chart.to_spec()
+    joint, x_strip, y_strip = spec["marks"]
+    assert [(m["type"], m["panel"]) for m in spec["marks"]] == [
+        ("hexbin", "joint"),
+        ("histogram", "x"),
+        ("histogram", "y"),
+    ]
+    assert joint["x"] == "x" and joint["y"] == "y"
+    assert "aggregate" not in joint  # The hexbin mark's default counts rows.
+    hist = marks(hx.jointplot(data, x="x", y="y", kind="hist", bins=bins))
+    stats = hx.statistics(chart)
+    for name, strip, histogram in (("x", x_strip, hist[1]), ("y", y_strip, hist[2])):
+        edges = np.histogram_bin_edges(data[name], bins=bins)
+        assert strip["bins"] == histogram["bins"] == edges.tolist()
+        np.testing.assert_array_equal(stats.tables[f"{name} edges"]["edges"], edges)
+    across = int(np.mean([len(x_strip["bins"]) - 1, len(y_strip["bins"]) - 1]))
+    assert joint["bins"] == across == (10 if bins == "auto" else bins)
+    assert stats.tables["hex bins"]["across"].tolist() == [across]
+    assert "Hexagons count rows by x and y" in stats.description == spec["description"]
+    jsonschema.validate(spec, hg.spec_schema())
+    # Static export reads and validates the portable spec before rendering it.
+    svg = chart.to_svg()
+    assert "<svg" in svg and "<path" in svg and "Count" in svg
+
+
+def test_jointplot_hex_drops_the_same_missing_rows_from_all_three_panels():
+    pd = pytest.importorskip("pandas")
+    frame = pd.DataFrame({"x": [0.0, None, 100.0, 2.0], "y": [1.0, 50.0, None, 3.0]})
+    chart = hx.jointplot(frame, x="x", y="y", kind="hex")
+    expected = hx.jointplot(frame.dropna(), x="x", y="y", kind="hex")
+    spec, buffers = chart.to_spec()
+    expected_spec, expected_buffers = expected.to_spec()
+    assert spec["marks"] == expected_spec["marks"]
+    assert spec["data"] == expected_spec["data"] and buffers == expected_buffers
+    # All three marks read the complete pairs, rather than dropping each axis separately.
+    assert len({m["data"] for m in spec["marks"]}) == 1
+    stats = hx.statistics(chart)
+    assert stats.dropped == 2
+    assert stats.description == spec["description"]
+    assert "2 rows missing x or y were left out" in stats.description
+    assert "<svg" in chart.to_svg()
+
+
+@pytest.mark.parametrize("kind", ["kde", "hist", "hex"])
+def test_jointplot_distribution_kinds_refuse_series(kind):
+    message = (
+        f'jointplot series: kind="{kind}" draws one distribution; '
+        'give kind="scatter" or "reg" for series'
+    )
+    with pytest.raises(hg.ChartError, match=re.escape(message)):
+        hx.jointplot(PENGUINS, x="flipper", y="mass", kind=kind, series="species")
+
+
+def test_jointplot_refuses_unknown_kinds_and_filled_hexagons():
+    message = 'jointplot kind: expected "scatter", "reg", "kde", "hist", or "hex"; received "other"'
+    with pytest.raises(hg.ChartError, match=re.escape(message)):
+        hx.jointplot(PENGUINS, x="flipper", y="mass", kind="other")
+    with pytest.raises(hg.ChartError, match='jointplot filled: fills kind="kde"'):
+        hx.jointplot(PENGUINS, x="flipper", y="mass", kind="hex", filled=True)
 
 
 def test_jointplot_shares_the_scatter_plots_scales_with_its_margins():

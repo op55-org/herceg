@@ -28,6 +28,7 @@ hx.regplot(titanic, x="age", y="survived", logistic=True)
 hx.histplot(penguins, x="flipper_length_mm", series="species", kde=True)
 hx.kdeplot(geyser, x="waiting", y="duration", levels=5, thresh=0.1, filled=True)
 hx.jointplot(penguins, x="bill_length_mm", y="bill_depth_mm", kind="hist")
+hx.jointplot(penguins, x="bill_length_mm", y="bill_depth_mm", kind="hex")
 hx.swarmplot(tips, x="day", y="total_bill", series="sex", dodge=True)
 hx.boxenplot(diamonds, x="clarity", y="carat")
 hx.pairplot(penguins, series="species", kind="reg")
@@ -47,7 +48,7 @@ hx.clustermap(flights_wide, z_score=1)
 | `ecdfplot` | The empirical distribution | Step lines |
 | `rugplot`, `stripplot`, `swarmplot` | Swarm packing | Rug ticks; jittered points; packed swarms |
 | `boxplot`, `boxenplot`, `violinplot` | Quartiles, letter values, densities | The box plot, boxen, and violin marks |
-| `pairplot`, `jointplot` | Bins, densities, fits | Subplots of scatter plots, fits, contours, or 2D histograms (`kind`), with marginals |
+| `pairplot`, `jointplot` | Bins, densities, fits | Subplots of scatter plots, fits, contours, or 2D histograms (`kind`), with marginals; `jointplot(kind="hex")` counts rows in hexagons |
 | `clustermap` | Hierarchical clustering of rows and columns, or linkages given | A reordered heatmap with [dendrograms](../statistical-charts.md#dendrograms), strips of row and column colors, masked cells |
 
 SciPy is optional (`pip install 'herceg[stats]'`): `clustermap` uses its
@@ -230,7 +231,7 @@ Timings of express charts against Seaborn are in the
 | `kdeplot(multiple="stack")` stacks the last series lowest | Series stack in their order from the baseline up; a series hidden from the legend leaves the stack |
 | `rugplot(expand_margins=True)` widens margins by twice the rug's height, a share of the axes | Keeps the rug's `length` in pixels clear at each end of the other axis, as its padding |
 | `histplot(common_bins=False)` | Not available: series share their bins |
-| `jointplot(kind="hex")` | Not available; `"scatter"`, `"reg"`, `"kde"`, `"hist"` |
+| `jointplot(kind="hex")` | Hexagons counting rows, with marginal histograms; hexagons across x are the mean of the strips' bin counts, rounded down, from `bins` (`"auto"` by default). Seaborn uses Freedman–Diaconis counts capped at 50 per axis and makes a color map from `color`; Herceg uses the hexbin mark's default color ramp. |
 | `x_jitter`, `y_jitter` | Refused |
 | Line `sizes` in points | Widths in pixels |
 | `pairplot(size=)`, Seaborn's old name for `height` | `height`, the whole chart's in pixels |
@@ -248,8 +249,12 @@ resolved over every panel's cells together. Bivariate `kdeplot`s take no
 Outlined (`filled=False`) plots keep solid legend swatches. `pairplot`
 gives the diagonal its own y scales, and its `"kde"` and `"hist"` kinds
 take no `series`; its `"reg"` kind draws regplot's defaults (95% bands of
-1,000 resamples, seed 0). `jointplot`'s `space` is a share of the chart's
-size, where Seaborn's is of its axes'. `lineplot`'s size and style legends
+1,000 resamples, seed 0). `jointplot` takes no `series` with `"kde"`,
+`"hist"`, or `"hex"`; its hex kind records both strips' edges and the
+hexagon count across in `hx.statistics(chart).tables` (`"x edges"`,
+`"y edges"`, and `"hex bins"`, whose `"across"` column holds the count).
+`jointplot`'s `space` is a share of the chart's size, where Seaborn's is of
+its axes'. `lineplot`'s size and style legends
 are legends of their own (`hg.legend`), placed as the chart's `legend`
 option says, beside the series' colors; their entries explain the widths
 and dashes, and clicking them hides nothing (the series' entries hide
