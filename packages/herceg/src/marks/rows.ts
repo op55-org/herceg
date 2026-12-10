@@ -10,6 +10,12 @@ import { positiveExtent, type Schema, type Table } from "../data/table.ts";
 
 export type { MarkRows } from "../data/row-view.ts";
 
+/** `rows` in ascending order: themselves where they already are, else a sorted copy. */
+export function ascending(rows: Uint32Array): Uint32Array {
+  for (let k = 1; k < rows.length; k++) if (rows[k]! < rows[k - 1]!) return rows.slice().sort();
+  return rows;
+}
+
 /**
  * The rows of a mark's `data` now: `known` (the last answer) while they are
  * unchanged, so caches keyed by it last, else read again.

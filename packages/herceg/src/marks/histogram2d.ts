@@ -54,7 +54,7 @@ import {
   seriesKey,
 } from "./mark.ts";
 import { rampLegend } from "./ramp-legend.ts";
-import { type MarkRows, rowsOf } from "./rows.ts";
+import { ascending, type MarkRows, rowsOf } from "./rows.ts";
 import type { Series } from "./series.ts";
 
 /**
@@ -355,7 +355,7 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     const xEdges = this.#edges("x", rx, zone);
     const yEdges = this.#edges("y", ry, zone);
     const scale: CellScale = { max: 0, min: Infinity };
-    const s = this.#count(id, context, xEdges, yEdges, positions, scale);
+    const s = this.#count(id, context, xEdges, yEdges, positions && ascending(positions), scale);
     this.#binned.set(zone, { revision, zone, series: s });
     return [s];
   }
@@ -409,7 +409,14 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     const yEdges = yRanges.map((range) => (range ? this.#edges("y", range, zone) : NO_BINS));
     const scale: CellScale = { max: 0, min: Infinity };
     const series = rows.map((panel, p) =>
-      this.#count(id, context, xEdges[xGroupOf[p]!]!, yEdges[yGroupOf[p]!]!, panel, scale),
+      this.#count(
+        id,
+        context,
+        xEdges[xGroupOf[p]!]!,
+        yEdges[yGroupOf[p]!]!,
+        ascending(panel),
+        scale,
+      ),
     );
     this.#panels.set(key, { revision, zone, rows, groups, series });
     this.#rosters.set(roster[0]!, series);
