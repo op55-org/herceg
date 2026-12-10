@@ -5,7 +5,7 @@ import { rectDrawing } from "../draw/rect.ts";
 import { segmentDrawing } from "../draw/segments.ts";
 import type { Breaks } from "../lod/m4.ts";
 import { type Nearest, settle } from "../model/nearest.ts";
-import type { Tally } from "../model/omissions.ts";
+import { accepts, type SeriesFacts, type Tally } from "../model/omissions.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { Geometry, Rect, RectGeometry, SegmentGeometry } from "../scene/scene.ts";
 import type { CandlestickSpec, Clip, Frozen } from "../spec/spec.ts";
@@ -90,6 +90,15 @@ export interface CandlestickOptions<S extends Schema> extends ItemKeyed<S>, Sele
   tooltip?: MarkTooltip<S>;
   id?: string;
 }
+
+/** The facts of no candles, which a series' first part reads on from. */
+const EMPTY: SeriesFacts = {
+  count: 0,
+  min: Infinity,
+  max: -Infinity,
+  last: Number.NaN,
+  lastRow: -1,
+};
 
 /** Segments a candle draws at most: a hollow body's four sides and two wicks. */
 const SEGMENTS = 6;
@@ -638,80 +647,94 @@ export class CandlestickMark implements Mark<Frozen<CandlestickSpec>> {
     return `open ${open}, high ${high}, low ${low}, close ${close}`;
   }
 
-  /** Candles, their price range, and the latest candle, over a series' parts in every panel. */
   /**
-   * What candles leave out (model/omissions.ts), as `summarize` reads them:
-   * rows without a place, without each of their prices, on a log axis a
-   * low or an x at or below zero, and times in the x axis' breaks.
+   * The candles part `s` draws on `frame`, read on from `before`: how many,
+   * their lowest low and highest high, and the latest (by x, then by the
+   * mark's order, as merged columns take their close; on category axes, by
+   * that order alone) with its close; rows `accepted` holds already are
+   * not counted again (`Mark.readRows`). Into `tally` go the rows it leaves
+   * out (model/omissions.ts): without a place, without each of their
+   * prices, on a log axis with a low or an x at or below zero, and at times
+   * in the x axis' breaks.
    */
-  omissions(parts: readonly Series[], frame: Frame, tally: Tally): void {
+  readRows(
+    s: Series,
+    frame: Frame,
+    tally: Tally | undefined,
+    before: SeriesFacts | undefined,
+    accepted?: Uint8Array,
+  ): SeriesFacts {
     const prices = this.prices();
-    const { spec } = this;
+    const { candle, categorical, spec } = this;
     const log = frame.y.type === "log";
-    const logX = !this.categorical && frame.x.type === "log";
-    const along = this.categorical ? undefined : frame.x.breaks;
-    const fields = [spec.open, spec.high, spec.low, spec.close];
-    const columns = [prices.open, prices.high, prices.low, prices.close];
-    for (const part of parts)
-      for (let k = 0; k < part.length; k++) {
-        const row = rowOf(part, k);
-        const position = part.x[row]!;
-        if (this.categorical ? position < 0 : !Number.isFinite(position)) {
-          tally.add(this.categorical ? "missing-category" : "missing-value", "row", 1, spec.x);
-          continue;
-        }
-        if (candleOf(prices, row, log, this.candle)) {
-          if (logX && position <= 0) tally.add("non-positive-log", "row", 1, spec.x);
-          else if (along?.hides(position)) tally.add("time-break", "row", 1);
-          continue;
-        }
-        const lacking = columns.findIndex((column) => !Number.isFinite(column[row]!));
-        if (lacking >= 0) tally.add("missing-value", "row", 1, fields[lacking]);
-        else tally.add("non-positive-log", "row", 1, spec.low);
-      }
-  }
-
-  summarize(parts: readonly Series[], name: string, { format, x, y }: SummaryContext): string {
-    const prices = this.prices();
-    const candle = this.candle;
-    const log = y?.type === "log";
-    const logX = !this.categorical && x?.type === "log";
-    const along = this.categorical ? undefined : x?.breaks;
-    let count = 0;
-    let low = Infinity;
-    let high = -Infinity;
-    // The latest candle by x, then by the mark's order (a view's), as merged
-    // columns take their close; on category axes, by that order alone.
+    const logX = !categorical && frame.x.type === "log";
+    const along = categorical ? undefined : frame.x.breaks;
     const rank = this.rows().rank ?? ((row: number) => row);
-    let latest = -1;
-    let latestAt = Number.NEGATIVE_INFINITY;
-    for (const part of parts) {
-      for (let k = 0; k < part.length; k++) {
-        const row = rowOf(part, k);
-        const position = part.x[row]!;
-        // As drawn: a placed x (a band on category axes) a log axis can
-        // place, out of the axis' breaks, and a valid candle.
-        if (this.categorical ? position < 0 : !Number.isFinite(position)) continue;
-        if (!candleOf(prices, row, log, candle) || (logX && position <= 0)) continue;
-        if (along?.hides(position)) continue;
-        count++;
-        low = Math.min(low, candle[2]!);
-        high = Math.max(high, candle[1]!);
-        const at = this.categorical ? rank(row) : part.x[row]!;
-        if (at > latestAt || (at === latestAt && rank(row) > rank(latest))) {
-          latest = row;
-          latestAt = at;
-        }
+    let { count, min, max, last, lastRow } = before ?? EMPTY;
+    let lastAt = lastRow < 0 ? -Infinity : categorical ? rank(lastRow) : s.x[lastRow]!;
+    // Rows left out, by reason; missing prices by field, open to close.
+    let noPlace = 0;
+    let logLow = 0;
+    let logPlace = 0;
+    let broken = 0;
+    const lacking = [0, 0, 0, 0];
+    const columns = [prices.open, prices.high, prices.low, prices.close];
+    for (let k = 0; k < s.length; k++) {
+      const row = rowOf(s, k);
+      const position = s.x[row]!;
+      if (categorical ? position < 0 : !Number.isFinite(position)) {
+        noPlace++;
+        continue;
+      }
+      if (!candleOf(prices, row, log, candle)) {
+        const missing = columns.findIndex((column) => !Number.isFinite(column[row]!));
+        if (missing >= 0) lacking[missing]!++;
+        else logLow++;
+        continue;
+      }
+      if (logX && position <= 0) {
+        logPlace++;
+        continue;
+      }
+      if (along?.hides(position)) {
+        broken++;
+        continue;
+      }
+      if (!accepted || accepts(accepted, row)) count++;
+      if (candle[2]! < min) min = candle[2]!;
+      if (candle[1]! > max) max = candle[1]!;
+      const at = categorical ? rank(row) : position;
+      if (at > lastAt || (at === lastAt && rank(row) > rank(lastRow))) {
+        last = candle[3]!;
+        lastRow = row;
+        lastAt = at;
       }
     }
+    if (tally) {
+      tally.add(categorical ? "missing-category" : "missing-value", "row", noPlace, spec.x);
+      [spec.open, spec.high, spec.low, spec.close].forEach((field, i) => {
+        tally.add("missing-value", "row", lacking[i]!, field);
+      });
+      tally.add("non-positive-log", "row", logLow, spec.low);
+      tally.add("non-positive-log", "row", logPlace, spec.x);
+      tally.add("time-break", "row", broken);
+    }
+    return { count, min, max, last, lastRow };
+  }
+
+  /** Candles, their price range, and the latest candle, over a series' parts in every panel (`readRows`). */
+  summarize(parts: readonly Series[], name: string, { format, facts }: SummaryContext): string {
     const bars = this.spec.variant === "ohlc";
     const noun = (n: number) =>
       bars ? (n === 1 ? "OHLC bar" : "OHLC bars") : n === 1 ? "candle" : "candles";
-    if (count === 0 || latest < 0) return `${name}: no ${noun(0)}`;
-    candleOf(prices, latest, log, candle);
+    if (!facts || facts.count === 0 || facts.lastRow < 0) return `${name}: no ${noun(0)}`;
+    const { count, min, max, lastRow } = facts;
+    const candle = this.candle;
+    // The latest candle drew, so its prices are finite.
+    candleOf(this.prices(), lastRow, false, candle);
     const [o, h, l, c] = candle;
     const [open, highs, lows, close] = this.#writers(parts[0], format.y);
-    return `${name}: ${count} ${noun(count)}, prices from ${lows!(low)} to ${highs!(high)}; the last opened at ${open!(o!)}, ranged from ${lows!(l!)} to ${highs!(h!)}, and closed at ${close!(c!)}`;
+    return `${name}: ${count} ${noun(count)}, prices from ${lows!(min)} to ${highs!(max)}; the last opened at ${open!(o!)}, ranged from ${lows!(l!)} to ${highs!(h!)}, and closed at ${close!(c!)}`;
   }
 
   prices(): Prices {
