@@ -10,6 +10,23 @@ import { ENGINES, SUITES } from "./suites.mjs";
 
 const CONTRACT = /\[contract:([^\]]+)\]/;
 
+/**
+ * A test file a Vitest report names (an absolute path), relative to the
+ * repository. A report written in another checkout, such as CI's, names it
+ * under that checkout's root: its path from the first folder that is the
+ * repository's too.
+ */
+function repositoryPath(name) {
+  const path = relative(root, name);
+  if (!path.startsWith("..")) return path;
+  const parts = name.split("/");
+  for (let i = 1; i < parts.length; i++) {
+    const rest = parts.slice(i).join("/");
+    if (existsSync(join(root, rest))) return rest;
+  }
+  return path;
+}
+
 /** Executions in a Vitest JSON report: tests named `[contract:id]`. */
 export function vitestExecutions(report, suite) {
   const executions = [];
@@ -21,7 +38,7 @@ export function vitestExecutions(report, suite) {
         id,
         suite,
         engine: test.meta?.engine,
-        test: `${relative(root, file.name)} > ${test.fullName}`,
+        test: `${repositoryPath(file.name)} > ${test.fullName}`,
         status: test.status,
       });
     }

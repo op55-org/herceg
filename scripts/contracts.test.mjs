@@ -514,6 +514,20 @@ test("Vitest's and pytest's reports are read into contract executions", () => {
   );
 });
 
+test("a Vitest report written in another checkout names its files in this one", () => {
+  const file = "packages/herceg/test/contracts/placement.test.ts";
+  const report = (name) => ({
+    testResults: [
+      { name, assertionResults: [{ fullName: "x [contract:a.b]", status: "passed", meta: {} }] },
+    ],
+  });
+  for (const name of [join(root, file), `/home/runner/work/herceg/herceg/${file}`])
+    assert.equal(
+      vitestExecutions(report(name), "herceg-unit")[0].test,
+      `${file} > x [contract:a.b]`,
+    );
+});
+
 /**
  * Writes a run of `suite` in `directory` as scripts/contracts/run.mjs does:
  * the report, and its record (a browser suite's, one per engine it ran).
