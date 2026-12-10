@@ -38,6 +38,7 @@ from .._errors import (
     shown,
 )
 from .._fields import Match
+from .._guides import LegendGuide
 from .._helpers import _chart_of, helper
 from .._marks.common import _colors
 from .._rows import SelectionBinding
@@ -218,8 +219,9 @@ def express(function: _F) -> _F:
             )
         args, kwargs = bound.args, bound.kwargs
         _check_shared(bound.arguments, function.__name__, levels)
-        # A color column is the series' column, as for the chart's marks.
-        color = bound.arguments.pop("color", None)
+        # A color column is the series' column, as for the chart's marks; a
+        # function without series takes one color (residplot's).
+        color = bound.arguments.pop("color", None) if "series" in signature.parameters else None
         if color is not None:
             bound.arguments["series"] = series_of_color(
                 bound.arguments.get("series"), color, function.__name__
@@ -346,7 +348,11 @@ def _draw_in(
             "or add marks to it with the panel's methods",
             path="panel",
         )
-    made = draw()
+    token = _HOST.set({name: chart._settings.get(name) for name in ("theme", "legend")})
+    try:
+        made = draw()
+    finally:
+        _HOST.reset(token)
     # Each table of the plot's in the chart, and those made from its data
     # (estimates, densities) standing for the chart's table of that data.
     tables: dict[int, int] = {}
@@ -364,6 +370,10 @@ def _draw_in(
         given = made._settings.get(axis)
         if getattr(panel, axis) is None and given is not None:
             setattr(panel, axis, given)
+    # Legends the plot made of its own (lineplot's widths and dashes), over the panel.
+    for guide in made._settings.get("guides") or ():
+        if isinstance(guide, LegendGuide):
+            chart._panel_guides.append(dataclasses.replace(guide, panel=panel.id))
     _PANEL_RECORDS.setdefault(chart, {})[panel.id] = _RECORDS[made]
     _PANEL_CALLS.setdefault(chart, {})[panel.id] = _CALLS[made]
     return chart
@@ -371,10 +381,50 @@ def _draw_in(
 
 _PARAMETERS: dict[str, frozenset[str]] = {}
 
+#: The theme and legend of the chart a plot is drawn in a panel of, while it is drawn.
+_HOST: ContextVar[Mapping[str, Any] | None] = ContextVar("host", default=None)
+
+
+def host_option(options: Mapping[str, Any], name: str) -> Any:
+    """A chart option a plot draws with (``theme``, ``legend``): its chart's,
+    or in a panel of another chart, that chart's."""
+    given = options.get(name)
+    return given if given is not None else (_HOST.get() or {}).get(name)
+
 
 def _own_parameters(function: str) -> frozenset[str]:
     """The parameters express function `function` takes by name, beside the chart's options."""
     return _PARAMETERS.get(function, frozenset())
+
+
+#: Matplotlib's marker codes Seaborn takes, as the point mark's shapes.
+_MARKERS = {
+    "o": "circle",
+    "s": "square",
+    "^": "triangle",
+    "v": "triangle-down",
+    "D": "diamond",
+    "d": "diamond",
+    "+": "cross",
+    "P": "cross",
+    "x": "x",
+    "X": "x",
+    "*": "star",
+}
+
+
+def marker_symbol(marker: Any, role: str) -> str:
+    """A point's shape from a shape's name or Matplotlib's code for it."""
+    from .._encoding import SYMBOLS
+
+    if isinstance(marker, str) and marker in SYMBOLS:
+        return marker
+    if isinstance(marker, str) and marker in _MARKERS:
+        return _MARKERS[marker]
+    raise ChartError(
+        f"{role}: expected a shape ({', '.join(SYMBOLS)}) or Matplotlib's code for one "
+        f"({', '.join(repr(code) for code in _MARKERS)}); received {shown(marker)}"
+    )
 
 
 def series_of_color(series: str | None, color: str, function: str) -> str:

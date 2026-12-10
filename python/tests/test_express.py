@@ -932,7 +932,14 @@ def test_jointplot_shares_the_scatter_plots_scales_with_its_margins():
     chart = hx.jointplot(data, x="x", y="y", series="g")
     spec, _ = chart.to_spec()
     assert [panel["id"] for panel in spec["panels"]] == ["x", "corner", "joint", "y"]
-    assert spec["layout"] == {"type": "grid", "rows": [1.0, 5.0], "columns": [5.0, 1.0]}
+    # Seaborn's grid: 6 parts of the chart's 480 pixels, 0.2 of a part apart.
+    gap = 0.2 * 480 / (6 + 5 * 0.2)
+    assert spec["layout"] == {
+        "type": "grid",
+        "rows": [1.0, pytest.approx(5.8)],
+        "columns": [pytest.approx(5.8), 1.0],
+        "gap": {"row": pytest.approx(gap), "column": pytest.approx(gap)},
+    }
     assert (spec["x"]["scope"], spec["y"]["scope"]) == ("column", "row")
     point, top, right = spec["marks"]
     assert point["panel"] == "joint" and top["x"] == "x" and right["y"] == "y"

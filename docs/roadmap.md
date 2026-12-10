@@ -64,9 +64,10 @@ The long-term target covers the major chart families. Not yet available:
   yet: categorical layout (`dodge` and `fill` on bar, box, boxen, and violin
   plots; `width`, `gap`, and `native_scale`), distributions' options
   (violins' `cut`, `gridsize`, `bw_method`, and `bw_adjust`; histograms'
-  `common_bins` and `shrink`; `kdeplot`'s `multiple`), and relational,
-  matrix, and composite ones (`lineplot`'s `size` and `style`, `pairplot`'s
-  `x_vars` and `y_vars`, `clustermap`'s row and column colors and linkages).
+  `common_bins` and `shrink`; `kdeplot`'s `multiple`), and `markers` on
+  `lineplot`'s and `pairplot`'s lines and points. Legends of lines' widths
+  and dashes drawn by the engine for every surface, as it draws points'
+  sizes and shapes (Express draws `lineplot`'s as legends of its own).
 
 ## Axes, legends, and layout
 

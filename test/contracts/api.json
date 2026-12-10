@@ -507,13 +507,7 @@
       "without": {
         "color": "A clustermap colors its cells by the color scale's colors (colors=).",
         "figsize": "The chart's width and height, in pixels.",
-        "pivot_kws": "Express takes the pivot's index and columns as keywords of their own.",
-        "mask": "Not offered yet.",
-        "row_linkage": "Not offered yet.",
-        "col_linkage": "Not offered yet.",
-        "row_colors": "Not offered yet.",
-        "col_colors": "Not offered yet.",
-        "colors_ratio": "Not offered yet."
+        "pivot_kws": "Express takes the pivot's index and columns as keywords of their own."
       },
       "only": {
         "index": "The column of a long table whose values are the rows (seaborn's pivot_kws).",
@@ -575,9 +569,7 @@
         "xlim": "The axes' domains: x_axis=hg.AxisOptions(domain=...), and y_axis.",
         "ylim": "The axes' domains: x_axis=hg.AxisOptions(domain=...), and y_axis.",
         "joint_kws": "Keywords for its plots; Express's jointplot takes those it uses (bins, ci, n_boot, seed, filled) by name.",
-        "marginal_kws": "Keywords for its plots; Express's jointplot takes those it uses (bins, ci, n_boot, seed, filled) by name.",
-        "space": "Not offered yet.",
-        "marginal_ticks": "Not offered yet."
+        "marginal_kws": "Keywords for its plots; Express's jointplot takes those it uses (bins, ci, n_boot, seed, filled) by name."
       },
       "only": {
         "bins": "Its histograms' bins (seaborn's joint_kws and marginal_kws).",
@@ -628,14 +620,6 @@
         }
       },
       "without": {
-        "size": "Not offered yet.",
-        "sizes": "Not offered yet.",
-        "size_order": "Not offered yet.",
-        "size_norm": "Not offered yet.",
-        "style": "Not offered yet.",
-        "style_order": "Not offered yet.",
-        "dashes": "Not offered yet.",
-        "orient": "Not offered yet.",
         "ci": "Seaborn 0.12 deprecates it for errorbar, which Express takes."
       },
       "only": {
@@ -651,10 +635,7 @@
         "plot_kws": "A dict of matplotlib keywords for one of its artists; Herceg's marks are styled by the chart's theme (theme=), and by encode= where the function takes it.",
         "diag_kws": "A dict of matplotlib keywords for one of its artists; Herceg's marks are styled by the chart's theme (theme=), and by encode= where the function takes it.",
         "grid_kws": "A dict of matplotlib keywords for one of its artists; Herceg's marks are styled by the chart's theme (theme=), and by encode= where the function takes it.",
-        "size": "Not offered yet.",
-        "x_vars": "Not offered yet.",
-        "y_vars": "Not offered yet.",
-        "kind": "Not offered yet."
+        "size": "Seaborn's old name for height, renamed in 0.9 and warned of since; Express takes the chart's height (height=)."
       },
       "only": {
         "color": "One color for a chart without series (seaborn's plot_kws).",
@@ -683,9 +664,6 @@
       }
     },
     "express regplot seaborn": {
-      "without": {
-        "marker": "Not offered yet."
-      },
       "only": {
         "series": "Points and fits per series, as seaborn's lmplot draws them by hue.",
         "series_order": "The series' order, as seaborn's lmplot takes hue_order.",
@@ -706,9 +684,6 @@
       }
     },
     "express residplot seaborn": {
-      "without": {
-        "color": "Not offered yet."
-      },
       "only": {
         "frac": "Statsmodels' lowess fraction, which seaborn leaves at its default.",
         "it": "Statsmodels' lowess iterations, which seaborn leaves at their default.",
@@ -820,6 +795,10 @@
         "sort": {
           "takes": [],
           "reason": "Deliberately seaborn's sort, whether the rows are sorted by x before they are drawn, as people moving from seaborn expect; a funnel's sort orders its stages (\"input\" or \"value\")."
+        },
+        "style": {
+          "takes": ["*"],
+          "reason": "Deliberately seaborn's style, a column whose levels dash the lines, as people moving from seaborn expect; the core's marks' style is their looks by series (hg.MarkStyle), which lineplot sets from size and style."
         }
       }
     },
