@@ -384,8 +384,10 @@ def test_unicode_pdf_rejects_restricted_embedding(flags):
         if font[at : at + 4] == b"OS/2":
             offset = struct.unpack_from(">I", font, at + 8)[0]
             struct.pack_into(">H", font, offset + 8, flags)
+    # Every glyph is covered, so the refusal is the embedding's, not a missing glyph's.
+    fonts = {**unicode_fonts(), "Fixture": bytes(font)}
     with pytest.raises(Exception, match="fsType"):
-        unicode_chart().to_pdf(fonts={"Fixture": bytes(font)})
+        unicode_chart().to_pdf(fonts=fonts, fallback=["Symbols"])
 
 
 @pytest.mark.skipif(shutil.which("pdftotext") is None, reason="Poppler is not installed")
