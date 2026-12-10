@@ -1061,6 +1061,27 @@ export function scanExtent(
   return min <= max ? [min, max] : undefined;
 }
 
+/**
+ * [min, max] of the finite values above zero, which log scales span; of
+ * the values at `positions`, where given.
+ */
+export function positiveExtent(
+  values: ArrayLike<number>,
+  positions?: ArrayLike<number>,
+): [number, number] | undefined {
+  let lo = Number.POSITIVE_INFINITY;
+  let hi = 0;
+  const length = positions ? positions.length : values.length;
+  for (let k = 0; k < length; k++) {
+    const v = values[positions ? positions[k]! : k]!;
+    if (v > 0 && v < Number.POSITIVE_INFINITY) {
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+  }
+  return hi > 0 ? [lo, hi] : undefined;
+}
+
 /** First index whose value is >= `target` in an ascending array. */
 export function lowerBound(
   values: ArrayLike<number>,

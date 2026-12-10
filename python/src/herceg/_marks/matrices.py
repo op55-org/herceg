@@ -16,8 +16,10 @@ from .common import (
     _NUMERIC,
     _WEEKDAYS,
     Clip,
+    ColorType,
     _check_method_options,
     _clip,
+    _color_type,
     _colors,
     _finite,
     _mark_facet,
@@ -77,6 +79,7 @@ def heatmap(
     colors: str | Sequence[str] | None = None,
     color_domain: tuple[float, float] | None = None,
     color_midpoint: float | None = None,
+    color_type: ColorType | None = None,
     reduce: CellReduce | None = None,
     sampling: HeatmapSampling | None = None,
     x_step: float | None = None,
@@ -125,7 +128,10 @@ def heatmap(
 
     ``colors`` is a scheme name such as ``"viridis"`` or a list of hex
     colors, low to high; with ``color_midpoint``, the theme's diverging
-    ramp is the default and the midpoint takes its middle color. Rows
+    ramp is the default and the midpoint takes its middle color.
+    ``color_type="log"`` places values by their logarithm: cells at or
+    below zero are left without paint (and counted in the chart's
+    omissions), and the ramp spans the values above zero. Rows
     sharing a cell combine into its value by ``reduce``: ``"last"`` (the
     default), the last of them with a value, or their ``"mean"``,
     ``"sum"``, ``"min"``, or ``"max"``, the same at every zoom. Grids
@@ -159,12 +165,14 @@ def heatmap(
         x, y, color = "x", "y", "value"
     table = self._mark_table(data)
     self._require(table, color, _NUMERIC, "heatmap color")
+    self._check_log_color(table, color, color_type, "heatmap")
     shared = {
         "type": "heatmap",
         "color": color,
         "colors": _colors(colors, "heatmap colors"),
         "colorDomain": _range(color_domain, "heatmap color_domain"),
         "colorMidpoint": _midpoint(color_midpoint, color_domain, "heatmap"),
+        "colorType": _color_type(color_type, color_domain, color_midpoint, "heatmap"),
         "reduce": reduce,
         "sampling": sampled,
         "label": label,
@@ -314,6 +322,7 @@ def contour(
     colors: str | Sequence[str] | None = None,
     color_domain: tuple[float, float] | None = None,
     color_midpoint: float | None = None,
+    color_type: ColorType | None = None,
     stroke: str | None = None,
     stroke_width: float | None = None,
     fill_opacity: float | None = None,
@@ -344,7 +353,10 @@ def contour(
     ``thresholds`` is about how many round values across the field (10
     by default; for bands, round edges covering it), or the values,
     increasing (at least two for bands). Lines take ``stroke`` (one color
-    for all) and ``stroke_width``; bands ``fill_opacity``.
+    for all) and ``stroke_width``; bands ``fill_opacity``. With
+    ``color_type="log"``, the ramp places values by their logarithm, the
+    thresholds are above zero (by default, a log axis' ticks across the
+    values above zero), and regions at or below zero are left out.
     """
     if variant not in (None, "lines", "bands"):
         raise ChartError(f'contour variant: expected "lines" or "bands"; received {shown(variant)}')
@@ -395,11 +407,12 @@ def contour(
             "x": x,
             "y": y,
             "color": color,
-            "thresholds": _thresholds(thresholds, bands),
+            "thresholds": _thresholds(thresholds, bands, color_type == "log"),
             "variant": variant,
             "colors": _colors(colors, "contour colors"),
             "colorDomain": _range(color_domain, "contour color_domain"),
             "colorMidpoint": _midpoint(color_midpoint, color_domain, "contour"),
+            "colorType": _color_type(color_type, color_domain, color_midpoint, "contour"),
             "stroke": stroke,
             "strokeWidth": None if stroke_width is None else float(stroke_width),
             "fillOpacity": None if fill_opacity is None else float(fill_opacity),
@@ -572,8 +585,9 @@ def _grid_of(values: Any, mark: str, option: str) -> np.ndarray:
     return grid
 
 
-def _thresholds(thresholds: Any, bands: bool) -> int | list[float] | None:
-    """A contour's thresholds as the spec takes them: a count, or increasing values."""
+def _thresholds(thresholds: Any, bands: bool, log: bool = False) -> int | list[float] | None:
+    """A contour's thresholds as the spec takes them: a count, or increasing
+    values (above zero, for a ``log`` ramp)."""
     if thresholds is None:
         return None
     if is_number(thresholds) and not isinstance(thresholds, (bool, np.bool_)):
@@ -601,6 +615,11 @@ def _thresholds(thresholds: Any, bands: bool) -> int | list[float] | None:
         if not _finite(value):
             raise ChartError(
                 f"contour thresholds[{i}]: expected a finite number; received {shown(value)}"
+            )
+        if log and not value > 0:
+            raise ChartError(
+                f"contour thresholds[{i}]: a log ramp colors levels above zero; received "
+                f'{shown(value)}; give levels above zero, or color_type="linear"'
             )
         if values and not float(value) > values[-1]:
             raise ChartError(

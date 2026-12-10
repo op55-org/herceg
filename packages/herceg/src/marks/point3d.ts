@@ -3,7 +3,14 @@
 // read once per scene in row order, so the drawn rows are the reading order
 // and need no sort.
 
-import type { CategoryField, NumberField, NumericField, Schema, Table } from "../data/table.ts";
+import {
+  type CategoryField,
+  type NumberField,
+  type NumericField,
+  positiveExtent,
+  type Schema,
+  type Table,
+} from "../data/table.ts";
 import { symbolPath } from "../draw/symbols.ts";
 import { formatNumber } from "../format/format.ts";
 import { ItemViews } from "../model/item-views.ts";
@@ -17,7 +24,7 @@ import {
   SequentialScale,
 } from "../scale/color.ts";
 import type { PointBatch3D } from "../scene/scene.ts";
-import type { Frozen, Point3DSpec } from "../spec/spec.ts";
+import type { ColorType, Frozen, Point3DSpec } from "../spec/spec.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import type { View } from "../three/camera.ts";
 import { ScreenGrid } from "../three/hit.ts";
@@ -61,8 +68,8 @@ import {
   type Layer3D,
   PerChart,
   type Placed3D,
-  positiveExtent,
 } from "./plot3d.ts";
+import { type MarkRows, positiveExtentAt, rowsOf } from "./rows.ts";
 import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
 
 export interface Point3DOptions<S extends Schema> extends ItemKeyed<S> {
@@ -87,6 +94,12 @@ export interface Point3DOptions<S extends Schema> extends ItemKeyed<S> {
   colors?: readonly string[];
   colorDomain?: readonly [number, number];
   colorMidpoint?: number;
+  /**
+   * How the ramp places values: in proportion ("linear", the default), or
+   * by their logarithm ("log"), which draws points above zero only and by
+   * default spans their values.
+   */
+  colorType?: ColorType;
   fill?: string;
   /** Default 1. */
   fillOpacity?: number;
@@ -150,6 +163,8 @@ export class Point3DMark implements Layer3D {
   #cloudStyle: { key: string; style: Uint8Array } | undefined;
   /** A number `color`, colored on a continuous scale. */
   readonly #toneField: string | undefined;
+  /** The table's rows as of its version, which keep the color's extent above zero. */
+  #rows: MarkRows | undefined;
   /** The fill of every point: `fill`, or a color `color` gives. */
   readonly #fill: string | undefined;
 
@@ -170,7 +185,7 @@ export class Point3DMark implements Layer3D {
     this.#toneField = color.tone;
     this.#fill = color.fill;
     if (Array.isArray(spec.colors)) checkRamp(spec.colors, "point3d colors", true);
-    checkColorScale(spec.colorDomain, spec.colorMidpoint, "point3d");
+    checkColorScale(spec.colorDomain, spec.colorMidpoint, "point3d", spec.colorType);
     if (spec.radius !== undefined && !(spec.radius > 0 && Number.isFinite(spec.radius)))
       throw new RangeError(
         `point3d radius: expected a positive number of pixels; received ${spec.radius}`,
@@ -215,11 +230,18 @@ export class Point3DMark implements Layer3D {
   #scale(theme: Theme, paint: PaintReader): SequentialScale | undefined {
     const { spec } = this;
     if (this.#toneField === undefined) return undefined;
-    const domain = spec.colorDomain ?? this.table.extent(this.#toneField as never);
+    const domain = spec.colorDomain ?? this.#extent(this.#toneField);
     if (!domain) return undefined;
     const fallback = spec.colorMidpoint === undefined ? theme.sequential : theme.diverging;
     const ramp = rampOf(spec.colors, fallback, paint, "point3d colors");
-    return new SequentialScale(domain, ramp, spec.colorMidpoint);
+    return new SequentialScale(domain, ramp, spec.colorMidpoint, spec.colorType);
+  }
+
+  /** The extent of the color's values: on a log ramp, of those above zero. */
+  #extent(field: string): readonly [number, number] | undefined {
+    if (this.spec.colorType !== "log") return this.table.extent(field as never);
+    this.#rows = rowsOf(this.table, this.#rows);
+    return positiveExtentAt(this.#rows, field);
   }
 
   /**
@@ -268,8 +290,8 @@ export class Point3DMark implements Layer3D {
   scales(theme: Theme, _locale: unknown, paint: PaintReader): [ColorRamp[], GlyphKey[]] {
     const scale = this.#scale(theme, paint);
     if (!scale) return [[], []];
-    const { domain, midpoint } = scale;
-    return [[{ stops: scale.legendStops(), domain, midpoint, title: this.spec.color! }], []];
+    const { domain, midpoint, type } = scale;
+    return [[{ stops: scale.legendStops(), domain, midpoint, type, title: this.spec.color! }], []];
   }
 
   /**
@@ -350,16 +372,17 @@ export class Point3DMark implements Layer3D {
     groups.forEach((group, g) => {
       if (shown[g]) showsCode[Math.max(0, group.code)] = 1;
     });
-    // Points colored by a field need a value to color by.
+    // Points colored by a field need a value to color by: above zero, on a log ramp.
     const tones =
       this.#toneField === undefined ? undefined : table.numbers(this.#toneField as never);
+    const least = spec.colorType === "log" ? 0 : -Infinity;
     const rows = held && held.rows.length >= n ? held.rows : new Uint32Array(Math.ceil(n * 1.25));
     const [ax, ay, az] = axes;
     let count = 0;
     for (let row = 0; row < n; row++) {
       const code = codes ? codes[row]! : 0;
       if (code < 0 || !showsCode[code]) continue;
-      if (tones && !Number.isFinite(tones[row]!)) continue;
+      if (tones && !(tones[row]! > least && tones[row]! < Infinity)) continue;
       // Points outside the box (or without a place on it) are not drawn.
       if (!inBox(ax.place(xs![row]!), ay.place(ys![row]!), az.place(zs![row]!))) continue;
       rows[count++] = row;
@@ -592,6 +615,7 @@ export function point3d<S extends Schema>(
       "radius",
       "color",
       "colorMidpoint",
+      "colorType",
       "fill",
       "fillOpacity",
       "label",

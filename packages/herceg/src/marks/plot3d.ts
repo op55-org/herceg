@@ -727,20 +727,6 @@ export function findRow(rows: Uint32Array, count: number, row: number): number {
   return lo < count && rows[lo] === row ? lo : -1;
 }
 
-/** The extent of the positive finite values, for log axes. */
-export function positiveExtent(values: ArrayLike<number>): [number, number] | undefined {
-  let lo = Number.POSITIVE_INFINITY;
-  let hi = 0;
-  for (let i = 0; i < values.length; i++) {
-    const v = values[i]!;
-    if (v > 0 && v < Number.POSITIVE_INFINITY) {
-      if (v < lo) lo = v;
-      if (v > hi) hi = v;
-    }
-  }
-  return hi > 0 ? [lo, hi] : undefined;
-}
-
 /** Plans axis `name` (index `k`) of a 3D chart over its layers' data. */
 function planAxis3D(
   name: AxisName,

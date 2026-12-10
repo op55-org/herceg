@@ -438,7 +438,7 @@ describe("point color as a CSS color", () => {
         code: "invalid-option",
         path: "colors",
         message:
-          "point colors: a ramp colors a number field; drop colors, colorDomain, and colorMidpoint",
+          "point colors: a ramp colors a number field; drop colors, colorDomain, colorMidpoint, and colorType",
       }),
     );
   });

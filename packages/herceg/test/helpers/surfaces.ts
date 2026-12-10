@@ -9,6 +9,7 @@ import type { Chart } from "../../src/dom/handle.ts";
 import { chartFromSpec } from "../../src/from-spec.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
+import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
 import type { ChartMark } from "../../src/marks/mark.ts";
 import { point } from "../../src/marks/point.ts";
@@ -57,6 +58,7 @@ export function chartOptions({ marks: _, panels: list, layout, ...options }: Dra
 const FACTORIES: Record<string, (data: Table, options: never) => ChartMark> = {
   area: area as never,
   bar: bar as never,
+  heatmap: heatmap as never,
   line: line as never,
   point: point as never,
   point3d: point3d as never,

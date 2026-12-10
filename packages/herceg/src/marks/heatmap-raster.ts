@@ -12,6 +12,7 @@ import type { CellIndex } from "../lod/cell-index.ts";
 import type { SequentialScale } from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { RasterCells, RasterPatch, RasterSource } from "../scene/scene.ts";
+import type { ColorType } from "../spec/spec.ts";
 import type { AxisCells } from "./heatmap-cells.ts";
 import type { BandPlaces } from "./series.ts";
 
@@ -181,13 +182,13 @@ export interface PaintSource {
  * last row, and in a pixel holding parts of several, the mean of their rows
  * weighted by the area of each cell in it (or the greatest or least of
  * them), read cell by cell from `source.index`. Pixels without values stay
- * transparent.
+ * transparent; on a log ramp, values at or below zero take no part.
  */
 export function paint(
   source: PaintSource,
   x: AxisRaster,
   y: AxisRaster,
-  colors: Pick<SequentialScale, "write">,
+  colors: Pick<SequentialScale, "write"> & { readonly type?: ColorType },
   reduce: "mean" | "max" | "min",
   pixels: Uint8ClampedArray,
   buffer: (stage: string) => Float64Array,
@@ -199,8 +200,10 @@ export function paint(
   const [x0, y0, x1, y1] = region ?? [0, 0, across, y.size];
   for (let r = y0; r < y1; r++) pixels.fill(0, (r * across + x0) * 4, (r * across + x1) * 4);
   const regular = x.pixels !== undefined && y.pixels !== undefined;
+  // Values a pixel shows lie above this, and are finite.
+  const least = colors.type === "log" ? 0 : -Infinity;
   if (regular && x.whole && y.whole) {
-    paintWhole(source, x.pixels!, y.pixels!, across, colors, pixels, region);
+    paintWhole(source, x.pixels!, y.pixels!, across, colors, pixels, least, region);
     return;
   }
   const mean = reduce === "mean";
@@ -225,6 +228,7 @@ export function paint(
           totals,
           weights as Uint32Array,
           scaled ? overflowed : undefined,
+          least,
           region,
         )
     : (scaled: boolean) => {
@@ -244,13 +248,17 @@ export function paint(
           if (!(x1 > x0 && y1 > y0)) return;
           let total = mean ? 0 : NaN;
           let value = 0;
+          let rows = 0;
           for (let i = from; i < to; i++) {
             const k = order ? order[i]! : i;
-            value = values[positions ? positions[k]! : k]!;
+            const read = values[positions ? positions[k]! : k]!;
+            if (!(read > least)) continue;
+            value = read;
+            rows++;
             if (mean) total += scaled ? value / 2 ** 64 : value;
             else if (max ? !(total >= value) : !(total <= value)) total = value;
           }
-          const rows = to - from;
+          if (rows === 0) return;
           const [r1, c1] = [Math.min(y1, ry1), Math.min(x1, rx1)];
           for (let r = Math.max(Math.floor(y0), ry0); r < r1; r++) {
             const dy = Math.min(y1, r + 1) - Math.max(y0, r);
@@ -326,6 +334,7 @@ function paintWhole(
   across: number,
   colors: Pick<SequentialScale, "write">,
   pixels: Uint8ClampedArray,
+  least: number,
   region: Region | undefined,
 ): void {
   for (const turn = new Turns(source); turn.next(); ) {
@@ -334,7 +343,7 @@ function paintWhole(
       const a = x[k]!;
       const b = y[k]!;
       const value = values[k]!;
-      if (a < 0 || b < 0 || !Number.isFinite(value)) continue;
+      if (a < 0 || b < 0 || !(value > least && value < Infinity)) continue;
       const c = xPixels[a]!;
       const r = yPixels[b]!;
       if (c < 0 || r < 0 || (region && outside(region, c, r))) continue;
@@ -356,6 +365,7 @@ function reduceBlocks(
   totals: Float64Array,
   counts: Uint32Array,
   scaled: Map<number, number> | undefined,
+  least: number,
   region: Region | undefined,
 ): void {
   const across = xAxis.size;
@@ -367,7 +377,7 @@ function reduceBlocks(
       const a = x[k]!;
       const b = y[k]!;
       const value = values[k]!;
-      if (a < 0 || b < 0 || !Number.isFinite(value)) continue;
+      if (a < 0 || b < 0 || !(value > least && value < Infinity)) continue;
       const c = xPixels[a]!;
       const r = yPixels[b]!;
       if (c < 0 || r < 0 || (region && outside(region, c, r))) continue;
@@ -482,21 +492,22 @@ export const SHAPED_CELLS = 4096;
  * SHAPED_CELLS of them stand in `plot`: each between its edges along x and
  * y (`edges`, in pixels, either way round), in the color of the value it
  * shows, its last row's (`values`), as an image shows a cell alone in its
- * pixels. Undefined past that.
+ * pixels; on a log ramp, those above zero. Undefined past that.
  */
 export function cellShapes(
   index: CellIndex,
   values: NumericArray,
   edges: (axis: "x" | "y", cell: number) => readonly [number, number],
-  colors: Pick<SequentialScale, "write">,
+  colors: Pick<SequentialScale, "write"> & { readonly type?: ColorType },
   plot: { x: number; y: number; width: number; height: number },
 ): RasterCells | undefined {
   let count = 0;
   let boxes: Float64Array | undefined;
   let bytes: Uint8ClampedArray<ArrayBuffer> | undefined;
+  const least = colors.type === "log" ? 0 : -Infinity;
   const visit = (c: number, r: number, to: number) => {
     const value = values[index.rowOf(index.positionAt(to - 1))]!;
-    if (!Number.isFinite(value)) return;
+    if (!(value > least && value < Infinity)) return;
     const [a, b] = edges("x", c);
     const [p, q] = edges("y", r);
     const [x0, x1, y0, y1] = [Math.min(a, b), Math.max(a, b), Math.min(p, q), Math.max(p, q)];

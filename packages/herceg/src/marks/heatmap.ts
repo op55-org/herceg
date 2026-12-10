@@ -16,10 +16,16 @@ import type { Breaks } from "../lod/m4.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendPart } from "../model/legend.ts";
 import type { Tally } from "../model/omissions.ts";
-import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/color.ts";
+import {
+  checkColorField,
+  checkColorScale,
+  checkRamp,
+  rampOf,
+  SequentialScale,
+} from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { Geometry, RasterCells, RasterGeometry } from "../scene/scene.ts";
-import type { CellReduce, Clip, Frozen, HeatmapSpec, Weekday } from "../spec/spec.ts";
+import type { CellReduce, Clip, ColorType, Frozen, HeatmapSpec, Weekday } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
@@ -63,7 +69,15 @@ import {
   seriesKey,
 } from "./mark.ts";
 import { rampLegend } from "./ramp-legend.ts";
-import { extentAt, isRowView, type MarkRows, numbersAt, rowCount, rowsOf } from "./rows.ts";
+import {
+  extentAt,
+  isRowView,
+  type MarkRows,
+  numbersAt,
+  positiveExtentAt,
+  rowCount,
+  rowsOf,
+} from "./rows.ts";
 import { type BandPlaces, placeAt, rowOf, type Series } from "./series.ts";
 import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
 import { unionExtent } from "./trace.ts";
@@ -83,6 +97,12 @@ interface HeatmapCommon<S extends Schema> extends SelectionLooks {
   colorDomain?: readonly [number, number];
   /** The value at the ramp's middle, for diverging ramps. */
   colorMidpoint?: number;
+  /**
+   * How the ramp places values: in proportion ("linear", the default), or
+   * by their logarithm ("log"), which colors cells above zero only and by
+   * default spans theirs.
+   */
+  colorType?: ColorType;
   /**
    * How rows sharing a cell combine into its value: "last" (the default),
    * the last of them with a value, or their "mean", "sum", "min", or
@@ -384,7 +404,8 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
     }
     requireField(table, spec.color, NUMERIC, "heatmap color");
     if (Array.isArray(spec.colors)) checkRamp(spec.colors, "heatmap colors", true);
-    checkColorScale(spec.colorDomain, spec.colorMidpoint, "heatmap");
+    checkColorScale(spec.colorDomain, spec.colorMidpoint, "heatmap", spec.colorType);
+    checkColorField(spec.colorType, table.kind(spec.color as never), spec.color, "heatmap");
     if (spec.reduce !== undefined && !REDUCERS.includes(spec.reduce)) {
       throw new TypeError(
         `heatmap reduce: expected "last", "mean", "sum", "min", or "max"; received ${JSON.stringify(spec.reduce)}`,
@@ -723,22 +744,27 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
   ): number | undefined {
     // The index holds chart bands, or cells; a panel's own categories are
     // read at their places, as the panel draws them.
-    const { index } = this.cellsOf(
+    const cells = this.cellsOf(
       series,
       this.resolve(series, "x", frame.x),
       this.resolve(series, "y", frame.y),
     );
-    return stepCell(index, position, columns, rows, frame, {
+    // Cells a log ramp leaves without paint are no stops.
+    const stops =
+      this.spec.colorType === "log" ? (k: number) => this.drawsCell(cells, k) : undefined;
+    const places = {
       x: this.#banded.x ? series.places?.x : undefined,
       y: this.#banded.y ? series.places?.y : undefined,
-    });
+    };
+    return stepCell(cells.index, position, columns, rows, frame, places, stops);
   }
 
   /**
    * How many cells are drawn in how many columns and rows, and the lowest
-   * and highest, over the series' parts in every panel. Parts hold the
-   * chart's band indices, so cells on band axes are named by the chart's
-   * categories, and others by their values.
+   * and highest, over the series' parts in every panel (on a log ramp,
+   * cells above zero). Parts hold the chart's band indices, so cells on
+   * band axes are named by the chart's categories, and others by their
+   * values.
    */
   summarize(parts: readonly Series[], name: string, { format, bands }: SummaryContext): string {
     const count = (axis: "x" | "y") =>
@@ -762,9 +788,11 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
     let low: [Series, number, number] | undefined;
     let high: [Series, number, number] | undefined;
     let [lowest, highest] = [Infinity, -Infinity];
+    const least = this.spec.colorType === "log" ? 0 : -Infinity;
     parts.forEach((s, i) => {
       const { index, values } = resolved[i]!;
       index.forEachCell((c, r, k) => {
+        if (!(values[rowOf(s, k)]! > least)) return;
         cells++;
         if (!usedColumns[c]) [usedColumns[c], columnCount] = [1, columnCount + 1];
         if (!usedRows[r]) [usedRows[r], rowCount] = [1, rowCount + 1];
@@ -806,6 +834,19 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
             overflow += to - from;
         });
         tally.add("overflow", "row", overflow, this.spec.color);
+      }
+      // A log ramp leaves out cells whose value is zero or less: the row
+      // shown, rows replaced by it counted as replaced; or the rows combined.
+      // A sum that overflowed below is counted as overflow above.
+      if (this.spec.colorType === "log") {
+        const { values } = this.cellsOf(s, across, down);
+        let nonPositive = 0;
+        index.forEachRun((_c, _r, from, to) => {
+          const value = values[index.rowOf(index.positionAt(to - 1))]!;
+          if (value <= 0 && value > Number.NEGATIVE_INFINITY)
+            nonPositive += reduce === "last" ? 1 : to - from;
+        });
+        tally.add("non-positive-log", "row", nonPositive, this.spec.color);
       }
       if (index.length === s.length) continue;
       const { values, rows, length } = s;
@@ -862,9 +903,9 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
     if ("legend" in scale) return scale.legend ? [scale.legend] : [];
     const field = this.#toneOf(series[0]!);
     const title = this.spec.label ?? field?.label ?? this.spec.color;
-    const { domain, midpoint } = scale;
+    const { domain, midpoint, type } = scale;
     // Cells' sums are written as the field's values are.
-    return [rampLegend({ stops: scale.legendStops(), domain, title, midpoint, field })];
+    return [rampLegend({ stops: scale.legendStops(), domain, title, midpoint, field, type })];
   }
 
   /**
@@ -904,7 +945,10 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
         : s.fields?.tones(this.table, spec.color, spec, undefined, paint);
     if (tones) return tones;
     const tone = spec.reduce === "sum" ? undefined : this.#toneOf(s);
-    let [lo, hi] = [tone?.min, tone?.max];
+    // A log ramp spans values above zero: a display's bound at or below zero bounds nothing.
+    const bound = (end: number | undefined) =>
+      spec.colorType === "log" && !(end! > 0) ? undefined : end;
+    let [lo, hi] = [bound(tone?.min), bound(tone?.max)];
     // The values' extent only where it sets an end: a change of one value
     // under a fixed domain reads no other.
     if (!spec.colorDomain && (lo === undefined || hi === undefined)) {
@@ -916,14 +960,15 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
     if (!domain) return undefined;
     const fallback = spec.colorMidpoint === undefined ? theme.sequential : theme.diverging;
     const ramp = rampOf(spec.colors, fallback, paint, "heatmap colors");
-    return new SequentialScale(domain, ramp, spec.colorMidpoint);
+    return new SequentialScale(domain, ramp, spec.colorMidpoint, spec.colorType);
   }
 
   /**
    * The extent of the cells' values, their rows combined by `reduce`: what
-   * the ramp spans without a domain. Sums reach past the rows' values; and
-   * every reduction leaves out the values of rows without a cell, and
-   * (but "mean") values combined away. With facets, of every panel's.
+   * the ramp spans without a domain (on a log ramp, of those above zero).
+   * Sums reach past the rows' values; and every reduction leaves out the
+   * values of rows without a cell, and (but "mean") values combined away.
+   * With facets, of every panel's.
    */
   #valueExtent(s: Series): readonly [number, number] | undefined {
     const shared = this.#shared.get(s) ?? (s.rows && this.#shared.get(s.rows));
@@ -955,12 +1000,15 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
     const rows = this.rows();
     // Every row of the table in a cell of its own: the field's extent,
     // which a whole table keeps, appends widening it.
+    const log = this.spec.colorType === "log";
     if (cells.values === s.values && cells.index.length === rowCount(rows) && !s.rows) {
-      if (this.#extent?.rows !== rows)
-        this.#extent = { rows, extent: extentAt(rows, this.spec.color) ?? null };
+      if (this.#extent?.rows !== rows) {
+        const extent = (log ? positiveExtentAt : extentAt)(rows, this.spec.color);
+        this.#extent = { rows, extent: extent ?? null };
+      }
       return this.#extent.extent;
     }
-    return extentOfCells(cells);
+    return extentOfCells(cells, log);
   }
 
   /**
@@ -989,8 +1037,12 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
     for (const panel of panels) for (const s of panel) this.#shared.set(s.rows ?? s, shared);
   }
 
-  /** Whether a row has a cell: between edges, only with a usable pair of them. */
-  shows(_s: Series, row: number): boolean {
+  /**
+   * Whether a row has a cell: between edges, only with a usable pair of
+   * them; and on a log ramp, drawn on `x` and `y`, one whose value (its
+   * rows combined) is above zero, whatever the row's own.
+   */
+  shows(s: Series, row: number, y?: PositionScale, x?: PositionScale): boolean {
     for (const axis of ["x", "y"] as const) {
       const upper = this.spec[`${axis}2`];
       if (upper === undefined) continue;
@@ -998,7 +1050,10 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
       const high = this.table.numbers(upper as never)[row]!;
       if (!(Number.isFinite(low) && high > low && Number.isFinite(high))) return false;
     }
-    return true;
+    if (this.spec.colorType !== "log" || !x || !y) return true;
+    const [across, down] = [this.resolve(s, "x", x), this.resolve(s, "y", y)];
+    const runs = this.#runsOf(this.#indexOf(s, across, down), this.cellsOf(s, across, down).values);
+    return this.#runAt(runs, row) >= 0;
   }
 
   geometry(series: readonly Series[], frame: Frame): RasterGeometry[] {
@@ -1081,8 +1136,8 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
    * The cells of `index` (all of each cell's rows) drawn with `values`:
    * each one's column and row of the grid, how many rows it has, and the
    * row its value is at; kept with the index, whatever the selection. A
-   * cell whose value is missing (a sum past the largest double) is drawn
-   * by none, and is left out.
+   * cell whose value is missing (a sum past the largest double), or on a
+   * log ramp at or below zero, is drawn by none, and is left out.
    */
   #runsOf(index: CellIndex, values: NumericArray): CellRuns {
     const known = this.#runs.get(index);
@@ -1092,9 +1147,11 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
     const [columns, lines] = [new Uint32Array(most), new Uint32Array(most)];
     const [sizes, last] = [new Uint32Array(most), new Uint32Array(most)];
     let count = 0;
+    const least = this.spec.colorType === "log" ? 0 : -Infinity;
     index.forEachRun((c, r, from, to) => {
       const row = index.rowOf(index.positionAt(to - 1));
-      if (!Number.isFinite(values[row]!)) return;
+      const value = values[row]!;
+      if (!(value > least && value < Infinity)) return;
       columns[count] = c;
       lines[count] = r;
       sizes[count] = to - from;
@@ -1475,8 +1532,16 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
     const c = this.#cellAt(across, frame.x, px);
     const r = this.#cellAt(down, frame.y, py);
     if (c < 0 || r < 0) return undefined;
-    const position = this.cellsOf(s, across, down).index.find(c, r);
-    return position < 0 ? undefined : { series: s, position, distance: 0 };
+    const cells = this.cellsOf(s, across, down);
+    const position = cells.index.find(c, r);
+    // A cell a log ramp leaves without paint holds nothing to point at.
+    if (position < 0 || !this.drawsCell(cells, position)) return undefined;
+    return { series: s, position, distance: 0 };
+  }
+
+  /** Whether the cell at `position` of `cells` is drawn: on a log ramp, those above zero. */
+  drawsCell(cells: CombinedCells, position: number): boolean {
+    return this.spec.colorType !== "log" || cells.values[cells.index.rowOf(position)]! > 0;
   }
 
   /**
@@ -1724,22 +1789,31 @@ export function combine(index: CellIndex, reduce: CellReduce, into?: Float64Arra
   return { values, index: combined };
 }
 
-/** The extent of each set of combined cells' values, once asked. */
+/** The extent of each set of combined cells' values, and of those above zero, once asked. */
 const cellExtents = /* @__PURE__ */ new WeakMap<CombinedCells, readonly [number, number] | null>();
+const positiveCellExtents = /* @__PURE__ */ new WeakMap<
+  CombinedCells,
+  readonly [number, number] | null
+>();
 
-/** The least and greatest value of `cells` (rows combined: one value per cell). */
-function extentOfCells(cells: CombinedCells): readonly [number, number] | null {
-  let extent = cellExtents.get(cells);
+/**
+ * The least and greatest value of `cells` (rows combined: one value per
+ * cell); with `positive`, of those above zero, which a log ramp spans.
+ */
+function extentOfCells(cells: CombinedCells, positive = false): readonly [number, number] | null {
+  const known = positive ? positiveCellExtents : cellExtents;
+  let extent = known.get(cells);
   if (extent === undefined) {
     const { index, values } = cells;
     let [min, max] = [Infinity, -Infinity];
     index.forEachCell((_c, _r, position) => {
       const value = values[index.rowOf(position)]!;
+      if (positive && !(value > 0)) return;
       if (value < min) min = value;
       if (value > max) max = value;
     });
     extent = min <= max ? [min, max] : null;
-    cellExtents.set(cells, extent);
+    known.set(cells, extent);
   }
   return extent;
 }
@@ -1848,6 +1922,7 @@ export function heatmap<S extends Schema>(
     "pick",
     "inspect",
     "colorMidpoint",
+    "colorType",
     "reduce",
   ]);
   let spec: HeatmapSpec;

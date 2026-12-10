@@ -28,7 +28,7 @@ import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/co
 import type { PositionScale } from "../scale/scale.ts";
 import { chooseInterval, niceTimeDomain, timeTicks } from "../scale/time.ts";
 import type { Geometry, RasterCells, RasterGeometry } from "../scene/scene.ts";
-import type { BinSpec, Clip, Frozen, Histogram2DSpec } from "../spec/spec.ts";
+import type { BinSpec, Clip, ColorType, Frozen, Histogram2DSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
@@ -109,10 +109,18 @@ export interface Histogram2DOptions<S extends Schema> extends SelectionLooks {
   normalize?: "count" | "frequency" | "probability" | "percent" | "density";
   /** Color ramp from low to high, such as an imported scheme; the theme's by default. */
   colors?: readonly string[];
-  /** The values at the ends of the ramp; from 0 to the fullest cell's by default. */
+  /**
+   * The values at the ends of the ramp; from 0 to the fullest cell's by
+   * default, or on a log ramp, from the emptiest cell's.
+   */
   colorDomain?: readonly [number, number];
   /** The value at the ramp's middle, for diverging ramps. */
   colorMidpoint?: number;
+  /**
+   * How the ramp places values: in proportion ("linear", the default), or
+   * by their logarithm ("log"), which spreads sparse and full cells apart.
+   */
+  colorType?: ColorType;
   /** What cells measure, in the legend and tooltips; the measure's name by default. */
   label?: string;
   /** `false` leaves the mark out of the chart's legends. */
@@ -173,8 +181,17 @@ interface Cells {
   of: Uint32Array | undefined;
   /** The cells by column and row, for lookups under the pointer and the keyboard. */
   index: CellIndex;
-  /** The fullest cell's measure over every panel counted with these cells: the color scale's top. */
-  scale: { max: number };
+  /**
+   * The fullest cell's measure and the emptiest above zero over every panel
+   * counted with these cells: the color scale's top, and a log scale's bottom.
+   */
+  scale: CellScale;
+}
+
+/** The least and greatest measure of cells counted together, which their color scale spans. */
+interface CellScale {
+  max: number;
+  min: number;
 }
 
 /** What a selection holds of each cell: its selected rows' count and weight, and the cell's rows. */
@@ -290,7 +307,7 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     };
     this.#explicit = { x: explicit("x"), y: explicit("y") };
     if (Array.isArray(spec.colors)) checkRamp(spec.colors, "histogram colors", true);
-    checkColorScale(spec.colorDomain, spec.colorMidpoint, "histogram");
+    checkColorScale(spec.colorDomain, spec.colorMidpoint, "histogram", spec.colorType);
   }
 
   /** The bin definition along an axis. */
@@ -332,7 +349,7 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     const [rx, ry] = jointRanges(xs, ys, positions, NO_RANGE, NO_RANGE);
     const xEdges = this.#edges("x", rx, zone);
     const yEdges = this.#edges("y", ry, zone);
-    const scale = { max: 0 };
+    const scale: CellScale = { max: 0, min: Infinity };
     const s = this.#count(id, context, xEdges, yEdges, positions, scale);
     this.#binned.set(zone, { revision, zone, series: s });
     return [s];
@@ -385,7 +402,7 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     });
     const xEdges = xRanges.map((range) => (range ? this.#edges("x", range, zone) : NO_BINS));
     const yEdges = yRanges.map((range) => (range ? this.#edges("y", range, zone) : NO_BINS));
-    const scale = { max: 0 };
+    const scale: CellScale = { max: 0, min: Infinity };
     const series = rows.map((panel, p) =>
       this.#count(id, context, xEdges[xGroupOf[p]!]!, yEdges[yGroupOf[p]!]!, panel, scale),
     );
@@ -411,7 +428,8 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
 
   /**
    * The series of the cells `rows` (every row without them) fill in the
-   * bins of `xEdges` by `yEdges`, its measures raising `scale.max`.
+   * bins of `xEdges` by `yEdges`, its measures raising `scale.max` and
+   * lowering `scale.min`.
    */
   #count(
     key: string,
@@ -419,7 +437,7 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     xEdges: Float64Array,
     yEdges: Float64Array,
     rows: Uint32Array | undefined,
-    scale: { max: number },
+    scale: CellScale,
   ): Series {
     const xs = this.#numbers("x");
     const ys = this.#numbers("y");
@@ -468,7 +486,12 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
       k++;
     }
     const values = this.#measure(counts, columns, lines, xEdges, yEdges, total);
-    for (const value of values) if (value > scale.max) scale.max = value;
+    for (const value of values) {
+      if (value > scale.max) scale.max = value;
+      // A cell's share can be too small for a float and measure 0, which a
+      // log ramp leaves without paint.
+      if (value > 0 && value < scale.min) scale.min = value;
+    }
     const cells: Cells = {
       xEdges,
       yEdges,
@@ -723,16 +746,23 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     return [...whole, ...drawn.map(drawing.shown)];
   }
 
-  /** The scale coloring cells: over `colorDomain`, or from 0 to the fullest cell. */
+  /**
+   * The scale coloring cells: over `colorDomain`, or from 0 (on a log
+   * scale, the emptiest cell, as every cell holds more than nothing) to
+   * the fullest cell.
+   */
   #colorScale(
     cells: Cells | undefined,
     theme: Theme,
     paint: PaintReader,
   ): SequentialScale | undefined {
+    const { colorDomain, colorType, colorMidpoint } = this.spec;
+    const scale = cells?.scale;
+    const low = colorType === "log" ? scale?.min : 0;
     const domain =
-      this.spec.colorDomain ?? (cells && cells.scale.max > 0 ? [0, cells.scale.max] : undefined);
+      colorDomain ?? (scale && scale.max > 0 ? ([low!, scale.max] as const) : undefined);
     if (!domain) return undefined;
-    return new SequentialScale(domain, this.#ramp(theme, paint), this.spec.colorMidpoint);
+    return new SequentialScale(domain, this.#ramp(theme, paint), colorMidpoint, colorType);
   }
 
   /**
@@ -751,8 +781,9 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     const cells = this.cellsOf(s) ?? this.#rosterCells(s);
     const scale = this.#colorScale(cells, theme, paint);
     if (!scale) return [];
-    const { domain, midpoint } = scale;
-    return [rampLegend({ stops: scale.legendStops(), domain, title: this.#label(), midpoint })];
+    const { domain, midpoint, type } = scale;
+    const title = this.#label();
+    return [rampLegend({ stops: scale.legendStops(), domain, title, midpoint, type })];
   }
 
   /** For a split chart's roster series, the cells of the first panel counted for it. */
@@ -948,13 +979,24 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     return position < 0 ? undefined : { series: s, position, distance: 0 };
   }
 
+  /** Whether the cell at `position` is painted: on a log ramp, only those measuring above zero. */
+  drawsCell(s: Series, position: number): boolean {
+    return this.spec.colorType !== "log" || s.values[position]! > 0;
+  }
+
+  /** Inspection passes cells a log ramp leaves without paint. */
+  shows(s: Series, row: number): boolean {
+    return this.drawsCell(s, row);
+  }
+
   /** The position of the cell of `s` drawn under a pixel, or -1. Clicks read it. */
   binAt(s: Series, px: number, py: number, frame: Pick<Frame, "x" | "y">): number {
     const cells = this.cellsOf(s);
     if (!cells) return -1;
     const c = cells.xCells.find(frame.x.invert(px));
     const r = cells.yCells.find(frame.y.invert(py));
-    return c < 0 || r < 0 ? -1 : cells.index.find(c, r);
+    const position = c < 0 || r < 0 ? -1 : cells.index.find(c, r);
+    return position >= 0 && this.drawsCell(s, position) ? position : -1;
   }
 
   /** A cell's center, where its marker sits and lassos find it. */
@@ -999,7 +1041,8 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     frame: { x: PositionScale; y: PositionScale },
   ): number | undefined {
     const cells = this.cellsOf(s);
-    return cells && stepCell(cells.index, position, columns, rows, frame);
+    const stops = this.spec.colorType === "log" ? (k: number) => this.drawsCell(s, k) : undefined;
+    return cells && stepCell(cells.index, position, columns, rows, frame, {}, stops);
   }
 
   /** Whether a row is counted in the cell at `position`: its x and y in the cell's bins, and a usable weight. */

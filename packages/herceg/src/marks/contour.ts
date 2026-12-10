@@ -10,6 +10,7 @@ import { type Matrix, matrixOf } from "../data/matrix.ts";
 import {
   type NumberField,
   type NumericField,
+  positiveExtent,
   type Schema,
   scanExtent,
   type Table,
@@ -21,9 +22,9 @@ import { formatNumber } from "../format/format.ts";
 import type { LegendPart } from "../model/legend.ts";
 import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
-import { linearTicks, niceDomain } from "../scale/ticks.ts";
+import { linearTicks, niceDomain, tickStep } from "../scale/ticks.ts";
 import type { LineGeometry, PolygonGeometry, Rect } from "../scene/scene.ts";
-import type { Clip, ContourSpec, Frozen } from "../spec/spec.ts";
+import type { Clip, ColorType, ContourSpec, Frozen } from "../spec/spec.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import { contourFormError } from "./contour-input.ts";
 import { bandRings, GridTracer, type ScalarGrid, type Traced } from "./contour-trace.ts";
@@ -62,8 +63,10 @@ export interface ContourOptions<S extends Schema> {
   color: NumberField<S>;
   /**
    * The values contours are drawn at: about how many round values (10 by
-   * default) across the field's values, or the values themselves,
-   * increasing. Lines are drawn at each; bands fill between neighbors.
+   * default) across the field's values (on a log ramp, round values
+   * evenly apart in their logarithms across those above zero), or the
+   * values themselves, increasing. Lines are drawn at each; bands fill
+   * between neighbors.
    */
   thresholds?: number | readonly number[];
   /** "lines" (the default) at each threshold, or "bands" filled between them. */
@@ -74,6 +77,13 @@ export interface ContourOptions<S extends Schema> {
   colorDomain?: readonly [number, number];
   /** The value at the ramp's middle, for diverging ramps. */
   colorMidpoint?: number;
+  /**
+   * How the ramp places values: in proportion ("linear", the default), or
+   * by their logarithm ("log"), with thresholds above zero only (by
+   * default, evenly apart in their logarithms), and regions at or below
+   * zero left out.
+   */
+  colorType?: ColorType;
   /** One color for every line, instead of each line's value on the ramp. Lines only. */
   stroke?: string;
   /** Line width in pixels; the theme's by default. Lines only. */
@@ -195,9 +205,9 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
     this.legendScales = this.filled || spec.stroke === undefined ? ["ramp"] : [];
     const form = contourFormError(spec);
     if (form) throw new TypeError(form);
-    checkThresholds(spec.thresholds);
+    checkThresholds(spec.thresholds, spec.colorType === "log");
     if (Array.isArray(spec.colors)) checkRamp(spec.colors, "contour colors", true);
-    checkColorScale(spec.colorDomain, spec.colorMidpoint, "contour");
+    checkColorScale(spec.colorDomain, spec.colorMidpoint, "contour", spec.colorType);
     if (
       spec.strokeWidth !== undefined &&
       !(spec.strokeWidth >= 0 && Number.isFinite(spec.strokeWidth))
@@ -220,12 +230,16 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
     return this.table.numbers(this.spec.color as never);
   }
 
-  /** The least and greatest value of the field, over every row. */
+  /** The least and greatest value of the field (on a log ramp, above zero), over every row. */
   #valueExtent(): readonly [number, number] | undefined {
     const { version } = this.table;
     if (this.#extent?.version !== version) {
       const values = this.#values();
-      this.#extent = { version, extent: scanExtent(values, 0, values.length) };
+      const extent =
+        this.spec.colorType === "log"
+          ? positiveExtent(values)
+          : scanExtent(values, 0, values.length);
+      this.#extent = { version, extent };
     }
     return this.#extent.extent;
   }
@@ -244,6 +258,7 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
       const count = (given as number | undefined) ?? THRESHOLDS;
       const extent = this.#valueExtent();
       if (!extent) values = [];
+      else if (this.spec.colorType === "log") values = logLevels(extent, count, this.filled);
       else if (this.filled) {
         // A field of one value gets one band around it, of a width its magnitude can hold.
         const half = Math.max(0.5, Math.abs(extent[0]) * 1e-6);
@@ -285,7 +300,10 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
         return {
           key: seriesKey(key, `${lo}|${hi}`),
           label: `${f(lo)} – ${f(hi)}`,
-          color: scale?.color(lo / 2 + hi / 2) ?? theme.text,
+          // The band's middle on its ramp: on a log one, of the logarithms.
+          color:
+            scale?.color(scale.type === "log" ? Math.sqrt(lo) * Math.sqrt(hi) : lo / 2 + hi / 2) ??
+            theme.text,
           level: lo,
         };
       });
@@ -491,13 +509,16 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
   ): SequentialScale | undefined {
     const { spec } = this;
     const extent = this.#valueExtent();
-    const [lo, hi] = [shown?.min ?? extent?.[0], shown?.max ?? extent?.[1]];
+    // A log ramp spans values above zero: a display's bound at or below zero bounds nothing.
+    const bound = (end: number | undefined) =>
+      spec.colorType === "log" && !(end! > 0) ? undefined : end;
+    const [lo, hi] = [bound(shown?.min) ?? extent?.[0], bound(shown?.max) ?? extent?.[1]];
     const domain =
       spec.colorDomain ?? (lo === undefined || hi === undefined ? undefined : ([lo, hi] as const));
     if (!domain) return undefined;
     const fallback = spec.colorMidpoint === undefined ? theme.sequential : theme.diverging;
     const ramp = rampOf(spec.colors, fallback, paint, "contour colors");
-    return new SequentialScale(domain, ramp, spec.colorMidpoint);
+    return new SequentialScale(domain, ramp, spec.colorMidpoint, spec.colorType);
   }
 
   /** Contours are colored by value: the legend lists the bands, or the lines of the ramp. */
@@ -526,14 +547,17 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
       entries: series.map((s) => ({ label: s.label, glyph, r: 5, color: s.color })),
     });
     const scale = this.#colorScale(theme, paint, field);
+    const type = this.spec.colorType;
+    const levels = this.#levels();
     const colorbar: LegendPart["colorbar"] = this.filled
-      ? { kind: "steps", title, levels: this.#levels(), colors: series.map((s) => s.color), field }
+      ? { kind: "steps", title, levels, colors: series.map((s) => s.color), field, type }
       : scale &&
         rampLegend({
           stops: scale.legendStops(),
           domain: scale.domain,
           title,
           midpoint: scale.midpoint,
+          type,
           field,
         }).colorbar;
     return [{ ...key, colorbar }];
@@ -862,8 +886,11 @@ function sameInputs(a: readonly number[], b: readonly number[]): boolean {
   return a.length === b.length && a.every((value, i) => value === b[i]);
 }
 
-/** Given thresholds' values (a count is checked as a form), finite and increasing. */
-function checkThresholds(thresholds: unknown): void {
+/**
+ * Given thresholds' values (a count is checked as a form), finite and
+ * increasing; on a log ramp (`log`), above zero.
+ */
+function checkThresholds(thresholds: unknown, log: boolean): void {
   if (thresholds === undefined || typeof thresholds === "number") return;
   if (!Array.isArray(thresholds))
     throw new TypeError(
@@ -872,6 +899,10 @@ function checkThresholds(thresholds: unknown): void {
   thresholds.forEach((value, i) => {
     if (typeof value !== "number" || !Number.isFinite(value))
       throw new RangeError(`contour thresholds[${i}]: expected a finite number; received ${value}`);
+    if (log && !(value > 0))
+      throw new RangeError(
+        `contour thresholds[${i}]: a log ramp colors levels above zero; received ${value}; give levels above zero, or colorType: "linear"`,
+      );
     if (i > 0 && !(value > thresholds[i - 1]))
       throw new RangeError(
         `contour thresholds[${i}]: expected a value above ${thresholds[i - 1]}, the one before; received ${value}`,
@@ -895,6 +926,54 @@ function withoutParts(key: string, label: string, color: string): Series {
     length: 0,
     sorted: false,
   };
+}
+
+/**
+ * Thresholds for a log ramp over `extent`, values above zero, about
+ * `count` of them evenly apart in logarithms: round values in each decade
+ * (1, 2, 5; 1, 3; or 1), or every few decades; the lines strictly inside
+ * the extent (else `count` lines evenly apart in logarithms), or the
+ * bands' edges covering it, out to the decades around it (a value alone,
+ * the decades on each side). Lines within less than a decade take round
+ * values evenly apart, as on a linear ramp.
+ */
+function logLevels(
+  [lo, hi]: readonly [number, number],
+  count: number,
+  bands: boolean,
+): readonly number[] {
+  if (!bands && !(lo < hi)) return [];
+  // One value: bands a decade either side of it, widened in logarithms,
+  // which no extent overflows.
+  const widen = bands && !(lo < hi) ? 1 : 0;
+  const [from, to] = [Math.log10(lo) - widen, Math.log10(hi) + widen];
+  const inside = (level: number) => level > lo && level < hi;
+  const decades = to - from;
+  const lines = (levels: number[]) => {
+    const kept = levels.filter(inside);
+    if (kept.length > 0) return kept;
+    // No round value inside: lines evenly apart in logarithms.
+    for (let k = 1; k <= count; k++) kept.push(10 ** (from + (k * decades) / (count + 1)));
+    return kept.filter((level, k) => inside(level) && level !== kept[k - 1]);
+  };
+  if (!bands && decades < 1) return lines(linearTicks(lo, hi, count));
+  const each = count / Math.max(1, decades);
+  const steps = each >= 3 ? [1, 2, 5] : each >= 2 ? [1, 3] : [1];
+  const apart = each >= 1 ? 1 : Math.max(1, tickStep(0, decades, count));
+  // Decades `apart` apart, from the one at or below the extent to the one at or above it.
+  const [first, last] = [Math.floor(from / apart) * apart, Math.ceil(to / apart) * apart];
+  const levels: number[] = [];
+  for (let e = first; e <= last; e += apart)
+    for (const step of e < last ? steps : [1]) {
+      // Parsed, as the double nearest step × 10^e.
+      const level = Number(`${step}e${e}`);
+      if (level > 0 && level < Number.POSITIVE_INFINITY) levels.push(level);
+    }
+  if (!bands) return lines(levels);
+  // Round values past the doubles' ends leave the extent's own ends to cover it.
+  if (!(levels[0]! <= lo)) levels.unshift(lo);
+  if (!(levels.at(-1)! >= hi)) levels.push(hi);
+  return levels;
 }
 
 /** Whether `values` are finite and each above the one before. */
@@ -1464,6 +1543,7 @@ export function contour<S extends Schema>(
       "color",
       "variant",
       "colorMidpoint",
+      "colorType",
       "stroke",
       "strokeWidth",
       "fillOpacity",

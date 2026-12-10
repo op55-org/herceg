@@ -16,7 +16,7 @@ import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import type { ChartConfig } from "../model/model.ts";
 import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/color.ts";
 import type { PolygonGeometry, ShapeTransform } from "../scene/scene.ts";
-import type { Frozen, GeoShapeSpec } from "../spec/spec.ts";
+import type { ColorType, Frozen, GeoShapeSpec } from "../spec/spec.ts";
 import { type PaintReader, surface, type Theme } from "../theme.ts";
 import type { ItemKeyed } from "./encoding.ts";
 import { type GeoLayer, joinLayers, type MapFrame } from "./geo.ts";
@@ -43,6 +43,7 @@ import {
   painted,
   requireField,
 } from "./mark.ts";
+import { type MarkRows, positiveExtentAt, rowsOf } from "./rows.ts";
 import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
 
 export interface GeoShapeOptions<S extends Schema> extends ItemKeyed<S> {
@@ -66,6 +67,12 @@ export interface GeoShapeOptions<S extends Schema> extends ItemKeyed<S> {
   colorDomain?: readonly [number, number];
   /** The value at the ramp's middle, for diverging ramps. */
   colorMidpoint?: number;
+  /**
+   * How the ramp places values: in proportion ("linear", the default), or
+   * by their logarithm ("log"), which draws regions above zero only and by
+   * default spans their values.
+   */
+  colorType?: ColorType;
   /** The fill without `color`, and of regions without a value; the theme's grid color by default. */
   fill?: string;
   /** Default 1. */
@@ -123,6 +130,8 @@ export class GeoShapeMark implements GeoLayer {
   readonly field: string;
   /** How `color` colors regions: by number, by category, or not at all. */
   readonly #colorKind: FieldKind | undefined;
+  /** The table's rows as of its version, which keep the color's extent above zero. */
+  #rows: MarkRows | undefined;
 
   constructor(input: GeoShapeSpec, table: Table) {
     this.spec = frozen(input);
@@ -145,12 +154,18 @@ export class GeoShapeMark implements GeoLayer {
       requireField(table, spec.color, ["number", "category"], "geoshape color");
     this.#colorKind = spec.color === undefined ? undefined : table.kind(spec.color);
     const numeric = this.#colorKind === "number";
-    if (!numeric && (spec.colors || spec.colorDomain || spec.colorMidpoint !== undefined))
+    if (
+      !numeric &&
+      (spec.colors ||
+        spec.colorDomain ||
+        spec.colorMidpoint !== undefined ||
+        spec.colorType !== undefined)
+    )
       throw new Error(
-        "geoshape colors: colors, colorDomain, and colorMidpoint need a number color field; drop them",
+        "geoshape colors: colors, colorDomain, colorMidpoint, and colorType need a number color field; drop them",
       );
     if (Array.isArray(spec.colors)) checkRamp(spec.colors, "geoshape colors", true);
-    checkColorScale(spec.colorDomain, spec.colorMidpoint, "geoshape");
+    checkColorScale(spec.colorDomain, spec.colorMidpoint, "geoshape", spec.colorType);
     if (spec.fillOpacity !== undefined && !(spec.fillOpacity >= 0 && spec.fillOpacity <= 1))
       throw new RangeError(
         `geoshape fillOpacity: expected a number from 0 to 1; received ${spec.fillOpacity}`,
@@ -188,11 +203,18 @@ export class GeoShapeMark implements GeoLayer {
   #scale(theme: Theme, paint: PaintReader): SequentialScale | undefined {
     const { spec } = this;
     if (this.#colorKind !== "number") return undefined;
-    const domain = spec.colorDomain ?? this.table.extent(spec.color as never);
+    const domain = spec.colorDomain ?? this.#extent();
     if (!domain) return undefined;
     const fallback = spec.colorMidpoint === undefined ? theme.sequential : theme.diverging;
     const ramp = rampOf(spec.colors, fallback, paint, "geoshape colors");
-    return new SequentialScale(domain, ramp, spec.colorMidpoint);
+    return new SequentialScale(domain, ramp, spec.colorMidpoint, spec.colorType);
+  }
+
+  /** The extent of the color's values: on a log ramp, of those above zero. */
+  #extent(): readonly [number, number] | undefined {
+    if (this.spec.colorType !== "log") return this.table.extent(this.spec.color as never);
+    this.#rows = rowsOf(this.table, this.#rows);
+    return positiveExtentAt(this.#rows, this.spec.color!);
   }
 
   /** The categories of a category `color` that rows hold, in dictionary order. */
@@ -234,11 +256,11 @@ export class GeoShapeMark implements GeoLayer {
   ): [ColorRamp[], GlyphKey[]] {
     const scale = this.#scale(theme, paint);
     if (!scale) return [[], []];
-    const { domain, midpoint } = scale;
+    const { domain, midpoint, type } = scale;
     // Titled by its field's label, its values in its format.
     const field = fields?.of(this.table, this.spec.color!);
     const title = field?.label ?? this.spec.color!;
-    return [[{ stops: scale.legendStops(), domain, midpoint, title, field }], []];
+    return [[{ stops: scale.legendStops(), domain, midpoint, type, title, field }], []];
   }
 
   extent(into: GeoExtent, rows?: Uint32Array): void {
@@ -302,12 +324,16 @@ export class GeoShapeMark implements GeoLayer {
       : undefined;
     const drawn: Drawn = { rows: [], shapes: [], colorIndex: new Uint32Array(0), colors, move };
     const fills: number[] = [];
+    // A log ramp draws regions above zero, and those without a value only
+    // beside some: without a ramp it has none.
+    const log = values && spec.colorType === "log";
     // A facet panel's rows, or every row.
     const count = frame.rows?.length ?? codes.length;
     for (let at = 0; at < count; at++) {
       const row = frame.rows ? frame.rows[at]! : at;
       const g = codes[row]!;
       if (g < 0) continue;
+      if (log && (Number.isFinite(values[row]!) ? !(values[row]! > 0) : !ramp)) continue;
       if (projected) {
         const [x0, y0, x1, y1] = planeBoxOf(set, g, plan);
         const { k } = transform;
@@ -578,6 +604,7 @@ export function geoshape<S extends Schema>(
       "labelField",
       "color",
       "colorMidpoint",
+      "colorType",
       "fill",
       "fillOpacity",
       "stroke",

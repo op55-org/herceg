@@ -2954,6 +2954,14 @@ export interface GraphSpec {
 }
 
 /**
+ * How a color ramp places values (a mark's `colorType`): in proportion
+ * ("linear"), or by their base-10 logarithm ("log"), which colors values
+ * above zero only; a log ramp's `colorDomain` and `colorMidpoint` are above
+ * zero.
+ */
+export type ColorType = "linear" | "log";
+
+/**
  * Regions of a map: each row's shape from a geometry field, filled by
  * `color` (a number field on a continuous scale, or a category field with
  * a color per value) or with `fill`. Maps project every geo mark of a chart
@@ -2975,6 +2983,12 @@ export interface GeoShapeSpec extends RowTooltip, RowItems {
   colorDomain?: readonly [number, number];
   /** The value at the ramp's middle, for diverging schemes such as "rdbu". */
   colorMidpoint?: number;
+  /**
+   * How the ramp places values: in proportion ("linear", the default), or
+   * by their logarithm ("log"), which colors values above zero only and by
+   * default spans theirs. @default "linear"
+   */
+  colorType?: ColorType;
   /** The fill without `color`, and of regions without a value. */
   fill?: string;
   /** Default 1. @minimum 0 @maximum 1 @default 1 */
@@ -3038,6 +3052,12 @@ interface GeoPointStyleSpec extends RowTooltip, RowItems {
   colors?: readonly string[] | string;
   colorDomain?: readonly [number, number];
   colorMidpoint?: number;
+  /**
+   * How the ramp places values: in proportion ("linear", the default), or
+   * by their logarithm ("log"), which colors values above zero only and by
+   * default spans theirs. @default "linear"
+   */
+  colorType?: ColorType;
   fill?: string;
   /**
    * Default 0.8, so overlapping points and the regions under them show. @minimum 0 @maximum 1
@@ -3143,6 +3163,12 @@ export interface Histogram2DSpec extends Omit<MarkBase, "axis">, Legended {
   colorDomain?: readonly [number, number];
   /** The value at the ramp's middle, for diverging schemes. */
   colorMidpoint?: number;
+  /**
+   * How the ramp places values: in proportion ("linear", the default), or
+   * by their logarithm ("log"), which colors values above zero only and by
+   * default spans theirs. @default "linear"
+   */
+  colorType?: ColorType;
   /** What cells measure, in the legend and tooltips; the measure's name by default. */
   label?: string;
 }
@@ -3212,6 +3238,12 @@ interface PointStyleSpec extends SeriesBase, SeriesTooltip, RowItems {
   /** The value at the ramp's middle, for diverging schemes such as "rdbu". */
   colorMidpoint?: number;
   /**
+   * How the ramp places values: in proportion ("linear", the default), or
+   * by their logarithm ("log"), which colors values above zero only and by
+   * default spans theirs. @default "linear"
+   */
+  colorType?: ColorType;
+  /**
    * A shape's name ("circle", "square", "triangle", ...), or a category
    * field with a shape per value: `{ field }`, as herceg writes it (with
    * `scale` naming one of the chart's scales that maps values to shapes),
@@ -3275,6 +3307,12 @@ interface HeatmapBase extends Omit<MarkBase, "axis">, Legended, RowTooltip {
   /** The value at the ramp's middle, for diverging schemes such as "rdbu". */
   colorMidpoint?: number;
   /**
+   * How the ramp places values: in proportion ("linear", the default), or
+   * by their logarithm ("log"), which colors values above zero only and by
+   * default spans theirs. @default "linear"
+   */
+  colorType?: ColorType;
+  /**
    * How rows sharing a cell combine into its value: "last" (the default),
    * the last of them with a value, or their "mean", "sum", "min", or
    * "max". Cells keep their values at every zoom. @default "last"
@@ -3311,8 +3349,10 @@ export interface ContourSpec extends Omit<MarkBase, "axis" | keyof SelectionLook
   color: Field;
   /**
    * About how many round thresholds across the field's values (10 by
-   * default; for bands, round edges covering them), or the thresholds,
-   * finite and increasing (for bands, at least two). @integer @minimum 1 @maximum 1000
+   * default; for bands, round edges covering them; with colorType "log",
+   * evenly apart in their logarithms across those above zero), or the
+   * thresholds, finite and increasing (for bands, at least two; with
+   * colorType "log", above zero). @integer @minimum 1 @maximum 1000
    * @minItems 1 @maxItems 1000
    */
   thresholds?: number | readonly number[];
@@ -3327,6 +3367,12 @@ export interface ContourSpec extends Omit<MarkBase, "axis" | keyof SelectionLook
   colorDomain?: readonly [number, number];
   /** The value at the ramp's middle, for diverging schemes. */
   colorMidpoint?: number;
+  /**
+   * How the ramp places values: in proportion ("linear", the default), or
+   * by their logarithm ("log"), which colors values above zero only and by
+   * default spans theirs. @default "linear"
+   */
+  colorType?: ColorType;
   /** One color for every line, instead of its value's on the ramp. Lines only. */
   stroke?: string;
   /** Line width in pixels; the theme's by default. Lines only. @minimum 0 */
@@ -3445,6 +3491,12 @@ export interface Point3DSpec extends RowTooltip, RowItems {
   colors?: readonly string[] | string;
   colorDomain?: readonly [number, number];
   colorMidpoint?: number;
+  /**
+   * How the ramp places values: in proportion ("linear", the default), or
+   * by their logarithm ("log"), which colors values above zero only and by
+   * default spans theirs. @default "linear"
+   */
+  colorType?: ColorType;
   fill?: string;
   /** Default 1. @minimum 0 @maximum 1 @default 1 */
   fillOpacity?: number;
@@ -3499,6 +3551,12 @@ export interface SurfaceSpec extends RowTooltip {
   colors?: readonly string[] | string;
   colorDomain?: readonly [number, number];
   colorMidpoint?: number;
+  /**
+   * How the ramp places values: in proportion ("linear", the default), or
+   * by their logarithm ("log"), which colors values above zero only and by
+   * default spans theirs. @default "linear"
+   */
+  colorType?: ColorType;
   /** Default 1. @minimum 0 @maximum 1 @default 1 */
   fillOpacity?: number;
   /**

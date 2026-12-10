@@ -108,7 +108,8 @@ instead ([Channel scales](marks.md#channel-scales)).
 
 ## Continuous color
 
-Heatmaps, 2D histograms, contours, and points with a number or time
+Heatmaps, 2D histograms, contours, points, map regions and points, 3D
+points, and surfaces with a number (or for heatmaps and points, time)
 `color` map values through a continuous scale.
 
 ```ts
@@ -127,6 +128,34 @@ hg.scatter(stations, x="lon", y="lat", color="anomaly", colors="rdbu", color_mid
 | `colors` | A ramp of `#rgb` or `#rrggbb` colors, low to high, or a named scheme. Default: the theme's `sequential` (or `diverging` with a midpoint). |
 | `colorDomain` | The values at the ramp's ends; others are clamped. |
 | `colorMidpoint` | The value at the ramp's middle color, each side on its own half. A midpoint outside the data widens the scale; with `colorDomain`, it must lie inside. |
+| `colorType` | `"linear"` (default), or `"log"`: values placed by their logarithm, for values spanning decades. |
+
+A log ramp colors values above zero only. On `[1, 100]`, 10 takes the
+ramp's middle color, in every renderer and export, and a colorbar ticks
+and labels it as a log axis does.
+
+```ts
+heatmap(requests, { x: "hour", y: "route", color: "count", colorType: "log" });
+```
+
+```python
+hg.Chart(requests).heatmap(x="hour", y="route", color="count", color_type="log")
+```
+
+- **What it spans.** By default, the values above zero; with
+  `reduce: "sum"` or `"mean"`, the cells' values above zero. A 2D
+  histogram's ramp runs from its emptiest cell to its fullest.
+- **Zero and below.** Cells, points, and regions at or below zero get no
+  paint and no tooltip. Heatmaps and points count them in [what the chart
+  leaves out](data.md#what-charts-leave-out) as `non-positive-log`. A
+  heatmap tests each cell's value after `reduce`: rows summing to -3 are
+  left out; rows summing to 3 are colored. With no value above zero and
+  no `colorDomain`, the mark draws nothing and shows no ramp; a given
+  domain keeps its ramp.
+- **Refusals.** `colorDomain`, `colorMidpoint`, and a contour's
+  `thresholds` at or below zero are refused, as is a log ramp of a time
+  field. A contour's automatic thresholds are round values evenly apart
+  in their logarithms.
 
 | Schemes | |
 | --- | --- |
@@ -170,7 +199,8 @@ hg.Chart(latency, fields=fields).bar(x="service", y="p99", encode=hg.Encodings(c
   `fill`, `stroke`) of a number field with no `scale`; such a field without
   display colors is refused.
 - Points and heatmaps colored by a number field take them in place of
-  their ramp unless they give `colors`, `colorDomain`, or `colorMidpoint`.
+  their ramp unless they give `colors`, `colorDomain`, `colorMidpoint`, or
+  `colorType`.
 - Series and bars colored by a category field take mapping colors where no
   [declared scale](#scales-of-categories) colors it; a declared scale's
   colors win whole.

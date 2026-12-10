@@ -127,6 +127,7 @@ interface HistogramStyle<S extends Schema> extends SelectionLooks {
   colors?: never;
   colorDomain?: never;
   colorMidpoint?: never;
+  colorType?: never;
 }
 
 /**
@@ -1420,6 +1421,7 @@ export function histogram<S extends Schema>(
         "weight",
         "normalize",
         "colorMidpoint",
+        "colorType",
         "label",
         "legend",
         "facet",

@@ -22,7 +22,7 @@ import {
 } from "../scale/color.ts";
 import { linearTicks } from "../scale/ticks.ts";
 import type { PointGeometry } from "../scene/scene.ts";
-import type { Frozen, GeoPointSpec } from "../spec/spec.ts";
+import type { ColorType, Frozen, GeoPointSpec } from "../spec/spec.ts";
 import { type PaintReader, surface, type Theme } from "../theme.ts";
 import { pointColor } from "./colored.ts";
 import type { CssColor, ItemKeyed } from "./encoding.ts";
@@ -52,6 +52,7 @@ import {
   painted,
   requireField,
 } from "./mark.ts";
+import { type MarkRows, positiveExtentAt, rowsOf } from "./rows.ts";
 import { rowsByCode } from "./series.ts";
 import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
 
@@ -96,6 +97,12 @@ interface GeoPointStyle<S extends Schema> extends ItemKeyed<S> {
   colors?: readonly string[];
   colorDomain?: readonly [number, number];
   colorMidpoint?: number;
+  /**
+   * How the ramp places values: in proportion ("linear", the default), or
+   * by their logarithm ("log"), which draws points above zero only and by
+   * default spans their values.
+   */
+  colorType?: ColorType;
   fill?: string;
   /** Default 0.8, so overlapping points and the regions under them show. */
   fillOpacity?: number;
@@ -154,6 +161,8 @@ export class GeoPointMark implements GeoLayer {
   readonly #sizeField: string | undefined;
   /** A number `color`, colored on a continuous scale. */
   readonly #toneField: string | undefined;
+  /** The table's rows as of its version, which keep the color's extent above zero. */
+  #rows: MarkRows | undefined;
   /** The fill of every point: `fill`, or a color `color` gives. */
   readonly #fill: string | undefined;
   /** The radius of every point, or with a `size` field the largest. */
@@ -185,7 +194,7 @@ export class GeoPointMark implements GeoLayer {
     this.#toneField = color.tone;
     this.#fill = color.fill;
     if (Array.isArray(spec.colors)) checkRamp(spec.colors, "geopoint colors", true);
-    checkColorScale(spec.colorDomain, spec.colorMidpoint, "geopoint");
+    checkColorScale(spec.colorDomain, spec.colorMidpoint, "geopoint", spec.colorType);
     const range = spec.radiusRange ?? RADIUS_RANGE;
     if (!(range[0] >= 0 && range[1] > range[0] && Number.isFinite(range[1])))
       throw new RangeError(
@@ -252,11 +261,18 @@ export class GeoPointMark implements GeoLayer {
   #scale(theme: Theme, paint: PaintReader): SequentialScale | undefined {
     const { spec } = this;
     if (this.#toneField === undefined) return undefined;
-    const domain = spec.colorDomain ?? this.table.extent(this.#toneField as never);
+    const domain = spec.colorDomain ?? this.#extent(this.#toneField);
     if (!domain) return undefined;
     const fallback = spec.colorMidpoint === undefined ? theme.sequential : theme.diverging;
     const ramp = rampOf(spec.colors, fallback, paint, "geopoint colors");
-    return new SequentialScale(domain, ramp, spec.colorMidpoint);
+    return new SequentialScale(domain, ramp, spec.colorMidpoint, spec.colorType);
+  }
+
+  /** The extent of the color's values: on a log ramp, of those above zero. */
+  #extent(field: string): readonly [number, number] | undefined {
+    if (this.spec.colorType !== "log") return this.table.extent(field as never);
+    this.#rows = rowsOf(this.table, this.#rows);
+    return positiveExtentAt(this.#rows, field);
   }
 
   /** The sets of points: one per category of `series` that rows hold, or one. */
@@ -315,10 +331,10 @@ export class GeoPointMark implements GeoLayer {
       name === undefined ? undefined : fields?.of(this.table, name);
     const scale = this.#scale(theme, paint);
     if (scale) {
-      const { domain, midpoint } = scale;
+      const { domain, midpoint, type } = scale;
       const field = of(this.#toneField);
       const title = field?.label ?? this.spec.color!;
-      ramps.push({ stops: scale.legendStops(), domain, midpoint, title, field });
+      ramps.push({ stops: scale.legendStops(), domain, midpoint, type, title, field });
     }
     const field = this.#sizeField;
     const extent = field !== undefined && this.table.extent(field as never);
@@ -769,6 +785,7 @@ export function geopoint<S extends Schema>(
       "size",
       "color",
       "colorMidpoint",
+      "colorType",
       "fill",
       "fillOpacity",
       "stroke",

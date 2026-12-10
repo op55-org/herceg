@@ -1,7 +1,7 @@
 // Colorbars: a color scale's colors along its values, standing beside the
 // plots (low values at the bottom) or lying above or below them (low at
-// the left), with ticks as an axis plans them over the scale's domain and
-// a title. A ramp is drawn as the scale colors values, its middle color at
+// the left), with ticks as an axis plans them over the scale's domain (a
+// log axis, for a log ramp) and a title. A ramp is drawn as the scale colors values, its middle color at
 // a diverging scale's midpoint; a contour's bands as boxes between their
 // levels.
 
@@ -130,10 +130,12 @@ export function measureColorbar(
   };
   // A ramp of a field's values is written in its display's format, unless
   // the colorbar has one: a time field's as times, in the zone it writes in.
+  // A log ramp's ticks are a log axis' (log ramps color no times).
   const field = scale.kind === "ramp" ? scale.ramp.field : scale.field;
   const time = field?.kind === "time";
+  const log = (scale.kind === "ramp" ? scale.ramp.type : scale.type) === "log";
   const context: AxisContext = {
-    type: time ? "time" : "linear",
+    type: log ? "log" : time ? "time" : "linear",
     spec: undefined,
     zone: time ? field.zone : "UTC",
     locale: text.locale,

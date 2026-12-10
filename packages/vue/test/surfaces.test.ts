@@ -12,12 +12,24 @@ import {
   sameDrawing,
   specChart,
 } from "../../herceg/test/helpers/surfaces.ts";
-import { Area, Bar, Chart, Line, Point, Point3D, Region, Rule, Text } from "../src/index.ts";
+import {
+  Area,
+  Bar,
+  Chart,
+  Heatmap,
+  Line,
+  Point,
+  Point3D,
+  Region,
+  Rule,
+  Text,
+} from "../src/index.ts";
 
 /** Vue's mark components, by the mark type of the spec. */
 const COMPONENTS: Record<string, Component> = {
   area: Area,
   bar: Bar,
+  heatmap: Heatmap,
   line: Line,
   point: Point,
   point3d: Point3D,

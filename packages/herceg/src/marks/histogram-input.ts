@@ -15,7 +15,7 @@ const BARS_ONLY = [
 ] as const;
 
 /** Options of 2D histograms' color scale. */
-const CELLS_ONLY = ["colors", "colorDomain", "colorMidpoint"] as const;
+const CELLS_ONLY = ["colors", "colorDomain", "colorMidpoint", "colorType"] as const;
 
 const NORMALIZE = ["count", "frequency", "probability", "percent", "density"];
 

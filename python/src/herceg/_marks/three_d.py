@@ -9,8 +9,10 @@ from .._encoding import fraction_option, pixels_option
 from .._errors import ChartError, shown
 from .common import (
     _NUMERIC,
+    ColorType,
     _check_method_options,
     _check_size,
+    _color_type,
     _colors,
     _finite,
     _midpoint,
@@ -38,6 +40,7 @@ def point_3d(
     colors: str | Sequence[str] | None = None,
     color_domain: tuple[float, float] | None = None,
     color_midpoint: float | None = None,
+    color_type: ColorType | None = None,
     fill: str | None = None,
     fill_opacity: float | None = None,
     label: str | None = None,
@@ -53,7 +56,8 @@ def point_3d(
     colors points by a numeric column (or a category column, which names
     the series too unless ``series`` is given or ``False``, as
     ``Chart.point``'s) or is a CSS color for every point (``fill`` wins
-    over it), and ``label_field`` names a
+    over it); ``color_type="log"`` places a numeric color by its logarithm,
+    which draws points above zero only. ``label_field`` names a
     category column labeling each point in tooltips. ``radius`` is the
     radius in pixels (3.5 by default). 3D marks share their chart or subplot, its
     box, and its ``camera``.
@@ -90,6 +94,7 @@ def point_3d(
         "point_3d",
         ("number",),
         f"give fill={color!r} for the color, or rename the column",
+        color_type=color_type,
     )
     _check_size(radius, None, "point_3d")
     if fill_opacity is not None and not (_finite(fill_opacity) and 0 <= fill_opacity <= 1):
@@ -109,6 +114,7 @@ def point_3d(
             "colors": _colors(colors, "point_3d colors"),
             "colorDomain": _range(color_domain, "point_3d color_domain"),
             "colorMidpoint": _midpoint(color_midpoint, color_domain, "point_3d"),
+            "colorType": _color_type(color_type, color_domain, color_midpoint, "point_3d"),
             "fill": fill,
             "fillOpacity": fraction_option(fill_opacity, "point_3d fill_opacity"),
             "label": label,
@@ -191,6 +197,7 @@ def surface(
     colors: str | Sequence[str] | None = None,
     color_domain: tuple[float, float] | None = None,
     color_midpoint: float | None = None,
+    color_type: ColorType | None = None,
     fill_opacity: float | None = None,
     shading: bool | None = None,
     wireframe: bool | None = None,
@@ -209,8 +216,9 @@ def surface(
     (positions 0, 1, 2, ... by default), sent as a matrix (``hg.matrix``)
     of columns ``"x"``, ``"y"``, and ``"z"``.
 
-    The surface is colored by height, or by a numeric ``color`` column,
-    and shaded by how it faces a light (``shading=False`` keeps colors as
+    The surface is colored by height, or by a numeric ``color`` column
+    (with ``color_type="log"``, by its logarithm, leaving out cells at or
+    below zero), and shaded by how it faces a light (``shading=False`` keeps colors as
     the legend shows them); ``wireframe=True`` draws its grid lines.
     ``tooltip=hg.Tooltip(fields=[...])`` shows more of a grid point's row.
     """
@@ -252,6 +260,7 @@ def surface(
             "colors": _colors(colors, "surface colors"),
             "colorDomain": _range(color_domain, "surface color_domain"),
             "colorMidpoint": _midpoint(color_midpoint, color_domain, "surface"),
+            "colorType": _color_type(color_type, color_domain, color_midpoint, "surface"),
             "fillOpacity": fraction_option(fill_opacity, "surface fill_opacity"),
             "shading": shading,
             "wireframe": wireframe,

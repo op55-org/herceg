@@ -23,7 +23,7 @@ import { TIME_UNIT_MS, type TimeUnit } from "../scale/time.ts";
 import type { Geometry, Rect } from "../scene/scene.ts";
 import type { NameSpec } from "../spec/encoding.ts";
 import { ChartError } from "../spec/errors.ts";
-import type { AnyTooltipSpec, Clip, Frozen } from "../spec/spec.ts";
+import type { AnyTooltipSpec, Clip, ColorType, Frozen } from "../spec/spec.ts";
 import type { ItemReference, SeriesPair, SeriesReference } from "../spec/state.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import type { AtThresholds } from "./annotation.ts";
@@ -467,6 +467,8 @@ export interface ColorRamp {
   title: string;
   /** The value at the ramp's middle, for diverging ramps. */
   midpoint?: number | undefined;
+  /** How it places values; "linear" when undefined. */
+  type?: ColorType | undefined;
   /** The display of the field it colors by, which writes its values, where the chart's `fields` give one. */
   field?: ShownField | undefined;
 }
@@ -780,6 +782,8 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
   readonly along?: "x" | "y";
   /** Number fields of its table a row needs a value of to be drawn, besides its place and value (a point's size). */
   readonly requires?: readonly string[] | undefined;
+  /** A number field of `requires` a row needs a value above zero of to be drawn: a log ramp's color. */
+  readonly positive?: string | undefined;
   /**
    * For marks whose series summarize rows or draw them other than
    * `readRows` reads them (bins, boxes, cells, candles): counts into

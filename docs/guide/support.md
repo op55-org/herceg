@@ -83,6 +83,12 @@ the generated [capability matrix](../capabilities.md).
   legend). Sankey nodes take a declared `scales.color` by name but list no
   legend entries; candlesticks color by rise and fall.
   [Styling](styling.md#colors-follow-what-series-stand-for)
+- **Color ramps.** Heatmaps (calendars too), 2D histograms, contours,
+  points, map regions and points, 3D points, and surfaces colored by a
+  number take `colors`, `colorDomain`, `colorMidpoint`, and
+  `colorType: "log"`; a log ramp draws what is above zero, and heatmaps
+  and points count the rest as omissions.
+  [Styling](styling.md#continuous-color)
 - **Tooltip and keyboard.** Summaries on log axes have no stop for groups
   whose median is not positive; annotations are read in the chart's
   summary; custom marks through their series. Charts of items alone refuse

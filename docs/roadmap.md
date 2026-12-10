@@ -80,8 +80,7 @@ The long-term target covers the major chart families. Not yet available:
   their links; next are links of fields holding whole URLs, and axes
   agreeing on their fields per subplot rather than over the chart.
 - Animation of categories that come and go.
-- More than one axis per side, log color scales, legend scrolling, and
-  colorbar handles.
+- More than one axis per side, legend scrolling, and colorbar handles.
 - Grapheme-aware shortening of long labels.
 
 ## Grids

@@ -6,7 +6,7 @@
 
 import type { NumericArray } from "../data/column.ts";
 import type { MarkRows, RowView } from "../data/row-view.ts";
-import type { Schema, Table } from "../data/table.ts";
+import { positiveExtent, type Schema, type Table } from "../data/table.ts";
 
 export type { MarkRows } from "../data/row-view.ts";
 
@@ -65,6 +65,27 @@ export function extentAt(rows: MarkRows, field: string): Extent {
   const extent: Extent = min <= max ? [min, max] : undefined;
   known.set(field, extent);
   return extent;
+}
+
+/** Extents of some rows' fields' values above zero, kept while the rows are unchanged. */
+const positives = new WeakMap<MarkRows, Map<string, Extent>>();
+
+/**
+ * The least and greatest finite value above zero of a number field at the
+ * rows, which a log scale spans: their extent where that is above zero
+ * already, else read once and kept with the rows.
+ */
+export function positiveExtentAt(rows: MarkRows, field: string): Extent {
+  const extent = extentAt(rows, field);
+  if (!extent || extent[0] > 0) return extent;
+  let known = positives.get(rows);
+  if (!known) {
+    known = new Map();
+    positives.set(rows, known);
+  }
+  if (!known.has(field))
+    known.set(field, positiveExtent(rows.table.numbers(field as never), rows.positions));
+  return known.get(field);
 }
 
 /**

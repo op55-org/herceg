@@ -39,6 +39,9 @@ Dash = Sequence[float] | Literal["-", "--", ":", "-."]
 # What a mark's drawing is cut to: its plot, the whole chart, or nothing.
 Clip = Literal["plot", "chart", False]
 
+#: How a color ramp places values: in proportion, or by their logarithm.
+ColorType = Literal["linear", "log"]
+
 _NUMERIC = ("number", "time")
 # Columns a label part writes: numbers, times, and categories.
 _ANY = ("category", "number", "time")
@@ -369,6 +372,34 @@ def _midpoint(
             f"received {midpoint!r}"
         )
     return float(midpoint)
+
+
+def _color_type(
+    color_type: Any,
+    domain: tuple[float, float] | None,
+    midpoint: float | None,
+    role: str,
+) -> str | None:
+    """A ramp's ``color_type``: on a log ramp, which colors values above zero
+    only, the domain and the midpoint above zero."""
+    if color_type is None:
+        return None
+    if color_type not in ("linear", "log"):
+        raise ChartError(
+            f'{role} color_type: expected "linear" or "log"; received {shown(color_type)}'
+        )
+    if color_type == "log":
+        if domain is not None and not domain[0] > 0:
+            raise ChartError(
+                f"{role} color_domain: a log ramp colors values above zero; received "
+                f'{shown(domain)}; give a domain above zero, or color_type="linear"'
+            )
+        if midpoint is not None and not midpoint > 0:
+            raise ChartError(
+                f"{role} color_midpoint: a log ramp's midpoint is above zero; received "
+                f'{shown(midpoint)}; give one above zero, or color_type="linear"'
+            )
+    return str(color_type)
 
 
 def _finite(value: Any) -> bool:

@@ -427,7 +427,8 @@ const LOOKUPS = 32;
  * `position`, as `frame` draws them, or undefined when there is none; a
  * negative position asks for the top left cell. Infinite steps jump to the
  * row's (or column's) far end. On band axes holding only some of the
- * chart's bands, `places` say where the index's bands are drawn.
+ * chart's bands, `places` say where the index's bands are drawn. With
+ * `stops`, only the cells it accepts (those drawn) are stepped to.
  */
 export function stepCell(
   index: CellIndex,
@@ -436,6 +437,7 @@ export function stepCell(
   rows: number,
   frame: { x: PositionScale; y: PositionScale },
   places: { x?: BandPlaces | undefined; y?: BandPlaces | undefined } = {},
+  stops?: (position: number) => boolean,
 ): number | undefined {
   const { x: xPlaces, y: yPlaces } = places;
   const xs = index.x;
@@ -455,9 +457,14 @@ export function stepCell(
   };
   if (position < 0) {
     // Entering the grid: its top left cell, which places, kept in the
-    // chart's order, leave where the index has it.
+    // chart's order, leave where the index has it; else the first stop in
+    // reading order, top row first, left to right.
     const cell = index.corner(up > 0, right < 0);
-    return cell < 0 ? undefined : cell;
+    if (cell < 0 || !stops || stops(cell)) return cell < 0 ? undefined : cell;
+    index.forEachCell((cb, rb, k) => {
+      if (stops(k)) consider(k, -placeOf(yPlaces, rb) * up, placeOf(xPlaces, cb) * right);
+    });
+    return best < 0 ? undefined : best;
   }
   const along = columns !== 0;
   const steps = Math.abs(along ? columns : rows);
@@ -469,17 +476,18 @@ export function stepCell(
   if (steps !== Number.POSITIVE_INFINITY) {
     if (along) {
       const near = index.beside(xs[row]!, ys[row]!, ahead > 0);
-      if (near >= 0) return near;
+      if (near >= 0 && (!stops || stops(near))) return near;
     } else {
       for (let j = 1; j <= LOOKUPS && line + j * ahead >= 0; j++) {
         const band = bandOf(yPlaces, line + j * ahead);
         if (band < 0) break;
         const near = index.find(xs[row]!, band);
-        if (near >= 0) return near;
+        if (near >= 0 && (!stops || stops(near))) return near;
       }
     }
   }
   index.forEachCell((cb, rb, k) => {
+    if (stops && !stops(k)) return;
     const c = placeOf(xPlaces, cb);
     const r = placeOf(yPlaces, rb);
     const offset = (along ? c - column : r - line) * ahead;

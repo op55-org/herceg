@@ -4208,6 +4208,171 @@
       "message": "colors the series of several y fields split by a series field by a part of them; give both, or another color",
       "python": "colors the series of several y columns split by a series column by a part of them; give both, or another color",
       "stage": "load"
+    },
+    {
+      "contract": "color.log",
+      "name": "cells colored on a log ramp",
+      "spec": {
+        "marks": [
+          {
+            "type": "heatmap",
+            "x": "t",
+            "y": "region",
+            "color": "v",
+            "colorType": "log"
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "heatmap",
+            "args": {
+              "x": "t",
+              "y": "region",
+              "color": "v",
+              "color_type": "log"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "contract": "color.log.points",
+      "name": "points colored on a log ramp",
+      "spec": {
+        "marks": [
+          {
+            "type": "point",
+            "x": "t",
+            "y": "v",
+            "color": "w",
+            "colorType": "log",
+            "colorDomain": [1, 4]
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "point",
+            "args": {
+              "x": "t",
+              "y": "v",
+              "color": "w",
+              "color_type": "log",
+              "color_domain": [1, 4]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "contract": "color.log.domain",
+      "name": "a log ramp's domain reaching zero",
+      "spec": {
+        "marks": [
+          {
+            "type": "heatmap",
+            "x": "t",
+            "y": "region",
+            "color": "v",
+            "colorType": "log",
+            "colorDomain": [0, 4]
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "heatmap",
+            "args": {
+              "x": "t",
+              "y": "region",
+              "color": "v",
+              "color_type": "log",
+              "color_domain": [0, 4]
+            }
+          }
+        ]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "marks[0].colorDomain",
+      "python_path": "marks[0].color_domain",
+      "message": "colorDomain: a log ramp colors values above zero",
+      "python": "color_domain: a log ramp colors values above zero"
+    },
+    {
+      "contract": "color.log.midpoint",
+      "name": "a log ramp's midpoint at zero",
+      "spec": {
+        "marks": [
+          {
+            "type": "point",
+            "x": "t",
+            "y": "v",
+            "color": "w",
+            "colorType": "log",
+            "colorMidpoint": 0
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "point",
+            "args": {
+              "x": "t",
+              "y": "v",
+              "color": "w",
+              "color_type": "log",
+              "color_midpoint": 0
+            }
+          }
+        ]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "marks[0].colorMidpoint",
+      "python_path": "marks[0].color_midpoint",
+      "message": "colorMidpoint: a log ramp's midpoint is above zero",
+      "python": "color_midpoint: a log ramp's midpoint is above zero"
+    },
+    {
+      "contract": "color.log.thresholds",
+      "name": "a contour's level at zero on a log ramp",
+      "spec": {
+        "marks": [
+          {
+            "type": "contour",
+            "x": "t",
+            "y": "v",
+            "color": "w",
+            "colorType": "log",
+            "thresholds": [0, 2]
+          }
+        ]
+      },
+      "builder": {
+        "calls": [
+          {
+            "method": "contour",
+            "args": {
+              "x": "t",
+              "y": "v",
+              "color": "w",
+              "color_type": "log",
+              "thresholds": [0, 2]
+            }
+          }
+        ]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "marks[0].thresholds[0]",
+      "message": "thresholds[0]: a log ramp colors levels above zero",
+      "python": "thresholds[0]: a log ramp colors levels above zero"
     }
   ],
   "exports": [

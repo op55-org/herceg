@@ -2690,6 +2690,65 @@ describe("capabilities: dragging", () => {
   });
 });
 
+describe("capabilities: color ramps", () => {
+  const regions = fromGeoJSON({
+    type: "FeatureCollection",
+    features: [0, 20].map((x, i) => ({
+      type: "Feature" as const,
+      properties: { v: [0, 10][i] },
+      geometry: {
+        type: "Polygon" as const,
+        coordinates: [
+          [
+            [x, 0],
+            [x + 10, 0],
+            [x + 10, 10],
+            [x, 10],
+            [x, 0],
+          ],
+        ],
+      },
+    })),
+  });
+  const log = { colorType: "log" } as const;
+  it.each([
+    ["heatmap", () => heatmap(samples, { x: "category", y: "group", color: "low", ...log })],
+    ["2D histogram", () => histogram(samples, { x: "x", y: "y", ...log })],
+    ["point", () => point(samples, { x: "x", y: "y", color: "low", ...log })],
+    ["geoshape", () => geoshape(regions, { color: "v", ...log })],
+    ["geopoint", () => geopoint(samples, { longitude: "x", latitude: "y", color: "y", ...log })],
+    ["point3d", () => point3d(spatial, { x: "x", y: "y", z: "z", color: "z", ...log })],
+    ["surface", () => surface(grid, { x: "x", y: "y", z: "z", ...log })],
+  ])("%s takes a log ramp, spanning its values above zero", (_, make) => {
+    const model = new ChartModel(
+      { locale: "en-US", timeZone: "UTC", marks: [make()] },
+      undefined,
+      staticCompilers(),
+    );
+    model.setSize(600, 400, 1);
+    const scene = model.scene(estimateText);
+    const ramp = guidesOf(scene, "ramp")[0];
+    expect(Number(ramp?.low.text)).toBeGreaterThan(0);
+  });
+
+  it("contour levels a log ramp places lie above zero", () => {
+    const { scene } = build({ marks: [contour(field, { x: "x", y: "y", color: "z", ...log })] });
+    const key = guidesOf(scene, "key")[0]!;
+    const levels = key.items.flatMap((item) => (item.type === "text" ? [Number(item.text)] : []));
+    expect(levels.filter(Number.isFinite).every((level) => level > 0)).toBe(true);
+  });
+
+  it("refuses a log ramp on a histogram's bars, which color by series", () => {
+    const spec = {
+      data: { d: { columns: { x: [1, 2, 3] } } },
+      marks: [{ type: "histogram", data: "d", x: "x", colorType: "log" }],
+    };
+    expect(() => loadSpec(spec as never)).toThrow(
+      "histogram colorType: colors the cells of 2D histograms of x and y; bars take fill",
+    );
+  });
+});
+
 describe("capabilities: what marks leave out", () => {
   // Marks that count nothing they leave out say so; the others count.
   const uncounted = new Set(["histogram", "boxplot", "boxen", "violin", "histogram 2d"]);

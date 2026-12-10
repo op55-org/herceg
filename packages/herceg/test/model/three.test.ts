@@ -226,7 +226,7 @@ describe("3D scatter", () => {
       code: "invalid-option",
       path: "colorDomain",
       message:
-        "point3d colorDomain: a ramp colors a number field; drop colors, colorDomain, and colorMidpoint",
+        "point3d colorDomain: a ramp colors a number field; drop colors, colorDomain, colorMidpoint, and colorType",
     });
     // Where the page can tell colors, a name that is neither or both is refused.
     const page = globalThis as { CSS?: unknown };
