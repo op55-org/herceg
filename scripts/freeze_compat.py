@@ -30,10 +30,14 @@ SCHEMA = json.loads((ROOT / "packages/herceg/spec.schema.json").read_text())
 
 
 def built(value: Any) -> Any:
-    """``value`` with each ``{"hg": name, "args": ...}`` made into herceg's ``name``."""
+    """``value`` with each ``{"hg": name, "args": ...}`` made into herceg's ``name``,
+    and each ``{"dict": [[key, value], ...]}`` into a dict of those entries, as
+    python/tests/test_contracts.py builds them."""
     if isinstance(value, dict):
         if "hg" in value:
             return getattr(hg, value["hg"])(**built(value["args"]))
+        if "dict" in value:
+            return {built(key): built(item) for key, item in value["dict"]}
         return {key: built(item) for key, item in value.items()}
     if isinstance(value, list):
         return [built(item) for item in value]

@@ -83,7 +83,7 @@ violin, and layout-mark performance has not been compared.
 | Python | First-party: one-call helpers and a chainable `hg.Chart` for pandas, Polars, PyArrow, and NumPy; columns travel as binary buffers. Notebooks, HTML, SVG, PNG, JPEG, WebP, PDF, live widgets, Streamlit (returning selections, clicks, and rows), and web pages. | Community `pyecharts`; community `streamlit-echarts` for Streamlit. | None. | None. | First-class Plotly Python and Plotly Express; Streamlit's built-in `st.plotly_chart` returns point, box, and lasso selections. |
 | Statistical charts | `herceg.express`: Seaborn-named functions computing statistics in NumPy (bootstrap intervals matching Seaborn's for a seed; polynomial, logistic, robust, and lowess fits; densities; letter values; clustering) and drawing interactive charts; `hx.recompute` reuses unchanged groups' work. | Documented. The `ecStat` extension (regression, histogram, clustering) and dataset transforms; no Seaborn-like API. | None. | None (community plugins for box plots and others). | Documented. Plotly Express: `histogram` with marginals, `ecdf`, `box`, `violin`, `strip`, `density_heatmap` and `density_contour`, OLS and lowess `trendline`s (statsmodels), and `scatter_matrix`; figure factory dendrograms. No bootstrap intervals or clustermap. |
 | Notebooks | Static output works offline in an isolated frame. Live widgets (anywidget) take appends, replacements, and option changes as binary messages and report brushes, views, hovers, clicks, row selections, drills, and node moves to Python callbacks. | Community `pyecharts` renders notebook HTML; no first-party widget. | None. | None. | Documented. `fig.show()` in notebooks and `go.FigureWidget` (anywidget-based since Plotly.py 6), which updates traces from Python and calls Python on click, hover, and selection. |
-| Web pages | `herceg.web`: pages load the engine once (193 KiB gzip in two files with the series and annotation marks, other marks by family as charts need them; cached immutably) and each chart is a fragment, or a route returning a binary payload; strict CSP; DOM events to the page; a Flask helper. Ten 200-point fragments are 49 KB of HTML (`to_html`: 17 MB). | Documented. A JavaScript library: a page loads it once and calls `echarts.init(element).setOption(options)` per chart in its own script; `renderToSVGString` renders on a server. Community `pyecharts` writes chart HTML, also for Flask and Django templates, loading ECharts from a CDN; no binary data path or DOM events beyond its JavaScript API. | A JavaScript library for an application's own pages; no server-side format or Python helper. | A JavaScript library: a page loads it once and creates each chart in script; no server-side format or Python helper. | Documented. `to_html(include_plotlyjs="cdn", full_html=False)` writes a `<div>` and an inline script per chart, data inline (a strict CSP needs a nonce added by hand); events in page scripts. Dash is a framework of its own with Python callbacks. |
+| Web pages | `herceg.web`: pages load the engine once (203 KiB gzip in two files with the series and annotation marks, other marks by family as charts need them; cached immutably) and each chart is a fragment, or a route returning a binary payload; strict CSP; DOM events to the page; a Flask helper. Ten 200-point fragments are 49 KB of HTML (`to_html`: 17 MB). | Documented. A JavaScript library: a page loads it once and calls `echarts.init(element).setOption(options)` per chart in its own script; `renderToSVGString` renders on a server. Community `pyecharts` writes chart HTML, also for Flask and Django templates, loading ECharts from a CDN; no binary data path or DOM events beyond its JavaScript API. | A JavaScript library for an application's own pages; no server-side format or Python helper. | A JavaScript library: a page loads it once and creates each chart in script; no server-side format or Python helper. | Documented. `to_html(include_plotlyjs="cdn", full_html=False)` writes a `<div>` and an inline script per chart, data inline (a strict CSP needs a nonce added by hand); events in page scripts. Dash is a framework of its own with Python callbacks. |
 | Accessibility | Focusable figure with a generated summary of what was drawn, ending with the rows left out and why (also an optional visible caption and `getOmissions()`), arrow-key navigation through every series in screen order announced in a live region (`i` reads every series at the cursor), selections announced alike for clicks and keys, legend buttons, keyboard range selection, SVG `desc`, tagged PDF. axe-core audits and accessibility trees checked in Chrome, Firefox, and WebKit; not yet tried with screen readers. | Documented. `aria` option generates descriptions; decal patterns. | Documented. Required accessible name, keyboard focus navigation. | Canvas only; the application supplies fallback content. | Limited; no keyboard navigation of data. |
 | Export | A mounted chart as shown, or options without a DOM: SVG and PDF anywhere; PNG, JPEG, and WebP at a size and dpi in browsers and Python; supplied fonts for identical layout and Unicode PDF; multi-page PDF reports; each export can return what its charts left out. SVG titles carry live tooltip text for bars, points, line and area observations, heatmap cells, pie sectors, and funnel stages, up to 5,000 targets. No raster images in Node. | Documented. PNG/SVG from the browser, server-side SVG strings; no built-in PDF. | Documented. Static SVG, SSR, browser raster export. | PNG via `toBase64Image`; no built-in PDF. | Documented. PNG/SVG/JPEG/WebP; Kaleido for Python, which also writes PDF. |
 | Server rendering | `renderToSnapshot` writes a chart's SVG without a DOM, deterministically; `hydrateChart` and the adapters adopt it without drawing again; Python `to_snapshot`. Tested with React, Vue, and Svelte hydration, without mismatch warnings. Not benchmarked. | Documented. `ssr: true` with `renderToSVGString()` writes SVG on a server; in the browser a 1.3 KiB gzip client (`echarts/ssr/client`) reports `click`, `mouseover`, and `mouseout` on it with series and data indexes; tooltips and zoom need the chart created again in the browser, which draws anew. | Documented. Its framework adapters render the accessible SVG on the server at `initialWidth` and adopt and reconcile it on mount, with ids kept stable through hydration (`useId`); Canvas marks emit shells that paint after mount. | None: Canvas in the browser only. | None: plotly.js needs a DOM; servers write static images (Kaleido) or HTML that renders in the browser. |
@@ -131,7 +131,7 @@ framework's runtime out, as an application already ships it.
   `herceg-pdf-document` (a two-chart A4 report), `herceg-spec-pdf` (one
   buffered spec), and `herceg-image` export; `herceg-web` is the page
   script `herceg.web` serves, split into chunks as the other entries are
-  (Python's build serves it in two files, 193 KiB gzip), and `herceg-web-heatmap`,
+  (Python's build serves it in two files, 203 KiB gzip), and `herceg-web-heatmap`,
   `herceg-web-segment`, and `herceg-web-dashboard` add the mark families
   those pages load. None has a counterpart among the other
   libraries' entries.
@@ -167,46 +167,46 @@ framework's runtime out, as an application already ships it.
 | chartjs-line | 4.5.1 | 196.4 | 63.7 | 56.0 | - | - | - |
 | echarts-full | 6.1.0 | 1107.9 | 370.5 | 302.3 | - | - | - |
 | echarts-line | 6.1.0 | 490.7 | 166.8 | 142.7 | - | - | - |
-| herceg-area | 0.1.0 (03f5e263) | 233.0 | 90.4 | 80.1 | - | 25.9 | 193.2 |
-| herceg-bar | 0.1.0 (03f5e263) | 233.0 | 91.7 | 81.4 | - | 25.9 | 191.7 |
-| herceg-contour | 0.1.0 (03f5e263) | 215.3 | 84.9 | 75.3 | - | 25.9 | 189.3 |
-| herceg-fields | 0.1.0 (03f5e263) | 24.5 | 9.4 | 8.6 | - | - | - |
-| herceg-grid-export | 0.1.0 (03f5e263) | 195.1 | 71.1 | 63.2 | - | - | - |
-| herceg-grid-fields | 0.1.0 (03f5e263) | 187.8 | 68.3 | 60.8 | - | - | - |
-| herceg-grid-pivot | 0.1.0 (03f5e263) | 246.5 | 87.9 | 77.8 | - | - | - |
-| herceg-grid-presentation | unknown | 191.1 | 69.5 | 61.8 | - | - | - |
-| herceg-grid-remote | 0.1.0 (03f5e263) | 183.9 | 64.0 | 57.5 | - | - | 1.8 |
-| herceg-grid-sparklines | 0.1.0 (03f5e263) | 203.6 | 74.1 | 65.8 | - | - | - |
-| herceg-grid | 0.1.0 (03f5e263) | 187.7 | 68.2 | 60.7 | - | - | - |
-| herceg-heatmap | 0.1.0 (03f5e263) | 224.9 | 88.2 | 78.2 | - | 25.9 | 195.2 |
-| herceg-image | 0.1.0 (03f5e263) | 421.8 | 169.0 | 151.0 | - | - | 3.2 |
-| herceg-line-fields | 0.1.0 (03f5e263) | 198.0 | 77.7 | 69.1 | - | 25.9 | 193.2 |
-| herceg-line | 0.1.0 (03f5e263) | 197.9 | 77.7 | 69.1 | - | 25.9 | 193.2 |
-| herceg-lineage | 0.1.0 (03f5e263) | 384.7 | 147.0 | 129.1 | - | 25.9 | 181.8 |
-| herceg-pdf-document | 0.1.0 (03f5e263) | 437.8 | 174.3 | 155.5 | - | - | 3.2 |
-| herceg-pdf-fonts | 0.1.0 (03f5e263) | 460.9 | 183.4 | 163.5 | - | - | 3.2 |
-| herceg-pdf | 0.1.0 (03f5e263) | 437.8 | 174.3 | 155.5 | - | - | 3.2 |
-| herceg-pivot | 0.1.0 (03f5e263) | 78.1 | 26.6 | 24.1 | - | - | - |
-| herceg-react-grid-pivot | 0.1.0 (03f5e263) | 248.0 | 88.3 | 78.2 | - | - | - |
-| herceg-react-grid-remote | 0.1.0 (03f5e263) | 188.6 | 65.8 | 59.2 | - | - | 1.8 |
-| herceg-react-grid | 0.1.0 (03f5e263) | 192.5 | 69.9 | 62.3 | - | - | - |
-| herceg-react-line-hydrated | 0.1.0 (03f5e263) | 210.0 | 82.7 | 73.4 | - | 25.9 | 193.2 |
-| herceg-react-line | 0.1.0 (03f5e263) | 204.8 | 80.4 | 71.5 | - | 25.9 | 193.2 |
-| herceg-scatter | 0.1.0 (03f5e263) | 222.3 | 88.0 | 78.0 | - | 25.9 | 191.6 |
-| herceg-segment | 0.1.0 (03f5e263) | 226.9 | 90.2 | 80.2 | - | 25.9 | 187.3 |
-| herceg-spec-pdf | 0.1.0 (03f5e263) | 1428.8 | 541.9 | 455.7 | - | - | 13.5 |
-| herceg-svelte-grid-pivot | 0.1.0 (03f5e263) | 248.6 | 88.6 | 78.4 | - | - | - |
-| herceg-svelte-grid-remote | 0.1.0 (03f5e263) | 189.8 | 66.2 | 59.4 | - | - | 1.8 |
-| herceg-svelte-grid | 0.1.0 (03f5e263) | 193.7 | 70.3 | 62.6 | - | - | - |
-| herceg-svelte-line | 0.1.0 (03f5e263) | 206.9 | 81.1 | 72.1 | - | 25.9 | 193.2 |
-| herceg-vue-grid-pivot | 0.1.0 (03f5e263) | 248.4 | 88.5 | 78.4 | - | - | - |
-| herceg-vue-grid-remote | 0.1.0 (03f5e263) | 190.1 | 66.3 | 59.6 | - | - | 1.8 |
-| herceg-vue-grid | 0.1.0 (03f5e263) | 193.9 | 70.4 | 62.7 | - | - | - |
-| herceg-vue-line | 0.1.0 (03f5e263) | 205.8 | 80.7 | 71.8 | - | 25.9 | 193.2 |
-| herceg-web-dashboard | 0.1.0 (03f5e263) | 801.6 | 315.6 | 282.5 | - | 24.5 | 359.2 |
-| herceg-web-heatmap | 0.1.0 (03f5e263) | 617.9 | 244.1 | 218.6 | - | 24.4 | 429.7 |
-| herceg-web-segment | 0.1.0 (03f5e263) | 590.8 | 234.4 | 210.0 | - | 24.4 | 439.5 |
-| herceg-web | 0.1.0 (03f5e263) | 549.4 | 216.4 | 193.5 | - | 24.4 | 457.3 |
+| herceg-area | 0.1.0 (dacbe0c9) | 238.2 | 92.6 | 82.0 | - | 25.9 | 196.8 |
+| herceg-bar | 0.1.0 (dacbe0c9) | 246.2 | 97.3 | 86.2 | - | 25.9 | 195.0 |
+| herceg-contour | 0.1.0 (dacbe0c9) | 222.4 | 87.6 | 77.7 | - | 25.9 | 192.9 |
+| herceg-fields | 0.1.0 (dacbe0c9) | 24.5 | 9.4 | 8.6 | - | - | - |
+| herceg-grid-export | 0.1.0 (dacbe0c9) | 196.4 | 71.6 | 63.6 | - | - | - |
+| herceg-grid-fields | 0.1.0 (dacbe0c9) | 189.2 | 68.7 | 61.1 | - | - | - |
+| herceg-grid-pivot | 0.1.0 (dacbe0c9) | 247.8 | 88.3 | 78.2 | - | - | - |
+| herceg-grid-presentation | unknown | 192.4 | 69.8 | 62.2 | - | - | - |
+| herceg-grid-remote | 0.1.0 (dacbe0c9) | 185.2 | 64.4 | 57.9 | - | - | 1.8 |
+| herceg-grid-sparklines | 0.1.0 (dacbe0c9) | 204.9 | 74.5 | 66.1 | - | - | - |
+| herceg-grid | 0.1.0 (dacbe0c9) | 189.1 | 68.6 | 61.1 | - | - | - |
+| herceg-heatmap | 0.1.0 (dacbe0c9) | 232.4 | 91.0 | 80.7 | - | 25.9 | 198.8 |
+| herceg-image | 0.1.0 (dacbe0c9) | 433.0 | 173.3 | 154.9 | - | - | 3.2 |
+| herceg-line-fields | 0.1.0 (dacbe0c9) | 203.1 | 79.8 | 71.0 | - | 25.9 | 196.8 |
+| herceg-line | 0.1.0 (dacbe0c9) | 203.1 | 79.8 | 70.9 | - | 25.9 | 196.8 |
+| herceg-lineage | 0.1.0 (dacbe0c9) | 399.5 | 153.0 | 134.4 | - | 25.9 | 184.6 |
+| herceg-pdf-document | 0.1.0 (dacbe0c9) | 449.4 | 178.8 | 159.7 | - | - | 3.2 |
+| herceg-pdf-fonts | 0.1.0 (dacbe0c9) | 472.5 | 188.0 | 167.5 | - | - | 3.2 |
+| herceg-pdf | 0.1.0 (dacbe0c9) | 449.3 | 178.8 | 159.6 | - | - | 3.2 |
+| herceg-pivot | 0.1.0 (dacbe0c9) | 78.1 | 26.6 | 24.1 | - | - | - |
+| herceg-react-grid-pivot | 0.1.0 (dacbe0c9) | 249.4 | 88.8 | 78.7 | - | - | - |
+| herceg-react-grid-remote | 0.1.0 (dacbe0c9) | 189.9 | 66.2 | 59.6 | - | - | 1.8 |
+| herceg-react-grid | 0.1.0 (dacbe0c9) | 193.8 | 70.3 | 62.7 | - | - | - |
+| herceg-react-line-hydrated | 0.1.0 (dacbe0c9) | 215.2 | 84.9 | 75.2 | - | 25.9 | 196.8 |
+| herceg-react-line | 0.1.0 (dacbe0c9) | 210.0 | 82.5 | 73.3 | - | 25.9 | 196.8 |
+| herceg-scatter | 0.1.0 (dacbe0c9) | 229.0 | 90.6 | 80.2 | - | 25.9 | 195.2 |
+| herceg-segment | 0.1.0 (dacbe0c9) | 234.0 | 92.9 | 82.5 | - | 25.9 | 190.1 |
+| herceg-spec-pdf | 0.1.0 (dacbe0c9) | 1518.7 | 574.7 | 481.7 | - | - | 13.0 |
+| herceg-svelte-grid-pivot | 0.1.0 (dacbe0c9) | 250.0 | 89.0 | 78.9 | - | - | - |
+| herceg-svelte-grid-remote | 0.1.0 (dacbe0c9) | 191.1 | 66.5 | 59.8 | - | - | 1.8 |
+| herceg-svelte-grid | 0.1.0 (dacbe0c9) | 195.0 | 70.7 | 62.9 | - | - | - |
+| herceg-svelte-line | 0.1.0 (dacbe0c9) | 212.1 | 83.2 | 74.0 | - | 25.9 | 196.8 |
+| herceg-vue-grid-pivot | 0.1.0 (dacbe0c9) | 249.8 | 88.9 | 78.8 | - | - | - |
+| herceg-vue-grid-remote | 0.1.0 (dacbe0c9) | 191.4 | 66.7 | 60.0 | - | - | 1.8 |
+| herceg-vue-grid | 0.1.0 (dacbe0c9) | 195.2 | 70.8 | 63.1 | - | - | - |
+| herceg-vue-line | 0.1.0 (dacbe0c9) | 211.0 | 82.8 | 73.6 | - | 25.9 | 196.8 |
+| herceg-web-dashboard | 0.1.0 (dacbe0c9) | 839.6 | 331.9 | 297.0 | - | 24.5 | 379.9 |
+| herceg-web-heatmap | 0.1.0 (dacbe0c9) | 647.6 | 256.7 | 230.0 | - | 24.4 | 454.1 |
+| herceg-web-segment | 0.1.0 (dacbe0c9) | 620.1 | 247.0 | 221.2 | - | 24.4 | 463.9 |
+| herceg-web | 0.1.0 (dacbe0c9) | 576.6 | 228.2 | 204.1 | - | 24.4 | 482.5 |
 | plotly-basic | 4.1.2 | 1184.3 | 391.4 | 325.2 | - | - | - |
 | plotly-full | 4.1.2 | 4699.6 | 1432.7 | 1084.5 | - | - | - |
 | tanstack-line | 1.0.0 | 125.5 | 44.4 | 39.4 | - | - | - |

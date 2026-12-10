@@ -7,6 +7,7 @@ import { type Table, table } from "../../src/data/table.ts";
 import { MountedChart } from "../../src/dom/chart.ts";
 import type { Chart } from "../../src/dom/handle.ts";
 import { chartFromSpec } from "../../src/from-spec.ts";
+import { alignGroup } from "../../src/layout/align.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { boxen } from "../../src/marks/boxen.ts";
@@ -55,11 +56,30 @@ export function fixtureTable(): Table {
 /**
  * The case's chart options as a TypeScript program writes them: as the
  * spec spells them, its subplots through `panels(list, layout)`, which
- * takes the spec's panels and layout as they are.
+ * takes the spec's panels and layout as they are, and its alignment group
+ * through `alignGroup`.
  */
-export function chartOptions({ marks: _, panels: list, layout, ...options }: DrawnCase["spec"]) {
+export function chartOptions({
+  marks: _,
+  panels: list,
+  layout,
+  align,
+  ...rest
+}: DrawnCase["spec"]) {
+  const options =
+    align === undefined
+      ? rest
+      : { ...rest, align: typeof align === "string" ? alignGroup(align) : groupOf(align) };
   if (list === undefined && layout === undefined) return options;
   return { ...options, panels: panels((list ?? []) as never, layout as never) };
+}
+
+function groupOf(align: unknown) {
+  const { group, sides } = align as {
+    group: string;
+    sides?: readonly ("left" | "right" | "top" | "bottom")[];
+  };
+  return alignGroup(group, sides === undefined ? {} : { sides });
 }
 
 /** The mark functions, by the mark type of the spec. */

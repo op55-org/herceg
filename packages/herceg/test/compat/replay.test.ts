@@ -113,7 +113,7 @@ describe("capability rows' charts", () => {
   const items: RowItem[] = read("rows.json").items;
 
   it("hold every row's chart but custom, which no spec holds", () => {
-    expect(items).toHaveLength(40);
+    expect(items).toHaveLength(43);
     expect(items.filter(({ spec }) => !spec).map(({ name }) => name)).toEqual(["custom"]);
   });
 

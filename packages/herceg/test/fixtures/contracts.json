@@ -1957,6 +1957,108 @@
       }
     },
     {
+      "contract": "title.max-lines",
+      "name": "a long title kept to one line",
+      "spec": {
+        "title": {
+          "text": "Weekly revenue by region and service, with refunds and credits",
+          "maxLines": 1
+        },
+        "marks": [
+          {
+            "type": "line",
+            "x": "t",
+            "y": "v"
+          }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "title": {
+            "hg": "Title",
+            "args": {
+              "text": "Weekly revenue by region and service, with refunds and credits",
+              "max_lines": 1
+            }
+          }
+        },
+        "calls": [
+          {
+            "method": "line",
+            "args": {
+              "x": "t",
+              "y": "v"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "contract": "layout.align.sides",
+      "name": "a chart in an alignment group, on its top and bottom",
+      "spec": {
+        "align": {
+          "group": "ops",
+          "sides": ["top", "bottom"]
+        },
+        "marks": [
+          {
+            "type": "line",
+            "x": "t",
+            "y": "v"
+          }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "align": {
+            "hg": "Align",
+            "args": {
+              "group": "ops",
+              "sides": ["top", "bottom"]
+            }
+          }
+        },
+        "calls": [
+          {
+            "method": "line",
+            "args": {
+              "x": "t",
+              "y": "v"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "contract": "layout.align",
+      "name": "a chart in an alignment group named alone",
+      "spec": {
+        "align": "ops",
+        "marks": [
+          {
+            "type": "line",
+            "x": "t",
+            "y": "v"
+          }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "align": "ops"
+        },
+        "calls": [
+          {
+            "method": "line",
+            "args": {
+              "x": "t",
+              "y": "v"
+            }
+          }
+        ]
+      }
+    },
+    {
       "contract": "histogram.shrink",
       "name": "histogram bars narrower than their bins, outlined",
       "spec": {
