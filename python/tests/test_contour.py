@@ -165,6 +165,7 @@ def test_bivariate_express_charts_recompute_as_made_again():
         lambda d: hx.histplot(d, x="a", y="b"),
         lambda d: hx.jointplot(d, x="a", y="b", kind="kde"),
         lambda d: hx.jointplot(d, x="a", y="b", kind="hist"),
+        lambda d: hx.jointplot(d, x="a", y="b", kind="hex"),
     ):
         assert hx.recompute(make(first), data).to_spec()[0] == make(data).to_spec()[0]
 

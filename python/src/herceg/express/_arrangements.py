@@ -450,7 +450,7 @@ def jointplot(
     color: str | None = None,
     series_order: Sequence[Any] | None = None,
     palette: Sequence[str] | None = None,
-    kind: Literal["scatter", "reg", "kde", "hist"] = "scatter",
+    kind: Literal["scatter", "reg", "kde", "hist", "hex"] = "scatter",
     bins: int | str = "auto",
     ratio: float = 5,
     space: float = 0.2,
@@ -475,16 +475,22 @@ def jointplot(
     ``kind="kde"`` draws the bivariate density's contours at Seaborn's
     levels (see ``kdeplot``; ``filled=True`` fills them) and each variable's
     density in the strips; ``kind="hist"`` a 2D histogram whose bins the
-    strips' histograms share. Rows missing ``x`` or ``y`` are left out of
-    every part, so all three show the same rows.
+    strips' histograms share. ``kind="hex"`` counts rows in hexagons, with
+    the same histograms in the strips. The number of hexagons across the x
+    extent is the mean of the strips' bin counts, rounded down (Seaborn's
+    ``gridsize``), using ``bins`` (``"auto"`` by default) for both strips.
+    ``series`` is refused for ``"kde"``, ``"hist"``, and ``"hex"``.
+    Rows missing ``x`` or ``y`` are left out of every part, so all three
+    show the same rows.
     """
-    if kind not in ("scatter", "reg", "kde", "hist"):
+    if kind not in ("scatter", "reg", "kde", "hist", "hex"):
         raise ChartError(
-            f'jointplot kind: expected "scatter", "reg", "kde", or "hist"; received {shown(kind)}'
+            f'jointplot kind: expected "scatter", "reg", "kde", "hist", or "hex"; '
+            f"received {shown(kind)}"
         )
     if filled and kind != "kde":
         raise ChartError('jointplot filled: fills kind="kde"\'s contours; drop it')
-    if series is not None and kind in ("kde", "hist"):
+    if series is not None and kind in ("kde", "hist", "hex"):
         raise ChartError(
             f'jointplot series: kind="{kind}" draws one distribution; '
             'give kind="scatter" or "reg" for series'
@@ -574,7 +580,7 @@ def jointplot(
         sentence += f" Too few distinct {x} values for a linear fit."
     sentence += failures.sentence(x)
     sentence += dropped_sentence(dropped, [x, y, *variables], series_order is not None)
-    if kind in ("kde", "hist"):
+    if kind in ("kde", "hist", "hex"):
         return _joint_density(
             kind, table, x, y, xv, yv, x_edges, y_edges, filled, settings, dropped
         )
@@ -616,7 +622,7 @@ def jointplot(
 
 
 def _joint_density(
-    kind: Literal["kde", "hist"],
+    kind: Literal["kde", "hist", "hex"],
     table: dict[str, Column],
     x: str,
     y: str,
@@ -629,26 +635,39 @@ def _joint_density(
     dropped: int,
 ) -> Chart:
     """A jointplot of a distribution: contours of the density with each
-    variable's in the strips, or a 2D histogram with histograms of the same
-    bins in them."""
+    variable's in the strips, or a 2D histogram or hexbin with marginal
+    histograms."""
     tables: dict[str, Mapping[str, np.ndarray]] = {}
-    if kind == "hist":
-        sentence = (
-            f"Cells count rows by {x} and {y} in {len(x_edges) - 1} by {len(y_edges) - 1} bins, "
-            f"with histograms of {x} above and of {y} beside them in the same bins."
-        )
-        chart = make_chart(table, settings, sentence=sentence + dropped_sentence(dropped, [x, y]))
-        chart.histogram(
-            x,
-            y=y,
-            bins={"x": [float(e) for e in x_edges], "y": [float(e) for e in y_edges]},
-            panel="joint",
-            label="Count",
-        )
+    if kind in ("hist", "hex"):
+        if kind == "hex":
+            across = (len(x_edges) - 1 + len(y_edges) - 1) // 2
+            sentence = (
+                f"Hexagons count rows by {x} and {y} on a grid {across} across the x extent, "
+                f"with histograms of {x} above and of {y} beside them."
+            )
+        else:
+            sentence = (
+                f"Cells count rows by {x} and {y} in "
+                f"{len(x_edges) - 1} by {len(y_edges) - 1} bins, "
+                f"with histograms of {x} above and of {y} beside them in the same bins."
+            )
+        description = sentence + dropped_sentence(dropped, [x, y])
+        chart = make_chart(table, settings, sentence=description)
+        if kind == "hex":
+            chart.hexbin(x, y, bins=across, panel="joint", label="Count")
+            tables["hex bins"] = {"across": np.array([across])}
+        else:
+            chart.histogram(
+                x,
+                y=y,
+                bins={"x": [float(e) for e in x_edges], "y": [float(e) for e in y_edges]},
+                panel="joint",
+                label="Count",
+            )
         tables.update({"x edges": {"edges": x_edges}, "y edges": {"edges": y_edges}})
         chart.histogram(x, bins=[float(e) for e in x_edges], panel="x", label=x)
         chart.histogram(y=y, bins=[float(e) for e in y_edges], panel="y", label=y)
-        return record(chart, Statistics("jointplot", sentence, tables, None, dropped))
+        return record(chart, Statistics("jointplot", description, tables, None, dropped))
     # The complete rows' values, by position.
     everyone = np.arange(len(xv))
     found = bivariate(
