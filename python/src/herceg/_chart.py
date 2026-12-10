@@ -234,7 +234,7 @@ class Seams(TypedDict, total=False):
 _VIEW_MARKS = frozenset(
     (
         *("line", "area", "bar", "point", "heatmap", "rug", "errorbar", "candlestick"),
-        *("histogram", "boxplot", "boxen", "violin"),
+        *("waterfall", "histogram", "boxplot", "boxen", "violin"),
     )
 )
 
@@ -1533,6 +1533,9 @@ class Chart:
     _require_many = _marks.series._require_many
     _symbol = _marks.series._symbol
     _check_point_channels = _marks.series._check_point_channels
+
+    # Waterfalls (_marks/waterfall.py)
+    waterfall = _marks.waterfall.waterfall
 
     # Distributions (_marks/distributions.py)
     histogram = _marks.distributions.histogram
@@ -3926,6 +3929,7 @@ class Panel:
     point = _in_panel(Chart.point)
     histogram = _in_panel(Chart.histogram)
     candlestick = _in_panel(Chart.candlestick)
+    waterfall = _in_panel(Chart.waterfall)
     pie = _in_panel(Chart.pie)
     gauge = _in_panel(Chart.gauge)
     funnel = _in_panel(Chart.funnel)
@@ -4432,7 +4436,7 @@ def _fields(spec: dict[str, Any]) -> set[str]:
         "weight",
         *("category", "fields", "date"),
         *("path", "node", "parent", "source", "target", "linkLabelField"),
-        *("open", "high", "low", "close"),
+        *("open", "high", "low", "close", "measure"),
         *("first", "second", "height"),
         *("q1", "median", "q3", "count"),
         *("size", "fillOpacity", "color", "symbol", "itemKey"),

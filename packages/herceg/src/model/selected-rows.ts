@@ -19,8 +19,9 @@
 //   scales of their own) leave their rows out.
 // - A stack's rows are drawn at their tops, not their values: a brush
 //   along a stack's value axis selects the rows drawn in it, as a row set,
-//   and then the table's whole selection is a row set. So do calendar
-//   heatmaps, whose weekdays and months no field holds.
+//   and then the table's whole selection is a row set. So do waterfalls,
+//   whose rows are drawn at the balance after them, and calendar heatmaps,
+//   whose weekdays and months no field holds.
 // - Histograms are brushed along their bins' axis, box plots, boxen marks,
 //   and violins along their categories' (the chart refuses the others; see
 //   `check` in row-selection.ts); contours along x, y, or both, selecting
@@ -90,6 +91,7 @@ const SELECTS = new Set([
   "point",
   "errorbar",
   "candlestick",
+  "waterfall",
   "histogram",
   "boxplot",
   "boxen",
@@ -219,6 +221,9 @@ function readingsOf(mark: Mark): Reading[] {
     }
     case "candlestick":
       return [{ x: field(spec.x as string), y: { low: f("low"), high: f("high") } }];
+    // A waterfall's steps at their positions; its balances no field holds (see `carries`).
+    case "waterfall":
+      return [{ [along]: field(spec[along] as string) }];
     case "histogram":
       // A 2D histogram's cells count rows by their x and y both.
       if (spec.x !== undefined && spec.y !== undefined)
@@ -271,6 +276,11 @@ function readingsOf(mark: Mark): Reading[] {
  */
 function cellValues(mark: Mark): NumericArray {
   return mark.table!.numbers((mark.spec as unknown as { color: string }).color as never);
+}
+
+/** Whether the mark draws its rows at balances it carries from row to row (a stack's tops, a waterfall's). */
+function carries(mark: Mark): boolean {
+  return stacked(mark) || mark.spec.type === "waterfall";
 }
 
 /** Whether the mark stacks its values, so they are drawn at the stack's tops. */
@@ -412,10 +422,11 @@ function brushCondition(
   keys: readonly string[],
 ): Expression | "rows" {
   const value = valueAxis(mark);
-  // A stack is drawn at its tops, a calendar's days by their weekday or
-  // month, and a view's row set is no condition: their drawn rows say.
+  // A stack is drawn at its tops, a waterfall at its balances, a
+  // calendar's days by their weekday or month, and a view's row set is no
+  // condition: their drawn rows say.
   const calendar = (mark.spec as { date?: string }).date !== undefined;
-  if ((stacked(mark) && selection[value]) || calendar || mark.view?.restriction) return "rows";
+  if ((carries(mark) && selection[value]) || calendar || mark.view?.restriction) return "rows";
   const [first] = parts;
   const shown = parts.filter((d) => !d.hidden);
   if (!first || shown.length === 0) return false;

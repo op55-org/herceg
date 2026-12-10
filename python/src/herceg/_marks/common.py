@@ -190,6 +190,17 @@ _ELSEWHERE: dict[str, tuple[str, ...]] = {
 }
 
 
+#: Options of bars a waterfall refuses, with what to do instead.
+_WATERFALL_REFUSED = {
+    "series": (
+        "a waterfall carries one balance across positions; "
+        "facet the chart to draw one waterfall per group"
+    ),
+    "stack": "a waterfall carries one balance across positions; use a bar mark to stack",
+    "dodge": "a waterfall stands alone in its slot of each band",
+}
+
+
 def _unknown_option(function: Callable[..., Any], name: str, known: set[str]) -> str:
     method = function.__qualname__.startswith("Chart.")
     constructor = method and function.__name__ == "__init__"
@@ -220,6 +231,8 @@ def _unknown_option(function: Callable[..., Any], name: str, known: set[str]) ->
             if "series" in known
             else "it chooses its colors itself (fill or stroke, where it takes them, set one)"
         )
+    elif function.__name__ == "waterfall" and name in _WATERFALL_REFUSED:
+        hint = _WATERFALL_REFUSED[name]
     elif name == "density" and "normalize" in known:
         hint = 'did you mean normalize="density"?'
     elif name in ("xlim", "ylim"):

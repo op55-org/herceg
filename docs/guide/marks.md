@@ -11,6 +11,7 @@ y axes, the options they share, encodings, annotations, and custom marks.
 - [Areas and stacks](#areas-and-stacks)
 - [Line breaks and conditional bands](#line-breaks-and-conditional-bands)
 - [Bars](#bars)
+- [Waterfalls](#waterfalls)
 - [Points](#points)
 - [Heatmaps](#heatmaps)
 - [Segments](#segments)
@@ -25,6 +26,7 @@ y axes, the options they share, encodings, annotations, and custom marks.
 | --- | --- | --- | --- |
 | Values over time or a sequence | `line`, `area` | `hg.line`, `hg.area` | this page |
 | Values by category | `bar` | `hg.bar` | this page |
+| Steps of a running total: a budget, a bridge from one figure to another | `waterfall` | `hg.waterfall` | [Waterfalls](#waterfalls) |
 | Two numbers per row | `point` | `hg.scatter` | this page |
 | A move or change from one place to another: arrows, dumbbells, comets | `segment` | `hg.segment`, `Chart.segment` | [Segments](#segments) |
 | A value over two axes | `heatmap`, `contour`, `histogram` (x and y) | `hg.heatmap`, `hg.contour`, `hg.histogram` | this page, [Statistical charts](statistical-charts.md) |
@@ -471,6 +473,73 @@ chart.bar("month", "target", data=plan, dodge={"group": "sales"})
   whichever value axis they measure against.
 - Bars on number and time axes and histograms' bins keep their own groups
   ([above](#bars)).
+
+## Waterfalls
+
+A waterfall carries a running total across positions: each row is a step
+from the total before it, drawn as a body from where the total was to
+where it goes.
+
+```ts
+waterfall(accounts, { x: "stage", y: "amount", measure: "role" });
+waterfall(accounts, { x: "stage", y: "amount", measure: "role", labels: { value: "both" } });
+waterfall(accounts, { x: "amount", y: "stage", measure: "role" }); // a category y lays it along y
+waterfall(cash, { x: "month", y: "change", connectors: false }); // every step relative, on a time x
+```
+
+```python
+hg.waterfall(accounts, x="stage", y="amount", measure="role")
+hg.waterfall(accounts, x="stage", y="amount", measure="role", labels={"value": "both"})
+hg.Chart(accounts).waterfall("amount", "stage", measure="role")
+```
+
+| `measure` value | Body | Total after it |
+| --- | --- | --- |
+| `"relative"` (or no `measure`) | From the total before it to that plus its amount | The total plus its amount |
+| `"absolute"` | From zero to its amount | Its amount |
+| `"total"` | From zero to the total so far; its amount is ignored | Unchanged |
+
+- **The running total.** It starts at zero and walks the positions in
+  order: a category axis' bands as the axis orders them, numbers and times
+  ascending. A `"total"` in the middle is a subtotal, one at the end the
+  closing total; only `"absolute"` resets it. Each position takes one row:
+  two rows at one position are refused, naming both, so total them first.
+  The total is carried before anything is cut to the view, so zooming onto
+  the last steps keeps the balance the earlier ones carried. Each facet
+  panel is a waterfall of its own.
+- **Colors and the key.** Steps that rise or stay level are drawn in `rise`,
+  falling ones in `fall` (the theme's, as candlesticks'), totals and resets
+  in `totalColor` (the theme's muted color). The legend shows a key of the
+  colors drawn, "Increase or unchanged", "Decrease", and "Total or reset",
+  which explains them and hides nothing: hiding a direction would misstate
+  the total. `legend: false` leaves it out. A step that changes nothing is
+  drawn a pixel thick.
+- **Connectors** carry the total from each body's edge to the next body's,
+  at the level carried, into and out of subtotals. They break before a
+  reset and across a step left out. `connectors: false` drops them.
+- **Labels.** `labels: true` writes each step's amount past its end (`+5`,
+  `-30`); `{ value: "total" }` writes the total after it, and `"both"`
+  writes both (`+5 · 75`). Totals and resets write their total once.
+  A label with no room past its step's end (a fall ending near zero)
+  goes past its start instead; labels that would run into their
+  neighbors' or leave the plot are left out.
+- **Orientation.** A category `y` lays the steps along y, their amounts
+  along x; `orient: "y"` does so on a number or time y, as bars do.
+- **Reading.** The pointer reads the body it is in, else the nearest:
+  its step and the total after it (`-30 · total 70`), a total or reset by
+  its role (`total 70`, `absolute 100`); the point's value is the total.
+  The keyboard reads the steps in order, and the chart's description gives
+  the number of steps and where the total opens and closes. A click
+  selects the step's row; brushes along the positions select the steps
+  there, and along the totals the steps whose total after them is inside.
+- **Left out.** A row without a position, a `measure`, or (for relative and
+  absolute steps) an amount is left out and counted in
+  [what the chart leaves out](data.md#what-charts-leave-out), its total carried
+  past it. A `measure` that is none of the three is refused.
+- **Refused.** `series`, `stack`, and `dodge` (a waterfall carries one
+  total; facet the chart for one per group, or use bars to stack), and log
+  axes and time breaks, which cannot place a total that starts at zero and
+  crosses it.
 
 ## Points
 

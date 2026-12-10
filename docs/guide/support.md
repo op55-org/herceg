@@ -17,6 +17,7 @@ the generated [capability matrix](../capabilities.md).
 | boxplot, boxen, violin | ✓ | ✓ | ✓ | ✓ | ◐ | ✓ | ✓ | ✓ | ◐ | ✓ | ✓ | ✓ | ✓ | ◐ | · | — | — |
 | rug | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ◐ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ |
 | errorbar, candlestick | ✓ | ✓ | ✓ | ✓ | ◐ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ◐ | ◐ | ✓ | ✓ | ✓ | ✓ |
+| waterfall | ✓ | ✓ | ✓ | ✓ | ◐ | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ |
 | segment | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | dendrogram | ◐ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | — | · | · | · | · | · | · | — | — |
 | heatmap | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ◐ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ |
@@ -53,7 +54,7 @@ the generated [capability matrix](../capabilities.md).
   refused there. [Hierarchy](hierarchy-and-flow.md#marks-beside-layout-marks)
 - **Right axis.** Marks placed along y (horizontal bars, box plots, boxen,
   violins, histograms, error bars, points on a category y, lines and areas
-  along y, rugs along y) stay on the left.
+  along y, rugs along y, waterfalls along y) stay on the left.
   [Axes](axes-and-legends.md#a-second-y-axis)
 - **Zoom and pan** work on number and time axes in every panel and inset.
   Banded axes do not zoom. Maps and networks pan and zoom their plane;
@@ -75,8 +76,9 @@ the generated [capability matrix](../capabilities.md).
   [Groups highlighting their rows](data.md#groups-highlighting-their-rows)
 - **Series from color.** A category `color` names series on lines, areas,
   bars, points, histograms, box plots, boxen, violins, error bars, rugs,
-  segments, map points, and 3D points; candlesticks color by rise and fall, and
-  `line3d` takes `series` only. [Styling](styling.md#colors)
+  segments, map points, and 3D points; candlesticks color by rise and fall,
+  waterfalls by direction (their key explains the colors and hides
+  nothing), and `line3d` takes `series` only. [Styling](styling.md#colors)
 - **Colors by identity.** A field's value has one color and legend entry
   in every mark and panel, layout marks' items included, and a funnel's
   stages with `color` (without it, a funnel is one color and lists no

@@ -104,6 +104,13 @@ const ENTRIES = [
     alt: "Candlestick chart of 90 trading days with a volume bar panel underneath.",
   },
   {
+    slug: "waterfall",
+    title: "Waterfall",
+    about:
+      "A running total from revenue through costs and a subtotal to the closing figure, each step labeled.",
+    alt: "Waterfall chart from revenue of 4,200 through cost of goods sold, a gross profit subtotal, and four more steps to operating income of 965 thousand dollars.",
+  },
+  {
     slug: "violins",
     title: "Split violins",
     about: "Two releases' distributions side by side in each category, with quartiles: 1,600 rows.",

@@ -617,6 +617,7 @@ const SERIES = new Set([
   "segment",
   "errorbar",
   "candlestick",
+  "waterfall",
   "histogram",
   "boxplot",
   "boxen",

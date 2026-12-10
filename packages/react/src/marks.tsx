@@ -74,6 +74,8 @@ import {
   treemap,
   type ViolinOptions,
   violin,
+  type WaterfallOptions,
+  waterfall,
 } from "herceg";
 
 /** Props of a mark element: the mark's options plus the table it reads. */
@@ -268,6 +270,12 @@ export const Candlestick = /* @__PURE__ */ markElement(
   ({ data, ...options }: WithRows<CandlestickOptions<Schema>, Schema>) =>
     candlestick(data, options),
 ) as unknown as <S extends Schema>(props: WithRows<CandlestickOptions<S>, S>) => null;
+
+/** A waterfall: a running total carried across `x`, each row a step of `y`; `measure` names each step's role. */
+export const Waterfall = /* @__PURE__ */ markElement(
+  "Waterfall",
+  ({ data, ...options }: WithRows<WaterfallOptions<Schema>, Schema>) => waterfall(data, options),
+) as unknown as <S extends Schema>(props: WithRows<WaterfallOptions<S>, S>) => null;
 
 /** Counts of a number or time field, `x` or `y`, in shared bins; of both, a 2D histogram's cells. */
 export const Histogram = /* @__PURE__ */ markElement(

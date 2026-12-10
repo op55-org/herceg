@@ -36,3 +36,4 @@ export { default as Surface } from "./Surface.svelte";
 export { default as Text } from "./Text.svelte";
 export { default as Treemap } from "./Treemap.svelte";
 export { default as Violin } from "./Violin.svelte";
+export { default as Waterfall } from "./Waterfall.svelte";

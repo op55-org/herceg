@@ -1462,6 +1462,7 @@ export type MarkSpec =
   | SegmentSpec
   | ErrorBarSpec
   | CandlestickSpec
+  | WaterfallSpec
   | HistogramSpec
   | PieSpec
   | BoxPlotSpec
@@ -2356,6 +2357,55 @@ export interface CandlestickSpec extends SeriesBase, RowTooltip, RowItems {
   /** Color of candles closing below their open; the theme's `fall` by default. */
   fall?: string;
   label?: string;
+}
+
+/**
+ * A waterfall: a running total carried across positions, each row a step
+ * from the total before it. A step's `measure` says what it does:
+ * "relative" (the default) adds its amount, "absolute" resets the total to
+ * its amount, and "total" draws the total so far from zero, its amount
+ * ignored. Bodies rising or unchanged are drawn in `rise`, falling ones in
+ * `fall`, totals and resets in `totalColor`; connectors carry the balance
+ * from each body to the next.
+ */
+export interface WaterfallSpec extends SeriesBase, RowTooltip, RowItems {
+  type: "waterfall";
+  /** Positions, or the amounts of steps along y (`orient: "y"`, or a category `y`). */
+  x: Field;
+  /** Amounts, or the positions of steps along y. */
+  y: Field;
+  /**
+   * The axis the steps stand on: "x" (positions on x, amounts along y) or
+   * "y"; without it, "y" for a category `y`, else "x".
+   */
+  orient?: Orient;
+  /**
+   * A category field of each step's role: "relative" (add the amount),
+   * "absolute" (reset the total to it), or "total" (draw the total so far).
+   * Without it, every step is relative.
+   */
+  measure?: Field;
+  /** Color of steps that rise or stay level; the theme's `rise` by default. */
+  rise?: string;
+  /** Color of steps that fall; the theme's `fall` by default. */
+  fall?: string;
+  /** Color of totals and resets; the theme's muted text color by default. */
+  totalColor?: string;
+  /** Lines carrying the balance from each body to the next. @default true */
+  connectors?: boolean;
+  /**
+   * Write each step's value at its body: `true` (its step), or which value
+   * (`{ value: "step" | "total" | "both" }`). Totals and resets write
+   * their balance. @default false
+   */
+  labels?: boolean | WaterfallLabelsSpec;
+  label?: string;
+}
+
+/** What a waterfall's labels write: each step's amount, the balance after it, or both. */
+export interface WaterfallLabelsSpec {
+  /** @default "step" */
+  value?: "step" | "total" | "both";
 }
 
 /**

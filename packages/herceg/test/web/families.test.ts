@@ -84,6 +84,7 @@ describe("specs in herceg/web", () => {
     expect(of("graph")).toEqual(["networks"]);
     expect(of("geoshape", "geopoint")).toEqual(["maps"]);
     expect(of("point3d", "line3d", "surface")).toEqual(["three-d"]);
+    expect(of("waterfall")).toEqual(["waterfall"]);
     // A mixed dashboard: series with a heatmap and a pie.
     expect(of("line", "heatmap", "pie")).toEqual(["layouts", "matrix"]);
     // A type the format lacks is the validator's to refuse.

@@ -36,7 +36,8 @@ write and read holds every chart but those with custom marks.
   [statistical charts](docs/guide/statistical-charts.md); [pies, treemaps,
   Sankey diagrams, and networks](docs/guide/hierarchy-and-flow.md);
   [maps](docs/guide/maps.md); [3D charts](docs/guide/three-dimensional.md);
-  [candlesticks](docs/guide/financial-charts.md). Bars, box plots, and
+  [candlesticks](docs/guide/financial-charts.md);
+  [waterfalls](docs/guide/marks.md#waterfalls). Bars, box plots, and
   violins of several marks stand side by side in a category's band, marks
   of one `dodge` group in one slot ([marks sharing a
   band](docs/guide/marks.md#marks-sharing-a-band)); several value fields

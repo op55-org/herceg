@@ -135,6 +135,7 @@ ITEMS = {
         lambda c: c.candlestick(
             x="t", open="low", high="high", low="low", close="v", item_key="id"
         ),
+        lambda c: c.waterfall(x="t", y="v", item_key="id"),
         lambda c: c.rule(y="v", item_key="id"),
         lambda c: c.region(x1="low", x2="high", item_key="id"),
         lambda c: c.text(x="t", y="v", label=hg.Label(field="id"), item_key="id"),
@@ -2853,6 +2854,7 @@ HELPERS = {
     "choropleth": "geoshape",
     "scatter_geo": "geopoint",
     "candlestick": "candlestick",
+    "waterfall": "waterfall",
     "scatter_3d": "point_3d",
     "surface": "surface",
 }

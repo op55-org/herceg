@@ -110,7 +110,7 @@ every mark's method shares), its options (`hg.AxisOptions`, `hg.Panel`,
 `hg.Camera`, ...), and `hg.Panel`'s mark methods. The mark methods are
 written by family in `herceg/_marks/`, the engine's families:
 `series.py`, `distributions.py`, `matrices.py`, `annotations.py`,
-`layouts.py`, `networks.py`, `maps.py`, and `three_d.py`, each with the
+`layouts.py`, `networks.py`, `maps.py`, `three_d.py`, and `waterfall.py`, each with the
 options and helpers only its marks use; `common.py` holds what several
 families share, among it the decorator every mark method takes, and
 `tooltips.py` the tooltip options. `Chart`'s body binds them

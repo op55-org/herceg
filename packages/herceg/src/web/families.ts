@@ -1,7 +1,7 @@
 // The code a page's specs draw with, loaded as they need it: herceg/web
 // carries series and annotations, and imports the families of other marks
-// (custom shapes, distributions, matrices, layouts, networks, maps, 3D) and
-// of spec features (tables made from tables, row selection and its
+// (custom shapes, distributions, matrices, layouts, networks, maps, 3D,
+// waterfalls) and of spec features (tables made from tables, row selection and its
 // lineage, facets and subplots, navigators, time breaks) when a spec it
 // loads names them, each once per page however many charts need it. The
 // spec then loads as `loadSpec` loads it (spec/load-with.ts).
@@ -31,6 +31,7 @@ const IMPORTS = {
   networks: () => import("../spec/families/networks.ts").then((family) => family.NETWORKS),
   maps: () => import("../spec/families/maps.ts").then((family) => family.MAPS),
   "three-d": () => import("../spec/families/three-d.ts").then((family) => family.THREE_D),
+  waterfall: () => import("../spec/families/waterfall.ts").then((family) => family.WATERFALL),
   tables: () => import("../spec/features/tables.ts"),
   selection: () => import("../spec/features/selection.ts"),
   lineage: () => import("../model/lineage-kit.ts").then((module) => module.lineage),
@@ -51,7 +52,8 @@ type MarkFamily =
   | "layouts"
   | "networks"
   | "maps"
-  | "three-d";
+  | "three-d"
+  | "waterfall";
 
 /** The family of each mark type herceg/web does not carry. */
 const FAMILY_OF: Record<Exclude<MarkSpec["type"], keyof typeof SERIES>, MarkFamily> = {
@@ -76,6 +78,7 @@ const FAMILY_OF: Record<Exclude<MarkSpec["type"], keyof typeof SERIES>, MarkFami
   point3d: "three-d",
   line3d: "three-d",
   surface: "three-d",
+  waterfall: "waterfall",
 };
 
 const MARK_FAMILIES = [...new Set(Object.values(FAMILY_OF))];

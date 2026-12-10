@@ -6070,6 +6070,7 @@
         { "$ref": "#/$defs/SegmentSpec" },
         { "$ref": "#/$defs/ErrorBarSpec" },
         { "$ref": "#/$defs/CandlestickSpec" },
+        { "$ref": "#/$defs/WaterfallSpec" },
         { "$ref": "#/$defs/HistogramSpec" },
         { "$ref": "#/$defs/PieSpec" },
         { "$ref": "#/$defs/BoxPlotSpec" },
@@ -10781,6 +10782,150 @@
         }
       },
       "required": ["hidden"],
+      "additionalProperties": false
+    },
+    "WaterfallLabelsSpec": {
+      "description": "What a waterfall's labels write: each step's amount, the balance after it, or both.",
+      "type": "object",
+      "properties": {
+        "value": {
+          "title": "Value",
+          "type": "string",
+          "enum": ["step", "total", "both"],
+          "default": "step"
+        }
+      },
+      "additionalProperties": false
+    },
+    "WaterfallSpec": {
+      "description": "A waterfall: a running total carried across positions, each row a step from the total before it. A step's `measure` says what it does: \"relative\" (the default) adds its amount, \"absolute\" resets the total to its amount, and \"total\" draws the total so far from zero, its amount ignored. Bodies rising or unchanged are drawn in `rise`, falling ones in `fall`, totals and resets in `totalColor`; connectors carry the balance from each body to the next.",
+      "type": "object",
+      "properties": {
+        "type": { "title": "Type", "const": "waterfall" },
+        "x": {
+          "title": "X",
+          "description": "Positions, or the amounts of steps along y (`orient: \"y\"`, or a category `y`).",
+          "type": "string"
+        },
+        "y": {
+          "title": "Y",
+          "description": "Amounts, or the positions of steps along y.",
+          "type": "string"
+        },
+        "orient": {
+          "title": "Orient",
+          "description": "The axis the steps stand on: \"x\" (positions on x, amounts along y) or \"y\"; without it, \"y\" for a category `y`, else \"x\".",
+          "$ref": "#/$defs/Orient"
+        },
+        "measure": {
+          "title": "Measure",
+          "description": "A category field of each step's role: \"relative\" (add the amount), \"absolute\" (reset the total to it), or \"total\" (draw the total so far). Without it, every step is relative.",
+          "type": "string"
+        },
+        "rise": {
+          "title": "Rise",
+          "description": "Color of steps that rise or stay level; the theme's `rise` by default.",
+          "type": "string"
+        },
+        "fall": {
+          "title": "Fall",
+          "description": "Color of steps that fall; the theme's `fall` by default.",
+          "type": "string"
+        },
+        "totalColor": {
+          "title": "Total color",
+          "description": "Color of totals and resets; the theme's muted text color by default.",
+          "type": "string"
+        },
+        "connectors": {
+          "title": "Connectors",
+          "description": "Lines carrying the balance from each body to the next.",
+          "type": "boolean",
+          "default": true
+        },
+        "labels": {
+          "title": "Labels",
+          "description": "Write each step's value at its body: `true` (its step), or which value (`{ value: \"step\" | \"total\" | \"both\" }`). Totals and resets write their balance.",
+          "anyOf": [{ "type": "boolean" }, { "$ref": "#/$defs/WaterfallLabelsSpec" }],
+          "default": false
+        },
+        "label": { "title": "Label", "type": "string" },
+        "selected": {
+          "title": "Selected",
+          "description": "What a selection holds of the mark (items or series selected, or the rows a row selection highlights); as drawn by default.",
+          "$ref": "#/$defs/Look"
+        },
+        "unselected": {
+          "title": "Unselected",
+          "description": "What it does not, while it holds something; by default at a quarter of its opacity.",
+          "$ref": "#/$defs/Look"
+        },
+        "partial": {
+          "title": "Partial",
+          "description": "An item some of whose rows a row selection holds, where no selected part of it can be drawn (a mean of a group bound through lineage, see `rowSelection`'s `lineage`): by default the unselected look, outlined in the item's color at full opacity, 1.5 px wide.",
+          "$ref": "#/$defs/Look"
+        },
+        "clip": {
+          "title": "Clip",
+          "description": "What the mark's drawing is cut to. Without it, data is cut to the plot, and labels, rules, and text are drawn whole (those of values outside the plot are left out).",
+          "$ref": "#/$defs/Clip"
+        },
+        "data": {
+          "title": "Data",
+          "description": "Name of the table in `ChartSpec.data`; defaults to the only table.",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "description": "Stable identity, used for legend state and updates.",
+          "type": "string"
+        },
+        "axis": {
+          "title": "Axis",
+          "description": "The y axis the mark's values are on: \"left\" (the default) or \"right\", the chart's `yRight` axis. Category y values stay on the left.",
+          "type": "string",
+          "enum": ["left", "right"],
+          "default": "left"
+        },
+        "facet": {
+          "title": "Facet",
+          "description": "With the chart's `facet`, \"repeat\" draws all of the mark's rows in every panel instead of splitting them by the facet field.",
+          "const": "repeat"
+        },
+        "panel": {
+          "title": "Panel",
+          "description": "With the chart's `panels`, the id of the panel the mark draws in, or \"*\" for every panel.",
+          "type": "string"
+        },
+        "zIndex": {
+          "title": "Z index",
+          "description": "Where the mark is drawn among the others of its panel: higher above lower, marks of equal `zIndex` in the order they are listed. 0 by default; grid lines are at -1. Any finite number.",
+          "type": "number",
+          "default": 0
+        },
+        "pick": {
+          "title": "Pick",
+          "description": "`false`: the pointer passes through the mark to what is under it (decorations).",
+          "type": "boolean"
+        },
+        "inspect": {
+          "title": "Inspect",
+          "description": "`false`: tooltips, hover, and the keyboard leave the mark out.",
+          "type": "boolean"
+        },
+        "legend": {
+          "title": "Legend",
+          "description": "`false` leaves the mark's series, color ramps, and keys out of the chart's legends.",
+          "const": false
+        },
+        "itemKey": {
+          "title": "Item key",
+          "description": "A category, number, or time field whose value names each row's item. Without it, an item is its row (a bar: its position); rows sharing a value are one item, and a missing value names the row by its identity.",
+          "type": "string"
+        },
+        "tooltip": { "title": "Tooltip", "$ref": "#/$defs/MarkTooltipSpec" }
+      },
+      "required": ["type", "x", "y"],
       "additionalProperties": false
     },
     "Weekday": {

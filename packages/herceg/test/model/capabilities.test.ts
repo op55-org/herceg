@@ -51,6 +51,7 @@ import { text } from "../../src/marks/text.ts";
 import { tooltipWriters } from "../../src/marks/tooltip-writers.ts";
 import { treemap } from "../../src/marks/treemap.ts";
 import { violin } from "../../src/marks/violin.ts";
+import { waterfall } from "../../src/marks/waterfall.ts";
 import { planAxis } from "../../src/model/axis.ts";
 import { axisGuide } from "../../src/model/axis-guide.ts";
 import { describeChart } from "../../src/model/describe.ts";
@@ -263,6 +264,14 @@ const cartesian: MarkCase[] = [
       candlestick(samples, { x: "x", open: "low", high: "high", low: "low", close: "y", ...p }),
     kind: "segments",
     animates: true,
+  },
+  {
+    name: "waterfall",
+    make: (p) => waterfall(samples, { x: "x", y: "y", ...p }),
+    kind: "rect",
+    animates: true,
+    // Its key explains its colors; it lists no series.
+    noLegend: true,
   },
   {
     name: "heatmap",
@@ -1343,7 +1352,7 @@ describe("capabilities: row selection", () => {
   // Which marks' rows gestures select (model/selected-rows.ts), and which
   // marks draw a channel's rows highlighted (model/highlight.ts).
   const selects = new Set(
-    ["line", "area", "bar", "point", "errorbar", "candlestick", "heatmap"].concat([
+    ["line", "area", "bar", "point", "errorbar", "candlestick", "waterfall", "heatmap"].concat([
       "area stack fill",
       "area stack center",
       "area stack wiggle",
@@ -1376,6 +1385,7 @@ describe("capabilities: row selection", () => {
     "point swarm",
     "errorbar",
     "candlestick",
+    "waterfall",
     "rug",
     "histogram",
     "histogram 2d",
@@ -1883,6 +1893,7 @@ describe("capabilities: tooltip fields", () => {
           tooltip: fields,
         }),
     },
+    { name: "waterfall", make: () => waterfall(samples, { x: "x", y: "y", tooltip: fields }) },
     {
       name: "heatmap",
       make: () => heatmap(samples, { x: "x", y: "category", color: "y", tooltip: fields }),

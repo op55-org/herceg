@@ -46,8 +46,8 @@ in the [guides](README.md).
 
 The long-term target covers the major chart families. Not yet available:
 
-- **Cartesian:** waterfall charts, and drawing tools for financial charts
-  (trend lines and the like).
+- **Cartesian:** drawing tools for financial charts (trend lines and the
+  like); waterfalls on log axes and across time breaks.
 - **Density:** hexagonal bins; heatmaps, contours, and 2D histograms on
   log axes; labels along contour lines; calendar month labels aligned to
   week columns.
