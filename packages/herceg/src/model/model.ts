@@ -252,9 +252,10 @@ import {
 
 /**
  * Whether the chart counts what a series mark leaves out: as the rows of
- * its series are read (`readRows`), or as the mark counts them
- * (`Mark.omissions`); not for custom marks, annotations, and marks of
- * bins or boxes, whose series do not hold their rows.
+ * its series are read (`readRows`, or the mark's own `Mark.readRows`), or
+ * as the mark counts them (`Mark.omissions`); not for custom marks,
+ * annotations, and marks of bins or boxes, whose series do not hold their
+ * rows.
  */
 function counted(mark: Mark): boolean {
   return !mark.unreported && !mark.describe && (!!mark.omissions || !mark.summarizes);
@@ -4260,8 +4261,9 @@ export class ChartModel {
   /**
    * What a series of the last scene (one of `series()`) represents over
    * its parts in every panel: how many rows, their extremes, and the last
-   * in its mark's order; undefined for series of marks that read their
-   * rows themselves (bins, cells) and series hidden.
+   * in its mark's order, or as the mark reads them (`Mark.readRows`);
+   * undefined for series of marks that count what they leave out
+   * themselves (`Mark.omissions`: bins, cells) and series hidden.
    */
   factsOf(series: Series): SeriesFacts | undefined {
     return this.#tally().facts.get(series.key);
@@ -4315,6 +4317,8 @@ export class ChartModel {
     const scales = new Map<Mark, Set<string>>();
     const policies = new Map<Mark, Set<string>>();
     for (const { mark, frame } of this.#panelMarks) {
+      // Marks counting nothing that summarize rows are not read below.
+      if (!counted(mark) && mark.summarizes) continue;
       const reading = readingOf(mark);
       const reserved = reserves?.(frame.panel);
       const kept = (["x", "y"] as const)
@@ -4360,8 +4364,11 @@ export class ChartModel {
         if (tally) mark.omissions(shown, frame, tally);
         continue;
       }
+      // Marks reading their rows themselves (`Mark.readRows`) read on
+      // from what the series' parts before held.
+      const own = mark.readRows;
       const reading = readingOf(mark);
-      if (repeated && policies.get(mark)!.size > 1 && tally) {
+      if (!own && repeated && policies.get(mark)!.size > 1 && tally) {
         const id = mark.spec.id ?? config.marks.indexOf(mark);
         lostRows(
           mark,
@@ -4380,27 +4387,35 @@ export class ChartModel {
       const rank = mark.rows?.().rank;
       parts.forEach((s) => {
         const drawn = s.features?.shown?.(s) ?? s;
-        // Rows lost wholly lose every series of a wide mark: counted with the
-        // first shown, or a pair's with the first shown of its series value.
+        // Copies of a series repeated under different policies hold
+        // overlapping rows: their facts are of the rows' union.
         const unique =
           repeated && apart && mark.table
             ? (accepted.get(s.key) ??
               accepted.set(s.key, new Uint8Array(Math.ceil(mark.table.length / 8))).get(s.key))
             : undefined;
-        const read = readRows(
-          drawn,
-          reading,
-          frame.x,
-          frame.y,
-          frame.hidden.has(s.key) ? undefined : tally,
-          !reading.wide ||
-            s === (s.pair ? shown.find((t) => t.pair?.value === s.pair!.value) : shown[0]),
-          unique,
-        );
+        const counting = frame.hidden.has(s.key) ? undefined : tally;
         // A series' facts are of each of its parts once.
-        if (!fresh.has(s) && !unique) return;
+        const merged = fresh.has(s) || unique;
         const before = facts.get(s.key);
-        if (!before) {
+        // A hidden copy already counted adds nothing; a mark's own reader would read it whole.
+        if (own && !merged && !counting) return;
+        const read = own
+          ? own.call(mark, drawn, frame, counting, merged ? before : undefined, unique)
+          : readRows(
+              drawn,
+              reading,
+              frame.x,
+              frame.y,
+              counting,
+              // Rows lost wholly lose every series of a wide mark: counted with the
+              // first shown, or a pair's with the first shown of its series value.
+              !reading.wide ||
+                s === (s.pair ? shown.find((t) => t.pair?.value === s.pair!.value) : shown[0]),
+              unique,
+            );
+        if (!merged) return;
+        if (!before || own) {
           facts.set(s.key, read);
           return;
         }

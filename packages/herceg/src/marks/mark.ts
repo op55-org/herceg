@@ -17,7 +17,7 @@ import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendPart } from "../model/legend.ts";
 import type { Membership } from "../model/memberships.ts";
 import type { Nearest } from "../model/nearest.ts";
-import type { Tally } from "../model/omissions.ts";
+import type { SeriesFacts, Tally } from "../model/omissions.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { TIME_UNIT_MS, type TimeUnit } from "../scale/time.ts";
 import type { Geometry, Rect } from "../scene/scene.ts";
@@ -427,6 +427,12 @@ export interface SummaryContext {
    * and the texts the axes write them in.
    */
   bands: ChartBands;
+  /**
+   * What the series' parts represent, as the chart read them for what
+   * they leave out (`ChartModel.factsOf`): by `Mark.readRows` for marks
+   * reading their rows themselves.
+   */
+  facts?: SeriesFacts | undefined;
 }
 
 /** How the chart formats single x and y values, as in tooltips. */
@@ -785,12 +791,29 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
   /** A number field of `requires` a row needs a value above zero of to be drawn: a log ramp's color. */
   readonly positive?: string | undefined;
   /**
-   * For marks whose series summarize rows or draw them other than
-   * `readRows` reads them (bins, boxes, cells, candles): counts into
-   * `tally` what its series' parts in a panel (`parts`) leave out, as
+   * For marks whose series summarize rows (bins, boxes, cells): counts
+   * into `tally` what its series' parts in a panel (`parts`) leave out, as
    * drawn on `frame`.
    */
   omissions?(parts: readonly Series[], frame: Frame, tally: Tally): void;
+  /**
+   * For marks drawing rows other than `readRows` (model/omissions.ts)
+   * reads them (candles, of four prices): reads part `s` of a series as
+   * drawn on `frame` in one pass, counting into `tally` what it leaves out
+   * (none for a hidden series), and returns what it represents with
+   * `before`, the facts of the series' parts read before it; with
+   * `accepted`, a bitset of source rows, counting rows it holds already
+   * once (copies of a series repeated in panels that place rows apart).
+   * The text alternative's summary reads those facts
+   * (`SummaryContext.facts`).
+   */
+  readRows?(
+    s: Series,
+    frame: Frame,
+    tally: Tally | undefined,
+    before: SeriesFacts | undefined,
+    accepted?: Uint8Array,
+  ): SeriesFacts;
   /**
    * For marks drawing rows their own way (custom marks): what they leave
    * out is theirs to say, so a report of none is no promise that every

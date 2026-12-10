@@ -1,11 +1,13 @@
 // Candlesticks: open-high-low-close candles, hollow when they rise.
 import { describe, expect, it } from "vitest";
+import { rowView } from "../../src/data/row-view.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { candlestick } from "../../src/marks/candlestick.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { panels } from "../../src/model/panels.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { Panel, RectGeometry, SegmentGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
@@ -305,6 +307,30 @@ describe("candlesticks", () => {
     expect(bodies.rects[last * 4]! + bodies.rects[last * 4 + 2]!).toBeLessThanOrEqual(
       panel.plot.x + panel.plot.width + 1e-3,
     );
+  });
+
+  it("summarize each candle once where panels repeating them keep a missing day apart", () => {
+    // One panel keeps the missing day, the other leaves it out: three candles in all.
+    const days = table({
+      d: ["A", null, "B"],
+      o: [10, 20, 30],
+      h: [12, 25, 33],
+      l: [9, 18, 29],
+      c: [11, 22, 31],
+    });
+    const sorted = rowView(days, { sort: [{ field: "o", order: "ascending" }] });
+    const keeping = { id: "p", x: { domain: ["A", null] } } as const;
+    for (const data of [days, sorted])
+      for (const order of [
+        [keeping, { id: "q" }],
+        [{ id: "q" }, keeping],
+      ]) {
+        const { model } = build({
+          panels: panels(order),
+          marks: [candlestick(data as typeof days, { ...ohlc, x: "d", panel: "*" })],
+        });
+        expect(describeChart(model)).toContain("c: 3 candles, prices from 9 to 33;");
+      }
   });
 
   it("summarize only the candles drawn", () => {

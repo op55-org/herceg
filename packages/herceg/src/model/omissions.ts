@@ -289,12 +289,7 @@ export function readRows(
       else if (positive && !(positive[1][row]! > 0)) logColors++;
       else if (breaks?.hides(at)) broken++;
       else {
-        if (accepted) {
-          const byte = row >>> 3;
-          const bit = 1 << (row & 7);
-          if (!(accepted[byte]! & bit)) count++;
-          accepted[byte]! |= bit;
-        } else count++;
+        if (!accepted || accepts(accepted, row)) count++;
         if (v < min) min = v;
         if (v > max) max = v;
         last = v;
@@ -327,6 +322,15 @@ export function readRows(
     last: facts.last,
     lastRow: facts.lastRow,
   };
+}
+
+/** Whether source row `row` is new to `accepted` (a bitset of rows), which holds it from now on. */
+export function accepts(accepted: Uint8Array, row: number): boolean {
+  const byte = row >>> 3;
+  const bit = 1 << (row & 7);
+  const fresh = !(accepted[byte]! & bit);
+  accepted[byte]! |= bit;
+  return fresh;
 }
 
 /** Rows `readPlain` reads in one call (see `plainFacts`). */
@@ -383,12 +387,21 @@ function readPlain(
   let min = read.min;
   let max = read.max;
   let noPosition = read.noPosition;
-  // Two loops, so that rows of positions known finite test their values
-  // alone; and each written as `scanExtent` is, comparisons leaving out NaN
-  // and infinities without a branch on them (`v - v` is 0 for finite `v`).
-  if (positions === undefined)
+  // Separate loops, so that rows of positions known finite test their
+  // values alone, and a whole column reads them in place: JavaScriptCore
+  // and SpiderMonkey would test `rows` at every row. Each is written as
+  // `scanExtent` is, comparisons leaving out NaN and infinities without a
+  // branch on them (`v - v` is 0 for finite `v`).
+  if (positions === undefined && rows === undefined)
     for (let k = from; k < to; k++) {
-      const v = values[rows === undefined ? k : rows[k]!]!;
+      const v = values[k]!;
+      if (v < min && v > -Infinity) min = v;
+      if (v > max && v < Infinity) max = v;
+      if (v - v === 0) count++;
+    }
+  else if (positions === undefined)
+    for (let k = from; k < to; k++) {
+      const v = values[rows![k]!]!;
       if (v < min && v > -Infinity) min = v;
       if (v > max && v < Infinity) max = v;
       if (v - v === 0) count++;

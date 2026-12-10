@@ -74,6 +74,7 @@ export function describeChart(model: ChartModel): string {
           x: scales?.x,
           y: scales?.y,
           bands: model.bands,
+          facts: model.factsOf(s),
         }) ?? summarize(model.factsOf(s), name(s), config.locale, s.write?.());
       parts.push(`${sentence}.`);
       // A value field's description follows its first series (parts without text are left out).
