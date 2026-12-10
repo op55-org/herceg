@@ -2721,7 +2721,7 @@ describe("PDF documents", () => {
   );
 
   it.skipIf(!installed("pdftoppm"))(
-    "renders overflowing titles and rule labels inside each fitted chart",
+    "renders long titles and rule labels inside each fitted chart",
     () => {
       const directory = mkdtempSync(join(tmpdir(), "herceg-pdf-overflow-"));
       try {
@@ -2733,7 +2733,8 @@ describe("PDF documents", () => {
           marks: [...latency.marks, rule({ y: 250, label: "W".repeat(80) })],
         };
         const plain = readPdf(renderToPDF(chart));
-        expect(plain.content).toContain(`(${"W".repeat(80)}) Tj`);
+        // A title wider than the chart is shortened to it; the clip keeps the rest inside.
+        expect(plain.content).toMatch(/ \(W{10,79}\\205\) Tj/);
         for (const settings of [{ pageSize: "A4" as const }, { margin: 36 }]) {
           const bytes = renderToPDF(
             [chart, { ...chart, title: `Second ${chart.title}` }],

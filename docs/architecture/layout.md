@@ -551,6 +551,20 @@ widest line.
   movement. Titles, legends, headers, axis titles, and category labels
   reserve room for their lines; automatic number and time labels are one
   line; layout marks shorten names to one line (`oneLineText`).
+- **Wrapping.** `wrapText` breaks text at its `"\n"` and at spaces into
+  lines of a width, shortening a word wider than a line and the last line
+  past a count with an ellipsis (`fitText`, between code points; "..."
+  where supplied fonts have no "…": measurers that measure what the fonts
+  refuse in other faces, a live chart's and a snapshot's, are noted with
+  the fonts' own by `fallingBack`, so exports take what they laid out). The
+  chart's title wraps to the chart's width inside its edges and its box,
+  in at most `maxLines` lines, before the tracks are stacked, so its room
+  is its lines': a title that fits is measured once a scene, a wrapped one
+  once a word (the page's measurer keeps their widths). `TitleGuide.text`,
+  the accessible name,
+  and PDF metadata keep the whole title. The omission caption wraps the
+  same way. Panel titles and facet headers are shortened a line at a time
+  to their plots instead: their row is sized before the plots are.
 - **Direction.** SVG layers, static SVG, snapshots, the canvas, and the
   legend are `direction: ltr`, since an SVG or canvas otherwise takes the
   page's direction and swaps `text-anchor` start and end. Right-to-left

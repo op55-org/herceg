@@ -2028,7 +2028,7 @@ function wrapped(
     if (most !== undefined && lines.length > most) {
       lines.length = most;
       const width = room > 0 ? room : Number.POSITIVE_INFINITY;
-      const last = kit.fitText(`${lines[most - 1]}…`, width, measure, css);
+      const last = kit.fitText(lines[most - 1]!, width, measure, css, true);
       if (measure(last, css) > width) return { ...tick, label: "" };
       lines[most - 1] = last;
     }

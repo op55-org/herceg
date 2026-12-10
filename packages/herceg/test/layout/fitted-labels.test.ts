@@ -4,20 +4,30 @@
 // changes, or after 512; labels of parts fitted each time, by their parts.
 import { describe, expect, it } from "vitest";
 import { facesLoaded, measurer } from "../../src/dom/measurers.ts";
-import { FittedLabels, fitLabel } from "../../src/layout/attached.ts";
-import { estimateText, fitText, type MeasuringContext } from "../../src/layout/text.ts";
+import { FittedLabels, type Fitting, fitLabel } from "../../src/layout/attached.ts";
+import {
+  estimateText,
+  fitText,
+  isEllipsis,
+  type MeasureText,
+  type MeasuringContext,
+} from "../../src/layout/text.ts";
 import type { PartText } from "../../src/marks/features/part-text.ts";
 import { resolveTheme } from "../../src/theme.ts";
 
 const FONT = "12px sans-serif";
+const FIT: Fitting = { fitText, isEllipsis };
 const NAME = "recommendations-engine";
 
 /** `fitText`, recording the lines it is asked to fit. */
 function counting() {
   const asked: string[] = [];
-  const fit: typeof fitText = (text, width, measure, font) => {
-    asked.push(text);
-    return fitText(text, width, measure, font);
+  const fit: Fitting = {
+    fitText: (text, width, measure, font, cut) => {
+      asked.push(text);
+      return fitText(text, width, measure, font, cut);
+    },
+    isEllipsis,
   };
   return { fit, asked };
 }
@@ -49,19 +59,30 @@ describe("a chart's fitted labels", () => {
     const fitted = new FittedLabels();
     const { fit, asked } = counting();
     const once = fitted.fit(NAME, undefined, 64, FONT, estimateText, fit);
-    expect(once).toEqual(fitLabel(NAME, undefined, 64, FONT, estimateText, fitText));
+    expect(once).toEqual(fitLabel(NAME, undefined, 64, FONT, estimateText, FIT));
     expect(once![0]).toMatch(/^recomm.*…$/);
     expect(fitted.fit(NAME, undefined, 64, FONT, estimateText, fit)).toEqual(once);
     expect(asked).toEqual([NAME]);
     // Lines each fitted, those within the width kept.
     const lines = `SLO\n${NAME}`;
     expect(fitted.fit(lines, undefined, 64, FONT, estimateText, fit)).toEqual(
-      fitLabel(lines, undefined, 64, FONT, estimateText, fitText),
+      fitLabel(lines, undefined, 64, FONT, estimateText, FIT),
     );
     // Labels that do not fit stay left out, fitted once.
     expect(fitted.fit(NAME, undefined, 4, FONT, estimateText, fit)).toBeUndefined();
     expect(fitted.fit(NAME, undefined, 4, FONT, estimateText, fit)).toBeUndefined();
     expect(asked.filter((line) => line === NAME)).toHaveLength(3);
+  });
+
+  it("leave out a label keeping only an ellipsis, in fonts without one too", () => {
+    // As supplied fonts without U+2026 refuse it: text ends with "...".
+    const refusing: MeasureText = (text, font) => {
+      if (text.includes("…")) throw new Error("fonts do not cover U+2026");
+      return estimateText(text, font);
+    };
+    expect(fitLabel("abcdefgh", undefined, 4, FONT, refusing, FIT)).toBeUndefined();
+    expect(fitLabel("abcdefgh", undefined, 4, FONT, estimateText, FIT)).toBeUndefined();
+    expect(fitLabel("abcdefgh", undefined, 36, FONT, refusing, FIT)?.[0]).toMatch(/^a+?.*\.\.\.$/);
   });
 
   it("fit a label again at another width or in another font, keeping each", () => {
@@ -72,9 +93,9 @@ describe("a chart's fitted labels", () => {
       fitted.fit(NAME, undefined, width, font, estimateText, fit);
     const narrow = at(64);
     const wide = at(100);
-    expect(wide).toEqual(fitLabel(NAME, undefined, 100, FONT, estimateText, fitText));
+    expect(wide).toEqual(fitLabel(NAME, undefined, 100, FONT, estimateText, FIT));
     expect(wide![0].length).toBeGreaterThan(narrow![0].length);
-    expect(at(64, bold)).toEqual(fitLabel(NAME, undefined, 64, bold, estimateText, fitText));
+    expect(at(64, bold)).toEqual(fitLabel(NAME, undefined, 64, bold, estimateText, FIT));
     expect(asked).toHaveLength(3);
     // Each is kept: back at the first width, in the first font, none is fitted again.
     expect(at(64)).toEqual(narrow);
@@ -90,7 +111,7 @@ describe("a chart's fitted labels", () => {
     const other = ["12px Arial\n, monospace", NAME] as const;
     for (const [font, text] of [one, other])
       expect(fitted.fit(text, undefined, 64, font, estimateText, fit)).toEqual(
-        fitLabel(text, undefined, 64, font, estimateText, fitText),
+        fitLabel(text, undefined, 64, font, estimateText, FIT),
       );
     expect(fitted.fit(other[1], undefined, 64, other[0], estimateText, fit)![0]).not.toContain(
       "\n",
@@ -112,7 +133,7 @@ describe("a chart's fitted labels", () => {
     expect(after).not.toBe(before);
     const again = fitted.fit(NAME, undefined, 64, FONT, after, fit);
     expect(asked).toHaveLength(2);
-    expect(again).toEqual(fitLabel(NAME, undefined, 64, FONT, after, fitText));
+    expect(again).toEqual(fitLabel(NAME, undefined, 64, FONT, after, FIT));
     expect(again![0].length).toBeGreaterThan(first![0].length);
   });
 

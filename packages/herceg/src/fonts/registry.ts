@@ -10,7 +10,7 @@
 
 import { claimFaces } from "../dom/font-claims.ts";
 import { fallbackMeasure, registerFonts } from "../dom/fonts.ts";
-import { type MeasureText, parseFont, widestLine } from "../layout/text.ts";
+import { fallingBack, type MeasureText, parseFont, widestLine } from "../layout/text.ts";
 import { checkCoverage } from "../render/coverage.ts";
 import { PdfFontResolver } from "../render/pdf-font-embed.ts";
 import { checkSimpleText, graphemeClusters } from "./clusters.ts";
@@ -198,7 +198,7 @@ class FontRegistry implements Fonts {
       return fallbackMeasure(document)(text, font);
     };
     return {
-      measure,
+      measure: fallingBack(measure, this.measure),
       loaded: registerFonts(document, this.faces),
       check: (scene) => checkCoverage(scene, this.measure),
     };

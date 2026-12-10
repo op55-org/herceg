@@ -12,9 +12,13 @@ import { ruleLabel } from "../../src/draw/rule.ts";
 import { loadSpec, validateSpec } from "../../src/from-spec.ts";
 import { axis } from "../../src/guides/options.ts";
 import { fitLabel } from "../../src/layout/attached.ts";
-import { estimateText, fitText, textLines } from "../../src/layout/text.ts";
+import { estimateText, fitText, isEllipsis, textLines } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
+import { funnel } from "../../src/marks/funnel.ts";
+import { gauge } from "../../src/marks/gauge.ts";
 import { line } from "../../src/marks/line.ts";
+import type { ChartMark } from "../../src/marks/mark.ts";
+import { radar } from "../../src/marks/radar.ts";
 import { region } from "../../src/marks/region.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { text } from "../../src/marks/text.ts";
@@ -282,11 +286,32 @@ describe("labels wider than their room", () => {
     expect(textsOf(narrow)).toEqual([]);
   });
 
+  it("keep names that are an ellipsis or three periods, where shortened ones are left out", () => {
+    const svg = (mark: ChartMark) =>
+      renderToSVG({ marks: [mark], width: 400, height: 300 }) as string;
+    for (const dots of ["...", "…"]) {
+      const named = (kind: string, mark: ChartMark) =>
+        expect(svg(mark), `${kind} named ${dots}`).toContain(`>${dots}</`);
+      named(
+        "funnel",
+        funnel(table({ stage: [dots, "Done"], v: [10, 5] }), { category: "stage", value: "v" }),
+      );
+      named("gauge", gauge(table({ v: [3] }), { value: "v", label: dots }));
+      named(
+        "radar",
+        radar(table({ k: [dots, "b", "c"], v: [1, 2, 3] }), { category: "k", value: "v" }),
+      );
+    }
+  });
+
   it("shortens only labels wider than their room, and measures those within it once", () => {
     const fits: string[] = [];
-    const fit = (text: string, width: number, measure: typeof estimateText, font: string) => {
-      fits.push(text);
-      return fitText(text, width, measure, font);
+    const fit = {
+      fitText: (text: string, width: number, measure: typeof estimateText, font: string) => {
+        fits.push(text);
+        return fitText(text, width, measure, font);
+      },
+      isEllipsis,
     };
     const font = "12px sans-serif";
     expect(fitLabel("SLO\np99", undefined, 64, font, estimateText, fit)).toEqual([

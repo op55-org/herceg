@@ -121,6 +121,7 @@ An SVG is the chart's size by default. Settings are the second argument of
 | `strokeScaling: "fixed"` (`stroke_scaling`) | Keeps lines their width in pixels however it scales (`vector-effect` on each element that strokes). |
 | `size`, `unit` | Lays it out at a size in `"px"`, `"in"`, `"cm"`, `"mm"`, or `"pt"`, and says so in its width and height. |
 | `tooltip: "title"` | Gives each bar, point, line or area observation (stacked and ranged areas too), heatmap cell, pie or donut sector, and funnel stage its tooltip text as a `<title>` (up to 5,000 targets; charts whose other marks have tooltips are refused). |
+| `measureText` | TypeScript: measures text with this in place of the Helvetica estimate, such as `measurer(document)` for the page's widths ([Fonts](#fonts)); not with `fonts`. |
 
 ```ts
 const sparkline = renderToSVG(
@@ -229,6 +230,27 @@ the same layout in every output, and Unicode in PDF, prepare static
 OpenType fonts whose families match the theme's font and give them to the
 chart and its exports.
 
+Both measurers are exported from `herceg`, so text laid out beside a
+chart (an outer title, notes around a saved picture) is measured as the
+chart's own is. `measurer(document)` is what charts in that document
+measure with; SVG from options in a browser breaks and fits text as the
+page's charts do with `renderToSVG(options, { measureText:
+measurer(document) })`. It keeps the widths it measured: take it when
+measuring, since faces that supplied fonts load make it anew, and measure
+once the page's own fonts have loaded, since those do not. `estimateText`
+is the Helvetica estimate static SVG and snapshots use by default. Each
+is a `MeasureText`, `(text, font) => width` in CSS pixels for a CSS
+`font` such as `"600 15px system-ui"`. Python's exports measure in the
+engine they run, so it has neither.
+
+```ts
+import { estimateText, measurer, renderToSVG } from "herceg";
+
+const svg = renderToSVG(options, { measureText: measurer(document) });
+const width = measurer(document)("Saved on 10 December", "12px system-ui");
+const estimated = estimateText("Saved on 10 December", "12px system-ui");
+```
+
 ```ts
 import { prepareFonts } from "herceg/fonts";
 
@@ -270,7 +292,9 @@ chart.to_png(fonts=fonts, dpi=192)
 - **Coverage.** Text is set in the family list's faces in order, a
   grapheme cluster per face, unkerned and without ligatures. Every export
   refuses text the fonts do not cover, naming the character; PDF can fall
-  back to `fallback` families or replace it with `missingGlyph`.
+  back to `fallback` families or replace it with `missingGlyph`. Text
+  Herceg shortens (wrapped titles, fitted labels) ends with "…", or with
+  "..." where the fonts have no ellipsis.
 - **Scripts.** Embedded text admits Latin, Greek, Cyrillic, Armenian,
   Georgian, Han, kana, precomposed Hangul, and common punctuation and
   symbols ([exact allowlist](../architecture/export.md#text-admission)).

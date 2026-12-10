@@ -1725,7 +1725,7 @@ function labelFeatures(
     labelRoom: bounds && {
       bounds,
       fit: (text, parts, width, font, measure) =>
-        fitted.fit(text, parts, width, font, measure, kit.fitText),
+        fitted.fit(text, parts, width, font, measure, kit),
     },
   };
 }

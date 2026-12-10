@@ -260,15 +260,11 @@ function shortened(
     const before = pieces.slice(0, k);
     const room = width - before.reduce((sum, { width }) => sum + width, 0);
     // A part before the one that runs past fits whole: the ellipsis goes after it.
-    const text = kit.fitText(
-      k === past ? part.text : `${part.text}…`,
-      room,
-      measure,
-      part.paint.css,
-    );
+    const text = kit.fitText(part.text, room, measure, part.paint.css, k !== past);
     const cut = piece(text, part.paint, part.color, measure);
     if (cut.width > room) continue;
-    if (text === "…" && before.every(({ text }) => !text)) return undefined;
+    if (kit.isEllipsis(text) && text !== part.text && before.every(({ text }) => !text))
+      return undefined;
     return [...before, cut];
   }
   return undefined;

@@ -143,6 +143,7 @@ export type {
   SelectionOwner,
 } from "./dom/handle.ts";
 export { type Hydration, hydrateChart, hydration } from "./dom/hydrate.ts";
+export { measurer } from "./dom/measurers.ts";
 export type { RenderTooltip } from "./dom/tooltip.ts";
 export type { SymbolName } from "./draw/symbols.ts";
 export type { RowLink } from "./fields/links.ts";
@@ -170,7 +171,7 @@ export {
   type XAxisOptions,
   type YAxisOptions,
 } from "./guides/options.ts";
-export type { MeasureText } from "./layout/text.ts";
+export { estimateText, type MeasureText } from "./layout/text.ts";
 export type { AtThresholds, TextField } from "./marks/annotation.ts";
 export { type AreaOptions, area } from "./marks/area.ts";
 export {

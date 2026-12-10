@@ -74,10 +74,12 @@ export function fontKind(family: string): "monospace" | "serif" | "sans" {
 }
 
 /**
- * Width estimate from Helvetica metrics (Courier's for monospace fonts),
- * padded by 10% because the viewer's font is unknown (system UI fonts run
- * slightly wider). Reserving a little too much space is better than
- * clipping labels; serif fonts, narrower, are estimated as Helvetica.
+ * What SVG from options (`renderToSVG`) measures text with when given
+ * neither fonts nor `measureText`, and snapshots without fonts: an estimate
+ * from Helvetica's metrics (Courier's for monospace fonts), padded by 10%
+ * because the viewer's font is unknown (system UI fonts run slightly
+ * wider). Reserving a little too much space is better than clipping
+ * labels; serif fonts, narrower, are estimated as Helvetica.
  */
 export const estimateText: MeasureText = (text, font) => {
   const { size, family } = parseFont(font);
@@ -217,7 +219,7 @@ export function shapedMeasure(measure: MeasureText): MeasureText {
     }
     return digit;
   };
-  return (text, font) => {
+  const shaped: MeasureText = (text, font) => {
     let inFont = widths.get(font);
     if (!inFont) {
       inFont = new Map();
@@ -239,6 +241,9 @@ export function shapedMeasure(measure: MeasureText): MeasureText {
     }
     return width;
   };
+  const own = strict.get(measure);
+  if (own) strict.set(shaped, own);
+  return shaped;
 }
 
 /**
@@ -250,14 +255,109 @@ export function forgetShapes(measure: MeasureText): void {
   shapes.delete(measure);
 }
 
-/** `text` shortened with an ellipsis, if needed, to at most `width` pixels. */
-export function fitText(text: string, width: number, measure: MeasureText, font: string): string {
-  if (measure(text, font) <= width) return text;
+/**
+ * `text` shortened with an ellipsis, if needed, to at most `width` pixels;
+ * with `cut`, text goes on past it (lines left out), so it ends with one
+ * even where it fits. The ellipsis is "…", or "..." in fonts `measure`
+ * refuses it in (supplied fonts without one, which exports would refuse).
+ */
+export function fitText(
+  text: string,
+  width: number,
+  measure: MeasureText,
+  font: string,
+  cut = false,
+): string {
+  if (!cut && measure(text, font) <= width) return text;
+  const ellipsis = ellipsisIn(measure, font);
   // Cut between code points so surrogate pairs stay whole.
   const characters = Array.from(text);
-  const cut = (n: number) => `${characters.slice(0, n).join("").trimEnd()}…`;
-  // The most characters that fit, fewer than all.
-  return cut(bisect(characters.length - 1, (k) => measure(cut(k + 1), font) <= width));
+  const shortened = (n: number) => `${characters.slice(0, n).join("").trimEnd()}${ellipsis}`;
+  // The most characters that fit, fewer than all unless cut.
+  const most = characters.length - (cut ? 0 : 1);
+  return shortened(bisect(most, (k) => measure(shortened(k + 1), font) <= width));
+}
+
+/**
+ * Whether `text` is an ellipsis alone, as `fitText` shortens text that
+ * keeps none of itself: "…", or "...".
+ */
+export function isEllipsis(text: string): boolean {
+  return text === "…" || text === "...";
+}
+
+/** Supplied fonts' own measure, by measurers that measure what it refuses in other faces. */
+const strict = new WeakMap<MeasureText, MeasureText>();
+
+/**
+ * `measure`, which measures text `fonts` (supplied fonts' measure, or one
+ * falling back from them) refuses in other faces, as a chart in a page
+ * draws it there: what it shortens ends with an ellipsis the fonts have,
+ * so that exports of what it laid out, drawn in the fonts alone, take it.
+ */
+export function fallingBack(measure: MeasureText, fonts: MeasureText): MeasureText {
+  strict.set(measure, strict.get(fonts) ?? fonts);
+  return measure;
+}
+
+/** "…", or "..." where `measure` (or the fonts it falls back from) refuses it in `font`. */
+function ellipsisIn(measure: MeasureText, font: string): string {
+  try {
+    (strict.get(measure) ?? measure)("…", font);
+    return "…";
+  } catch {
+    return "...";
+  }
+}
+
+/**
+ * `text` in lines at most `width` pixels wide in `font`, and at most `most`
+ * of them: broken at its "\n" breaks, and at spaces where a line would run
+ * past `width`. A line that fits is kept as written; a word wider than a
+ * line is shortened with an ellipsis (`fitText`), and so is the last line
+ * when text is left after it. Where not even an ellipsis fits, a line is
+ * blank.
+ */
+export function wrapText(
+  text: string,
+  width: number,
+  measure: MeasureText,
+  font: string,
+  most = Number.POSITIVE_INFINITY,
+): string[] {
+  const fits = (line: string) => measure(line, font) <= width;
+  const lines: string[] = [];
+  // Whether each line was shortened, and so already ends with an ellipsis.
+  const shortened: boolean[] = [];
+  const push = (line: string, cut = false) => {
+    const shown = fitText(line, width, measure, font, cut);
+    lines.push(fits(shown) ? shown : "");
+    shortened.push(shown !== line);
+  };
+  for (const paragraph of text.split("\n")) {
+    if (lines.length > most) break;
+    if (fits(paragraph)) {
+      lines.push(paragraph);
+      shortened.push(false);
+      continue;
+    }
+    let line = "";
+    for (const word of paragraph.split(" ")) {
+      if (!word) continue;
+      const longer = line ? `${line} ${word}` : word;
+      if (!line || fits(longer)) line = longer;
+      else {
+        push(line);
+        line = word;
+      }
+    }
+    push(line);
+  }
+  if (lines.length > most) {
+    lines.length = shortened.length = most;
+    if (!shortened[most - 1]) push(lines.pop()!, true);
+  }
+  return lines;
 }
 
 /**

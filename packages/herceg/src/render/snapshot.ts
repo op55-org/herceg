@@ -8,7 +8,7 @@ import { entryId, Legend } from "../dom/legend.ts";
 import { hash, SvgLayer } from "../dom/svg-layer.ts";
 import { checkFonts } from "../fonts/prepared.ts";
 import type { Fonts } from "../fonts/registry.ts";
-import { estimateText, type MeasureText } from "../layout/text.ts";
+import { estimateText, fallingBack, type MeasureText } from "../layout/text.ts";
 import { chartDescription } from "../model/describe.ts";
 import { type ChartConfig, ChartModel } from "../model/model.ts";
 import { titleText } from "../model/titles.ts";
@@ -366,11 +366,12 @@ function escapeAttribute(value: string): string {
 
 /** Measures with `fonts` where they cover the text, as a mounted chart does, and with estimates where not. */
 function pageMeasure(fonts: Fonts): MeasureText {
-  return (text, font) => {
+  const measure: MeasureText = (text, font) => {
     try {
       return fonts.measure(text, font);
     } catch {
       return estimateText(text, font);
     }
   };
+  return fallingBack(measure, fonts.measure);
 }

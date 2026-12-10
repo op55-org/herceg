@@ -4,7 +4,7 @@
 // keeps most of its room.
 
 import type { Rect } from "../scene/scene.ts";
-import { fitText, type MeasureText } from "./text.ts";
+import { fitText, isEllipsis, type MeasureText } from "./text.ts";
 
 /** The smallest radius labels may shrink the radar to, as a fraction of the radius it has without them. */
 const SMALLEST = 0.6;
@@ -100,7 +100,8 @@ export function placeSpokeLabels(
           ? x - bounds.x
           : 2 * Math.min(x - bounds.x, right - x);
     const text = fitText(name, room, measure, font);
-    if (text === "…" || text === "") return;
+    // Text cut to its ellipsis alone is left out; a name that is "..." stays.
+    if ((isEllipsis(text) && text !== name) || text === "") return;
     const fitted = place(spoke, radius, measure(text, font)).box;
     // Earlier spokes keep their labels; many spokes on a small radar crowd them.
     if (taken.some((other) => overlaps(fitted, other))) return;

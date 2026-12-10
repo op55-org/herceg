@@ -11,7 +11,7 @@ import { rectDrawing } from "../draw/rect.ts";
 import { shapesDrawing } from "../draw/shapes.ts";
 import type { ItemText } from "../fields/chart.ts";
 import { formatNumber, numberFormatter } from "../format/format.ts";
-import { fitText, oneLineText } from "../layout/text.ts";
+import { fitText, isEllipsis, oneLineText } from "../layout/text.ts";
 import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
@@ -615,8 +615,9 @@ export class FunnelMark implements LayoutMark {
     stages.forEach(({ label, value }, i) => {
       const [x, y, w, h] = box(i);
       const middle = y! + h! / 2;
-      const name = nameRoom > 0 ? fitText(oneLineText(label), nameRoom, measure, font) : "";
-      if (name && name !== "…") {
+      const given = oneLineText(label);
+      const name = nameRoom > 0 ? fitText(given, nameRoom, measure, font) : "";
+      if (name && (!isEllipsis(name) || name === given)) {
         groups.names!.coords.push(bounds.x + nameRoom, middle);
         groups.names!.labels.push(name);
       }

@@ -786,16 +786,26 @@ class Title:
     """A chart's or a panel's title: its ``text``, how it looks (``style``, an
     ``hg.TextStyle``, whose ``align`` puts it at the start, center, or end),
     and for a chart's, where it goes: ``place=hg.Place(side="bottom")`` under
-    the chart (above by default)."""
+    the chart (above by default), and the most lines it wraps to the chart's
+    width in: ``max_lines``, by default 2 or as many as its ``"\n"`` breaks
+    make, the last ending with an ellipsis when text is left; 1 keeps it on
+    one line."""
 
     text: str
     _: KW_ONLY
     place: Place | Mapping[str, Any] | None = None
     style: TextStyle | Mapping[str, Any] | None = None
+    max_lines: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.text, str):
             raise ChartError(f"Title text: expected a string; received {shown(self.text)}")
+        lines = self.max_lines
+        whole = isinstance(lines, int) and not isinstance(lines, bool) and lines >= 1
+        if lines is not None and not whole:
+            raise ChartError(
+                f"Title max_lines: expected a whole number of at least 1; received {shown(lines)}"
+            )
         place: Place | None = _built(self.place, Place, "Title place")
         self.place = place
         self.style = _built(self.style, TextStyle, "Title style")
@@ -825,7 +835,14 @@ def title_spec(title: Any, role: str, *, placed: bool) -> Any:
     place = built.place
     if not placed and place is not None:
         raise ChartError(f"{role} place: a panel's title goes above it; drop place")
+    if not placed and built.max_lines is not None:
+        raise ChartError(
+            f"{role} max_lines: a panel's title is shortened to its plot's width, "
+            "not wrapped; drop max_lines"
+        )
     spec: dict[str, Any] = {"text": built.text}
+    if built.max_lines is not None:
+        spec["maxLines"] = built.max_lines
     if isinstance(place, Place):
         spec["place"] = {"side": place.side}
     if built.style is not None:
