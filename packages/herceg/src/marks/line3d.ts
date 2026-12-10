@@ -9,7 +9,13 @@
 // crossing, can be drawn in the wrong order around the crossing, which a GPU
 // painter's depth test does not. Items are the samples, path after path.
 
-import type { CategoryField, NumericField, Schema, Table } from "../data/table.ts";
+import {
+  type CategoryField,
+  type NumericField,
+  positiveExtent,
+  type Schema,
+  type Table,
+} from "../data/table.ts";
 import { symbolPath } from "../draw/symbols.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry } from "../model/legend.ts";
@@ -57,7 +63,6 @@ import {
   type Layer3D,
   PerChart,
   type Placed3D,
-  positiveExtent,
 } from "./plot3d.ts";
 import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
 

@@ -12,6 +12,7 @@ import type { PointChannel, PointChannels, PointLooks } from "../model/features.
 import type { LegendPart } from "../model/legend.ts";
 import { type Nearest, settle } from "../model/nearest.ts";
 import {
+  checkColorField,
   checkColorScale,
   checkRamp,
   fraction,
@@ -33,7 +34,7 @@ import {
 import { type ChannelName, outputProblem } from "../spec/channels.ts";
 import type { ChannelSpec } from "../spec/encoding.ts";
 import { ChartError } from "../spec/errors.ts";
-import type { Clip, Dodge, Frozen, PointSpec } from "../spec/spec.ts";
+import type { Clip, ColorType, Dodge, Frozen, PointSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import { type PaintReader, surface, type Theme } from "../theme.ts";
 import { dodgeGroup, jitterOf, type Slot, STILL, WHOLE } from "./dodge.ts";
@@ -84,7 +85,7 @@ import {
   seriesOf,
 } from "./mark.ts";
 import { bindRows, offAxis, type RowBindings } from "./row-bindings.ts";
-import { extentAt, isRowView, type MarkRows, rowsOf } from "./rows.ts";
+import { extentAt, isRowView, type MarkRows, positiveExtentAt, rowsOf } from "./rows.ts";
 import { placeAt, rowOf, type Series, valueAt, visibleRange, xExtent, yExtent } from "./series.ts";
 import { offsetOf, Swarms } from "./swarm.ts";
 import { checkTooltip, type SeriesTooltip } from "./tooltip-fields.ts";
@@ -216,6 +217,12 @@ interface PointStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
   /** The value at the ramp's middle, for diverging ramps. */
   colorMidpoint?: number;
   /**
+   * How the ramp places values: in proportion ("linear", the default), or
+   * by their logarithm ("log"), which colors (and draws) points above zero
+   * only and by default spans theirs.
+   */
+  colorType?: ColorType;
+  /**
    * A shape's name, or a category field with a shape per value: its name,
    * or `{ field }`, which a field named like a shape needs (with `scale`,
    * a channel). Default "circle".
@@ -318,6 +325,8 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
   readonly #sizeField: string | undefined;
   /** The fields it encodes (size, color, opacity), whose missing values leave a row undrawn. */
   readonly requires: readonly string[] | undefined;
+  /** The color field of a log ramp, whose rows at or below zero are not drawn. */
+  readonly positive: string | undefined;
   readonly #opacityField: string | undefined;
   readonly #toneField: string | undefined;
   /** The shape of every point when no channel gives one. */
@@ -409,6 +418,8 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
       (field): field is string => field !== undefined,
     );
     if (requires.length > 0) this.requires = requires;
+    // A log ramp draws the rows of its color above zero.
+    if (spec.colorType === "log" && this.#toneField !== undefined) this.positive = this.#toneField;
     if (color.given !== undefined && color.own === undefined)
       refuseRamp(
         spec,
@@ -418,7 +429,14 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
           : "a ramp colors a number field",
       );
     if (Array.isArray(spec.colors)) checkRamp(spec.colors, "point colors", true);
-    checkColorScale(spec.colorDomain, spec.colorMidpoint, "point");
+    checkColorScale(spec.colorDomain, spec.colorMidpoint, "point", spec.colorType);
+    if (this.#toneField !== undefined)
+      checkColorField(
+        spec.colorType,
+        table.kind(this.#toneField as never),
+        this.#toneField,
+        "point",
+      );
     if (spec.radius !== undefined && !(spec.radius > 0 && Number.isFinite(spec.radius)))
       throw new RangeError(
         `point radius: expected a positive number of pixels; received ${spec.radius}`,
@@ -841,14 +859,18 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
     if (this.#toneField === undefined) return undefined;
     const tones = fields?.tones(this.table, this.#toneField, spec, theme.muted, paint);
     if (tones) return tones;
-    const extent = extentAt(this.rows(), this.#toneField);
+    const log = spec.colorType === "log";
+    const extent = (log ? positiveExtentAt : extentAt)(this.rows(), this.#toneField);
     const tone = this.#shown(this.#toneField, fields);
+    // A log ramp spans values above zero: a display's bound at or below zero bounds nothing.
+    const bound = (end: number | undefined) => (log && !(end! > 0) ? undefined : end);
     const domain =
-      spec.colorDomain ?? (extent && ([tone?.min ?? extent[0], tone?.max ?? extent[1]] as const));
+      spec.colorDomain ??
+      (extent && ([bound(tone?.min) ?? extent[0], bound(tone?.max) ?? extent[1]] as const));
     if (!domain) return undefined;
     const fallback = spec.colorMidpoint === undefined ? theme.sequential : theme.diverging;
     const ramp = rampOf(spec.colors, fallback, paint, "point colors");
-    return new SequentialScale(domain, ramp, spec.colorMidpoint);
+    return new SequentialScale(domain, ramp, spec.colorMidpoint, spec.colorType);
   }
 
   /** The scale's colors, kept while the scale's ramp, domain, and midpoint are unchanged. */
@@ -880,6 +902,7 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
               stops: scale.legendStops(),
               domain: scale.domain,
               midpoint: scale.midpoint,
+              type: scale.type,
               title: tone?.label ?? this.#toneField!,
               field: tone,
             },
@@ -1048,6 +1071,7 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
       finite(this.#sizeField) &&
       finite(this.#toneField) &&
       finite(this.#opacityField) &&
+      (this.positive === undefined || this.table.numbers(this.positive as never)[row]! > 0) &&
       looks?.missing?.(row) === undefined
     );
   }
@@ -1502,6 +1526,7 @@ export function point<S extends Schema>(
       "strokeWidth",
       "color",
       "colorMidpoint",
+      "colorType",
       "sampling",
       "dodge",
       "swarm",

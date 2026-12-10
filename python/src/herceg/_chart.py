@@ -3309,6 +3309,7 @@ class Chart:
         mark: str,
         numbers: tuple[str, ...],
         both: str | None = None,
+        color_type: Any = None,
     ) -> None:
         """Refuses a points' ``color`` as the engine would: a column holding
         neither ``numbers`` nor categories, a name that is neither a column
@@ -3320,10 +3321,28 @@ class Chart:
         if fill is not None:
             return
         if color in self._tables[table][1].names:
-            self._check_category_color(table, color, colors, color_domain, color_midpoint, mark)
+            self._check_category_color(
+                table, color, colors, color_domain, color_midpoint, mark, color_type
+            )
+            self._check_log_color(table, color, color_type, mark)
         else:
             self._refuse_ramp(
-                mark, "a ramp colors a number column", colors, color_domain, color_midpoint
+                mark,
+                "a ramp colors a number column",
+                colors,
+                color_domain,
+                color_midpoint,
+                color_type,
+            )
+
+    def _check_log_color(self, table: int, color: str | None, color_type: Any, mark: str) -> None:
+        """Refuses a log ramp of a time column, which has no logarithm, as the
+        engine does."""
+        if color_type == "log" and color is not None and self._kind(table, color) == "time":
+            raise ChartError(
+                f"{mark} color_type: {color!r} holds times, which a log ramp cannot place; "
+                "color by a number column, or drop color_type",
+                path=self._path(mark, "colorType"),
             )
 
     def _check_category_color(
@@ -3334,6 +3353,7 @@ class Chart:
         color_domain: Any,
         color_midpoint: Any,
         mark: str,
+        color_type: Any = None,
     ) -> None:
         """Refuses a ramp's options for a category ``color``, which the theme's
         palette colors value by value."""
@@ -3345,10 +3365,17 @@ class Chart:
             colors,
             color_domain,
             color_midpoint,
+            color_type,
         )
 
     def _refuse_ramp(
-        self, mark: str, why: str, colors: Any, color_domain: Any, color_midpoint: Any
+        self,
+        mark: str,
+        why: str,
+        colors: Any,
+        color_domain: Any,
+        color_midpoint: Any,
+        color_type: Any = None,
     ) -> None:
         """Refuses a ramp's options on a mark whose ``color`` reads no ramp,
         saying ``why``, at the first one given, as the engine's ``refuseRamp``
@@ -3357,10 +3384,12 @@ class Chart:
             ("colors", "colors", colors),
             ("color_domain", "colorDomain", color_domain),
             ("color_midpoint", "colorMidpoint", color_midpoint),
+            ("color_type", "colorType", color_type),
         ):
             if value is not None:
                 raise ChartError(
-                    f"{mark} {name}: {why}; drop colors, color_domain, and color_midpoint",
+                    f"{mark} {name}: {why}; drop colors, color_domain, color_midpoint, "
+                    "and color_type",
                     path=self._path(mark, option),
                 )
 

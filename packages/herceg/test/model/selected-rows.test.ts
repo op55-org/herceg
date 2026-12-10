@@ -249,6 +249,22 @@ describe("brushes as conditions", () => {
     expect(lassoed(0.8, 1.1)).toEqual([]);
   });
 
+  it("lasso no cell a log ramp leaves without paint, and every row of one it paints", () => {
+    // Cells summing to -3, 0, and 3 (from -2 and 5).
+    const cells = table({ x: [0, 1, 2, 2], y: [0, 0, 0, 0], v: [-3, 0, -2, 5] });
+    const model = drawn({
+      marks: [heatmap(cells, { x: "x", y: "y", color: "v", reduce: "sum", colorType: "log" })],
+    });
+    const lasso = [
+      [-0.5, -0.5],
+      [2.5, -0.5],
+      [2.5, 0.5],
+      [-0.5, 0.5],
+    ] as const;
+    const lassoed = brushedRows(model, cells, { x: null, y: null, lasso }, null);
+    expect(rowsOf(lassoed, cells)).toEqual([2, 3]);
+  });
+
   it("select a row when any shown field of a mark of several is in range", () => {
     const model = drawn({ marks: [line(readings, { x: "x", y: ["a", "b"] })] });
     // a holds 10 and 20 in range, b 3, 2, and 1.

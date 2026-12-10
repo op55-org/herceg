@@ -13,9 +13,11 @@ from .._style import Look, look_spec
 from .common import (
     _NUMERIC,
     Clip,
+    ColorType,
     Dodge,
     _check_method_options,
     _clip,
+    _color_type,
     _colors,
     _dodge,
     _flag,
@@ -62,6 +64,7 @@ def histogram(
     colors: str | Sequence[str] | None = None,
     color_domain: tuple[float, float] | None = None,
     color_midpoint: float | None = None,
+    color_type: ColorType | None = None,
     label: str | Sequence[str | LabelPart] | None = None,
     legend: Literal[False] | None = None,
     axis: Literal["left", "right"] | None = None,
@@ -97,7 +100,8 @@ def histogram(
     A 2D histogram counts the rows whose ``x`` and ``y`` both fall in a
     bin of each, colored by ``colors`` (a scheme name or hex colors)
     from 0 to the fullest cell, or over ``color_domain``; cells holding
-    nothing are left empty. It takes no series (facet instead), stacks,
+    nothing are left empty. ``color_type="log"`` places counts by their
+    logarithm, from the emptiest cell to the fullest. It takes no series (facet instead), stacks,
     dodges, cumulative counts, or elements.
     """
     if x is None and y is None:
@@ -153,6 +157,7 @@ def histogram(
                 "colors": _colors(colors, "histogram colors"),
                 "colorDomain": _range(color_domain, "histogram color_domain"),
                 "colorMidpoint": _midpoint(color_midpoint, color_domain, "histogram"),
+                "colorType": _color_type(color_type, color_domain, color_midpoint, "histogram"),
                 "label": label,
                 "legend": _mark_legend(legend, "histogram"),
                 "facet": _mark_facet(facet, "histogram"),
@@ -175,6 +180,7 @@ def histogram(
                 ("colors", colors),
                 ("color_domain", color_domain),
                 ("color_midpoint", color_midpoint),
+                ("color_type", color_type),
             )
             if value is not None
         ),

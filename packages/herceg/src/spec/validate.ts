@@ -3384,6 +3384,7 @@ const MARKS: MarkChecks = {
       colors: ramp,
       colorDomain: range,
       colorMidpoint: finite,
+      colorType: oneOf("linear", "log"),
       symbol: (v, path) => {
         if (typeof v === "string") return;
         if (Array.isArray(v)) return channel(symbolName)(v, path);
@@ -3435,6 +3436,7 @@ const MARKS: MarkChecks = {
       colors: ramp,
       colorDomain: range,
       colorMidpoint: finite,
+      colorType: oneOf("linear", "log"),
       label: seriesName,
     },
   },
@@ -3770,6 +3772,7 @@ const MARKS: MarkChecks = {
       colors: ramp,
       colorDomain: range,
       colorMidpoint: finite,
+      colorType: oneOf("linear", "log"),
       fill: string,
       fillOpacity: fraction,
       stroke: string,
@@ -3795,6 +3798,7 @@ const MARKS: MarkChecks = {
       colors: ramp,
       colorDomain: range,
       colorMidpoint: finite,
+      colorType: oneOf("linear", "log"),
       fill: string,
       fillOpacity: fraction,
       stroke: string,
@@ -3828,6 +3832,7 @@ const MARKS: MarkChecks = {
       colors: ramp,
       colorDomain: range,
       colorMidpoint: finite,
+      colorType: oneOf("linear", "log"),
       reduce: oneOf("last", "mean", "sum", "min", "max"),
       sampling: (v, path) => {
         object(v, path);
@@ -3860,6 +3865,7 @@ const MARKS: MarkChecks = {
       colors: ramp,
       colorDomain: range,
       colorMidpoint: finite,
+      colorType: oneOf("linear", "log"),
       stroke: string,
       strokeWidth: width,
       fillOpacity: fraction,
@@ -3883,6 +3889,7 @@ const MARKS: MarkChecks = {
       colors: ramp,
       colorDomain: range,
       colorMidpoint: finite,
+      colorType: oneOf("linear", "log"),
       fill: string,
       fillOpacity: fraction,
       label: string,
@@ -3916,6 +3923,7 @@ const MARKS: MarkChecks = {
       colors: ramp,
       colorDomain: range,
       colorMidpoint: finite,
+      colorType: oneOf("linear", "log"),
       fillOpacity: fraction,
       shading: boolean,
       wireframe: boolean,
@@ -4126,6 +4134,35 @@ const SUMMARIES: Record<string, string> = {
   contour: "a contour's bands summarize its grid",
 };
 
+/**
+ * Refuses what a log ramp cannot place: a domain, midpoint, or contour
+ * threshold at or below zero.
+ */
+function logRamp(spec: Record<string, unknown>, path: string): void {
+  const linear = 'or colorType: "linear"';
+  const domain = spec.colorDomain as readonly number[] | undefined;
+  if (domain && !(domain[0]! > 0))
+    throw refusal(
+      `${path}.colorDomain`,
+      `a log ramp colors values above zero; received ${JSON.stringify(domain)}; give a domain above zero, ${linear}`,
+    );
+  const midpoint = spec.colorMidpoint as number | undefined;
+  if (midpoint !== undefined && !(midpoint > 0))
+    throw refusal(
+      `${path}.colorMidpoint`,
+      `a log ramp's midpoint is above zero; received ${midpoint}; give one above zero, ${linear}`,
+    );
+  const thresholds = spec.thresholds;
+  if (Array.isArray(thresholds)) {
+    const at = thresholds.findIndex((value) => !(value > 0));
+    if (at >= 0)
+      throw refusal(
+        `${path}.thresholds[${at}]`,
+        `a log ramp colors levels above zero; received ${thresholds[at]}; give levels above zero, ${linear}`,
+      );
+  }
+}
+
 const mark: Check = (v, path) => {
   object(v, path);
   const spec = v as Record<string, unknown>;
@@ -4192,6 +4229,7 @@ const mark: Check = (v, path) => {
           `${summary}, so a field has no one value to read; brush them to select their rows, and read the rows' fields in a chart that draws them`,
           "unsupported",
         );
+  if (spec.colorType === "log") logRamp(spec, path);
   const problem = FORMS[spec.type as MarkSpec["type"]]?.(spec);
   if (problem) throw refusal(path, problem);
   if (spec.type === "area" && (spec.y1 ?? spec.x1) !== undefined && asked?.total !== undefined)

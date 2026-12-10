@@ -82,6 +82,7 @@ export function pointColor(
     readonly colors?: unknown;
     readonly colorDomain?: unknown;
     readonly colorMidpoint?: unknown;
+    readonly colorType?: unknown;
   },
   table: Table,
   what: string,

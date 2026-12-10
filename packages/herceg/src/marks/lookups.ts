@@ -482,16 +482,23 @@ export function lookups(kit: LookupKit) {
           const lines = cellsNear(down, frame.y, py, query.slop);
           if (!columns || !lines) return undefined;
           let best: Hit | undefined;
-          mark
-            .cellsOf(s, across, down)
-            .index.forEachIn(columns.from, columns.to, lines.from, lines.to, (c, r, position) => {
+          const cells = mark.cellsOf(s, across, down);
+          cells.index.forEachIn(
+            columns.from,
+            columns.to,
+            lines.from,
+            lines.to,
+            (c, r, position) => {
               if (columns.only?.has(c) === false || lines.only?.has(r) === false) return;
+              // Cells drawn without paint (at or below zero on a log ramp) are not near.
+              if (!mark.drawsCell(cells, position)) return;
               const [x0, x1] = mark.edges(across, frame.x, c);
               const [y0, y1] = mark.edges(down, frame.y, r);
               const distance = distanceToCover(boxOf(x0, y0, x1, y1), near, px, py);
               if (distance < (best?.distance ?? Number.POSITIVE_INFINITY))
                 best = { series: s, position, distance };
-            });
+            },
+          );
           return best;
         },
         bounds: (s, position, frame) => coverOf(cell(s, position, frame), cover),
@@ -554,6 +561,8 @@ export function lookups(kit: LookupKit) {
           const [r0, r1] = reaching(cells.yCells, frame.y, py);
           let best: Hit | undefined;
           cells.index.forEachIn(c0, c1, r0, r1, (c, r, position) => {
+            // Cells drawn without paint (at or below zero on a log ramp) are not near.
+            if (!mark.drawsCell(s, position)) return;
             const box = boxOf(
               frame.x.map(cells.xEdges[c]!),
               frame.y.map(cells.yEdges[r]!),

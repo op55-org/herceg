@@ -368,7 +368,7 @@ describe("geopoint", () => {
       code: "invalid-option",
       path: "colorMidpoint",
       message:
-        "geopoint colorMidpoint: a ramp colors a number field; drop colors, colorDomain, and colorMidpoint",
+        "geopoint colorMidpoint: a ramp colors a number field; drop colors, colorDomain, colorMidpoint, and colorType",
     });
     // Where the page can tell colors, a name that is neither or both is refused.
     const page = globalThis as { CSS?: unknown };

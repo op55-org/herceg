@@ -9,7 +9,13 @@
 // their corners' values and shaded by how they face a light.
 
 import { matrixOf } from "../data/matrix.ts";
-import type { NumberField, PositionField, Schema, Table } from "../data/table.ts";
+import {
+  type NumberField,
+  type PositionField,
+  positiveExtent,
+  type Schema,
+  type Table,
+} from "../data/table.ts";
 import { symbolPath } from "../draw/symbols.ts";
 import { formatNumber } from "../format/format.ts";
 import { ItemViews } from "../model/item-views.ts";
@@ -17,7 +23,7 @@ import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import type { ChartConfig } from "../model/model.ts";
 import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/color.ts";
 import type { TriangleBatch3D } from "../scene/scene.ts";
-import type { Frozen, SurfaceSpec } from "../spec/spec.ts";
+import type { ColorType, Frozen, SurfaceSpec } from "../spec/spec.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import { clipToBox } from "../three/clip.ts";
 import { monotone, rayInBox, walkGrid } from "../three/hit.ts";
@@ -48,7 +54,6 @@ import {
   type Layer3D,
   PerChart,
   type Placed3D,
-  positiveExtent,
   type Ranker,
 } from "./plot3d.ts";
 import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
@@ -65,6 +70,12 @@ export interface SurfaceOptions<S extends Schema> {
   colors?: readonly string[];
   colorDomain?: readonly [number, number];
   colorMidpoint?: number;
+  /**
+   * How the ramp places values: in proportion ("linear", the default), or
+   * by their logarithm ("log"), which draws cells whose color value is
+   * above zero only and by default spans the grid's values above zero.
+   */
+  colorType?: ColorType;
   /** Default 1. */
   fillOpacity?: number;
   /** Shade cells by how they face a light above and behind the viewer; true by default. */
@@ -204,7 +215,7 @@ export class SurfaceMark implements Layer3D {
     if (spec.color !== undefined) requireField(table, spec.color, ["number"], "surface color");
     checkTooltip(table, spec.tooltip, "surface");
     if (Array.isArray(spec.colors)) checkRamp(spec.colors, "surface colors", true);
-    checkColorScale(spec.colorDomain, spec.colorMidpoint, "surface");
+    checkColorScale(spec.colorDomain, spec.colorMidpoint, "surface", spec.colorType);
     if (spec.fillOpacity !== undefined && !(spec.fillOpacity >= 0 && spec.fillOpacity <= 1))
       throw new RangeError(
         `surface fillOpacity: expected a number from 0 to 1; received ${spec.fillOpacity}`,
@@ -306,15 +317,20 @@ export class SurfaceMark implements Layer3D {
     return table.numbers((spec.color ?? spec.z) as never);
   }
 
-  /** The extent of the tones of the grid points with values, found once per table version. */
+  /**
+   * The extent of the tones of the grid points with values (on a log ramp,
+   * of those above zero), found once per table version.
+   */
   #toneDomain(): readonly [number, number] | undefined {
     const grid = this.#build();
     if (this.#domain?.version === grid.version) return this.#domain.extent;
     const tones = this.#tones();
+    const log = this.spec.colorType === "log";
     let lo = Number.POSITIVE_INFINITY;
     let hi = Number.NEGATIVE_INFINITY;
     for (let k = 0; k < grid.held; k++) {
       const t = tones[rowAt(grid, pointAt(grid.present, k))]!;
+      if (log && !(t > 0)) continue;
       if (t < lo) lo = t;
       if (t > hi) hi = t;
     }
@@ -329,7 +345,7 @@ export class SurfaceMark implements Layer3D {
     if (!domain) return undefined;
     const fallback = spec.colorMidpoint === undefined ? theme.sequential : theme.diverging;
     const ramp = rampOf(spec.colors, fallback, paint, "surface colors");
-    return new SequentialScale(domain, ramp, spec.colorMidpoint);
+    return new SequentialScale(domain, ramp, spec.colorMidpoint, spec.colorType);
   }
 
   /** Surfaces have no legend entries; their colors have a color legend. */
@@ -348,12 +364,15 @@ export class SurfaceMark implements Layer3D {
   scales(theme: Theme, _locale: unknown, paint: PaintReader): [ColorRamp[], GlyphKey[]] {
     const scale = this.#scale(theme, paint);
     if (!scale) return [[], []];
-    const { domain, midpoint } = scale;
+    const { domain, midpoint, type } = scale;
     const title = this.spec.color ?? this.spec.z;
-    return [[{ stops: scale.legendStops(), domain, midpoint, title }], []];
+    return [[{ stops: scale.legendStops(), domain, midpoint, type, title }], []];
   }
 
-  /** A cell's color value: the mean of its `m` corners' (grid points) tones; NaN when one is missing. */
+  /**
+   * A cell's color value: the mean of its `m` corners' (grid points) tones;
+   * NaN when one is missing, or on a log ramp, when it is zero or less.
+   */
   #cellTone(grid: Grid, tones: ArrayLike<number>, corners: Int32Array, m: number): number {
     let tone = 0;
     for (let k = 0; k < m; k++) tone += tones[rowAt(grid, corners[k]!)]!;
@@ -364,7 +383,7 @@ export class SurfaceMark implements Layer3D {
       for (let k = 0; k < m; k++) quarters += tones[rowAt(grid, corners[k]!)]! / 4;
       mean = (quarters / m) * 4;
     }
-    return mean;
+    return this.spec.colorType === "log" && !(mean > 0) ? Number.NaN : mean;
   }
 
   /**
@@ -474,6 +493,28 @@ export class SurfaceMark implements Layer3D {
       for (const p of anchors.keys()) read[at++] = p;
       read.sort();
     }
+    let count = inside + anchors.size;
+    // A log ramp paints no cell at or below zero: only grid points at a
+    // corner of a painted cell are read.
+    if (this.spec.colorType === "log") {
+      const painted = new Uint8Array(nx * ny);
+      for (let j = 0; drawable && j + 1 < ny; j++)
+        for (let i = 0; i + 1 < nx; i++) {
+          const a = j * nx + i;
+          let m = 0;
+          for (const p of [a, a + 1, a + nx + 1, a + nx])
+            if (!Number.isNaN(w[p]!)) corners[m++] = p;
+          if (m >= 3 && Number.isFinite(this.#cellTone(grid, tones, corners, m)))
+            for (let k = 0; k < m; k++) painted[corners[k]!] = 1;
+        }
+      const kept = new Uint32Array(count);
+      let n = 0;
+      for (let k = 0; k < count; k++) {
+        const p = pointAt(read, k);
+        if (painted[p]) kept[n++] = p;
+      }
+      [read, count] = [kept.subarray(0, n), n];
+    }
     return readings.set(frame, {
       key,
       version: grid.version,
@@ -481,7 +522,7 @@ export class SurfaceMark implements Layer3D {
       v,
       w,
       readable: read,
-      count: inside + anchors.size,
+      count,
       inside,
       anchors,
     });
@@ -1192,6 +1233,7 @@ export function surface<S extends Schema>(
     ...definedFields(options, [
       "color",
       "colorMidpoint",
+      "colorType",
       "fillOpacity",
       "shading",
       "wireframe",

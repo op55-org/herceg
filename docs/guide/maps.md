@@ -65,7 +65,7 @@ longitude and latitude (degrees, WGS 84).
 
 | `geoshape` option | Means |
 | --- | --- |
-| `color` | A number field on a continuous scale (`colors`, `colorDomain`, `colorMidpoint`), or a category field, a palette color per value, whose legend grays regions out without moving the map. |
+| `color` | A number field on a continuous scale (`colors`, `colorDomain`, `colorMidpoint`, `colorType`), or a category field, a palette color per value, whose legend grays regions out without moving the map. |
 | `fill` | Regions without a value, or a map without `color` (the theme's grid color by default). |
 | `stroke`, `strokeWidth` | Borders, in the background color, 0.75 px by default. |
 | `geometry` | The geometry field, when the table has several. |

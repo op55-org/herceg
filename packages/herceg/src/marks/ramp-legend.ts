@@ -43,18 +43,21 @@ function rampMarkup(item: RampItem, id: string): string {
 
 /** The legend of a continuous color scale: its title, low value, ramp, and high value in a row. */
 export function rampLegend(ramp: ColorRamp): LegendPart {
-  const { title, domain, midpoint, stops, field } = ramp;
+  const { title, domain, midpoint, stops, field, type } = ramp;
+  const log = type === "log";
   // Values as the field's display writes them, else as the chart's numbers.
   const writer = (locale: string | undefined) =>
     field?.writer() ?? ((value: number) => formatNumber(value, locale));
-  const key = `ramp|${title}|${domain.join()}|${midpoint}|${stops.join()}`;
+  const key = `ramp|${title}|${domain.join()}|${midpoint}|${type}|${stops.join()}`;
   const [lo, hi] = domain;
-  // Where the midpoint falls between the ends, for diverging ramps.
+  // Where the midpoint falls between the ends, for diverging ramps: by
+  // logarithms on a log ramp, whose ends and midpoint are above zero.
+  const place = log ? Math.log10 : (value: number) => value;
   const middle =
     midpoint === undefined
       ? undefined
       : hi > lo
-        ? Math.min(1, Math.max(0, fraction(midpoint, lo, hi)))
+        ? Math.min(1, Math.max(0, fraction(place(midpoint), place(lo), place(hi))))
         : 0.5;
   const offsets = rampOffsets(stops, middle);
   return {
@@ -113,7 +116,8 @@ export function rampLegend(ramp: ColorRamp): LegendPart {
     describe(locale: string | undefined): string {
       const f = writer(locale);
       const middle = midpoint === undefined ? "" : `, diverging at ${f(midpoint)}`;
-      return `Color shows ${title} from ${f(domain[0])} to ${f(domain[1])}${middle}.`;
+      const scale = log ? " on a log scale" : "";
+      return `Color shows ${title} from ${f(domain[0])} to ${f(domain[1])}${scale}${middle}.`;
     },
   };
 }

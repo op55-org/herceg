@@ -12,8 +12,10 @@ from .._data import Column, Table
 from .._encoding import fraction_option, pixels_option
 from .._errors import ChartError, shown
 from .common import (
+    ColorType,
     _check_method_options,
     _check_size,
+    _color_type,
     _colors,
     _finite,
     _mark_facet,
@@ -37,6 +39,7 @@ def geoshape(
     colors: str | Sequence[str] | None = None,
     color_domain: tuple[float, float] | None = None,
     color_midpoint: float | None = None,
+    color_type: ColorType | None = None,
     fill: str | None = None,
     fill_opacity: float | None = None,
     stroke: str | None = None,
@@ -52,8 +55,9 @@ def geoshape(
     id: str | None = None,
 ) -> Chart:
     """Regions of a map: each row's shape, filled by ``color``, a numeric column
-    on a continuous scale (a choropleth) or a category column with a color per
-    value, whose legend grays its regions out.
+    on a continuous scale (a choropleth; with ``color_type="log"``, placed by
+    its logarithm, which draws regions above zero only) or a category column
+    with a color per value, whose legend grays its regions out.
 
     The data holds the shapes in its ``geometry`` column (by default the one
     named "geometry", or a GeoDataFrame's): a GeoDataFrame, a GeoJSON
@@ -107,7 +111,9 @@ def geoshape(
     self._require(table, geometry, ("geometry",), "geoshape geometry")
     self._require(table, label_field, ("category",), "geoshape label_field")
     self._require(table, color, ("number", "category"), "geoshape color")
-    self._check_category_color(table, color, colors, color_domain, color_midpoint, "geoshape")
+    self._check_category_color(
+        table, color, colors, color_domain, color_midpoint, "geoshape", color_type
+    )
     ramp = next(
         (
             name
@@ -115,6 +121,7 @@ def geoshape(
                 ("colors", colors),
                 ("color_domain", color_domain),
                 ("color_midpoint", color_midpoint),
+                ("color_type", color_type),
             )
             if value is not None
         ),
@@ -139,6 +146,7 @@ def geoshape(
             "colors": _colors(colors, "geoshape colors"),
             "colorDomain": _range(color_domain, "geoshape color_domain"),
             "colorMidpoint": _midpoint(color_midpoint, color_domain, "geoshape"),
+            "colorType": _color_type(color_type, color_domain, color_midpoint, "geoshape"),
             "fill": fill,
             "fillOpacity": fraction_option(fill_opacity, "geoshape fill_opacity"),
             "stroke": stroke,
@@ -170,6 +178,7 @@ def geopoint(
     colors: str | Sequence[str] | None = None,
     color_domain: tuple[float, float] | None = None,
     color_midpoint: float | None = None,
+    color_type: ColorType | None = None,
     fill: str | None = None,
     fill_opacity: float | None = None,
     stroke: str | None = None,
@@ -229,6 +238,7 @@ def geopoint(
         "geopoint",
         ("number",),
         f"give fill={color!r} for the color, or rename the column",
+        color_type=color_type,
     )
     if fill_opacity is not None and not (_finite(fill_opacity) and 0 <= fill_opacity <= 1):
         raise ChartError(
@@ -252,6 +262,7 @@ def geopoint(
             "colors": _colors(colors, "geopoint colors"),
             "colorDomain": _range(color_domain, "geopoint color_domain"),
             "colorMidpoint": _midpoint(color_midpoint, color_domain, "geopoint"),
+            "colorType": _color_type(color_type, color_domain, color_midpoint, "geopoint"),
             "fill": fill,
             "fillOpacity": fraction_option(fill_opacity, "geopoint fill_opacity"),
             "stroke": stroke,

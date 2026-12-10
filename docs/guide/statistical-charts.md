@@ -80,8 +80,9 @@ hg.histogram(penguins, x="flipper", y="mass", bins={"x": 30, "y": 20})
 
 - `bins` bins both axes alike, or each with `{ x, y }`.
 - Cells are colored from 0 to the fullest cell (`colors`, `colorDomain`,
-  `colorMidpoint` as for heatmaps). `"frequency"` and `"density"` are per
-  unit of bin area.
+  `colorMidpoint` as for heatmaps), or with `colorType: "log"`, from the
+  emptiest cell by their logarithms. `"frequency"` and `"density"` are
+  per unit of bin area.
 - Empty cells are not drawn and have no tooltip, as in Seaborn.
 - Counting a million pairs into 50 × 50 bins and drawing them takes about
   12 ms (Node); static SVG holds the image (about 18 KB for those bins).
@@ -252,6 +253,7 @@ hg.contour(color=grid, x=xs, y=ys, thresholds=[0.1, 0.5, 0.9])  # lines of a 2D 
 | `variant` | `"lines"` (default): a line where the field crosses each threshold. `"bands"`: regions from each threshold to the next, values outside left unfilled. |
 | `thresholds` | About how many round values (10 by default), or the values themselves, increasing. The same in every facet panel. |
 | `colors`, `colorDomain`, `stroke`, `strokeWidth` | Bands and lines take the field's color at their value, as a heatmap would; one `stroke` for every line. |
+| `colorType` | `"log"`: the ramp places values by their logarithm, thresholds are above zero (automatic ones evenly apart in their logarithms, bands colored at their middles on the ramp), and regions at or below zero are left unfilled. |
 
 - **Tracing.** Marching squares with linear interpolation along cell edges;
   saddles are resolved by the bilinear interpolant (the asymptotic decider),

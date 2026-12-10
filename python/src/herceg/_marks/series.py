@@ -49,11 +49,13 @@ from .common import (
     _ANY,
     _NUMERIC,
     Clip,
+    ColorType,
     Dash,
     Dodge,
     _check_method_options,
     _check_size,
     _clip,
+    _color_type,
     _colors,
     _dash,
     _dodge,
@@ -1131,6 +1133,7 @@ def point(
     colors: str | Sequence[str] | None = None,
     color_domain: tuple[float, float] | None = None,
     color_midpoint: float | None = None,
+    color_type: ColorType | None = None,
     symbol: str | ChannelOption | None = None,
     encode: Encodings | Mapping[str, Any] | None = None,
     sampling: Literal["none", "pixel"] | None = None,
@@ -1162,7 +1165,9 @@ def point(
     column. ``stroke`` and ``stroke_width`` ring each point, in the
     background color by default. ``color`` colors points by a numeric
     column on ``colors``, a scheme name such as ``"viridis"`` or a list of
-    hex colors, centered on ``color_midpoint`` for diverging schemes; or
+    hex colors, centered on ``color_midpoint`` for diverging schemes, placed
+    by their logarithm with ``color_type="log"`` (which draws points above
+    zero only); or
     by a category column, a value of which has one color in every mark
     and panel drawing that column of the data (``scales={"color":
     hg.OrdinalScale(map={...})}`` fixes them), with a key in the legend;
@@ -1256,7 +1261,7 @@ def point(
         {"stroke": stroke, "strokeWidth": stroke_width},
         channels,
         encoded or {},
-        (colors, color_domain, color_midpoint),
+        (colors, color_domain, color_midpoint, color_type),
     )
     color = channels.get("color", color)
     self._check_places(table, "point", places)
@@ -1280,7 +1285,15 @@ def point(
         )
     if isinstance(color, str):
         self._check_point_color(
-            table, color, fill, colors, color_domain, color_midpoint, "point", _NUMERIC
+            table,
+            color,
+            fill,
+            colors,
+            color_domain,
+            color_midpoint,
+            "point",
+            _NUMERIC,
+            color_type=color_type,
         )
     symbol_spec = channels.get("symbol") or self._symbol(
         table, cast("str | Mapping[str, str] | None", symbol)
@@ -1319,6 +1332,7 @@ def point(
             "colors": _colors(colors, "point colors"),
             "colorDomain": _range(color_domain, "point color_domain"),
             "colorMidpoint": _midpoint(color_midpoint, color_domain, "point"),
+            "colorType": _color_type(color_type, color_domain, color_midpoint, "point"),
             "symbol": symbol_spec,
             "encode": encoded,
             "sampling": choice_option(sampling, ("none", "pixel"), "point sampling"),
@@ -1632,7 +1646,7 @@ def _check_point_channels(
     outline: Mapping[str, Any],
     channels: Mapping[str, Any],
     encoded: Mapping[str, Any],
-    ramp: tuple[Any, Any, Any],
+    ramp: tuple[Any, Any, Any, Any],
 ) -> None:
     """Refuses a point's channels as the engine does (marks/point.ts, and
     its feature compiler's points.ts): one set as an option and in
@@ -1696,6 +1710,7 @@ def _check_point_channels(
             and self._kind(table, field) in _NUMERIC
         ):
             self._refuse_ramp("point", "a ramp colors a number column", *ramp)
+        self._check_log_color(table, field, ramp[3], "point")
 
 
 def _markers(value: Any, mark: str) -> Any:

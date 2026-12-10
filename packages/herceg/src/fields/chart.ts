@@ -182,13 +182,14 @@ export interface ChartFields {
    * Number field `name` of `table`'s display colors as a mark coloring by
    * it with a ramp of its own (points, heatmaps) draws them in its place
    * (see `DisplayTones`), where the mark gives none of `colors`,
-   * `colorDomain`, and `colorMidpoint` (its `spec`) and the display gives
-   * colors; colors read by `paint`, values without one in `none`.
+   * `colorDomain`, `colorMidpoint`, and `colorType` (its `spec`) and the
+   * display gives colors; colors read by `paint`, values without one in
+   * `none`.
    */
   tones(
     table: Table | RowView | undefined,
     name: string,
-    spec: { colors?: unknown; colorDomain?: unknown; colorMidpoint?: unknown },
+    spec: { colors?: unknown; colorDomain?: unknown; colorMidpoint?: unknown; colorType?: unknown },
     none: string | undefined,
     paint: (color: string, path: string) => string,
   ): DisplayTones | undefined;
@@ -409,8 +410,8 @@ export function chartFields(
     tones: (table, name, spec, none, paint) => {
       const field = of(table, name);
       // A ramp the mark is given wins, whole.
-      if (!field?.values || (spec.colors ?? spec.colorDomain ?? spec.colorMidpoint) !== undefined)
-        return undefined;
+      const own = spec.colors ?? spec.colorDomain ?? spec.colorMidpoint ?? spec.colorType;
+      if (!field?.values || own !== undefined) return undefined;
       // Made again only as what draws them changes: a mark asks each frame.
       // Kept per paint reader (charts sharing displays) and per color of
       // values without one (marks drawing them differently share a field).

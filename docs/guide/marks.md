@@ -562,8 +562,9 @@ hg.heatmap(color=grid, x=xs, y=ys)  # a 2D array: row i, column j at y[i], x[j]
   the image as it is. The code that patches loads with a heatmap's first
   change; changes before it arrives draw the heatmap again in full. See
   [Heatmap cells](../architecture/marks.md#heatmap-cells).
-- **Colors.** `colors`, `colorDomain`, and `colorMidpoint` set the color
-  scale ([Styling](styling.md#continuous-color)). Heatmaps show a color
+- **Colors.** `colors`, `colorDomain`, `colorMidpoint`, and `colorType`
+  (`"log"` for values spanning decades) set the color scale
+  ([Styling](styling.md#continuous-color)). Heatmaps show a color
   legend or a colorbar instead of series entries.
 - **Time breaks.** Rows inside breaks are not drawn; cells either side meet
   at the seam.

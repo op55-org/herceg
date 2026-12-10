@@ -17,6 +17,7 @@ import {
 import type { ColorRamp, Mark } from "../marks/mark.ts";
 import type { Series } from "../marks/series.ts";
 import { type Guide, type GuideItem, LEGEND_SWATCH, type LegendItem } from "../scene/scene.ts";
+import type { ColorType } from "../spec/spec.ts";
 import type { TextPaint } from "../style/style.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import type { CompiledFeatures } from "./features.ts";
@@ -253,6 +254,8 @@ export type ColorbarScale =
       readonly title: string;
       /** The bands' edges, ascending: one more than the colors. */
       readonly levels: readonly number[];
+      /** How the ramp the colors are of places values; "linear" when undefined. */
+      readonly type?: ColorType | undefined;
       readonly colors: readonly string[];
       /** The display of the field the steps are of, which writes their edges. */
       readonly field?: ShownField | undefined;

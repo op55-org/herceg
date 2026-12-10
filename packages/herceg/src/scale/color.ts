@@ -1,9 +1,11 @@
 // Continuous color: maps numbers onto a ramp of colors through a 255-entry
 // lookup table, so coloring many cells costs one table read each. A
 // diverging ramp maps a midpoint to its middle color, and each side of the
-// midpoint onto its own half of the ramp.
+// midpoint onto its own half of the ramp. A log ramp places values by their
+// base-10 logarithm and colors positive values only.
 
 import { ChartError } from "../spec/errors.ts";
+import type { ColorType } from "../spec/spec.ts";
 import type { PaintReader } from "../theme.ts";
 
 /** Odd, so one entry is the ramp's exact middle, and below 256, so an index fits a byte. */
@@ -26,38 +28,44 @@ export function checkRamp(stops: readonly string[], what: string, given = false)
   }
 }
 
+/** A mark's options of its ramp, which `refuseRamp` refuses where no ramp colors. */
+export interface RampOptions {
+  readonly colors?: unknown;
+  readonly colorDomain?: unknown;
+  readonly colorMidpoint?: unknown;
+  readonly colorType?: unknown;
+}
+
 /**
- * Refuses the ramp's options (`colors`, `colorDomain`, `colorMidpoint`) on
- * a `type` mark whose `color` reads no ramp, saying `why`, at the first
- * one given.
+ * Refuses the ramp's options (`colors`, `colorDomain`, `colorMidpoint`,
+ * `colorType`) on a `type` mark whose `color` reads no ramp, saying `why`,
+ * at the first one given.
  */
-export function refuseRamp(
-  spec: {
-    readonly colors?: unknown;
-    readonly colorDomain?: unknown;
-    readonly colorMidpoint?: unknown;
-  },
-  type: string,
-  why: string,
-): void {
-  for (const path of ["colors", "colorDomain", "colorMidpoint"] as const)
+export function refuseRamp(spec: RampOptions, type: string, why: string): void {
+  for (const path of ["colors", "colorDomain", "colorMidpoint", "colorType"] as const)
     if (spec[path] !== undefined)
       throw new ChartError({
         code: "invalid-option",
         path,
-        message: `${type} ${path}: ${why}; drop colors, colorDomain, and colorMidpoint`,
+        message: `${type} ${path}: ${why}; drop colors, colorDomain, colorMidpoint, and colorType`,
       });
 }
 
 /**
  * Checks a mark's fixed color domain and midpoint: finite numbers, the
- * domain ascending, and the midpoint inside it.
+ * domain ascending, and the midpoint inside it; for a log ramp (`type`),
+ * both above zero.
  */
 export function checkColorScale(
   domain: readonly [number, number] | undefined,
   midpoint: number | undefined,
   what: string,
+  type?: ColorType,
 ): void {
+  if (type !== undefined && type !== "linear" && type !== "log")
+    throw new RangeError(
+      `${what} colorType: expected "linear" or "log"; received ${JSON.stringify(type)}`,
+    );
   if (
     domain &&
     !(Number.isFinite(domain[0]) && Number.isFinite(domain[1]) && domain[0] < domain[1])
@@ -65,11 +73,35 @@ export function checkColorScale(
     throw new RangeError(
       `${what} colorDomain: expected two finite numbers, ascending; received [${domain}]`,
     );
+  if (type === "log" && domain && !(domain[0] > 0))
+    throw new RangeError(
+      `${what} colorDomain: a log ramp colors values above zero; received [${domain}]; give a domain above zero, or colorType: "linear"`,
+    );
   if (midpoint === undefined) return;
   if (!Number.isFinite(midpoint))
     throw new RangeError(`${what} colorMidpoint: expected a finite number; received ${midpoint}`);
+  if (type === "log" && !(midpoint > 0))
+    throw new RangeError(
+      `${what} colorMidpoint: a log ramp's midpoint is above zero; received ${midpoint}; give one above zero, or colorType: "linear"`,
+    );
   if (domain && !(midpoint >= domain[0] && midpoint <= domain[1]))
     throw new RangeError(`${what} colorMidpoint: ${midpoint} is outside colorDomain [${domain}]`);
+}
+
+/**
+ * Refuses a log ramp (`type`) on a `what` mark coloring by `field`, a
+ * field of times, which have no logarithm.
+ */
+export function checkColorField(
+  type: ColorType | undefined,
+  kind: string,
+  field: string,
+  what: string,
+): void {
+  if (type === "log" && kind === "time")
+    throw new RangeError(
+      `${what} colorType: "${field}" holds times, which a log ramp cannot place; color by a number field, or drop colorType`,
+    );
 }
 
 /**
@@ -220,25 +252,35 @@ export class SequentialScale {
   readonly stops: readonly string[];
   /** The value at the ramp's middle color, for diverging ramps. */
   readonly midpoint: number | undefined;
+  readonly type: ColorType;
   /** RGBA bytes, LUT_SIZE entries. */
   readonly #lut: Uint8ClampedArray;
+  /** The domain's ends and the midpoint as placed: their logarithms on a log ramp. */
   readonly #lo: number;
   readonly #hi: number;
   readonly #mid: number;
 
   /**
    * A scale over `domain`, widened to include `midpoint` when the midpoint
-   * lies outside it, so values on each side keep their half of the ramp.
+   * lies outside it, so values on each side keep their half of the ramp. A
+   * log scale's domain and midpoint are above zero (`checkColorScale`).
    */
-  constructor(domain: readonly [number, number], stops: readonly string[], midpoint?: number) {
+  constructor(
+    domain: readonly [number, number],
+    stops: readonly string[],
+    midpoint?: number,
+    type: ColorType = "linear",
+  ) {
     checkRamp(stops, "color scale");
     this.domain =
       midpoint === undefined || (midpoint >= domain[0] && midpoint <= domain[1])
         ? domain
         : [Math.min(domain[0], midpoint), Math.max(domain[1], midpoint)];
-    const [lo, hi] = this.domain;
     this.stops = stops;
     this.midpoint = midpoint;
+    this.type = type;
+    const place = type === "log" ? Math.log10 : (value: number) => value;
+    const [lo, hi] = [place(this.domain[0]), place(this.domain[1])];
     const rgb = stops.map(parseHex);
     this.#lut = new Uint8ClampedArray(LUT_SIZE * 4);
     for (let i = 0; i < LUT_SIZE; i++) {
@@ -252,13 +294,14 @@ export class SequentialScale {
     }
     this.#lo = lo;
     this.#hi = hi;
-    this.#mid = midpoint ?? 0;
+    this.#mid = midpoint === undefined ? 0 : place(midpoint);
   }
 
-  /** Lookup-table index for a value; -1 for missing values. */
+  /** Lookup-table index for a value; -1 for missing values, and on a log scale, for those at or below zero. */
   index(value: number): number {
     if (!Number.isFinite(value)) return -1;
-    const v = value;
+    if (this.type === "log" && !(value > 0)) return -1;
+    const v = this.type === "log" ? Math.log10(value) : value;
     const last = LUT_SIZE - 1;
     let position: number;
     if (this.midpoint === undefined) {
@@ -307,9 +350,18 @@ export class SequentialScale {
     out[at + 3] = 255;
   }
 
-  /** CSS color of `value`. */
+  /** CSS color of `value`: the ramp's first for a value it does not color (see `index`). */
   color(value: number): string {
     return hexOf(this.#lut, Math.max(0, this.index(value)));
+  }
+
+  /**
+   * Where `value` lies along the ramp, from 0 at the domain's low end to 1
+   * at its high end, as a legend places it: by its logarithm on a log scale.
+   */
+  fraction(value: number): number {
+    if (this.type !== "log") return fraction(value, this.#lo, this.#hi);
+    return value > 0 ? fraction(Math.log10(value), this.#lo, this.#hi) : Number.NaN;
   }
 }
 

@@ -25,7 +25,8 @@ import type { PositionScale } from "../scale/scale.ts";
  *   (a band, a series, a slice, a node, a cell's column or row).
  * - `missing-value`: a number it needs is missing (null, NaN, or infinite):
  *   a position, a value, a size.
- * - `non-positive-log`: a value at or below zero on a log axis.
+ * - `non-positive-log`: a value at or below zero on a log axis, or on a log
+ *   color ramp (for a cell combining rows, the cell's value: its rows).
  * - `time-break`: a time inside a break of its time axis.
  * - `negative`: a value below zero where the value is a size (a slice, a
  *   funnel's stage, a flow), which draws nothing of it.
@@ -184,6 +185,8 @@ export interface RowReading {
   split?: string | undefined;
   /** Number fields a row needs a value of besides its place and value (a point's size), with their columns. */
   requires?: readonly (readonly [field: string, values: ArrayLike<number>])[] | undefined;
+  /** A field of `requires` a row needs a value above zero of (a log ramp's color), with its column. */
+  positive?: readonly [field: string, values: ArrayLike<number>] | undefined;
   /** The positions' column, where every value in it is finite (a sorted column's): rows read it untested. */
   finite?: ArrayLike<number> | undefined;
 }
@@ -204,7 +207,7 @@ export function readRows(
   wholeRows = true,
   accepted?: Uint8Array,
 ): SeriesFacts {
-  const { along, banded, requires } = reading;
+  const { along, banded, requires, positive } = reading;
   const missing = s.features?.points?.missing;
   const across = along === "x" ? "y" : "x";
   const positions = s[along];
@@ -229,6 +232,7 @@ export function readRows(
   let logValues = 0;
   let noLow = 0;
   let logLows = 0;
+  let logColors = 0;
   let facts: SeriesFacts;
   if (
     !accepted &&
@@ -236,6 +240,7 @@ export function readRows(
     !bandAcross &&
     !low &&
     !requires &&
+    !positive &&
     !missing &&
     !logPosition &&
     !logValue &&
@@ -281,6 +286,7 @@ export function readRows(
       if (logPosition && at <= 0) logPlace++;
       else if (logValue && v <= 0) logValues++;
       else if (logValue && low && low[row]! <= 0) logLows++;
+      else if (positive && !(positive[1][row]! > 0)) logColors++;
       else if (breaks?.hides(at)) broken++;
       else {
         if (accepted) {
@@ -312,6 +318,7 @@ export function readRows(
     tally.add("missing-value", unit, noLow, reading.low);
     tally.add("non-positive-log", unit, logValues, value);
     tally.add("non-positive-log", unit, logLows, reading.low);
+    tally.add("non-positive-log", "row", logColors, positive?.[0]);
   }
   return {
     count: facts.count,
@@ -421,7 +428,7 @@ function phrase(omission: Omission, label: (field: string) => string): string {
     case "missing-value":
       return `missing ${named}`;
     case "non-positive-log":
-      return `with ${named} at or below zero on a log axis`;
+      return `with ${named} at or below zero on a log scale`;
     case "negative":
       return `with ${named} below zero`;
     case "time-break":
@@ -485,6 +492,10 @@ export function readingOf(mark: Mark): RowReading {
     wide: mark.wide,
     split: mark.identity?.field,
     requires: mark.requires?.map((field) => [field, mark.table!.numbers(field as never)] as const),
+    positive:
+      mark.positive === undefined
+        ? undefined
+        : [mark.positive, mark.table!.numbers(mark.positive as never)],
     finite: finiteColumn(mark, field(along)),
   };
 }

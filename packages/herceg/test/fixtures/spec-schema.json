@@ -519,6 +519,69 @@
       ]
     },
     {
+      "id": "log-ramps",
+      "text": "A log color ramp's colorDomain, colorMidpoint, and a contour's thresholds are above zero, and its color field holds numbers.",
+      "matches": [
+        "a log ramp colors values above zero",
+        "a log ramp's midpoint is above zero",
+        "a log ramp colors levels above zero",
+        "which a log ramp cannot place"
+      ],
+      "witnesses": [
+        {
+          "data": { "data": { "columns": { "x": [0, 1], "y": [0, 0], "v": [1, 10] } } },
+          "marks": [
+            {
+              "type": "heatmap",
+              "x": "x",
+              "y": "y",
+              "color": "v",
+              "colorType": "log",
+              "colorDomain": [0, 10]
+            }
+          ]
+        },
+        {
+          "data": { "data": { "columns": { "x": [0, 1], "y": [0, 0], "v": [1, 10] } } },
+          "marks": [
+            {
+              "type": "point",
+              "x": "x",
+              "y": "y",
+              "color": "v",
+              "colorType": "log",
+              "colorMidpoint": -1
+            }
+          ]
+        },
+        {
+          "data": { "data": { "columns": { "x": [0, 1], "y": [0, 0], "v": [1, 10] } } },
+          "marks": [
+            {
+              "type": "contour",
+              "x": "x",
+              "y": "y",
+              "color": "v",
+              "colorType": "log",
+              "thresholds": [0, 5]
+            }
+          ]
+        },
+        {
+          "data": {
+            "data": {
+              "columns": {
+                "x": [0, 1],
+                "y": [0, 0],
+                "t": { "type": "time", "values": [1767225600000, 1767312000000] }
+              }
+            }
+          },
+          "marks": [{ "type": "heatmap", "x": "x", "y": "y", "color": "t", "colorType": "log" }]
+        }
+      ]
+    },
+    {
       "id": "ascending",
       "text": "Ranges ascend (domains, colorDomain, radiusRange, a view's extent, a gauge's and a field display's min and max, a fit box's south and north, a time break's from and to, a value mapping's between), as do bin edges, thresholds, and a gauge's bands within its range.",
       "matches": [

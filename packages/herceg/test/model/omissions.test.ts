@@ -361,7 +361,7 @@ describe("which rows count", () => {
         ]),
       });
       expect(report.marks).toEqual([{ mark: 0, omissions: [{ ...left, panel }] }]);
-      expect(description).toContain(`at or below zero on a log axis in ${panel}.`);
+      expect(description).toContain(`at or below zero on a log scale in ${panel}.`);
     }
   });
 

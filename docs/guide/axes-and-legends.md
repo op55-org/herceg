@@ -676,7 +676,8 @@ hg.Chart(cells, guides=[hg.colorbar(title="Gain (%)", ticks=6, format=hg.Format(
 | `style`, `id`, `show` | As for legends. |
 
 A diverging scale's middle color sits at its midpoint; a contour's bands
-are boxes between their levels, ticked at them.
+are boxes between their levels, ticked at them. A log ramp
+(`colorType: "log"`) is ticked and labelled as a log axis is.
 
 ## Titles and padding
 
