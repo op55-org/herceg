@@ -9835,7 +9835,7 @@
     }
   },
   "proofFiles": {
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/browser/contracts/events.test.ts": [
+    "../packages/herceg/test/browser/contracts/events.test.ts": [
       "area-range.events.click",
       "area-range.events.drill",
       "area-range.events.item-move",
@@ -10009,7 +10009,7 @@
       "waterfall.events.item-move",
       "waterfall.events.pin"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/browser/contracts/export.test.ts": [
+    "../packages/herceg/test/browser/contracts/export.test.ts": [
       "area-range.export.png",
       "area-range.export.svg",
       "area.export.png",
@@ -10098,19 +10098,19 @@
       "waterfall.export.png",
       "waterfall.export.svg"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/browser/contracts/gpu-fallback.test.ts": [
+    "../packages/herceg/test/browser/contracts/gpu-fallback.test.ts": [
       "rendering.gpu.fallback.3d",
       "rendering.gpu.fallback.networks",
       "rendering.gpu.fallback.points"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/browser/contracts/gpu.test.ts": [
+    "../packages/herceg/test/browser/contracts/gpu.test.ts": [
       "rendering.gpu.line3d",
       "rendering.gpu.networks",
       "rendering.gpu.point3d",
       "rendering.gpu.points",
       "rendering.gpu.surface"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/browser/contracts/legends.test.ts": [
+    "../packages/herceg/test/browser/contracts/legends.test.ts": [
       "area-range.legend.entry",
       "area-range.legend.panel-toggle",
       "area-range.legend.toggle",
@@ -10241,7 +10241,7 @@
       "waterfall.legend.panel-toggle",
       "waterfall.legend.toggle"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/browser/contracts/lifecycle.test.ts": [
+    "../packages/herceg/test/browser/contracts/lifecycle.test.ts": [
       "area-range.lifecycle.cursor-sync",
       "area-range.lifecycle.hydration",
       "area-range.lifecycle.selection-sync",
@@ -10520,7 +10520,7 @@
       "waterfall.lifecycle.view-animation",
       "waterfall.lifecycle.viewport-sync"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/browser/contracts/reading.test.ts": [
+    "../packages/herceg/test/browser/contracts/reading.test.ts": [
       "area-range.reading.description",
       "area-range.reading.fields",
       "area-range.reading.keyboard",
@@ -10780,7 +10780,7 @@
       "waterfall.reading.nearest-x",
       "waterfall.reading.nearest-y"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/browser/contracts/rendering.test.ts": [
+    "../packages/herceg/test/browser/contracts/rendering.test.ts": [
       "area-range.rendering.auto",
       "area-range.rendering.canvas",
       "area-range.rendering.svg",
@@ -10912,7 +10912,7 @@
       "waterfall.rendering.canvas",
       "waterfall.rendering.svg"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/browser/contracts/selection.test.ts": [
+    "../packages/herceg/test/browser/contracts/selection.test.ts": [
       "area-range.selection.brush-x",
       "area-range.selection.brush-xy",
       "area-range.selection.brush-y",
@@ -11473,7 +11473,7 @@
       "waterfall.selection.rows-y",
       "waterfall.selection.series"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/browser/interaction/brushes.test.ts": [
+    "../packages/herceg/test/browser/interaction/brushes.test.ts": [
       "interaction.brush-x.chart.engine",
       "interaction.brush-x.facets.engine",
       "interaction.brush-x.insets.engine",
@@ -11494,12 +11494,12 @@
       "interaction.lasso.subplots.category.engine",
       "interaction.lasso.subplots.engine"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/browser/interaction/lifecycle.test.ts": [
+    "../packages/herceg/test/browser/interaction/lifecycle.test.ts": [
       "interaction.early-input.subplots.engine",
       "interaction.rapid-gestures.subplots.engine",
       "interaction.viewport-event.subplots.reentrant.engine"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/browser/interaction/limits.test.ts": [
+    "../packages/herceg/test/browser/interaction/limits.test.ts": [
       "interaction.edge.facets.engine",
       "interaction.edge.subplots.engine",
       "interaction.edge.subplots.shared-y.engine",
@@ -11508,12 +11508,12 @@
       "interaction.limits.subplots.engine",
       "interaction.limits.subplots.panel.engine"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/browser/interaction/navigator.test.ts": [
+    "../packages/herceg/test/browser/interaction/navigator.test.ts": [
       "interaction.navigator.chart.marks-refused.engine",
       "interaction.navigator.facets.panel.engine",
       "interaction.navigator.subplots.panel.engine"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/browser/interaction/reading.test.ts": [
+    "../packages/herceg/test/browser/interaction/reading.test.ts": [
       "interaction.keyboard.facets.engine",
       "interaction.keyboard.insets.engine",
       "interaction.keyboard.subplots.engine",
@@ -11522,7 +11522,7 @@
       "interaction.tooltip.insets.occlusion.engine",
       "interaction.tooltip.subplots.engine"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/browser/interaction/selections.test.ts": [
+    "../packages/herceg/test/browser/interaction/selections.test.ts": [
       "interaction.legend-toggle.facets.engine",
       "interaction.legend-toggle.subplots.engine",
       "interaction.row-selection.facets.engine",
@@ -11530,7 +11530,7 @@
       "interaction.row-selection.subplots.engine",
       "interaction.row-selection.subplots.right-y.engine"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/browser/interaction/sync.test.ts": [
+    "../packages/herceg/test/browser/interaction/sync.test.ts": [
       "interaction.sync-cursor.facets.engine",
       "interaction.sync-cursor.subplots.engine",
       "interaction.sync-selection.subplots.engine",
@@ -11541,7 +11541,7 @@
       "interaction.sync-viewport.subplots.engine",
       "interaction.sync-viewport.subplots.y.engine"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/browser/interaction/zoom-pan.test.ts": [
+    "../packages/herceg/test/browser/interaction/zoom-pan.test.ts": [
       "interaction.pan-x.chart.engine",
       "interaction.pan-x.facets.engine",
       "interaction.pan-x.insets.engine",
@@ -11574,10 +11574,8 @@
       "interaction.zoom-y.subplots.right-y.engine",
       "interaction.zoom-y.subplots.shared-y.engine"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/browser/provenance.test.ts": [
-      "interaction.provenance.chart.engine"
-    ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/contracts/export.test.ts": [
+    "../packages/herceg/test/browser/provenance.test.ts": ["interaction.provenance.chart.engine"],
+    "../packages/herceg/test/contracts/export.test.ts": [
       "area-range.export.items",
       "area-range.export.pdf",
       "area.export.items",
@@ -11665,7 +11663,7 @@
       "waterfall.export.items",
       "waterfall.export.pdf"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/contracts/legends.test.ts": [
+    "../packages/herceg/test/contracts/legends.test.ts": [
       "area-range.legend.categorical",
       "area-range.legend.colorbar",
       "area.legend.categorical",
@@ -11753,7 +11751,7 @@
       "waterfall.legend.categorical",
       "waterfall.legend.colorbar"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/herceg/test/contracts/placement.test.ts": [
+    "../packages/herceg/test/contracts/placement.test.ts": [
       "area-range.placement.facet",
       "area-range.placement.facet-in-cell",
       "area-range.placement.inset",
@@ -12014,7 +12012,7 @@
       "waterfall.placement.panel",
       "waterfall.placement.span"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/react/test/contracts.test.tsx": [
+    "../packages/react/test/contracts.test.tsx": [
       "area-range.integration.react",
       "area.integration.react",
       "bar-stack.integration.react",
@@ -12059,7 +12057,7 @@
       "waterfall-y.integration.react",
       "waterfall.integration.react"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/svelte/test/contracts.test.svelte.ts": [
+    "../packages/svelte/test/contracts.test.svelte.ts": [
       "area-range.integration.svelte",
       "area.integration.svelte",
       "bar-stack.integration.svelte",
@@ -12104,7 +12102,7 @@
       "waterfall-y.integration.svelte",
       "waterfall.integration.svelte"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/packages/vue/test/contracts.test.ts": [
+    "../packages/vue/test/contracts.test.ts": [
       "area-range.integration.vue",
       "area.integration.vue",
       "bar-stack.integration.vue",
@@ -12149,7 +12147,7 @@
       "waterfall-y.integration.vue",
       "waterfall.integration.vue"
     ],
-    "../../../../../../home/runner/work/herceg/herceg/python/js/test/contracts.test.ts": [
+    "../python/js/test/contracts.test.ts": [
       "area-range.integration.streamlit",
       "area-range.integration.web",
       "area-range.integration.widget",
