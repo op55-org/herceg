@@ -110,7 +110,7 @@ function closedPath(context: CanvasRenderingContext2D, mark: PolygonGeometry): v
   context.globalAlpha = mark.fillOpacity;
   context.fillStyle = mark.colors[0]!;
   context.fill("evenodd");
-  context.globalAlpha = 1;
+  context.globalAlpha = mark.strokeOpacity ?? 1;
   if (mark.strokeWidth > 0) context.stroke();
 }
 
@@ -154,6 +154,17 @@ describe("shapes of many rings on canvas", () => {
         closedPath(reference, mark);
         expect(differing(pixels(drawn), pixels(reference))).toBe(0);
       });
+
+  // A selection look's outline opacity, apart from the fill's.
+  for (const strokeOpacity of [0.4, 0])
+    it(`border them at the border's own opacity, ${strokeOpacity}`, () => {
+      const mark = { ...geometry(3, 0.8), strokeOpacity };
+      const drawn = canvasAt(1);
+      painter(drawn, mark, undefined as never);
+      const reference = canvasAt(1);
+      closedPath(reference, mark);
+      expect(differing(pixels(drawn), pixels(reference))).toBe(0);
+    });
 
   // Markers of a dense line, overlapping: 2000 along a wave, then ringed or not.
   const markers = (

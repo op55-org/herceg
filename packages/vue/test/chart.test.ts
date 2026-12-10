@@ -59,6 +59,7 @@ import {
   GeoShape,
   Graph,
   Heatmap,
+  Hexbin,
   Histogram,
   Line,
   Line3D,
@@ -121,6 +122,7 @@ const components = {
   Radar,
   GeoShape,
   Heatmap,
+  Hexbin,
   Histogram,
   GeoPoint,
   Line3D,
@@ -505,11 +507,13 @@ describe("<Chart>", () => {
       `<Chart locale="en-US">
         <Contour :data="field" x="x" y="y" color="z" :thresholds="[0.5, 2]" variant="bands" />
         <Histogram :data="pairs" x="a" y="b" :bins="2" />
+        <Hexbin :data="pairs" x="a" y="b" :bins="2" label="Hexagons" :inspect="true" pick />
       </Chart>`,
       () => ({ field, pairs }),
     );
     expect(host.textContent).toContain("z 0.5 – 2: 1 region");
     expect(host.textContent).toContain("Count: 4 values in 2 cells");
+    expect(host.textContent).toContain("Hexagons: 4 rows in 3 hexagons");
   });
 
   it("draws 3D marks from their components, with camera props and events", async () => {

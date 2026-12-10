@@ -93,6 +93,7 @@ const SELECTS = new Set([
   "candlestick",
   "waterfall",
   "histogram",
+  "hexbin",
   "boxplot",
   "boxen",
   "violin",
@@ -229,6 +230,9 @@ function readingsOf(mark: Mark): Reading[] {
       if (spec.x !== undefined && spec.y !== undefined)
         return [{ x: field(spec.x as string), y: field(spec.y as string) }];
       return [{ [along]: field(spec[along] as string) }];
+    // A hexagon counts rows by their x and y both.
+    case "hexbin":
+      return [{ x: field(spec.x as string), y: field(spec.y as string) }];
     case "boxplot":
     case "boxen":
     case "violin":
@@ -513,6 +517,17 @@ function rowsInRanges(parts: readonly Drawn[], selection: Brushed, out: number[]
     const x = selection.x && onAxis(selection.x, d.panel.x, d.x);
     const y = selection.y && onAxis(selection.y, d.panel.y, d.y);
     const s = d.series;
+    // A summary listing its points' rows (a hexagon's) holds them at their
+    // own x and y, wherever its points are drawn.
+    if (d.mark.members) {
+      const table = d.mark.table as Table;
+      const spec = d.mark.spec as unknown as { x: string; y: string };
+      const [xs, ys] = [table.numbers(spec.x as never), table.numbers(spec.y as never)];
+      for (let k = 0; k < s.length; k++)
+        for (const row of d.mark.members(s, k) ?? [])
+          if (inRange(xs[row]!, x) && inRange(ys[row]!, y)) out.push(row);
+      continue;
+    }
     // A calendar's cells are found at their centers (see `anchorOf`), read back as values.
     const cells = d.mark.tooltip === "cell";
     const frame = { x: d.x, y: d.y } as Frame;

@@ -996,6 +996,12 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
    */
   summarized?(series: Series, position: number): (row: number) => boolean;
   /**
+   * For summaries that list each point's rows (hexagonal bins): exactly the
+   * rows the point at `position` of `series` summarizes, ascending, read
+   * without a pass over the table; undefined leaves it to `summarized`.
+   */
+  members?(series: Series, position: number): Uint32Array | undefined;
+  /**
    * What primitive `index` of `geometry`, which the mark made and `drawn`
    * paints (itself or as copies), stands for, for geometry that does not
    * say it itself (bars and points record their rows): an aggregate's

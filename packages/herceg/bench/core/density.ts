@@ -1,5 +1,6 @@
-// Contours of 1000 x 1000 grids, a 2D histogram of a million points, and
-// contour bands painted into a canvas that records what it is given.
+// Contours of 1000 x 1000 grids, a 2D histogram of a million points,
+// contour bands painted into a canvas that records what it is given, and
+// hexagonal bins of a million and ten million points.
 
 import { fromMatrix } from "../../src/data/matrix.ts";
 import { table } from "../../src/data/table.ts";
@@ -7,6 +8,7 @@ import { polygonsDrawing } from "../../src/draw/polygons.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { contour } from "../../src/marks/contour.ts";
 import { GridTracer } from "../../src/marks/contour-trace.ts";
+import { hexbin } from "../../src/marks/hexbin.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import type { PolygonGeometry } from "../../src/scene/scene.ts";
@@ -156,6 +158,77 @@ export async function run(): Promise<void> {
       `${"  rings closed in one path at most; points".padEnd(48)} ${tally.most.toLocaleString("en-US")}; ${tally.points.toLocaleString("en-US")}`,
     );
     tally.done();
+  }
+
+  hexbins(normal);
+}
+
+/**
+ * Hexagonal bins of 1M and 10M points in 40 x 23 hexagons over a given
+ * extent: counted and drawn by a new chart each time; 10,000 rows appended
+ * and drawn again, which classifies only those; and hover and zoom, which
+ * read no rows: the table's columns are counted as they are asked for, and
+ * a read fails the run.
+ */
+function hexbins(normal: () => number): void {
+  const extent = { x: [-5, 5], y: [-6, 6] } as const;
+  for (const n of [N, 10 * N]) {
+    const label = n.toLocaleString("en-US");
+    const xs = Float64Array.from({ length: n }, normal);
+    const ys = Float64Array.from(xs, (x) => 0.5 * x + normal());
+    const pairs = table({ x: xs, y: ys });
+    const chart = () => {
+      const model = new ChartModel({ marks: [hexbin(pairs, { x: "x", y: "y", extent })] });
+      model.setSize(800, 600, 1);
+      model.scene(estimateText);
+      return model;
+    };
+    measure(`hexbin: count and draw ${label} points in 40 x 23`, chart, {
+      warmup: 1,
+      samples: n > N ? 3 : 5,
+    });
+    const growing = table({ x: xs.slice(), y: ys.slice() });
+    const model = new ChartModel({ marks: [hexbin(growing, { x: "x", y: "y", extent })] });
+    model.setSize(800, 600, 1);
+    model.scene(estimateText);
+    const batch = 10_000;
+    const more = { x: new Float64Array(batch), y: new Float64Array(batch) };
+    measure(
+      `hexbin: append ${batch.toLocaleString("en-US")} rows to ${label}, draw`,
+      () => {
+        for (let k = 0; k < batch; k++) [more.x[k], more.y[k]] = [normal(), normal()];
+        growing.append(more);
+        model.scene(estimateText);
+      },
+      { warmup: 1, samples: 10 },
+    );
+    // Hover and zoom read the grid's cells, never the table's rows.
+    let reads = 0;
+    const numbers = growing.numbers.bind(growing);
+    growing.numbers = ((field: never) => {
+      reads++;
+      return numbers(field);
+    }) as typeof growing.numbers;
+    let moved = 0;
+    measure(
+      `hexbin: hover 50 places over ${label} rows`,
+      () => {
+        for (let i = 0; i < 50; i++) model.inspect(100 + ((moved++ * 37) % 600), 300);
+      },
+      { warmup: 1, samples: 10 },
+    );
+    let zoomed = 0;
+    measure(
+      `hexbin: zoom over ${label} rows, draw`,
+      () => {
+        const half = 1 + (zoomed++ % 2);
+        model.applyViews(model.viewChanges([-half, half]));
+        model.scene(estimateText);
+      },
+      { warmup: 1, samples: 10 },
+    );
+    console.log(`${"  rows read while hovering and zooming".padEnd(48)} ${reads}`);
+    if (reads > 0) throw new Error(`hexbin: hover and zoom read the table ${reads} times`);
   }
 }
 

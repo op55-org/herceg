@@ -1361,6 +1361,35 @@
           ]
         }
       ]
+    },
+    {
+      "id": "hexbin-grid",
+      "text": "A hexbin's grid fits: its bins make at most 32,768 candidate cells ((x + 1)(y + 1) + x y), and its extent is one numbers can split into hexagons, reaching no number too large to hold, with corners numbers keep apart.",
+      "matches": [
+        "candidate cells, more than \\d+",
+        "hexagons across .* are wider than numbers hold",
+        "hexagons across .* are too narrow for numbers to tell their corners apart"
+      ],
+      "witnesses": [
+        {
+          "data": { "data": { "columns": { "t": [0, 1], "v": [1, 2] } } },
+          "marks": [{ "type": "hexbin", "x": "t", "y": "v", "bins": 400 }]
+        },
+        {
+          "data": { "data": { "columns": { "t": [0, 1], "v": [1, 2] } } },
+          "marks": [{ "type": "hexbin", "x": "t", "y": "v", "bins": { "x": 10000 } }]
+        },
+        {
+          "data": { "data": { "columns": { "t": [0, 1], "v": [1, 2] } } },
+          "marks": [
+            { "type": "hexbin", "x": "t", "y": "v", "extent": { "x": [1e16, 10000000000000128] } }
+          ]
+        },
+        {
+          "data": { "data": { "columns": { "t": [0, 1], "v": [1, 2] } } },
+          "marks": [{ "type": "hexbin", "x": "t", "y": "v", "extent": { "x": [-1e308, 1e308] } }]
+        }
+      ]
     }
   ],
   "stricter": [

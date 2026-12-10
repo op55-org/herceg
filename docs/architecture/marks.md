@@ -15,6 +15,7 @@ see the [marks guide](../guide/marks.md).
 - [Heatmap cells](#heatmap-cells)
 - [Contours](#contours)
 - [2D histograms](#2d-histograms)
+- [Hexagonal bins](#hexagonal-bins)
 - [Dendrograms](#dendrograms)
 - [Annotations](#annotations)
 - [Custom marks](#custom-marks)
@@ -615,6 +616,35 @@ row. It reads no membership history: pages reading lineage load that
 eagerly, and the patching chunk importing it would split it out of their
 first chunk. Other selections, weighted 2D histograms, cells that changed
 with the table, and another membership count every row.
+
+## Hexagonal bins
+
+`marks/hexbin-grid.ts` is the grid: pointy-top hexagons whose centers lie
+on two staggered lattices over an extent fixed in data coordinates, and
+one function that classifies a point (nearest center by Δu² + 3Δv², ties
+to the whole lattice, then the lower column and row) for both counting
+and picking. At most 32,768 candidate cells are allowed, checked before
+anything is allocated (`marks/hexbin-input.ts`, which validation reads
+without the grid). The grid is the level of detail: counting is one pass
+over the rows, and zooming, resizing, and hovering project or classify the
+grid's cells without reading a row.
+
+`marks/hexbin.ts` keeps per candidate cell a typed count (and for sums and
+means a Float64 sum), and per input a packed next-row link with each
+cell's first and last row: about 4 bytes a row (38 MiB for 10 million)
+plus the cells, so that a click names exactly a hexagon's `k` rows in
+O(k) (`Mark.members`, which `model/point-rows.ts` reads before scanning
+with `summarized`). Appends to the table (from the change journal,
+`data/changes.ts`) classify only the rows they add while the grid stays;
+drops, edits of the fields it reads, a view's changes, and an inferred
+extent the new rows widen count again. Hexagons draw as polygons
+(`draw/polygons.ts`), one geometry per color, whose corners come from
+tables of the lattice's half columns and sixth rows so neighbors share
+them exactly, each stroked in its own color to close antialiasing seams.
+A hexagon's item key names its grid (extent and size) and its place on
+it, so a pin finds no other hexagon once the grid is rebuilt otherwise;
+its provenance condition is null, since no condition on `x` and `y` says
+which rows a hexagon holds.
 
 ## Dendrograms
 

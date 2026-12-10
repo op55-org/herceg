@@ -18,6 +18,7 @@ export { default as GeoPoint } from "./GeoPoint.svelte";
 export { default as GeoShape } from "./GeoShape.svelte";
 export { default as Graph } from "./Graph.svelte";
 export { default as Heatmap } from "./Heatmap.svelte";
+export { default as Hexbin } from "./Hexbin.svelte";
 export { default as Histogram } from "./Histogram.svelte";
 export { default as Line } from "./Line.svelte";
 export { default as Line3D } from "./Line3D.svelte";

@@ -920,6 +920,7 @@ chart.on("click", ({ target }) => {
   | Any other row | none (its condition is null) |
   | A histogram's bin | its interval (a cumulative bin's from the first edge), its series' value, and with `weight`, the usable weights (0 up to the largest number); none where facet panels bin it differently |
   | A 2D histogram's cell | its bin along `x` and along `y`, and with `weight`, the usable weights |
+  | A hexbin's hexagon | none (its condition is null: no condition on `x` and `y` says which rows a hexagon holds); `rows()` gives exactly its rows |
   | A heatmap's cell | its `x` and `y` values, and finite `color` values (the largest negative number up to the largest); cells between `x1` and `x2` and calendars' days have none |
   | A box, violin, or boxen shape | its category, its series' value, and finite values of the field the statistics count (a precomputed box's five statistics; none where other boxes share its category) |
   | A pie's slice | its category, and with `value`, positive values (the least positive number up to the largest) |
@@ -1376,6 +1377,7 @@ row.
 | Box plots, boxen | The selected values' own shape over the dimmed whole, 0.6 as wide. |
 | Violins | The selected values' density inside the whole violin. |
 | Heatmaps, 2D histograms | A square in each cell, in its color, covering the selected share (cells under 4 px, or more than 20,000 selected cells, show whole). |
+| Hexagonal bins | A hexagon in each hexagon holding selected rows, in its color, covering the selected share. |
 | Contours | Unchanged: they draw a field, not rows. |
 | Pies, funnels, treemaps, sunbursts, Sankey links | Each item's selected share; the rest dimmed. |
 | Maps, networks | Items without selected rows dimmed. |

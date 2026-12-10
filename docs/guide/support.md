@@ -22,6 +22,7 @@ the generated [capability matrix](../capabilities.md).
 | dendrogram | ◐ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | — | · | · | · | · | · | · | — | — |
 | heatmap | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ◐ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ |
 | 2D histogram | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ◐ | ✓ | · | · | · | ✓ | · | ✓ | — |
+| hexbin | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ◐ | ✓ | · | · | · | ✓ | · | — | ✓ |
 | contour | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ◐ | · | · | · | · | ✓ | · | — | — |
 | rule, region, text | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | · | · | · | · | ◐ | · | ✓ | — |
 | custom | ◐ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | ◐ | · | ✓ | ◐ | ◐ | ◐ | — |
@@ -62,7 +63,8 @@ the generated [capability matrix](../capabilities.md).
 - **Brushes** on maps and networks are lassos. Summaries are brushed along
   their bins or categories, and lassos select none of their rows.
 - **Selected rows and highlight.** Histograms, box plots, boxen, violins,
-  heatmaps, and 2D histograms highlight the selected share; contours
+  heatmaps, 2D histograms, and hexagonal bins highlight the selected
+  share; contours
   select by brush only and draw as they are; annotations of a table and
   dendrograms select no rows; gauges, radars, and 3D charts refuse a
   binding. A chart of groups, totals, or a derived table bound to its
@@ -85,11 +87,11 @@ the generated [capability matrix](../capabilities.md).
   legend). Sankey nodes take a declared `scales.color` by name but list no
   legend entries; candlesticks color by rise and fall.
   [Styling](styling.md#colors-follow-what-series-stand-for)
-- **Color ramps.** Heatmaps (calendars too), 2D histograms, contours,
-  points, map regions and points, 3D points, and surfaces colored by a
-  number take `colors`, `colorDomain`, `colorMidpoint`, and
-  `colorType: "log"`; a log ramp draws what is above zero, and heatmaps
-  and points count the rest as omissions.
+- **Color ramps.** Heatmaps (calendars too), 2D histograms, hexagonal
+  bins, contours, points, map regions and points, 3D points, and surfaces
+  colored by a number take `colors`, `colorDomain`, `colorMidpoint`, and
+  `colorType: "log"`; a log ramp draws what is above zero, and heatmaps,
+  hexagonal bins, and points count the rest as omissions.
   [Styling](styling.md#continuous-color)
 - **Tooltip and keyboard.** Summaries on log axes have no stop for groups
   whose median is not positive; annotations are read in the chart's

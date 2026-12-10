@@ -233,6 +233,33 @@
       "other": "step"
     },
     {
+      "contract": "default.hexbin.min-count",
+      "table": "days",
+      "mark": {
+        "type": "hexbin",
+        "x": "day",
+        "y": "y",
+        "bins": {
+          "x": 2,
+          "y": 2
+        }
+      },
+      "python": {
+        "method": "hexbin",
+        "args": {
+          "x": "day",
+          "y": "y",
+          "bins": {
+            "x": 2,
+            "y": 2
+          }
+        }
+      },
+      "option": "minCount",
+      "value": 1,
+      "other": 2
+    },
+    {
       "contract": "default.pie.inner-radius",
       "table": "samples",
       "mark": {

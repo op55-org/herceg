@@ -464,6 +464,48 @@
         "change": ["y", 4, 10]
       }
     },
+    "hexbin": {
+      "table": "samples",
+      "mark": {
+        "type": "hexbin",
+        "x": "x",
+        "y": "y",
+        "bins": {
+          "x": 2,
+          "y": 2
+        },
+        "extent": {
+          "x": [0, 6],
+          "y": [0, 48]
+        }
+      },
+      "colorbar": {
+        "options": {},
+        "domain": [0, 2]
+      },
+      "selection": {
+        "click": [4.5, 36],
+        "rows": {
+          "brush-x": [2, 3],
+          "brush-y": [3],
+          "brush-xy": [3],
+          "click": [4, 5]
+        },
+        "highlight": {
+          "on": [3, 24],
+          "off": [4.5, 36]
+        }
+      },
+      "reading": {
+        "at": [3, 24],
+        "points": [["x 3, y 24", null, "1"]],
+        "keys": ["4.5. x 4.5, y 36: 2", "4.5. x 4.5, y 36: 2"],
+        "describes": ["6 rows", "4 hexagons"]
+      },
+      "lifecycle": {
+        "change": ["y", 4, 10]
+      }
+    },
     "boxplot": {
       "table": "samples",
       "mark": {

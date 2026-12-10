@@ -1,8 +1,9 @@
-"""Distribution marks: histograms, box plots, boxen plots, and violins."""
+"""Distribution marks: histograms, hexagonal bins, box plots, boxen plots, and violins."""
 
 from __future__ import annotations
 
 import math
+import sys
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
@@ -258,6 +259,203 @@ def histogram(
             "selected": look_spec(selected, "histogram selected"),
             "unselected": look_spec(unselected, "histogram unselected"),
             "partial": look_spec(partial, "histogram partial"),
+            "inspect": inspect,
+            "id": id,
+        },
+        table,
+    )
+
+
+class HexbinsByAxis(TypedDict, total=False):
+    """Hexagons across (``x``) and down (``y``); either left out takes its default."""
+
+    x: int
+    y: int
+
+
+class HexbinExtent(TypedDict, total=False):
+    """The ranges a hexbin's grid covers along ``x`` and ``y``, either or both."""
+
+    x: tuple[float, float]
+    y: tuple[float, float]
+
+
+class HexbinAggregate(TypedDict, total=False):
+    """What each hexagon shows: ``{"op": "count"}``, or ``{"op": "sum" | "mean",
+    "field": column}``."""
+
+    op: Literal["count", "sum", "mean"]
+    field: str
+
+
+#: At most this many candidate cells, over both lattices of hexagons.
+_MAX_HEX_CELLS = 32_768
+
+
+def _hex_count(value: Any, role: str) -> int:
+    """A whole number of hexagons, at least 1."""
+    if not is_integer(value) or isinstance(value, bool) or value < 1:
+        raise ChartError(f"{role}: expected a whole number of at least 1; received {shown(value)}")
+    return int(value)
+
+
+@_check_method_options
+def hexbin(
+    self,  # type: Chart
+    x: str,
+    y: str,
+    *,
+    bins: int | HexbinsByAxis | None = None,
+    extent: HexbinExtent | None = None,
+    aggregate: HexbinAggregate | None = None,
+    min_count: int | None = None,
+    data: Any = None,
+    colors: str | Sequence[str] | None = None,
+    color_domain: tuple[float, float] | None = None,
+    color_midpoint: float | None = None,
+    color_type: ColorType | None = None,
+    label: str | None = None,
+    legend: Literal[False] | None = None,
+    facet: Literal["repeat"] | None = None,
+    panel: str | None = None,
+    clip: Clip | None = None,
+    z_index: float | None = None,
+    pick: bool | None = None,
+    selected: Look | Mapping[str, Any] | None = None,
+    unselected: Look | Mapping[str, Any] | None = None,
+    partial: Look | Mapping[str, Any] | None = None,
+    inspect: bool | None = None,
+    id: str | None = None,
+) -> Chart:
+    """Hexagonal bins of ``x`` and ``y`` (number or time columns): pointy-top
+    hexagons colored by what the rows in each aggregate to.
+
+    ``bins`` is the hexagons across the grid, or ``{"x": ..., "y": ...}``
+    across and down; by default 40 across and, down, that over √3, rounded.
+    The grid has at most 32,768 candidate cells, ``(x + 1)(y + 1) + x y``.
+    It covers ``extent`` (``{"x": (lo, hi), "y": (lo, hi)}``, either or
+    both), leaving out rows outside it and staying as rows are appended,
+    or by default the rows' ranges. ``aggregate`` is ``{"op": "count"}``
+    (the default), or the ``"sum"`` or ``"mean"`` of a number ``field``
+    (rows missing it are left out). Hexagons holding fewer than
+    ``min_count`` rows are not drawn. Colors run over ``color_domain``, by
+    default from 0 to the fullest count, or the least to the greatest sum
+    or mean; ``color_type="log"`` places them by their logarithm, from the
+    least above zero, drawing hexagons above zero only and counting the
+    rest's rows as omissions. A click on a hexagon selects exactly its rows.
+    """
+    table = self._mark_table(data)
+    spec_bins: Any = None
+    across, down = 40, max(1, round(40 / math.sqrt(3)))
+    if isinstance(bins, Mapping):
+        unknown = set(bins) - {"x", "y"}
+        if unknown:
+            raise ChartError(
+                f'hexbin bins: expected a whole number, or {{"x": ..., "y": ...}}; '
+                f"received {keys_shown(unknown)}"
+            )
+        spec_bins = {
+            axis: _hex_count(bins[axis], f'hexbin bins["{axis}"]')
+            for axis in ("x", "y")
+            if bins.get(axis) is not None
+        }
+        across = spec_bins.get("x", 40)
+        down = spec_bins.get("y", max(1, round(across / math.sqrt(3))))
+    elif bins is not None:
+        spec_bins = _hex_count(bins, "hexbin bins")
+        across, down = spec_bins, max(1, round(spec_bins / math.sqrt(3)))
+    if spec_bins is not None:
+        cells = (across + 1) * (down + 1) + across * down
+        if cells > _MAX_HEX_CELLS:
+            raise ChartError(
+                f"hexbin bins: {across} by {down} hexagons make {cells} candidate cells, "
+                f"more than {_MAX_HEX_CELLS}; ask for fewer bins"
+            )
+    spec_extent: dict[str, list[float]] | None = None
+    if extent is not None:
+        if not isinstance(extent, Mapping) or set(extent) - {"x", "y"}:
+            raise ChartError(
+                'hexbin extent: expected {"x": (lo, hi), "y": (lo, hi)}, either or both; '
+                f"received {shown(extent)}"
+            )
+        spec_extent = {
+            axis: _range(extent[axis], f'hexbin extent["{axis}"]')  # type: ignore[misc]
+            for axis in ("x", "y")
+            if extent.get(axis) is not None
+        }
+        for axis, (lo, hi) in spec_extent.items():
+            # As the engine checks (hexbin-input.ts): the grid reaches less than
+            # a step past each end, and corners stay a few units in the last
+            # place apart at its far end.
+            count, part = (across, 2) if axis == "x" else (down, 6)
+            step = (hi - lo) / count
+            far = max(abs(lo), abs(hi)) + step
+            if not (math.isfinite(hi - lo + step) and math.isfinite(far)):
+                problem = "are wider than numbers hold"
+            elif step / part < 4 * max(sys.float_info.epsilon * far, math.ulp(0.0)):
+                problem = "are too narrow for numbers to tell their corners apart"
+            else:
+                continue
+            raise ChartError(
+                f'hexbin extent["{axis}"]: {count} hexagons across {lo:g} to {hi:g} {problem}; '
+                "give a range numbers can split, or other bins"
+            )
+    spec_aggregate: dict[str, str] | None = None
+    if aggregate is not None:
+        if not isinstance(aggregate, Mapping) or set(aggregate) - {"op", "field"}:
+            raise ChartError(
+                'hexbin aggregate: expected {"op": "count"}, or {"op": "sum" or "mean", '
+                f'"field": column}}; received {shown(aggregate)}'
+            )
+        op = aggregate.get("op")
+        field = aggregate.get("field")
+        if op not in ("count", "sum", "mean"):
+            raise ChartError(
+                f'hexbin aggregate["op"]: expected "count", "sum", or "mean"; received {shown(op)}'
+            )
+        if op == "count" and field is not None:
+            raise ChartError(
+                'hexbin aggregate["field"]: count counts rows and reads no column; drop field, '
+                'or use "sum" or "mean"'
+            )
+        if op != "count":
+            if not isinstance(field, str):
+                to = "add up" if op == "sum" else "average"
+                raise ChartError(
+                    f'hexbin aggregate["field"]: {op} needs a number column; name the column '
+                    f"to {to}"
+                )
+            self._require(table, field, ("number",), 'hexbin aggregate["field"]')
+        spec_aggregate = {"op": op} if op == "count" else {"op": op, "field": str(field)}
+    if min_count is not None:
+        _hex_count(min_count, "hexbin min_count")
+    if label is not None and not isinstance(label, str):
+        raise ChartError("hexbin label: a hexbin's label titles its colorbar; give text")
+    self._require(table, x, _NUMERIC, "hexbin x")
+    self._require(table, y, _NUMERIC, "hexbin y")
+    return self._add(
+        {
+            "type": "hexbin",
+            "x": x,
+            "y": y,
+            "bins": spec_bins,
+            "extent": spec_extent,
+            "aggregate": spec_aggregate,
+            "minCount": min_count,
+            "colors": _colors(colors, "hexbin colors"),
+            "colorDomain": _range(color_domain, "hexbin color_domain"),
+            "colorMidpoint": _midpoint(color_midpoint, color_domain, "hexbin"),
+            "colorType": _color_type(color_type, color_domain, color_midpoint, "hexbin"),
+            "label": label,
+            "legend": _mark_legend(legend, "hexbin"),
+            "facet": _mark_facet(facet, "hexbin"),
+            "panel": panel,
+            "clip": _clip(clip, "hexbin"),
+            "zIndex": z_index,
+            "pick": pick,
+            "selected": look_spec(selected, "hexbin selected"),
+            "unselected": look_spec(unselected, "hexbin unselected"),
+            "partial": look_spec(partial, "hexbin partial"),
             "inspect": inspect,
             "id": id,
         },

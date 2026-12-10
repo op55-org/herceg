@@ -18,6 +18,7 @@ export {
   GeoShape,
   Graph,
   Heatmap,
+  Hexbin,
   Histogram,
   Line,
   Line3D,

@@ -169,7 +169,8 @@ export function usableDomain(
   if (!domain) return type === "log" ? [1, 10] : [0, 1];
   const [lo, hi] = domain;
   if (lo !== hi) return [lo, hi];
-  if (type === "log") return [lo / 10, lo * 10];
+  // A decade either side; an end stays on the value where a decade past it would underflow or overflow.
+  if (type === "log") return [lo / 10 > 0 ? lo / 10 : lo, lo * 10 < Infinity ? lo * 10 : lo];
   if (type === "time") return [lo - 3_600_000, lo + 3_600_000];
   const pad = lo === 0 ? 1 : Math.abs(lo) * 0.1;
   return [lo - pad, lo + pad];

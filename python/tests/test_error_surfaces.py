@@ -77,6 +77,7 @@ MARKS: dict[str, dict[str, Any]] = {
     "geoshape": {"color": "gdp", "data": SHAPES},
     "graph": {"source": "s", "target": "u"},
     "heatmap": {"x": "s", "y": "u", "color": "v"},
+    "hexbin": {"x": "t", "y": "v"},
     "histogram": {"x": "v"},
     "line": {"x": "t", "y": "v"},
     "line_3d": {"x": "t", "y": "v", "z": "w"},

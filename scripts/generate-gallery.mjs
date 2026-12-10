@@ -124,6 +124,12 @@ const ENTRIES = [
     alt: "Overlapping histograms of departure delays at two airports.",
   },
   {
+    slug: "hexbin",
+    title: "Hexagonal bins",
+    about: "20,000 points counted in hexagons, colored by how many each holds.",
+    alt: "Hexagonal bins of taxi fares against distance, densest at short rides and thinning along a rising line.",
+  },
+  {
     slug: "donut",
     title: "Donut",
     about: "A pie with an inner radius.",

@@ -61,6 +61,7 @@ type MarkFamily =
 const FAMILY_OF: Record<Exclude<MarkSpec["type"], keyof typeof SERIES>, MarkFamily> = {
   segment: "shapes",
   histogram: "distributions",
+  hexbin: "distributions",
   boxplot: "distributions",
   boxen: "distributions",
   violin: "distributions",

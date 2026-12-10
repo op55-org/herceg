@@ -1486,6 +1486,7 @@ export type MarkSpec =
   | CandlestickSpec
   | WaterfallSpec
   | HistogramSpec
+  | HexbinSpec
   | PieSpec
   | BoxPlotSpec
   | BoxenSpec
@@ -3246,6 +3247,68 @@ export interface Histogram2DSpec extends Omit<MarkBase, "axis">, Legended {
    */
   colorType?: ColorType;
   /** What cells measure, in the legend and tooltips; the measure's name by default. */
+  label?: string;
+}
+
+/**
+ * Hexagonal bins: pointy-top hexagons over the plane of `x` and `y` (number
+ * or time fields), colored on a continuous scale by what the rows in each
+ * aggregate to. The hexagons lie on a grid fixed in data coordinates over
+ * `extent` (by default, the rows' x and y ranges), so zooming and resizing
+ * only stretch them. Hexagons holding fewer than `minCount` rows are left
+ * empty.
+ */
+export interface HexbinSpec extends Omit<MarkBase, "axis">, Legended {
+  type: "hexbin";
+  x: Field;
+  y: Field;
+  /**
+   * Hexagons across the extent, or `{ x, y }` across and down; by default
+   * 40 across and, down, the count across over √3, rounded (at least 1).
+   * At most 32,768 candidate cells: (x + 1)(y + 1) + x y.
+   * @integer @minimum 1
+   */
+  bins?:
+    | number
+    | {
+        /** @integer @minimum 1 */
+        x?: number;
+        /** @integer @minimum 1 */
+        y?: number;
+      };
+  /**
+   * The ranges the grid covers along x and y, either or both: rows outside
+   * them are left out, and the grid stays as rows arrive. By default the
+   * x and y ranges of the rows counted.
+   */
+  extent?: {
+    x?: readonly [number, number];
+    y?: readonly [number, number];
+  };
+  /**
+   * What each hexagon shows of its rows: their count (default), or the sum
+   * or mean of a number field's values (rows missing it are left out).
+   */
+  aggregate?: { op: "count" } | { op: "sum" | "mean"; field: Field };
+  /** The fewest rows a hexagon holds to be drawn. @default 1 @integer @minimum 1 */
+  minCount?: number;
+  /** Color ramp from low to high, or a scheme name; the theme's by default. @minItems 2 */
+  colors?: readonly string[] | string;
+  /**
+   * The values at the ends of the ramp; by default from 0 to the fullest
+   * hexagon's count, or the least to the greatest sum or mean (on a log
+   * ramp, from the least above zero).
+   */
+  colorDomain?: readonly [number, number];
+  /** The value at the ramp's middle, for diverging schemes. */
+  colorMidpoint?: number;
+  /**
+   * How the ramp places values: in proportion ("linear", the default), or
+   * by their logarithm ("log"), which colors hexagons above zero only and
+   * counts the rest's rows as omissions. @default "linear"
+   */
+  colorType?: ColorType;
+  /** What hexagons show, in the legend and tooltips: by default "Count", or "Sum of" or "Mean of" the field. */
   label?: string;
 }
 

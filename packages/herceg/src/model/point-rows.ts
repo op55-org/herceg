@@ -40,6 +40,9 @@ export function pointRows(
     }
     return Uint32Array.from(found);
   }
+  // A summary that lists its points' rows (a hexagon's, in its panel) names them itself.
+  const listed = mark.members?.(series, position);
+  if (listed) return listed;
   // A summary that names no rows of its own (a contour's band, of a grid it interpolates) stands for none.
   if (!mark.summarized) return new Uint32Array(0);
   const member = mark.summarized(series, position);

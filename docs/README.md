@@ -11,7 +11,7 @@ what it draws in the [gallery](gallery/README.md).
 | [Getting started](guide/getting-started.md) | Install, a first chart, chart options, the chart handle, updates, errors |
 | [Data](guide/data.md) | Tables, field kinds, streaming, what charts leave out, derived tables, row views, selections, row groups, row totals, pivots, data in Python |
 | [Marks](guide/marks.md) | Lines, areas, bars, points, heatmaps, annotations, encodings, custom marks |
-| [Statistical charts](guide/statistical-charts.md) | Histograms, box plots, boxen, violins, error bars, rugs, contours, dendrograms |
+| [Statistical charts](guide/statistical-charts.md) | Histograms, hexagonal bins, box plots, boxen, violins, error bars, rugs, contours, dendrograms |
 | [Hierarchy and flow](guide/hierarchy-and-flow.md) | Pies, treemaps, sunbursts, gauges, funnels, radars, Sankey diagrams, networks |
 | [Maps](guide/maps.md) | Regions and points on projections |
 | [3D charts](guide/three-dimensional.md) | Points, lines, and surfaces in 3D |

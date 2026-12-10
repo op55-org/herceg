@@ -1,6 +1,6 @@
 // How marks with lookups of their own pick their items (`Mark.pickItem`):
 // candles, distributions (box plots, boxen, violins), heatmaps, 2D
-// histograms, contours, error bars, and rugs. Their cells, boxes, and
+// histograms, hexagonal bins, contours, error bars, and rugs. Their cells, boxes, and
 // candles a lookup finds faster and more exactly than geometry by kind.
 // The picker (model/pick.ts) loads this module and hands it to them in
 // each query (`PickQuery.lookups`): charts that never pick never load it.
@@ -20,6 +20,7 @@ import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
 import type { ErrorBarMark, ErrorBarPicking } from "./errorbar.ts";
 import type { HeatmapMark, HeatmapPicking, ResolvedAxis } from "./heatmap.ts";
 import type { AxisCells } from "./heatmap-cells.ts";
+import type { HexbinMark } from "./hexbin.ts";
 import type { Histogram2DMark } from "./histogram2d.ts";
 import type { Frame, Hit, Mark } from "./mark.ts";
 import type { RugMark } from "./rug.ts";
@@ -588,6 +589,64 @@ export function lookups(kit: LookupKit) {
     },
 
     /**
+     * Hexagonal bins' cells are found under the pointer where their
+     * hexagons are drawn, else the nearest hexagon within reach; each
+     * bounded by its hexagon as the mark's clip keeps it. A cell is named
+     * by its grid (extent and size) and its place on it, so a pin of one
+     * finds no other cell once the grid is rebuilt otherwise.
+     */
+    hexbin(mark: HexbinMark, drawn: DrawnMark, query: PickQuery): PickResult | undefined {
+      const box = drawn.frame && clipBox(mark.spec.clip, drawn.frame);
+      if (!box || !inside(box, query.x, query.y)) return undefined;
+      /** What the clip keeps of the hexagon at `position`, as x, y in turn. */
+      const kept = (s: Series, position: number, frame: Frame) =>
+        clipConvex(mark.corners(s, position, frame), box);
+      /** How far the query is from what is drawn of the hexagon at `position`: 0 inside it. */
+      const distance = (s: Series, position: number, frame: Frame) => {
+        const shape = kept(s, position, frame);
+        if (shape.length < 6) return Number.POSITIVE_INFINITY;
+        if (mark.binAt(s, query.x, query.y, frame) === position) return 0;
+        let least = Number.POSITIVE_INFINITY;
+        for (let m = 0; m < shape.length; m += 2) {
+          const n = (m + 2) % shape.length;
+          const [ax, ay, bx, by] = [shape[m]!, shape[m + 1]!, shape[n]!, shape[n + 1]!];
+          least = Math.min(least, distanceToSegment(query.x, query.y, ax, ay, bx, by));
+        }
+        return least;
+      };
+      return pickedHit(mark, drawn, query, {
+        lookup: (series, px, py, frame) => {
+          const s = series[0];
+          if (!s) return undefined;
+          const under = mark.pick(series, px, py, frame);
+          if (under) return under;
+          let best: Hit | undefined;
+          for (const position of mark.near(s, px, py, query.slop, frame)) {
+            const d = distance(s, position, frame);
+            if (d < (best?.distance ?? Number.POSITIVE_INFINITY))
+              best = { series: s, position, distance: d };
+          }
+          return best;
+        },
+        bounds: (s, position, frame) => {
+          const shape = kept(s, position, frame);
+          if (shape.length < 6) return undefined;
+          let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+          for (let m = 0; m < shape.length; m += 2) {
+            [x0, x1] = [Math.min(x0, shape[m]!), Math.max(x1, shape[m]!)];
+            [y0, y1] = [Math.min(y0, shape[m + 1]!), Math.max(y1, shape[m + 1]!)];
+          }
+          return boxOf(x0, y0, x1, y1);
+        },
+        fills: true,
+        group: (s, position) => {
+          const named = mark.cellName(s, position);
+          return named && { parts: [], names: named };
+        },
+      });
+    },
+
+    /**
      * Rugs' ticks are found as `pick` finds them, measured to their painted
      * strokes, the one painted last of those as near; each a line from the
      * plot's edge.
@@ -1039,6 +1098,39 @@ export function distanceToCut(
     Math.max(0, kept.x - x, x - kept.x - kept.width),
     Math.max(0, kept.y - y, y - kept.y - kept.height),
   );
+}
+
+/**
+ * The part of a convex polygon (x, y in turn) inside `box`, clipped edge by
+ * edge (Sutherland–Hodgman), as x, y in turn; fewer than three points where
+ * none of it is.
+ */
+export function clipConvex(points: ArrayLike<number>, box: Readonly<Rect>): number[] {
+  let out = Array.from(points);
+  const sides = [
+    (x: number) => x - box.x,
+    (x: number) => box.x + box.width - x,
+    (_: number, y: number) => y - box.y,
+    (_: number, y: number) => box.y + box.height - y,
+  ];
+  for (const side of sides) {
+    const from = out;
+    out = [];
+    for (let m = 0; m < from.length; m += 2) {
+      const p = (m + from.length - 2) % from.length;
+      const [px, py, cx, cy] = [from[p]!, from[p + 1]!, from[m]!, from[m + 1]!];
+      const [before, now] = [side(px, py), side(cx, cy)];
+      const cross = () => {
+        const t = before / (before - now);
+        out.push(px + t * (cx - px), py + t * (cy - py));
+      };
+      if (now >= 0) {
+        if (before < 0) cross();
+        out.push(cx, cy);
+      } else if (before >= 0) cross();
+    }
+  }
+  return out;
 }
 
 /** How far a point is from the segment between two others. */

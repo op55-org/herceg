@@ -628,6 +628,7 @@ const SERIES = new Set([
   "candlestick",
   "waterfall",
   "histogram",
+  "hexbin",
   "boxplot",
   "boxen",
   "violin",

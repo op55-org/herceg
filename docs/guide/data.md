@@ -289,7 +289,7 @@ scale (log axes, time breaks), then reduction or layout.
 | --- | --- | --- |
 | `missing-category` | A row whose category is missing: the band it is placed in, its series, slice, stage, node, or facet | row |
 | `missing-value` | A number the mark needs is missing (null, NaN, or infinite): a position, a value, a size, a color | row, or observation |
-| `non-positive-log` | A value at or below zero on a log axis, or a color at or below zero on a log ramp (a heatmap cell's value after `reduce`: every row it combines) | row, or observation |
+| `non-positive-log` | A value at or below zero on a log axis, or a color at or below zero on a log ramp (a heatmap cell's value after `reduce`, or a hexagon's sum or mean: every row it combines) | row, or observation |
 | `time-break` | A time inside a break of its time axis | row, or observation |
 | `negative` | A value below zero where the value is a size: a pie slice, a funnel stage, a Sankey flow | row |
 | `replaced` | A row a later one at the same heatmap cell or radar spoke replaced (`reduce: "last"`, the default) | row |

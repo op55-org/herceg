@@ -30,7 +30,7 @@ y axes, the options they share, encodings, annotations, and custom marks.
 | Two numbers per row | `point` | `hg.scatter` | this page |
 | A move or change from one place to another: arrows, dumbbells, comets | `segment` | `hg.segment`, `Chart.segment` | [Segments](#segments) |
 | A value over two axes | `heatmap`, `contour`, `histogram` (x and y) | `hg.heatmap`, `hg.contour`, `hg.histogram` | this page, [Statistical charts](statistical-charts.md) |
-| Distributions | `histogram`, `boxplot`, `boxen`, `violin`, `rug`, `errorbar` | same names; `herceg.express` | [Statistical charts](statistical-charts.md) |
+| Distributions | `histogram`, `hexbin`, `boxplot`, `boxen`, `violin`, `rug`, `errorbar` | same names; `herceg.express` | [Statistical charts](statistical-charts.md) |
 | Clustering trees | `dendrogram` | `Chart.dendrogram` | [Statistical charts](statistical-charts.md#dendrograms) |
 | Prices | `candlestick` | `hg.candlestick` | [Financial charts](financial-charts.md) |
 | Parts of a whole, trees, flows, networks | `pie`, `treemap`, `sunburst`, `gauge`, `funnel`, `radar`, `sankey`, `graph` | same names | [Hierarchy and flow](hierarchy-and-flow.md) |
@@ -70,7 +70,7 @@ Most marks take these; where only some do, the row says which, and
 | `clip` | What the drawing is cut to: `"plot"` (data's and regions' default), `"chart"`, or `false` for nothing, so markers at the plot's edge show whole. Rules and text have their own default ([Annotations](#annotations)). The plot's cut reaches past the ends of fitted axes by half the widest stroke the panel's marks draw (lines and their looks along them, outlined areas, bars' outlines, rules cut to the plot, segments' widths and end caps; while values move, the wider of the two scenes'), so a line at its highest value or an outline on the baseline draws whole, and is picked where it shows; a navigator's overview does the same. Ends a `domain` or a zoom sets cut at the plot (as do a position scale of the chart's own with a `domain` that the panel's marks or annotations stand on), as does y while x is zoomed. Markers keep room inside fitted domains instead (an axis' automatic `padding`). |
 | `zIndex` | Paint order ([Styling](styling.md#paint-order)). |
 | `pick: false`, `inspect: false` | Not an event target (clicks pass through to what is under it), and not read by inspection: tooltips, the crosshair, hover events ([Interaction](interaction.md#inspection)). |
-| `tooltip: { fields, content }` | More of the row in tooltips, and each point's row written as one line of parts ([Interaction](interaction.md#tooltips)); marks that summarize rows (histograms, box plots, boxen, violins, contours) and networks refuse it. |
+| `tooltip: { fields, content }` | More of the row in tooltips, and each point's row written as one line of parts ([Interaction](interaction.md#tooltips)); marks that summarize rows (histograms, hexagonal bins, box plots, boxen, violins, contours) and networks refuse it. |
 
 ### Item keys
 

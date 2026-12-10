@@ -25,6 +25,7 @@ import { contourFormError } from "../marks/contour-input.ts";
 import { checkLeaves, checkLinkage } from "../marks/dendrogram-data.ts";
 import { errorBarForm } from "../marks/errorbar.ts";
 import { heatmapFormError } from "../marks/heatmap-input.ts";
+import { hexbinFormError } from "../marks/hexbin-input.ts";
 import { histogramFormError, perAxisBins } from "../marks/histogram-input.ts";
 import { pointSizeForm } from "../marks/point.ts";
 import { REGION_ROOM, regionFormError } from "../marks/region.ts";
@@ -3454,6 +3455,40 @@ const MARKS: MarkChecks = {
       label: seriesName,
     },
   },
+  hexbin: {
+    required: ["x", "y"],
+    checks: {
+      facet: placement.facet,
+      panel: string,
+      clip: placement.clip,
+      zIndex: finite,
+      pick: boolean,
+      inspect: boolean,
+      ...looks,
+      legend: legended,
+      x: field,
+      y: field,
+      bins: (v, path) => {
+        if (typeof v === "number") return count(v, path);
+        object(v, path);
+        properties(v as Record<string, unknown>, path, { x: count, y: count });
+      },
+      extent: (v, path) => {
+        object(v, path);
+        properties(v as Record<string, unknown>, path, { x: range, y: range });
+      },
+      aggregate: (v, path) => {
+        object(v, path);
+        properties(v as Record<string, unknown>, path, { op: string, field });
+      },
+      minCount: count,
+      colors: ramp,
+      colorDomain: range,
+      colorMidpoint: finite,
+      colorType: oneOf("linear", "log"),
+      label: string,
+    },
+  },
   treemap: {
     required: [],
     checks: {
@@ -4168,6 +4203,7 @@ const FORMS: Partial<
 /** What the items of marks summarizing rows stand for, which tooltips cannot read fields of. */
 const SUMMARIES: Record<string, string> = {
   histogram: "a histogram's bins count rows",
+  hexbin: "a hexbin's hexagons count rows",
   boxplot: "a boxplot's boxes summarize rows",
   boxen: "a boxen's boxes summarize rows",
   violin: "a violin's shapes summarize rows",
@@ -4283,6 +4319,9 @@ const mark: Check = (v, path) => {
   if (spec.colorType === "log") logRamp(spec, path);
   const problem = FORMS[spec.type as MarkSpec["type"]]?.(spec);
   if (problem) throw refusal(path, problem);
+  // A hexbin's forms name the option they refuse.
+  const hexbin = spec.type === "hexbin" ? hexbinFormError(spec) : undefined;
+  if (hexbin) throw refusal(`${path}.${hexbin[0]}`, hexbin[1]);
   if (spec.type === "area" && (spec.y1 ?? spec.x1) !== undefined && asked?.total !== undefined)
     throw refusal(
       `${path}.tooltip.total`,

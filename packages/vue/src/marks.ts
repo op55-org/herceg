@@ -33,8 +33,10 @@ import {
   geoshape,
   graph,
   type HeatmapOptions,
+  type HexbinOptions,
   type HistogramOptions,
   heatmap,
+  hexbin,
   histogram,
   type Line3DOptions,
   type LineOptions,
@@ -377,6 +379,13 @@ export const Histogram = /* @__PURE__ */ markComponent(
   ({ data, ...options }: WithRows<HistogramOptions<Schema>, Schema>) => histogram(data, options),
   ["stack", "commonNorm", "cumulative", "dodge", "pick", "inspect"],
 ) as unknown as <S extends Schema>(props: WithRows<HistogramOptions<S>, S>) => null;
+
+/** Hexagonal bins of `x` and `y`, colored by their rows' count or a number field's sum or mean. */
+export const Hexbin = /* @__PURE__ */ markComponent(
+  "Hexbin",
+  ({ data, ...options }: WithRows<HexbinOptions<Schema>, Schema>) => hexbin(data, options),
+  ["pick", "inspect"],
+) as unknown as <S extends Schema>(props: WithRows<HexbinOptions<S>, S>) => null;
 
 /** Linkage trees whose leaves stand on category bands. */
 export const Dendrogram = /* @__PURE__ */ markComponent(

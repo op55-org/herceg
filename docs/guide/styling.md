@@ -144,12 +144,14 @@ hg.Chart(requests).heatmap(x="hour", y="route", color="count", color_type="log")
 
 - **What it spans.** By default, the values above zero; with
   `reduce: "sum"` or `"mean"`, the cells' values above zero. A 2D
-  histogram's ramp runs from its emptiest cell to its fullest.
+  histogram's or a hexbin's ramp of counts runs from its emptiest cell to
+  its fullest.
 - **Zero and below.** Cells, points, and regions at or below zero get no
-  paint and no tooltip. Heatmaps and points count them in [what the chart
-  leaves out](data.md#what-charts-leave-out) as `non-positive-log`. A
-  heatmap tests each cell's value after `reduce`: rows summing to -3 are
-  left out; rows summing to 3 are colored. With no value above zero and
+  paint and no tooltip. Heatmaps, hexbins, and points count them in [what
+  the chart leaves out](data.md#what-charts-leave-out) as
+  `non-positive-log`. A heatmap tests each cell's value after `reduce`,
+  and a hexbin each hexagon's sum or mean: rows summing to -3 are left
+  out; rows summing to 3 are colored. With no value above zero and
   no `colorDomain`, the mark draws nothing and shows no ramp; a given
   domain keeps its ramp.
 - **Refusals.** `colorDomain`, `colorMidpoint`, and a contour's
