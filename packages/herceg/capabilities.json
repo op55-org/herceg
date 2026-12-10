@@ -398,7 +398,7 @@
     },
     "integration.web": {
       "title": "Web fragment",
-      "works": "The row's chart written as a web fragment by Python draws, once mounted, what the chart of its spec draws, reports the datum under the pointer and a refused payload, and leaves nothing when unmounted.",
+      "works": "The row's chart in a fragment as herceg.web.fragment writes it draws, once the page's script mounts it, what the chart of its spec draws, reports the datum under a click as its herceg:click detail and a refused chart as its herceg:error detail and the alert it shows in the chart's place, and when unmounted leaves the fragment as Python wrote it, its fallback shown again.",
       "na": "A custom mark is a TypeScript function: a spec sent from Python cannot hold it."
     }
   },
@@ -502,7 +502,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "line-y": {
@@ -604,7 +604,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "area": {
@@ -706,7 +706,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "area-range": {
@@ -808,7 +808,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "bar": {
@@ -910,7 +910,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "bar-stack": {
@@ -1012,7 +1012,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "point": {
@@ -1106,7 +1106,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "histogram": {
@@ -1240,7 +1240,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "histogram-2d": {
@@ -1359,7 +1359,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "boxplot": {
@@ -1500,7 +1500,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "boxen": {
@@ -1641,7 +1641,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "violin": {
@@ -1782,7 +1782,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "rug": {
@@ -1907,7 +1907,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "errorbar": {
@@ -2009,7 +2009,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "candlestick": {
@@ -2109,7 +2109,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "heatmap": {
@@ -2212,7 +2212,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "heatmap-calendar": {
@@ -2315,7 +2315,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "contour": {
@@ -2457,7 +2457,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "dendrogram": {
@@ -2654,7 +2654,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "rule": {
@@ -2789,7 +2789,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "rule-table": {
@@ -2965,7 +2965,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "region": {
@@ -3108,7 +3108,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "region-table": {
@@ -3284,7 +3284,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "text": {
@@ -3427,7 +3427,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "text-table": {
@@ -3603,7 +3603,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "segment": {
@@ -3705,7 +3705,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "custom": {
@@ -4021,7 +4021,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "treemap": {
@@ -4231,7 +4231,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "sunburst": {
@@ -4433,7 +4433,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "gauge": {
@@ -4671,7 +4671,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "funnel": {
@@ -4884,7 +4884,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "radar": {
@@ -5126,7 +5126,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "sankey": {
@@ -5348,7 +5348,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "graph": {
@@ -5542,7 +5542,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "geoshape": {
@@ -5731,7 +5731,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "geopoint": {
@@ -5920,7 +5920,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "point3d": {
@@ -6160,7 +6160,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "line3d": {
@@ -6408,7 +6408,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     },
     "surface": {
@@ -6654,7 +6654,7 @@
         "integration.svelte": { "state": "works" },
         "integration.widget": { "state": "works" },
         "integration.streamlit": { "state": "works" },
-        "integration.web": { "state": "unproved" }
+        "integration.web": { "state": "works" }
       }
     }
   }

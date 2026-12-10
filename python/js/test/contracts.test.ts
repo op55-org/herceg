@@ -3,19 +3,20 @@
 // (integration.ts) proves its cells through. A custom mark's cells are not
 // applicable: it is a TypeScript function, which no spec can hold.
 
+import { getChart, type HercegEventMap, observe, unmount } from "herceg/web";
 import { describe, expect, it, vi } from "vitest";
-import { server } from "vitest/browser";
+import { commands, server } from "vitest/browser";
 import { type Chart, MountedChart } from "../../../packages/herceg/src/dom/chart.ts";
 import type { ChartErrorInfo } from "../../../packages/herceg/src/spec/errors.ts";
 import type { ChartSpec } from "../../../packages/herceg/src/spec/spec.ts";
-import { validateSpec } from "../../../packages/herceg/src/spec/validate.ts";
 import type { InputEventPayload } from "../../../packages/herceg/src/web/events.ts";
+import { readInline } from "../../../packages/herceg/src/web/payload.ts";
 import { click, press } from "../../../packages/herceg/test/browser/contracts/pointer.ts";
 import { collectUntilGone } from "../../../packages/herceg/test/browser/helpers.ts";
 import { specOf } from "../../../packages/herceg/test/contracts/matrix.ts";
-import { contractTest } from "../../../packages/herceg/test/helpers/contracts.ts";
 import component from "../streamlit.ts";
 import widgetModule, { type Snapshot, type Update } from "../widget.ts";
+import { fragment, g } from "./fragment.ts";
 import { proveIntegration, type Reported, type Surface } from "./integration.ts";
 import { payload } from "./streamlit-payload.ts";
 import { MockModel, snapshot } from "./widget-model.ts";
@@ -312,11 +313,230 @@ async function removed(page: HTMLElement): Promise<WeakRef<object>[]> {
   return [first, first.root, second, second.root].map((held) => new WeakRef(held));
 }
 
-describe("integration of a custom mark", () => {
-  for (const surface of ["web"])
-    contractTest(`custom.integration.${surface}`, () => {
-      // The row has no spec, and a spec naming the mark is refused.
-      expect(specOf("custom")).toBeUndefined();
-      expect(() => validateSpec({ marks: [{ type: "custom" }] })).toThrow(/^marks\[0\]\.type: /);
-    });
+/**
+ * Web fragments as Python's pages hold them (herceg.web.fragment's markup,
+ * fragment.ts), mounted as the page's script mounts them (python/js/web.ts
+ * observes the document; here, the proof's host): clicks and failures reach
+ * the page as the fragment's DOM events. Python's next chart is a fragment
+ * of the same id in the old one's place, as HTMX swaps it in; fragments take
+ * no change of options yet.
+ */
+const web: Surface = {
+  name: "web",
+  refusals: "error",
+  async show(page, spec) {
+    const id = `fragment-${++fragments}`;
+    const listening = new AbortController();
+    const { signal } = listening;
+    const clicks: HercegEventMap["herceg:click"][] = [];
+    const errors: ChartErrorInfo[] = [];
+    page.addEventListener("herceg:click", ({ detail }) => clicks.push(detail), { signal });
+    // The page keeps each error out of the console, as it may.
+    page.addEventListener(
+      "herceg:error",
+      (event) => {
+        event.preventDefault();
+        errors.push(event.detail.error);
+      },
+      { signal },
+    );
+    // Python's markup in the page as served, before its script runs.
+    page.insertAdjacentHTML("beforeend", fragment(id, spec));
+    let host = page.querySelector<HTMLElement>(`#${id}`)!;
+    let wrote = held(host);
+    const ready = next(host, "herceg:ready");
+    const stop = observe(page);
+    let chart: Chart;
+    try {
+      await ready;
+      chart = getChart(host)!;
+    } catch (error) {
+      stop();
+      listening.abort();
+      throw error;
+    }
+    let closed = false;
+    return {
+      chart: () => chart,
+      async readAt(at) {
+        const before = clicks.length;
+        click(chart, at);
+        await expect.poll(() => clicks.length).toBeGreaterThan(before);
+        const { id: from, inspection } = clicks.at(-1)!;
+        expect(from).toBe(id);
+        return inspection;
+      },
+      async refuse(refused) {
+        const before = errors.length;
+        const { root } = chart;
+        const old = host;
+        host = swap(host, fragment(id, refused));
+        await next(host, "herceg:error");
+        // The page's script unmounted the chart it replaced.
+        expect(getChart(old), "the chart the refused one replaced").toBeUndefined();
+        expect(root.isConnected, "the chart the refused one replaced").toBe(false);
+        // The refusal shows in the chart's place.
+        const alert = host.querySelector(':scope > [data-herceg-runtime] > [role="alert"]');
+        expect(alert?.textContent).toBe(`Chart could not be rendered\n${errors.at(-1)?.message}`);
+        expect(host.querySelector(":scope > [data-herceg-fallback]")?.hasAttribute("hidden")).toBe(
+          true,
+        );
+        // Python's next chart draws in its place.
+        host = swap(host, fragment(id, spec));
+        wrote = held(host);
+        await next(host, "herceg:ready");
+        chart = getChart(host)!;
+        return errors.slice(before).map(({ code, path, message }) => ({ code, path, message }));
+      },
+      close() {
+        if (closed) return;
+        closed = true;
+        try {
+          const { root } = chart;
+          unmount(host);
+          // What mounting added is gone, and the fragment holds what Python
+          // wrote, its fallback shown again. The style element that reserved
+          // its size gave it to the host's own style when mounted, which
+          // keeps its place on the page. Soft: a close after a failure
+          // reports its own beside it.
+          expect.soft(getChart(host)).toBeUndefined();
+          expect.soft(root.isConnected).toBe(false);
+          expect.soft(held(host), "the fragment").toEqual(wrote);
+          expect.soft(host.style.height).toBe(`${spec.height}px`);
+        } finally {
+          host.remove();
+          stop();
+          listening.abort();
+        }
+      },
+    };
+  },
+};
+
+/** How many fragments the proofs made, for their ids. */
+let fragments = 0;
+
+/** How long a fragment may take to tell the page it drew or failed, in ms. */
+const TOLD = 10_000;
+
+/**
+ * What `host` dispatches next of `herceg:ready` and `herceg:error`: resolves
+ * with the detail of `type`, and fails with the other, or once TOLD has
+ * passed without either, so that a driver waiting always goes on to clean up.
+ */
+function next<K extends "herceg:ready" | "herceg:error">(
+  host: HTMLElement,
+  type: K,
+): Promise<HercegEventMap[K]> {
+  const heard = new AbortController();
+  return new Promise((resolve, reject) => {
+    const late = setTimeout(() => {
+      heard.abort();
+      reject(new Error(`fragment ${host.id}: neither ready nor failed after ${TOLD} ms`));
+    }, TOLD);
+    heard.signal.addEventListener("abort", () => clearTimeout(late));
+    const listener = (event: Event) => {
+      if (event.target !== host) return;
+      heard.abort();
+      const { detail } = event as CustomEvent<
+        HercegEventMap[K] & Partial<HercegEventMap["herceg:error"]>
+      >;
+      if (event.type === type) resolve(detail);
+      else reject(new Error(`fragment ${host.id}: ${detail.error?.message ?? "it drew"}`));
+    };
+    for (const name of ["herceg:ready", "herceg:error"] as const)
+      host.addEventListener(name, listener, { signal: heard.signal });
+  });
+}
+
+/** Puts `html` in `host`'s place, as HTMX's outerHTML swap does; returns the host it holds. */
+function swap(host: HTMLElement, html: string): HTMLElement {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const swapped = template.content.firstElementChild as HTMLElement;
+  host.replaceWith(swapped);
+  return swapped;
+}
+
+/**
+ * What a fragment's host holds but the style element mounting moves to the
+ * host's own style: each child's markup, and the payload's text.
+ */
+function held(host: Element): string[] {
+  return [...host.children]
+    .filter((child) => !child.matches("style[data-herceg-style]"))
+    .map((child) =>
+      child instanceof HTMLTemplateElement ? (child.content.textContent ?? "") : child.outerHTML,
+    );
+}
+
+describe("integration.web", () => {
+  proveIntegration(web);
+
+  // What each row's proof leaves to these: that the stand-in writes what
+  // Python writes, and that nothing holds an unmounted fragment's chart.
+  it("writes fragments as herceg.web.fragment writes them", async () => {
+    // herceg 0.1.0's fragment, which Python wrote: its markup but for the
+    // spelling of the payload's numbers (Python's 3.0 is JavaScript's 3).
+    const frozen = parse(await commands.readFile("../../test/compat/v0.1.0/fragment.html"));
+    const payload = frozen.querySelector("template")!.content.textContent ?? "";
+    const { spec, buffers } = readInline(payload);
+    expect(buffers.length).toBeGreaterThan(0);
+    expect(shape(parse(fragment(frozen.id, spec, buffers)))).toEqual(shape(frozen));
+    // Sizes as Python's format(size, "g") writes them.
+    expect([123.456789, 400, 0.5, 1e6, 1234567].map(g)).toEqual([
+      "123.457",
+      "400",
+      "0.5",
+      "1e+06",
+      "1.23457e+06",
+    ]);
+  });
+
+  // Chrome alone collects exactly (see the widget's).
+  it.skipIf(server.browser !== "chromium")("lets go of its chart once unmounted", async () => {
+    const page = document.createElement("div");
+    page.style.width = "600px";
+    document.body.append(page);
+    try {
+      const drawn = await unmounted(page);
+      await collectUntilGone(drawn);
+      expect(drawn.map((ref) => ref.deref())).toEqual([undefined, undefined]);
+    } finally {
+      page.remove();
+    }
+  });
 });
+
+/**
+ * Shows a line chart in `page` as a fragment and unmounts it. Returns weak
+ * references to the chart and its root, which nothing of the page holds.
+ */
+async function unmounted(page: HTMLElement): Promise<WeakRef<object>[]> {
+  const shown = await web.show(page, { ...specOf("line")!, height: 300, theme: "light" });
+  const chart = shown.chart();
+  shown.close();
+  expect(page.childElementCount).toBe(0);
+  return [chart, chart.root].map((held) => new WeakRef(held));
+}
+
+/** The element markup `html` makes. */
+function parse(html: string): HTMLElement {
+  const template = document.createElement("template");
+  template.innerHTML = html.trim();
+  return template.content.firstElementChild as HTMLElement;
+}
+
+/** A fragment's markup, its payload parsed. */
+function shape(host: Element) {
+  return {
+    attributes: [...host.attributes].map(({ name, value }) => [name, value]),
+    content: [...host.childNodes].map((node) =>
+      node instanceof HTMLTemplateElement
+        ? { payload: JSON.parse(node.content.textContent ?? "") }
+        : node instanceof Element
+          ? node.outerHTML
+          : node.textContent,
+    ),
+  };
+}

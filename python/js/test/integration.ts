@@ -33,9 +33,10 @@ export interface Surface {
   name: "widget" | "streamlit" | "web";
   /**
    * How a change of options reaches the chart: in place (the widget's
-   * update), or by a chart made in its place (a Streamlit rerun's new bytes).
+   * update), or by a chart made in its place (a Streamlit rerun's new bytes);
+   * absent where it takes none (`Shown.change`).
    */
-  changes: "in place" | "in its place";
+  changes?: "in place" | "in its place";
   /**
    * What the surface reports of a refusal: the engine's error, with its
    * code and path (the widget's message, a fragment's `herceg:error`), or
