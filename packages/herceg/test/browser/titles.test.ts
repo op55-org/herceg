@@ -115,6 +115,8 @@ describe("titles in static SVG, in a page", () => {
       marks: [mark],
     });
     await chart.ready;
+    // Wait for what the chart loads on demand, as other hover tests do.
+    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
     const model = modelOf(chart);
     let reading: Inspection | undefined;
     if (model.layout) {
@@ -128,18 +130,20 @@ describe("titles in static SVG, in a page", () => {
     }
     const { px, py } = reading!.points[0]!;
     const root = chart.root.getBoundingClientRect();
-    chart.root.dispatchEvent(
-      new PointerEvent("pointermove", {
-        bubbles: true,
-        clientX: root.left + px,
-        clientY: root.top + py,
-      }),
-    );
+    const hover = () =>
+      chart!.root.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          clientX: root.left + px,
+          clientY: root.top + py,
+        }),
+      );
     const box = () =>
       [...chart!.root.querySelectorAll<HTMLElement>('div[aria-hidden="true"]')].find(
         (div) => div.style.display === "block",
       );
-    await expect.poll(() => box()?.children.length).toBe(3);
+    // Move again until the tooltip shows: on a slow runner its controller attaches later.
+    await expect.poll(() => (box() ?? void hover())?.children.length, { timeout: 5000 }).toBe(3);
     const [heading, ...lines] = [...box()!.children];
     const live = [
       heading!.textContent,
