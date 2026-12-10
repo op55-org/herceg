@@ -1264,6 +1264,7 @@ const DISPLAY: ChecksOf<FieldDisplay> = {
   mappings: orFalse(valueMappings),
   thresholds: orFalse(thresholds),
   includeMissingCategory: boolean,
+  expectMissing: boolean,
   link: orFalse((v, path) => {
     object(v, path);
     checkProperties(v as Record<string, unknown>, path, ["url"], {

@@ -840,6 +840,12 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
   readonly along?: "x" | "y";
   /** Number fields of its table a row needs a value of to be drawn, besides its place and value (a point's size). */
   readonly requires?: readonly string[] | undefined;
+  /**
+   * The number fields its values are computed from, where they are (a
+   * symmetric error bar's center and error): a row without a value is
+   * counted as missing the first of them it has no value of.
+   */
+  readonly valueFields?: readonly string[] | undefined;
   /** A number field of `requires` a row needs a value above zero of to be drawn: a log ramp's color. */
   readonly positive?: string | undefined;
   /**

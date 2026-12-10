@@ -14,6 +14,7 @@
 // or layout (rows a later one replaces, flows closing cycles, limits).
 
 import type { Mark } from "../marks/mark.ts";
+import { rowField } from "../marks/row-bindings.ts";
 import type { Series } from "../marks/series.ts";
 import type { PositionScale } from "../scale/scale.ts";
 
@@ -185,6 +186,8 @@ export interface RowReading {
   split?: string | undefined;
   /** Number fields a row needs a value of besides its place and value (a point's size), with their columns. */
   requires?: readonly (readonly [field: string, values: ArrayLike<number>])[] | undefined;
+  /** The fields its values are computed from (`Mark.valueFields`), with their columns. */
+  computed?: readonly (readonly [field: string, values: ArrayLike<number>])[] | undefined;
   /** A field of `requires` a row needs a value above zero of (a log ramp's color), with its column. */
   positive?: readonly [field: string, values: ArrayLike<number>] | undefined;
   /** The positions' column, where every value in it is finite (a sorted column's): rows read it untested. */
@@ -207,7 +210,7 @@ export function readRows(
   wholeRows = true,
   accepted?: Uint8Array,
 ): SeriesFacts {
-  const { along, banded, requires, positive } = reading;
+  const { along, banded, requires, positive, computed } = reading;
   const missing = s.features?.points?.missing;
   const across = along === "x" ? "y" : "x";
   const positions = s[along];
@@ -240,6 +243,7 @@ export function readRows(
     !bandAcross &&
     !low &&
     !requires &&
+    !computed &&
     !positive &&
     !missing &&
     !logPosition &&
@@ -270,7 +274,10 @@ export function readRows(
       }
       const v = values[row]!;
       if (!Number.isFinite(v)) {
-        noValue++;
+        // A computed value is missing what it is computed from.
+        const lacking = computed?.find(([, column]) => !Number.isFinite(column[row]!))?.[0];
+        if (lacking === undefined) noValue++;
+        else tally?.add("missing-value", reading.wide ? "observation" : "row", 1, lacking);
         continue;
       }
       if (low && !Number.isFinite(low[row]!)) {
@@ -492,8 +499,9 @@ export function readingOf(mark: Mark): RowReading {
   const spec = mark.spec as unknown as Record<string, unknown>;
   const along = mark.along ?? "x";
   const across = along === "x" ? "y" : "x";
+  // A field, or a coordinate's (`{ field }`, `{ fraction: { field } }`); not a list of them.
   const field = (key: string) => {
-    const value = spec[key];
+    const value = rowField(spec[key]);
     return typeof value === "string" ? value : undefined;
   };
   return {
@@ -506,6 +514,9 @@ export function readingOf(mark: Mark): RowReading {
     wide: mark.wide,
     split: mark.identity?.field,
     requires: mark.requires?.map((field) => [field, mark.table!.numbers(field as never)] as const),
+    computed: mark.valueFields?.map(
+      (field) => [field, mark.table!.numbers(field as never)] as const,
+    ),
     positive:
       mark.positive === undefined
         ? undefined

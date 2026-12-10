@@ -4402,11 +4402,13 @@ export class ChartModel {
    * What each of the chart's marks left out in the last scene, in the
    * order of `marks` (model/omissions.ts): series marks' counts are read
    * again only once their rows, the options, or what is hidden change;
-   * layout marks' come with their layouts.
+   * layout marks' come with their layouts. Missing values of fields whose
+   * displays expect them (`expectMissing`) are not among them.
    */
   omissions(): MarkOmissions[] {
     const { tallies } = this.#tally();
     const laid = this.#items?.omissions();
+    const fields = this.#featured?.fields;
     return this.#config.marks.map((chartMark, index) => {
       const mark = chartMark as Mark;
       let tally = isLayoutMark(chartMark) ? laid?.get(index) : tallies.get(mark);
@@ -4422,7 +4424,17 @@ export class ChartModel {
         both.addAll(tally!.list());
         tally = both;
       }
-      const omitted = { mark: mark.spec.id ?? index, omissions: tally?.list() ?? [] };
+      // Each counted once, at the first test it failed: a row missing an
+      // expected value and placed nowhere still counts by its place.
+      const omissions = (tally?.list() ?? []).filter(
+        ({ reason, field }) =>
+          !(
+            reason === "missing-value" &&
+            field !== undefined &&
+            fields?.of(mark.table, field)?.expectMissing
+          ),
+      );
+      const omitted = { mark: mark.spec.id ?? index, omissions };
       // Marks of data that count none of it (custom marks draw rows their
       // own way; annotations and some marks of bins count nothing yet)
       // promise nothing by an empty list.

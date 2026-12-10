@@ -178,3 +178,62 @@ def test_radar_reduce_is_refused_in_pythons_names():
     expected = 'radar reduce: expected "last", "mean", "sum", "min", or "max"; received "median"'
     with pytest.raises(hg.ChartError, match=expected):
         hg.Chart(SKILLS).radar("skill", "score", reduce="median")  # type: ignore[arg-type]
+
+
+EXPECTED = {
+    "g": ["A", "B", "C", "D"],
+    "h": ["x", "y", "x", "y"],
+    "v": [3.0, None, 6.0, 4.0],
+    "w": [1.0, 2.0, None, 4.0],
+}
+EXPECT = [hg.FieldDisplay(match="v", expect_missing=True)]
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda c: c.bar(x="g", y="v"),
+        lambda c: c.heatmap(x="g", y="h", color="v"),
+        lambda c: c.radar(category="g", value="v"),
+    ],
+    ids=["bar", "heatmap", "radar"],
+)
+def test_a_fields_expected_missing_values_are_empty_places_not_left_out(make):
+    counted = make(hg.Chart(EXPECTED, width=400, height=240)).to_svg(report=True)
+    assert left_out(counted.reports[0]) == [("missing-value", "row", 1, "v")]
+    assert "Not drawn: 1 row missing v." in counted.output
+    chart = make(hg.Chart(EXPECTED, fields=EXPECT, width=400, height=240))
+    spec, _ = chart.to_spec()
+    assert spec["fields"] == [{"match": "v", "expectMissing": True}]
+    expected = chart.to_svg(report=True)
+    assert left_out(expected.reports[0]) == []
+    assert "Not drawn" not in expected.output
+    # Counting alone changes: the drawing is the same.
+    without_text = re.compile(r"<desc[^>]*>.*?</desc>")
+    assert without_text.sub("", same_ids(expected.output)) == without_text.sub(
+        "", same_ids(counted.output)
+    )
+
+
+def test_one_value_field_of_several_expects_its_missing_values_the_others_counted():
+    chart = hg.Chart(EXPECTED, fields=EXPECT).bar(x="g", y=["v", "w"])
+    (report,) = chart.to_svg(report=True).reports
+    assert left_out(report) == [("missing-value", "observation", 1, "w")]
+
+
+def test_expect_missing_is_a_switch_for_numbers_and_times():
+    assert hg.FieldDisplay(expect_missing=False)._spec() == {"expectMissing": False}
+    with pytest.raises(
+        hg.ChartError,
+        match=re.escape("FieldDisplay expect_missing: expected True or False; received 1"),
+    ):
+        hg.FieldDisplay(expect_missing=1)  # type: ignore[arg-type]
+    with pytest.raises(
+        hg.ChartError,
+        match=re.escape(
+            'FieldDisplay expect_missing: this rule matches kind "category"; only numbers and '
+            "times expect missing values; give a category's a place with "
+            "include_missing_category, or drop expect_missing"
+        ),
+    ):
+        hg.FieldDisplay(match=hg.Match(kind="category"), expect_missing=True)

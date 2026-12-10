@@ -9,6 +9,7 @@ import { symbolPath } from "../draw/symbols.ts";
 import type { ChartFields } from "../fields/chart.ts";
 import { formatNumber } from "../format/format.ts";
 import { extendExtent, type GeoExtent, type ProjectionPlan } from "../geo/project.ts";
+import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import type { ChartConfig } from "../model/model.ts";
@@ -47,9 +48,11 @@ import {
   DIM,
   frozen,
   type GlyphKey,
+  keepsMissing,
   type LegendScale,
   type MARK,
   type MarkKey,
+  MISSING_TEXT,
   painted,
   requireField,
   type TableMark,
@@ -277,25 +280,52 @@ export class GeoPointMark implements GeoLayer {
     return positiveExtentAt(this.#rows, field);
   }
 
-  /** The sets of points: one per category of `series` that rows hold, or one. */
-  #groups(): { label: string; rows: Uint32Array | undefined; category: string | undefined }[] {
+  /** Whether rows missing the series field's category are a series of their own (see `keepsMissing`). */
+  #keeps(features: Pick<CompiledFeatures, "fields"> | undefined): boolean {
+    const { series } = this.spec;
+    return series !== undefined && keepsMissing(features, this.table, series);
+  }
+
+  /**
+   * The sets of points: one per category of `series` that rows hold, then
+   * with `keep` the rows missing it (category null); or one.
+   */
+  #groups(keep: boolean): {
+    label: string;
+    rows: Uint32Array | undefined;
+    category: string | null | undefined;
+  }[] {
     const { spec, table } = this;
     if (spec.series === undefined)
       return [{ label: spec.label ?? "Points", rows: undefined, category: undefined }];
     const { codes, dictionary } = table.categories(spec.series as never);
-    const rows = rowsByCode(codes, dictionary.length);
-    return dictionary.flatMap((category, code) =>
-      rows[code]!.length > 0 ? [{ label: category, rows: rows[code], category }] : [],
-    );
+    // The rows missing the category in a group after the others, with `keep`.
+    const rows = rowsByCode(codes, dictionary.length, undefined, keep);
+    const groups: { label: string; rows: Uint32Array; category: string | null }[] =
+      dictionary.flatMap((category, code) =>
+        rows[code]!.length > 0 ? [{ label: category, rows: rows[code]!, category }] : [],
+      );
+    const missing = keep ? rows[dictionary.length] : undefined;
+    if (missing && missing.length > 0)
+      groups.push({ label: MISSING_TEXT, rows: missing, category: null });
+    return groups;
   }
 
   /** The rows of series the legend hides, which facets' rows in no panel do not count (`LayoutMark.hides`). */
-  hides(hidden: ReadonlySet<string>, id: MarkKey): ((row: number) => boolean) | undefined {
+  hides(
+    hidden: ReadonlySet<string>,
+    id: MarkKey,
+    features?: Pick<CompiledFeatures, "fields">,
+  ): ((row: number) => boolean) | undefined {
     const field = this.spec.series;
     if (field === undefined) return hidden.has(groupKey(id, undefined)) ? () => true : undefined;
     const { codes, dictionary } = this.table.categories(field as never);
     const off = dictionary.map((category) => hidden.has(groupKey(id, category)));
-    return off.includes(true) ? (row) => codes[row]! >= 0 && off[codes[row]!]! : undefined;
+    // Rows missing the category, where they are a series.
+    const none = this.#keeps(features) && hidden.has(groupKey(id, null));
+    return off.includes(true) || none
+      ? (row) => (codes[row]! < 0 ? none : off[codes[row]!]!)
+      : undefined;
   }
 
   /** Entries per series; with a number `color` coloring the points, in a neutral color. */
@@ -304,10 +334,11 @@ export class GeoPointMark implements GeoLayer {
     color: (key: string) => string,
     theme: Theme,
     paint: PaintReader,
+    features?: Pick<CompiledFeatures, "fields">,
   ): LegendEntry[] {
     const glyph = symbolPath("circle", 0, 0, LEGEND_RADIUS);
     const muted = this.#toneField !== undefined;
-    return this.#groups().map(({ label, category }) => {
+    return this.#groups(this.#keeps(features)).map(({ label, category }) => {
       const key = groupKey(id, category);
       const fill = ownOr(muted ? theme.muted : this.#fill, color(key), paint, "geopoint fill");
       return { key, label, color: fill, glyph };
@@ -458,8 +489,9 @@ export class GeoPointMark implements GeoLayer {
     // In a facet panel, its rows only.
     const inPanel = frame.rows && new Uint8Array(table.length);
     for (const row of frame.rows ?? []) inPanel![row] = 1;
-    const lost = this.#lost(frame.rows, plan.clipper.limit);
-    for (const group of this.#groups()) {
+    const keep = this.#keeps(frame.features);
+    const lost = this.#lost(frame.rows, plan.clipper.limit, keep);
+    for (const group of this.#groups(keep)) {
       const key = groupKey(id, group.category);
       if (hidden.has(key)) continue;
       const fill = ownOr(this.#fill, frame.color(key), paint, "geopoint fill");
@@ -566,17 +598,18 @@ export class GeoPointMark implements GeoLayer {
 
   /**
    * Counts what the points leave out (model/omissions.ts) of `rows`, a
-   * facet panel's or all: rows without a category of `series`, here; and
+   * facet panel's or all: rows without a category of `series`, here,
+   * unless they are a series (`keep`); and
    * through `counts`, which tests a row of a series shown, those missing a
    * longitude, a latitude, a size, or a color, then those past the
    * projection's latitudes (`limit`, Mercator's or the poles), then on a
    * log ramp those at or below zero.
    */
-  #lost(rows: Uint32Array | undefined, limit: number) {
+  #lost(rows: Uint32Array | undefined, limit: number, keep: boolean) {
     const { spec, table } = this;
     const tally = new Tally();
     const count = rows ? rows.length : table.length;
-    if (spec.series !== undefined) {
+    if (spec.series !== undefined && !keep) {
       const { codes } = table.categories(spec.series as never);
       let none = 0;
       for (let k = 0; k < count; k++) if (codes[rows ? rows[k]! : k]! < 0) none++;
@@ -815,8 +848,11 @@ function coordinates(longitude: number, latitude: number, locale: string | undef
   return `${f(latitude)}° ${latitude < 0 ? "S" : "N"}, ${f(longitude)}° ${longitude < 0 ? "W" : "E"}`;
 }
 
-/** The legend and color key of a set of points; objects, so no item key (an array) is the same. */
-function groupKey(id: string | number, series: string | undefined): string {
+/**
+ * The legend and color key of a set of points (null: the rows missing the
+ * series field's category); objects, so no item key (an array) is the same.
+ */
+function groupKey(id: string | number, series: string | null | undefined): string {
   return JSON.stringify({ mark: id, series });
 }
 

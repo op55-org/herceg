@@ -32,7 +32,8 @@ whose data is large or changes often.
   (a missing category, a value on a log axis at zero) and say so in their
   description, in an optional caption, and in exports' reports; a field
   display can give rows missing a category a band, series, and legend
-  entry of their own.
+  entry of their own, or say a field's missing values are expected, so
+  that they are not counted.
 - **Large data.** Level-of-detail reduction for lines and areas, Canvas for
   dense marks, and WebGL for large point clouds, networks, and 3D, chosen
   per chart.

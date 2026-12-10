@@ -77,7 +77,9 @@ write and read holds every chart but those with custom marks.
   padding](docs/guide/axes-and-legends.md#titles-and-padding)); [field
   displays](docs/guide/fields.md), which may give a missing category a
   place of its own in every mark (a band, a series, a slice, a spoke, a
-  Sankey node, a tree node, a network's group) and in legends' targets;
+  Sankey node, a tree node, a network's group, a map point's series) and
+  in legends' targets, or say a field's missing values are expected, so
+  that charts do not count them as left out (`expectMissing`);
   [themes](docs/guide/styling.md) and their palettes; linear and log color
   ramps (`colorType: "log"`) on every mark coloring by a number
   ([continuous color](docs/guide/styling.md#continuous-color)).

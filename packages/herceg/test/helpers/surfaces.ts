@@ -12,6 +12,7 @@ import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { boxen } from "../../src/marks/boxen.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
+import { geopoint } from "../../src/marks/geopoint.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
@@ -88,6 +89,7 @@ const FACTORIES: Record<string, (data: Table, options: never) => ChartMark> = {
   bar: bar as never,
   boxen: boxen as never,
   boxplot: boxplot as never,
+  geopoint: geopoint as never,
   heatmap: heatmap as never,
   histogram: histogram as never,
   line: line as never,

@@ -138,6 +138,7 @@ export interface NumberFieldDisplay<F extends string = string> extends DisplayBa
   /** Colors of its values by step. */
   thresholds?: Thresholds | false;
   mappings?: readonly NumberMapping[] | false;
+  expectMissing?: boolean;
 }
 
 /** A time field's display, its link's parts naming fields `F`. */
@@ -145,6 +146,7 @@ export interface TimeFieldDisplay<F extends string = string> extends DisplayBase
   link?: FieldLinkOf<F> | false;
   format?: TimeFormatSpec | false;
   mappings?: readonly NumberMapping[] | false;
+  expectMissing?: boolean;
 }
 
 /**
@@ -185,6 +187,13 @@ export interface FieldDisplay extends DisplayBase {
    * omissions report.
    */
   includeMissingCategory?: boolean;
+  /**
+   * Its missing values (null, NaN, or infinite) are expected, empty places
+   * rather than values left out (numbers and times): a mark's omissions
+   * no longer count a row or observation missing it, and the text
+   * alternative says nothing of them. What is drawn does not change.
+   */
+  expectMissing?: boolean;
 }
 
 /**
