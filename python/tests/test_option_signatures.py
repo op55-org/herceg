@@ -11,6 +11,7 @@ import herceg as hg
 
 # The option classes whose first fields are positional, and those fields.
 POSITIONAL = {
+    "Align": ("group",),
     "AtThresholds": ("field",),
     "Binding": ("gesture", "action"),
     "Brush": ("shape",),
@@ -47,7 +48,7 @@ def _option_classes() -> dict[str, type]:
 
 def test_option_classes_take_keywords_after_their_positional_fields():
     classes = _option_classes()
-    assert len(classes) == 92
+    assert len(classes) == 93
     positional = {}
     for name, kind in classes.items():
         parameters = inspect.signature(kind).parameters.values()

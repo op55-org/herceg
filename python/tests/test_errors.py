@@ -100,6 +100,7 @@ SLOTS: dict[str, tuple[str, Any, dict[str, Any]]] = {
         {},
     ),
     "Theme": ("theme", lambda o: hg.Chart(DATA, theme=o).line(x="t", y="v"), {}),
+    "Align": ("align", lambda o: hg.Chart(DATA, align=o).line(x="t", y="v"), {"group": "ops"}),
     "Tokens": (
         "theme.tokens",
         lambda o: hg.Chart(DATA, theme=hg.Theme(tokens=o)).line(x="t", y="v"),
@@ -540,6 +541,7 @@ LIST_FIELDS: dict[tuple[str, str], list[Any]] = {
     ("GridLayout", "columns"): [1.0, 2.0],
     ("AxisOptions", "breaks"): [hg.Break(weekdays=["sat", "sun"])],
     ("LegendOptions", "entries"): [hg.LegendEntry(key="k", label="L")],
+    ("Align", "sides"): ["top", "bottom"],
 }
 
 

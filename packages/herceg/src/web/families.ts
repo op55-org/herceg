@@ -1,10 +1,11 @@
 // The code a page's specs draw with, loaded as they need it: herceg/web
 // carries series and annotations, and imports the families of other marks
 // (custom shapes, distributions, matrices, layouts, networks, maps, 3D,
-// waterfalls) and of spec features (tables made from tables, row selection and its
-// lineage, facets and subplots, navigators, time breaks) when a spec it
-// loads names them, each once per page however many charts need it. The
-// spec then loads as `loadSpec` loads it (spec/load-with.ts).
+// waterfalls) and of spec features (tables made from tables, row selection
+// and its lineage, facets and subplots, navigators, time breaks, alignment
+// groups) when a spec it loads names them, each once per page however many
+// charts need it. The spec then loads as `loadSpec` loads it
+// (spec/load-with.ts).
 
 import { contributorsOf } from "../data/contributor-records.ts";
 import type { Table } from "../data/table.ts";
@@ -38,6 +39,7 @@ const IMPORTS = {
   panels: () => import("../spec/features/panels.ts"),
   navigator: () => import("../model/navigator.ts").then((module) => module.rangeNavigator),
   breaks: () => import("../scale/breaks.ts").then((module) => module.timeBreaks),
+  align: () => import("../layout/align.ts").then((module) => module.alignGroup),
 };
 
 /** A family of code a spec can need, which herceg/web loads when one does. */
@@ -157,6 +159,7 @@ async function kitFor(
     panels: part("panels"),
     navigator: part("navigator"),
     breaks: part("breaks"),
+    align: part("align"),
   };
 }
 
@@ -197,6 +200,7 @@ export function familiesOf(spec: ChartSpec, options: LoadOptions = {}): Map<Fami
   else if (spec.panels) need("panels", "panels");
   if (spec.navigator) need("navigator", "navigator");
   if (spec.x?.breaks) need("breaks", "x.breaks");
+  if (spec.align) need("align", "align");
   return needed;
 }
 

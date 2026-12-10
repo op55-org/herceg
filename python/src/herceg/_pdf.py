@@ -84,7 +84,8 @@ def to_pdf(
 
     Chart-sized pages default to zero margin; A4 and Letter default to 36
     points (72 per inch). Fonts are subset once across all pages. Use
-    subplots for several views on one page. Metadata leaves chart titles intact.
+    subplots for several views on one page. Charts naming one ``align`` group
+    line up their plots, as on a page. Metadata leaves chart titles intact.
     ``report=True`` returns ``hg.ReportedOutput``: the PDF as ``.output``, and
     as ``.reports`` what each page's chart left out, in page order.
     """

@@ -14,6 +14,7 @@ import type { RowView } from "../data/row-view.ts";
 import type { Table, TableChange } from "../data/table.ts";
 import { checkFonts, type PageFonts, USE_FONTS } from "../fonts/prepared.ts";
 import type { Fonts } from "../fonts/registry.ts";
+import type { Membership } from "../layout/align.ts";
 import { type MeasureText, shapeOf } from "../layout/text.ts";
 import { Polyline } from "../lod/polyline.ts";
 import { monotonePolyline } from "../marks/curve.ts";
@@ -490,6 +491,16 @@ export class MountedChart implements Chart, ExportsScene {
   #describeTimer: ReturnType<typeof setTimeout> | 0 = 0;
   /** The navigator's sliders, which load when the chart first has a navigator. */
   #navigator: NavigatorControls | undefined;
+  /** The chart's place in its alignment group, while its options name one. */
+  #aligned: Membership | undefined;
+  /** Whether its group asked it to draw again: it does if the floors moved its plots. */
+  #alignAsked = false;
+  readonly #alignMember = {
+    invalidate: () => {
+      this.#alignAsked = true;
+      schedule(this.#scheduled);
+    },
+  };
   /** What is selected: a brush's ranges in data values (the brush draws it once loaded), items, or series. */
   #selection: ChartSelection | null = null;
   /** Drags and draws selections; loaded the first time a chart brushes or selects. */
@@ -1688,6 +1699,7 @@ export class MountedChart implements Chart, ExportsScene {
     this.#held = null;
     this.#model.items?.disposeControls();
     this.#navigator?.dispose();
+    this.#aligned = this.#aligned?.leave();
     this.#rows?.dispose();
     this.#anchors?.dispose();
     // A transition waiting for its first frame leaves the frame's batch;
@@ -1806,6 +1818,10 @@ export class MountedChart implements Chart, ExportsScene {
     // A configuration waiting for a compiler keeps the last frame, or none;
     // a chart whose options were refused draws nothing until an update.
     if (this.#destroyed || (this.#compiling && !this.#drawsWithout) || this.#refusal) return false;
+    if (this.#alignAsked) {
+      this.#alignAsked = false;
+      if (this.#aligned?.moves(this.#model.aligned)) this.#dirty = true;
+    }
     if (this.#pageChanged) {
       this.#pageChanged = false;
       if (readPage(this.#container, (page) => this.#model.refreshTheme(page))) {
@@ -2109,7 +2125,8 @@ export class MountedChart implements Chart, ExportsScene {
     this.#scheduled.visible = visible;
     // A chart scrolled away shows the view asked for when it returns.
     if (!visible) this.#settle();
-    if (visible && (this.#dirty || this.#pageChanged)) schedule(this.#scheduled);
+    if (visible && (this.#dirty || this.#pageChanged || this.#alignAsked))
+      schedule(this.#scheduled);
   }
 
   /**
@@ -2197,7 +2214,14 @@ export class MountedChart implements Chart, ExportsScene {
   #sceneOf(measure: MeasureText, clouds: boolean): Scene {
     // The revision drawn, which its records, `render`, and input events carry.
     this.#model.revision = this.#revision;
-    return readPage(this.#container, (page) => this.#model.scene(measure, clouds, page));
+    const aligned = this.#aligned;
+    this.#model.alignFloors = aligned?.floors();
+    const scene = readPage(this.#container, (page) => this.#model.scene(measure, clouds, page));
+    // The group hears what the layout took, and of floors it refused, once an epoch.
+    const laid = this.#model.aligned;
+    const refusal = aligned && laid && aligned.report(laid);
+    if (refusal) this.#report(refusal, true);
+    return scene;
   }
 
   /**
@@ -2310,6 +2334,10 @@ export class MountedChart implements Chart, ExportsScene {
     if (options.animation) this.#loadAnimation();
     if (typeof options.animation === "object" && options.animation.values) this.#loadValues();
     this.#controller?.configure();
+    // A chart joins its alignment group before it draws, so that it draws aligned.
+    this.#aligned = options.align
+      ? options.align.join(this.#alignMember, this.#aligned)
+      : this.#aligned?.leave();
     // The navigator's sliders stay as options change, keeping their focus,
     // and go when it does.
     this.#navigator =

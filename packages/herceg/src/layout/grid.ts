@@ -69,7 +69,9 @@ interface Cell {
 
 /**
  * Places `layout`'s cells and plots between `start` and `end` along `axis`
- * ("x" across, "y" down), or says how much room it lacks.
+ * ("x" across, "y" down), with at least `outer` of room before its first
+ * plots and after its last (an alignment group's floors), or says how much
+ * room it lacks.
  */
 export function solveAxis(
   layout: CompiledLayout,
@@ -77,18 +79,24 @@ export function solveAxis(
   start: number,
   end: number,
   needs: AxisNeeds,
+  outer: readonly [number, number] = [0, 0],
 ): AxisPlacement | Shortfall {
   const count = layout.order.length;
   const out = { outer: new Float64Array(2 * count), plot: new Float64Array(2 * count) };
-  const needed = leastLength(layout, axis, needs);
+  const needed = leastLength(layout, axis, needs, outer);
   if (end - start < needed - 0.5) return { needed };
-  const fixed = place(layout.root, axis, needs, start, end, 0, 0, out);
+  const fixed = place(layout.root, axis, needs, start, end, outer[0], outer[1], out);
   return fixed ? { needed: 0, fixed } : out;
 }
 
-/** The least length `layout` takes along `axis` for what its panels need. */
-export function leastLength(layout: CompiledLayout, axis: Axis, needs: AxisNeeds): number {
-  const m = measure(layout.root, axis, needs, 0, 0);
+/** The least length `layout` takes along `axis` for what its panels need, and `outer`. */
+export function leastLength(
+  layout: CompiledLayout,
+  axis: Axis,
+  needs: AxisNeeds,
+  outer: readonly [number, number] = [0, 0],
+): number {
+  const m = measure(layout.root, axis, needs, outer[0], outer[1]);
   return m.before[0]! + m.inner + m.after[m.tracks.length - 1]!;
 }
 

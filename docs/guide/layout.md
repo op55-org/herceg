@@ -8,6 +8,7 @@ all three, how panels share scales, and how to address one panel.
 - [Small multiples](#small-multiples)
 - [Subplots](#subplots)
 - [What lines up](#what-lines-up)
+- [Alignment groups](#alignment-groups)
 - [Sharing scales](#sharing-scales)
 - [Insets](#insets)
 - [Panels' legends](#panels-legends)
@@ -235,7 +236,70 @@ lower = hg.Chart(errors, y=hg.AxisOptions(room=36)).line(x="time", y="errors", l
   automatic spacing, and explicit padding moves the bound end tick labels
   widen margins against, so a padding that lines up at one view can stop
   lining up as the x axis' last label nears the edge. Charts that must
-  line up whatever stands beside them are subplots of one chart.
+  line up whatever stands beside them name an [alignment
+  group](#alignment-groups), or are subplots of one chart.
+
+## Alignment groups
+
+Separate charts line up their plots when they name one alignment group:
+each takes, on each side the group lines up, the largest margin any of
+them needs there, so their plots line up whatever room tick labels,
+titles, legends, and marks' outside labels take. A group lines up its
+charts' left and right plot edges by default, as for a column of a
+dashboard; `sides` names others, such as top and bottom for a row.
+
+```ts
+import { alignGroup } from "herceg/layout";
+
+const ops = alignGroup("ops");
+const names = { at: "visible-end", place: { outside: true, offset: 8, room: 64 } } as const;
+createChart(upper, {
+  align: ops,
+  marks: [line(metrics, { x: "time", y: ["auth", "payments"], labels: names })],
+});
+createChart(lower, { align: ops, marks: [line(errors, { x: "time", y: "errors" })] });
+// A row of charts lining up their tops and bottoms.
+createChart(kpi, { align: alignGroup("kpis", { sides: ["top", "bottom"] }), marks });
+```
+
+```python
+upper = hg.Chart(metrics, align="ops").line(x="time", y=["auth", "payments"], labels=names)
+lower = hg.Chart(errors, align="ops").line(x="time", y="errors")
+kpi = hg.Chart(sales, align=hg.Align("kpis", sides=("top", "bottom"))).bar(x="region", y="sales")
+```
+
+A spec writes `"align": "ops"`, or `{ "group": "kpis", "sides": ["top",
+"bottom"] }`; React, Vue, and Svelte take the option as a prop
+(`<Chart align={ops}>`, `:align="ops"`). Charts line up where their boxes
+start at the same place and have the same width (for top and bottom, the
+same height), as in a column of a page.
+
+- **A margin** is the distance from the chart's box to its plot, or with
+  facets and subplots, to the outer edges of their plots: their gaps stay
+  the layout's.
+- **Margins follow the charts' needs.** A pan that widens an end tick
+  label widens that side of every chart of the group, in the frame after
+  the pan's, as a chart's own margins widen. Margins only grow while the
+  group's charts and their sizes, fonts, themes, and options stay; a chart
+  joining or leaving the group, or one laid out anew, lets them shrink to
+  what the charts need then. Charts keep their own needs, never the
+  group's, so a chart leaving a group draws with its own margins.
+- **Rooms still help.** Charts with the same rooms everywhere need the
+  same margins and nothing moves; a group adds what rooms do not fix: end
+  labels, legends without rooms, and a chart without outside labels beside
+  one with them.
+- **Where it applies.** Charts on one page line up, mounted, hydrated, and
+  in widgets, Streamlit, and `herceg/web` pages, whichever copy of the
+  engine drew them; charts in other frames do not. One `renderToPDF`,
+  `specToPDF`, or `hg.to_pdf` call lines up the charts of a group among
+  its pages; an export of one chart is a group of one. A chart scrolled
+  out of view keeps its last margins and lines up again once shown.
+- **Margins that do not fit.** Where a group's margins would leave a
+  chart's plot under 10 pixels, or a layout's fixed tracks, least sizes,
+  or insets cannot take them (fixed tracks keep the room they leave over
+  as their own), that chart keeps its own margins on every side until the
+  group changes, and reports it once to `onError` (`"layout-failed"`):
+  widen the chart, or take it out of the group.
 
 ## Sharing scales
 

@@ -34,6 +34,32 @@
       "required": ["op", "as"],
       "additionalProperties": false
     },
+    "AlignSide": {
+      "description": "A plot's edge an alignment group lines up.",
+      "type": "string",
+      "enum": ["left", "right", "top", "bottom"]
+    },
+    "AlignSpec": {
+      "description": "An alignment group (see `ChartSpec.align`).",
+      "type": "object",
+      "properties": {
+        "group": {
+          "title": "Group",
+          "description": "The group's name, which the charts lining up share: not empty.",
+          "type": "string"
+        },
+        "sides": {
+          "title": "Sides",
+          "description": "The plot edges to line up, each once.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/AlignSide" },
+          "minItems": 1,
+          "default": ["left", "right"]
+        }
+      },
+      "required": ["group"],
+      "additionalProperties": false
+    },
     "AnimationSpec": {
       "type": "object",
       "properties": {
@@ -2523,6 +2549,11 @@
           "title": "Navigator",
           "description": "A range navigator: a strip under the plot drawing the chart's marks over the whole x domain, with a window showing the x range in view, which dragging and the keyboard move and resize. `true` uses the defaults. Needs a number or time x axis; with facets or panels, one strip goes under all of them and moves the x range they share, so `x.scope` must be \"chart\".",
           "anyOf": [{ "type": "boolean" }, { "$ref": "#/$defs/NavigatorSpec" }]
+        },
+        "align": {
+          "title": "Align",
+          "description": "Lines the chart's plots up with those of the other charts naming the same group, on the sides given: left and right by default. Each chart takes, on each side, the largest margin any of them needs there, so plots line up whatever room tick labels, titles, and legends take. Charts line up when their boxes start at the same place and are as wide (as tall, for top and bottom): a column (a row) of a dashboard.",
+          "anyOf": [{ "type": "string" }, { "$ref": "#/$defs/AlignSpec" }]
         },
         "animation": {
           "title": "Animation",

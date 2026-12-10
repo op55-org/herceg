@@ -83,7 +83,8 @@ state = hst.chart(chart, key="latency", on_select="rerun")
   gauge, funnel, radar, Sankey, network, maps, and 3D
   points, lines, and surfaces; rules, regions, and text annotations, on
   the axes or placed by a pie's or treemap's items; small multiples,
-  subplots, and insets.
+  subplots, and insets; separate charts lining up their plots
+  (`align="ops"`).
 - **Data** travels as binary columns beside the chart's portable spec, not
   as JSON lists or Python objects per value. `hg.derive` filters and
   aggregates in the browser, `hg.row_view` filters and sorts rows for series

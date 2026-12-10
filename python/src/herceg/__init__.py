@@ -216,7 +216,7 @@ from ._interaction import (
     WheelGesture,
     ZoomAction,
 )
-from ._layout import Cell, GridLayout, GridLayoutCells, Weight
+from ._layout import Align, Cell, GridLayout, GridLayoutCells, Weight
 from ._marks.common import SCHEMES, Dash
 from ._marks.matrices import matrix
 from ._marks.series import Jitter
@@ -252,6 +252,7 @@ from ._style import (
 )
 
 __all__ = [
+    "Align",
     "Animation",
     "area",
     "Arrow",

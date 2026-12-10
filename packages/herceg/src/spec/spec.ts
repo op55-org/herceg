@@ -233,6 +233,15 @@ export interface ChartSpec extends StateSpec {
    */
   navigator?: boolean | NavigatorSpec;
   /**
+   * Lines the chart's plots up with those of the other charts naming the
+   * same group, on the sides given: left and right by default. Each chart
+   * takes, on each side, the largest margin any of them needs there, so
+   * plots line up whatever room tick labels, titles, and legends take.
+   * Charts line up when their boxes start at the same place and are as
+   * wide (as tall, for top and bottom): a column (a row) of a dashboard.
+   */
+  align?: string | AlignSpec;
+  /**
    * Moves the axes (or a map's or network's plane) gradually to a view
    * asked for: `setViewport`, zooming to a brush, and double-click reset;
    * with `values`, marks (and the axes with them) to changed values too,
@@ -1370,6 +1379,19 @@ export type SelectionSpec =
        */
       rows: number | readonly number[];
     };
+
+/** A plot's edge an alignment group lines up. */
+export type AlignSide = "left" | "right" | "top" | "bottom";
+
+/** An alignment group (see `ChartSpec.align`). */
+export interface AlignSpec {
+  /** The group's name, which the charts lining up share: not empty. */
+  group: string;
+  /**
+   * The plot edges to line up, each once. @minItems 1 @default ["left", "right"]
+   */
+  sides?: readonly AlignSide[];
+}
 
 /** The range navigator's options. */
 export interface NavigatorSpec {

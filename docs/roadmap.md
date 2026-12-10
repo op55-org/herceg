@@ -74,9 +74,6 @@ The long-term target covers the major chart families. Not yet available:
 
 ## Axes, legends, and layout
 
-- **Alignment groups.** Separate charts lining up their plots on the sides
-  named, whatever room their tick labels, titles, and legends take, as the
-  panels of one chart line up.
 - **Field displays everywhere.** Charts, layout marks, and grids read
   `fields` ([Field displays](guide/fields.md)), marks and grid cells take
   their colors and thresholds, and pinned tooltips and grid cells draw

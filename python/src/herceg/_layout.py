@@ -47,6 +47,75 @@ if TYPE_CHECKING:
     from ._style import Style, Title
 
 
+_SIDES = ("left", "right", "top", "bottom")
+
+
+@refuses
+@dataclass(frozen=True)
+class Align:
+    """``align=``: lines the chart's plots up with those of the other charts
+    naming ``group``, on ``sides`` (its plot's ``"left"`` and ``"right"``
+    edges by default; ``"top"`` and ``"bottom"`` for a row of charts). Each
+    chart takes, on each side, the largest margin any of them needs there,
+    so plots line up whatever room tick labels, titles, and legends take::
+
+        hg.Chart(df, align="ops").line(x="time", y="p99")
+        hg.Chart(df, align=hg.Align("kpis", sides=("top", "bottom"))).bar(x="region", y="sales")
+
+    Charts line up when their boxes start at the same place and are as wide
+    (as tall, for top and bottom), as in a column of a dashboard; widgets
+    and outputs of one page line up, as do the charts of one ``hg.to_pdf``.
+    """
+
+    group: str
+    _: KW_ONLY
+    sides: Sequence[Literal["left", "right", "top", "bottom"]] = ("left", "right")
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.group, str) or not self.group:
+            raise ChartError(
+                f"Align group: expected a name; received {shown(self.group)}; "
+                'name the group the charts share, such as "ops"'
+            )
+        sides = self.sides
+        if isinstance(sides, str) or not listlike(sides) or len(sides) == 0:
+            raise ChartError(
+                'Align sides: expected a list of "left", "right", "top", or "bottom"; '
+                f"received {shown(sides)}"
+            )
+        for i, side in enumerate(sides):
+            if side not in _SIDES:
+                raise ChartError(
+                    f'Align sides[{i}]: expected "left", "right", "top", or "bottom"; '
+                    f"received {shown(side)}; name the plot's edges, not its axes"
+                )
+            if side in list(sides)[:i]:
+                raise ChartError(f'Align sides: names "{side}" twice; list each side once')
+
+    def _spec(self) -> str | dict[str, Any]:
+        sides = list(self.sides)
+        return self.group if sides == ["left", "right"] else {"group": self.group, "sides": sides}
+
+
+def align_option(align: Any) -> str | dict[str, Any] | None:
+    """The spec's ``align``: a group's name, or a group with its sides."""
+    if align is None:
+        return None
+    if isinstance(align, str):
+        if not align:
+            raise ChartError(
+                'Chart align: expected a group name; received ""; '
+                'name the group the charts share, such as "ops"'
+            )
+        return align
+    if isinstance(align, Align):
+        return align._spec()
+    raise ChartError(
+        "Chart align: expected a group name or hg.Align(...); "
+        f'received {shown(align)}; give align="ops"'
+    )
+
+
 @refuses
 @dataclass(frozen=True)
 class Weight:

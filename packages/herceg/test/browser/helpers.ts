@@ -14,7 +14,7 @@ import type { LabelsGeometry, ShapesGeometry, TextGeometry } from "../../src/sce
 declare module "vitest/browser" {
   interface BrowserCommands {
     accessibilityTree(root: string, states: readonly string[]): Promise<string[]>;
-    bundleHerceg(format: "esm" | "iife"): Promise<string>;
+    bundleHerceg(format: "esm" | "iife", entry?: "index" | "layout"): Promise<string>;
     clipboard(text?: string): Promise<string | null>;
     collectGarbage(): Promise<void>;
     forcedColors(active: boolean): Promise<boolean>;
