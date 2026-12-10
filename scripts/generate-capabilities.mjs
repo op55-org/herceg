@@ -400,15 +400,24 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     [PACKAGE_PATH]: formatJson(packageCapabilities(records)),
   };
   if (values.check) {
-    const stale = Object.entries(written)
-      .filter(([path, text]) => {
-        try {
-          return readFileSync(path, "utf8") !== text;
-        } catch {
-          return true;
-        }
-      })
-      .map(([path]) => relative(root, path));
+    const stale = [];
+    for (const [path, text] of Object.entries(written)) {
+      let found = "";
+      try {
+        found = readFileSync(path, "utf8");
+      } catch {}
+      if (found === text) continue;
+      // The first line that differs, so a difference only another machine makes can be read in its log.
+      const want = text.split("\n");
+      const have = found.split("\n");
+      const at = want.findIndex((line, i) => line !== have[i]);
+      const line = at === -1 ? want.length : at;
+      const clip = (s) => JSON.stringify((s ?? "(end of file)").slice(0, 300));
+      console.error(
+        `  ${relative(root, path)}:${line + 1}: written ${clip(want[line])}, found ${clip(have[line])}`,
+      );
+      stale.push(relative(root, path));
+    }
     if (stale.length > 0) {
       console.error(`generate-capabilities: ${stale.join(", ")} stale; run npm run contracts:docs`);
       process.exit(1);
