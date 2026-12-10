@@ -487,7 +487,7 @@
     },
     "integration.web": {
       "title": "Web fragment",
-      "works": "The row's chart written as a web fragment by Python draws, once mounted, what the chart of its spec draws, reports the datum under the pointer and a refused payload, and leaves nothing when unmounted.",
+      "works": "The row's chart in a fragment as herceg.web.fragment writes it draws, once the page's script mounts it, what the chart of its spec draws, reports the datum under a click as its herceg:click detail and a refused chart as its herceg:error detail and the alert it shows in the chart's place, and when unmounted leaves the fragment as Python wrote it, its fallback shown again.",
       "na": "A custom mark is a TypeScript function: a spec sent from Python cannot hold it.",
       "suite": "python-js"
     },

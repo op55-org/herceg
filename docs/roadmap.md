@@ -15,7 +15,6 @@ in the [guides](README.md).
 - [Frameworks](#frameworks)
 - [Before a first release](#before-a-first-release)
 - [Compatibility](#compatibility)
-- [Proofs](#proofs)
 
 ## Data and selections
 
@@ -155,10 +154,7 @@ With the first new spec version:
 - a corpus for that version, and the oldest reader of each version kept
   in CI.
 
-Page fragments' markup and DOM events become promised formats once the
-fragments' capability cells are proved (see [Proofs](#proofs)).
-
-## Proofs
-
-- Tests proving the capability cells declared to work but not yet proved
-  (web fragments'), shown as ○ in the [capability matrix](capabilities.md).
+Page fragments' markup and DOM events become promised formats once live
+sessions settle how fragments take updates ([Python and live
+integration](#python-and-live-integration)). Every mark's fragment is
+already proved ([capability matrix](capabilities.md#integration)).

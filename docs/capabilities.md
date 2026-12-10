@@ -14,7 +14,7 @@ between TypeScript, Python, and the adapters, and why.
 - ✗1 refused: asking for it fails with note 1's message, which names an alternative tested to work.
 - ·2 not applicable, for note 2's reason.
 
-Of 2182 cells: 1607 proved to work, 39 supported but not yet proved, 356 refused, and 180 not applicable.
+Of 2182 cells: 1646 proved to work, 0 supported but not yet proved, 356 refused, and 180 not applicable.
 
 [By mark](#by-mark) · [Placement](#placement) · [Selection](#selection) · [Events](#events) · [Legends](#legends) · [Reading](#reading) · [Rendering](#rendering) · [Lifecycle](#lifecycle) · [Export](#export) · [Integration](#integration) · [Express recipes](#express-recipes) · [Interaction in panels](#interaction-in-panels) · [GPU paths](#gpu-paths)
 
@@ -22,46 +22,46 @@ Of 2182 cells: 1607 proved to work, 39 supported but not yet proved, 356 refused
 
 | Mark | ✓ | ○ | ✗ | · |
 | --- | ---: | ---: | ---: | ---: |
-| line | 47 | 1 | 3 | 1 |
-| line along y | 47 | 1 | 3 | 1 |
-| area | 47 | 1 | 3 | 1 |
-| area between two fields | 47 | 1 | 3 | 1 |
-| bar | 47 | 1 | 3 | 1 |
-| stacked bars | 47 | 1 | 3 | 1 |
-| point | 48 | 1 | 2 | 1 |
-| histogram | 43 | 1 | 7 | 1 |
-| 2D histogram | 43 | 1 | 4 | 4 |
-| boxplot | 42 | 1 | 8 | 1 |
-| boxen | 42 | 1 | 8 | 1 |
-| violin | 42 | 1 | 8 | 1 |
-| rug | 44 | 1 | 6 | 1 |
-| errorbar | 47 | 1 | 3 | 1 |
-| candlestick | 46 | 1 | 2 | 3 |
-| heatmap | 45 | 1 | 2 | 4 |
-| calendar heatmap | 45 | 1 | 2 | 4 |
-| contour | 40 | 1 | 7 | 4 |
-| dendrogram | 28 | 1 | 11 | 12 |
-| rule (constant) | 32 | 1 | 1 | 18 |
-| rules of a table | 32 | 1 | 9 | 10 |
-| region (constant) | 31 | 1 | 2 | 18 |
-| regions of a table | 32 | 1 | 9 | 10 |
-| text (constant) | 31 | 1 | 2 | 18 |
-| text of a table | 32 | 1 | 9 | 10 |
-| segment | 47 | 1 | 3 | 1 |
+| line | 48 | 0 | 3 | 1 |
+| line along y | 48 | 0 | 3 | 1 |
+| area | 48 | 0 | 3 | 1 |
+| area between two fields | 48 | 0 | 3 | 1 |
+| bar | 48 | 0 | 3 | 1 |
+| stacked bars | 48 | 0 | 3 | 1 |
+| point | 49 | 0 | 2 | 1 |
+| histogram | 44 | 0 | 7 | 1 |
+| 2D histogram | 44 | 0 | 4 | 4 |
+| boxplot | 43 | 0 | 8 | 1 |
+| boxen | 43 | 0 | 8 | 1 |
+| violin | 43 | 0 | 8 | 1 |
+| rug | 45 | 0 | 6 | 1 |
+| errorbar | 48 | 0 | 3 | 1 |
+| candlestick | 47 | 0 | 2 | 3 |
+| heatmap | 46 | 0 | 2 | 4 |
+| calendar heatmap | 46 | 0 | 2 | 4 |
+| contour | 41 | 0 | 7 | 4 |
+| dendrogram | 29 | 0 | 11 | 12 |
+| rule (constant) | 33 | 0 | 1 | 18 |
+| rules of a table | 33 | 0 | 9 | 10 |
+| region (constant) | 32 | 0 | 2 | 18 |
+| regions of a table | 33 | 0 | 9 | 10 |
+| text (constant) | 32 | 0 | 2 | 18 |
+| text of a table | 33 | 0 | 9 | 10 |
+| segment | 48 | 0 | 3 | 1 |
 | custom | 45 | 0 | 2 | 5 |
-| pie | 32 | 1 | 17 | 2 |
-| treemap | 32 | 1 | 17 | 2 |
-| sunburst | 33 | 1 | 16 | 2 |
-| gauge | 26 | 1 | 19 | 6 |
-| funnel | 31 | 1 | 17 | 3 |
-| radar | 28 | 1 | 21 | 2 |
-| sankey | 28 | 1 | 17 | 6 |
-| graph (network) | 34 | 1 | 15 | 2 |
-| geoshape | 34 | 1 | 14 | 3 |
-| geopoint | 34 | 1 | 14 | 3 |
-| point3d | 27 | 1 | 20 | 4 |
-| line3d | 26 | 1 | 21 | 4 |
-| surface | 25 | 1 | 20 | 6 |
+| pie | 33 | 0 | 17 | 2 |
+| treemap | 33 | 0 | 17 | 2 |
+| sunburst | 34 | 0 | 16 | 2 |
+| gauge | 27 | 0 | 19 | 6 |
+| funnel | 32 | 0 | 17 | 3 |
+| radar | 29 | 0 | 21 | 2 |
+| sankey | 29 | 0 | 17 | 6 |
+| graph (network) | 35 | 0 | 15 | 2 |
+| geoshape | 35 | 0 | 14 | 3 |
+| geopoint | 35 | 0 | 14 | 3 |
+| point3d | 28 | 0 | 20 | 4 |
+| line3d | 27 | 0 | 21 | 4 |
+| surface | 26 | 0 | 20 | 6 |
 
 ## Placement
 
@@ -576,50 +576,50 @@ Of 2182 cells: 1607 proved to work, 39 supported but not yet proved, 356 refused
 - **Svelte**: The row's mark component in a Svelte &lt;Chart> draws what the chart of its spec draws, reports the datum under the pointer and a refused option through its onhover and onerror props, takes a new prop on the chart it made, and leaves nothing when unmounted. Proved in [contracts.test.svelte.ts](../packages/svelte/test/contracts.test.svelte.ts).
 - **Notebook widget**: The row's chart sent from Python to the notebook widget draws what the chart of its spec draws, reports the datum under the pointer and a refused change back to Python, takes a change of options on the chart it made, and leaves nothing when closed. Proved in [contracts.test.ts](../python/js/test/contracts.test.ts).
 - **Streamlit**: The row's chart sent from Python to the Streamlit component draws what the chart of its spec draws, reports the datum under a click as the click's value and a refused chart as the alert it shows in the chart's place, takes new options from a rerun, which draws them in a chart made in the old one's place (the old one removed), and leaves nothing when removed. Proved in [contracts.test.ts](../python/js/test/contracts.test.ts).
-- **Web fragment**: The row's chart written as a web fragment by Python draws, once mounted, what the chart of its spec draws, reports the datum under the pointer and a refused payload, and leaves nothing when unmounted.
+- **Web fragment**: The row's chart in a fragment as herceg.web.fragment writes it draws, once the page's script mounts it, what the chart of its spec draws, reports the datum under a click as its herceg:click detail and a refused chart as its herceg:error detail and the alert it shows in the chart's place, and when unmounted leaves the fragment as Python wrote it, its fallback shown again. Proved in [contracts.test.ts](../python/js/test/contracts.test.ts).
 
 | Mark | React | Vue | Svelte | Notebook widget | Streamlit | Web fragment |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| line | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| line along y | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| area | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| area between two fields | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| bar | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| stacked bars | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| point | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| histogram | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| 2D histogram | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| boxplot | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| boxen | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| violin | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| rug | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| errorbar | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| candlestick | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| heatmap | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| calendar heatmap | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| contour | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| dendrogram | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| rule (constant) | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| rules of a table | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| region (constant) | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| regions of a table | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| text (constant) | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| text of a table | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| segment | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
+| line | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| line along y | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| area | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| area between two fields | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| bar | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| stacked bars | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| point | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| histogram | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 2D histogram | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| boxplot | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| boxen | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| violin | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| rug | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| errorbar | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| candlestick | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| heatmap | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| calendar heatmap | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| contour | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| dendrogram | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| rule (constant) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| rules of a table | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| region (constant) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| regions of a table | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| text (constant) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| text of a table | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| segment | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | custom | ✓ | ✓ | ✓ | ·87 | ·87 | ·87 |
-| pie | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| treemap | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| sunburst | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| gauge | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| funnel | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| radar | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| sankey | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| graph (network) | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| geoshape | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| geopoint | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| point3d | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| line3d | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
-| surface | ✓ | ✓ | ✓ | ✓ | ✓ | ○ |
+| pie | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| treemap | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| sunburst | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| gauge | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| funnel | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| radar | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| sankey | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| graph (network) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| geoshape | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| geopoint | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| point3d | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| line3d | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| surface | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 - ·87 Not applicable: It is a TypeScript function: a spec sent from Python cannot hold it.
 
