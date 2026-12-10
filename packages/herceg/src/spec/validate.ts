@@ -1315,7 +1315,7 @@ const angle: Check = (v, path) => {
 };
 
 /**
- * Tick labels: rotation, overlap policy, row, priority, repeats, and ends
+ * Tick labels: rotation, overlap policy, row, priority, repeats, context, and ends
  * (a colorbar's are refused as its guide is compiled, with inside and gap).
  */
 const tickLabels: Check = (v, path) => {
@@ -1339,6 +1339,7 @@ const tickLabels: Check = (v, path) => {
     },
     priority: finite,
     duplicates: oneOf("hide", "show"),
+    context: boolean,
     inside: boolean,
     gap: width,
   } satisfies ChecksOf<AxisLabelsSpec>);

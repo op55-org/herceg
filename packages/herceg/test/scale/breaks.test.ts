@@ -216,9 +216,10 @@ describe("time scales with breaks", () => {
     );
 
   it("move ticks out of breaks to the session after, labeled by the day or month that begins", () => {
-    // 2025-11-01 is a Saturday: its month tick moves to Monday and reads as the month.
+    // 2025-11-01 is a Saturday: its month tick moves to Monday and reads as
+    // the month. The first label says the year.
     const months = plan([utc(2025, 9, 1), utc(2025, 12, 31)], [{ weekdays: ["sat", "sun"] }], 4);
-    expect(months.labels).toEqual(["Sep", "Oct", "Nov", "Dec"]);
+    expect(months.labels).toEqual(["Sep 2025", "Oct", "Nov", "Dec"]);
     expect(months.ticks[2]).toBe(utc(2025, 11, 3));
     // Overnight sessions: days start at the open, and no tick is in a break.
     const rules: TimeBreakSpec[] = [{ weekdays: ["sat", "sun"] }, { hours: ["16:00", "09:30"] }];

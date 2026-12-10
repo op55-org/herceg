@@ -334,9 +334,12 @@ describe("axis and plot styles", () => {
   });
 
   it("measure each axis' labels in its own font, so larger labels get room", () => {
-    const small = plotOf(build({ marks: two }).scene);
+    // x labels of a format, the first no wider than the rest (not written
+    // whole), so the y labels alone set the left margin.
+    const x = { format: { hour: "2-digit" } } as const;
+    const small = plotOf(build({ marks: two, x }).scene);
     const large = plotOf(
-      build({ marks: two, y: { style: { tickLabel: { fontSize: 20 } } } }).scene,
+      build({ marks: two, x, y: { style: { tickLabel: { fontSize: 20 } } } }).scene,
     );
     expect(large.x).toBeGreaterThan(small.x);
   });

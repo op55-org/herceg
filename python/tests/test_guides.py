@@ -677,3 +677,30 @@ def test_a_category_axis_takes_its_bands_order_from_its_domain():
         hg.Chart(sales, x=hg.AxisOptions(domain=(0, 3))).bar(x="region", y="revenue").to_svg()
     with pytest.raises(hg.ChartError, match=r"y\.domain: the axis shows numbers or times"):
         hg.Chart(sales, y=hg.AxisOptions(domain=["a"])).bar(x="region", y="revenue").to_svg()
+
+
+def test_time_axes_write_their_first_label_whole_unless_told_not_to():
+    def x_labels(chart: hg.Chart) -> list[str]:
+        root = ET.fromstring(chart.to_svg())
+        return [
+            "".join(text.itertext())
+            for text in root.iter("{http://www.w3.org/2000/svg}text")
+            if text.get("text-anchor") == "middle"
+        ]
+
+    whole = hg.Chart(WEEK, time_zone="UTC", locale="en-US").line(x="t", y="v")
+    assert x_labels(whole)[0] == "Sep 28, 2026, 00:00"
+    off = hg.Chart(
+        WEEK,
+        time_zone="UTC",
+        locale="en-US",
+        guides=[hg.axis("x", labels=hg.TickLabels(context=False))],
+    ).line(x="t", y="v")
+    assert spec_of(off)["guides"][0]["labels"] == {"context": False}
+    assert x_labels(off)[0] == "Sep 28"
+    # Whole, the first label meets the next ("06:00"), which is left blank.
+    assert x_labels(off)[2:] == x_labels(whole)[1:]
+    with pytest.raises(
+        hg.ChartError, match=r'^TickLabels context: expected True or False; received "yes"$'
+    ):
+        hg.TickLabels(context="yes")  # type: ignore[arg-type]

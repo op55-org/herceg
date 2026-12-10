@@ -174,9 +174,10 @@ describe("automatic ticks fitting their labels", () => {
       const { scene } = build(a6(), width, height);
       return { scene, x: axisOf(scene, "bottom") };
     };
-    // 1100 px: a count of 9 steps every 100 ms, its labels (77 px as
+    // 1130 px (A6's 1100, and the room its first label takes written
+    // whole): a count of 9 steps every 100 ms, its labels (77 px as
     // estimated) 72 px apart; every 200 ms they stand clear.
-    const wide = at(1100, 720);
+    const wide = at(1130, 720);
     const plot = wide.scene.panels[0]!.plot.width;
     expect(Math.round(plot / 100)).toBe(9);
     expect((plot * 100) / 1200).toBeLessThan(estimateText("00:00:00.000", PAINT.css) + 4);
@@ -186,9 +187,10 @@ describe("automatic ticks fitting their labels", () => {
     const resized = at(820, 640);
     expect(new Set(steps(resized.x.ticks.map(({ value }) => value)))).toEqual(new Set([200]));
     expect(leastGap(resized.x.ticks)).toBeGreaterThanOrEqual(4);
-    // 360 px, a plot of 150: 500 ms meet too; whole seconds, one or two of them.
-    const { scene: small } = build(a6({ padding: { right: 186 } }), 360, 300);
-    expect(Math.round(small.panels[0]!.plot.width)).toBe(150);
+    // 360 px, a plot of 150 beside the first label written whole: 500 ms
+    // meet too; whole seconds, one or two of them.
+    const { scene: small } = build(a6({ padding: { right: 169 } }), 360, 300);
+    expect(Math.abs(small.panels[0]!.plot.width - 150)).toBeLessThanOrEqual(1);
     const narrow = { x: axisOf(small, "bottom") };
     expect(narrow.x.ticks.length).toBeGreaterThanOrEqual(1);
     for (const { value } of narrow.x.ticks) expect(value % 1000).toBe(0);
@@ -356,11 +358,12 @@ describe("automatic ticks fitting their labels", () => {
     expect(chosen({ every: 0.0005 })).toHaveLength(7);
     expect(chosen({ values: [0, 0.0005, 0.001, 0.0015] })).toEqual([0, 0.0005, 0.001, 0.0015]);
     expect(chosen(() => [0, 0.0005, 0.001])).toEqual([0, 0.0005, 0.001]);
-    // A6 with its listed axis: every 100 ms, every other label kept.
+    // A6 with its listed axis (and room for its first label, written
+    // whole): every 100 ms, every other label kept.
     for (const overlap of ["hide", "stagger"] as const) {
       const { scene } = build(
         a6({ guides: [axis({ scale: "x", labels: { overlap } })] }),
-        1100,
+        1130,
         720,
       );
       expect(new Set(steps(axisOf(scene, "bottom").ticks.map(({ value }) => value)))).toEqual(

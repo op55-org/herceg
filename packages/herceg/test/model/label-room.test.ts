@@ -205,12 +205,14 @@ describe("a fixed room", () => {
     });
     expect(right(following.panels[0]!)).toBe(whole);
     expect(textsOf(following).every((t) => t.endsWith("…"))).toBe(true);
-    // Aligned to their end by their style, labels go in the left track.
+    // Aligned to their end by their style, labels go in the left track
+    // (which holds the half of the first x label, written whole, that
+    // widens the plain chart's margin).
     const left = sceneOf(
       named({ at: "last", place: { outside: true, room: 50 }, style: { align: "end" } }, ["auth"]),
     ).panels[0]!;
     const plain = sceneOf(named({ at: "last", place: { outside: true, room: 50 } }, ["auth"]));
-    expect(left.plot.x).toBeGreaterThan(plain.panels[0]!.plot.x + 40);
+    expect(left.plot.x).toBeGreaterThanOrEqual(plain.panels[0]!.plot.x + 40);
   });
 });
 
@@ -618,18 +620,23 @@ describe("charts side by side", () => {
   });
 
   contractTest("labels.attach.room.aligned", () => {
+    // Their x axes alike, their first labels written whole alike.
     const a = sceneOf(upper(), WIDTH, 300).panels[0]!;
     const b = sceneOf(lower(), WIDTH, 150).panels[0]!;
     expect([b.plot.x, b.plot.width]).toEqual([a.plot.x, a.plot.width]);
     // An x axis' end label within what stands beside the plot keeps them in line.
     const short = (v: number) => `${Math.round(v / MINUTE)}`;
+    const shortUpper = sceneOf(upper(short), WIDTH, 300).panels[0]!;
     const shortLower = sceneOf(lower(short), WIDTH, 150).panels[0]!;
-    expect([shortLower.plot.x, shortLower.plot.width]).toEqual([a.plot.x, a.plot.width]);
+    expect([shortLower.plot.x, shortLower.plot.width]).toEqual([
+      shortUpper.plot.x,
+      shortUpper.plot.width,
+    ]);
     // One reaching past it widens that chart's margin, and they part.
     const long = (v: number) =>
       v >= 29 * MINUTE ? "the last minute, written out at length" : `${v / MINUTE}`;
     const longLower = sceneOf(lower(long), WIDTH, 150).panels[0]!;
-    expect(longLower.plot.width).toBeLessThan(a.plot.width);
+    expect(longLower.plot.width).toBeLessThan(shortUpper.plot.width);
   });
 });
 

@@ -579,6 +579,11 @@ export interface Placed {
    * reasons (overlap, duplicates, rooms) keep theirs.
    */
   sized?: readonly AxisTick[];
+  /**
+   * Where its first label is written whole, which tick's it is and that
+   * label as the others are written (`AxisPlan.lead`).
+   */
+  lead?: { at: number; text: string } | undefined;
 }
 
 /** A block's end at a point along an axis, in screen order: it reaches on from there ("start"), back ("end"), or both ways. */
@@ -1228,14 +1233,27 @@ function placedLayers(
   const [lo, hi] = edges && axis.across ? edges : span;
   for (const p of placed)
     if (edges && p.layer.labels && p.layer.labels.ends === "hide") {
-      p.sized = p.ticks;
-      p.ticks = p.ticks.map((tick) => {
-        const run = runOf(axis, p.layer);
+      const run = runOf(axis, p.layer);
+      const inside = (tick: AxisTick) => {
         const [from, to] = painted(kit, tick, p.label, p.angle, run, state.measure, p.align);
-        return from < lo - 0.5 || to > hi + 0.5 ? { ...tick, label: "" } : tick;
+        return from >= lo - 0.5 && to <= hi + 0.5;
+      };
+      // A first label written whole that crosses them is written as the
+      // others are, where that stays inside.
+      const { lead } = p;
+      p.sized = p.ticks;
+      p.ticks = p.ticks.map((tick, k) => {
+        if (inside(tick)) return tick;
+        const plain = k === lead?.at && { ...tick, label: lead.text };
+        return plain && inside(plain) ? plain : { ...tick, label: "" };
       });
     }
   return placed;
+}
+
+/** `ticks` with their `at`-th label, written whole, written as `lead` (`AxisPlan.lead`). */
+function unled(ticks: readonly AxisTick[], at: number, lead: string): AxisTick[] {
+  return ticks.map((tick, k) => (k === at ? { ...tick, label: lead } : tick));
 }
 
 /**
@@ -1322,6 +1340,9 @@ export function layered(
     const label = restyle(kit, read, base.label, layer.style?.tickLabel, `${at}.tickLabel`);
     const tick = restroke(kit, read, base.tick, layer.style?.tick, `${at}.tick`);
     let ticks: AxisTick[] = [];
+    // The first label written whole, as the others are written, and its tick.
+    let lead: string | undefined;
+    let leadAt = -1;
     if (plan) {
       // A category axis' own layer labels its categories, on any side.
       const categories = !plan.context && layer.id === "major";
@@ -1354,6 +1375,10 @@ export function layered(
             value: t,
             label: own.labels[k] ?? "",
           }));
+      if (!all && own.lead !== undefined) {
+        lead = own.lead;
+        leadAt = ticks.findIndex((t) => t.label);
+      }
     }
     let angle = 0;
     let lanes = 1;
@@ -1362,8 +1387,14 @@ export function layered(
     let align: Align | undefined;
     const labels = layer.labels;
     if (labels) {
-      // Shortened to a y axis' room first: what is left out hides and reaches nothing.
+      // Shortened to a y axis' room first: what is left out hides and
+      // reaches nothing. A first label written whole that it would shorten
+      // is written as the others are.
       const fit = roomFit(kit, axis, labels, label, gap, measure);
+      if (fit && lead !== undefined) {
+        const whole = ticks[leadAt]!.label;
+        if (fit(whole) !== whole) [ticks, lead] = [unled(ticks, leadAt, lead), undefined];
+      }
       if (fit) ticks = ticks.map((t) => ({ ...t, label: fit(t.label) }));
       // Flat labels stand at their ticks as their style aligns them: inside
       // the plot centered by default, outside it where the style says.
@@ -1372,14 +1403,20 @@ export function layered(
       if (labels.overlap === "stagger") lanes = 2;
       // The depth the room leaves these labels as painted, past their boxes too.
       const depth = room - past(kit, label);
-      const fits =
-        room < Number.POSITIVE_INFINITY
-          ? (turn: number) =>
-              rowDepth(kit, { ticks, angle: turn, label, lanes }, measure) +
-                past(kit, label, turn) <=
-              room + 0.5
-          : undefined;
-      const turned = angleOf(labels, ticks, label, measure, run, flat, fits);
+      /** Whether the room holds `row` turned `turn` degrees, as painted. */
+      const holds = (row: AxisTick[]) => (turn: number) =>
+        rowDepth(kit, { ticks: row, angle: turn, label, lanes }, measure) +
+          past(kit, label, turn) <=
+        room + 0.5;
+      const fits = room < Number.POSITIVE_INFINITY ? holds(ticks) : undefined;
+      let turned = angleOf(labels, ticks, label, measure, run, flat, fits);
+      // A first label written whole whose row the room cannot hold is
+      // written as the others are, where the row then fits.
+      if (fits && lead !== undefined && !fits(turned.angle)) {
+        const plain = unled(ticks, leadAt, lead);
+        const again = angleOf(labels, plain, label, measure, run, flat, holds(plain));
+        if (holds(plain)(again.angle)) [ticks, turned, lead] = [plain, again, undefined];
+      }
       angle = turned.angle;
       if (!angle) align = flat;
       // Labels the room keeps from turning further are kept apart as "hide" keeps them.
@@ -1415,7 +1452,18 @@ export function layered(
         lane = result.lane;
       }
     }
-    return { layer, ticks, angle, lanes, lane, at: labelAt, align, label, tick };
+    return {
+      layer,
+      ticks,
+      angle,
+      lanes,
+      lane,
+      at: labelAt,
+      align,
+      label,
+      tick,
+      lead: lead === undefined ? undefined : { at: leadAt, text: lead },
+    };
   };
   const room = axis.across ? axis.room : undefined;
   const from = labelGap ?? gap;
@@ -1736,7 +1784,7 @@ function planLayer(
     context,
     axis.scale,
     { ticks: `${layer.path}.ticks`, format: `${layer.path}.format` },
-    layer.labels ? layer.labels.duplicates : "hide",
+    layer.labels || {},
   );
   const [from, to] = plan.scale.range as [number, number];
   const count = countOf(layer.ticks);

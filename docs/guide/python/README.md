@@ -120,6 +120,7 @@ ys}`.
 | `fig.colorbar(m, label="°C")` | `guides=[hg.colorbar(title="°C")]` |
 | `HourLocator(interval=6)`, `MultipleLocator(10)` | `hg.AxisOptions(ticks=hg.Ticks(every="6 hours"))`, `hg.Ticks(every=10)` |
 | `DateFormatter("%H:%M")`, `StrMethodFormatter("{x:,.2f}")` | `hg.Format(time="%H:%M")`, `hg.Format(number=",.2f")` |
+| `ConciseDateFormatter` (its offset) | Time axes' default labels: the first says its year and day, as "Mar 10, 2024, 09:00 · 10:00 · 11:00" ([Time labels](../axes-and-legends.md#time-labels)); `hg.TickLabels(context=False)` leaves it plain |
 | `MaxNLocator(prune="both")` | `guides=[hg.axis("x", labels=hg.TickLabels(ends="hide"))]`: end labels crossing the chart's edge are left out with their tick marks, their grid lines kept |
 | `ax.set_xlim(...)` | `hg.Chart(data, x=hg.AxisOptions(domain=(low, high)))`; helpers use `x_axis` |
 | Categories in a set order along an axis | `hg.AxisOptions(domain=["North", "South", "East"])`: each listed category keeps its band, the others follow ([How bands are ordered](../axes-and-legends.md#how-bands-are-ordered)) |

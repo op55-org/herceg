@@ -923,7 +923,8 @@ describe("renderToPDF", () => {
     const { content, page, objects } = readPdf(renderToPDF(latency));
     // The title in bold (WinAnsi é is octal 351), labels in regular Helvetica.
     expect(content).toMatch(/BT \/F2 15 Tf 0 Tr 1 0 0 -1 [\d.]+ [\d.]+ Tm \(Latency \\351\) Tj ET/);
-    for (const label of ["08:00", "160", "SLO", "api", "db"]) {
+    // The x axis' first label is written whole: its date and year with the time.
+    for (const label of ["Oct 7, 2026, 08:00", "08:15", "160", "SLO", "api", "db"]) {
       expect(content).toMatch(new RegExp(`BT /F1 12 Tf .*\\(${label}\\) Tj ET`));
     }
     // The y axis title reads bottom to top.
@@ -1414,8 +1415,9 @@ describe("renderToPDF", () => {
       (match) => [Number(match[2]), Number(match[4])],
     );
     expect(plots).toContainEqual([top, height]);
-    // The hour row's days, once: the day row under it is not drawn.
-    for (const label of ["Sep 28", "12:00", "Sep 29", "Sep 30"]) {
+    // The hour row's days, once (the first written whole): the day row
+    // under it is not drawn.
+    for (const label of ["Sep 28, 2026, 00:00", "12:00", "Sep 29", "Sep 30"]) {
       const count = label === "12:00" ? 2 : 1;
       expect(svg.split(`>${label}<`)).toHaveLength(count + 1);
       expect(content.split(`(${label}) Tj`)).toHaveLength(count + 1);

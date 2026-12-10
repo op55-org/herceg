@@ -5,6 +5,7 @@ import {
   timeFormatter,
   timeTickLabels,
   timeValueFormatter,
+  wholeFirst,
 } from "../format/format.ts";
 import type { TimeZone } from "../format/zone.ts";
 import type { AxisOptions } from "../guides/options.ts";
@@ -63,6 +64,13 @@ export interface AxisPlan {
    * band.
    */
   texts?: readonly string[] | undefined;
+  /**
+   * Where its first label is written whole (a time axis' year and day),
+   * that label as the others are written (`TickPlan.lead`), which axes
+   * write in its place where a room or the chart's edge leaves no space
+   * for it whole.
+   */
+  lead?: string | undefined;
 }
 
 export interface AxisContext {
@@ -108,11 +116,18 @@ export interface AxisPadding {
   unpad(domain: readonly [number, number], pixels: number): [number, number];
 }
 
-/** An axis' ticks and their labels; from a planner, `auto` where it chose the ticks. */
+/**
+ * An axis' ticks and their labels; from a planner, `auto` where it chose
+ * the ticks, and where its first label is written whole (a time axis'
+ * year and day, `wholeFirst`), `lead`, that label as the others are
+ * written: labels it meets only for being whole are left blank, their
+ * ticks kept, rather than the axis taking a coarser interval.
+ */
 export interface TickPlan {
   ticks: number[];
   labels: string[];
   auto?: boolean | undefined;
+  lead?: string | undefined;
 }
 
 /**
@@ -210,7 +225,9 @@ export function planAxis(
   const { meets } = context;
   if (meets && (!context.plan || plan.auto))
     plan = fitted(plan, planned, count, scale, meets, ticker);
-  return { scale, ticks: plan.ticks, labels: plan.labels, within, context, count };
+  else if (meets && plan.lead !== undefined) plan = cleared(plan, scale, meets);
+  const { ticks, labels, lead } = plan;
+  return { scale, ticks, labels, within, context, count, lead };
 }
 
 /** Pixels kept between neighbouring labels side by side, as "hide" keeps them (guides/axes.ts). */
@@ -251,16 +268,84 @@ export function labelsMeet(
 }
 
 /**
+ * `plan`'s labels as drawn on `scale`, those meeting the one kept before
+ * them left blank; `crowded` where one of those is blank for more than
+ * meeting the first label, written whole, that its plain text would not
+ * meet (`TickPlan.lead`). Undefined where no labels meet.
+ */
+function thinned(
+  { ticks, labels, lead }: TickPlan,
+  scale: PositionScale,
+  meets: LabelsMeet,
+): { labels: string[]; crowded: boolean } | undefined {
+  const low = Math.min(...scale.range);
+  let first: AxisTick | undefined;
+  let last: AxisTick | undefined;
+  let out: string[] | undefined;
+  let crowded = false;
+  labels.forEach((label, k) => {
+    if (!label) return;
+    const tick = { position: scale.map(ticks[k]!) - low, value: ticks[k]!, label };
+    if (!last || !meets(last, tick)) {
+      last = tick;
+      first ??= tick;
+      return;
+    }
+    out ??= labels.slice();
+    out[k] = "";
+    if (last !== first || lead === undefined || meets({ ...first, label: lead }, tick))
+      crowded = true;
+  });
+  return out && { labels: out, crowded };
+}
+
+/**
+ * Chosen ticks' `plan`, drawn as given, but for the labels after its first
+ * that the first meets only for being written whole (`TickPlan.lead`),
+ * left blank.
+ */
+function cleared(plan: TickPlan, scale: PositionScale, meets: LabelsMeet): TickPlan {
+  const { ticks, labels, lead } = plan;
+  const k = labels.findIndex((label) => label !== "");
+  if (lead === undefined || k < 0) return plan;
+  const low = Math.min(...scale.range);
+  const at = (j: number) => ({
+    position: scale.map(ticks[j]!) - low,
+    value: ticks[j]!,
+    label: labels[j]!,
+  });
+  const first = at(k);
+  const plain = { ...first, label: lead };
+  let out: string[] | undefined;
+  for (let j = k + 1; j < labels.length; j++) {
+    if (!labels[j]) continue;
+    // Labels differ in width: one past a label the first clears may still meet it.
+    const tick = at(j);
+    if (!meets(first, tick) || meets(plain, tick)) continue;
+    out ??= labels.slice();
+    out[j] = "";
+  }
+  return out ? { ...plan, labels: out } : plan;
+}
+
+/** `plan` with the labels its first label meets only for being whole left blank, where only those meet. */
+function led(plan: TickPlan, scale: PositionScale, meets: LabelsMeet): TickPlan | undefined {
+  const thin = thinned(plan, scale, meets);
+  return !thin ? plan : thin.crowded ? undefined : { ...plan, labels: thin.labels };
+}
+
+/**
  * Automatic ticks whose labels do not meet (`meets`, where `scale` draws
- * them): `plan`, planned for `count`, where none of its labels do; else the
- * first plan for each of the eight whole counts below that fits, or on an
- * axis with breaks, whose thinning can keep a finer interval at a lower
- * count, the fitting plan of those eight with the finest interval (and of
- * those the most ticks); past those, plans for half the count, and half
- * again, until one fits. At one tick's count, or where coarser plans have
- * no ticks, the last plan with ticks is kept, its labels still meeting the
- * one kept before them left blank. A plan the same as the last one judged
- * is not judged again.
+ * them), but for those the first label meets only for being written
+ * whole, left blank (`TickPlan.lead`): `plan`, planned for `count`, where
+ * none of its labels do; else the first plan for each of the eight whole
+ * counts below that fits, or on an axis with breaks, whose thinning can
+ * keep a finer interval at a lower count, the fitting plan of those eight
+ * with the finest interval (and of those the most ticks); past those,
+ * plans for half the count, and half again, until one fits. At one tick's
+ * count, or where coarser plans have no ticks, the last plan with ticks is
+ * kept, its labels still meeting the one kept before them left blank. A
+ * plan the same as the last one judged is not judged again.
  */
 function fitted(
   plan: TickPlan,
@@ -270,44 +355,28 @@ function fitted(
   meets: LabelsMeet,
   ticker: PositionScale,
 ): TickPlan {
-  // Its labels, those meeting the one kept before them blank; undefined where none meet.
-  const low = Math.min(...scale.range);
-  const thinned = ({ ticks, labels }: TickPlan) => {
-    let last: AxisTick | undefined;
-    let out: string[] | undefined;
-    labels.forEach((label, k) => {
-      if (!label) return;
-      const tick = { position: scale.map(ticks[k]!) - low, value: ticks[k]!, label };
-      if (!last || !meets(last, tick)) last = tick;
-      else {
-        out ??= labels.slice();
-        out[k] = "";
-      }
-    });
-    return out;
-  };
-  // The last plan judged, and whether it fits: a plan the same as it is not
-  // judged again. A plan of no ticks (coarser steps can leave the domain
-  // none) fits nothing: the last with ticks is kept, labels blanked.
+  // The last plan judged, and it as it fits, if it does: a plan the same as
+  // it is not judged again. A plan of no ticks (coarser steps can leave the
+  // domain none) fits nothing: the last with ticks is kept, labels blanked.
   let judged = plan;
-  let apart = false;
+  let fitting = led(plan, scale, meets);
+  if (fitting) return fitting;
   const fits = (p: TickPlan) => {
-    if (p.ticks.length === 0) return false;
+    if (p.ticks.length === 0) return undefined;
     const same =
       p.ticks.length === judged.ticks.length &&
       p.ticks.every((t, k) => t === judged.ticks[k] && p.labels[k] === judged.labels[k]);
-    if (!same) apart = !thinned(p);
+    if (!same) fitting = led(p, scale, meets);
     judged = p;
-    return apart;
+    return fitting;
   };
-  if (!thinned(plan)) return plan;
   const broken = ticker.breaks !== undefined;
   let best: TickPlan | undefined;
   let finest = Number.POSITIVE_INFINITY;
   let n = count;
   while (n > Math.max(1, count - 8)) {
-    const p = planned(--n);
-    if (!fits(p)) continue;
+    const p = fits(planned(--n));
+    if (!p) continue;
     if (!broken) return p;
     // The interval its ticks were planned at, which a format's labels may have coarsened.
     const interval =
@@ -320,10 +389,10 @@ function fitted(
   if (best) return best;
   while (n > 1) {
     n = Math.floor(n / 2);
-    const p = planned(n);
-    if (fits(p)) return p;
+    const p = fits(planned(n));
+    if (p) return p;
   }
-  return { ticks: judged.ticks, labels: thinned(judged) ?? judged.labels };
+  return { ...judged, labels: thinned(judged, scale, meets)?.labels ?? judged.labels };
 }
 
 /** `ticker`'s ticks and labels for about `count` ticks, as `context` plans them. */
@@ -339,17 +408,21 @@ function ticksOf(context: AxisContext, ticker: PositionScale, count: number): Ti
   }
   const auto = autoTicks(ticker, count);
   const { ticks, labelled } = auto;
+  if (time) {
+    const { zone, locale } = context;
+    const interval = time.interval(count);
+    const contexts = time.tickContexts?.(ticks);
+    // Repeats are judged as written, before the first is written whole.
+    const labels = blankRepeats(timeTickLabels(ticks, interval, zone, locale, contexts));
+    return {
+      ticks,
+      labels: wholeFirst(ticks, labels, interval, zone, locale, contexts),
+      lead: labels.find((label) => label !== ""),
+    };
+  }
   // Log ticks each with the decimals it needs ("0.2", "1", "1,000"), repeats
   // judged among the labelled ones.
-  const labels = time
-    ? timeTickLabels(
-        ticks,
-        time.interval(count),
-        context.zone,
-        context.locale,
-        time.tickContexts?.(ticks),
-      )
-    : numberTickLabels(labelledOf(ticks, labelled), context.locale, !!labelled);
+  const labels = numberTickLabels(labelledOf(ticks, labelled), context.locale, !!labelled);
   return { ticks, labels: spread(auto, blankRepeats(labels)) };
 }
 

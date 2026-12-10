@@ -127,6 +127,21 @@ const FORMATS: TimeFormat[] = [
   { year: "numeric" },
 ];
 
+/**
+ * The format of `resolution` written whole: with the year, and a time of
+ * day with its date. Built when asked, so bundles writing no time labels
+ * leave it out.
+ */
+function wholeFormat(resolution: number): TimeFormat {
+  return {
+    ...FORMATS[Math.max(resolution, 3)],
+    year: "numeric",
+    ...(resolution < 3 && FORMATS[resolution]),
+  };
+}
+const MINUTES = 2;
+const MONTHS = 4;
+
 const RESOLUTION: Record<TimeUnit, number> = {
   millisecond: 0,
   second: 1,
@@ -173,16 +188,42 @@ export function timeTickLabels(
   });
 }
 
-/** Full timestamp format for tooltips, precise to `unit`. */
-export function timeValueFormatter(unit: TimeUnit, zone: TimeZone, locale?: string): Formatter {
-  const resolution = RESOLUTION[unit];
-  return timeFormatter(
-    {
-      ...FORMATS[3],
-      year: "numeric",
-      ...(resolution < 3 && FORMATS[resolution]),
-    },
-    zone,
-    locale,
+/**
+ * `labels` of time `ticks` as `timeTickLabels` writes them (repeats left
+ * blank), with the first that is not blank written whole: with its year,
+ * and a time of day with its date, so an axis says which year and which
+ * day it shows where no boundary in view does ("Feb 2024", "Mar 10, 2024,
+ * 09:00"). A boundary there is written to the interval between ticks, not
+ * as the larger unit it starts ("Jan 2026" by months, "Jan 1, 2026, 00:00"
+ * by hours, where "2026" would read as the whole year). A lone tick has no
+ * interval to go by: it is written as finely as its value needs, from its
+ * month down ("Jan 2026", "Mar 10, 2024", "Mar 10, 2024, 09:30").
+ */
+export function wholeFirst(
+  ticks: readonly number[],
+  labels: readonly string[],
+  interval: TimeInterval,
+  zone: TimeZone,
+  locale?: string,
+  contexts?: readonly (TickContext | undefined)[],
+): string[] {
+  const k = labels.findIndex((label) => label !== "");
+  if (k < 0) return labels.slice();
+  const t = ticks[k]!;
+  const resolution = Math.max(
+    RESOLUTION[interval.unit],
+    RESOLUTION[contexts?.[k] ?? "millisecond"],
+    Math.min(alignment(toWall(zone, t)), ticks.length > 1 ? MINUTES : MONTHS),
   );
+  const out = labels.slice();
+  out[k] = timeFormatter(wholeFormat(resolution), zone, locale)(t);
+  return out;
+}
+
+/**
+ * Full timestamp format for tooltips, precise to `unit` and at least to the
+ * day, as an axis' first label writes a tick of that resolution.
+ */
+export function timeValueFormatter(unit: TimeUnit, zone: TimeZone, locale?: string): Formatter {
+  return timeFormatter(wholeFormat(Math.min(RESOLUTION[unit], 3)), zone, locale);
 }

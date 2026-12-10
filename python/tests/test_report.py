@@ -636,6 +636,15 @@ def _crossings(
     return intervals
 
 
+def _distance(xs: np.ndarray, ys: np.ndarray, line_x: np.ndarray, line_y: np.ndarray) -> np.ndarray:
+    """Each point's distance from the polyline through `line_x`, `line_y`."""
+    ax, ay, bx, by = line_x[:-1], line_y[:-1], line_x[1:], line_y[1:]
+    dx, dy = bx - ax, by - ay
+    px, py = xs[:, None], ys[:, None]
+    along = np.clip(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy), 0, 1)
+    return np.min(np.hypot(px - (ax + along * dx), py - (ay + along * dy)), axis=1)
+
+
 def _cross(times: np.ndarray, difference: np.ndarray, i: int) -> float:
     a, b = difference[i], difference[i + 1]
     return float(times[i] + (times[i + 1] - times[i]) * a / (a - b))
@@ -664,8 +673,10 @@ def test_shading_fills_only_where_efficiency_is_under_the_limit():
         ys = np.array([y for _, y in polygon])
         assert xs.min() == pytest.approx(to_x(start), abs=0.6)
         assert xs.max() == pytest.approx(to_x(end), abs=0.6)
-        # Every corner on the limit or on the line under it.
-        on_line = np.abs(ys - np.interp(xs, line_x, line_y)) < 0.6
+        # Every corner on the limit or on the line under it: within 0.6 px
+        # of it, measured across the line, which is steep near a crossing,
+        # where the 0.1 px the SVG rounds x to moves y by more.
+        on_line = _distance(xs, ys, line_x, line_y) < 0.6
         assert np.all(on_line | (np.abs(ys - limit_y) < 0.6))
         # And all the area between them: the line's sag under the limit.
         within = (line_x > to_x(start)) & (line_x < to_x(end))

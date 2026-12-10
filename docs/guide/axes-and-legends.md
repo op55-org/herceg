@@ -107,7 +107,7 @@ without padding, and needs no compiler.
 | --- | --- |
 | `type` | `"linear"`, `"log"`, `"time"`. A continuous axis is a time axis when a mark places times on it. |
 | `domain` | Fixed ends; on a category axis, the categories in their bands' order ([How bands are ordered](#how-bands-are-ordered)). |
-| `nice`, `zero` | Round the ends to ticks; include zero (bars' value axes do by default). |
+| `nice`, `zero` | Round the ends to ticks; include zero (bars' value axes do by default). A time domain of a millisecond or less (one instant, such as a lone bar's) is kept as it is, so one bar has one tick along x and y alike. |
 | `padding` | Room past the data: automatic for markers (lines' and areas'), rug ticks, and bar labels, a share, or pixels (Python `hg.Pixels`). A set `domain` takes none unless given. Category axes refuse it: their bands keep room of their own, a fifth of a band's step at each end as between bands (none where a heatmap's cells are on the axis), in which the pointer names the outer band ([`pointer.categories`](interaction.md#events)). |
 | `scope` | Which panels share the scale ([Layout](layout.md#sharing-scales)). |
 | `repeat` | `"outer"` (default) or `"all"`: which panels sharing the scale label it. |
@@ -250,6 +250,64 @@ which their labels do not meet, judged as `overlap: "hide"` judges them:
 A view of 1.2 seconds on a plot 864 px wide asks for nine ticks: every
 100 ms, 72 px apart, where "05:38:59.400" is about 72 px wide at 12 px. It
 steps every 200 ms instead, 144 px apart.
+
+### Time labels
+
+Without a format, each tick of a time axis is written to the finest
+calendar field it is not aligned to, in the chart's `timeZone` and
+`locale`: "09:00", midnight as its date ("Mar 11"), the first of a month
+as the month ("Apr"), and the first of January as the year ("2025"). A
+boundary in view says the larger unit there.
+
+The first label is written whole, with its year and a time of day's date,
+so the axis says which year and which day it shows where no boundary in
+view does:
+
+| Ticks step by | Labels |
+| --- | --- |
+| Years | 2010 · 2015 · 2020 |
+| Months | Feb 2024 · Mar · Apr · May |
+| Weeks, days | Mar 3, 2024 · Mar 5 · Mar 7 |
+| Hours, minutes | Mar 10, 2024, 09:00 · 10:00 · 11:00 |
+| Seconds | Mar 10, 2024, 09:00:05 · 09:00:10 · 09:00:15 |
+| Milliseconds | Mar 10, 2024, 09:00:00.200 · 09:00:00.400 |
+
+- **A boundary first** is written to the step, not as the larger unit it
+  starts: "Jan 2024 · Apr · Jul" by months, "Mar 10, 2024, 00:00 · 06:00"
+  by hours. Within a day a tick keeps its own label's precision: 09:00 on
+  a 200 ms axis is "Mar 10, 2024, 09:00".
+- **A lone tick** has no step to go by, so it is written as finely as its
+  value needs, from its month down: one bar of January 2026 reads "Jan
+  2026" (not "2026", which reads as the whole year), and others "Mar 10,
+  2026" or "Mar 10, 2026, 09:30". A lone tick of a yearly axis is its
+  year. An empty axis writes nothing.
+- **Panning and streaming.** The first label in view carries it, so it
+  moves to the next tick as ticks scroll out; the others stay as written.
+- **Neighbours.** Automatic ticks fit their labels as written plain.
+  Labels the first meets only for being whole are left blank, their ticks
+  and grid lines kept, rather than the axis taking a coarser step; chosen
+  ticks (`every`, `values`, a function) leave them blank too.
+- **No room for it whole.** Where a room would shorten it (y) or cannot
+  hold its turned row (x), or under `ends: "hide"` where it would cross
+  the chart's edge, the first label is written as the others are. Under
+  `ends: "room"` the margin widens for it as for any end label.
+- **Breaks.** A tick moved to the session it opens is written whole as
+  that day ("Mar 10, 2025") or month.
+- **Formats and layers.** Labels a `format` writes are as it writes them.
+  Each layer of default labels writes its own first label whole.
+  `labels: { context: false }` writes an axis' or a layer's first label
+  as the others are ([Tick labels](#tick-labels)); short forms take no
+  `labels`, so list the axis.
+- **Single values.** Tooltips, crosshair labels, and the keyboard write
+  each time whole, as precisely as the scale resolves them, in the same
+  form ("Mar 10, 2024, 09:00"); a 3D chart's description writes its time
+  axes' ends so too.
+
+```ts
+axis({ scale: "x", labels: { context: false } })
+// Python: hg.axis("x", labels=hg.TickLabels(context=False))
+// Spec:   { "type": "axis", "scale": "x", "labels": { "context": false } }
+```
 
 ### Log axes
 
@@ -436,6 +494,7 @@ beside each row's last panel needs rows that share y.
 | `row` | 0 by the axis line, 1 beyond it: rows for layers. x axes. |
 | `priority` | Which labels of a row stay where they collide: the higher. |
 | `duplicates` | `"hide"` (default) or `"show"` a label repeating the one before. |
+| `context` | On time axes, the first label written whole, with its year and day (`true`, default), or as the others are (`false`) ([Time labels](#time-labels)). |
 | `inside` | Labels inside the plot beside their ticks, taking no room outside. Not on colorbars. |
 | `gap` | Pixels from the end of the tick marks on the labels' side (outward for labels outside the plot, inward for those inside it; half a `"cross"` mark's length; the axis line where no mark reaches that side) to the labels: below an axis, to the line they hang from, about where their capitals and figures begin; above it, to the bottom of their last line's box; beside it, to their near end. A label's box (`background`) takes the place of its lines, its text moved in by the padding; labels their style aligns end it at their block's edge. By default labels outside the plot stand `max(8, round(0.65 × size))` px from the line, `size` being the tick label paint's font size in the panel, and farther by how far outward marks reach past 5 px, on x and y alike: at 12 px, 8 px from the line beside the default 5 px marks and 9 beside 6 px marks (3 px past them); at 16 px, 10 and 11. Inside the plot, labels stand 4 px past the inward marks. Where these lines sit in the text: [where text sits in its line](styling.md#where-text-sits-in-its-line). Not on colorbars. |
 | `ends` | What the first and last labels do where they would cross the chart's edge: `"room"` (default) widens the margin for them, `"hide"` leaves them out with their tick marks ([Labels at the chart's edge](#labels-at-the-charts-edge)). Axes and their layers; not on colorbars. |

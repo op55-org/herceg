@@ -154,7 +154,7 @@ export function measureColorbar(
           ? `${plan.path}.format`
           : `chart ${field.from.format}.format`,
     },
-    major.labels ? major.labels.duplicates : "hide",
+    major.labels || {},
   );
   const given = countOf(ticks);
   const count =

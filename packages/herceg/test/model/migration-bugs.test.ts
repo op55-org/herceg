@@ -3,7 +3,7 @@ import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { areaPath } from "../../src/draw/area.ts";
 import { labelHalo } from "../../src/draw/label-halo.ts";
-import { timeTickLabels } from "../../src/format/format.ts";
+import { timeTickLabels, wholeFirst } from "../../src/format/format.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
@@ -184,7 +184,17 @@ describe("time tick labels", () => {
       [0, 1176],
       12,
     );
-    expect(automatic.labels).toEqual(["2024", "Apr", "Jul", "Oct", "2025", "Apr", "Jul", "Oct"]);
+    // The first label is written whole, to the months the ticks step by.
+    expect(automatic.labels).toEqual([
+      "Jan 2024",
+      "Apr",
+      "Jul",
+      "Oct",
+      "2025",
+      "Apr",
+      "Jul",
+      "Oct",
+    ]);
     const months = planAxis(
       { type: "time", spec: { format: { month: "short" } }, zone: "UTC", locale: "en-US" },
       [from, to],
@@ -219,7 +229,7 @@ describe("time tick labels", () => {
       marks: [line(table({ t: time(times), v: times.map((_, i) => i) }), { x: "t", y: "v" })],
     });
     const texts = [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
-    expect(texts).toEqual(["2024", "Apr", "Jul", "Oct", "2025", "Apr", "Jul", "Oct"]);
+    expect(texts).toEqual(["Jan 2024", "Apr", "Jul", "Oct", "2025", "Apr", "Jul", "Oct"]);
   });
   it("keeps distinguishable defaults and uses tooltipFormat only for values", () => {
     const domain = [Date.UTC(2026, 0, 1), Date.UTC(2026, 0, 2)] as const;
@@ -233,8 +243,15 @@ describe("time tick labels", () => {
     const planned = planAxis(context, domain, [0, 600], 4);
     expect(planned.ticks).toEqual(scale.ticks(4));
     expect(planned.labels).toEqual(
-      timeTickLabels(scale.ticks(4), scale.interval(4), "UTC", "en-US"),
+      wholeFirst(
+        scale.ticks(4),
+        timeTickLabels(scale.ticks(4), scale.interval(4), "UTC", "en-US"),
+        scale.interval(4),
+        "UTC",
+        "en-US",
+      ),
     );
+    expect(planned.labels).toEqual(["Jan 1, 2026, 00:00", "06:00", "12:00", "18:00", "Jan 2"]);
     expect(valueFormatter(context, String)(domain[0])).toBe("2026");
   });
   it("keeps a tick inside a month without a month boundary, including broken axes", () => {

@@ -16,6 +16,7 @@ import {
   numberTickLabels,
   timeFormatter,
   timeTickLabels,
+  wholeFirst,
 } from "../format/format.ts";
 import { fromWall, toWall } from "../format/zone.ts";
 import { aligned } from "../layout/place.ts";
@@ -121,6 +122,7 @@ export const GUIDE_KIT = {
   numberTickLabels,
   timeFormatter,
   timeTickLabels,
+  wholeFirst,
   toWall,
   fromWall,
   chooseInterval,

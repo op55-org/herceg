@@ -365,7 +365,7 @@ The y axis writes "1s 500ms", the legend and tooltips name the series
 | Surface | What it reads |
 | --- | --- |
 | Number axes | The format of the fields on the axis, where they agree: ticks, crosshair labels, tooltip headers, `chart.formatValue`. |
-| Time axes | The format of the fields on the axis for values; ticks keep their calendar labels. |
+| Time axes | The format of the fields on the axis for values; ticks keep their calendar labels, the first written whole ([Time labels](axes-and-legends.md#time-labels)). |
 | Category axes | Each category's mapped text, where the fields on the axis agree on their mappings, however `labels` lays them out (every band, with `overlap` or `rotation`); bands of numbers or times (a heatmap's `xBanded`) written from their values in the format and mappings their fields agree on. |
 | Facets | Headers and panels' names in descriptions and announcements: each facet value's mapped text, where the displays of the field's tables agree. |
 | Axis titles | `{ label }` parts: a field's label. |

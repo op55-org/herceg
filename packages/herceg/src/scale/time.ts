@@ -269,7 +269,9 @@ export class TimeScale extends LinearScale implements CalendarScale {
 /**
  * Extends a time domain to boundaries of the tick interval for `span`
  * milliseconds (by default the domain's; on an axis with breaks, the time it
- * shows).
+ * shows). A domain of a millisecond or less is one instant, padded for what
+ * a mark draws there (a lone bar's width): it is kept, since rounding it to
+ * whole milliseconds would tick the instants either side.
  */
 export function niceTimeDomain(
   start: number,
@@ -278,7 +280,7 @@ export function niceTimeDomain(
   zone: TimeZone,
   span = stop - start,
 ): [number, number] {
-  if (!(stop > start)) return [start, stop];
+  if (!(stop - start > 1)) return [start, stop];
   const interval = chooseInterval(span, count);
   const lo = fromWall(zone, floorWall(toWall(zone, start), interval));
   let hiWall = floorWall(toWall(zone, stop), interval);
