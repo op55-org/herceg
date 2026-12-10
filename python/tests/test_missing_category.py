@@ -209,6 +209,12 @@ def test_legend_targets_name_rows_missing_a_value_by_none():
     ]
     jsonschema.validate(spec, SCHEMA)
     assert "No zone" in texts(chart.to_svg())
+    # A target's column is sent though no mark reads it, so the spec loads.
+    plain = hg.Chart(SPLIT, legend=hg.LegendOptions(include=[], entries=[entry]))
+    plain.point(x="sales", y="units", id="p")
+    spec, _ = plain.to_spec()
+    assert "zone" in next(iter(spec["data"].values()))["columns"]
+    assert "No zone" in texts(plain.to_svg())
 
 
 def test_a_radar_of_two_named_spokes_and_rows_missing_one_is_three_when_kept():

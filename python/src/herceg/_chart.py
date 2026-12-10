@@ -2602,6 +2602,16 @@ class Chart:
                     )
                     if whose and place.field in self._tables[table][1].names:
                         fields.add(place.field)
+        # Legend entries' targets hide a mark's rows by a column of its table.
+        for mark, field in self._legend_target_fields():
+            if isinstance(mark, str):
+                table = self._source_table(mark)
+            elif isinstance(mark, int) and 0 <= mark < len(self._marks):
+                table = self._marks[mark][1]
+            else:
+                table = None
+            if table is not None and field in self._tables[table][1].names:
+                used.setdefault(table, set()).add(field)
         # Links of the displays of columns sent read other columns of their rows.
         self._add_link_fields(used, (settings or self._settings).get("fields"))
         # Columns row selections' conditions set from Python test, and those
@@ -2710,6 +2720,33 @@ class Chart:
         if not any(named):
             return False
         return True if sure else None
+
+    def _legend_target_fields(self) -> list[tuple[Any, str]]:
+        """The marks and columns legend entries' targets name
+        (``hg.LegendTarget(mark=..., field=...)``), in the chart's legend,
+        its guides, and its panels' legends."""
+        named: list[tuple[Any, str]] = []
+
+        def read(value: Any) -> None:
+            if isinstance(value, dict):
+                targets = value.get("targets")
+                if isinstance(targets, list):
+                    named.extend(
+                        (target["mark"], target["field"])
+                        for target in targets
+                        if isinstance(target, dict)
+                        and "mark" in target
+                        and isinstance(target.get("field"), str)
+                    )
+                for item in value.values():
+                    read(item)
+            elif isinstance(value, list):
+                for item in value:
+                    read(item)
+
+        read([self._options.get("legend"), self._options.get("guides")])
+        read(guides_spec(self._panel_guides))
+        return named
 
     def _titled_fields(self) -> set[str]:
         """The columns axes' titles of parts name by their labels
