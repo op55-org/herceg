@@ -66,6 +66,7 @@ by name, regular expression, kind, and table.
 | `min`, `max` | A number field's bounds, for surfaces that show a value against them (gauges, color ramps, grids' bar cells). Never an axis' domain. |
 | `missing` | The text of missing values (null, NaN, and missing times): "–" by default; or `{ text, color }`, either or both. |
 | `includeMissingCategory` | `true`: a category field's rows missing a value take a category of their own (see [Missing categories](#missing-categories)). |
+| `expectMissing` | `true`: a number or time field's missing values are expected, empty places that charts do not count as left out (see [Expected missing values](#expected-missing-values)). |
 | `several` | The text of several different values where one is asked for: a grid's cell of an [`only`](data.md#row-groups) whose rows hold different values ("Several values" by default). Charts read tables, which hold several values as missing, and write `missing`. |
 | `mappings` | Values written as given text, colored in a given color, or both (see [Mappings](#mappings)). |
 | `thresholds` | A number field's colors by step (see [Colors](#colors)). |
@@ -160,8 +161,9 @@ createChart(element, {
   their path beneath it (`["EU", null, "Paris"]`), and nodes after their
   siblings where sorted by input; `setDrillRoot(["EU", null])`, or the
   `drillRoot` option, drills into it. A network's nodes whose row of `nodes` misses the `color` field's
-  value take a group of their own. Its rows are drawn, so they are no
-  longer counted as left out.
+  value take a group of their own, and map points split by `series` a
+  series of their own. Its rows are drawn, so they are no longer counted
+  as left out.
 - **Identity is not a category.** A tree's missing `node` id, a
   network's missing node id or link end, and a missing `parent` (which
   makes a top-level node) are structure, not values: those rows stay as
@@ -196,6 +198,44 @@ createChart(element, {
   mark's series), or a scale's missing category (`{ scale, values: [null]
   }`), whether or not displays include it; a number field's `"null"` names
   its missing values too. Python writes `hg.LegendTarget(values=[None])`.
+
+## Expected missing values
+
+A row missing a number or time a mark needs is not drawn, and charts
+count it as left out ([What charts leave out](data.md#what-charts-leave-out)):
+the description ends "Not drawn: 1 row missing sales." Where a missing
+value is expected, an empty place rather than something lost (a group
+with no rows in an aggregate, an open ticket's resolution time),
+`expectMissing: true` says so:
+
+```ts
+createChart(element, {
+  fields: [{ match: "sales", expectMissing: true }],
+  marks: [bar(totals, { x: "region", y: "sales" })],
+});
+```
+
+```python
+hg.Chart(totals, fields=[hg.FieldDisplay(match="sales", expect_missing=True)]).bar(
+    x="region", y="sales"
+)
+```
+
+- **Counting alone changes.** Every mark draws as it does without it; the
+  report, the description, and the caption no longer count the field's
+  missing values (null, NaN, or infinite), whether a row's or, in a mark
+  of several value fields, one field's observation. A field of
+  `y: ["api", "web"]` may expect its missing values while the other's
+  still count.
+- **In every role.** A position, a value, a size, a color, or a weight:
+  the rule names the field, whatever a mark reads it for.
+- **The first failure stands.** A row missing a category it is placed by
+  counts as `missing-category` first, whatever its values.
+- **Numbers and times.** A rule naming a category field refuses it;
+  `includeMissingCategory` gives a missing category a place instead.
+  Broad rules skip categories.
+- **Per table.** `{ match: { field: "sales", table: "totals" } }` expects
+  them in one table's field alone.
 
 ## Mappings
 
@@ -666,7 +706,9 @@ p99 = hg.FieldDisplay(
   column's value a category of their own ([Missing categories](#missing-categories)),
   which `None` places in `hg.AxisOptions(domain=...)` and
   `hg.OrdinalScale(domain=...)` and names in `hg.SeriesReference(mark, None)`
-  and `hg.LegendTarget(values=[None])`;
+  and `hg.LegendTarget(values=[None])`; `expect_missing=True` says a
+  number or time column's missing values are expected
+  ([Expected missing values](#expected-missing-values));
   `hg.Thresholds(steps=[(value, color), ...], base=..., mode="percent")`
   takes steps as pairs or dicts.
 - `rule(y=hg.AtThresholds("p99"))` and `region(y=hg.AtThresholds("p99"))`

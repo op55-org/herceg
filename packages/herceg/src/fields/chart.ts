@@ -58,6 +58,8 @@ export interface ShownField {
   readonly textKey: string;
   /** Whether rows missing it take a category of their own (`includeMissingCategory`). */
   readonly includeMissingCategory: boolean;
+  /** Whether its missing values are expected, which omissions do not count (`expectMissing`). */
+  readonly expectMissing: boolean;
   /**
    * A writer of its values: the missing text (its own, else `missing`), a
    * mapping's text, or `own` (a surface's own format) or else its format
@@ -336,6 +338,7 @@ export function chartFields(
       formatKey: format ? normalized(format) : "",
       textKey: textKey(mappings, own),
       includeMissingCategory: display.includeMissingCategory === true,
+      expectMissing: display.expectMissing === true,
       writer,
       text: writer(),
       color,

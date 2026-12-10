@@ -272,14 +272,17 @@ nothing out. `revision` is the chart's revision drawn (0 from static
 options). Counts of different units or marks do not add up to anything.
 
 **What counts.** A mark's rows after the choices that decide what is
-shown: filters, a row view's query, a mark's `where`, `defined`, series
-and items hidden by the legend, and which panel a row is in. Zoom and pan,
+shown: filters, a row view's query, a line's or area's `where` and
+`defined`, series and items hidden by the legend, and which panel a row
+is in. Zoom and pan,
 values clipped at a scale's ends, and sampling to pixels leave nothing out:
 they decide what is in view. A facet's or subplot's panels do not multiply
 counts; a row without a facet value is in no panel and counts as
 `missing-category`. Rows of a field whose display includes the missing
 category ([Missing categories](fields.md#missing-categories)) take a
-category of their own, and are not counted. A mark drawn whole in subplots whose scales differ (a
+category of their own, and are not counted; missing values of a field
+whose display expects them ([Expected missing
+values](fields.md#expected-missing-values)) are not counted either. A mark drawn whole in subplots whose scales differ (a
 log y in one) counts in each what that one leaves out, and those entries
 name the subplot as `panel`. Each observation counts once, at the first test it
 fails, in this order: its place (a category, a position), its value, the

@@ -1,6 +1,7 @@
 // Compile-time tests: checked by `npm run typecheck`, never executed.
 
 import { time } from "../../src/data/column.ts";
+import { col } from "../../src/data/expr.ts";
 import type { GeometryInput } from "../../src/data/geometry.ts";
 import { table } from "../../src/data/table.ts";
 import type {
@@ -80,6 +81,15 @@ geopoint(readings, { longitude: "cpu", latitude: "cpu", color: "tomato" });
 geopoint(readings, { longitude: "cpu", latitude: "cpu", color: "stage" });
 // @ts-expect-error neither a field of the table nor a color
 geopoint(readings, { longitude: "cpu", latitude: "cpu", color: "stgae" });
+
+// Lines and areas take `where` (rows left out as gaps); other marks do not:
+// a field's display says its missing values are expected (`expectMissing`).
+line(readings, { x: "at", y: "cpu", where: col("cpu").isMissing().not() });
+area(readings, { x: "at", y: "cpu", where: col("cpu").isMissing().not() });
+// @ts-expect-error bars take no `where`
+bar(readings, { x: "stage", y: "cpu", where: col("cpu").isMissing().not() });
+// @ts-expect-error heatmaps take no `where`
+heatmap(readings, { x: "at", y: "stage", color: "cpu", where: col("cpu").isMissing().not() });
 
 // Tooltip fields are fields of the mark's table, of any kind but shapes, and
 // only marks whose points are rows take them.

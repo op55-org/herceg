@@ -6,7 +6,8 @@
     "w": [4, 3, 2, 1],
     "region": ["eu", "eu", "us", "us"],
     "paint": ["#d62728", "#1f77b4", "#d62728", "#1f77b4"],
-    "zone": ["a", null, "a", null]
+    "zone": ["a", null, "a", null],
+    "gap": [1, null, 3, 4]
   },
   "cases": [
     {
@@ -5434,6 +5435,93 @@
         ]
       },
       "legend": ["a", "(none)"]
+    },
+    {
+      "contract": "fields.missing-category.geopoint",
+      "name": "map points' series of rows missing the series value",
+      "spec": {
+        "fields": [
+          {
+            "match": "zone",
+            "missing": "(none)",
+            "includeMissingCategory": true
+          }
+        ],
+        "marks": [
+          {
+            "type": "geopoint",
+            "longitude": "t",
+            "latitude": "v",
+            "series": "zone"
+          }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "fields": [
+            {
+              "hg": "FieldDisplay",
+              "args": {
+                "match": "zone",
+                "include_missing_category": true,
+                "missing": "(none)"
+              }
+            }
+          ]
+        },
+        "calls": [
+          {
+            "method": "geopoint",
+            "args": {
+              "longitude": "t",
+              "latitude": "v",
+              "series": "zone"
+            }
+          }
+        ]
+      },
+      "legend": ["a", "(none)"]
+    },
+    {
+      "contract": "fields.expect-missing",
+      "name": "a field whose missing values are expected",
+      "spec": {
+        "fields": [
+          {
+            "match": "gap",
+            "expectMissing": true
+          }
+        ],
+        "marks": [
+          {
+            "type": "bar",
+            "x": "region",
+            "y": "gap"
+          }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "fields": [
+            {
+              "hg": "FieldDisplay",
+              "args": {
+                "match": "gap",
+                "expect_missing": true
+              }
+            }
+          ]
+        },
+        "calls": [
+          {
+            "method": "bar",
+            "args": {
+              "x": "region",
+              "y": "gap"
+            }
+          }
+        ]
+      }
     }
   ],
   "exports": [

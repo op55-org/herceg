@@ -24,6 +24,7 @@ import {
   worldBox,
 } from "../geo/project.ts";
 import { zoomedTransform } from "../geo/shapes.ts";
+import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import { LinearScale } from "../scale/scale.ts";
@@ -172,8 +173,11 @@ export class GeoMap implements LayoutMark {
     color: (key: string) => string,
     theme: Theme,
     paint: PaintReader,
+    features?: Pick<CompiledFeatures, "fields">,
   ): LegendEntry[] {
-    return this.layers.flatMap((layer, i) => layer.legend(this.#id(i), color, theme, paint));
+    return this.layers.flatMap((layer, i) =>
+      layer.legend(this.#id(i), color, theme, paint, features),
+    );
   }
 
   /**

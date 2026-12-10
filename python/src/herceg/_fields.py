@@ -441,7 +441,10 @@ class FieldDisplay:
     and ``color``), ``include_missing_category`` (a categorical column's
     rows missing a value take a category of their own: a band, series,
     legend entry, slice, or panel, written as ``missing`` says, keyed by
-    None and never by its text), ``several`` (the text of several different
+    None and never by its text), ``expect_missing`` (a number or time
+    column's missing values are expected, empty places rather than values
+    left out: charts' omissions and descriptions no longer count them, and
+    what is drawn does not change), ``several`` (the text of several different
     values where one is asked for: a grid's cell of an ``"only"`` operation
     whose rows disagree, "Several values" by default; charts read tables,
     which hold several as missing), ``mappings`` (a list of ``hg.Mapping``),
@@ -472,6 +475,7 @@ class FieldDisplay:
     max: float | Reset | None = None
     missing: str | MappingABC[str, str] | Reset | None = None
     include_missing_category: bool | None = None
+    expect_missing: bool | None = None
     several: str | Reset | None = None
     mappings: Sequence[Mapping | dict[str, Any]] | Reset | None = None
     thresholds: Thresholds | dict[str, Any] | Reset | None = None
@@ -511,13 +515,12 @@ class FieldDisplay:
                 "FieldDisplay missing: expected text, a dict of text and color, or False; "
                 f"received {shown(missing)}"
             )
-        if self.include_missing_category is not None and not isinstance(
-            self.include_missing_category, bool
-        ):
-            raise ChartError(
-                "FieldDisplay include_missing_category: expected True or False; "
-                f"received {shown(self.include_missing_category)}"
-            )
+        for name in ("include_missing_category", "expect_missing"):
+            value = getattr(self, name)
+            if value is not None and not isinstance(value, bool):
+                raise ChartError(
+                    f"FieldDisplay {name}: expected True or False; received {shown(value)}"
+                )
         if _given(self.thresholds):
             self.thresholds = _built(self.thresholds, Thresholds, "FieldDisplay thresholds")
         if _given(self.link):
@@ -564,7 +567,15 @@ class FieldDisplay:
         """Refuses, for a rule matching kinds and naming no column, settings
         none of its kinds takes, with the first kind's reason."""
         matches = f"this rule matches kind {' or '.join(shown(kind) for kind in kinds)}"
-        for name in ("format", "min", "max", "include_missing_category", "mappings", "thresholds"):
+        for name in (
+            "format",
+            "min",
+            "max",
+            "include_missing_category",
+            "expect_missing",
+            "mappings",
+            "thresholds",
+        ):
             misfits = [self._misfit(kind, name) for kind in kinds]
             first = misfits[0]
             if first is not None and all(misfits):
@@ -587,6 +598,11 @@ class FieldDisplay:
             return "", f"bounds are for numbers; drop {name}"
         if name == "include_missing_category" and kind != "category":
             return "", "only categories take a missing category; drop include_missing_category"
+        if name == "expect_missing" and kind == "category":
+            return "", (
+                "only numbers and times expect missing values; give a category's a place "
+                "with include_missing_category, or drop expect_missing"
+            )
         if name == "thresholds" and kind != "number":
             fix = "color categories with mappings" if kind == "category" else "drop thresholds"
             return "", f"thresholds are for number fields; {fix}"
@@ -621,6 +637,7 @@ class FieldDisplay:
             "max": self.max,
             "missing": dict(self.missing) if isinstance(self.missing, MappingABC) else self.missing,
             "includeMissingCategory": self.include_missing_category,
+            "expectMissing": self.expect_missing,
             "several": self.several,
             "mappings": mappings,
             "thresholds": thresholds,

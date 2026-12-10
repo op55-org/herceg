@@ -3571,6 +3571,11 @@
           "description": "Rows missing a value take a category of their own (categories): a band, a series, a legend entry, a slice, a panel, written as `missing` writes it, after the others unless an order places it (null in a domain). Its key is the missing value, null, never its text. Without it, such rows have no category and are left out, as the chart's omissions report.",
           "type": "boolean"
         },
+        "expectMissing": {
+          "title": "Expect missing",
+          "description": "Its missing values (null, NaN, or infinite) are expected, empty places rather than values left out (numbers and times): a mark's omissions no longer count a row or observation missing it, and the text alternative says nothing of them. What is drawn does not change.",
+          "type": "boolean"
+        },
         "label": {
           "title": "Label",
           "description": "The field's name where surfaces name it; its name by default.",
@@ -3710,6 +3715,11 @@
         "includeMissingCategory": {
           "title": "Include missing category",
           "description": "Rows missing a value take a category of their own (categories): a band, a series, a legend entry, a slice, a panel, written as `missing` writes it, after the others unless an order places it (null in a domain). Its key is the missing value, null, never its text. Without it, such rows have no category and are left out, as the chart's omissions report.",
+          "type": "boolean"
+        },
+        "expectMissing": {
+          "title": "Expect missing",
+          "description": "Its missing values (null, NaN, or infinite) are expected, empty places rather than values left out (numbers and times): a mark's omissions no longer count a row or observation missing it, and the text alternative says nothing of them. What is drawn does not change.",
           "type": "boolean"
         }
       },

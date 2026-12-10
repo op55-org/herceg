@@ -207,6 +207,8 @@ export class ErrorBarMark implements Mark<Frozen<ErrorBarSpec>> {
   readonly inset: { x: number; y: number };
   readonly bound: RowBindings | undefined;
   readonly horizontal: boolean;
+  /** A symmetric interval's center and error, whose ends are computed from them. */
+  readonly valueFields: readonly string[] | undefined;
   /** The field intervals stand at: x for vertical bars, y for horizontal ones. */
   readonly #position: string;
   readonly #ends: Ends;
@@ -247,6 +249,7 @@ export class ErrorBarMark implements Mark<Frozen<ErrorBarSpec>> {
       requireField(table, center, NUMERIC, `errorbar ${across}`);
       requireField(table, error, NUMERIC, `errorbar ${across}Error`);
       this.#ends = { center, error };
+      this.valueFields = [center, error];
     } else {
       const low = fields[`${across}1`] as string;
       const high = fields[`${across}2`] as string;

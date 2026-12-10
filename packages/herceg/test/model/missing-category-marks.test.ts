@@ -1,15 +1,18 @@
 // A missing category in the marks that group rows their own way: a
 // histogram's series, a box plot's, violin's, or boxen plot's band and
 // series, a radar's spoke and polygon, a Sankey node, a network's node
-// group, a tree's node at the level missing its value, and legends' row
-// targets naming the missing value. Each keys it by null, never its text,
+// group, a tree's node at the level missing its value, a map's points
+// split by series, and legends' row targets naming the missing value. Each keys it by null, never its text,
 // apart from a real category written like it.
 import { describe, expect, it, vi } from "vitest";
 import { category } from "../../src/data/column.ts";
+import { fromGeoJSON } from "../../src/data/geojson.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { boxen } from "../../src/marks/boxen.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
+import { geopoint } from "../../src/marks/geopoint.ts";
+import { geoshape } from "../../src/marks/geoshape.ts";
 import { graph } from "../../src/marks/graph.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import type { Mark } from "../../src/marks/mark.ts";
@@ -841,6 +844,139 @@ describe("treemaps and sunbursts", () => {
     model.hidden.add('{"field":"country","value":null}');
     model.scene(estimateText);
     expect(itemsOf(model).map(([key]) => key)).toEqual(['["t","EU"]', '["t","EU","FR"]']);
+  });
+});
+
+describe("map points", () => {
+  const cities = () =>
+    table({
+      lat: [44.4, 45.8, 42.4, 43.9],
+      lon: [20.5, 15.9, 19.3, 18.4],
+      city: category(["Belgrade", null, "Podgorica", "null"]),
+      name: category(["a", "b", "c", "d"]),
+    });
+  const keep = [
+    {
+      match: "city",
+      includeMissingCategory: true,
+      missing: { text: "(empty)", color: "#888888" },
+    },
+  ];
+  const points = () =>
+    geopoint(cities(), {
+      id: "m",
+      latitude: "lat",
+      longitude: "lon",
+      series: "city",
+      labelField: "name",
+    });
+  /** Two regions under the points, a map projected with shapes. */
+  const regions = () =>
+    geoshape(
+      fromGeoJSON({
+        type: "FeatureCollection",
+        features: [10, 18].map((x) => ({
+          type: "Feature" as const,
+          properties: { name: `R${x}` },
+          geometry: {
+            type: "Polygon" as const,
+            coordinates: [
+              [
+                [x, 40],
+                [x + 8, 40],
+                [x + 8, 48],
+                [x, 48],
+                [x, 40],
+              ],
+            ],
+          },
+        })),
+      }),
+      { id: "shapes" },
+    );
+  const MISSING = '{"field":"city","value":null}';
+
+  it.each([
+    ["alone", () => [points()]],
+    ["in a map with shapes", () => [regions(), points()]],
+  ] as const)("%s: give rows missing the series field a series, last, keyed null", (_, marks) => {
+    const { model } = build({ fields: keep, projection: "equirectangular", marks: marks() });
+    expect(model.legendEntries().map((e) => [e.key, e.label, e.color])).toEqual([
+      ['{"field":"city","value":"Belgrade"}', "Belgrade", expect.any(String)],
+      ['{"field":"city","value":"Podgorica"}', "Podgorica", expect.any(String)],
+      ['{"field":"city","value":"null"}', "null", expect.any(String)],
+      [MISSING, "(empty)", "#888888"],
+    ]);
+    // The point is drawn, read from the keyboard, and colored as its entry.
+    const read = itemsOf(model).filter(([key]) => key.startsWith('["m"'));
+    expect(read.map(([key]) => key)).toEqual(['["m",0]', '["m",1]', '["m",2]', '["m",3]']);
+    expect(model.inspectItem('["m",1]')!.points[0]).toMatchObject({ label: "b", color: "#888888" });
+    expect(model.omissions().find(({ mark }) => mark === "m")).toEqual({
+      mark: "m",
+      omissions: [],
+    });
+    const svg = renderToSVG({
+      width: 480,
+      height: 300,
+      fields: keep,
+      legend: true,
+      projection: "equirectangular",
+      marks: marks(),
+    });
+    expect(svg).toContain(">(empty)<");
+    expect(desc(svg)).toContain("4 points on the map.");
+    expect(desc(svg)).not.toContain("Not drawn");
+  });
+
+  it("without the setting, leave those rows out and count them", () => {
+    const fields = [{ match: "city", missing: "(empty)" }];
+    const { model } = build({ fields, marks: [points()] });
+    expect(model.legendEntries().map((e) => e.key)).not.toContain(MISSING);
+    expect(itemsOf(model).map(([key]) => key)).not.toContain('["m",1]');
+    expect(model.omissions()).toEqual([
+      {
+        mark: "m",
+        omissions: [{ reason: "missing-category", unit: "row", count: 1, field: "city" }],
+      },
+    ]);
+    const svg = renderToSVG({ width: 480, height: 300, fields, legend: true, marks: [points()] });
+    expect(svg).not.toContain(">(empty)<");
+    expect(desc(svg)).toContain("3 points on the map. Not drawn: 1 row missing city.");
+  });
+
+  it('hide the missing series by its legend entry, apart from the series "null"', () => {
+    const { model } = build({ fields: keep, marks: [points()] });
+    model.hidden.add(MISSING);
+    model.scene(estimateText);
+    expect(itemsOf(model).map(([key]) => key)).toEqual(['["m",0]', '["m",2]', '["m",3]']);
+    // Hidden by the legend is a choice, not an omission.
+    expect(model.omissions()).toEqual([{ mark: "m", omissions: [] }]);
+  });
+
+  it("count a hidden missing series' rows in no facet panel as hidden, not left out", () => {
+    const t = table({
+      lat: [44.4, 45.8, 42.4],
+      lon: [20.5, 15.9, 19.3],
+      city: category(["Belgrade", null, null]),
+      zone: category(["a", "a", null]),
+    });
+    const config = (fields: ChartConfig["fields"]) => ({
+      fields,
+      facet: facet("zone"),
+      marks: [geopoint(t, { id: "m", latitude: "lat", longitude: "lon", series: "city" })],
+    });
+    // The row in no panel, of the missing series, counts by its facet value.
+    const shown = build(config(keep)).model;
+    expect(shown.omissions()).toEqual([
+      {
+        mark: "m",
+        omissions: [{ reason: "missing-category", unit: "row", count: 1, field: "zone" }],
+      },
+    ]);
+    const { model } = build(config(keep));
+    model.hidden.add(MISSING);
+    model.scene(estimateText);
+    expect(model.omissions()).toEqual([{ mark: "m", omissions: [] }]);
   });
 });
 

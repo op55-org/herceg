@@ -190,6 +190,28 @@ def test_every_mark_family_draws_the_missing_category_by_its_text(make):
     )
 
 
+def test_map_points_give_rows_missing_their_series_a_series_and_a_legend_entry():
+    cities = {
+        "lat": [44.4, 45.8, 42.4],
+        "lon": [20.5, 15.9, 19.3],
+        "city": ["Belgrade", None, "Podgorica"],
+    }
+    keep = [hg.FieldDisplay(match="city", include_missing_category=True, missing="(empty)")]
+    chart = hg.Chart(cities, fields=keep, legend=True, width=400, height=240).geopoint(
+        "lon", "lat", series="city"
+    )
+    rendered = chart.to_svg(report=True)
+    assert rendered.reports[0].marks[0].omissions == ()
+    assert "(empty)" in texts(rendered.output)
+    assert "3 points on the map." in rendered.output
+    plain = hg.Chart(cities, fields=[hg.FieldDisplay(match="city", missing="(empty)")], legend=True)
+    report = plain.geopoint("lon", "lat", series="city").to_svg(report=True)
+    assert report.reports[0].marks[0].omissions == (
+        hg.Omission("missing-category", "row", 1, "city"),
+    )
+    assert "(empty)" not in texts(report.output)
+
+
 def test_legend_targets_name_rows_missing_a_value_by_none():
     target = hg.LegendTarget(mark="p", field="zone", values=[None, "a"])
     assert target._spec() == {"mark": "p", "field": "zone", "values": [None, "a"]}
