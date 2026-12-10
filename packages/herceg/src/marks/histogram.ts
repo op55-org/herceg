@@ -80,6 +80,7 @@ import {
 import { isRowView, type MarkRows, rowAt, rowCount, rowsOf } from "./rows.ts";
 import type { CountedParts } from "./selected-counts.ts";
 import type { Series } from "./series.ts";
+import { stackInspection } from "./stack-offset.ts";
 import { countedBytes, SUMMARY_BUDGET } from "./summary-budget.ts";
 import { type Followed, Following } from "./summary-following.ts";
 import { inNoPanel } from "./summary-losses.ts";
@@ -268,6 +269,7 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
   readonly view: RowView | undefined;
   readonly identity: MarkSources;
   readonly tooltip: "x" | "y";
+  readonly formatInspection?: typeof stackInspection;
   readonly summarizes = "counts";
   readonly inNoPanel = inNoPanel;
   readonly zero: "x" | "y";
@@ -321,6 +323,7 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     this.#horizontal = spec.y !== undefined;
     this.#field = (spec.y ?? spec.x)!;
     this.tooltip = this.#horizontal ? "y" : "x";
+    if (spec.stack === "fill") this.formatInspection = stackInspection;
     this.zero = this.#horizontal ? "x" : "y";
     requireField(table, this.#field, NUMERIC, `histogram ${this.tooltip}`);
     if (spec.series !== undefined) requireField(table, spec.series, CATEGORY, "histogram series");

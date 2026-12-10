@@ -656,7 +656,7 @@ describe("tooltips", () => {
     expect(tip(points.model, 2, 2)).toBe("2, When Jan 19, 2026, 1:00 AM");
   });
 
-  it("write values on a named scale in its axis guide's format, below the field's own", () => {
+  it("write values on a named scale in the field's format or the default, never its axis guide's", () => {
     const data = requests();
     const on = (displays: FieldDisplays) =>
       build({
@@ -675,7 +675,7 @@ describe("tooltips", () => {
     const missingOnly = on({ latency: { missing: "none" } });
     const p = missingOnly.inspectorOf(missingOnly.panels()[0]!.key)!;
     const s = p.marks[0]!.series[0]!;
-    expect(s.write!(p.marks[0]!.formats!.y!)(2_400)).toBe("2400.0 axis");
+    expect(s.write!(p.marks[0]!.formats!.y!)(2_400)).toBe("2,400");
     const formatted = on({ latency: { format: { duration: "millisecond" } } });
     const q = formatted.inspectorOf(formatted.panels()[0]!.key)!;
     expect(q.marks[0]!.series[0]!.write!(q.marks[0]!.formats!.y!)(2_400)).toBe("2s 400ms");
@@ -1096,8 +1096,10 @@ describe("the text alternative", () => {
       fields: { at: { mappings: [{ value: start, text: "start" }] } },
       marks: [line(data, { x: "t", y: "at" })],
     });
+    // As the tooltip writes them: to the time axis' resolution.
+    expect(tip(model, 1, start + HOUR)).toBe("Jan 19, 2026, 01:00:00");
     expect(describeChart(model)).toContain(
-      "from start to Jan 19, 2026, 1:00 AM, last Jan 19, 2026, 1:00 AM",
+      "from start to Jan 19, 2026, 01:00:00, last Jan 19, 2026, 01:00:00",
     );
   });
 

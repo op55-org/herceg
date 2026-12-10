@@ -38,6 +38,7 @@ import {
   Boxen,
   Candlestick,
   Chart,
+  type ChartProps,
   Contour,
   Custom,
   Dendrogram,
@@ -118,6 +119,37 @@ describe("<Chart>", () => {
     act(() => draw((value) => `${value}!`));
     await act(frame);
     expect(host.textContent).toContain("4!");
+  });
+
+  it("writes values with the axis' tooltipFormat or the field's format, ticks with its format", async () => {
+    const sales = table({ g: ["A", "B"], v: [48_210.4567, 1_234.5] });
+    const compact = { notation: "compact", maximumFractionDigits: 1 } as const;
+    let chart: HercegChart | null = null;
+    const draw = (props: Pick<ChartProps, "y" | "fields">) =>
+      root.render(
+        <Chart
+          ref={(value) => {
+            chart = value;
+          }}
+          renderer="svg"
+          locale="en-US"
+          {...props}
+        >
+          <Bar data={sales} x="g" y="v" />
+        </Chart>,
+      );
+    const value = () => chart!.formatValue(48_210.4567, { axis: "y" });
+    act(() => draw({ y: { format: compact } }));
+    await act(() => chart!.loading);
+    expect(host.textContent).toContain("40K");
+    expect(value()).toBe("48,210.46");
+    act(() => draw({ y: { format: compact, tooltipFormat: {} } }));
+    await act(frame);
+    expect(value()).toBe("48,210.457");
+    act(() => draw({ y: { format: compact }, fields: { v: { format: { number: ",.1f" } } } }));
+    await act(() => chart!.loading);
+    expect(value()).toBe("48,210.5");
+    expect(host.textContent).toContain("40K");
   });
 
   it("takes field displays, comparing the tables their rules match by identity", async () => {

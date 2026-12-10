@@ -190,6 +190,17 @@ describe("3D charts", () => {
     chart.destroy();
   });
 
+  it("read points' values in their axes' tooltipFormat, never in their tick format", async () => {
+    const chart = await mount({
+      x: { format: { style: "percent" } },
+      z: { tooltipFormat: { minimumFractionDigits: 1 } },
+    });
+    chart.root.focus();
+    key(chart, "ArrowRight");
+    expect(chart.root.querySelector("[aria-live]")!.textContent).toBe("Points. a: x 0, y 3, z 0.0");
+    chart.destroy();
+  });
+
   it("have buttons that turn, zoom, and reset the view", async () => {
     const chart = await mount();
     const buttons = [...chart.root.querySelectorAll<HTMLButtonElement>("[role=toolbar] button")];

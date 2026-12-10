@@ -682,6 +682,31 @@ createChart(element, {
   renderTooltip: ({ points }) => `${points[0]?.text ?? ""} ms`,
 });
 
+// Formats: what a value is on its field, how the axis shortens it on the axis
+const revenues = table({ region: ["A", "B"], revenue: [48_210.4567, 1_234.5] });
+createChart(element, {
+  fields: { revenue: { format: { style: "currency", currency: "USD" } } },
+  y: { format: { style: "currency", currency: "USD", notation: "compact" } },
+  marks: [bar(revenues, { x: "region", y: "revenue" })],
+});
+const compact = { notation: "compact", maximumFractionDigits: 1 } as const;
+createChart(element, {
+  y: { format: compact, tooltipFormat: {} },
+  marks: [bar(revenues, { x: "region", y: "revenue" })],
+});
+const timed = table({ time: time(daily), latency: daily, bytes: daily });
+createChart(element, {
+  fields: { latency: { format: { duration: "millisecond" } } },
+  y: { tooltipFormat: { duration: "millisecond", maxUnits: 3 } },
+  marks: [
+    line(timed, {
+      x: "time",
+      y: "latency",
+      tooltip: { fields: [{ field: "bytes", format: { binary: "B" } }] },
+    }),
+  ],
+});
+
 // Export of a mounted chart
 async function exportChart() {
   chart.toSVG();

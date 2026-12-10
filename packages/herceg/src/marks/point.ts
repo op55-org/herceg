@@ -4,7 +4,6 @@ import { pointDrawing } from "../draw/point.ts";
 import { SYMBOLS, type SymbolName, symbolPath, symbolReach } from "../draw/symbols.ts";
 import type { ChartFields, ShownField } from "../fields/chart.ts";
 import type { DisplayTones } from "../fields/colors.ts";
-import { formatNumber } from "../format/format.ts";
 import { GridIndex } from "../lod/grid-index.ts";
 import type { Breaks } from "../lod/m4.ts";
 import { clearDomain } from "../model/clearance.ts";
@@ -1085,7 +1084,7 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
   summarize(
     parts: readonly Series[],
     name: string,
-    { format, bands, locale, x: xScale, y: yScale }: SummaryContext,
+    { format, bands, x: xScale, y: yScale }: SummaryContext,
   ): string | undefined {
     const { x: bandX, y: bandY } = this.#banded;
     // Points of no encoded field are drawn wherever they are placed.
@@ -1135,15 +1134,12 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
     }
     if (points === 0) return `${name}: no data`;
     const count = `${points} point${points === 1 ? "" : "s"}`;
-    // Numbers read as the chart's sentence reads them, along category x as
-    // tooltips do; values of a field with a display as it writes them.
-    const value =
-      parts[0]?.write?.() ?? (bandX ? format.value : (v: number) => formatNumber(v, locale));
+    // Values as tooltips write them: their field's display over their axis'.
+    const value = parts[0]?.write?.(format.y) ?? format.y;
     if (!bandY)
       return `${name}: ${count}, from ${value(low)} to ${value(high)}, last ${value(last)}`;
     const among = `${count} in ${categories} ${categories === 1 ? "category" : "categories"}`;
-    const x =
-      parts[0]?.fields?.of(this.table, this.#fields.x)?.writer(undefined, format.x) ?? format.x;
+    const x = parts[0]?.fields?.of(this.table, this.#fields.x)?.over(format.x) ?? format.x;
     return bandX ? `${name}: ${among}` : `${name}: ${among}, x from ${x(low)} to ${x(high)}`;
   }
 

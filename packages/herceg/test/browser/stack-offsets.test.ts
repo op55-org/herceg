@@ -3,6 +3,8 @@ import { table } from "../../src/data/table.ts";
 import { createChart } from "../../src/dom/chart.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
+import { line } from "../../src/marks/line.ts";
+import { renderToSVG } from "../../src/render/static.ts";
 import { modelOf } from "./helpers.ts";
 
 let host: HTMLDivElement;
@@ -15,6 +17,51 @@ afterEach(() => host.remove());
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 for (const renderer of ["svg", "canvas"] as const) {
+  for (const field of [false, true]) {
+    it(`keeps a fill mark's writer separate from its axis and ordinary line on ${renderer}, ${field ? "field" : "default"} writing`, async () => {
+      const data = table({ t: [0, 1], a: [2, 2], b: [6, 6], v: [1, 2] });
+      const chart = createChart(host, {
+        renderer,
+        locale: "en-US",
+        fields: field ? { v: { format: { number: ".1f", suffix: " kg" } } } : undefined,
+        marks: [
+          bar(data, { x: "t", y: ["a", "b"], stack: "fill" }),
+          line(data, { x: "t", y: "v" }),
+        ],
+      });
+      for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+      chart.render();
+      expect(chart.formatValue(0.25, { axis: "y" })).toBe(field ? "0.3 kg" : "0.25");
+      const box = chart.root.getBoundingClientRect();
+      chart.root.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          clientX: box.left + chart.toPixel(1, { axis: "x" })!,
+          clientY: box.top + chart.toPixel(2, { axis: "y" })!,
+        }),
+      );
+      await frame();
+      await expect.poll(() => chart.root.textContent).toContain("25% share (2 raw)");
+      const tooltip = [...chart.root.children].find(
+        (child) => child instanceof HTMLDivElement && child.style.padding === "8px 10px",
+      )!;
+      expect(tooltip.lastElementChild!.textContent).toBe(`v${field ? "2.0 kg" : "2"}`);
+      chart.root.focus();
+      chart.root.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      await expect
+        .poll(() => chart.root.querySelector("[aria-live]")!.textContent)
+        .toContain("25% share (2 raw)");
+      for (const entry of chart.getLegend().filter((entry) => entry.label !== "v"))
+        chart.setVisibility(entry.key, false);
+      chart.render();
+      expect(chart.formatValue(0.25, { axis: "y" })).toBe(field ? "0.3 kg" : "0.25");
+      expect(renderToSVG(chart, { tooltip: "title" })).toContain(
+        `v: ${field ? "2.0 kg" : "2"}</title>`,
+      );
+      chart.destroy();
+    });
+  }
+
   for (const horizontal of [false, true]) {
     it(`reads fill shares and raw values through pointer and keys on ${renderer} along ${horizontal ? "y" : "x"}`, async () => {
       const data = table({ t: [0, 1, 2], a: [2, 4, 3], b: [6, 4, 5] });
@@ -24,7 +71,10 @@ for (const renderer of ["svg", "canvas"] as const) {
       const chart = createChart(host, {
         marks: [mark],
         renderer,
-        [horizontal ? "x" : "y"]: { format: { style: "percent" } },
+        // Normalized shares read as percents by default, independently of tick writing.
+        [horizontal ? "x" : "y"]: {
+          format: { style: "percent" },
+        },
       });
       const x = chart.toPixel(horizontal ? 0.25 : 0, { axis: "x" })!;
       const y = chart.toPixel(horizontal ? 0 : 0.25, { axis: "y" })!;
@@ -38,10 +88,11 @@ for (const renderer of ["svg", "canvas"] as const) {
       );
       await frame();
       expect(chart.root.textContent).toContain("25% share (2 raw)");
+      expect(chart.formatValue(0.25, { axis: horizontal ? "x" : "y" })).toBe("0.25");
       chart.root.focus();
       chart.root.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
       await frame();
-      expect(chart.root.querySelector("[aria-live]")!.textContent).toContain("raw");
+      expect(chart.root.querySelector("[aria-live]")!.textContent).toContain("25% share (2 raw)");
       chart.setVisibility(chart.getLegend()[0]!.key, false);
       chart.render();
       const s = modelOf(chart).series()[1]!;
@@ -119,7 +170,10 @@ for (const renderer of ["svg", "canvas"] as const) {
       const chart = createChart(host, {
         renderer,
         marks: [mark],
-        [horizontal ? "x" : "y"]: { format: { style: "percent" } },
+        // Normalized shares read as percents by default, independently of tick writing.
+        [horizontal ? "x" : "y"]: {
+          format: { style: "percent" },
+        },
       });
       const x = chart.toPixel(horizontal ? 0.125 : 0, { axis: "x" })!;
       const y = chart.toPixel(horizontal ? 0 : 0.125, { axis: "y" })!;
@@ -133,6 +187,7 @@ for (const renderer of ["svg", "canvas"] as const) {
       );
       await frame();
       expect(chart.root.textContent).toContain("25% share (2 raw)");
+      expect(chart.formatValue(0.25, { axis: horizontal ? "x" : "y" })).toBe("0.25");
       expect(chart.root.textContent).toContain("75% share (6 raw)");
       chart.root.focus();
       chart.root.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));

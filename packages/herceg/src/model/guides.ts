@@ -326,7 +326,7 @@ export interface OwnScales {
     start?: number,
   ): AxisPlan | undefined;
   /** How tooltips write the values `mark` places on these scales over panel `i`'s `plot`, by direction. */
-  formats(mark: Mark, i: number, plot: Rect): { x?: Formatter; y?: Formatter };
+  formats(mark: Mark, i: number, plot: Rect, numbers: Formatter): { x?: Formatter; y?: Formatter };
 }
 
 /** A legend measured, with where it goes and its track's key. */

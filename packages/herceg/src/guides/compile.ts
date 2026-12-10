@@ -275,9 +275,12 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
     }
     const { ticks, format, tooltipFormat } = spec;
     const plannedFormat = planned(format);
-    const plannedValue = planned(tooltipFormat) || (tooltipFormat === undefined && plannedFormat);
-    // With field displays, the axis' own tooltipFormat is marked as its own.
-    const owned = fields !== undefined && asked.spec?.tooltipFormat !== undefined;
+    // The axis' format writes its tick labels alone; values take its tooltipFormat.
+    const plannedValue = planned(tooltipFormat);
+    // With field displays, distinguish an explicit format from a field's
+    // default, which cannot write a mark's values in computed units.
+    const displayed = fields !== undefined && tooltipFormat !== undefined;
+    const owned = asked.spec?.tooltipFormat !== undefined;
     // A label policy of its own has the compiler write the axis' labels too.
     const policy = context.type === "band" ? undefined : policyOf(scale);
     // Padding given replaces the room marks ask for.
@@ -304,7 +307,14 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
       [tooltipFormat, "tooltipFormat"],
     ] as const)
       if (shown && !planned(shown)) intlOptions(shown as object, at(shown, name));
-    if (!plannedTicks && !plannedFormat && !plannedValue && !owned && !policy && ticks === count)
+    if (
+      !plannedTicks &&
+      !plannedFormat &&
+      !plannedValue &&
+      !displayed &&
+      !policy &&
+      ticks === count
+    )
       return padding ? { ...context, padding } : context;
     // Category axes label every category that fits, and write them as they are.
     if (context.type === "band" && (plannedTicks || plannedFormat))
@@ -332,15 +342,13 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
         if (planned.labels.some((label) => label.includes("\n"))) lined.add(scale);
         return planned;
       });
-    const shown = tooltipFormat ?? format;
     const written =
-      plannedValue || owned
-        ? writer(kit, shown, context, scale, at(shown, tooltipFormat ? "tooltipFormat" : "format"))
-            ?.value
+      plannedValue || displayed
+        ? writer(kit, tooltipFormat, context, scale, at(tooltipFormat, "tooltipFormat"))?.value
         : undefined;
     const formatValue =
-      owned && written
-        ? Object.assign((value: number) => written(value), { own: true as const })
+      displayed && written
+        ? Object.assign((value: number) => written(value), { own: owned })
         : written;
     const { ticks: _, ...rest } = spec;
     return {

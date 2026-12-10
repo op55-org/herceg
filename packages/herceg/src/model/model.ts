@@ -3564,7 +3564,9 @@ export class ChartModel {
                   frame: frameOf(entry.mark),
                 }),
                 ...(ownScales &&
-                  entry.mark.bound && { formats: ownScales.formats(entry.mark, i, plot) }),
+                  entry.mark.bound && {
+                    formats: ownScales.formats(entry.mark, i, plot, formatNumbers),
+                  }),
               },
             ],
       );
@@ -4324,16 +4326,16 @@ export class ChartModel {
   }
 
   /**
-   * How the last scene formats x values and a mark's y values (without a
-   * mark, the left axis'), as tooltips do.
+   * How the last scene formats a mark's x and y values (without a mark,
+   * the x and left axes'), as tooltips do.
    */
   formatsOf(mark?: Mark, panel?: string): AxisFormat {
     const view = this.#viewOf(mark, panel);
     const last = view?.inspector;
     const fallback = (value: number) => formatNumber(value, this.#config.locale);
     return {
-      x: last?.formatX ?? fallback,
-      y: last?.axisOf(mark).formatY ?? fallback,
+      x: last?.formatOf(mark, "x") ?? fallback,
+      y: last?.formatOf(mark, "y") ?? fallback,
       value: last?.formatValue ?? fallback,
       content: mark && this.#featured?.of(mark)?.content,
       bands: this.#bands,

@@ -42,6 +42,19 @@ release may change.
   label placed before it, rather than moved inside its bar, in a
   navigator's strip as in its panel. Every label still shows by default,
   and a panel where every label shows places nothing.
+- An axis' `format` writes its tick labels alone: a compact axis no longer
+  shortens tooltips. Tooltips, the keyboard, crosshair labels,
+  `chart.formatValue`, the text alternative, and SVG titles write a value
+  in the axis' `tooltipFormat` (a named scale's `scales.name.tooltipFormat`),
+  else its field's format, else Herceg's default; 3D charts' readings
+  alike, which now read their fields' displays too. The text
+  alternative's series ranges follow the same rule.
+  Where an axis' `format` said what its values are (a percent, a currency,
+  a unit), give that format to the field (`fields`), or to the axis'
+  `tooltipFormat` where values have no field (Python
+  `hg.AxisOptions(tooltip_format=...)`, `hg.Scale(tooltip_format=...)`).
+  A normalized stack's shares read as percents unless the axis gives a
+  `tooltipFormat`; the text alternative describes their raw values.
 
 ## 0.1.0
 

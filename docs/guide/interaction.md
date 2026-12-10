@@ -357,8 +357,9 @@ The tooltip shows what is at the pointer or keyboard cursor: a heading,
 the position (the x value, or y, or what an item's values measure) unless
 the chart or a mark says otherwise ([Headings](#headings)), then a row per
 series or item,
-written as the axis' `format` writes it, or as the series' value field's
-[display](fields.md#charts) does. It stands beside the pointer, or beside
+each value written as its field is ([How inspected values are
+written](axes-and-legends.md#how-inspected-values-are-written)): never in
+the axis' `format`, which writes tick labels alone. It stands beside the pointer, or beside
 the keyboard cursor's point, ringed, with the cursor's series in bold;
 where that point is out of view, and in charts following a cursor through
 [sync](#sync), at the plot's middle.
@@ -369,7 +370,7 @@ where that point is out of view, and in charts following a cursor through
 | `tooltip.axisLabels` | Labels the crosshair on the axes. |
 | `tooltip.pin` | `"click"`: a click or Enter pins the tooltip ([Pinned tooltips](#pinned-tooltips)). |
 | `tooltip.heading` | `false`: no heading row in any of the chart's tooltips ([Headings](#headings)). |
-| axis `tooltipFormat` | How tooltips, the keyboard, and crosshair labels write values, without changing ticks. |
+| axis `tooltipFormat` | How tooltips, the keyboard, and crosshair labels write values, over the value field's format; ticks keep the axis' `format`. |
 | mark `tooltip: { fields }` | More of the row: field names, or `{ field, label?, format? }`. |
 | mark `tooltip: { content }` | Each point's row as one line of parts, in place of its name and value ([Content](#content)). |
 | mark `tooltip: { heading }` | Parts heading a tooltip that shows one of the mark's points alone ([Headings](#headings)). |
@@ -557,7 +558,7 @@ chart.line(x="time", y="revenue", series="region", tooltip=hg.Tooltip(
   `tooltipFormat`, else the value field's display's format, else as the
   axis writes values (a normalized stack's, as its raw values are, over the
   chart's numbers). Where the mark's value fields' displays differ
-  (`y: ["revenue", "units"]`), by the axis' alone. A display's mappings name
+  (`y: ["revenue", "units"]`), as the axis writes values. A display's mappings name
   single values and do not write a sum. `format` replaces all of it; a time
   format is refused (`totals are numbers; give a number format`). A
   sum of zeros writes 0, and a sum too large for a number shows no row.

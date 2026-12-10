@@ -63,6 +63,7 @@ import {
   type Layer3D,
   PerChart,
   type Placed3D,
+  valueWriters,
 } from "./plot3d.ts";
 import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
 
@@ -387,6 +388,7 @@ export class Line3DMark implements Layer3D {
       spec.series === undefined
         ? undefined
         : frame.features?.fields?.items(table).value(spec.series);
+    const write = valueWriters(frame, table, this.#fields);
     const item = (index: number): LayoutItem => {
       const i = readable[index]!;
       const row = rows[i]!;
@@ -395,7 +397,7 @@ export class Line3DMark implements Layer3D {
       const data: Record<string, number | string> = {};
       const parts = this.#fields.map((field, k) => {
         data[field] = values[k]!;
-        return `${axes[k]!.title || axes[k]!.name} ${axes[k]!.format(values[k]!)}`;
+        return `${axes[k]!.title || axes[k]!.name} ${write[k]!(values[k]!)}`;
       });
       if (spec.series !== undefined) data[spec.series] = groups[g]!.label;
       this.#screen(frame, paths, i, out);

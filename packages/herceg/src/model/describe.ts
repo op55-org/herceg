@@ -1,4 +1,4 @@
-import { formatNumber } from "../format/format.ts";
+import type { Formatter } from "../format/format.ts";
 import { isLayoutMark } from "../marks/layout-mark.ts";
 import type { Mark } from "../marks/mark.ts";
 import type { Series } from "../marks/series.ts";
@@ -8,12 +8,7 @@ import type { SeriesFacts } from "./omissions.ts";
 const MAX_SERIES = 20;
 
 /** A series' points, range, and last value, over its parts in every panel, as its mark represents them. */
-function summarize(
-  facts: SeriesFacts | undefined,
-  name: string,
-  locale: string | undefined,
-  f = (v: number) => formatNumber(v, locale),
-): string {
+function summarize(facts: SeriesFacts | undefined, name: string, f: Formatter): string {
   if (!facts || facts.lastRow < 0) return `${name}: no data`;
   const { count, min, max, last } = facts;
   return `${name}: ${count} ${count === 1 ? "point" : "points"}, from ${f(min)} to ${f(max)}, last ${f(last)}`;
@@ -67,15 +62,22 @@ export function describeChart(model: ChartModel): string {
       const drawn = model.parts(s).map((part) => part.features?.shown?.(part) ?? part);
       const mark = model.markOf(s);
       const scales = mark && model.scalesOf(mark);
+      const format = model.formatsOf(mark);
+      // Computed units' inspectors write shares; descriptions read raw data.
+      const along = mark?.formatInspection
+        ? format.value
+        : mark?.tooltip === "y"
+          ? format.x
+          : format.y;
       const sentence =
         mark?.summarize?.(drawn, name(s), {
-          format: model.formatsOf(mark),
+          format,
           locale: config.locale,
           x: scales?.x,
           y: scales?.y,
           bands: model.bands,
           facts: model.factsOf(s),
-        }) ?? summarize(model.factsOf(s), name(s), config.locale, s.write?.());
+        }) ?? summarize(model.factsOf(s), name(s), s.write?.(along) ?? along);
       parts.push(`${sentence}.`);
       // A value field's description follows its first series (parts without text are left out).
       if (!parts.includes(s.about)) parts.push(s.about);

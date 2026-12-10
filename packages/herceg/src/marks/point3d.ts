@@ -68,6 +68,7 @@ import {
   type Layer3D,
   PerChart,
   type Placed3D,
+  valueWriters,
 } from "./plot3d.ts";
 import { type MarkRows, positiveExtentAt, rowsOf } from "./rows.ts";
 import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
@@ -459,11 +460,12 @@ export class Point3DMark implements Layer3D {
     const [nameText, groupText] = [spec.labelField, spec.series].map((field) =>
       field === undefined ? undefined : fieldText?.value(field),
     );
+    const write = valueWriters(frame, table, this.#fields);
     const item = (i: number): LayoutItem => {
       const row = rows[i]!;
       const values = [xs![row]!, ys![row]!, zs![row]!];
       const parts = values.map(
-        (value, k) => `${axes[k]!.title || axes[k]!.name} ${axes[k]!.format(value)}`,
+        (value, k) => `${axes[k]!.title || axes[k]!.name} ${write[k]!(value)}`,
       );
       const data: Record<string, number | string> = {};
       this.#fields.forEach((field, k) => {

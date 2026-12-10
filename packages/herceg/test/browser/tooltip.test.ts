@@ -2,6 +2,7 @@
 // of the application's own (`renderTooltip`) in its box.
 import "./interactive.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import { line } from "../../src/marks/line.ts";
@@ -76,6 +77,33 @@ describe("the tooltip", () => {
     key(chart, "ArrowRight");
     expect(chart.root.querySelector("[aria-live]")!.textContent).toBe(
       "p99: 210 ms at 0, Requests: 9,800",
+    );
+  });
+
+  it("writes values as Herceg does, not as the axes shorten their ticks", async () => {
+    const start = Date.UTC(2026, 0, 19);
+    const hour = 3_600_000;
+    const chart = await mount({
+      timeZone: "UTC",
+      marks: [
+        line(
+          table({ t: time([start, start + hour, start + 2 * hour]), v: [210, 48_210.4567, 12] }),
+          {
+            x: "t",
+            y: "v",
+          },
+        ),
+      ],
+      x: { format: { time: "%b" } },
+      y: { format: { notation: "compact" } },
+    });
+    hover(chart, start + hour);
+    expect(rows(chart)).toEqual(["Jan 19, 2026, 01:00:00", "v48,210.46"]);
+    expect(chart.formatValue(48_210.4567, { axis: "y" })).toBe("48,210.46");
+    key(chart, "ArrowRight");
+    key(chart, "ArrowRight");
+    expect(chart.root.querySelector("[aria-live]")!.textContent).toBe(
+      "48,210.46 at Jan 19, 2026, 01:00:00",
     );
   });
 

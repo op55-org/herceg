@@ -76,8 +76,9 @@ export function ownScales(
     }
   });
   if (own.size === 0) return undefined;
-  // Values are written as the scale's axis writes them, as the axes x and y
-  // have their home axis' format, unless the scale gives a tooltipFormat.
+  // The scale's ticks are written in its axis' format, as the axes x and y
+  // have their home axis'; its values in its tooltipFormat, else the format
+  // its fields agree on, else the default.
   const specOf = (name: string, spec: ScaleSpec): AxisOptions => {
     const axis = config.guides?.find(
       (guide): guide is AxisGuideOptions =>
@@ -233,7 +234,6 @@ export function ownScales(
           }) ?? fitted
         );
       };
-      const numbers = (value: number) => kit.formatNumber(value, locale);
       const scales: OwnScales = {
         groupOf: (name) => domains.get(name)?.of,
         set: [...own].flatMap(([name, spec]) => (spec.domain ? [name] : [])),
@@ -254,7 +254,7 @@ export function ownScales(
           const [fitted, lone] = instance(name, i);
           return kit.planAxis(context, shows, range, count, lone ?? fitted);
         },
-        formats(mark, i, plot) {
+        formats(mark, i, plot, numbers) {
           const formats: { x?: Formatter; y?: Formatter } = {};
           for (const axis of ["x", "y"] as const) {
             const bound = mark.bound?.[axis];

@@ -447,13 +447,14 @@ describe("label formats", () => {
     expect(ticks.map((t) => t.label).filter(Boolean)).toEqual(["Sep 28", "Sep 29", "Sep 30"]);
   });
 
-  it("writes tooltips' values with the axis' pattern, or its tooltip format", () => {
+  it("writes tooltips' values with the axis' tooltip format, never its tick format", () => {
     const data = table({ x: [0, 1, 2], v: [0.1234, 0.5, 0.9] });
     const axis = build({
       marks: [line(data, { x: "x", y: "v" })],
       y: { format: { number: ".0%" } },
     });
-    expect(axis.model.formatsOf().y(0.1234)).toBe("12%");
+    expect(labels(axis.scene, "left")).toContain("20%");
+    expect(axis.model.formatsOf().y(0.1234)).toBe("0.123");
     const own = build({
       marks: [line(data, { x: "x", y: "v" })],
       y: { format: { number: ".0%" }, tooltipFormat: { number: ".2%" } },

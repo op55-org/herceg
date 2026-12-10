@@ -404,7 +404,7 @@ The y axis writes "1s 500ms", the legend and tooltips name the series
 
 | Surface | What it reads |
 | --- | --- |
-| Number axes | The format of the fields on the axis, where they agree: ticks, crosshair labels, tooltip headers, `chart.formatValue`. |
+| Number axes | The format of the fields on the axis, where they agree: ticks, and values (crosshair labels, tooltip headers, `chart.formatValue`). |
 | Time axes | The format of the fields on the axis for values; ticks keep their calendar labels, the first written whole ([Time labels](axes-and-legends.md#time-labels)). |
 | Category axes | Each category's mapped text, where the fields on the axis agree on their mappings, however `labels` lays them out (every band, with `overlap` or `rotation`); bands of numbers or times (a heatmap's `xBanded`) written from their values in the format and mappings their fields agree on. |
 | Facets | Headers and panels' names in descriptions and announcements: each facet value's mapped text, where the displays of the field's tables agree. |
@@ -417,16 +417,16 @@ The y axis writes "1s 500ms", the legend and tooltips name the series
 | Text alternative | Series' names, their values, and a value field's `description`, once, after its first series; annotations placed on a category axis (text, rules, regions) name their places as the axis writes them. |
 
 From lowest to highest, a value is written by Herceg's default, then
-`fields`, then the surface's own option: an axis' `format` and
-`tooltipFormat`, a tooltip field's `label` and `format`, a label part's
+`fields`, then the surface's own option: an axis' `format` (its ticks)
+and `tooltipFormat` (its values), a tooltip field's `label` and `format`, a label part's
 `format`, a mark's `label`, a gauge's `min`, `max`, `label`, and `format`,
 and a mark's `colorDomain`. Where an axis' formats and its fields meet:
 
 | Surface | Format, the first that applies |
 | --- | --- |
 | Tick labels | the axis' `format`; the format its fields agree on (number axes); the default |
-| Crosshair labels, tooltip headers, `chart.formatValue` | the axis' `tooltipFormat`; its `format`; the format its fields agree on; the default |
-| A series' value in a tooltip | the axis' `tooltipFormat`; the value field's format; the axis' `format`; the default |
+| Crosshair labels, tooltip headers, `chart.formatValue` | the axis' `tooltipFormat`; the format its fields agree on; the default |
+| A series' value in a tooltip | the axis' `tooltipFormat`; the value field's format; the default |
 | A tooltip field | the field's own `format`; its display's; for times on a time x axis, the x axis' values' format; the default |
 
 A mark in every subplot (`panel: "*"`) takes the `tooltipFormat` of the
@@ -457,12 +457,15 @@ The fields marks place on a position scale agree when they have the same
 format (number axes) or the same mappings and missing text (category
 axes); then the axis writes through them. Where they disagree (latency in
 milliseconds and memory in bytes on one y axis), the axis writes as it does
-without displays, and its own `format` is the way to choose.
+without displays: its own `format` chooses its ticks, and its
+`tooltipFormat` its values; each series' value is still written by its own
+field.
 
 Agreement is per scale name, over the whole chart: facets draw the same
 fields in every panel, so every panel's axis writes their format; subplots
 placing fields that disagree on `y` write the default on every subplot's y
-axis, even one whose own fields agree. Give such an axis its `format`.
+axis, even one whose own fields agree. Give such an axis its `format`, and
+its `tooltipFormat` for its values.
 
 Axis titles take parts: text and `{ label }`, a field's label (its name
 without one).

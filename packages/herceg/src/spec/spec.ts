@@ -779,13 +779,18 @@ export interface AxisSpec {
   grid?: boolean | GridLinesSpec;
   /** Which ticks it draws: about how many (a number), one `every` so often, or exactly `values`. */
   ticks?: TicksSpec;
-  /** How tick labels are written: Intl options, or a pattern (`{ number: ",.2f" }`, `{ time: "%H:%M" }`). */
+  /**
+   * How tick labels, and nothing else, are written: Intl options, or a
+   * pattern (`{ number: ",.2f" }`, `{ time: "%H:%M" }`). What a value is
+   * (a percent, a currency) belongs to its field's format (`fields`).
+   */
   format?: FormatSpec;
   /**
-   * How tooltips, the keyboard's announcements, and crosshair labels write
-   * one value of the axis, such as `{ weekday: "short", month: "short",
-   * day: "numeric" }` or `{ time: "%a %H:%M" }`, leaving tick labels as
-   * they are: as `format` takes them; `format` by default.
+   * How tooltips, the keyboard's announcements, crosshair labels, and SVG
+   * titles write one value of the axis, such as `{ weekday: "short",
+   * month: "short", day: "numeric" }` or `{ time: "%a %H:%M" }`, over the
+   * value field's format: as `format` takes them. Without it, the value
+   * field's format, else Herceg's default; `{}` is Intl's defaults.
    */
   tooltipFormat?: FormatSpec;
   /** Draw the axis. Default true. @default true */
@@ -1632,8 +1637,8 @@ export interface MarkTooltipSpec {
 /**
  * A row closing a reading's points of a mark (`tooltip.total`): their sum,
  * under `label` ("Total" by default), written as the points' values are
- * (their value fields' display and the axis' `tooltipFormat`; the axis'
- * format alone where the mark's value fields' displays differ), or in
+ * (the axis' `tooltipFormat` over their value fields' display; as the axis
+ * writes values where the mark's value fields' displays differ), or in
  * `format`, a number format.
  */
 export type TooltipTotalSpec = true | { label?: string; format?: NumberFormatSpec };

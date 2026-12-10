@@ -250,10 +250,11 @@ describe("tooltip totals", () => {
       const model = build({ marks: [make()] });
       expect(readAt(model, start)!.totals![0]).toMatchObject({ value: 250, text: "250" });
     }
-    // Shares on the axis, the raw values summed and written as raw values are.
+    // Shares on the axis, written as its values are; the raw values summed
+    // and written as raw values are.
     for (const stack of ["fill", { offset: "fill" }] as const) {
       const model = build({
-        y: { format: { number: ".0%" } },
+        y: { format: { number: ".0%" }, tooltipFormat: { number: ".0%" } },
         marks: [
           area(layers(), { x: "day", y: "revenue", series: "region", stack, tooltip: total }),
         ],

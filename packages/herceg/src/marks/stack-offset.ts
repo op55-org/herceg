@@ -1,6 +1,9 @@
 import type { NumericArray } from "../data/column.ts";
+import { type Formatter, formatNumber } from "../format/format.ts";
+import type { DrawnScene, InspectedMark } from "../model/inspect.ts";
 import type { AreaStack, StackOrder } from "../spec/spec.ts";
-import type { AxisFormat } from "./mark.ts";
+import type { AxisFormat, Mark } from "./mark.ts";
+import { offAxis } from "./row-bindings.ts";
 import type { Series } from "./series.ts";
 
 export function stackError(stack: unknown, area: boolean): string | undefined {
@@ -190,13 +193,31 @@ export function offsetLayers(
   return layers;
 }
 
+/** Fill shares use their own percent fallback, below an explicit tooltipFormat. */
+export function stackInspection(this: Mark, scene: DrawnScene, entry: InspectedMark): void {
+  const axis = this.tooltip === "y" ? "x" : "y";
+  const { locale } = scene.frame;
+  const percent = (value: number) => formatNumber(value, locale, true);
+  const write: Formatter & { readonly own?: boolean } = offAxis(this.bound, axis)
+    ? (entry.formats?.[axis] ?? scene.formatValue)
+    : axis === "x"
+      ? scene.formatX
+      : (scene.right?.marks.has(this) ? scene.right : scene).formatY;
+  // Normalization changes units: a field's inherited writing cannot write
+  // shares. Keep explicit overrides (including {}) and other marks' writers.
+  entry.formats = {
+    ...entry.formats,
+    [axis]: write === scene.formatValue || write.own === false ? percent : write,
+  };
+}
+
 export function stackPointText(
   s: Series,
   row: number,
   along: "x" | "y",
   format: AxisFormat,
 ): string {
-  // Values as their field's display writes them; shares as the axis does.
+  // Raw values as their field writes them; shares as this mark writes them.
   const raw = (s.write?.(format.value) ?? format.value)(s.values[row]!);
   return `${format[along === "x" ? "y" : "x"](stackShare(s, row))} share (${raw} raw)`;
 }

@@ -353,7 +353,11 @@ export interface ScaleSpec {
   padding?: ScalePadding;
   /** Which panels share one instance of the scale. */
   scope?: ScaleScope;
-  /** How tooltips, the keyboard, and crosshair labels write one value; the axis' format by default. */
+  /**
+   * How tooltips, the keyboard, and crosshair labels write one value, over
+   * the value field's format; without it, the value field's format, else
+   * Herceg's default (its axis' `format` writes tick labels alone).
+   */
   tooltipFormat?: FormatSpec;
 }
 

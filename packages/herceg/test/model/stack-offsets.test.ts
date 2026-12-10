@@ -48,7 +48,7 @@ describe("normalized and stream stacks", () => {
       expect((horizontal ? xScale(model) : yScale(model))!.domain).toEqual([0, 1]);
       expect(positionOf(model, model.series()[0]!.key, 0)!.points[0]).toMatchObject({
         value: 2,
-        text: "0.25 share (2 raw)",
+        text: "25% share (2 raw)",
       });
       model.hidden.add(model.series()[0]!.key);
       model.scene(estimateText);
@@ -80,7 +80,7 @@ describe("normalized and stream stacks", () => {
       ).toContain("20%");
       expect(positionOf(model, model.series()[0]!.key, 0)!.points[0]).toMatchObject({
         value: 2,
-        text: "0.2 share (2 raw)",
+        text: "20% share (2 raw)",
       });
       expect(renderToSVG({ width: 600, height: 350, marks: [mark] })).toContain("20%");
     });
@@ -260,7 +260,7 @@ describe("normalized and stream stacks", () => {
     expect(
       positionOf(tinyAfter, tinyAfter.series()[1]!.key, 0)!.points.find((p) => p.label === "b")!
         .text,
-    ).toContain("0.0000000000000001 share (1 raw)");
+    ).toContain("0.00000000000001% share (1 raw)");
     const huge = build({
       marks: [
         area(table({ t: [0, 1], a: [1e200, 2e200], b: [3e200, 2e200] }), {

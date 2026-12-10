@@ -67,10 +67,21 @@ describe("right y axis", () => {
         line(traffic, { x: "t", y: "latency" }),
         line(traffic, { x: "t", y: "requests", axis: "right" }),
       ],
-      yRight: { format: { notation: "compact" } },
+      yRight: { format: { notation: "compact" }, tooltipFormat: { notation: "compact" } },
     });
     const inspection = model.inspect(xScale(model)!.map(1), scene.panels[0]!.plot.y + 10)!;
     expect(inspection.points.map((p) => p.text)).toEqual(["18", "4.8K"]);
+    // The right axis' format writes its ticks alone.
+    const ticked = build({
+      marks: [
+        line(traffic, { x: "t", y: "latency" }),
+        line(traffic, { x: "t", y: "requests", axis: "right" }),
+      ],
+      yRight: { format: { notation: "compact" } },
+    });
+    expect(axis(ticked.scene, "right")!.ticks.map((t) => t.label)).toContain("4K");
+    const shown = ticked.model.inspect(xScale(ticked.model)!.map(1), scene.panels[0]!.plot.y + 10)!;
+    expect(shown.points.map((p) => p.text)).toEqual(["18", "4,800"]);
     expect(inspection.points[1]!.py).toBeCloseTo(yRightScale(model)!.map(4800), 3);
   });
 
@@ -230,8 +241,8 @@ describe("right y axis", () => {
         line(traffic, { x: "t", y: "requests", axis: "right" }),
         rule({ y: 5, axis: "right" }),
       ],
-      y: { title: "ms", format: { style: "currency", currency: "USD" } },
-      yRight: { format: { style: "unit", unit: "meter" } },
+      y: { title: "ms", tooltipFormat: { style: "currency", currency: "USD" } },
+      yRight: { tooltipFormat: { style: "unit", unit: "meter" } },
     });
     const text = describeChart(model);
     expect(text).toContain("Rule: y 5 m.");
@@ -300,8 +311,8 @@ describe("right y axis", () => {
     });
     const { model } = build({
       marks: [line(traffic, { x: "t", y: "latency" }), note],
-      y: { domain: [0, 50], format: { style: "currency", currency: "USD" } },
-      yRight: { domain: [0, 1000], format: { style: "unit", unit: "meter" } },
+      y: { domain: [0, 50], tooltipFormat: { style: "currency", currency: "USD" } },
+      yRight: { domain: [0, 1000], tooltipFormat: { style: "unit", unit: "meter" } },
     });
     setViewport(model, [1.5, 2]);
     const extents = vi.spyOn(note as TextMark, "yExtent");
@@ -328,7 +339,7 @@ describe("right y axis", () => {
         line(traffic, { x: "t", y: "latency" }),
         line(traffic, { x: "t", y: "requests", axis: "right" }),
       ],
-      yRight: { format: { notation: "compact" } },
+      yRight: { tooltipFormat: { notation: "compact" } },
     });
     const x = xScale(model)!;
     const right = yRightScale(model)!;
