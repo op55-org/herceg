@@ -1654,6 +1654,20 @@ describe("capabilities: legend toggle", () => {
     },
   );
 
+  it.each(cartesian.filter((c) => !c.noLegend))(
+    "$name keeps external entries when maxShare omits the legend",
+    (c) => {
+      const model = new ChartModel(
+        { marks: [c.make()], legend: { maxShare: 0.001 } },
+        undefined,
+        staticCompilers(),
+      );
+      model.setSize(600, 400, 1);
+      expect(legendOf(model.scene(estimateText))).toEqual([]);
+      expect(model.legendEntries().length).toBeGreaterThan(0);
+    },
+  );
+
   // Marks coloring by a number field show their color scale in a colorbar.
   const colored = [
     ...cartesian.filter((c) => c.kind === "raster" || c.kind === "polygons"),

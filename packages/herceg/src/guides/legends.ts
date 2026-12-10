@@ -103,10 +103,10 @@ export function plannedLegends(kit: GuideKit, config: ChartConfig): Planned | un
   const { legend } = config;
   const options = typeof legend === "object" ? legend : {};
   // Rooms are checked whether their legends show or not.
-  checkRoom(options, "chart legend");
+  checkLayout(options, "chart legend");
   const listed = (config.guides ?? []).flatMap((guide, i) => {
     if (guide.type !== "legend") return [];
-    checkRoom(guide, `chart guides[${i}]`);
+    checkLayout(guide, `chart guides[${i}]`, guide.panel);
     return guide.show === false ? [] : [{ guide, i }];
   });
   const colorbars = plannedColorbars(config.guides);
@@ -172,8 +172,24 @@ export function plannedLegends(kit: GuideKit, config: ChartConfig): Planned | un
   };
 }
 
-/** Refuses a legend's bad `room`, and any room on a legend inside a plot. */
-function checkRoom({ room, place }: LegendOptionsSpec, path: string): void {
+/** Refuses invalid or competing side allocation settings, even on a hidden legend. */
+function checkLayout(
+  { room, place, maxShare }: LegendOptionsSpec,
+  path: string,
+  panel?: string,
+): void {
+  if (maxShare !== undefined) {
+    if (typeof maxShare !== "number" || !Number.isFinite(maxShare) || maxShare <= 0 || maxShare > 1)
+      throw new Error(
+        `${path}.maxShare: expected a finite number greater than 0 and at most 1; give a share such as 1 / 3`,
+      );
+    if (room !== undefined)
+      throw new Error(`${path}.maxShare: cannot be combined with room; drop room or maxShare`);
+    if (panel !== undefined || (place && ("inside" in place || place.scope === "panel")))
+      throw new Error(
+        `${path}.maxShare: a limit applies to a legend beside the whole chart; drop maxShare, or place the legend beside the chart`,
+      );
+  }
   if (room !== undefined && place && "inside" in place)
     throw new Error(`${path}.room: a legend inside a plot takes no room; place it on a side`);
   roomOf(room, path);
@@ -746,7 +762,9 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
           plan.automatic &&
           !shown &&
           !sampled &&
-          !Object.keys(options).some((k) => k !== "place" && k !== "style" && k !== "room");
+          !Object.keys(options).some(
+            (k) => k !== "place" && k !== "style" && k !== "room" && k !== "maxShare",
+          );
         const measured = plain
           ? kit.measureLegends({ ...content, entries, parts, hidden }, text, flow(plan.place))
           : measureLegend(
@@ -774,7 +792,13 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
         const notes = notesOf(plan, measured);
         return {
           index: plan.index,
-          legend: { key: plan.key, place: plan.place, measured: inRoom(measured, plan), notes },
+          legend: {
+            key: plan.key,
+            place: plan.place,
+            measured: inRoom(measured, plan),
+            maxShare: options.maxShare,
+            notes,
+          },
         };
       })
       .concat(bars)

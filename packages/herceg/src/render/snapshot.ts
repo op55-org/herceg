@@ -187,7 +187,7 @@ function stateOf(
     chartClip: cutToChart(scene),
     legend: legends.flatMap((legend) =>
       legend.entries.map((item) => ({
-        id: entryId(legends, legend, item),
+        id: entryId(legend, item),
         key: item.key,
         label: item.label,
         targets: item.targets,

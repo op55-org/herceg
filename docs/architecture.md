@@ -193,6 +193,14 @@ formats, field displays, and expression trees; no functions or typed arrays.
 - **Contracts** keep the spec, the mark functions, the adapters, and
   Python in step ([Contributing](contributing.md#contracts)).
 
+Legends beside the whole chart may opt into `maxShare`: the existing full
+measurement, gap, and offset are compared with the chart's remaining height
+(top/bottom) or width (left/right) before adding the legend's track. Overflow
+drops drawing and track together without changing series visibility, external
+legend controls, or claims on the automatic legend's entries; equality fits.
+This policy adds no text measurement pass and excludes explicit `room`, panel
+scope, panels' and insets' own legends, and inside placement.
+
 ## Subsystems
 
 | Page | Covers |

@@ -12,6 +12,17 @@ release may change.
 
 ## Unreleased
 
+- Legends beside the whole chart accept opt-in `maxShare` (Python
+  `max_share`): omit their drawing and track when full depth, gap, and offset
+  exceed that share of the chart's remaining height or width before their
+  track is allocated. Refused with `room`, panel scope, panels' and insets'
+  own legends, and inside placements. Resizing restores legends that fit,
+  preserving hidden series and external controls. An omitted legend still
+  holds its entries: the automatic legend doesn't take its place.
+  Surviving buttons retain focus, and
+  omitted focused buttons return focus to the chart. Available on chart options
+  and legend guides in TypeScript, the spec, Python, React, Vue, and Svelte.
+
 - SVG `report: "items"` returns other marks' items when a mark cannot be
   listed, naming it per panel in `unlisted` with a reason. Crowded bars,
   pixel-sampled points, GPU clouds, and unsupported mark representations

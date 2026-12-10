@@ -111,6 +111,13 @@ WebGL, and other features loads when a chart needs it.
 `herceg/internal` is what the React, Vue, and Svelte adapters share with
 the engine. It is not public API: any release may change it.
 
+For small cards, `legend: { maxShare: 1 / 3 }` (or
+`guides: [legend({ maxShare: 1 / 3 })]`) omits a legend beside the whole chart
+and its track when full depth, gap, and offset exceed that share of the chart's
+remaining height or width. Refused with `room`, panel scope, panels' and insets'
+own legends, and inside placements. Resizing restores it when it fits,
+preserving series visibility and external controls. See [legend options](https://github.com/op55-org/herceg/blob/main/docs/guide/axes-and-legends.md#legends).
+
 ## Documentation
 
 | Guide | Covers |

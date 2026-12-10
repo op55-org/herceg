@@ -13,6 +13,8 @@ export interface TrackRequest {
   readonly size: number;
   /** Pixels kept between it and the next track inward, or the panels. */
   readonly gap: number;
+  /** Omit this track past this share of the remaining span, before subtracting it. */
+  readonly maxShare?: number | undefined;
 }
 
 /**
@@ -28,7 +30,13 @@ export function stackTracks(
 ): { tracks: ReadonlyMap<string, number>; edges: Record<Side, number> } {
   const tracks = new Map<string, number>();
   const at = { ...edges };
-  for (const { key, side, size, gap } of requests) {
+  for (const { key, side, size, gap, maxShare } of requests) {
+    if (
+      maxShare !== undefined &&
+      size + gap >
+        maxShare * (side === "top" || side === "bottom" ? at.bottom - at.top : at.right - at.left)
+    )
+      continue;
     if (side === "top" || side === "left") {
       tracks.set(key, at[side]);
       at[side] += size + gap;

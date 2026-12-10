@@ -1373,6 +1373,29 @@ def legend_layout(builder: Any, role: str) -> dict[str, Any]:
     place = _built(builder.place, Place, f"{role} place")
     if builder.room is not None and place is not None and place.inside is not None:
         raise ChartError(f"{role} room: a legend inside a plot takes no room; place it on a side")
+    max_share = builder.max_share
+    if max_share is not None:
+        if (
+            isinstance(max_share, bool)
+            or not isinstance(max_share, (int, float))
+            or not 0 < max_share <= 1
+            or not math.isfinite(max_share)
+        ):
+            raise ChartError(
+                f"{role} max_share: expected a finite number greater than 0 and at most 1; "
+                "give a share such as 1 / 3"
+            )
+        if builder.room is not None:
+            raise ChartError(
+                f"{role} max_share: cannot be combined with room; drop room or max_share"
+            )
+        if getattr(builder, "panel", None) is not None or (
+            place is not None and (place.inside is not None or place.scope == "panel")
+        ):
+            raise ChartError(
+                f"{role} max_share: a limit applies to a legend beside the whole chart; "
+                "drop max_share, or place the legend beside the chart"
+            )
     entries = builder.entries
     if entries is not None and (not listlike(entries)):
         raise ChartError(
@@ -1393,6 +1416,7 @@ def legend_layout(builder: Any, role: str) -> dict[str, Any]:
         "entries": made,
         "swatches": builder.swatches,
         "room": room_spec(builder.room, f"{role} room"),
+        "maxShare": max_share,
         "style": style_spec(builder.style, f"{role} style", LEGEND_ROLES),
         "action": action,
     }
@@ -1599,7 +1623,13 @@ class LegendOptions:
     entries measure, so that plots line up whether it wraps or not
     (``room=30``), or bounds on what they measure (``room=(40, None)``);
     the 8 px gap and ``place``'s offset come on top. A legend deeper than
-    its room is drawn whole, toward the plots."""
+    its room is drawn whole, toward the plots. ``max_share`` instead omits
+    a legend beside the whole chart and its track when its full depth, gap,
+    and offset exceed that share of the chart's height (top/bottom) or width
+    (left/right) left before allocating its track. Equality fits. It accepts
+    finite ``0 < max_share <= 1``, without ``room``, panel scope, a panel's or
+    inset's own legend, or an inside placement. An omitted legend still holds
+    its entries: the automatic legend doesn't take its place."""
 
     _: KW_ONLY
     place: Place | Mapping[str, Any] | None = None
@@ -1611,6 +1641,7 @@ class LegendOptions:
     entries: Sequence[LegendEntry | Mapping[str, Any]] | None = None
     swatches: Literal["mark"] | None = None
     room: Room | None = None
+    max_share: float | None = None
     style: Style | Mapping[str, Any] | None = None
     action: Literal["hide", "select", False] | None = None
 
@@ -1644,6 +1675,7 @@ class LegendGuide:
     swatches: Literal["mark"] | None = None
     show: bool | None = None
     room: Room | None = None
+    max_share: float | None = None
     style: Style | Mapping[str, Any] | None = None
     panel: str | None = None
     action: Literal["hide", "select", False] | None = None
@@ -1674,7 +1706,8 @@ def legend(**options: Any) -> LegendGuide:
     chart's series stand for, whichever marks and panels show it. With
     ``panel``, it lists what that panel draws (above the panel by default),
     and its entries hide and show it there; ``action`` says what clicking an
-    entry does, and ``room`` what it takes on its side (see ``hg.LegendOptions``)."""
+    entry does, ``room`` what it takes on its side, and ``max_share`` when
+    to omit a legend beside the whole chart (see ``hg.LegendOptions``)."""
     _known_options("legend", options, LegendGuide)
     return LegendGuide(**options)
 
