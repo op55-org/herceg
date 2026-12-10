@@ -80,8 +80,12 @@ export interface AxisData {
 export interface PlannedAxis extends Axis3D {
   name: AxisName;
   type: AxisType;
-  /** Formats one value, as tooltips show it. */
-  format: Formatter;
+  /**
+   * Formats one value, as tooltips show it: its `tooltipFormat`, marked
+   * `own` (which fields' formats do not write over, `ShownField.over`),
+   * else as the axis' values are written by default.
+   */
+  format: Formatter & { readonly own?: true };
   /** For category axes: each category's index along the axis. */
   categories?: ReadonlyMap<string, number>;
   /** How values map onto -1 to 1, for numbers and times; GPU painters place points with it. */
@@ -814,15 +818,16 @@ function planAxis3D(
   }
   if (extent && spec?.zero && type !== "log")
     extent = [Math.min(0, extent[0]), Math.max(0, extent[1])];
-  const { ticks, format } = spec ?? {};
+  const { ticks, format, tooltipFormat } = spec ?? {};
   // A 3D chart's axes take a number of ticks and Intl formats only.
   if (
     (ticks !== undefined && typeof ticks !== "number") ||
-    typeof format === "function" ||
-    lazyFormat(format as object | undefined)
+    [format, tooltipFormat].some(
+      (given) => typeof given === "function" || lazyFormat(given as object | undefined),
+    )
   )
     throw new Error(
-      `chart ${name}: a 3D chart's axes take a number of ticks and Intl formats; give ticks a number and format Intl options`,
+      `chart ${name}: a 3D chart's axes take a number of ticks and Intl formats; give ticks a number, and format and tooltipFormat Intl options`,
     );
   const count = ticks ?? 5;
   const domain = ends
@@ -835,6 +840,7 @@ function planAxis3D(
     type === "time"
       ? timeValueFormatter(timeUnit(domain), context.zone, config.locale)
       : (value) => formatNumber(value, config.locale);
+  const values = valueFormatter(context, fallback);
   return {
     name,
     type,
@@ -846,9 +852,44 @@ function planAxis3D(
     title,
     grid,
     shown,
-    format: valueFormatter(context, fallback),
+    format:
+      spec?.tooltipFormat === undefined
+        ? values
+        : Object.assign((value: number) => values(value), { own: true as const }),
   };
 }
+
+/**
+ * How a 3D mark's items and summary write its values of `fields`, one per
+ * axis of `frame`, as 2D series' values are: through each field's display
+ * over its axis' writer (`ShownField.over`: missing text and mappings, then
+ * the axis' `tooltipFormat`, then the field's format, then the axis'
+ * default). Categories, given as names or their indices along the axis,
+ * are written through their field's mappings.
+ */
+export function valueWriters(
+  frame: Frame3D,
+  table: Table,
+  fields: readonly [string, string, string],
+): [ValueWriter, ValueWriter, ValueWriter] {
+  const displays = frame.features?.fields;
+  const [x, y, z] = frame.axes.map((axis, k): ValueWriter => {
+    const shown = displays?.of(table, fields[k]!);
+    if (axis.categories) {
+      const text = shown?.text;
+      return (value) => {
+        const name = typeof value === "string" ? value : axis.format(value);
+        return text ? text(name) : name;
+      };
+    }
+    const write = shown?.over(axis.format) ?? axis.format;
+    return (value) => (typeof value === "string" ? value : write(value));
+  });
+  return [x!, y!, z!];
+}
+
+/** Writes a value a 3D mark reads: a number or time, or a category's name. */
+export type ValueWriter = (value: number | string) => string;
 
 /** Precision for times in tooltips: finer the shorter the axis' span. */
 function timeUnit(domain: readonly [number, number]) {

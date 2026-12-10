@@ -134,6 +134,36 @@ def test_ticks_and_formats_write_the_specs_canonical_forms():
     assert hg.Ticks(values=[dt.datetime(1970, 1, 2)])._spec() == {"values": [86_400_000]}
 
 
+def test_an_axis_format_writes_ticks_and_values_take_tooltip_format_or_the_columns():
+    sales = {"g": ["A", "B"], "v": [48210.4567, 1234.5]}
+    compact = {"notation": "compact", "maximumFractionDigits": 1}
+
+    def chart(**options) -> hg.Chart:
+        return hg.Chart(sales, locale="en-US", width=400, height=200, **options)
+
+    def titles(chart: hg.Chart) -> list[str]:
+        return re.findall(r"<title>[^<]*\nv: ([^<]*)</title>", chart.to_svg(tooltip="title"))
+
+    # The axis' format shortens its ticks; the tooltip writes the value as Herceg does.
+    shortened = chart(y=hg.AxisOptions(format=compact)).bar(x="g", y="v")
+    assert ">40K<" in shortened.to_svg()
+    assert titles(shortened) == ["48,210.46", "1,234.5"]
+    intl = chart(y=hg.AxisOptions(format=compact, tooltip_format={})).bar(x="g", y="v")
+    assert titles(intl) == ["48,210.457", "1,234.5"]
+    column = hg.FieldDisplay(format=hg.Format(number=",.1f"))
+    shown = chart(y=hg.AxisOptions(format=compact), fields={"v": column}).bar(x="g", y="v")
+    assert titles(shown) == ["48,210.5", "1,234.5"]
+    # A scale of the chart's own: its axis' format writes ticks, its tooltip_format values.
+    usd = {"style": "currency", "currency": "USD"}
+    named = chart(
+        scales={"sales": hg.Scale(type="linear", tooltip_format=usd)},
+        guides=[hg.axis("sales", place=hg.Place(side="right"), format=compact)],
+    ).point(x="g", y=hg.DataPosition(field="v", scale="sales"))
+    assert spec_of(named)["scales"]["sales"] == {"type": "linear", "tooltipFormat": usd}
+    assert ">40K<" in named.to_svg()
+    assert titles(named) == ["$48,210.46", "$1,234.50"]
+
+
 def test_ticks_and_formats_refuse_what_they_cannot_say_in_python_names():
     with pytest.raises(ValueError, match="Ticks: give one of count, every, or values"):
         hg.Ticks(count=4, every=2)

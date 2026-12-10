@@ -90,7 +90,7 @@ import {
   yExtent,
 } from "./series.ts";
 import { RowStack } from "./stack.ts";
-import { offsetLayers, stackError, stackPointText } from "./stack-offset.ts";
+import { offsetLayers, stackError, stackInspection, stackPointText } from "./stack-offset.ts";
 import { checkTooltip, type MarkTooltip, type SeriesTooltip } from "./tooltip-fields.ts";
 import {
   curveLayers,
@@ -383,6 +383,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
   readonly view: RowView | undefined;
   readonly tooltip: "x" | "y";
   readonly pointText?: (s: Series, row: number, format: AxisFormat) => string;
+  readonly formatInspection?: typeof stackInspection;
   readonly #roles: Roles;
   /** Undefined for a band between two fields. */
   readonly #split: SeriesSplitter | undefined;
@@ -547,8 +548,10 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
       ? { along: orient, owner: false, group, apart: series !== undefined || this.wide, lazy: true }
       : undefined;
     this.tooltip = orient;
-    if (this.#stacking.mode === "fill")
+    if (this.#stacking.mode === "fill") {
       this.pointText = (s, row, format) => stackPointText(s, row, orient, format);
+      this.formatInspection = stackInspection;
+    }
     // A band's tooltips show both its ends.
     if (!this.#split)
       this.pointText = (s, row, format) => rangeText(s, row, orient === "y", format);

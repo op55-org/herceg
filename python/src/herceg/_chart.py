@@ -459,11 +459,15 @@ class AxisOptions:
     ``seams=True`` marks their collapsed boundaries with dashed vertical lines;
     ``seams={"min_spacing": 40}`` sets their minimum spacing in CSS pixels.
 
-    ``format`` writes tick labels and tooltips' values, as Intl format options;
-    ``tooltip_format`` writes one value of the axis in tooltips, the keyboard's
-    announcements, and crosshair labels only, such as ``{"weekday": "short",
-    "month": "short", "day": "numeric"}`` or ``{"style": "unit", "unit":
-    "millisecond"}``.
+    ``format`` writes tick labels and nothing else (an ``hg.Format`` or Intl
+    options): what a value is, such as a percent or a currency, belongs to
+    its column's ``hg.FieldDisplay`` format. ``tooltip_format`` writes one
+    value of the axis in tooltips, the keyboard's announcements, crosshair
+    labels, and SVG titles, over the column's format, such as
+    ``{"weekday": "short", "month": "short", "day": "numeric"}`` or
+    ``{"style": "unit", "unit": "millisecond"}``; without it, values are
+    written in the column's format, else as Herceg writes numbers and times
+    (``{}`` is Intl's defaults).
 
     ``scope``, on the chart's ``x``, ``y``, and ``y_right`` only, says which
     facet panels or subplots share one instance of the axis' scale:

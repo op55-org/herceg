@@ -165,6 +165,9 @@ const survey = table({
   agree: [140, 114, 163, 153, 148],
 });
 
+// Normalized shares read as percents by default; format writes percent ticks too.
+const percent = { style: "percent" } as const;
+
 export const options = {
   title: "Survey answers",
   marks: [
@@ -172,10 +175,10 @@ export const options = {
       x: ["disagree", "neutral", "agree"],
       y: "question",
       stack: "fill",
-      labels: { format: { style: "percent" } },
+      labels: { format: percent },
     }),
   ],
-  x: { format: { style: "percent" } },
+  x: { format: percent },
 } satisfies ChartConfig;
 ```
 

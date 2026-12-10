@@ -102,13 +102,13 @@ export interface SeriesTooltip<S extends Schema> extends MarkTooltip<S> {
    * too): hidden series and series reading nothing there are left out; a
    * stack's points carry their own values, a normalized stack's their raw
    * ones; under `snap: "each"` they may stand at different places. Written
-   * as the points' values are (their value fields' display over the axis'
-   * `tooltipFormat`; the axis' alone where the value fields' displays
-   * differ), or in `format`, under `label` ("Total" by default). A sum that
-   * is not finite shows no row. Category and time values, and ranges, have
-   * none: refused. Inspections carry it (`inspection.totals`), as hover and
-   * click events, `chart.inspect()`, `renderTooltip`, and the keyboard's
-   * `i` read it.
+   * as the points' values are (the axis' `tooltipFormat` over their value
+   * fields' display; as the axis writes values where the value fields'
+   * displays differ), or in `format`, under `label` ("Total" by default).
+   * A sum that is not finite shows no row. Category and time values, and
+   * ranges, have none: refused. Inspections carry it (`inspection.totals`),
+   * as hover and click events, `chart.inspect()`, `renderTooltip`, and the
+   * keyboard's `i` read it.
    */
   total?: TooltipTotal;
 }

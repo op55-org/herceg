@@ -106,11 +106,11 @@ export interface AxisContext {
    */
   meets?: LabelsMeet | undefined;
   /**
-   * How one value is written, where the guide compiler writes them; marked
-   * `own` where it is the axis' own `tooltipFormat`, which field displays'
-   * formats do not write over (fields/chart.ts, `ShownField.over`).
+   * How one value is written, where the guide compiler writes them; `own`
+   * is true for an explicit `tooltipFormat`, false for an inherited field
+   * format. Field displays do not write over explicit formats.
    */
-  formatValue?: (Formatter & { readonly own?: true }) | undefined;
+  formatValue?: (Formatter & { readonly own?: boolean }) | undefined;
   /**
    * Padding the axis' settings give (the guide compiler's, other than
    * "auto"), in place of the room marks ask for at its ends.
@@ -523,10 +523,15 @@ export function shiftPlan(plan: AxisPlan, context: AxisContext, offset: number):
   return { ...plan, scale: moved };
 }
 
-/** Formatter for single values on this axis, as shown in tooltips. */
+/**
+ * Formatter for single values on this axis, as tooltips, the keyboard, and
+ * crosshair labels write them: its `tooltipFormat` (where the guide
+ * compiler gives one, the format of the fields on it), else `fallback`.
+ * Its `format` writes tick labels alone.
+ */
 export function valueFormatter(context: AxisContext, fallback: Formatter): Formatter {
   if (context.formatValue) return context.formatValue;
-  const format = context.spec?.tooltipFormat ?? context.spec?.format;
+  const format = context.spec?.tooltipFormat;
   if (!format) return fallback;
   return context.type === "time"
     ? timeFormatter(format as Intl.DateTimeFormatOptions, context.zone, context.locale)

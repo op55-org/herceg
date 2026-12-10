@@ -2410,12 +2410,12 @@
         },
         "format": {
           "title": "Format",
-          "description": "How tick labels are written: Intl options, or a pattern (`{ number: \",.2f\" }`, `{ time: \"%H:%M\" }`).",
+          "description": "How tick labels, and nothing else, are written: Intl options, or a pattern (`{ number: \",.2f\" }`, `{ time: \"%H:%M\" }`). What a value is (a percent, a currency) belongs to its field's format (`fields`).",
           "$ref": "#/$defs/FormatSpec"
         },
         "tooltipFormat": {
           "title": "Tooltip format",
-          "description": "How tooltips, the keyboard's announcements, and crosshair labels write one value of the axis, such as `{ weekday: \"short\", month: \"short\", day: \"numeric\" }` or `{ time: \"%a %H:%M\" }`, leaving tick labels as they are: as `format` takes them; `format` by default.",
+          "description": "How tooltips, the keyboard's announcements, crosshair labels, and SVG titles write one value of the axis, such as `{ weekday: \"short\", month: \"short\", day: \"numeric\" }` or `{ time: \"%a %H:%M\" }`, over the value field's format: as `format` takes them. Without it, the value field's format, else Herceg's default; `{}` is Intl's defaults.",
           "$ref": "#/$defs/FormatSpec"
         },
         "show": {
@@ -2676,12 +2676,12 @@
             },
             "format": {
               "title": "Format",
-              "description": "How tick labels are written: Intl options, or a pattern (`{ number: \",.2f\" }`, `{ time: \"%H:%M\" }`).",
+              "description": "How tick labels, and nothing else, are written: Intl options, or a pattern (`{ number: \",.2f\" }`, `{ time: \"%H:%M\" }`). What a value is (a percent, a currency) belongs to its field's format (`fields`).",
               "$ref": "#/$defs/FormatSpec"
             },
             "tooltipFormat": {
               "title": "Tooltip format",
-              "description": "How tooltips, the keyboard's announcements, and crosshair labels write one value of the axis, such as `{ weekday: \"short\", month: \"short\", day: \"numeric\" }` or `{ time: \"%a %H:%M\" }`, leaving tick labels as they are: as `format` takes them; `format` by default.",
+              "description": "How tooltips, the keyboard's announcements, crosshair labels, and SVG titles write one value of the axis, such as `{ weekday: \"short\", month: \"short\", day: \"numeric\" }` or `{ time: \"%a %H:%M\" }`, over the value field's format: as `format` takes them. Without it, the value field's format, else Herceg's default; `{}` is Intl's defaults.",
               "$ref": "#/$defs/FormatSpec"
             },
             "show": {
@@ -6909,12 +6909,12 @@
         },
         "format": {
           "title": "Format",
-          "description": "How tick labels are written: Intl options, or a pattern (`{ number: \",.2f\" }`, `{ time: \"%H:%M\" }`).",
+          "description": "How tick labels, and nothing else, are written: Intl options, or a pattern (`{ number: \",.2f\" }`, `{ time: \"%H:%M\" }`). What a value is (a percent, a currency) belongs to its field's format (`fields`).",
           "$ref": "#/$defs/FormatSpec"
         },
         "tooltipFormat": {
           "title": "Tooltip format",
-          "description": "How tooltips, the keyboard's announcements, and crosshair labels write one value of the axis, such as `{ weekday: \"short\", month: \"short\", day: \"numeric\" }` or `{ time: \"%a %H:%M\" }`, leaving tick labels as they are: as `format` takes them; `format` by default.",
+          "description": "How tooltips, the keyboard's announcements, crosshair labels, and SVG titles write one value of the axis, such as `{ weekday: \"short\", month: \"short\", day: \"numeric\" }` or `{ time: \"%a %H:%M\" }`, over the value field's format: as `format` takes them. Without it, the value field's format, else Herceg's default; `{}` is Intl's defaults.",
           "$ref": "#/$defs/FormatSpec"
         },
         "show": {
@@ -8796,7 +8796,7 @@
         },
         "tooltipFormat": {
           "title": "Tooltip format",
-          "description": "How tooltips, the keyboard, and crosshair labels write one value; the axis' format by default.",
+          "description": "How tooltips, the keyboard, and crosshair labels write one value, over the value field's format; without it, the value field's format, else Herceg's default (its axis' `format` writes tick labels alone).",
           "$ref": "#/$defs/FormatSpec"
         }
       },
@@ -10481,7 +10481,7 @@
       "additionalProperties": false
     },
     "TooltipTotalSpec": {
-      "description": "A row closing a reading's points of a mark (`tooltip.total`): their sum, under `label` (\"Total\" by default), written as the points' values are (their value fields' display and the axis' `tooltipFormat`; the axis' format alone where the mark's value fields' displays differ), or in `format`, a number format.",
+      "description": "A row closing a reading's points of a mark (`tooltip.total`): their sum, under `label` (\"Total\" by default), written as the points' values are (the axis' `tooltipFormat` over their value fields' display; as the axis writes values where the mark's value fields' displays differ), or in `format`, a number format.",
       "anyOf": [
         { "const": true },
         {
@@ -11543,12 +11543,12 @@
         },
         "format": {
           "title": "Format",
-          "description": "How tick labels are written: Intl options, or a pattern (`{ number: \",.2f\" }`, `{ time: \"%H:%M\" }`).",
+          "description": "How tick labels, and nothing else, are written: Intl options, or a pattern (`{ number: \",.2f\" }`, `{ time: \"%H:%M\" }`). What a value is (a percent, a currency) belongs to its field's format (`fields`).",
           "$ref": "#/$defs/FormatSpec"
         },
         "tooltipFormat": {
           "title": "Tooltip format",
-          "description": "How tooltips, the keyboard's announcements, and crosshair labels write one value of the axis, such as `{ weekday: \"short\", month: \"short\", day: \"numeric\" }` or `{ time: \"%a %H:%M\" }`, leaving tick labels as they are: as `format` takes them; `format` by default.",
+          "description": "How tooltips, the keyboard's announcements, crosshair labels, and SVG titles write one value of the axis, such as `{ weekday: \"short\", month: \"short\", day: \"numeric\" }` or `{ time: \"%a %H:%M\" }`, over the value field's format: as `format` takes them. Without it, the value field's format, else Herceg's default; `{}` is Intl's defaults.",
           "$ref": "#/$defs/FormatSpec"
         },
         "show": {
@@ -11653,12 +11653,12 @@
         },
         "format": {
           "title": "Format",
-          "description": "How tick labels are written: Intl options, or a pattern (`{ number: \",.2f\" }`, `{ time: \"%H:%M\" }`).",
+          "description": "How tick labels, and nothing else, are written: Intl options, or a pattern (`{ number: \",.2f\" }`, `{ time: \"%H:%M\" }`). What a value is (a percent, a currency) belongs to its field's format (`fields`).",
           "$ref": "#/$defs/FormatSpec"
         },
         "tooltipFormat": {
           "title": "Tooltip format",
-          "description": "How tooltips, the keyboard's announcements, and crosshair labels write one value of the axis, such as `{ weekday: \"short\", month: \"short\", day: \"numeric\" }` or `{ time: \"%a %H:%M\" }`, leaving tick labels as they are: as `format` takes them; `format` by default.",
+          "description": "How tooltips, the keyboard's announcements, crosshair labels, and SVG titles write one value of the axis, such as `{ weekday: \"short\", month: \"short\", day: \"numeric\" }` or `{ time: \"%a %H:%M\" }`, over the value field's format: as `format` takes them. Without it, the value field's format, else Herceg's default; `{}` is Intl's defaults.",
           "$ref": "#/$defs/FormatSpec"
         },
         "show": {

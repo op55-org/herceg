@@ -18,7 +18,7 @@ import type { Polyline } from "../lod/polyline.ts";
 import type { clearDomain } from "../model/clearance.ts";
 import type { CompiledFeatures } from "../model/features.ts";
 import { keyPrefix } from "../model/identity.ts";
-import type { MarkSeries } from "../model/inspect.ts";
+import type { DrawnScene, InspectedMark, MarkSeries } from "../model/inspect.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendPart } from "../model/legend.ts";
 import type { Membership } from "../model/memberships.ts";
@@ -777,6 +777,8 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
    * in every mode.
    */
   readonly tooltip: "x" | "y" | "point" | "cell";
+  /** Default inspection writing for computed units; descriptions still read raw values. */
+  formatInspection?(scene: DrawnScene, entry: InspectedMark): void;
   /**
    * For rules with `drag`: the value a drag holds the rule at while it
    * moves, by the chart dragging it (its model, `Frame.owner`), set by the

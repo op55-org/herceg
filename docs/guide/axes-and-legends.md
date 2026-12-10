@@ -113,8 +113,8 @@ without padding, and needs no compiler.
 | `scope` | Which panels share the scale ([Layout](layout.md#sharing-scales)). |
 | `repeat` | `"outer"` (default) or `"all"`: which panels sharing the scale label it. |
 | `title`, `show`, `grid` | The axis title; hide the axis; grid lines (`{ zIndex }` to draw them over data). |
-| `ticks`, `format` | [Ticks](#ticks) and [formats](#formats). |
-| `tooltipFormat` | How tooltips, the keyboard, and crosshair labels write values, without changing tick labels. |
+| `ticks`, `format` | [Ticks](#ticks), and how [tick labels](#formats) are written: `format` writes nothing else. |
+| `tooltipFormat` | How tooltips, the keyboard, crosshair labels, and SVG titles write values, over the value field's format ([How inspected values are written](#how-inspected-values-are-written)). |
 | `style` | The axis' roles: `tickLabel`, `axisTitle`, `axisLine`, `tick`, `grid` ([Styling](styling.md#role-styles)). |
 | `breaks`, `seams` | Time x axes: [breaks](#time-axis-breaks). |
 | `place` | The chart's `x` on `"top"` or `"bottom"`, its `y` on `"left"` or `"right"` (`{ side }`, Python `hg.Place(side=...)`), as an [axis](#axes) on that side. |
@@ -413,16 +413,38 @@ Log axes tick and label as d3's log scales do, for the axis' count (its
 - d3's count is 10: `ticks: 10` labels as a d3 chart of any size does.
 
 ```ts
-// 0.2× to 0.7×, 1× to 6×; 0.8 and 0.9 ticked, unlabelled.
-y: { type: "log", domain: [1 / 6.5, 6.5], nice: false, ticks: 10, format: (v) => `${v}×` }
+// 0.2× to 0.7×, 1× to 6×; 0.8 and 0.9 ticked, unlabelled. Tooltips: "2.35×".
+y: { type: "log", domain: [1 / 6.5, 6.5], nice: false, ticks: 10, format: (v) => `${v}×`,
+     tooltipFormat: { number: ".3~g", suffix: "×" } }
 ```
 
 ```python
 hg.AxisOptions(type="log", domain=(1 / 6.5, 6.5), nice=False, ticks=10,
-               format=hg.Format(number="~g", suffix="×"))
+               format=hg.Format(number="~g", suffix="×"),
+               tooltip_format=hg.Format(number=".3~g", suffix="×"))
 ```
 
 ## Formats
+
+An axis' `format` writes its tick labels, and nothing else. Put what a
+value *is* (a percent, an amount of money, a duration, a unit) on its
+[field](fields.md), which ticks, tooltips, labels, legends, and the
+keyboard all read; put how the axis shortens it (`{ notation: "compact" }`,
+fewer decimals) on the axis.
+
+```ts
+createChart(element, {
+  fields: { revenue: { format: { style: "currency", currency: "USD" } } }, // tooltips: "$48,210.46"
+  y: { format: { style: "currency", currency: "USD", notation: "compact" } }, // ticks: "$40K"
+  marks: [bar(sales, { x: "region", y: "revenue" })],
+});
+```
+
+```python
+usd = {"style": "currency", "currency": "USD"}
+hg.Chart(sales, fields={"revenue": hg.FieldDisplay(format=usd)},
+         y=hg.AxisOptions(format={**usd, "notation": "compact"})).bar(x="region", y="revenue")
+```
 
 | `format` (Python `hg.Format`) | Writes |
 | --- | --- |
@@ -490,13 +512,15 @@ hg.AxisOptions(type="log", domain=(1 / 6.5, 6.5), nice=False, ticks=10,
 
   ```ts
   createChart(host, {
-    y: { format: { duration: "millisecond" }, tooltipFormat: { duration: "millisecond", maxUnits: 3 } },
+    fields: { latency: { format: { duration: "millisecond" } } },
+    y: { tooltipFormat: { duration: "millisecond", maxUnits: 3 } },
     marks: [line(requests, { x: "time", y: "latency", tooltip: { fields: [{ field: "bytes", format: { binary: "B" } }] } })],
   });
   ```
 
   ```python
-  hg.Chart(requests, y=hg.AxisOptions(format=hg.Format(duration="millisecond"))).line(
+  hg.Chart(requests, fields={"latency": hg.FieldDisplay(format=hg.Format(duration="millisecond"))},
+           y=hg.AxisOptions(tooltip_format=hg.Format(duration="millisecond", max_units=3))).line(
       x="time", y="latency",
       tooltip=hg.Tooltip(fields=[hg.TooltipField("bytes", format=hg.Format(binary="B"))]))
   hg.Format(si="b/s", decimals=2)            # "12.35 Mb/s"
@@ -520,6 +544,60 @@ hg.AxisOptions(type="log", domain=(1 / 6.5, 6.5), nice=False, ticks=10,
   hg.axis("x", layers=[hg.TickLayer(id="quarter", ticks=hg.Ticks(every="3 months", fiscal=fiscal),
                                     format=hg.Format(time="FY%y Q%q", fiscal=fiscal), labels=hg.TickLabels(row=1))])
   ```
+
+### How inspected values are written
+
+Tooltips, the keyboard's announcements, crosshair labels,
+`chart.formatValue`, the text alternative, and static SVG's `<title>`s
+write a value alike, on 2D and 3D charts, by the first of these that
+applies:
+
+1. Its field's missing text, or a mapping of its field that matches it.
+2. The axis' `tooltipFormat`; on a position scale of the chart's own, the
+   scale's (`scales.name.tooltipFormat`, Python
+   `hg.Scale(tooltip_format=...)`).
+3. Its field's format (`fields`).
+4. Herceg's default: numbers with the decimals their size needs
+   ("48,210.46", "0.123"); times as dates with times of day, as precise as
+   the axis resolves them, in the chart's time zone.
+
+The axis' `format` is never one of them:
+
+```ts
+const sales = table({ region: ["A", "B"], revenue: [48_210.4567, 1_234.5] });
+const compact = { notation: "compact", maximumFractionDigits: 1 } as const;
+y: { format: compact }                     // ticks "40K"; tooltips "48,210.46"
+y: { format: compact, tooltipFormat: {} }  // tooltips "48,210.457": {} is Intl's defaults
+y: { format: compact, tooltipFormat: compact } // both "48.2K"
+```
+
+```python
+compact = {"notation": "compact", "maximumFractionDigits": 1}
+hg.AxisOptions(format=compact)                     # ticks "40K"; tooltips "48,210.46"
+hg.AxisOptions(format=compact, tooltip_format={})  # tooltips "48,210.457"
+```
+
+- **Several fields on one axis.** Each series' value is written by its own
+  field. The axis' own values (crosshair labels, `chart.formatValue`)
+  take the format the fields agree on, else the default.
+- **Normalized shares** (`stack: "fill"`) read as percents by default
+  ("25%", "33.3%"), with the same significant-digit rule as other default
+  numbers. An explicit `tooltipFormat` overrides this; `tooltipFormat: {}`
+  writes Intl's default decimals. Give the axis `format: { style: "percent" }`
+  for percent ticks too. The raw value beside a share in a tooltip keeps its
+  field's format, else the default number writing. The chart's text alternative
+  describes raw values in that same writing. This percent fallback belongs to
+  the normalized mark alone: other marks, crosshair labels and
+  `chart.formatValue` keep the axis' usual value writing. Set `tooltipFormat`
+  on the axis too to write its values as percents.
+- **Times** keep their precision and zone on an axis whose `format` writes
+  only months ("%b"); `tooltipFormat` writes them otherwise
+  (`{ time: "%H:%M" }`).
+- **Parts.** A tooltip field's or a label part's own `format` writes that
+  part, whatever the axis and field say.
+- **Drawn labels** (bars' value labels, `{ value: true }` parts of rule,
+  text, and series labels) write values in their own `format`, else their
+  field's, else the default: neither of the axis' formats.
 
 ## Axes
 
@@ -657,7 +735,8 @@ hg.Chart(traffic, y=hg.AxisOptions(title="ms"), y_right=hg.AxisOptions(title="re
     x="time", y="latency").line(x="time", y="requests", axis="right")
 ```
 
-- Each axis fits its own marks; tooltips format values by their axis. Grid
+- Each axis fits its own marks; tooltips write values by their axis'
+  `tooltipFormat` or their fields, as on the left. Grid
   lines follow the left axis (the right where every mark is on the right).
 - Marks placed along y (horizontal bars, error bars and box plots along y,
   points on a category y, lines and areas along y, y rugs) stay on the left

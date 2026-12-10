@@ -62,7 +62,11 @@ hg.surface(z=heights, x=eastings, y=northings)  # a 2D array: row i, column j at
 - Each axis spans every mark's data, rounded to ticks. The chart's `x`, `y`,
   and `z` options set them as other axes are set (`type` `"linear"`,
   `"log"`, `"time"`, `domain`, `nice`, `zero`, `title`, `grid`, `ticks`,
-  `format`).
+  `format` for tick labels, `tooltipFormat` for the values tooltips and the
+  keyboard read), with a number of ticks and Intl formats. Values read are
+  written as on 2D charts: their field's missing text and mappings, the
+  axis' `tooltipFormat`, their field's format, then the default
+  ([How inspected values are written](axes-and-legends.md#how-inspected-values-are-written)).
 - The box is a cube unless `boxAspect` gives relative side lengths
   (`[2, 2, 1]` for a flat box; Python `box_aspect=(2, 2, 1)`).
 - Grid lines are on the three walls behind the data. Data outside a given

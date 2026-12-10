@@ -92,19 +92,17 @@ export function guideFields(config: ChartConfig, fields: ChartFields): GuideFiel
       const kind = type === "time" ? "time" : "number";
       const on = placed.get(scale)?.filter((shown) => !shown || shown.kind === kind) ?? [];
       const first = on[0];
-      const own = spec?.format;
-      // Ticks take the agreed format below the axis' own, and values below
-      // its own two, whatever they are (functions too).
+      // Number ticks take the agreed format below the axis' format, and
+      // values below its tooltipFormat, whatever they are (functions too):
+      // the axis' format shortens its ticks, never the values.
       if (!first?.format || on.some((shown) => shown?.formatKey !== first.formatKey))
         return context;
       const agreed = first.format;
       paths.set(agreed, `${first.from.format}.format`);
+      const values = { ...spec, tooltipFormat: spec?.tooltipFormat ?? agreed };
       return {
         ...context,
-        spec:
-          type === "time"
-            ? { ...spec, tooltipFormat: spec?.tooltipFormat ?? own ?? agreed }
-            : { ...spec, format: own ?? agreed },
+        spec: type === "time" ? values : { ...values, format: spec?.format ?? agreed },
       };
     },
     categories: (axis, keys, labels) =>

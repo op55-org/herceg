@@ -191,7 +191,7 @@ export interface MarkSeries {
  * marks, and the frame it was drawn with where that is not its axis' (a
  * mark of every panel, by the chart's visibility in a panel with its own;
  * a mark placing rows in a frame or on a scale of the chart's own), with
- * how values are written along directions off its axes.
+ * how its values are written where they differ from its axes'.
  */
 export interface InspectedMark extends MarkSeries {
   index: number;
@@ -294,6 +294,7 @@ export class Inspector {
   readonly #painted: readonly ReadableMark[];
 
   constructor(scene: DrawnScene) {
+    for (const entry of scene.marks) entry.mark.formatInspection?.(scene, entry);
     this.#frame = scene.frame;
     this.mode = scene.mode;
     // A number, or one in pixels or milliseconds.
@@ -807,10 +808,22 @@ export class Inspector {
     };
   }
 
-  /** How `owner`'s values along `axis` are written: as its axis writes them, or where it places them off it, as there. */
+  /**
+   * How `mark`'s values along `axis` are written, as its points' are; for a
+   * mark the panel does not read, as its axes write them.
+   */
+  formatOf(mark: Mark | undefined, axis: "x" | "y"): Formatter {
+    const owner = mark && this.marks.find((one) => one.mark === mark);
+    if (owner) return this.#formatOf(owner, axis);
+    return axis === "x" ? this.#formatX : this.axisOf(mark).formatY;
+  }
+
+  /** How `owner` writes values along `axis`: its own writer, else its axis' or the numeric fallback off it. */
   #formatOf(owner: ReadableMark, axis: "x" | "y"): Formatter {
+    const own = owner.formats?.[axis];
+    if (own) return own;
     if (!offAxis(owner.mark.bound, axis)) return axis === "x" ? this.#formatX : owner.axis.formatY;
-    return owner.formats?.[axis] ?? this.#formatValue;
+    return this.#formatValue;
   }
 
   #point(s: Series, position: number, at?: readonly [number, number]): InspectedPoint | undefined {

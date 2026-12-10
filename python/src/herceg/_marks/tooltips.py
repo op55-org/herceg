@@ -148,9 +148,9 @@ class Tooltip:
     there are left out; a stack's points carry their own values, a
     normalized stack's (``stack="fill"``) their raw ones; under
     ``snap="each"`` the points may stand at different places. It is
-    written as the points' values are (their column's display over the
-    axis' ``tooltip_format``; the axis' alone where the mark's value
-    columns' displays differ), or in its ``format``; a sum too large for a
+    written as the points' values are (the axis' ``tooltip_format`` over
+    their column's display; as the axis writes values where the mark's
+    value columns' displays differ), or in its ``format``; a sum too large for a
     float shows no row. Category and datetime values, and bands, have no
     total. Inspections carry it (``hg.Inspection.totals``), and the
     keyboard's ``i`` reads it after the points::

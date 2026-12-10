@@ -73,7 +73,7 @@ describe("tooltip fields", () => {
           },
         }),
       ],
-      x: { format: { weekday: "short", month: "short", day: "numeric" } },
+      x: { tooltipFormat: { weekday: "short", month: "short", day: "numeric" } },
     });
     const inspection = model.inspect(xScale(model)!.map(start + DAY), 150)!;
     expect(inspection.label).toBe("Tue, Jan 20");
@@ -82,7 +82,7 @@ describe("tooltip fields", () => {
       { field: "requests", label: "Requests", kind: "number", value: 12_480, text: "12,480" },
       { field: "requests", label: "Thousands", kind: "number", value: 12_480, text: "12K" },
       { field: "host", label: "host", kind: "category", value: "b", text: "b" },
-      // A missing value, and times as the x axis writes them.
+      // A missing value, and times as the x axis writes values.
       { field: "deployed", label: "deployed", kind: "time", value: null, text: "–" },
       { field: "deployed", label: "Day", kind: "time", value: null, text: "–" },
     ]);

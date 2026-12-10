@@ -55,6 +55,7 @@ import {
   PerChart,
   type Placed3D,
   type Ranker,
+  valueWriters,
 } from "./plot3d.ts";
 import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
 
@@ -970,7 +971,8 @@ export class SurfaceMark implements Layer3D {
       const at = k === 0 ? i : j;
       return names ? names[at]! : values[at]!;
     };
-    const fields = [spec.x, spec.y, spec.z];
+    const fields = [spec.x, spec.y, spec.z] as const;
+    const write = valueWriters(frame, table, fields);
     const itemOf = (index: number): LayoutItem => {
       const p = pointAt(readable, index);
       const row = rowAt(grid, p);
@@ -978,8 +980,7 @@ export class SurfaceMark implements Layer3D {
       const parts = fields.map((field, k) => {
         const value = coordinate(k, p);
         data[field] = value;
-        const text = typeof value === "string" ? value : axes[k]!.format(value);
-        return `${axes[k]!.title || axes[k]!.name} ${text}`;
+        return `${axes[k]!.title || axes[k]!.name} ${write[k]!(value)}`;
       });
       if (tones) {
         parts.push(`${spec.color} ${formatNumber(tones[row]!, locale)}`);
@@ -1051,11 +1052,8 @@ export class SurfaceMark implements Layer3D {
           if (z[rowAt(grid, p)]! < z[rowAt(grid, lowest)]!) lowest = p;
         }
         const where = (p: number) =>
-          `${axes[2]!.format(z[rowAt(grid, p)]!)} at ${[0, 1]
-            .map((k) => {
-              const value = coordinate(k, p);
-              return typeof value === "string" ? value : axes[k]!.format(value);
-            })
+          `${write[2](z[rowAt(grid, p)]!)} at ${[0, 1]
+            .map((k) => write[k]!(coordinate(k, p)))
             .join(", ")}`;
         return `${values}${inBox}. Highest ${where(highest)}; lowest ${where(lowest)}.`;
       },

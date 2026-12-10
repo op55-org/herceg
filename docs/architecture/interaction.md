@@ -589,8 +589,10 @@ the view, and the selection, each on one of the chart's scales.
 
 - The built-in tooltip keeps its rows from one move to the next, writing
   only text and colors that changed.
-- Values are written with the axis' `tooltipFormat`, else its `format`, the
-  same formatter `formatValue` and the keyboard use.
+- Values are written with the axis' `tooltipFormat`, else the format the
+  fields on the axis agree on (`guides/fields.ts`), else Herceg's default:
+  the same formatter `formatValue`, the keyboard, the text alternative, and
+  static SVG's titles use. The axis' `format` writes tick labels alone.
 - **Fields, content, and headings.** Marks check the fields
   `tooltip.fields`, `tooltip.content`, and `tooltip.heading` read against
   their tables when made

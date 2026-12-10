@@ -1137,7 +1137,7 @@ describe("a navigator's text alternative", () => {
   it("formats the shown range as x tooltips do, and follows zoom and reset", () => {
     const { model } = build({
       marks: [line(waves(10), { x: "t", y: "a" })],
-      x: { domain: [9, 0], format: { style: "unit", unit: "meter" } },
+      x: { domain: [9, 0], tooltipFormat: { style: "unit", unit: "meter" } },
       navigator: rangeNavigator(),
     });
     const whole = "A range navigator shows the whole x range, with 0 m to 9 m in view.";

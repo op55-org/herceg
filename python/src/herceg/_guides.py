@@ -835,8 +835,10 @@ class Scale:
     view; ``"auto"`` leaves those exact. ``domain`` is the scale's ends,
     ``(low, high)``, or for ``"x"`` and ``"y"`` over categories, the
     categories in their bands' order, which ``order="rows"`` takes from the
-    rows instead (see ``hg.AxisOptions``). Scales of categories are
-    ``hg.OrdinalScale``."""
+    rows instead (see ``hg.AxisOptions``). ``tooltip_format`` writes one
+    value of a scale of the chart's own in tooltips, the keyboard, and
+    crosshair labels, over its column's format (its axis' ``format`` writes
+    tick labels alone). Scales of categories are ``hg.OrdinalScale``."""
 
     _: KW_ONLY
     type: Literal["linear", "log", "time"] | None = None

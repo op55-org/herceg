@@ -315,7 +315,7 @@ points, lines' level of detail keeps fewer.
 | --- | --- | --- | --- |
 | `false` | ✓ | ✓ | Overlaid (bars: side by side). |
 | `true` | ✓ | ✓ | Signed stacking: at each position, positive values up from zero and negative values down from zero. |
-| `"fill"` | ✓ | ✓ | Shares of each position's visible total, on a 0–1 axis. Set the axis' `format: { style: "percent" }` for percents. |
+| `"fill"` | ✓ | ✓ | Shares of each position's visible total, on a 0–1 axis. Shares read as percents by default ("25%", "33.3%"); an explicit `tooltipFormat` overrides this. Set the axis' `format: { style: "percent" }` for percent ticks too. |
 | `"center"` | ✓ | | Symmetric about zero (silhouette). |
 | `"wiggle"` | ✓ | | The Byron–Wattenberg stream baseline, as d3's wiggle offset. |
 | `{ offset, order, gaps, support }` | ✓ | | `offset` is `"zero"` or one of the above; `order: "inside-out"` balances layers by their peaks (fill, center, wiggle); `gaps` and `support` below. |

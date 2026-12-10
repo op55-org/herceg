@@ -113,6 +113,7 @@ import {
   fillLayers,
   requireContribution,
   stackError,
+  stackInspection,
   stackPointText,
   stackShare,
 } from "./stack-offset.ts";
@@ -334,6 +335,7 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
   readonly zero: "x" | "y";
   readonly tooltip: "x" | "y";
   readonly pointText?: (s: Series, row: number, format: AxisFormat) => string;
+  readonly formatInspection?: typeof stackInspection;
   readonly bandPadding = 0.2;
   readonly featured: boolean;
   readonly identity: MarkSources;
@@ -594,8 +596,10 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
         : ["series"];
     this.zero = this.#horizontal ? "x" : "y";
     this.tooltip = this.#horizontal ? "y" : "x";
-    if (this.#fill)
+    if (this.#fill) {
       this.pointText = (s, row, format) => stackPointText(s, row, this.tooltip, format);
+      this.formatInspection = stackInspection;
+    }
     this.#categorical = table.kind(this.#position) === "category";
     // Bars of a width of their own reach half of it past their positions
     // along a continuous axis, beyond the half slot their extent keeps.

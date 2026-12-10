@@ -43,8 +43,9 @@ const rows = (chart: Chart) =>
 
 describe("formats of every form in live charts", () => {
   it("write axes' ticks and tooltip rows and fields as static output does", async () => {
+    // What the values are is their field's: the axis' ticks and tooltips both read it.
     const options: ChartOptions = {
-      y: { format: { duration: "millisecond" } },
+      fields: { ms: { format: { duration: "millisecond" } } },
       marks: [
         line(usage(), {
           x: "t",
@@ -57,7 +58,7 @@ describe("formats of every form in live charts", () => {
     expect(texts(chart.root)).toEqual(expect.arrayContaining(["0ms", "20s", "1m", "1m 20s", "2m"]));
     const svg = renderToSVG({ locale: "en-US", width: 600, height: 300, ...options });
     for (const label of ["0ms", "20s", "1m 20s", "2m"]) expect(svg).toContain(`>${label}<`);
-    // The tooltip reads the axis' format, and the field its own.
+    // The tooltip reads the value's field, and the tooltip field its own format.
     const { plot } = chart.getPanels()[0]!;
     const rect = chart.root.getBoundingClientRect();
     chart.root.dispatchEvent(

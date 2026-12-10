@@ -100,7 +100,7 @@ export interface ShownField {
    * (times on an axis of numbers, such as bars' lengths), times as dates
    * rather than as the axis' numbers. Without `axis`, as `writer()`.
    */
-  over(axis?: Formatter & { readonly own?: true }, numbers?: boolean): (value: number) => string;
+  over(axis?: Formatter & { readonly own?: boolean }, numbers?: boolean): (value: number) => string;
   /**
    * Its links (see `DisplayedField.link`), their other fields written
    * through their displays; undefined where its display gives no link.

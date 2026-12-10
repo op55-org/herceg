@@ -579,8 +579,8 @@ describe("marks of rows placed by coordinates", () => {
   });
 
   contractTest("scale.position.own.axis.format", () => {
-    // Values on a scale of the chart's own are written as its axis writes
-    // them, unless the scale gives a tooltipFormat.
+    // A scale of the chart's own writes its ticks in its axis' format, and
+    // its values in its tooltipFormat, else as numbers are by default.
     const rates = table({ t: [0, 1, 2, 3], r: [0.1, 0.25, 0.5, 0.75] });
     const read = (tooltipFormat?: { number: string }) => {
       const { model, scene } = build({
@@ -598,8 +598,10 @@ describe("marks of rows placed by coordinates", () => {
     };
     const plain = read();
     expect(plain.labels).toContain("40%");
-    expect(plain.text).toBe("25%");
-    expect(read({ number: ".3f" }).text).toBe("0.250");
+    expect(plain.text).toBe("0.25");
+    const own = read({ number: ".1%" });
+    expect(own.labels).toContain("40%");
+    expect(own.text).toBe("25.0%");
   });
 
   contractTest("scale.position.own.axis.top", () => {
