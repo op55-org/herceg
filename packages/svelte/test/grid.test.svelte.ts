@@ -279,7 +279,7 @@ describe("<Grid>", () => {
       totals: rowTotals(view, { ops: { n: count(), total: sum("latency") } }),
       totalsLabel: { column: "service", text: "Gesamt" },
       columns: [
-        { field: "service", heading: "Who" },
+        { field: "service", heading: "Who", noTotalName: "Services are not totalled" },
         { field: "latency", heading: ["Speed", { id: "p", title: "Latency" }], aggregate: "total" },
       ],
     });
@@ -295,6 +295,19 @@ describe("<Grid>", () => {
     expect(host.querySelector(".hg-totals")).toBe(totals);
     expect(totals.getAttribute("aria-label")).toBe("Next");
     expect(totals.textContent).toContain("Next");
+    // Without the label, the column's own name names its cell, and follows the column.
+    const names = () =>
+      [...totals.querySelectorAll("[role=gridcell]")].map((cell) =>
+        cell.getAttribute("aria-label"),
+      );
+    expect(names()).toEqual([null, null]);
+    model.update({ totalsLabel: { column: null } });
+    model.moveColumn("service", null);
+    await frames();
+    expect(names()).toEqual([null, "Services are not totalled"]);
+    model.update({ totalsLabel: { column: "service", text: "Next" } });
+    model.moveColumn("service", "latency");
+    await frames();
     const headers = [...host.querySelectorAll("[role=columnheader]")].map((one) => one.textContent);
     expect(headers).toEqual(expect.arrayContaining(["Who", "Speed", "Latency"]));
     // Ctrl+C on a cell copies it, formulas escaped.

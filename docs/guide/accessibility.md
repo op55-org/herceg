@@ -71,7 +71,9 @@ hg.line(latency, x="time", y=["api", "web"], title="Request latency",
   describes the overview and the range in view.
 - **Trees** drilled into show their path as a navigation landmark of
   buttons.
-- **Grids** are ARIA grids; see [Grids](grids.md#accessibility).
+- **Grids** are ARIA grids, where a totals cell under a column without a
+  total takes the column's own name (`noTotalName`); see
+  [Grids](grids.md#accessibility).
 
 ## Keyboard
 

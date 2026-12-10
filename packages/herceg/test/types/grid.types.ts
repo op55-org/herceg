@@ -157,6 +157,21 @@ expectTypeOf(model.columnLayout[0]!.pinned).toEqualTypeOf<"left" | "right" | nul
 // What the model gives back, it takes again.
 model.setColumns(model.columns);
 
+// Every column, with a field or without, names its totals cell where it shows no total.
+createGridModel({
+  data: rowView(requests),
+  columns: [
+    { field: "latency", noTotalName: "Latency is not totalled" },
+    { id: "open", text: ["Open"], noTotalName: "No total" },
+  ],
+});
+createGridModel({
+  data: rowView(requests),
+  // @ts-expect-error the name is text
+  columns: [{ field: "latency", noTotalName: 3 }],
+});
+expectTypeOf(model.totalsRow!.cellAt(0).name).toEqualTypeOf<string | undefined>();
+
 // Tables whose fields are only known at runtime take any field and either format.
 const loose = new Table({ x: [1] });
 const columns: GridColumn<Schema>[] = [{ field: "anything", format: { dateStyle: "medium" } }];

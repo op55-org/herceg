@@ -135,6 +135,12 @@ interface ColumnPlacing {
    * "Latency"]` nests).
    */
   heading?: GridHeading | readonly GridHeading[];
+  /**
+   * The accessible name of its cell in the totals row where that cell shows
+   * no total and no label ("Average is not totalled"), so that a screen
+   * reader does not read it as nothing. Never shown, copied, or exported.
+   */
+  noTotalName?: string;
 }
 
 /**
@@ -292,6 +298,8 @@ export interface ColumnContent {
   readonly headings: readonly ColumnHeading[];
   /** A column without a field that writes no text (no `text`, nor a cell writing one): copy and export leave it out. */
   readonly textless?: true | undefined;
+  /** Its totals cell's accessible name where the cell shows no total and no label. */
+  readonly noTotalName?: string | undefined;
 }
 
 /** A shown column with what it shows. */
@@ -353,6 +361,14 @@ function checkHeadings(
   });
 }
 
+/** A column's `noTotalName`, checked: none where it is empty. */
+function noTotalNameOf(column: ColumnPlacing, at: string): string | undefined {
+  const name: unknown = column.noTotalName;
+  if (name !== undefined && typeof name !== "string")
+    throw new TypeError(`${at}.noTotalName: expected text; received ${JSON.stringify(name)}`);
+  return name || undefined;
+}
+
 /** A column's headings (`given`, at `at`), from the top, checked. */
 function headingsOf(given: unknown, at: string): readonly ColumnHeading[] {
   if (given === undefined) return NO_HEADINGS;
@@ -409,6 +425,7 @@ export function describeColumn(
     several: SEVERAL,
     aggregate: column.aggregate,
     headings: headingsOf(column.heading, `${at}.heading`),
+    noTotalName: noTotalNameOf(column, at),
     cell,
     // Written through the grid's field displays, where it has them.
     ...(settings.fields &&
@@ -487,6 +504,7 @@ function describeTextColumn(
     several: SEVERAL,
     aggregate: undefined,
     headings: headingsOf(column.heading, `${at}.heading`),
+    noTotalName: noTotalNameOf(column, at),
     cell,
     sparkline: drawn?.sparkline,
     ...(text === undefined && !drawn && { textless: true }),

@@ -1142,8 +1142,18 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     for (const cell of totals.cells) {
       const column = layout[cell.column]!;
       this.#place(cell, column, layout);
-      const write = stale || cell.content !== column.content;
-      this.#write(cell, column, write, false, row.textAt, row.lookAt);
+      if (!stale && cell.content === column.content) continue;
+      // Read whole: a cell showing no total is named by its column, a cell reused for another column no longer.
+      const read = row.cellAt(cell.column);
+      this.#write(
+        cell,
+        column,
+        true,
+        false,
+        () => read.text,
+        () => read.look,
+      );
+      setAttribute(cell.element, "aria-label", read.name);
     }
     const element = totals.element;
     if (row.state === "loading") setAttribute(element, "aria-busy", "true");
@@ -1340,9 +1350,17 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     element.setAttribute("role", row ? "gridcell" : "columnheader");
     element.tabIndex = -1;
     const text = document.createTextNode("");
-    element.append(text);
     let sort: Text | undefined;
-    if (!row) {
+    if (row) element.append(text);
+    else {
+      // The title shortens before its sort mark, which stays beside the menu button.
+      element.className = "hg-head";
+      const title = document.createElement("span");
+      title.className = "hg-title";
+      // Presentational, and clipped rather than hidden: else Firefox exposes the block as a node of its own.
+      title.setAttribute("role", "none");
+      title.append(text);
+      element.append(title);
       const mark = document.createElement("span");
       mark.className = "hg-sort";
       mark.setAttribute("aria-hidden", "true");

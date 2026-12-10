@@ -95,6 +95,10 @@ a grid's container gets 320 pixels. Grids take the charts'
   `model.setSort(keys)` does the same. A sorted header shows ▲ or ▼, and
   its key's place among the keys (▲2) while two or more keys' fields
   have shown columns. Sorting goes through the view, keeping its filter.
+  A header shows its menu button (⋮) while hovered or focused, after the
+  mark, or before the title in columns aligned to the end, whose titles
+  stay over their digits. A narrow header shortens its title first: the
+  mark stays whole beside the button.
 - **Selecting.** Clicking a row selects it; Ctrl or Cmd toggles it; Shift
   selects the range from the last one clicked, in the grid's order.
 - **The selection** is a row set in the model's
@@ -787,6 +791,28 @@ even if no label cell is shown. CSV, TSV, and focused-cell copy use the same
 label text. `model.totalsRow.label` is the shown column's index, or -1 without
 a label; `name` is the row's accessible name.
 
+A column's `noTotalName` names its totals cell for assistive technology
+where that cell shows no total and no label, so a screen reader reads
+"Total", "Average is not totalled", "7" rather than skipping a cell:
+
+```ts
+columns: [
+  { field: "team" }, // "Total"
+  { field: "average", noTotalName: "Average is not totalled" },
+  { field: "count", aggregate: "count" },
+],
+```
+
+The name is the cell's `aria-label`: never shown, copied, or exported.
+`model.totalsRow.cellAt(i).name` reads it, undefined where the cell's text
+names it. It stays with its column as the column moves, hides, or pins,
+and `setColumns` changes it. A column showing a total is named by its
+total, even while a remote total loads or where it is missing, and the
+label's column by the label, unless its text is empty. Every column takes
+it, with a field or without, and a pivot's rows column as
+`rowColumn.noTotalName`, read where the label is suppressed or placed
+elsewhere.
+
 Local, pivot, and remote models all take this option, including models passed
 to React, Vue, and Svelte components. The mounted views follow model updates.
 Omitting `totalsLabel` from an update keeps it; `totalsLabel: undefined`
@@ -1192,7 +1218,8 @@ grid removes both.
   columns (`aria-colspan`); columns' own headers are named with them. The
   totals row is a row of its own rowgroup after the rows, counted in the
   grid's rows and numbered after the last (while a remote grid's count is
-  unknown, it has no number).
+  unknown, it has no number). Its cells without a total are named by
+  their columns' `noTotalName` ([Totals row](#totals-row)).
 - Forced-colors mode uses system colors; cells drop their looks, and
   chips their fills, their text the row's.
 

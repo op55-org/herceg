@@ -174,7 +174,11 @@ Columns' own headers are named with their headings ("Latency, p99").
 writer per column, a value and a look per column), it gives the row's
 `version`, state, and each cell's text and look, keeping a writer per
 column for one layout and set of totals. "Total" goes in the first shown
-column without a total, so it moves as columns move, pin, or hide. A local
+column without a total, so it moves as columns move, pin, or hide. A cell
+writing neither a total nor the label is named by its column's
+`noTotalName`, which is part of the column's content and so moves with it;
+the DOM grid writes it as the cell's `aria-label` with the cell's text,
+and drops it when the cell shows another column. A local
 grid's totals are `rowTotals` of its view, or the grand total of its
 groups (their own one-group level, never a sum of groups' sums); a pivot's
 are its totals row. Looks come from `aggregateEncode` compiled against the
@@ -233,7 +237,12 @@ row and a spacer as tall as the rows.
   4 px drags, with the pointer captured; resizes apply once a frame, moves
   commit on release, Escape restores. Touches on headers scroll. The column
   menu (`dom/grid-menu.ts`) is a WAI menu calling the same model commands,
-  each checked again when chosen.
+  each checked again when chosen. A column's own header is a flex row: its
+  title shrinks and ends in an ellipsis, while its sort mark and its menu
+  button (shown on hover and focus, at the start of end-aligned headers so
+  their titles do not move) never shrink, so the button never covers the
+  mark. The title is `role="none"` with `overflow: clip`, which keeps
+  Firefox from exposing it as a node of its own.
 - **Tall grids.** Browsers lay out boxes up to about 33.5 million pixels
   (Firefox 17.9 million), Chrome stops drawing one-pixel lines past 2^24,
   and single precision keeps half pixels exact only below 2^23. The spacer

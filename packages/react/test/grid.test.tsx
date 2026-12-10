@@ -87,7 +87,10 @@ describe("<Grid>", () => {
       data: view,
       totals: rowTotals(view, { ops: { total: sum("ms") } }),
       totalsLabel: { column: "id", text: "Gesamt" },
-      columns: [{ field: "id" }, { field: "ms", aggregate: "total" }],
+      columns: [
+        { field: "id", noTotalName: "Ids are not totalled" },
+        { field: "ms", aggregate: "total" },
+      ],
     });
     act(() => root.render(<Grid model={model} ariaLabel="Requests" />));
     const totals = host.querySelector(".hg-totals")!;
@@ -100,6 +103,17 @@ describe("<Grid>", () => {
     expect(host.querySelector(".hg-totals")).toBe(totals);
     expect(totals.getAttribute("aria-label")).toBe("Next");
     expect(totals.querySelector("[role=gridcell]")!.textContent).toBe("Next");
+    // Without the label, the column's own name names its cell, and follows the column.
+    const names = () =>
+      [...totals.querySelectorAll("[role=gridcell]")].map((cell) =>
+        cell.getAttribute("aria-label"),
+      );
+    expect(names()).toEqual([null, null]);
+    model.update({ totalsLabel: { column: null } });
+    model.moveColumn("id", null);
+    await frames();
+    expect(grid()).toBe(element);
+    expect(names()).toEqual([null, "Ids are not totalled"]);
   });
 
   it("updates and clears its description without replacing the grid, then cleans up", () => {

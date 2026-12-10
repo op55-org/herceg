@@ -122,7 +122,7 @@ describe("copy in a grid", () => {
       data: view,
       totals: rowTotals(view, { ops: { latency: mean("latency") } }),
       columns: [
-        { field: "service", title: "Service" },
+        { field: "service", title: "Service", noTotalName: "Services are not totalled" },
         { field: "latency", aggregate: "latency" },
       ],
       locale: "en-US",
@@ -145,7 +145,10 @@ describe("copy in a grid", () => {
     model.update({ totalsLabel: { column: ["service"], text: "Gesamt" } });
     expect((await copy(grid)).text).toBe("Gesamt");
     model.update({ totalsLabel: { text: "" } });
+    // Named for assistive technology alone: the cell holds no text to copy.
     expect((await copy(grid)).text).toBeNull();
+    grid.render();
+    expect(document.activeElement!.getAttribute("aria-label")).toBe("Services are not totalled");
   });
 
   it("copies nothing past its limits, and says so", async () => {
