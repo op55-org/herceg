@@ -969,7 +969,8 @@ describe("grids", () => {
     expect(focused.filter((line) => line.includes("focused=true"))).toEqual([
       '    gridcell "259" focused=true',
     ]);
-  });
+    // Three accessibility snapshots: past 15 s in WebKit on a loaded machine.
+  }, 30_000);
 
   it("expose a totals row whose cells without a total take their columns' names, and pass audits", async () => {
     const host = document.createElement("div");
@@ -1077,7 +1078,8 @@ describe("grids", () => {
     expect(rows).toContain('row "api 1 37" selected=true');
     expect(rows).toContain('row "api 4 148" selected=true');
     expect(rows).toContain(`row "api 7 259"${unselected}`);
-  });
+    // Two accessibility snapshots: past 15 s in WebKit on a loaded machine.
+  }, 30_000);
 
   it("expose nested groups' levels and their places among their siblings, and pass audits", async () => {
     const host = document.createElement("div");
@@ -1122,7 +1124,8 @@ describe("grids", () => {
       'row "web gold 0" selected=true',
       `row "web gold 3"${unselected}`,
     ]);
-  });
+    // Two accessibility snapshots, with audits: past 15 s in WebKit on a loaded machine.
+  }, 30_000);
 
   /** The requests with `id` pinned left and `host` right, scrolled across, a row selected, and a cell focused. */
   function pinned() {
