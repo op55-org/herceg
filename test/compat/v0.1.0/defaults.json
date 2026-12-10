@@ -290,6 +290,55 @@
       }
     },
     {
+      "name": "default.hexbin.min-count",
+      "option": "minCount",
+      "omitted": {
+        "data": {
+          "days": {
+            "columns": {
+              "day": {
+                "type": "time",
+                "values": ["2026-01-05","2026-01-06","2026-01-07","2026-01-12","2026-01-13","2026-01-14"]
+              },
+              "y": [2,4,3,20,40,30]
+            }
+          }
+        },
+        "marks": [{"type":"hexbin","x":"day","y":"y","bins":{"x":2,"y":2},"data":"days"}],
+        "locale": "en-US"
+      },
+      "given": {
+        "data": {
+          "days": {
+            "columns": {
+              "day": {
+                "type": "time",
+                "values": ["2026-01-05","2026-01-06","2026-01-07","2026-01-12","2026-01-13","2026-01-14"]
+              },
+              "y": [2,4,3,20,40,30]
+            }
+          }
+        },
+        "marks": [{"type":"hexbin","x":"day","y":"y","bins":{"x":2,"y":2},"data":"days","minCount":1}],
+        "locale": "en-US"
+      },
+      "other": {
+        "data": {
+          "days": {
+            "columns": {
+              "day": {
+                "type": "time",
+                "values": ["2026-01-05","2026-01-06","2026-01-07","2026-01-12","2026-01-13","2026-01-14"]
+              },
+              "y": [2,4,3,20,40,30]
+            }
+          }
+        },
+        "marks": [{"type":"hexbin","x":"day","y":"y","bins":{"x":2,"y":2},"data":"days","minCount":2}],
+        "locale": "en-US"
+      }
+    },
+    {
       "name": "default.pie.inner-radius",
       "option": "innerRadius",
       "omitted": {

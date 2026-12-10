@@ -50,7 +50,7 @@
       "phase": "commit",
       "cause": "api",
       "revision": 2,
-      "basis": "lqm69wcg:2"
+      "basis": "yuvusbsd:2"
     },
     "herceg:viewport": {
       "id": "frozen",
@@ -84,7 +84,7 @@
       "hidden": ["b"],
       "cause": "api",
       "revision": 5,
-      "basis": "lqm69wcg:5",
+      "basis": "yuvusbsd:5",
       "state": {"hidden":["b"]}
     }
   }

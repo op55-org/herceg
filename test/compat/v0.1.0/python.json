@@ -5,7 +5,8 @@
     "v": [1,2,3,4],
     "w": [4,3,2,1],
     "region": ["eu","eu","us","us"],
-    "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"]
+    "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+    "zone": ["a",null,"a",null]
   },
   "items": [
     {
@@ -232,6 +233,27 @@
         "marks": [{"type":"line","x":"t","y":"v","data":"data"}]
       },
       "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "bars in the order of their rows",
+      "contract": "axis.bands.order.by-rows",
+      "builder": {"chart":{"x":{"order":"rows"}},"calls":[{"method":"bar","args":{"x":"region","y":"w"}}]},
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "x": {"order":"rows"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "w": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"bar","x":"region","y":"w","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="]
     },
     {
       "name": "a position scale of the chart's own",
@@ -515,6 +537,200 @@
           }
         },
         "marks": [{"type":"bar","x":"region","y":"v","stroke":"#000","strokeSides":["top"],"data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "bars outlined in their own colors",
+      "contract": "bar.outline",
+      "builder": {"calls":[{"method":"bar","args":{"x":"region","y":"v","outline":true,"fill_opacity":0}}]},
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"bar","x":"region","y":"v","fillOpacity":0,"outline":true,"data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "a long title kept to one line",
+      "contract": "title.max-lines",
+      "builder": {
+        "chart": {
+          "title": {
+            "hg": "Title",
+            "args": {"text":"Weekly revenue by region and service, with refunds and credits","max_lines":1}
+          }
+        },
+        "calls": [{"method":"line","args":{"x":"t","y":"v"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "title": {"text":"Weekly revenue by region and service, with refunds and credits","maxLines":1},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "a chart in an alignment group, on its top and bottom",
+      "contract": "layout.align.sides",
+      "builder": {
+        "chart": {"align":{"hg":"Align","args":{"group":"ops","sides":["top","bottom"]}}},
+        "calls": [{"method":"line","args":{"x":"t","y":"v"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "align": {"group":"ops","sides":["top","bottom"]},
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "a chart in an alignment group named alone",
+      "contract": "layout.align",
+      "builder": {"chart":{"align":"ops"},"calls":[{"method":"line","args":{"x":"t","y":"v"}}]},
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "align": "ops",
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "histogram bars narrower than their bins, outlined",
+      "contract": "histogram.shrink",
+      "builder": {"calls":[{"method":"histogram","args":{"x":"v","shrink":0.5,"outline":true}}]},
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {"data":{"columns":{"v":{"type":"number","dtype":"float64","buffer":0}}}},
+        "marks": [{"type":"histogram","x":"v","shrink":0.5,"outline":true,"data":"data"}]
+      },
+      "buffers": ["AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "2D histogram cells above a threshold",
+      "contract": "histogram.threshold",
+      "builder": {"calls":[{"method":"histogram","args":{"x":"t","y":"v","threshold":1}}]},
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"histogram","x":"t","y":"v","threshold":1,"data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "2D histogram cells, empty ones too",
+      "contract": "histogram.threshold.every",
+      "builder": {"calls":[{"method":"histogram","args":{"x":"t","y":"v","threshold":false}}]},
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"histogram","x":"t","y":"v","threshold":false,"data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "violins by Scott's rule on a grid of their own, on one density scale",
+      "contract": "violin.density",
+      "builder": {
+        "calls": [
+          {
+            "method": "violin",
+            "args": {
+              "x": "region",
+              "y": "v",
+              "bandwidth": {"hg":"Bandwidth","args":{"method":"scott","adjust":0.5}},
+              "cut": 0,
+              "grid_size": 50,
+              "density_norm": "area",
+              "common_norm": true
+            }
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "violin",
+            "x": "region",
+            "y": "v",
+            "bandwidth": {"method":"scott","adjust":0.5},
+            "cut": 0,
+            "gridSize": 50,
+            "densityNorm": "area",
+            "commonNorm": true,
+            "data": "data"
+          }
+        ]
       },
       "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
     },
@@ -1303,6 +1519,60 @@
       "legend": ["EU"]
     },
     {
+      "name": "a legend entry hiding the rows missing a value",
+      "contract": "legend.targets.missing",
+      "builder": {
+        "chart": {
+          "legend": {
+            "hg": "LegendOptions",
+            "args": {
+              "include": [],
+              "entries": [
+                {
+                  "hg": "LegendEntry",
+                  "args": {
+                    "key": "none",
+                    "label": "No zone",
+                    "swatch": {"hg":"Swatch","args":{"type":"rect","fill":"#000"}},
+                    "targets": [{"hg":"LegendTarget","args":{"mark":"p","field":"zone","values":[null]}}]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "calls": [{"method":"point","args":{"x":"t","y":"v","id":"p"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "legend": {
+          "include": [],
+          "entries": [
+            {
+              "key": "none",
+              "label": "No zone",
+              "swatch": {"type":"rect","fill":"#000"},
+              "targets": [{"mark":"p","field":"zone","values":[null]}]
+            }
+          ]
+        },
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1},
+              "zone": {"type":"category","codes":2,"dictionary":["a"]}
+            }
+          }
+        },
+        "marks": [{"type":"point","x":"t","y":"v","id":"p","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAP////8AAAAA/////w=="],
+      "legend": ["No zone"]
+    },
+    {
       "name": "bars of two value fields split by a series field, a series per pair",
       "contract": "bar.pairs",
       "builder": {"calls":[{"method":"bar","args":{"x":"t","y":["v","w"],"series":"region"}}]},
@@ -1456,6 +1726,421 @@
       },
       "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="],
       "legend": ["v","w"]
+    },
+    {
+      "name": "a pair named by a name of its own, the rest by their parts reversed",
+      "contract": "bar.pairs.names",
+      "builder": {
+        "calls": [
+          {
+            "method": "bar",
+            "args": {
+              "x": "t",
+              "y": ["v","w"],
+              "series": "region",
+              "label": [
+                {"hg":"LabelPart","args":{"series_part":"series"}},
+                " ",
+                {"hg":"LabelPart","args":{"series_part":"field"}}
+              ],
+              "pair_names": {"dict":[[{"hg":"SeriesPair","args":{"field":"w","value":"us"}},"US w"]]}
+            }
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2},
+              "w": {"type":"number","dtype":"float64","buffer":3}
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "bar",
+            "x": "t",
+            "y": ["v","w"],
+            "series": "region",
+            "label": [{"seriesPart":"series"}," ",{"seriesPart":"field"}],
+            "pairNames": [{"field":"w","value":"us","name":"US w"}],
+            "data": "data"
+          }
+        ]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="],
+      "legend": ["eu v","us v","eu w","US w"]
+    },
+    {
+      "name": "a scale naming pairs by their parts in its domain and map",
+      "contract": "bar.pairs.scale",
+      "builder": {
+        "chart": {
+          "scales": {
+            "color": {
+              "hg": "OrdinalScale",
+              "args": {
+                "domain": [
+                  {"hg":"SeriesPair","args":{"field":"w","value":"us"}},
+                  {"hg":"SeriesPair","args":{"field":"v","value":"eu"}}
+                ],
+                "map": {"dict":[[{"hg":"SeriesPair","args":{"field":"w","value":"us"}},"#e0464f"]]}
+              }
+            }
+          }
+        },
+        "calls": [{"method":"bar","args":{"x":"t","y":["v","w"],"series":"region"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "scales": {
+          "color": {
+            "type": "ordinal",
+            "domain": [{"field":"w","value":"us"},{"field":"v","value":"eu"}],
+            "map": [[{"field":"w","value":"us"},"#e0464f"]]
+          }
+        },
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2},
+              "w": {"type":"number","dtype":"float64","buffer":3}
+            }
+          }
+        },
+        "marks": [{"type":"bar","x":"t","y":["v","w"],"series":"region","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="],
+      "legend": ["w, us","v, eu","v, us","w, eu"]
+    },
+    {
+      "name": "cells colored on a log ramp",
+      "contract": "color.log",
+      "builder": {"calls":[{"method":"heatmap","args":{"x":"t","y":"region","color":"v","color_type":"log"}}]},
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [{"type":"heatmap","color":"v","colorType":"log","x":"t","y":"region","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "points colored on a log ramp",
+      "contract": "color.log.points",
+      "builder": {
+        "calls": [
+          {
+            "method": "point",
+            "args": {"x":"t","y":"v","color":"w","color_type":"log","color_domain":[1,4]}
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1},
+              "w": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "point",
+            "x": "t",
+            "y": "v",
+            "color": "w",
+            "colorDomain": [1,4],
+            "colorType": "log",
+            "data": "data"
+          }
+        ]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="]
+    },
+    {
+      "name": "a histogram's series of rows missing the series value",
+      "contract": "fields.missing-category.histogram",
+      "builder": {
+        "chart": {
+          "fields": [
+            {
+              "hg": "FieldDisplay",
+              "args": {"match":"zone","include_missing_category":true,"missing":"(none)"}
+            }
+          ]
+        },
+        "calls": [{"method":"histogram","args":{"x":"v","series":"zone"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "fields": [{"match":"zone","missing":"(none)","includeMissingCategory":true}],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "v": {"type":"number","dtype":"float64","buffer":0},
+              "zone": {"type":"category","codes":1,"dictionary":["a"]}
+            }
+          }
+        },
+        "marks": [{"type":"histogram","x":"v","series":"zone","data":"data"}]
+      },
+      "buffers": ["AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAP////8AAAAA/////w=="],
+      "legend": ["a","(none)"]
+    },
+    {
+      "name": "box plots' series of rows missing the series value",
+      "contract": "fields.missing-category.boxplot",
+      "builder": {
+        "chart": {
+          "fields": [
+            {
+              "hg": "FieldDisplay",
+              "args": {"match":"zone","include_missing_category":true,"missing":"(none)"}
+            }
+          ]
+        },
+        "calls": [{"method":"boxplot","args":{"x":"region","y":"v","series":"zone"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "fields": [{"match":"zone","missing":"(none)","includeMissingCategory":true}],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "v": {"type":"number","dtype":"float64","buffer":1},
+              "zone": {"type":"category","codes":2,"dictionary":["a"]}
+            }
+          }
+        },
+        "marks": [{"type":"boxplot","x":"region","y":"v","series":"zone","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAP////8AAAAA/////w=="],
+      "legend": ["a","(none)"]
+    },
+    {
+      "name": "violins' series of rows missing the series value",
+      "contract": "fields.missing-category.violin",
+      "builder": {
+        "chart": {
+          "fields": [
+            {
+              "hg": "FieldDisplay",
+              "args": {"match":"zone","include_missing_category":true,"missing":"(none)"}
+            }
+          ]
+        },
+        "calls": [{"method":"violin","args":{"x":"region","y":"v","series":"zone"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "fields": [{"match":"zone","missing":"(none)","includeMissingCategory":true}],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "v": {"type":"number","dtype":"float64","buffer":1},
+              "zone": {"type":"category","codes":2,"dictionary":["a"]}
+            }
+          }
+        },
+        "marks": [{"type":"violin","x":"region","y":"v","series":"zone","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAP////8AAAAA/////w=="],
+      "legend": ["a","(none)"]
+    },
+    {
+      "name": "boxen plots' series of rows missing the series value",
+      "contract": "fields.missing-category.boxen",
+      "builder": {
+        "chart": {
+          "fields": [
+            {
+              "hg": "FieldDisplay",
+              "args": {"match":"zone","include_missing_category":true,"missing":"(none)"}
+            }
+          ]
+        },
+        "calls": [{"method":"boxen","args":{"x":"region","y":"v","series":"zone"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "fields": [{"match":"zone","missing":"(none)","includeMissingCategory":true}],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "v": {"type":"number","dtype":"float64","buffer":1},
+              "zone": {"type":"category","codes":2,"dictionary":["a"]}
+            }
+          }
+        },
+        "marks": [{"type":"boxen","x":"region","y":"v","series":"zone","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAP////8AAAAA/////w=="],
+      "legend": ["a","(none)"]
+    },
+    {
+      "name": "a radar's polygon of rows missing the series value",
+      "contract": "fields.missing-category.radar",
+      "builder": {
+        "chart": {
+          "fields": [
+            {
+              "hg": "FieldDisplay",
+              "args": {"match":"zone","include_missing_category":true,"missing":"(none)"}
+            }
+          ]
+        },
+        "calls": [{"method":"radar","args":{"fields":["t","v","w"],"series":"zone"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "fields": [{"match":"zone","missing":"(none)","includeMissingCategory":true}],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1},
+              "w": {"type":"number","dtype":"float64","buffer":2},
+              "zone": {"type":"category","codes":3,"dictionary":["a"]}
+            }
+          }
+        },
+        "marks": [{"type":"radar","fields":["t","v","w"],"series":"zone","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8=","AAAAAP////8AAAAA/////w=="],
+      "legend": ["a","(none)"]
+    },
+    {
+      "name": "a Sankey node of rows missing the target",
+      "contract": "fields.missing-category.sankey",
+      "builder": {
+        "chart": {
+          "fields": [
+            {
+              "hg": "FieldDisplay",
+              "args": {"match":"zone","include_missing_category":true,"missing":"(none)"}
+            }
+          ]
+        },
+        "calls": [{"method":"sankey","args":{"source":"region","target":"zone"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "fields": [{"match":"zone","missing":"(none)","includeMissingCategory":true}],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "zone": {"type":"category","codes":1,"dictionary":["a"]}
+            }
+          }
+        },
+        "marks": [{"type":"sankey","source":"region","target":"zone","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAP////8AAAAA/////w=="]
+    },
+    {
+      "name": "a treemap's node of rows missing a level's value",
+      "contract": "fields.missing-category.treemap",
+      "builder": {
+        "chart": {
+          "fields": [
+            {
+              "hg": "FieldDisplay",
+              "args": {"match":"zone","include_missing_category":true,"missing":"(none)"}
+            }
+          ]
+        },
+        "calls": [{"method":"treemap","args":{"path":["zone","region"]}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "fields": [{"match":"zone","missing":"(none)","includeMissingCategory":true}],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "zone": {"type":"category","codes":1,"dictionary":["a"]}
+            }
+          }
+        },
+        "marks": [{"type":"treemap","path":["zone","region"],"data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAP////8AAAAA/////w=="],
+      "legend": ["a","(none)"]
+    },
+    {
+      "name": "a sunburst's node of rows missing a level's value",
+      "contract": "fields.missing-category.sunburst",
+      "builder": {
+        "chart": {
+          "fields": [
+            {
+              "hg": "FieldDisplay",
+              "args": {"match":"zone","include_missing_category":true,"missing":"(none)"}
+            }
+          ]
+        },
+        "calls": [{"method":"sunburst","args":{"path":["zone","region"]}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "fields": [{"match":"zone","missing":"(none)","includeMissingCategory":true}],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "zone": {"type":"category","codes":1,"dictionary":["a"]}
+            }
+          }
+        },
+        "marks": [{"type":"sunburst","path":["zone","region"],"data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAP////8AAAAA/////w=="],
+      "legend": ["a","(none)"]
     }
   ]
 }

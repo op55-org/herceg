@@ -1803,6 +1803,248 @@
       ]
     },
     {
+      "name": "hexbin",
+      "spec": {
+        "data": {
+          "samples": {
+            "columns": {
+              "x": [0,1,2,3,4,5],
+              "y": [2,4,3,20,40,30],
+              "low": [1,3,2,10,30,20],
+              "high": [3,5,4,30,50,40],
+              "category": ["a","b","c","a","b","c"],
+              "kind": ["k","m","k","m","k","m"],
+              "note": ["one","two","three","four","five","six"],
+              "day": {
+                "type": "time",
+                "values": ["2026-01-05","2026-01-06","2026-01-07","2026-01-12","2026-01-13","2026-01-14"]
+              },
+              "group": ["N","N","N","S","S","S"]
+            }
+          },
+          "field": {
+            "columns": {
+              "x": [0,1,2,0,1,2,0,1,2,4,5,6,4,5,6,4,5,6],
+              "y": [0,0,0,1,1,1,2,2,2,10,10,10,11,11,11,12,12,12],
+              "z": [0,1,0,1,3,1,0,1,0,0,1,0,1,3,1,0,1,0],
+              "group": ["N","N","N","N","N","N","N","N","N","S","S","S","S","S","S","S","S","S"]
+            }
+          },
+          "tree": {"columns":{"first":[0,2],"second":[1,3],"height":[1,2],"group":["N","S"]}},
+          "links": {
+            "columns": {
+              "source": ["a","b","a","c"],
+              "target": ["b","c","c","b"],
+              "value": [3,2,4,1],
+              "group": ["N","N","S","S"]
+            }
+          },
+          "nodes": {"columns":{"node":["a","b","c"],"kind":["k","m","m"],"size":[1,2,3]}},
+          "world": {
+            "columns": {
+              "shape": {
+                "type": "geometry",
+                "coordinates": [0,0,10,0,10,10,0,10,0,0,20,0,30,0,30,10,20,10,20,0],
+                "ringOffsets": [0,5,10],
+                "polygonOffsets": [0,1,2],
+                "geometryOffsets": [0,1,2]
+              },
+              "name": ["west","east"],
+              "kind": ["k","m"],
+              "group": ["N","S"],
+              "value": [3,7]
+            }
+          },
+          "spatial": {
+            "columns": {
+              "x": [0,1,2,3],
+              "y": [1,3,2,4],
+              "z": [2,4,1,3],
+              "kind": ["k","m","k","m"],
+              "group": ["N","N","S","S"]
+            }
+          },
+          "grid": {"columns":{"x":[0,1,0,1],"y":[0,0,1,1],"z":[1,2,3,4],"group":["N","N","S","S"]}}
+        },
+        "marks": [
+          {
+            "type": "hexbin",
+            "x": "x",
+            "y": "y",
+            "bins": {"x":2,"y":2},
+            "extent": {"x":[0,6],"y":[0,48]},
+            "data": "samples"
+          }
+        ],
+        "locale": "en-US",
+        "timeZone": "UTC"
+      },
+      "describes": ["6 rows","4 hexagons"],
+      "checks": [
+        {
+          "capability": "reading.nearest",
+          "check": "hover",
+          "with": {"inspection":{"mode":"nearest"}},
+          "at": [3,24],
+          "points": [["x 3, y 24",null,"1"]]
+        },
+        {
+          "capability": "reading.nearest-x",
+          "check": "hover",
+          "with": {"inspection":{"mode":"nearest-x"}},
+          "at": [3,24],
+          "points": [["x 3, y 24",null,"1"]]
+        },
+        {
+          "capability": "reading.nearest-y",
+          "check": "hover",
+          "with": {"inspection":{"mode":"nearest-y"}},
+          "at": [3,24],
+          "points": [["x 3, y 24",null,"1"]]
+        },
+        {
+          "capability": "reading.fields",
+          "check": "refused",
+          "with": {
+            "marks": [
+              {
+                "type": "hexbin",
+                "x": "x",
+                "y": "y",
+                "bins": {"x":2,"y":2},
+                "extent": {"x":[0,6],"y":[0,48]},
+                "data": "samples",
+                "tooltip": {"fields":["note"]}
+              }
+            ],
+            "inspection": {"mode":"nearest"}
+          },
+          "code": "unsupported",
+          "path": "marks[0].tooltip.fields",
+          "valid": false
+        },
+        {
+          "capability": "reading.keyboard",
+          "check": "keys",
+          "keys": ["4.5. x 4.5, y 36: 2","4.5. x 4.5, y 36: 2"]
+        },
+        {
+          "capability": "selection.rows-x",
+          "check": "brush",
+          "gesture": "brush-x",
+          "with": {
+            "marks": [
+              {
+                "type": "hexbin",
+                "x": "x",
+                "y": "y",
+                "bins": {"x":2,"y":2},
+                "extent": {"x":[0,6],"y":[0,48]},
+                "data": "samples",
+                "id": "m"
+              }
+            ],
+            "rowSelection": {"data":"samples","channel":"focus"},
+            "interaction": {"brush":"x"}
+          },
+          "x": [1.5,3.5],
+          "data": "samples",
+          "rows": [2,3]
+        },
+        {
+          "capability": "selection.rows-y",
+          "check": "brush",
+          "gesture": "brush-y",
+          "with": {
+            "marks": [
+              {
+                "type": "hexbin",
+                "x": "x",
+                "y": "y",
+                "bins": {"x":2,"y":2},
+                "extent": {"x":[0,6],"y":[0,48]},
+                "data": "samples",
+                "id": "m"
+              }
+            ],
+            "rowSelection": {"data":"samples","channel":"focus"},
+            "interaction": {"brush":"y"}
+          },
+          "y": [12,28],
+          "data": "samples",
+          "rows": [3]
+        },
+        {
+          "capability": "selection.rows-xy",
+          "check": "brush",
+          "gesture": "brush-xy",
+          "with": {
+            "marks": [
+              {
+                "type": "hexbin",
+                "x": "x",
+                "y": "y",
+                "bins": {"x":2,"y":2},
+                "extent": {"x":[0,6],"y":[0,48]},
+                "data": "samples",
+                "id": "m"
+              }
+            ],
+            "rowSelection": {"data":"samples","channel":"focus"},
+            "interaction": {"brush":"xy"}
+          },
+          "x": [1.5,3.5],
+          "y": [12,28],
+          "data": "samples",
+          "rows": [3]
+        },
+        {
+          "capability": "selection.rows-lasso",
+          "check": "refused",
+          "with": {
+            "marks": [
+              {
+                "type": "hexbin",
+                "x": "x",
+                "y": "y",
+                "bins": {"x":2,"y":2},
+                "extent": {"x":[0,6],"y":[0,48]},
+                "data": "samples",
+                "id": "m"
+              }
+            ],
+            "rowSelection": {"data":"samples","channel":"focus","events":["lasso"]},
+            "interaction": {"brush":"lasso"}
+          },
+          "code": "unsupported",
+          "path": "interaction.brush",
+          "valid": true
+        },
+        {
+          "capability": "selection.click",
+          "check": "click",
+          "gesture": "click",
+          "with": {
+            "marks": [
+              {
+                "type": "hexbin",
+                "x": "x",
+                "y": "y",
+                "bins": {"x":2,"y":2},
+                "extent": {"x":[0,6],"y":[0,48]},
+                "data": "samples",
+                "id": "m"
+              }
+            ],
+            "rowSelection": {"data":"samples","channel":"focus"}
+          },
+          "click": [4.5,36],
+          "data": "samples",
+          "rows": [4,5]
+        }
+      ]
+    },
+    {
       "name": "boxplot",
       "spec": {
         "data": {
@@ -2978,6 +3220,361 @@
             "rowSelection": {"data":"samples","channel":"focus"}
           },
           "click": [3,25],
+          "data": "samples",
+          "rows": [3]
+        }
+      ]
+    },
+    {
+      "name": "waterfall",
+      "spec": {
+        "data": {
+          "samples": {
+            "columns": {
+              "x": [0,1,2,3,4,5],
+              "y": [2,4,3,20,40,30],
+              "low": [1,3,2,10,30,20],
+              "high": [3,5,4,30,50,40],
+              "category": ["a","b","c","a","b","c"],
+              "kind": ["k","m","k","m","k","m"],
+              "note": ["one","two","three","four","five","six"],
+              "day": {
+                "type": "time",
+                "values": ["2026-01-05","2026-01-06","2026-01-07","2026-01-12","2026-01-13","2026-01-14"]
+              },
+              "group": ["N","N","N","S","S","S"]
+            }
+          },
+          "field": {
+            "columns": {
+              "x": [0,1,2,0,1,2,0,1,2,4,5,6,4,5,6,4,5,6],
+              "y": [0,0,0,1,1,1,2,2,2,10,10,10,11,11,11,12,12,12],
+              "z": [0,1,0,1,3,1,0,1,0,0,1,0,1,3,1,0,1,0],
+              "group": ["N","N","N","N","N","N","N","N","N","S","S","S","S","S","S","S","S","S"]
+            }
+          },
+          "tree": {"columns":{"first":[0,2],"second":[1,3],"height":[1,2],"group":["N","S"]}},
+          "links": {
+            "columns": {
+              "source": ["a","b","a","c"],
+              "target": ["b","c","c","b"],
+              "value": [3,2,4,1],
+              "group": ["N","N","S","S"]
+            }
+          },
+          "nodes": {"columns":{"node":["a","b","c"],"kind":["k","m","m"],"size":[1,2,3]}},
+          "world": {
+            "columns": {
+              "shape": {
+                "type": "geometry",
+                "coordinates": [0,0,10,0,10,10,0,10,0,0,20,0,30,0,30,10,20,10,20,0],
+                "ringOffsets": [0,5,10],
+                "polygonOffsets": [0,1,2],
+                "geometryOffsets": [0,1,2]
+              },
+              "name": ["west","east"],
+              "kind": ["k","m"],
+              "group": ["N","S"],
+              "value": [3,7]
+            }
+          },
+          "spatial": {
+            "columns": {
+              "x": [0,1,2,3],
+              "y": [1,3,2,4],
+              "z": [2,4,1,3],
+              "kind": ["k","m","k","m"],
+              "group": ["N","N","S","S"]
+            }
+          },
+          "grid": {"columns":{"x":[0,1,0,1],"y":[0,0,1,1],"z":[1,2,3,4],"group":["N","N","S","S"]}}
+        },
+        "marks": [{"type":"waterfall","x":"x","y":"y","data":"samples"}],
+        "locale": "en-US",
+        "timeZone": "UTC"
+      },
+      "describes": ["6 steps","opening at 0","closing at 99"],
+      "checks": [
+        {
+          "capability": "reading.nearest",
+          "check": "hover",
+          "with": {"inspection":{"mode":"nearest"}},
+          "at": [3,20],
+          "points": [["y",3,"+20 · total 29"]]
+        },
+        {
+          "capability": "reading.nearest-x",
+          "check": "hover",
+          "with": {"inspection":{"mode":"nearest-x"}},
+          "at": [3,20],
+          "points": [["y",3,"+20 · total 29"]]
+        },
+        {
+          "capability": "reading.nearest-y",
+          "check": "hover",
+          "with": {"inspection":{"mode":"nearest-y"}},
+          "at": [3,20],
+          "points": [["y",3,"+20 · total 29"]]
+        },
+        {
+          "capability": "reading.fields",
+          "check": "fields",
+          "with": {
+            "marks": [{"type":"waterfall","x":"x","y":"y","data":"samples","tooltip":{"fields":["note"]}}],
+            "inspection": {"mode":"nearest"}
+          },
+          "at": [3,20],
+          "fields": [["note","four"]]
+        },
+        {
+          "capability": "reading.keyboard",
+          "check": "keys",
+          "keys": ["y: +2 · total 2 at 0","+4 · total 6 at 1"]
+        },
+        {
+          "capability": "selection.rows-x",
+          "check": "brush",
+          "gesture": "brush-x",
+          "with": {
+            "marks": [{"type":"waterfall","x":"x","y":"y","data":"samples","id":"m"}],
+            "rowSelection": {"data":"samples","channel":"focus"},
+            "interaction": {"brush":"x"}
+          },
+          "x": [1.5,3.5],
+          "data": "samples",
+          "rows": [2,3]
+        },
+        {
+          "capability": "selection.rows-y",
+          "check": "brush",
+          "gesture": "brush-y",
+          "with": {
+            "marks": [{"type":"waterfall","x":"x","y":"y","data":"samples","id":"m"}],
+            "rowSelection": {"data":"samples","channel":"focus"},
+            "interaction": {"brush":"y"}
+          },
+          "y": [0,40],
+          "data": "samples",
+          "rows": [0,1,2,3]
+        },
+        {
+          "capability": "selection.rows-xy",
+          "check": "brush",
+          "gesture": "brush-xy",
+          "with": {
+            "marks": [{"type":"waterfall","x":"x","y":"y","data":"samples","id":"m"}],
+            "rowSelection": {"data":"samples","channel":"focus"},
+            "interaction": {"brush":"xy"}
+          },
+          "x": [1.5,3.5],
+          "y": [0,40],
+          "data": "samples",
+          "rows": [2,3]
+        },
+        {
+          "capability": "selection.rows-lasso",
+          "check": "brush",
+          "gesture": "lasso",
+          "with": {
+            "marks": [{"type":"waterfall","x":"x","y":"y","data":"samples","id":"m"}],
+            "rowSelection": {"data":"samples","channel":"focus"},
+            "interaction": {"brush":"lasso"}
+          },
+          "lasso": [[1.5,0],[3.5,0],[3.5,40],[1.5,40]],
+          "data": "samples",
+          "rows": [2,3]
+        },
+        {
+          "capability": "selection.click",
+          "check": "click",
+          "gesture": "click",
+          "with": {
+            "marks": [{"type":"waterfall","x":"x","y":"y","data":"samples","id":"m"}],
+            "rowSelection": {"data":"samples","channel":"focus"}
+          },
+          "click": [3,20],
+          "data": "samples",
+          "rows": [3]
+        }
+      ]
+    },
+    {
+      "name": "waterfall-y",
+      "spec": {
+        "data": {
+          "samples": {
+            "columns": {
+              "x": [0,1,2,3,4,5],
+              "y": [2,4,3,20,40,30],
+              "low": [1,3,2,10,30,20],
+              "high": [3,5,4,30,50,40],
+              "category": ["a","b","c","a","b","c"],
+              "kind": ["k","m","k","m","k","m"],
+              "note": ["one","two","three","four","five","six"],
+              "day": {
+                "type": "time",
+                "values": ["2026-01-05","2026-01-06","2026-01-07","2026-01-12","2026-01-13","2026-01-14"]
+              },
+              "group": ["N","N","N","S","S","S"]
+            }
+          },
+          "field": {
+            "columns": {
+              "x": [0,1,2,0,1,2,0,1,2,4,5,6,4,5,6,4,5,6],
+              "y": [0,0,0,1,1,1,2,2,2,10,10,10,11,11,11,12,12,12],
+              "z": [0,1,0,1,3,1,0,1,0,0,1,0,1,3,1,0,1,0],
+              "group": ["N","N","N","N","N","N","N","N","N","S","S","S","S","S","S","S","S","S"]
+            }
+          },
+          "tree": {"columns":{"first":[0,2],"second":[1,3],"height":[1,2],"group":["N","S"]}},
+          "links": {
+            "columns": {
+              "source": ["a","b","a","c"],
+              "target": ["b","c","c","b"],
+              "value": [3,2,4,1],
+              "group": ["N","N","S","S"]
+            }
+          },
+          "nodes": {"columns":{"node":["a","b","c"],"kind":["k","m","m"],"size":[1,2,3]}},
+          "world": {
+            "columns": {
+              "shape": {
+                "type": "geometry",
+                "coordinates": [0,0,10,0,10,10,0,10,0,0,20,0,30,0,30,10,20,10,20,0],
+                "ringOffsets": [0,5,10],
+                "polygonOffsets": [0,1,2],
+                "geometryOffsets": [0,1,2]
+              },
+              "name": ["west","east"],
+              "kind": ["k","m"],
+              "group": ["N","S"],
+              "value": [3,7]
+            }
+          },
+          "spatial": {
+            "columns": {
+              "x": [0,1,2,3],
+              "y": [1,3,2,4],
+              "z": [2,4,1,3],
+              "kind": ["k","m","k","m"],
+              "group": ["N","N","S","S"]
+            }
+          },
+          "grid": {"columns":{"x":[0,1,0,1],"y":[0,0,1,1],"z":[1,2,3,4],"group":["N","N","S","S"]}}
+        },
+        "marks": [{"type":"waterfall","x":"y","y":"x","orient":"y","data":"samples"}],
+        "locale": "en-US",
+        "timeZone": "UTC"
+      },
+      "describes": ["6 steps","opening at 0","closing at 99"],
+      "checks": [
+        {
+          "capability": "reading.nearest",
+          "check": "hover",
+          "with": {"inspection":{"mode":"nearest"}},
+          "at": [20,3],
+          "points": [["y",3,"+20 · total 29"]]
+        },
+        {
+          "capability": "reading.nearest-x",
+          "check": "hover",
+          "with": {"inspection":{"mode":"nearest-x"}},
+          "at": [20,3],
+          "points": [["y",3,"+20 · total 29"]]
+        },
+        {
+          "capability": "reading.nearest-y",
+          "check": "hover",
+          "with": {"inspection":{"mode":"nearest-y"}},
+          "at": [20,3],
+          "points": [["y",3,"+20 · total 29"]]
+        },
+        {
+          "capability": "reading.fields",
+          "check": "fields",
+          "with": {
+            "marks": [
+              {
+                "type": "waterfall",
+                "x": "y",
+                "y": "x",
+                "orient": "y",
+                "data": "samples",
+                "tooltip": {"fields":["note"]}
+              }
+            ],
+            "inspection": {"mode":"nearest"}
+          },
+          "at": [20,3],
+          "fields": [["note","four"]]
+        },
+        {
+          "capability": "reading.keyboard",
+          "check": "keys",
+          "keys": ["y: +2 · total 2 at 0","+4 · total 6 at 1"]
+        },
+        {
+          "capability": "selection.rows-x",
+          "check": "brush",
+          "gesture": "brush-x",
+          "with": {
+            "marks": [{"type":"waterfall","x":"y","y":"x","orient":"y","data":"samples","id":"m"}],
+            "rowSelection": {"data":"samples","channel":"focus"},
+            "interaction": {"brush":"x"}
+          },
+          "x": [0,40],
+          "data": "samples",
+          "rows": [0,1,2,3]
+        },
+        {
+          "capability": "selection.rows-y",
+          "check": "brush",
+          "gesture": "brush-y",
+          "with": {
+            "marks": [{"type":"waterfall","x":"y","y":"x","orient":"y","data":"samples","id":"m"}],
+            "rowSelection": {"data":"samples","channel":"focus"},
+            "interaction": {"brush":"y"}
+          },
+          "y": [1.5,3.5],
+          "data": "samples",
+          "rows": [2,3]
+        },
+        {
+          "capability": "selection.rows-xy",
+          "check": "brush",
+          "gesture": "brush-xy",
+          "with": {
+            "marks": [{"type":"waterfall","x":"y","y":"x","orient":"y","data":"samples","id":"m"}],
+            "rowSelection": {"data":"samples","channel":"focus"},
+            "interaction": {"brush":"xy"}
+          },
+          "x": [0,40],
+          "y": [1.5,3.5],
+          "data": "samples",
+          "rows": [2,3]
+        },
+        {
+          "capability": "selection.rows-lasso",
+          "check": "brush",
+          "gesture": "lasso",
+          "with": {
+            "marks": [{"type":"waterfall","x":"y","y":"x","orient":"y","data":"samples","id":"m"}],
+            "rowSelection": {"data":"samples","channel":"focus"},
+            "interaction": {"brush":"lasso"}
+          },
+          "lasso": [[0,1.5],[40,1.5],[40,3.5],[0,3.5]],
+          "data": "samples",
+          "rows": [2,3]
+        },
+        {
+          "capability": "selection.click",
+          "check": "click",
+          "gesture": "click",
+          "with": {
+            "marks": [{"type":"waterfall","x":"y","y":"x","orient":"y","data":"samples","id":"m"}],
+            "rowSelection": {"data":"samples","channel":"focus"}
+          },
+          "click": [20,3],
           "data": "samples",
           "rows": [3]
         }
