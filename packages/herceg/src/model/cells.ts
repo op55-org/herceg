@@ -50,6 +50,12 @@ export class Cells {
   /** Which panels have titles above them. */
   readonly #titled: readonly boolean[];
   #kept: { x?: Kept; y?: Kept } = {};
+  /**
+   * The room the last placement with floors took of its own before its
+   * first plots and after its last, placed without them: fixed tracks'
+   * room left over too.
+   */
+  #own: readonly number[] = [0, 0];
   #spans: { x?: Spans; y?: Spans } = {};
   /**
    * The last scene's legends beside panels, with their panels' indexes; the
@@ -171,6 +177,10 @@ export class Cells {
         const bottom = v.height - v.head.lift - (v.head.auto("bottom") ? 2 : 0);
         const least = leastLength(layout, "y", { before: above, after: below, least: tall });
         const strip = v.navigator ? v.navigator.room(bottom - v.top, least) : 0;
+        // An alignment group's floors are least room above the first row's
+        // plots and under the last's, beyond the layout's own.
+        const under = v.height - (bottom - strip);
+        const { floors } = v;
         const { plot } = this.#place(
           "y",
           v.top,
@@ -180,6 +190,7 @@ export class Cells {
           v.keep,
           v.height,
           tall,
+          floors && [Math.max(0, floors[0] - v.top), Math.max(0, floors[1] - under)],
         );
         const ys: number[] = [];
         const hs: number[] = [];
@@ -187,7 +198,14 @@ export class Cells {
           ys[i] = plot[2 * i]!;
           hs[i] = Math.max(1, plot[2 * i + 1]! - plot[2 * i]!);
         }
-        return { ys, hs, top: Math.min(...ys), strip };
+        // Past a floor, what the layout takes; under one, its own room.
+        const drawn = [Math.min(...ys), v.height - Math.max(...ys.map((y, i) => y + hs[i]!))];
+        const needs =
+          floors &&
+          drawn.map((m, s) =>
+            v.keep !== "frozen" && m > floors[s]! + 0.5 ? m : (s ? under : v.top) + this.#own[s]!,
+          );
+        return { ys, hs, top: drawn[0]!, strip, needs };
       },
 
       horizontal: (h) => {
@@ -230,8 +248,14 @@ export class Cells {
         const xs: number[] = [];
         const ws: number[] = [];
         let spans: Spans;
+        // An alignment group's floors are least room at the layout's sides,
+        // inside its edge cells, where end labels may stand, beyond its own.
+        const { floors } = h;
+        const least =
+          floors &&
+          ([Math.max(0, floors[0] - start), Math.max(0, floors[1] - (h.width - end))] as const);
         const place = () => {
-          spans = this.#place("x", start, end, before, after, h.keep, h.width, wide);
+          spans = this.#place("x", start, end, before, after, h.keep, h.width, wide, least);
           for (let i = 0; i < count; i++) {
             xs[i] = spans.plot[2 * i]!;
             ws[i] = Math.max(1, spans.plot[2 * i + 1]! - spans.plot[2 * i]!);
@@ -239,15 +263,18 @@ export class Cells {
           h.plan(Math.min(...xs), ws);
         };
         place();
+        // How much room the end labels last left at the layout's sides.
+        let slack = [Infinity, Infinity];
+        const tracks = [head.left - head.outerInset[0], head.right - head.outerInset[1]];
         // A panel whose first or last x label reaches past its cell (by more
         // than half the gap between cells, or into the chart's edge, where
         // labels may stand under marks' labels' tracks)
         // needs that much more room beside its plot, up to a quarter of the
         // chart; an inset's labels stay in its box, which is refused when too small.
-        const tracks = [head.left - head.outerInset[0], head.right - head.outerInset[1]];
         for (let pass = 0; pass < 10 && h.widens && h.keep !== "frozen"; pass++) {
           let grew = false;
           const left0 = Math.min(...xs);
+          slack = [Infinity, Infinity];
           for (let i = 0; i < count; i++) {
             const ends = h.ends(i, ws[i]!);
             if (!ends) continue;
@@ -262,6 +289,8 @@ export class Cells {
             const lo = spans!.outer[2 * i]! - reach(false);
             const hi = spans!.outer[2 * i + 1]! + reach(true);
             const shift = xs[i]! - left0;
+            if (!inset && this.edge(i, false)) slack[0] = Math.min(slack[0]!, ends[0] + shift - lo);
+            if (!inset && this.edge(i, true)) slack[1] = Math.min(slack[1]!, hi - ends[1] - shift);
             if (ends[0] + shift < lo - 0.5 && before[i]! < most) {
               before[i] = Math.min(most, before[i]! + Math.ceil(lo - ends[0] - shift));
               grew = true;
@@ -274,7 +303,23 @@ export class Cells {
           if (!grew) break;
           place();
         }
-        return { xs, ws, left: Math.min(...xs) };
+        // Past a floor, what the layout takes; under one, its own room, or
+        // as far as its end labels reach at the widths drawn, as it would widen.
+        const drawn = [Math.min(...xs), h.width - Math.max(...xs.map((x, i) => x + ws[i]!))];
+        const own = this.#own;
+        // A frozen layout's spans are an earlier scene's, at its floors: its own room is its need.
+        const frozen = h.keep === "frozen";
+        const needs =
+          floors &&
+          drawn.map((m, s) =>
+            !frozen && m > floors[s]! + 0.5
+              ? m
+              : Math.max(
+                  (s ? h.width - end : start) + own[s]!,
+                  Math.min(m - slack[s]!, (s ? h.width - end : start) + edgeRoom),
+                ),
+          );
+        return { xs, ws, left: drawn[0]!, needs };
       },
 
       edge: (i, end) => this.edge(i, end),
@@ -581,17 +626,36 @@ export class Cells {
     keep: Keep,
     size: number,
     least: Float64Array,
+    outer?: readonly [number, number],
   ): Spans {
-    const layout = this.#layout;
     const key = `${start} ${end}`;
     const kept = this.#kept[axis];
-    if (keep === "frozen" && kept && this.#spans[axis]) return this.#spans[axis];
+    // What panels needed stays in `before` and `after` while frozen too,
+    // which measure what the layout needs of its own.
     if (keep !== "reset" && kept?.key === key)
       for (let i = 0; i < before.length; i++) {
         before[i] = Math.max(before[i]!, kept.before[i]!);
         after[i] = Math.max(after[i]!, kept.after[i]!);
       }
-    const solved = solveAxis(layout, axis, start, end, { before, after, least });
+    const layout = this.#layout;
+    const needs = { before, after, least };
+    // Floors past what the layout takes of its own move its plots in; it
+    // keeps its own room on each side, fixed tracks' room left over too,
+    // or cannot hold them.
+    if (outer) {
+      const own = solveAxis(layout, axis, start, end, needs);
+      let [lo, hi] = [Infinity, -Infinity];
+      if (!isShort(own))
+        layout.places.forEach(({ inset }, i) => {
+          if (inset) return;
+          lo = Math.min(lo, own.plot[2 * i]!);
+          hi = Math.max(hi, own.plot[2 * i + 1]!);
+        });
+      this.#own = lo <= hi ? [lo - start, end - hi] : [0, 0];
+      outer = [Math.max(outer[0], this.#own[0]!), Math.max(outer[1], this.#own[1]!)];
+    }
+    if (keep === "frozen" && kept && this.#spans[axis]) return this.#spans[axis];
+    const solved = solveAxis(layout, axis, start, end, needs, outer);
     const word =
       axis === "x" ? ["width", "wider", "column", "across"] : ["height", "taller", "row", "down"];
     if (isShort(solved)) {

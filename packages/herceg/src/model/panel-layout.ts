@@ -456,6 +456,15 @@ export interface VerticalPlacing {
     | undefined;
   readonly navigator: Navigator | undefined;
   readonly keep: Keep;
+  /**
+   * The least margins above and below the plots an alignment group asks
+   * for, in whole pixels, which a placement may hold itself (returning its
+   * `needs`); the chart otherwise moves the plots in for them. A placement
+   * that cannot hold them throws, as for a chart too small.
+   */
+  readonly floors: readonly [number, number] | undefined;
+  /** A navigator's strip as placed before the chart moved the plots in for floors, which it keeps. */
+  readonly strip?: number | undefined;
   /** The chart's size, for errors. */
   readonly room: PanelRoom;
 }
@@ -477,6 +486,8 @@ export interface VerticalPlacement {
   hs: number[];
   top: number;
   strip: number;
+  /** With floors it held, the margins it needs above and below the plots, of its own. */
+  needs?: readonly number[] | undefined;
 }
 
 /** What y labels on one side of the plots take. */
@@ -507,6 +518,12 @@ export interface HorizontalPlacing {
   readonly kept: Margins;
   readonly keep: Keep;
   /**
+   * The least margins left and right of the plots an alignment group asks
+   * for, in whole pixels; with them, margins are whole pixels too. A
+   * placement that cannot hold them throws, as for a chart too small.
+   */
+  readonly floors: readonly [number, number] | undefined;
+  /**
    * Pixels marks' labels outside panel `i`'s plot (see `Mark.room`) take
    * left and right of it: at the chart's sides they have tracks of their
    * own, so a placement keeps this room where panels are beside others.
@@ -532,6 +549,12 @@ export interface HorizontalPlacement {
   ws: number[];
   left: number;
   kept?: Margins | undefined;
+  /**
+   * With floors, the margins the placement needs left and right of the
+   * plots: past a floor, what it takes there; under one, what it would
+   * take at the widths drawn.
+   */
+  needs?: readonly number[] | undefined;
 }
 
 /** How an x title is written and placed, as the scene measured it. */

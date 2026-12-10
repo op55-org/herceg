@@ -3,6 +3,7 @@
 // synchronous: `herceg/spec`, static exports, and Python's engines load
 // specs so. herceg/web loads only what a spec names (web/families.ts).
 
+import { alignGroup } from "../layout/align.ts";
 import { lineage } from "../model/lineage-kit.ts";
 import { rangeNavigator } from "../model/navigator.ts";
 import { timeBreaks } from "../scale/breaks.ts";
@@ -50,6 +51,7 @@ const ALL: LoadKit = {
   panels,
   navigator: rangeNavigator,
   breaks: timeBreaks,
+  align: alignGroup,
 };
 
 /**

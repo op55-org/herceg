@@ -4,6 +4,7 @@
 import type { Chart } from "./dom/handle.ts";
 import { checkFonts, EMBED_FONTS } from "./fonts/prepared.ts";
 import type { FontOptions, Fonts } from "./fonts/registry.ts";
+import type { StaticMember } from "./layout/align.ts";
 import { describeChart } from "./model/describe.ts";
 import { ChartModel, STATIC_RASTER_RATIO } from "./model/model.ts";
 import type { OmissionReport } from "./model/omissions.ts";
@@ -143,24 +144,49 @@ export function renderToPDF(
     writer.add(drawPdfPage(scene, page, language), info);
     if (targets.length === 1) singleInfo = info;
   };
-  for (const item of targets) {
+  // A page of static options: laid out when its page is written, or at
+  // floors first, which `lay` takes.
+  const staticPage = (options: StaticOptions) => {
+    // Validate fitting before laying out a chart with invalid dimensions.
+    const page = paperPage(options.width, options.height, settings, resolver);
+    const model = new ChartModel(options, NO_PAGE, staticCompilers());
+    model.setSize(options.width, options.height, 1, STATIC_RASTER_RATIO);
+    // What the bound stores hold now is drawn as a mounted chart draws it.
+    options.rowSelection?.highlight(model);
+    const measure = resolver?.measure ?? measurePdfText;
+    let scene: Scene | undefined;
+    const lay = (floors?: readonly number[]) => {
+      model.alignFloors = floors;
+      scene = drawInState(model, options, () => model.scene(measure, false, NO_PAGE));
+      return model.aligned;
+    };
+    const write = () => {
+      if (!scene) lay();
+      add(scene!, model, page);
+    };
+    return { lay, write };
+  };
+  // Static options naming an alignment group are laid out first, to line
+  // up as mounted charts do; each page is let go once written.
+  const grouped = new Map<number, ReturnType<typeof staticPage>>();
+  const members: StaticMember[] = [];
+  targets.forEach((item, k) => {
+    const align = !(EXPORT_SCENE in item) && (item as StaticOptions).align;
+    if (!align) return;
+    const made = staticPage(item as StaticOptions);
+    grouped.set(k, made);
+    members.push({ align, lay: made.lay });
+  });
+  members[0]?.align.lineUp(members);
+  members.length = 0;
+  targets.forEach((item, k) => {
     if (EXPORT_SCENE in item)
       (item as unknown as ExportsScene)[EXPORT_SCENE]((scene, model, _measure, revision) =>
         add(scene, model, undefined, revision),
       );
-    else {
-      const options = item as StaticOptions;
-      // Validate fitting before laying out a chart with invalid dimensions.
-      const page = paperPage(options.width, options.height, settings, resolver);
-      const model = new ChartModel(options, NO_PAGE, staticCompilers());
-      model.setSize(options.width, options.height, 1, STATIC_RASTER_RATIO);
-      // What the bound stores hold now is drawn as a mounted chart draws it.
-      options.rowSelection?.highlight(model);
-      const measure = resolver?.measure ?? measurePdfText;
-      const scene = drawInState(model, options, () => model.scene(measure, false, NO_PAGE));
-      add(scene, model, page);
-    }
-  }
+    else (grouped.get(k) ?? staticPage(item as StaticOptions)).write();
+    grouped.delete(k);
+  });
   const output = writer.toBytes({
     title: settings.title ?? singleInfo?.title,
     subject: settings.subject ?? singleInfo?.subject,

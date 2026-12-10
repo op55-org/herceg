@@ -206,12 +206,17 @@ const heapUsage: BrowserCommand<[]> = async (context) => {
 /**
  * herceg's engine bundled into one file, as notebooks and pages that load
  * it from a script embed it: an ES module, or a script setting the global
- * `herceg` ("iife"), its lazily loaded modules inlined.
+ * `herceg` ("iife"), its lazily loaded modules inlined; its main entry, or
+ * another (`herceg/layout`'s, "layout").
  */
-const bundleHerceg: BrowserCommand<["esm" | "iife"]> = async (_context, format) => {
+const bundleHerceg: BrowserCommand<["esm" | "iife", ("index" | "layout")?]> = async (
+  _context,
+  format,
+  entry = "index",
+) => {
   const { build } = await import("esbuild");
   const result = await build({
-    entryPoints: [fileURLToPath(new URL("../../packages/herceg/src/index.ts", import.meta.url))],
+    entryPoints: [fileURLToPath(new URL(`../../packages/herceg/src/${entry}.ts`, import.meta.url))],
     bundle: true,
     write: false,
     format,

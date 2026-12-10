@@ -73,6 +73,7 @@ import type {
 } from "./fields.ts";
 import type { ItemAnchor, ItemCoordinate, ItemRef } from "./place.ts";
 import {
+  type AlignSpec,
   type AnimationSpec,
   type AxisGuideSpec,
   type AxisLabelsSpec,
@@ -4759,6 +4760,33 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
           halo,
           panel: string,
         } satisfies ChecksOf<NavigatorSpec>);
+      },
+      align: (a, path) => {
+        const group = (g: unknown, at: string) => {
+          if (typeof g !== "string" || g === "")
+            throw refusal(
+              at,
+              `expected a name; received ${describe(g)}; name the group the charts share, such as "ops"`,
+            );
+        };
+        if (typeof a === "string") return group(a, `${path}.group`);
+        object(a, path);
+        checkProperties(a as Record<string, unknown>, path, ["group"], {
+          group,
+          sides: (v, at) => {
+            if (!Array.isArray(v) || v.length === 0)
+              fail(at, 'a list of "left", "right", "top", or "bottom"', v);
+            v.forEach((side, i) => {
+              if (!["left", "right", "top", "bottom"].includes(side))
+                throw refusal(
+                  `${at}[${i}]`,
+                  `expected "left", "right", "top", or "bottom"; received ${describe(side)}; name the plot's edges, not its axes`,
+                );
+              if (v.indexOf(side) !== i)
+                throw refusal(at, `names "${side}" twice; list each side once`);
+            });
+          },
+        } satisfies ChecksOf<AlignSpec>);
       },
       animation: (a, path) => {
         if (typeof a === "boolean") return;

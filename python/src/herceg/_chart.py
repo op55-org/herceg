@@ -144,6 +144,7 @@ from ._interaction import (
     sync_spec,
 )
 from ._layout import (
+    Align,
     Cell,
     GridLayout,
     GridLayoutCells,
@@ -152,6 +153,7 @@ from ._layout import (
     Tracks,
     _gap,
     _Inset,
+    align_option,
     inset_spec,
     mosaic_cells,
 )
@@ -899,6 +901,7 @@ class _SharedButWidth(TypedDict, total=False):
     drag: bool | None
     toolbar: bool | None
     navigator: bool | Navigator | dict[str, Any] | None
+    align: str | Align | None
 
 
 class _SharedOptions(_SharedButWidth, total=False):
@@ -1116,6 +1119,7 @@ class Chart:
         drag: bool | None = None,
         toolbar: bool | None = True,
         navigator: bool | Navigator | dict[str, Any] | None = None,
+        align: str | Align | None = None,
         row_selection: SelectionBinding | Sequence[SelectionBinding] | None = None,
         selection: ChartSelection | None = None,
         viewport: Viewport | None = None,
@@ -1270,6 +1274,7 @@ class Chart:
             "drag": drag,
             "toolbar": toolbar,
             "navigator": navigator,
+            "align": align,
             "selection": selection,
             "viewport": viewport,
             "visibility": visibility,
@@ -4061,7 +4066,7 @@ OPTIONS = (
     *("zoom", "pan", "brush", "select", "bindings", "limits", "sync", "animation"),
     *("renderer", "theme"),
     *("locale", "time_zone", "projection", "z", "camera", "box_aspect", "rotate", "navigator"),
-    *("drag", "toolbar"),
+    *("drag", "toolbar", "align"),
 )
 
 
@@ -4313,6 +4318,7 @@ def spec_options(settings: dict[str, Any], table_name: TableName = _any_table) -
         "navigator": located(
             "navigator", lambda: _navigator(settings.get("navigator")), "Navigator"
         ),
+        "align": located("align", lambda: align_option(settings.get("align")), "Align"),
         # The first state, which the chart changes as it is used.
         "selection": located(
             "selection",

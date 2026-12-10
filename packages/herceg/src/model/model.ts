@@ -18,6 +18,7 @@ import type {
   XAxisOptions,
   YAxisOptions,
 } from "../guides/options.ts";
+import type { AlignGroup } from "../layout/align.ts";
 import { aligned, alignedAt, insideAt } from "../layout/place.ts";
 import {
   fitText,
@@ -204,6 +205,7 @@ export type ChartConfig = Omit<
   | "guides"
   | "navigator"
   | "rowSelection"
+  | "align"
 > & {
   /**
    * Marks along axes, or one layout mark (a pie) that has the chart to
@@ -228,6 +230,8 @@ export type ChartConfig = Omit<
   panels?: Panels | undefined;
   /** A strip under the plots to see and move the x range by (see `rangeNavigator`). */
   navigator?: Navigator | undefined;
+  /** The group of charts whose plots this one's line up with (see `alignGroup`). */
+  align?: AlignGroup | undefined;
   /** Channels of selection stores the chart writes rows to and highlights (see `rowSelection`). */
   rowSelection?: RowSelection | undefined;
   /**
@@ -551,6 +555,11 @@ export interface ViewReport {
  */
 export type ChangeCause = "pointer" | "wheel" | "keyboard" | "api" | "sync" | "data" | "options";
 
+/** Floors a scene refused: the margins asked along an axis, the plot they leave, and which way. */
+type Refusal = readonly [asked: number, plot: number, along: "wide" | "tall"];
+/** No floors: what a chart lays out with once it refuses its group's. */
+const NO_FLOORS: readonly number[] = Object.freeze([0, 0, 0, 0]);
+
 /** The position scales, in the order events list their instances. */
 export const SCALES = ["x", "y", "yRight"] as const;
 
@@ -744,6 +753,31 @@ export class ChartModel {
   #right = 0;
   #columnGap = 0;
   #layoutKey = "";
+  /**
+   * The margins the chart's alignment group asks for, by side (left, right,
+   * top, bottom; 0 for sides it does not line up): the chart sets them
+   * before a scene (see layout/align.ts).
+   */
+  alignFloors: readonly number[] | undefined;
+  /** Whether a scene being built laid its margins out anew (see `aligned`). */
+  #laidAnew = false;
+  /** Floors the scene being built found its panels cannot hold (see `aligned`). */
+  #refused: Refusal | undefined;
+  /**
+   * What the last scene laid out with floors took for itself, by side (see
+   * `AlignNeeds`), the margins it drew, and the margins and plot size of
+   * floors it refused: they leave a plot under 10 pixels, or its panels
+   * cannot be placed at them.
+   */
+  aligned:
+    | {
+        needs: number[];
+        caps: number[];
+        fresh: boolean;
+        drawn: number[];
+        refused: Refusal | undefined;
+      }
+    | undefined;
   /** The chart's subplots, and their layout as this chart places them (see `PanelLayout.forChart`). */
   #placed: [PanelLayout, PanelLayout] | undefined;
   /** Scenes built so far. */
@@ -1838,7 +1872,35 @@ export class ChartModel {
    */
   scene(measure: MeasureText, clouds = false, page?: ThemeEnvironment): Scene {
     this.#epoch++;
-    const draw = () => this.#readings.in(page, () => this.#sceneOf(measure, clouds));
+    this.aligned = undefined;
+    this.#laidAnew = false;
+    const draw = () => {
+      if (!this.alignFloors) return this.#readings.in(page, () => this.#sceneOf(measure, clouds));
+      const kept = [this.#left, this.#right, this.#columnGap, this.#layoutKey] as const;
+      this.#refused = undefined;
+      let scene: Scene | undefined;
+      try {
+        scene = this.#readings.in(page, () => this.#sceneOf(measure, clouds));
+      } catch (error) {
+        if (!this.#refused) throw error;
+      }
+      // Floors refused (they leave a plot under 10 pixels, or the panels
+      // cannot be placed at them) leave the chart its own layout on every
+      // side: it is laid out again without them.
+      const refused = this.#refused;
+      if (!refused) return scene!;
+      // A rejected attempt must not become the retry's grow-only history.
+      [this.#left, this.#right, this.#columnGap, this.#layoutKey] = kept;
+      const floors = this.alignFloors;
+      this.alignFloors = NO_FLOORS;
+      try {
+        const scene = this.#readings.in(page, () => this.#sceneOf(measure, clouds));
+        this.aligned!.refused = refused;
+        return scene;
+      } finally {
+        this.alignFloors = floors;
+      }
+    };
     let scene = draw();
     const lay = this.#config.omissionCaption && this.#compiled?.caption;
     if (lay) {
@@ -2567,38 +2629,87 @@ export class ChartModel {
     const moving = this.#transition !== null;
     const frozen = sameLayout && moving;
     const keep = frozen ? "frozen" : sameLayout ? "grow" : "reset";
+    if (!sameLayout) this.#laidAnew = true;
+    // An alignment group's floors, which the scene lays out without once it
+    // refuses them (see `scene`).
+    const floors = this.alignFloors;
+    /**
+     * A failed placement under floors aborts this attempt: the other axis'
+     * plans may also depend on them, so `scene` replans both without floors.
+     */
+    const holding = <T>(along: "wide" | "tall", place: () => T): T => {
+      try {
+        return place();
+      } catch (error) {
+        if (!floors || !(error instanceof ChartError && error.code === "layout-failed"))
+          throw error;
+        const asked = along === "wide" ? floors[0]! + floors[1]! : floors[2]! + floors[3]!;
+        this.#refused = [asked, (along === "wide" ? width : height) - asked, along];
+        throw error;
+      }
+    };
     const navigator = config.navigator;
     // Each panel's plot, from top to bottom; one panel takes the height left,
     // and a navigator's strip goes under the x axis when it leaves room for it.
-    const free = height - top - below;
-    let strip = navigator ? navigator.room(free) : 0;
-    const placed = placement?.vertical({
-      height,
-      top,
-      below,
-      space: {
-        xBetween,
-        ownX: xGroups !== undefined,
-        showX,
-        xLabels,
-        lineHeight: xLabelHeight,
-        xTitle,
-      },
-      head,
-      yOver,
-      yReach,
-      styles,
-      ySides,
-      axes: panelIndexes.map(axesIn),
-      over: panelIndexes.map((i) => (across?.over[i] ? across.tops[i]! : 0)),
-      guided: across,
-      under: panelIndexes.map((i) =>
-        labelsX(i) ? xLabels + xLabelsAt(i) + (ownTitle(i) ? xTitleHeight + GAP : 0) : 0,
-      ),
-      navigator,
-      keep,
-      room: this,
-    }) ?? { ys: [top], hs: [Math.max(10, free - strip)], top, strip };
+    let strip = navigator ? navigator.room(height - top - below) : 0;
+    // What the chart keeps under everything: its legends below, and what a
+    // floor adds under the plots and what stands under them.
+    let lift = head.lift;
+    const placeY = (top: number, below: number, chartHead: typeof head, held?: number) =>
+      placement?.vertical({
+        height,
+        top,
+        below,
+        space: {
+          xBetween,
+          ownX: xGroups !== undefined,
+          showX,
+          xLabels,
+          lineHeight: xLabelHeight,
+          xTitle,
+        },
+        head: chartHead,
+        yOver,
+        yReach,
+        styles,
+        ySides,
+        axes: panelIndexes.map(axesIn),
+        over: panelIndexes.map((i) => (across?.over[i] ? across.tops[i]! : 0)),
+        guided: across,
+        under: panelIndexes.map((i) =>
+          labelsX(i) ? xLabels + xLabelsAt(i) + (ownTitle(i) ? xTitleHeight + GAP : 0) : 0,
+        ),
+        navigator,
+        keep,
+        floors: floors && [floors[2]!, floors[3]!],
+        strip: held,
+        room: this,
+      }) ?? { ys: [top], hs: [Math.max(10, height - top - below - strip)], top, strip };
+    let placed = holding("tall", () => placeY(top, below, head));
+    // What the plots' envelope leaves above and below them.
+    const envelopeY = (ys: readonly number[], hs: readonly number[]) => [
+      Math.min(...ys),
+      height - Math.max(...ys.map((y, i) => y + hs[i]!)),
+    ];
+    // With floors, what the chart needs above and below its plots.
+    const needY = floors && (placed.needs ?? envelopeY(placed.ys, placed.hs));
+    // Floors past it move the plots in, with what stands above and under
+    // them, in whole pixels, as floors are.
+    const floorY = floors && !placed.needs && [floors[2]!, floors[3]!];
+    const toY = floorY && needY!.map((need, s) => Math.ceil(Math.max(need, floorY[s]!)) - need);
+    if (toY && (toY[0]! > 0 || toY[1]! > 0)) {
+      lift += toY[1]!;
+      placed = holding(
+        "tall",
+        // The navigator's strip stays as the chart's own placement laid it out.
+        () => placeY(top + toY[0]!, below + toY[1]!, { ...head, lift }, placed.strip),
+      );
+      // Floors that leave a plot under 10 pixels are refused, as across.
+      const shortest = placement
+        ? Math.min(...placed.hs)
+        : height - top - toY[0]! - below - toY[1]! - strip;
+      if (floors && shortest < 10) this.#refused = [height - shortest, shortest, "tall"];
+    }
     const { ys: plotYs, hs: plotHs, top: plotTop } = placed;
     strip = placed.strip;
     // The first panel's height plans the axes of charts with equal rows.
@@ -2890,37 +3001,45 @@ export class ChartModel {
     // What the right y labels and the guides' axes there take beside the plots.
     const rightRoom = rightLabels.room + (beside?.right ?? 0);
     const kept = { left: this.#left, right: this.#right, columnGap: this.#columnGap };
-    const placedX = placement?.horizontal({
-      width,
-      head,
-      sides: [leftLabels, rightLabels],
-      beside,
-      kept,
-      keep,
-      labels: (i) => {
-        const room: [number, number] = [0, 0];
-        split.panels[i]!.forEach(({ mark }, m) => {
-          if (split.members?.[i]?.[m] === false) return;
-          const size = mark.roomPlaced
-            ? this.#placedRooms.get(`${split.keys[i]}\n${mark.spec.id ?? this.#positions[m]}`)
-            : this.#markRooms.get(mark);
-          if (!size) return;
-          room[0] = Math.max(room[0], size[0]);
-          room[1] = Math.max(room[1], size[1]);
-        });
-        return room;
-      },
-      widens,
-      ends: reachOf,
-      plan: planColumns,
-      room: this,
-    });
-    let margins = kept;
-    if (placedX) {
-      ({ xs: plotXs, ws: plotWs } = placedX);
-      left = placedX.left;
-      margins = placedX.kept ?? kept;
-    } else {
+    // Panels from left to right at `across`, an alignment group's floors (or
+    // none): the margins to keep, what the chart needs with floors, and how
+    // wide its narrowest plot would be.
+    const placeAcross = (across: readonly number[] | undefined) => {
+      const placedX = placement?.horizontal({
+        width,
+        head,
+        sides: [leftLabels, rightLabels],
+        beside,
+        kept,
+        keep,
+        floors: across && [across[0]!, across[1]!],
+        labels: (i) => {
+          const room: [number, number] = [0, 0];
+          split.panels[i]!.forEach(({ mark }, m) => {
+            if (split.members?.[i]?.[m] === false) return;
+            const size = mark.roomPlaced
+              ? this.#placedRooms.get(`${split.keys[i]}\n${mark.spec.id ?? this.#positions[m]}`)
+              : this.#markRooms.get(mark);
+            if (!size) return;
+            room[0] = Math.max(room[0], size[0]);
+            room[1] = Math.max(room[1], size[1]);
+          });
+          return room;
+        },
+        widens,
+        ends: reachOf,
+        plan: planColumns,
+        room: this,
+      });
+      if (placedX) {
+        ({ xs: plotXs, ws: plotWs } = placedX);
+        left = placedX.left;
+        return {
+          margins: placedX.kept ?? kept,
+          needX: placedX.needs,
+          narrowest: Math.min(...plotWs),
+        };
+      }
       // One panel: the widest label starts at the chart's edge inset, in line
       // with the title, and the right labels and title decide the right margin.
       let from =
@@ -2935,6 +3054,9 @@ export class ChartModel {
         (head.auto("right") ? (rightRoom ? EDGE : 12) : 0);
       if (frozen) [from, to] = [kept.left, kept.right];
       else if (sameLayout) [from, to] = [Math.max(from, kept.left), Math.max(to, kept.right)];
+      const own = [from, to];
+      if (across)
+        [from, to] = [Math.ceil(Math.max(from, across[0]!)), Math.ceil(Math.max(to, across[1]!))];
       const placeOne = () => {
         plotXs = [from];
         plotWs = [Math.max(10, width - from - to)];
@@ -2960,12 +3082,50 @@ export class ChartModel {
         [from, to] = [nextFrom, nextTo];
         placeOne();
       }
-      margins = { left: from, right: to, columnGap: 0 };
-    }
+      if (!across) return { margins: { left: from, right: to, columnGap: 0 }, narrowest: Infinity };
+      // Past a floor, what it takes; under one, its own room, or as far as
+      // its end labels reach at the width drawn, as it would widen for them
+      // (not passing labels while a change of view plays).
+      const end = widens && !frozen ? reachOf(0, plotWs[0]!) : undefined;
+      const reach = end
+        ? [
+            from + head.outerInset[0] + (head.auto("left") ? 2 : 0) - end[0],
+            to + end[1] - (width - head.outerInset[1] - (head.auto("right") ? 2 : 0)),
+          ]
+        : [0, 0];
+      const needX = [from, to].map((m, s) =>
+        m > across[s]! ? m : Math.max(own[s]!, Math.min(Math.ceil(reach[s]!), edgeRoom)),
+      );
+      return {
+        margins: { left: needX[0]!, right: needX[1]!, columnGap: 0 },
+        needX,
+        narrowest: width - from - to,
+      };
+    };
+    const { margins, needX, narrowest } = holding("wide", () => placeAcross(floors));
+    // Floors whose margins, with the chart's own, leave a plot under 10
+    // pixels are refused, as are those its panels cannot hold.
+    if (floors && narrowest < 10) this.#refused = [width - narrowest, narrowest, "wide"];
     if (!moving) {
       this.#left = margins.left;
       this.#right = margins.right;
       this.#columnGap = margins.columnGap;
+    }
+    if (this.alignFloors) {
+      const drawnX = [
+        Math.min(...plotXs),
+        width - Math.max(...plotXs.map((x, i) => x + plotWs[i]!)),
+      ];
+      const drawnY = envelopeY(plotYs, plotHs);
+      const drawn = [...drawnX, ...drawnY];
+      const needs = [...(needX ?? drawnX), ...(needY ?? drawnY)].map(Math.ceil);
+      this.aligned = {
+        needs,
+        caps: needs.map((need, s) => (s < 2 && widens ? Math.max(need, edgeRoom) : need)),
+        fresh: this.#laidAnew,
+        drawn,
+        refused: undefined,
+      };
     }
 
     // Panels share their scale's x plan and their y plans, moved to their column and row.
@@ -3112,7 +3272,7 @@ export class ChartModel {
           labels: xLabels + xLabelsAt(i),
         });
       const along = aligned(align ?? "center", plot.x, plot.width);
-      const y = height - head.lift - strip - xTitleHeight / 2 - (head.auto("bottom") ? 2 : 0);
+      const y = height - lift - strip - xTitleHeight / 2 - (head.auto("bottom") ? 2 : 0);
       return { text: text!, x: along.at, anchor: along.anchor, y };
     };
 
@@ -3531,7 +3691,7 @@ export class ChartModel {
             planX(width, h, domain, source, within, start),
         xContexts,
         strip,
-        head.lift,
+        lift,
       );
     if (stripPanel) panels.push(stripPanel);
     // What insets make of the panels: their boxes, borders, and indicators.

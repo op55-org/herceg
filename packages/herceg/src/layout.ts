@@ -32,6 +32,7 @@ import type {
 } from "./layout/options.ts";
 import type { InsetSpec, TrackSpec } from "./spec/spec.ts";
 
+export { type AlignGroup, alignGroup } from "./layout/align.ts";
 export type {
   GridLayoutOptions,
   InsetOptions,

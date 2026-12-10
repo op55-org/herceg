@@ -8,6 +8,7 @@ navigator fit in. For using them, see the [layout](../guide/layout.md) and
 - [Scale instances](#scale-instances)
 - [Positions and padding](#positions-and-padding)
 - [Chart layout](#chart-layout)
+- [Alignment groups](#alignment-groups)
 - [Guides as scene items](#guides-as-scene-items)
 - [The guide compiler](#the-guide-compiler)
 - [Field displays](#field-displays)
@@ -128,6 +129,55 @@ edge. `model.#furniture` makes the title's and legends' requests
   static rendering uses built-in Helvetica metrics (0.6 em per glyph for
   monospace fonts) padded by 10%, or supplied fonts (see
   [Fonts](export.md#fonts)).
+
+## Alignment groups
+
+Separate charts naming one group (`align`, `alignGroup` in
+`layout/align.ts`) line up their plot envelopes on the sides named. A
+chart's **need** on a side is the margin its own layout takes there; the
+group's **floor** is the largest need of the members naming the side, and
+each member draws with the larger of the two.
+
+- **In the model.** The chart sets `alignFloors` (left, right, top,
+  bottom) before a scene; with floors, margins are whole pixels. Left and
+  right floors join the margin rule as least margins (the single panel's,
+  the uniform grid's, `HorizontalPlacing.floors`); end labels still
+  measure against the chart's edge, so they may stand in what a floor
+  adds. Under a floor, the need is the chart's own room or where its end
+  labels reach at the width drawn, capped as the rule caps it; past one,
+  the margin drawn. While a change of view plays, the needs are the
+  margins kept, not the passing labels'. Layouts of cells take floors as
+  least room outside their first and last plots (`solveAxis`'s `outer`),
+  at their own coordinates; their own room is where they place their
+  plots without floors, fixed tracks' room left over included, which the
+  floors cannot take. Other placements take top and bottom floors by
+  placing the panels again with their top moved down and their bottom up,
+  a navigator's strip kept as it was. Floors leaving a plot under 10
+  pixels, or which a placement cannot hold (fixed tracks, least sizes,
+  insets), are refused: the scene is laid out again without floors on any
+  side. The scene writes `aligned`: needs, caps (needs as far as end
+  labels could widen them, a quarter of the width), the margins drawn,
+  whether the layout was laid out anew (a new layout key in any pass of
+  the scene), and floors refused. Margin history keeps needs, never
+  floors.
+- **The coordinator** is plain data on
+  `globalThis[Symbol.for("herceg.align/1")]`, groups by name, which every
+  engine copy's code reads alike; the `AlignGroup` value carries the code
+  (`join`, a `Membership`), so charts naming no group load none. A member
+  reports after each scene. A fresh report, a join, or a leave starts an
+  **epoch**: floors are taken again from current needs and may shrink.
+  Otherwise a need past a floor raises it and asks the other members of
+  that side to draw through their own frame loops (`invalidate`), each of
+  which draws only if the floors move its plots. Asks wait for the end of
+  the task, so raises in one task ask once. A raise is one pass further
+  than the raise that asked its member to draw (members whose needs are
+  the floors start none); past three, the sides it raises go to the
+  largest of the members' caps, which ends the chain. Floors that leave a plot under 10 pixels are refused for the
+  epoch and reported once (`"layout-failed"`).
+- **Static exports.** `renderToPDF` lays its static options out first and
+  lines up each group among them (`AlignGroup.lineUp`): every member at no
+  floors, then at the floors until none rises, at most three times, then
+  at the caps.
 
 ## Guides as scene items
 

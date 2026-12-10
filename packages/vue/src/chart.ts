@@ -73,6 +73,7 @@ const optionProps = {
   interaction: Object as Option<"interaction">,
   rowSelection: Object as Option<"rowSelection">,
   navigator: Object as Option<"navigator">,
+  align: Object as Option<"align">,
   animation: { type: [Boolean, Object] as Option<"animation">, default: undefined },
   renderer: String as Option<"renderer">,
   theme: [String, Object] as Option<"theme">,

@@ -151,7 +151,8 @@
         "facet": "TypeScript takes facet()'s Facet, an instance, made and checked once.",
         "panels": "TypeScript takes panels()'s Panels, the panels with their layout, an instance, made and checked once.",
         "rowSelection": "TypeScript takes rowSelection()'s RowSelection, which holds what is selected, an instance, made and checked once.",
-        "navigator": "TypeScript takes navigator()'s Navigator, an instance, made and checked once."
+        "navigator": "TypeScript takes navigator()'s Navigator, an instance, made and checked once.",
+        "align": "TypeScript takes alignGroup()'s AlignGroup, an instance, made and checked once."
       }
     },
     "chart react": {
@@ -220,6 +221,12 @@
       }
     },
     "chart update": {
+      "choices": {
+        "align": {
+          "takes": ["*"],
+          "reason": "A widget's update() takes a group's name as the spec writes it, or the hg.Align dataclass, where the spec's object form writes { group, sides }."
+        }
+      },
       "without": {
         "marks": "A widget's marks stay as made; their data changes through append() and replace().",
         "facet": "A widget's facets stay as made: a new facet field is a new chart.",
@@ -240,7 +247,8 @@
         }
       },
       "untyped": {
-        "navigator": "TypeScript takes navigator()'s Navigator, an instance; the widget's update() takes the hg.Navigator dataclass."
+        "navigator": "TypeScript takes navigator()'s Navigator, an instance; the widget's update() takes the hg.Navigator dataclass.",
+        "align": "TypeScript takes alignGroup()'s AlignGroup, an instance; the widget's update() takes a group's name or the hg.Align dataclass."
       }
     },
     "chart helper": {

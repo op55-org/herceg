@@ -20,6 +20,7 @@ import type { SelectionStore } from "../data/selection.ts";
 import { type Table, table } from "../data/table.ts";
 import { holds, misfit } from "../fields/check.ts";
 import type { FieldDisplays } from "../fields/rules.ts";
+import type { alignGroup } from "../layout/align.ts";
 import type { LayoutMark } from "../marks/layout-mark.ts";
 import type { Mark } from "../marks/mark.ts";
 import type { SelectionLineage } from "../model/lineage-binding.ts";
@@ -129,7 +130,7 @@ export type AllMarks = Required<MarkFactories>;
  * the factories of the marks it draws, and the code of the features it
  * names (views, derived tables, groups, and totals; selection stores and
  * bindings, and their lineage; facets and subplots; a navigator; time
- * breaks). `loadSpec` gives
+ * breaks; an alignment group). `loadSpec` gives
  * all of it; what a spec names is missing only through an engine fault.
  */
 export interface LoadKit {
@@ -143,6 +144,7 @@ export interface LoadKit {
   readonly panels?: typeof panelKit | undefined;
   readonly navigator?: typeof rangeNavigator | undefined;
   readonly breaks?: typeof timeBreaks | undefined;
+  readonly align?: typeof alignGroup | undefined;
 }
 
 /** A part of the kit a spec names, which whoever loads the spec gives (see LoadKit). */
@@ -231,6 +233,7 @@ export function loadWith(
     layout,
     x,
     navigator: strip,
+    align: group,
     rowSelection: _bindings,
     fields: displays,
     ...chart
@@ -251,6 +254,11 @@ export function loadWith(
   const navigator = strip
     ? kitPart(kit.navigator, "navigator")(strip === true ? {} : strip)
     : undefined;
+  const align =
+    group &&
+    (typeof group === "string"
+      ? kitPart(kit.align, "align")(group)
+      : kitPart(kit.align, "align")(group.group, group));
   // Breaks become the TimeBreaks that resolve them.
   const { breaks, ...axis } = x ?? {};
   const xAxis = x && {
@@ -266,6 +274,7 @@ export function loadWith(
       ...(facet && { facet }),
       ...(subplots && { panels: subplots }),
       ...(navigator && { navigator }),
+      ...(align && { align }),
       ...(rows && { rowSelection: rows }),
     },
     tables,

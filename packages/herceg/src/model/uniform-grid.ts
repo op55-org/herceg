@@ -97,9 +97,11 @@ export function uniformPlacement(grid: PanelGrid, count: number, remedy: string)
       const least = tracksLeast(rows, rowOf, (i) => leastOf(v, i).down);
       let free =
         v.height - top - first - v.below - columnHeader - (rows - 1) * between - rows * header;
-      const strip = v.navigator
-        ? v.navigator.room(free, count > 1 ? leastHeight(least, grid.rowWeights) : 0)
-        : 0;
+      const strip =
+        v.strip ??
+        (v.navigator
+          ? v.navigator.room(free, count > 1 ? leastHeight(least, grid.rowWeights) : 0)
+          : 0);
       free -= strip;
       bottom = v.height - v.head.lift - strip - (v.head.auto("bottom") ? 2 : 0);
       rowHeights = trackSizes(free, rows, grid.rowWeights, count, columns, v.room, remedy, least);
@@ -147,6 +149,14 @@ export function uniformPlacement(grid: PanelGrid, count: number, remedy: string)
             : 0);
       if (frozen) right = kept.right;
       else if (sameLayout) right = Math.max(right, kept.right);
+      // An alignment group's floors (see `HorizontalPlacing.floors`).
+      const { floors } = h;
+      const own = [left, right];
+      if (floors)
+        [left, right] = [
+          Math.ceil(Math.max(left, floors[0])),
+          Math.ceil(Math.max(right, floors[1])),
+        ];
       // Between columns: the right labels and titles of the panels before,
       // and the left ones of those after, when panels label their own.
       const room = (side: typeof leftSide, after: boolean) =>
@@ -215,11 +225,13 @@ export function uniformPlacement(grid: PanelGrid, count: number, remedy: string)
       // squeeze the plots away. Whatever still needs more after a few passes
       // goes straight to its limit, so the margins kept for the next scene
       // are ones that scene keeps too.
+      // How far the end labels last passed the chart's sides: under 0 where they fit.
+      let overflow = [-Infinity, -Infinity];
       for (let pass = 0; pass < 10 && h.widens && !frozen; pass++) {
         // How far labeled panels' labels pass the chart's sides, and reach
         // past their panels' sides into the gaps between columns.
-        let overflowLeft = 0;
-        let overflowRight = 0;
+        let overflowLeft = -Infinity;
+        let overflowRight = -Infinity;
         let spillLeft = 0;
         let spillRight = 0;
         let labeled = false;
@@ -248,6 +260,7 @@ export function uniformPlacement(grid: PanelGrid, count: number, remedy: string)
             );
         }
         if (!labeled) break;
+        overflow = [overflowLeft, overflowRight];
         const spill = spillRight + spillLeft;
         const widen = (current: number, need: number) =>
           need <= current
@@ -267,7 +280,20 @@ export function uniformPlacement(grid: PanelGrid, count: number, remedy: string)
         gapAcross = nextGap;
         layoutColumns();
       }
-      return { xs, ws, left, kept: { left, right, columnGap: gapAcross } };
+      // Under a floor, what the grid would take at the widths drawn: its
+      // own room, or as far as its end labels reach, as it would widen.
+      const needs =
+        floors &&
+        [left, right].map((m, s) =>
+          m > floors[s]! ? m : Math.max(own[s]!, Math.min(Math.ceil(m + overflow[s]!), edgeRoom)),
+        );
+      return {
+        xs,
+        ws,
+        left,
+        kept: { left: needs?.[0] ?? left, right: needs?.[1] ?? right, columnGap: gapAcross },
+        needs,
+      };
     },
 
     edge(i, end) {

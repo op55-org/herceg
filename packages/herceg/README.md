@@ -90,7 +90,7 @@ and funnel stages, up to 5,000 targets.
 | Import | Gives |
 | --- | --- |
 | `herceg` | Tables, marks, `createChart`, `renderToSVG`, server snapshots and hydration |
-| `herceg/layout` | Subplot layouts: columns, rows, grids, panels, insets |
+| `herceg/layout` | Subplot layouts: columns, rows, grids, panels, insets; alignment groups of separate charts |
 | `herceg/fields` | Field displays for application code: `displayOf`, `compileFields` (one compilation charts and grids share), `fieldsOf`; charts and grids take `fields` without it |
 | `herceg/spec` | Charts from portable JSON specs: `loadSpec`, `validateSpec`, `chartFromSpec`, `specToSVG`, `specToPDF` |
 | `herceg/pdf` | `renderToPDF` |

@@ -98,6 +98,7 @@ describe("specs in herceg/web", () => {
     expect(of({ facet: { field: "g" } })).toEqual({ panels: "facet" });
     expect(of({ panels: [{ id: "a" }] })).toEqual({ panels: "panels" });
     expect(of({ navigator: true })).toEqual({ navigator: "navigator" });
+    expect(of({ align: "ops" })).toEqual({ align: "align" });
     expect(of({ x: { breaks: [{ weekdays: ["sat", "sun"] }] } })).toEqual({ breaks: "x.breaks" });
     const view = { source: "d", view: { filter: [">", ["field", "y"], 1] } };
     expect(of({ data: { ...d, v: view } as unknown as ChartSpec["data"] })).toEqual({
