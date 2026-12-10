@@ -267,7 +267,8 @@ describe("dashboard", () => {
     press(overview, "pointermove", [xOf(overview, "now", at), y]);
     await frame();
     await frame();
-    expect(Math.abs(crosshair(week)! - snapped)).toBeLessThan(0.75);
+    // Drawn as lines are, on the pixel its position rounds to.
+    expect(crosshair(week)).toBe(Math.round(snapped) + 0.5);
     // Clicking the second badge picks its event, which the week highlights.
     const changes: unknown[] = [];
     week.on("rowSelection", (event) => changes.push(event));
