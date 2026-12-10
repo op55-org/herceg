@@ -16,7 +16,15 @@ import { measurePdfText } from "../../src/render/pdf-fonts.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { expectDrawn, textBoxesIn } from "./drawn.ts";
-import { build, cellsOf, configOf, expectRefused, markOf, type Region } from "./matrix.ts";
+import {
+  build,
+  cellsOf,
+  configOf,
+  expectRefused,
+  loadedOf,
+  markOf,
+  type Region,
+} from "./matrix.ts";
 
 // Each run's PDFs and their pages drawn at 288 dpi, about 240 MB, removed after it.
 const directory = mkdtempSync(join(tmpdir(), "herceg-contracts-"));
@@ -76,6 +84,38 @@ function readPpm(bytes: Buffer): { width: number; height: number; pixels: Uint8A
   const [whole, width, height] = header;
   return { width: Number(width), height: Number(height), pixels: bytes.subarray(whole!.length) };
 }
+
+describe("export.items", () => {
+  for (const cell of cellsOf("export.items"))
+    contractTest(`${cell.row}.export.items`, () => {
+      const spec = { marks: [markOf(cell.row)] };
+      const { config } = loadedOf(spec);
+      const options = { ...config, width: 600, height: 400 };
+      const list = () => renderToSVG(options, { report: "items" });
+      if (cell.state === "refused") return expectRefused(list, cell);
+      const { output, items } = list();
+      expect(output.startsWith("<svg")).toBe(true);
+      if (cell.state === "na") return expect(items).toEqual([]);
+      expect(items.length, "items listed").toBeGreaterThan(0);
+      const mark = options.marks[0]!;
+      const nodes = (mark as { nodes?: { length: number } }).nodes;
+      const lengths = { data: mark.table!.length, nodes: nodes?.length ?? 0 };
+      for (const item of items) {
+        expect(item).toMatchObject({ mark: 0, panel: "" });
+        expect(item.key, "a click's item key").toMatch(/^\[0,/);
+        const length = lengths[item.rowTable];
+        expect(
+          item.rows.every((row, i) => row < length && (i === 0 || row > item.rows[i - 1]!)),
+        ).toBe(true);
+        if (item.row !== undefined) expect(item.rows).toContain(item.row);
+        const { x, y, width, height } = item.box;
+        expect(
+          x >= 0 && y >= 0 && x + width <= 600 && y + height <= 400,
+          "boxed in the chart",
+        ).toBe(true);
+      }
+    });
+});
 
 describe("export.pdf", () => {
   for (const cell of cellsOf("export.pdf"))

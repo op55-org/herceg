@@ -8,10 +8,11 @@ import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { heatmapUpdates, heatmapWork } from "../../src/marks/heatmap-updates.ts";
+import type { ChartMark } from "../../src/marks/mark.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { seeded } from "./shared.ts";
 
-const chartOf = (mark: ReturnType<typeof heatmap>, size: number) => {
+const chartOf = (mark: ChartMark, size: number) => {
   const chart = new ChartModel({ legend: false, marks: [mark] });
   chart.setSize(size, size, 1);
   chart.scene(estimateText);

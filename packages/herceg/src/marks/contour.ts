@@ -34,7 +34,6 @@ import { keyLegend } from "./legend-parts.ts";
 import { definedFields } from "./line.ts";
 import {
   type BandContext,
-  type ChartMark,
   type Frame,
   frozen,
   type Hit,
@@ -48,6 +47,7 @@ import {
   requireField,
   type SummaryContext,
   seriesKey,
+  type TableMark,
 } from "./mark.ts";
 import { rampLegend } from "./ramp-legend.ts";
 import type { Series } from "./series.ts";
@@ -1534,7 +1534,7 @@ function nearestOnSegment(
 export function contour<S extends Schema>(
   table: Table<S>,
   options: ContourOptions<S>,
-): ChartMark<Frozen<ContourSpec>> {
+): TableMark<Frozen<ContourSpec>, S> {
   const spec: ContourSpec = {
     type: "contour",
     ...definedFields(options, [
@@ -1565,7 +1565,10 @@ export function contour<S extends Schema>(
   if (colorDomain) spec.colorDomain = [...colorDomain];
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new ContourMark(spec, table as unknown as Table);
+  return new ContourMark(spec, table as unknown as Table) as unknown as TableMark<
+    Frozen<ContourSpec>,
+    S
+  >;
 }
 
 /** What its lookup reads of this module (see marks/lookups.ts). */

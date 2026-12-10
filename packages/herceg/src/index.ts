@@ -74,6 +74,7 @@ export {
   selectWhere,
 } from "./data/selection.ts";
 export type {
+  AnyReadonlyTable,
   Batch,
   CategoryField,
   FieldName,
@@ -219,7 +220,13 @@ export { type HistogramOptions, histogram } from "./marks/histogram.ts";
 export type { ItemInfo } from "./marks/layout-mark.ts";
 export { type LineOptions, line } from "./marks/line.ts";
 export { type Line3DOptions, line3d } from "./marks/line3d.ts";
-export type { AxisFormat, ChartMark, MarkIdentity } from "./marks/mark.ts";
+export {
+  type AxisFormat,
+  type ChartMark,
+  type MarkIdentity,
+  referenceOf,
+  type TableMark,
+} from "./marks/mark.ts";
 export { type PieOptions, pie } from "./marks/pie.ts";
 export { type PointOptions, point } from "./marks/point.ts";
 export { type Point3DOptions, point3d } from "./marks/point3d.ts";
@@ -284,12 +291,18 @@ export {
   type SelectionBinding,
 } from "./model/row-selection.ts";
 export type { ReportedOutput } from "./render/export-scene.ts";
+export type { DrawnItem, DrawnItemKind } from "./render/items.ts";
 export {
   type ChartSnapshot,
   renderToSnapshot,
   type SnapshotOptions,
 } from "./render/snapshot.ts";
-export { renderToSVG, type StaticOptions, type SvgSettings } from "./render/static.ts";
+export {
+  renderToSVG,
+  type StaticOptions,
+  type SvgItemOutput,
+  type SvgSettings,
+} from "./render/static.ts";
 export type { SvgAlign, SvgSizing } from "./render/svg.ts";
 export { type TimeBreaks, timeBreaks } from "./scale/breaks.ts";
 export * from "./scale/schemes.ts";

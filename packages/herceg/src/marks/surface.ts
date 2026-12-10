@@ -32,12 +32,12 @@ import type { LayoutFrame, LayoutItem, LayoutMark, LayoutResult } from "./layout
 import { legendParts } from "./legend-parts.ts";
 import { definedFields } from "./line.ts";
 import {
-  type ChartMark,
   type ColorRamp,
   frozen,
   type GlyphKey,
   type MARK,
   requireField,
+  type TableMark,
 } from "./mark.ts";
 import {
   type AxisData,
@@ -1224,7 +1224,7 @@ function rowAt(grid: Grid, p: number): number {
 export function surface<S extends Schema>(
   table: Table<S>,
   options: SurfaceOptions<S>,
-): ChartMark<Frozen<SurfaceSpec>> {
+): TableMark<Frozen<SurfaceSpec>, S> {
   const spec: SurfaceSpec = {
     type: "surface",
     x: options.x,
@@ -1247,5 +1247,8 @@ export function surface<S extends Schema>(
   if (options.colorDomain) spec.colorDomain = [options.colorDomain[0], options.colorDomain[1]];
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new SurfaceMark(spec, table as unknown as Table);
+  return new SurfaceMark(spec, table as unknown as Table) as unknown as TableMark<
+    Frozen<SurfaceSpec>,
+    S
+  >;
 }

@@ -113,8 +113,10 @@ def test_map_points_trees_and_summaries_count_what_they_leave_out():
     ]
 
 
-def test_report_is_true_or_false():
-    with pytest.raises(hg.ChartError, match=r"to_svg report: expected True or False; received 1"):
+def test_report_is_true_false_or_svg_items():
+    with pytest.raises(
+        hg.ChartError, match=r'to_svg report: expected "items", True, or False; received 1'
+    ):
         bars().to_svg(report=1)  # type: ignore[call-overload]
     with pytest.raises(hg.ChartError, match=r"to_pdf report: expected True or False"):
         hg.to_pdf(bars(), report="yes")  # type: ignore[call-overload]

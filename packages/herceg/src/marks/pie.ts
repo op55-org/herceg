@@ -52,13 +52,13 @@ import {
 } from "./layout-mark.ts";
 import {
   CATEGORY,
-  type ChartMark,
   DIM,
   frozen,
   keepsMissing,
   type MARK,
   type MarkKey,
   requireField,
+  type TableMark,
 } from "./mark.ts";
 import type { CountedRows } from "./selected-counts.ts";
 import { countedBytes, SUMMARY_BUDGET } from "./summary-budget.ts";
@@ -694,7 +694,7 @@ export class PieMark implements LayoutMark {
 export function pie<S extends Schema>(
   table: Table<S>,
   options: PieOptions<S>,
-): ChartMark<Frozen<PieSpec>> {
+): TableMark<Frozen<PieSpec>, S> {
   refuseColor(options, "pie");
   const spec: PieSpec = { type: "pie", category: options.category };
   if (options.value !== undefined) spec.value = options.value;
@@ -706,5 +706,5 @@ export function pie<S extends Schema>(
   if (options.panel !== undefined) spec.panel = options.panel;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new PieMark(spec, table as unknown as Table);
+  return new PieMark(spec, table as unknown as Table) as unknown as TableMark<Frozen<PieSpec>, S>;
 }

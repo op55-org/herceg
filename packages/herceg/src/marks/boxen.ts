@@ -16,7 +16,7 @@ import {
 } from "./distribution.ts";
 import { drawingRows } from "./drawn.ts";
 import { definedFields } from "./line.ts";
-import { type AxisFormat, type ChartMark, type Frame, rowBuffer } from "./mark.ts";
+import { type AxisFormat, type Frame, rowBuffer, type TableMark } from "./mark.ts";
 import { isRowView } from "./rows.ts";
 import { placeAt, rowOf, type Series } from "./series.ts";
 import { refuseValues } from "./still.ts";
@@ -339,7 +339,7 @@ export class BoxenMark extends DistributionMark<BoxenSpec, Letters> {
 export function boxen<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: BoxenOptions<S>,
-): ChartMark<Frozen<BoxenSpec>> {
+): TableMark<Frozen<BoxenSpec>, S> {
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const spec: BoxenSpec = {
@@ -374,5 +374,9 @@ export function boxen<S extends Schema>(
   };
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new BoxenMark(spec, table as unknown as Table, view as RowView | undefined);
+  return new BoxenMark(
+    spec,
+    table as unknown as Table,
+    view as RowView | undefined,
+  ) as unknown as TableMark<Frozen<BoxenSpec>, S>;
 }

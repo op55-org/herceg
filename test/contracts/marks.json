@@ -41,6 +41,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -141,6 +142,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -241,6 +243,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -341,6 +344,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -441,6 +445,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -541,6 +546,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -642,6 +648,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -727,6 +734,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -871,6 +879,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -985,6 +994,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -1109,6 +1119,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -1371,6 +1382,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.items": {
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (boxen); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
+            "proofs": ["boxen.export.svg"]
+          }
         }
       },
       "na": {
@@ -1521,6 +1543,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.items": {
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (violin); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
+            "proofs": ["violin.export.svg"]
+          }
         }
       },
       "na": {
@@ -1654,6 +1687,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.items": {
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (rug); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
+            "proofs": ["rug.export.svg"]
+          }
         }
       },
       "na": {
@@ -1757,6 +1801,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.items": {
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (errorbar); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
+            "proofs": ["errorbar.export.svg"]
+          }
         }
       },
       "na": {
@@ -1845,6 +1900,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.items": {
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (candlestick); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
+            "proofs": ["candlestick.export.svg"]
+          }
         }
       },
       "na": {
@@ -1932,6 +1998,17 @@
           "alternative": {
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
+          }
+        },
+        "export.items": {
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (waterfall); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
+            "proofs": ["waterfall.export.svg"]
           }
         }
       },
@@ -2023,6 +2100,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.items": {
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (waterfall); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
+            "proofs": ["waterfall-y.export.svg"]
+          }
         }
       },
       "na": {
@@ -2071,6 +2159,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -2161,6 +2250,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -2348,6 +2438,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.items": {
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (contour); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
+            "proofs": ["contour.export.svg"]
+          }
         }
       },
       "na": {
@@ -2523,6 +2624,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.items": {
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (dendrogram); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
+            "proofs": ["dendrogram.export.svg"]
+          }
         }
       },
       "na": {
@@ -2620,7 +2732,8 @@
         "lifecycle.value-animation": "It draws given values, not a table's.",
         "events.pin": "An annotation is read through its label and the chart's description, not by the tooltip: a click on it pins nothing.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
-        "selection.series": "An annotation's items belong to no series: with interaction.select \"series\", a click on one selects nothing."
+        "selection.series": "An annotation's items belong to no series: with interaction.select \"series\", a click on one selects nothing.",
+        "export.items": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
       }
     },
     "rule-table": {
@@ -2783,7 +2896,8 @@
         "reading.fields": "Annotations of a table read none of their rows yet: they read nothing under the pointer or with the arrow keys, and their labels and description say what they mark.",
         "events.pin": "An annotation is read through its label and the chart's description, not by the tooltip: a click on it pins nothing.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
-        "selection.series": "An annotation's items belong to no series: with interaction.select \"series\", a click on one selects nothing."
+        "selection.series": "An annotation's items belong to no series: with interaction.select \"series\", a click on one selects nothing.",
+        "export.items": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
       }
     },
     "region": {
@@ -2876,7 +2990,8 @@
         "lifecycle.value-animation": "It draws given values, not a table's.",
         "events.pin": "An annotation is read through its label and the chart's description, not by the tooltip: a click on it pins nothing.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
-        "selection.series": "An annotation's items belong to no series: with interaction.select \"series\", a click on one selects nothing."
+        "selection.series": "An annotation's items belong to no series: with interaction.select \"series\", a click on one selects nothing.",
+        "export.items": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
       }
     },
     "region-table": {
@@ -3039,7 +3154,8 @@
         "reading.fields": "Annotations of a table read none of their rows yet: they read nothing under the pointer or with the arrow keys, and their labels and description say what they mark.",
         "events.pin": "An annotation is read through its label and the chart's description, not by the tooltip: a click on it pins nothing.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
-        "selection.series": "An annotation's items belong to no series: with interaction.select \"series\", a click on one selects nothing."
+        "selection.series": "An annotation's items belong to no series: with interaction.select \"series\", a click on one selects nothing.",
+        "export.items": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
       }
     },
     "text": {
@@ -3132,7 +3248,8 @@
         "lifecycle.value-animation": "It draws given values, not a table's.",
         "events.pin": "An annotation is read through its label and the chart's description, not by the tooltip: a click on it pins nothing.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
-        "selection.series": "An annotation's items belong to no series: with interaction.select \"series\", a click on one selects nothing."
+        "selection.series": "An annotation's items belong to no series: with interaction.select \"series\", a click on one selects nothing.",
+        "export.items": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
       }
     },
     "text-table": {
@@ -3295,7 +3412,8 @@
         "reading.fields": "Annotations of a table read none of their rows yet: they read nothing under the pointer or with the arrow keys, and their labels and description say what they mark.",
         "events.pin": "An annotation is read through its label and the chart's description, not by the tooltip: a click on it pins nothing.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
-        "selection.series": "An annotation's items belong to no series: with interaction.select \"series\", a click on one selects nothing."
+        "selection.series": "An annotation's items belong to no series: with interaction.select \"series\", a click on one selects nothing.",
+        "export.items": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
       }
     },
     "segment": {
@@ -3392,6 +3510,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.items": {
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (segment); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
+            "proofs": ["segment.export.svg"]
+          }
         }
       },
       "na": {
@@ -3483,6 +3612,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.items": {
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (custom); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
+            "proofs": ["custom.export.svg"]
+          }
         }
       },
       "na": {
@@ -3526,6 +3666,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "reading.fields",
         "lifecycle.value-animation",
@@ -3766,6 +3907,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "reading.fields",
         "integration.react",
@@ -4006,6 +4148,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "reading.fields",
         "lifecycle.value-animation",
@@ -4452,6 +4595,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.items": {
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (gauge); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
+            "proofs": ["gauge.export.svg"]
+          }
         }
       },
       "na": {
@@ -4496,6 +4650,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "reading.fields",
         "integration.react",
@@ -4976,6 +5131,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.items": {
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (radar); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
+            "proofs": ["radar.export.svg"]
+          }
         }
       },
       "na": {
@@ -5013,6 +5179,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "reading.fields",
         "integration.react",
@@ -5257,6 +5424,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.lasso",
         "lifecycle.view-animation",
@@ -5645,6 +5813,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.items": {
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (geoshape); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
+            "proofs": ["geoshape.export.svg"]
+          }
         }
       },
       "na": {
@@ -5854,6 +6033,17 @@
           "alternative": {
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
+          }
+        },
+        "export.items": {
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (geopoint); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
+            "proofs": ["geopoint.export.svg"]
           }
         }
       },
@@ -6123,6 +6313,17 @@
           "alternative": {
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
+          }
+        },
+        "export.items": {
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (point3d); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
+            "proofs": ["point3d.export.svg"]
           }
         }
       },
@@ -6404,6 +6605,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.items": {
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (line3d); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
+            "proofs": ["line3d.export.svg"]
+          }
         }
       },
       "na": {
@@ -6671,6 +6883,17 @@
           "alternative": {
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
+          }
+        },
+        "export.items": {
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (surface); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export the SVG without report: \"items\": the export itself draws the mark.",
+            "proofs": ["surface.export.svg"]
           }
         }
       },

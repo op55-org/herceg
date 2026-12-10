@@ -93,10 +93,18 @@ function tokenOf(table: Table): number {
 
 const NONE = /* @__PURE__ */ new Uint32Array(0);
 
-/** A resolver of the items of `marks`, each with its key in the chart (its `id`, else its index). */
+/**
+ * A resolver of the items of `marks`, each with its key in the chart (its
+ * `id`, else its index). With `indexed`, it reads rows by name through an
+ * index of each field it is asked of, built once: for many keys of tables
+ * that do not change while it is used (an export's items).
+ */
 export function itemResolver(
   marks: readonly { readonly mark: Mark; readonly key: MarkKey }[],
+  indexed = false,
 ): ItemResolver {
+  const find = indexed ? indexedPositions() : positionsOf;
+  const shownBy = new Map<Mark, Uint8Array | undefined>();
   const byKey = new Map(marks.map(({ mark, key }) => [key, mark]));
   const byId = new Map(
     marks.flatMap(({ mark, key }) => (mark.spec.id === undefined ? [] : [[mark.spec.id, key]])),
@@ -131,7 +139,11 @@ export function itemResolver(
       const parts = JSON.parse(itemKey) as KeyPart[];
       const mark = byKey.get(parts[0] as MarkKey);
       if (!mark || mark.table !== table) return NONE;
-      return drawnBy(mark, rowsNamed(mark, itemKey, parts, table));
+      const found = rowsNamed(mark, itemKey, parts, table, find);
+      if (!indexed) return drawnBy(mark, found);
+      if (!shownBy.has(mark)) shownBy.set(mark, shownOf(mark));
+      const shown = shownBy.get(mark);
+      return shown ? found.filter((position) => shown[position] === 1) : found;
     },
     keyOfReference({ mark, item }) {
       const key = byId.get(mark);
@@ -145,7 +157,13 @@ export function itemResolver(
  * draws them or not. Anchors read keys naming rows by a field's value as
  * this does, for many keys in one pass (dom/anchor-items.ts `rowsNamed`).
  */
-function rowsNamed(mark: Mark, key: string, parts: readonly KeyPart[], table: Table): Uint32Array {
+function rowsNamed(
+  mark: Mark,
+  key: string,
+  parts: readonly KeyPart[],
+  table: Table,
+  find = positionsOf,
+): Uint32Array {
   // A wide mark's items are of its value fields now, not of fields it drew before.
   if (wide(mark) && !mark.identity?.values.includes(parts[1] as string)) return NONE;
   // Aggregates first: their names may look like anything, "row" included.
@@ -159,7 +177,7 @@ function rowsNamed(mark: Mark, key: string, parts: readonly KeyPart[], table: Ta
   // Of `at`, the rows of the pair's series value.
   const ofPair = (at: Uint32Array) => {
     if (!paired) return at;
-    const inSeries = positionsOf(table, split!, parts[2] as string | null);
+    const inSeries = find(table, split!, parts[2] as string | null);
     return at.filter((position) => binaryHas(inSeries, position));
   };
   if (parts.length === named + 3 && parts[named - 1] === ROW) {
@@ -172,13 +190,13 @@ function rowsNamed(mark: Mark, key: string, parts: readonly KeyPart[], table: Ta
     return ofPair(Uint32Array.of(position));
   }
   if (field !== undefined && parts.length === named)
-    return ofPair(positionsOf(table, field, parts[named - 1] as string | number));
+    return ofPair(find(table, field, parts[named - 1] as string | number));
   if (field === undefined && mark.itemPosition !== undefined && parts.length === (paired ? 4 : 3)) {
-    const at = positionsOf(table, mark.itemPosition, parts.at(-1) as string | number);
+    const at = find(table, mark.itemPosition, parts.at(-1) as string | number);
     // Its series is a value field the mark draws now, a series field's value, or a pair of both.
     if (paired) return ofPair(at);
     if (split === undefined) return mark.identity?.values.includes(parts[1] as string) ? at : NONE;
-    const inSeries = positionsOf(table, split, parts[1] as string | null);
+    const inSeries = find(table, split, parts[1] as string | null);
     return at.filter((position) => binaryHas(inSeries, position));
   }
   return NONE;
@@ -186,11 +204,17 @@ function rowsNamed(mark: Mark, key: string, parts: readonly KeyPart[], table: Ta
 
 /** Of `found`, the rows `mark` draws: all of them for a table, a view's rows for a view. */
 function drawnBy(mark: Mark, found: Uint32Array): Uint32Array {
+  const drawn = found.length > 0 ? shownOf(mark) : undefined;
+  return drawn ? found.filter((position) => drawn[position] === 1) : found;
+}
+
+/** By position, 1 for the rows `mark`'s view shows; undefined for a mark showing every row. */
+function shownOf(mark: Mark): Uint8Array | undefined {
   const shown = mark.rows?.().positions;
-  if (!shown || found.length === 0) return found;
+  if (!shown) return undefined;
   const drawn = new Uint8Array(mark.table!.length);
   for (let k = 0; k < shown.length; k++) drawn[shown[k]!] = 1;
-  return found.filter((position) => drawn[position] === 1);
+  return drawn;
 }
 
 /** An aggregate's or layout item's key: its mark's key, its parts, then its names. */
@@ -247,6 +271,41 @@ function positionsOf(table: Table, field: string, value: string | number | null)
     for (let i = 0; i < values.length; i++) if (values[i] === value) out.push(i);
   }
   return Uint32Array.from(out);
+}
+
+/**
+ * `positionsOf`, reading each field of each table once, into the
+ * positions of each of its values: for tables that do not change while
+ * it is used.
+ */
+function indexedPositions(): typeof positionsOf {
+  const byTable = new Map<Table, Map<string, Map<string | number | null, number[]>>>();
+  return (table, field, value) => {
+    if (!table.has(field)) return NONE;
+    const fields = byTable.get(table) ?? new Map();
+    byTable.set(table, fields);
+    let index = fields.get(field);
+    if (!index) {
+      index = new Map();
+      fields.set(field, index);
+      const category = table.kind(field) === "category";
+      // Categories by name (null for missing), numbers as they are.
+      const { codes, dictionary } = category
+        ? table.categories(field as never)
+        : { codes: table.numbers(field as never), dictionary: undefined };
+      for (let i = 0; i < codes.length; i++) {
+        const code = codes[i]!;
+        const name = dictionary ? (code < 0 ? null : dictionary[code]!) : code;
+        const at = index.get(name);
+        if (at) at.push(i);
+        else index.set(name, [i]);
+      }
+    }
+    // A number never names a category, nor a name a number (as `positionsOf` compares).
+    const category = table.kind(field) === "category";
+    if (category ? typeof value === "number" : typeof value !== "number") return NONE;
+    return Uint32Array.from(index.get(value) ?? []);
+  };
 }
 
 /** The positions of rows in every one of `groups` (values compared as `positionsOf` does). */

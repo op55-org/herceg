@@ -45,7 +45,6 @@ import {
   type AxisFormat,
   type BandContext,
   type CellRows,
-  type ChartMark,
   type Frame,
   frozen,
   type Hit,
@@ -58,6 +57,7 @@ import {
   type SelectionDrawing,
   type SummaryContext,
   seriesKey,
+  type TableMark,
 } from "./mark.ts";
 import { rampLegend } from "./ramp-legend.ts";
 import { ascending, isRowView, type MarkRows, rowsOf } from "./rows.ts";
@@ -893,6 +893,12 @@ export class HexbinMark implements Mark<Frozen<HexbinSpec>> {
     for (let k = heads[cells.cell[position]!]!; k >= 0; k = next[k]!) visit(of ? of[k]! : k);
   }
 
+  /** The cached number of rows in a cell, before `members` copies them. */
+  memberCount(s: Series, position: number): number | undefined {
+    const cells = this.cellsOf(s);
+    return cells && cells.counted.counts[cells.cell[position]!]!;
+  }
+
   /** The rows of the cell at `position`, ascending: exactly those it counts, read through its chain. */
   members(s: Series, position: number): Uint32Array | undefined {
     const cells = this.cellsOf(s);
@@ -1119,7 +1125,7 @@ function joined(a: Bounds | undefined, b: Bounds): Bounds {
 export function hexbin<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: HexbinOptions<S>,
-): ChartMark<Frozen<HexbinSpec>> {
+): TableMark<Frozen<HexbinSpec>, S> {
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const spec = {
@@ -1156,5 +1162,9 @@ export function hexbin<S extends Schema>(
   if (colorDomain) spec.colorDomain = [...colorDomain];
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new HexbinMark(spec, table as unknown as Table, view as RowView | undefined);
+  return new HexbinMark(
+    spec,
+    table as unknown as Table,
+    view as RowView | undefined,
+  ) as unknown as TableMark<Frozen<HexbinSpec>, S>;
 }

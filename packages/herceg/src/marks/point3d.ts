@@ -43,7 +43,6 @@ import {
 import { legendParts } from "./legend-parts.ts";
 import { definedFields } from "./line.ts";
 import {
-  type ChartMark,
   type ColorRamp,
   checkItemKey,
   frozen,
@@ -51,6 +50,7 @@ import {
   type LegendScale,
   type MARK,
   requireField,
+  type TableMark,
 } from "./mark.ts";
 import {
   type AxisData,
@@ -602,7 +602,7 @@ function groupKey(id: string | number, series: string | undefined): string {
 export function point3d<S extends Schema>(
   table: Table<S>,
   options: Point3DOptions<S>,
-): ChartMark<Frozen<Point3DSpec>> {
+): TableMark<Frozen<Point3DSpec>, S> {
   const spec: Point3DSpec = {
     type: "point3d",
     x: options.x,
@@ -628,5 +628,8 @@ export function point3d<S extends Schema>(
   if (options.colorDomain) spec.colorDomain = [options.colorDomain[0], options.colorDomain[1]];
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new Point3DMark(spec, table as unknown as Table);
+  return new Point3DMark(spec, table as unknown as Table) as unknown as TableMark<
+    Frozen<Point3DSpec>,
+    S
+  >;
 }

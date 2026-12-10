@@ -4447,7 +4447,7 @@ export class ChartModel {
    * mark `index`'s table, or without one, of the first mark's that has it.
    */
   fieldLabel(field: string, index?: number): string {
-    const marks = this.#config.marks as readonly { table?: Table }[];
+    const marks = this.#config.marks as readonly Mark[];
     const table =
       index === undefined
         ? marks.find(({ table }) => table?.has(field))?.table

@@ -56,6 +56,7 @@ import {
   type MarkKey,
   type RowParts,
   seriesKey,
+  type TableMark,
 } from "./mark.ts";
 
 interface TextStyle {
@@ -912,7 +913,7 @@ export function text(options: TextOptions): ChartMark<Frozen<TextSpec>>;
 export function text<S extends Schema>(
   table: Table<S>,
   options: TextDataOptions<S>,
-): ChartMark<Frozen<TextSpec>>;
+): TableMark<Frozen<TextSpec>, S>;
 export function text<S extends Schema>(
   first: Table<S> | TextOptions,
   second?: TextDataOptions<S>,

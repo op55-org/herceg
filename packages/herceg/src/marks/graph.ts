@@ -1,4 +1,4 @@
-import type { CategoryField, NumberField, Schema, Table } from "../data/table.ts";
+import type { CategoryField, NumberField, ReadonlyTableOf, Schema, Table } from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
 import { textDrawing } from "../draw/labels.ts";
 import { n } from "../draw/markup.ts";
@@ -42,13 +42,13 @@ import {
 } from "./layout-mark.ts";
 import {
   CATEGORY,
-  type ChartMark,
   DIM,
   frozen,
   keepsMissing,
   type MARK,
   MISSING_TEXT,
   requireField,
+  type TableMark,
 } from "./mark.ts";
 import {
   type LayoutNetwork,
@@ -1507,6 +1507,25 @@ export class GraphMark implements LayoutMark {
       count: nodes.length + links.length,
       item: (index) =>
         index < nodes.length ? nodeItem(nodes[index]!) : linkItem(index - nodes.length),
+      // A node's circle and ring; a link's stroke along its way: as far as the room shows them.
+      itemBounds: (index) => {
+        if (index < nodes.length) {
+          const node = nodes[index]!;
+          const r = radii[node]! + ringWidth(radii[node]!);
+          const box = cutTo(bounds, x(node) - r, y(node) - r, x(node) + r, y(node) + r);
+          return box && { kind: "node", box };
+        }
+        // As drawn: its segments, bow, and arrowhead, in its part's width.
+        const link = links[index - nodes.length]!;
+        const width = Math.round(widthOf(link) * 4) / 4;
+        const segments: number[] = [];
+        const curves: number[] = [];
+        trace(link, width, segments, curves);
+        const [x0, y0, x1, y1] = extentOf(segments, curves);
+        const half = width / 2;
+        const box = cutTo(bounds, x0 - half, y0 - half, x1 + half, y1 + half);
+        return box && { kind: "link", box };
+      },
       indexOf(key) {
         // Keys are the mark's id and a node's name, or a link's two names.
         const parts = keyParts(key);
@@ -2136,6 +2155,57 @@ interface Route {
   distance(px: number, py: number): number;
 }
 
+/**
+ * The extent of what a link's `trace` pushed: its segments' ends (x0, y0,
+ * x1, y1 each), and its bows' (x0, y0, control, x1, y1 each), each
+ * quadratic's turn included.
+ */
+function extentOf(
+  segments: readonly number[],
+  curves: readonly number[],
+): [number, number, number, number] {
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  const take = (x: number, y: number) => {
+    [left, right] = [Math.min(left, x), Math.max(right, x)];
+    [top, bottom] = [Math.min(top, y), Math.max(bottom, y)];
+  };
+  for (let k = 0; k < segments.length; k += 2) take(segments[k]!, segments[k + 1]!);
+  // A quadratic's turn along an axis, where its derivative is 0 within the curve.
+  const turn = (a: number, c: number, b: number) => {
+    const t = (a - c) / (a - 2 * c + b);
+    return t > 0 && t < 1 ? (1 - t) * (1 - t) * a + 2 * (1 - t) * t * c + t * t * b : a;
+  };
+  for (let k = 0; k < curves.length; k += 6) {
+    const [ax, ay, cx, cy, bx, by] = curves.slice(k, k + 6) as [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
+    take(ax, ay);
+    take(bx, by);
+    take(turn(ax, cx, bx), turn(ay, cy, by));
+  }
+  return [left, top, right, bottom];
+}
+
+/** The part of the box from (x0, y0) to (x1, y1) inside `room`; undefined where none is. */
+function cutTo(
+  room: { x: number; y: number; width: number; height: number },
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): { x: number; y: number; width: number; height: number } | undefined {
+  const [left, top] = [Math.max(x0, room.x), Math.max(y0, room.y)];
+  const [right, bottom] = [Math.min(x1, room.x + room.width), Math.min(y1, room.y + room.height)];
+  return left < right && top < bottom
+    ? { x: left, y: top, width: right - left, height: bottom - top }
+    : undefined;
+}
+
 /** The way of a link: bowed when its pair has a link the other way too. */
 function routeOf(x0: number, y0: number, x1: number, y1: number, bow: boolean): Route {
   const length = Math.hypot(x1 - x0, y1 - y0) || 1;
@@ -2440,7 +2510,7 @@ function plural(count: number, one: string, many: string): string {
 export function graph<S extends Schema, N extends Schema = Schema>(
   links: Table<S>,
   options: GraphOptions<S, N>,
-): ChartMark<Frozen<GraphSpec>> {
+): TableMark<Frozen<GraphSpec>, S> & { readonly nodes: ReadonlyTableOf<N> | undefined } {
   const spec: GraphSpec = { type: "graph", source: options.source, target: options.target };
   if (options.value !== undefined) spec.value = options.value;
   if (options.directed !== undefined) spec.directed = options.directed;
@@ -2465,5 +2535,7 @@ export function graph<S extends Schema, N extends Schema = Schema>(
   // the picture back.
   const refused = mark.overLimit();
   if (refused) throw new Error(`graph: ${refused}; filter or aggregate the links first`);
-  return mark;
+  return mark as unknown as TableMark<Frozen<GraphSpec>, S> & {
+    readonly nodes: ReadonlyTableOf<N> | undefined;
+  };
 }

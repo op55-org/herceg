@@ -76,7 +76,6 @@ import {
   bandIndices,
   buildSeries,
   CATEGORY,
-  type ChartMark,
   checkItemKey,
   checkOption,
   type Dodging,
@@ -100,6 +99,7 @@ import {
   rowBuffer,
   SeriesSplitter,
   seriesOf,
+  type TableMark,
 } from "./mark.ts";
 import { PositionStack } from "./position-stack.ts";
 import { bindRows, offAxis, type RowBindings } from "./row-bindings.ts";
@@ -2474,7 +2474,7 @@ function nans(length: number): Float64Array {
 export function bar<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: BarOptions<S>,
-): ChartMark<Frozen<BarSpec>> {
+): TableMark<Frozen<BarSpec>, S> {
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   // Lists of fields are copied; a field or a coordinate is kept as given.
@@ -2523,5 +2523,9 @@ export function bar<S extends Schema>(
   } as BarSpec;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new BarMark(spec, table as unknown as Table, view as RowView | undefined);
+  return new BarMark(
+    spec,
+    table as unknown as Table,
+    view as RowView | undefined,
+  ) as unknown as TableMark<Frozen<BarSpec>, S>;
 }

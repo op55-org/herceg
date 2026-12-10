@@ -431,15 +431,14 @@ function engineInventory(root) {
       marksNested[type] = joinedNested(marksNested[type], nestedOf(checker, member));
     }
     const index = program.getSourceFile(join(root, "packages/herceg/src/index.ts"));
-    // A ChartMark, or an interface extending one (a custom mark's `CustomMark`).
-    const isMark = (type) => {
-      const symbol = type?.getSymbol();
-      if (symbol?.name === "ChartMark") return true;
-      return (
-        !!(symbol && symbol.flags & SymbolFlags.Interface) &&
-        checker.getBaseTypes(type).some(isMark)
-      );
-    };
+    // A mark: what carries the mark brand (`[MARK]`), as a ChartMark does and
+    // every type built on one (a table's `TableMark`, a custom mark's `CustomMark`,
+    // a network with its nodes).
+    const isMark = (type) =>
+      !!type &&
+      checker
+        .getPropertiesOfType(type)
+        .some(({ escapedName }) => /^__@MARK@\d+$/.test(escapedName));
     const factories = {};
     const factoriesNested = {};
     for (const exported of checker.getExportsOfModule(checker.getSymbolAtLocation(index))) {

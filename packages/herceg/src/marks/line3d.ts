@@ -39,13 +39,13 @@ import {
 } from "./layout-mark.ts";
 import { definedFields } from "./line.ts";
 import {
-  type ChartMark,
   type ColorRamp,
   checkItemKey,
   frozen,
   type GlyphKey,
   type MARK,
   requireField,
+  type TableMark,
 } from "./mark.ts";
 import {
   type AxisData,
@@ -718,7 +718,7 @@ function groupKey(id: string | number, series: string | undefined): string {
 export function line3d<S extends Schema>(
   table: Table<S>,
   options: Line3DOptions<S>,
-): ChartMark<Frozen<Line3DSpec>> {
+): TableMark<Frozen<Line3DSpec>, S> {
   const spec: Line3DSpec = {
     type: "line3d",
     x: options.x,
@@ -737,5 +737,8 @@ export function line3d<S extends Schema>(
   };
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new Line3DMark(spec, table as unknown as Table);
+  return new Line3DMark(spec, table as unknown as Table) as unknown as TableMark<
+    Frozen<Line3DSpec>,
+    S
+  >;
 }

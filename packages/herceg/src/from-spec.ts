@@ -6,9 +6,11 @@ import { type PdfExportOptions, renderToPDF } from "./pdf.ts";
 import type { ReportedOutput } from "./render/export-scene.ts";
 import { type ChartSnapshot, renderToSnapshot, type SnapshotOptions } from "./render/snapshot.ts";
 import {
+  type Itemized,
   type MaybeReported,
   type Reported,
   type StaticOptions,
+  type SvgItemOutput,
   type SvgSettings,
   svgFor,
   type Unreported,
@@ -20,8 +22,9 @@ export type { Fonts } from "./fonts/registry.ts";
 export type { MarkOmissions, Omission, OmissionReport } from "./model/omissions.ts";
 export type { PdfExportOptions, PdfPageOptions } from "./pdf.ts";
 export type { ReportedOutput } from "./render/export-scene.ts";
+export type { DrawnItem, DrawnItemKind } from "./render/items.ts";
 export type { ChartSnapshot, SnapshotOptions } from "./render/snapshot.ts";
-export type { SvgSettings } from "./render/static.ts";
+export type { SvgItemOutput, SvgSettings } from "./render/static.ts";
 export { ChartError, type ChartErrorInfo, errorInfo } from "./spec/errors.ts";
 export type * from "./spec/spec.ts";
 export { SPEC_VERSION } from "./spec/spec.ts";
@@ -77,14 +80,19 @@ export function specToSVG(
 ): ReportedOutput<string>;
 export function specToSVG(
   spec: ChartSpec,
+  buffers: readonly SpecBuffer[] | undefined,
+  settings: Itemized<SvgSettings>,
+): SvgItemOutput;
+export function specToSVG(
+  spec: ChartSpec,
   buffers?: readonly SpecBuffer[],
-  settings?: MaybeReported<SvgSettings>,
-): string | ReportedOutput<string>;
+  settings?: SvgSettings,
+): string | ReportedOutput<string> | SvgItemOutput;
 export function specToSVG(
   spec: ChartSpec,
   buffers: readonly SpecBuffer[] = [],
-  settings: MaybeReported<SvgSettings> = {},
-): string | ReportedOutput<string> {
+  settings: SvgSettings = {},
+): string | ReportedOutput<string> | SvgItemOutput {
   const { config } = loadSpec(spec, buffers);
   return svgFor(
     "specToSVG",

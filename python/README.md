@@ -97,7 +97,9 @@ state = hst.chart(chart, key="latency", on_select="rerun")
   out (`to_svg(report=True)`), and `omission_caption=True` writes it under
   the plot. `to_svg(tooltip="title")` gives bars, points, line and area
   observations, heatmap cells, pie and donut sectors, and funnel stages
-  native tooltips, up to 5,000 targets.
+  native tooltips, up to 5,000 targets; `to_svg(report="items")` lists the
+  bars, points, observations, sectors, nodes, cells, bins, and boxes it
+  drew, each with the key, series, rows, and box a click on it carries.
 - **Errors** are `hg.ChartError`, raised as early as Python can check,
   naming the option and what was meant.
 - **Specs** are the portable chart format the TypeScript library loads;

@@ -28,12 +28,12 @@ import { drawingRows } from "./drawn.ts";
 import { definedFields } from "./line.ts";
 import {
   type AxisFormat,
-  type ChartMark,
   type Frame,
   NUMERIC,
   requireField,
   rowBuffer,
   type SelectionDrawing,
+  type TableMark,
   valueKind,
 } from "./mark.ts";
 import { isRowView } from "./rows.ts";
@@ -590,7 +590,7 @@ export class BoxPlotMark extends DistributionMark<BoxPlotSpec, readonly number[]
 export function boxplot<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: BoxPlotOptions<S>,
-): ChartMark<Frozen<BoxPlotSpec>> {
+): TableMark<Frozen<BoxPlotSpec>, S> {
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const spec = {
@@ -629,5 +629,9 @@ export function boxplot<S extends Schema>(
   } as unknown as BoxPlotSpec;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new BoxPlotMark(spec, table as unknown as Table, view as RowView | undefined);
+  return new BoxPlotMark(
+    spec,
+    table as unknown as Table,
+    view as RowView | undefined,
+  ) as unknown as TableMark<Frozen<BoxPlotSpec>, S>;
 }

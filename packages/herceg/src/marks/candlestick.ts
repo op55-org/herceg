@@ -22,7 +22,6 @@ import {
   bandIndices,
   buildSeries,
   CATEGORY,
-  type ChartMark,
   checkItemKey,
   type Frame,
   fieldBands,
@@ -39,6 +38,7 @@ import {
   type SelectionDrawing,
   SeriesSplitter,
   type SummaryContext,
+  type TableMark,
   valueKind,
 } from "./mark.ts";
 import { isRowView, type MarkRows, rowsOf } from "./rows.ts";
@@ -759,7 +759,7 @@ export class CandlestickMark implements Mark<Frozen<CandlestickSpec>> {
 export function candlestick<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: CandlestickOptions<S>,
-): ChartMark<Frozen<CandlestickSpec>> {
+): TableMark<Frozen<CandlestickSpec>, S> {
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   refuseColor(options, "candlestick");
@@ -793,7 +793,11 @@ export function candlestick<S extends Schema>(
   };
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new CandlestickMark(spec, table as unknown as Table, view as RowView | undefined);
+  return new CandlestickMark(
+    spec,
+    table as unknown as Table,
+    view as RowView | undefined,
+  ) as unknown as TableMark<Frozen<CandlestickSpec>, S>;
 }
 
 /**

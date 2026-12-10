@@ -145,6 +145,7 @@ from ._interaction import (
     select_spec,
     sync_spec,
 )
+from ._items import SvgItemOutput
 from ._layout import (
     Align,
     Cell,
@@ -1933,8 +1934,22 @@ class Chart:
         sizing: _render.SvgSizing | None = None,
         preserve_aspect_ratio: str | None = None,
         stroke_scaling: _render.StrokeScaling | None = None,
-        report: bool = False,
-    ) -> str | ReportedOutput[str]: ...
+        report: Literal["items"],
+    ) -> SvgItemOutput: ...
+
+    @overload
+    def to_svg(
+        self,
+        *,
+        fonts: _render.Fonts | None = None,
+        size: tuple[float, float] | None = None,
+        unit: _render.LengthUnit = "px",
+        tooltip: Literal["title"] | None = None,
+        sizing: _render.SvgSizing | None = None,
+        preserve_aspect_ratio: str | None = None,
+        stroke_scaling: _render.StrokeScaling | None = None,
+        report: bool | Literal["items"] = False,
+    ) -> str | ReportedOutput[str] | SvgItemOutput: ...
 
     @_output_settings
     def to_svg(
@@ -1947,8 +1962,8 @@ class Chart:
         sizing: _render.SvgSizing | None = None,
         preserve_aspect_ratio: str | None = None,
         stroke_scaling: _render.StrokeScaling | None = None,
-        report: bool = False,
-    ) -> str | ReportedOutput[str]:
+        report: bool | Literal["items"] = False,
+    ) -> str | ReportedOutput[str] | SvgItemOutput:
         """Standalone SVG, measured with supplied fonts and referencing their families.
 
         Requires the ``export`` extra. Font files are not embedded in the SVG.
@@ -1969,6 +1984,13 @@ class Chart:
         text and geometry as laid out at the chart's size. ``report=True``
         returns ``hg.ReportedOutput``: the SVG as ``.output``, and as
         ``.reports`` what the chart's marks left out (``hg.OmissionReport``).
+        ``report="items"`` returns ``hg.SvgItemOutput``, adding as ``.items``
+        each item the SVG draws (``hg.DrawnItem``) with what a click on it
+        carries in a browser: its key, its series, the rows it stands for, and
+        its box. It lists bars, points, lines, areas, pies, donuts, funnels,
+        trees, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins,
+        and box plots, at most 5,000 items standing for at most 50,000 rows;
+        charts with other marks, or more, are refused.
         """
         return _render.svg(
             *self.to_spec(),

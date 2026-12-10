@@ -12,7 +12,6 @@ import {
   type AxisFormat,
   type BandList,
   type Bands,
-  type ChartMark,
   type Frame,
   frozen,
   type MARK,
@@ -23,6 +22,7 @@ import {
   painted,
   requireField,
   rowBuffer,
+  type TableMark,
 } from "./mark.ts";
 import { TableCache } from "./series.ts";
 import { refuseValues } from "./still.ts";
@@ -271,7 +271,7 @@ export class DendrogramMark implements Mark<Frozen<DendrogramSpec>> {
 export function dendrogram<S extends Schema>(
   table: Table<S>,
   options: DendrogramOptions<S>,
-): ChartMark<Frozen<DendrogramSpec>> {
+): TableMark<Frozen<DendrogramSpec>, S> {
   const spec = {
     type: "dendrogram",
     ...definedFields(options, [
@@ -293,5 +293,8 @@ export function dendrogram<S extends Schema>(
     ]),
   } as unknown as DendrogramSpec;
   if (table.name !== undefined) spec.data = table.name;
-  return new DendrogramMark(spec, table as unknown as Table);
+  return new DendrogramMark(spec, table as unknown as Table) as unknown as TableMark<
+    Frozen<DendrogramSpec>,
+    S
+  >;
 }

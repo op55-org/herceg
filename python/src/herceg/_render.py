@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
 from ._data import listlike
 from ._errors import ChartError, Hint, check_hints, is_number, shown, unknown_option
 from ._export import ExportPlan, plan_export
+from ._items import SvgItemOutput, item_output_of
 from ._omissions import ReportedOutput, report_of
 
 if TYPE_CHECKING:
@@ -206,10 +207,11 @@ def svg(
     preserve_aspect_ratio: str | None = None,
     stroke_scaling: StrokeScaling | None = None,
     location: str = "to_svg",
-    report: bool = False,
-) -> str | ReportedOutput[str]:
+    report: bool | Literal["items"] = False,
+) -> str | ReportedOutput[str] | SvgItemOutput:
     """Standalone SVG, rendered by herceg's DOM-free renderer in an embedded V8;
-    with ``report``, beside what the chart's marks left out."""
+    with ``report``, beside what the chart's marks left out, and with
+    ``report="items"``, the items it drew too."""
     _plan(location, spec, format="svg", size=size, unit=unit, tooltip=tooltip)
     if sizing not in (None, "fixed", "fluid"):
         raise ChartError(
@@ -227,7 +229,7 @@ def svg(
             f'{location} stroke_scaling: expected "scale" or "fixed"; '
             f"received {shown(stroke_scaling)}"
         )
-    _check_report(report, location)
+    _check_report(report, location, items=True)
     options = {
         "size": _plain(size),
         "unit": unit if unit != "px" else None,
@@ -247,16 +249,20 @@ def svg(
     if not report:
         return drawn
     reported = json.loads(drawn)
+    if report == "items":
+        return item_output_of(reported)
     return ReportedOutput(
         reported["output"], tuple(report_of(item) for item in reported["reports"])
     )
 
 
-def _check_report(report: Any, location: str) -> None:
-    """Refuses a ``report`` that is not True or False."""
-    if not isinstance(report, bool):
+def _check_report(report: Any, location: str, *, items: bool = False) -> None:
+    """Refuses a ``report`` that is not True or False, or with ``items`` (SVG
+    export's), "items"."""
+    if not isinstance(report, bool) and not (items and report == "items"):
+        expected = 'True, False, or "items"' if items else "True or False"
         raise ChartError(
-            f"{location} report: expected True or False; received {shown(report)}",
+            f"{location} report: expected {expected}; received {shown(report)}",
             path="report",
         )
 
@@ -346,7 +352,10 @@ def _located(message: str, location: str) -> str:
     """An engine's message of an export, located at ``location`` in Python's names."""
     if message.startswith("fonts:"):
         return f"{location} {message}"
-    return message.replace("specToSVG ", f"{location} ")
+    # The engine's settings in Python's spelling.
+    return message.replace("specToSVG ", f"{location} ").replace(
+        'without report: "items"', 'without report="items"'
+    )
 
 
 def _font_faces(fonts: Fonts | None, location: str) -> list[dict[str, str]]:

@@ -81,7 +81,7 @@
     {
       "id": "export",
       "title": "Export",
-      "capabilities": ["export.svg", "export.png", "export.pdf"]
+      "capabilities": ["export.svg", "export.png", "export.items", "export.pdf"]
     },
     {
       "id": "integration",
@@ -370,6 +370,11 @@
       "title": "PNG",
       "works": "toPNG writes a PNG of the SVG export at the chart's size (or a dpi's), which shows the mark's colors at every place inside its plots the mark draws at, and its text in its place; exports draw the chart as it is now (a shared proof)."
     },
+    "export.items": {
+      "title": "Items",
+      "works": "renderToSVG with report: \"items\" lists the mark's items the SVG draws, each keyed (its mark's index, its panel, a kind, and an item key), standing for ascending positions of rows of its table, and boxed inside the chart; click parity is proved apart (export.svg.items.clicks).",
+      "na": "Annotations explain the data rather than hold it: report \"items\" lists none of theirs."
+    },
     "export.pdf": {
       "title": "PDF",
       "works": "renderToPDF writes a document qpdf checks clean, whose page MuPDF draws with the mark's colors at every place inside its plots the mark draws at, and its text in its place; MuPDF reads the text the SVG export writes."
@@ -496,6 +501,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -598,6 +604,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -700,6 +707,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -802,6 +810,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -904,6 +913,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -1006,6 +1016,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -1100,6 +1111,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -1234,6 +1246,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -1353,6 +1366,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -1479,6 +1493,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -1620,6 +1635,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -1761,6 +1777,15 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (boxen); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": "Export the SVG without report: \"items\": the export itself draws the mark."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -1902,6 +1927,15 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (violin); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": "Export the SVG without report: \"items\": the export itself draws the mark."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -2027,6 +2061,15 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (rug); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": "Export the SVG without report: \"items\": the export itself draws the mark."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -2129,6 +2172,15 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (errorbar); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": "Export the SVG without report: \"items\": the export itself draws the mark."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -2229,6 +2281,15 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (candlestick); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": "Export the SVG without report: \"items\": the export itself draws the mark."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -2335,6 +2396,15 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (waterfall); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": "Export the SVG without report: \"items\": the export itself draws the mark."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -2441,6 +2511,15 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (waterfall); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": "Export the SVG without report: \"items\": the export itself draws the mark."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -2544,6 +2623,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -2647,6 +2727,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -2789,6 +2870,15 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (contour); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": "Export the SVG without report: \"items\": the export itself draws the mark."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -2986,6 +3076,15 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (dendrogram); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": "Export the SVG without report: \"items\": the export itself draws the mark."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -3121,6 +3220,10 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "na",
+          "reason": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -3297,6 +3400,10 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "na",
+          "reason": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -3440,6 +3547,10 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "na",
+          "reason": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -3616,6 +3727,10 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "na",
+          "reason": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -3759,6 +3874,10 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "na",
+          "reason": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -3935,6 +4054,10 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "na",
+          "reason": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -4037,6 +4160,15 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (segment); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": "Export the SVG without report: \"items\": the export itself draws the mark."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -4134,6 +4266,15 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (custom); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": "Export the SVG without report: \"items\": the export itself draws the mark."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -4353,6 +4494,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -4563,6 +4705,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -4765,6 +4908,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -5003,6 +5147,15 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (gauge); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": "Export the SVG without report: \"items\": the export itself draws the mark."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -5216,6 +5369,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -5458,6 +5612,15 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (radar); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": "Export the SVG without report: \"items\": the export itself draws the mark."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -5680,6 +5843,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -5874,6 +6038,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -6063,6 +6228,15 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (geoshape); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": "Export the SVG without report: \"items\": the export itself draws the mark."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -6252,6 +6426,15 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (geopoint); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": "Export the SVG without report: \"items\": the export itself draws the mark."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -6492,6 +6675,15 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (point3d); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": "Export the SVG without report: \"items\": the export itself draws the mark."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -6740,6 +6932,15 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (line3d); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": "Export the SVG without report: \"items\": the export itself draws the mark."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -6986,6 +7187,15 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
+        "export.items": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "report",
+            "message": "renderToSVG report: \"items\" lists bars, points, lines, areas, pies, donuts, funnels, treemaps, sunbursts, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins, and box plots, and not yet marks[0] (surface); export without report: \"items\", or with that mark in a chart of its own"
+          },
+          "alternative": "Export the SVG without report: \"items\": the export itself draws the mark."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },

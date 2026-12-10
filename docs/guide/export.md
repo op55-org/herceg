@@ -106,8 +106,63 @@ Without `report`, each returns its output alone, typed as before. A
 settings object typed as `SvgSettings`, `ImageSettings`, or
 `PdfExportOptions`, whose `report` may be either, is typed to return
 either; type it as `Omit<SvgSettings, "report">` for the output alone.
-`report` other than true or false is refused. `omissionCaption: true`
-draws the same counts into the output.
+`report` other than true or false (or for SVG, "items") is refused.
+`omissionCaption: true` draws the same counts into the output.
+
+### What an SVG export drew
+
+With `report: "items"`, `renderToSVG` and `specToSVG` return `{ output,
+reports, items }`: beside the report, each item the SVG draws, with what
+a click on it would carry in a browser. It answers "a click on this bar
+selects exactly these rows" without a browser. Each `DrawnItem` has:
+
+| Field | What it is |
+| --- | --- |
+| `mark`, `markId` | The mark's index in `marks`, and its `id` where it has one. |
+| `panel` | The panel it is drawn in (`""` in a chart of one panel). |
+| `kind` | `"bar"`, `"point"`, `"observation"` (a line's or area's), `"sector"` (a pie's or donut's), `"stage"` (a funnel's), `"node"` (a treemap's, sunburst's, Sankey diagram's, or network's), `"link"` (a Sankey flow or a network's link), `"cell"` (a heatmap's), `"bin"` (a histogram's, or a 2D histogram's cell), `"hexagon"`, or `"box"` (a box plot's group). |
+| `key` | Its item key, as a click's `target.item` carries it; null for marks with `pick: false`. |
+| `seriesKey`, `series` | Its series' key, as `target.series` carries it, and that key's `SeriesReference` for marks with an `id`. Layout marks' items (sectors, stages, nodes, links) have no series. |
+| `row` | The row it draws, where it draws one. |
+| `rows`, `rowTable` | The rows a click on it selects, ascending positions at export time in its mark's table (`"data"`) or a network's nodes table (`"nodes"`): its row; every row sharing its `itemKey` value, or its bar's position in its series; every row a cell, bin, hexagon, or box counts, its outliers too; a sector's or tree node's rows; a Sankey node's flows in and out. A network's node only its links name stands for none. |
+| `box` | Where it is drawn in the SVG's viewBox units, as far as its clip shows it: a box plot's group with its whiskers and outliers, a Sankey flow's band, a network link's stroke; an observation's is its point, of no size (a stack's zero on a log axis, at the axis' low end, where it is drawn). Where stacked layers share an edge, a click on it names the layer painted over it. |
+
+```ts
+const { items } = renderToSVG(
+  { marks: [bar(teams, { x: "team", y: "v", id: "teams" })], width: 300, height: 200 },
+  { report: "items" },
+);
+// items[0]: { mark: 0, markId: "teams", panel: "", kind: "bar", key: '["teams","v","A"]',
+//   seriesKey: '["teams","v"]', series: { mark: "teams", series: "v" }, row: 0,
+//   rowTable: "data", rows: [0], box: { x: 58, y: 90, width: 92, height: 82 } }
+referenceOf("series", items[0].seriesKey, marks); // { mark: "teams", series: "v" }
+```
+
+```python
+written = chart.to_svg(report="items")  # hg.SvgItemOutput: .output, .reports, .items
+first = written.items[0]  # hg.DrawnItem: .key, .series_key, .series, .rows (a tuple), .box
+```
+
+Items are listed by panel, then by mark, then as each mark draws them;
+a facet's panels list their own, each with its panel's rows. A bar or
+point a highlight paints twice, and a line's markers, are listed once;
+what the view clips or the legend hides is not listed. Annotations
+(rules, regions, text) draw no items. `renderToSVG(chart, { report:
+"items" })` lists what a mounted chart draws now, the same items a click
+on each reports. `referenceOf(kind, key, marks)`, exported from `herceg`,
+reads a key as `chart.referenceOf` does, without a chart.
+
+The answer is bounded: at most 5,000 items, standing for at most 50,000
+rows in all, past which the export is refused whole, as is a chart with
+a mark it does not list yet (candlesticks, error bars, rugs, segments,
+waterfalls, violins, boxen plots, contours, radars, gauges, dendrograms,
+maps, 3D marks, custom marks, and histograms drawn as steps or outlines):
+`report: "items" lists bars, points, ..., and box plots, and not yet
+marks[1] (violin)`. So are shapes standing for rows a click tells apart
+by where it lands: bars too crowded to stand apart, which a number or
+time axis draws in columns of pixels (give them a `width`), and points
+with `sampling: "pixel"`. Items are SVG export's; images and PDF refuse
+`report: "items"`.
 
 ## SVG size and scaling
 

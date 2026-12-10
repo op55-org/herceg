@@ -61,7 +61,16 @@ import {
   paintedReach,
 } from "./labels.ts";
 import { definedFields } from "./line.ts";
-import type { AxisFormat, ChartMark, Frame, MARK, Mark, MarkKey, RowParts } from "./mark.ts";
+import type {
+  AxisFormat,
+  ChartMark,
+  Frame,
+  MARK,
+  Mark,
+  MarkKey,
+  RowParts,
+  TableMark,
+} from "./mark.ts";
 import { checkOptionalItemKey, frozen, painted } from "./mark.ts";
 
 /**
@@ -880,7 +889,7 @@ export function rule(options: RuleOptions): ChartMark<Frozen<RuleSpec>>;
 export function rule<S extends Schema>(
   table: Table<S>,
   options: RuleDataOptions<S>,
-): ChartMark<Frozen<RuleSpec>>;
+): TableMark<Frozen<RuleSpec>, S>;
 export function rule<S extends Schema>(
   first: Table<S> | RuleOptions,
   second?: RuleDataOptions<S>,

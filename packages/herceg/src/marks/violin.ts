@@ -27,7 +27,7 @@ import {
   type Summary,
 } from "./distribution.ts";
 import { definedFields } from "./line.ts";
-import { type AxisFormat, type ChartMark, checkOption, type Frame, isPixels } from "./mark.ts";
+import { type AxisFormat, checkOption, type Frame, isPixels, type TableMark } from "./mark.ts";
 import type { Grid } from "./rank-trees.ts";
 import { isRowView } from "./rows.ts";
 import { placeAt, rowOf, type Series } from "./series.ts";
@@ -772,7 +772,7 @@ function within(whole: Density, values: Float64Array): Density | undefined {
 export function violin<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: ViolinOptions<S>,
-): ChartMark<Frozen<ViolinSpec>> {
+): TableMark<Frozen<ViolinSpec>, S> {
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const spec: ViolinSpec = {
@@ -809,7 +809,11 @@ export function violin<S extends Schema>(
   };
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new ViolinMark(spec, table as unknown as Table, view as RowView | undefined);
+  return new ViolinMark(
+    spec,
+    table as unknown as Table,
+    view as RowView | undefined,
+  ) as unknown as TableMark<Frozen<ViolinSpec>, S>;
 }
 
 /** Whether `value` is a finite number above 0. */

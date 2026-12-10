@@ -33,7 +33,6 @@ import {
 import { legendParts } from "./legend-parts.ts";
 import { definedFields } from "./line.ts";
 import {
-  type ChartMark,
   type ColorRamp,
   checkItemKey,
   DIM,
@@ -43,6 +42,7 @@ import {
   type MARK,
   painted,
   requireField,
+  type TableMark,
 } from "./mark.ts";
 import { type MarkRows, positiveExtentAt, rowsOf } from "./rows.ts";
 import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
@@ -619,7 +619,7 @@ function plural(count: number, one: string, many: string): string {
 export function geoshape<S extends Schema>(
   table: Table<S>,
   options: GeoShapeOptions<S> = {},
-): ChartMark<Frozen<GeoShapeSpec>> {
+): TableMark<Frozen<GeoShapeSpec>, S> {
   const spec: GeoShapeSpec = {
     type: "geoshape",
     ...definedFields(options, [
@@ -644,5 +644,8 @@ export function geoshape<S extends Schema>(
   if (options.colorDomain) spec.colorDomain = [options.colorDomain[0], options.colorDomain[1]];
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new GeoShapeMark(spec, table as unknown as Table);
+  return new GeoShapeMark(spec, table as unknown as Table) as unknown as TableMark<
+    Frozen<GeoShapeSpec>,
+    S
+  >;
 }
