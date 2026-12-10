@@ -1,6 +1,12 @@
 import { type FieldKind, type NumericArray, UNTYPED } from "../data/column.ts";
 import type { RowView } from "../data/row-view.ts";
-import type { ReadonlyTable, Schema, Table } from "../data/table.ts";
+import type {
+  AnyReadonlyTable,
+  ReadonlyTable,
+  ReadonlyTableOf,
+  Schema,
+  Table,
+} from "../data/table.ts";
 import type { ShownField } from "../fields/chart.ts";
 import type { Formatter } from "../format/format.ts";
 import { formatNumber, timeTickLabels } from "../format/format.ts";
@@ -24,7 +30,7 @@ import type { Geometry, Rect } from "../scene/scene.ts";
 import type { NameSpec } from "../spec/encoding.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { AnyTooltipSpec, Clip, ColorType, Frozen } from "../spec/spec.ts";
-import type { ItemReference, SeriesPair, SeriesReference } from "../spec/state.ts";
+import type { ItemReference, ReferenceOf, SeriesPair } from "../spec/state.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import type { AtThresholds } from "./annotation.ts";
 import type { DrawnMark, DrawnPart, PartBuilders, PickQuery, PickResult } from "./drawn.ts";
@@ -104,11 +110,11 @@ export function keyOwner(key: string): MarkKey | undefined {
  * mark of `marks` with an `id` (keys name marks without one by index), and
  * for any other string (groups' JSON objects).
  */
-export function referenceOf(
-  kind: "series" | "item",
+export function referenceOf<K extends keyof ReferenceOf>(
+  kind: K,
   key: string,
   marks: readonly { readonly spec: { readonly id?: string | undefined } }[],
-): SeriesReference | ItemReference | undefined {
+): ReferenceOf[K] | undefined {
   let parts: unknown;
   try {
     parts = JSON.parse(key);
@@ -119,11 +125,14 @@ export function referenceOf(
   const [mark, ...named] = parts as [string, ...ItemReference["item"]];
   if (kind === "item")
     return named.length > 0 && named.every((part) => !isPair(part))
-      ? { mark, item: named }
+      ? ({ mark, item: named } as ItemReference as ReferenceOf[K])
       : undefined;
   const [source] = named as unknown[];
   return named.length === 1 && (typeof source === "string" || source === null || isPair(source))
-    ? { mark, series: isPair(source) ? { field: source.field, value: source.value } : source }
+    ? ({
+        mark,
+        series: isPair(source) ? { field: source.field, value: source.value } : source,
+      } as ReferenceOf[K])
     : undefined;
 }
 
@@ -622,10 +631,34 @@ export declare const MARK: unique symbol;
  * marks the portable spec, for custom marks their identity. How marks draw
  * is the engine's own; `custom` draws shapes of your own.
  */
-export interface ChartMark<S extends MarkIdentity = MarkIdentity> {
-  readonly spec: S;
+export interface ChartMark<P extends MarkIdentity = MarkIdentity> {
+  readonly spec: P;
+  /**
+   * The table the mark reads, as given (a row view's, its source), live:
+   * read it, never write it through the mark. Undefined for marks of
+   * constants alone. Mark functions given a table type it by its fields
+   * (`TableMark`).
+   */
+  readonly table: AnyReadonlyTable | undefined;
+  /**
+   * The row view the mark was given, when it shows some of its table's
+   * rows in an order of its own: `view.read().indices` are their positions
+   * in `table`, in that order (undefined: every row, in table order).
+   */
+  readonly view?: Pick<RowView, "read"> | undefined;
   readonly [MARK]: true;
 }
+
+/**
+ * A mark of a table's rows, as mark functions given a table return it:
+ * its `table` typed by the table's fields, so that reads of it check their
+ * field names (any table's, for a schema not known). It goes wherever a
+ * `ChartMark` does.
+ */
+export type TableMark<P extends MarkIdentity = MarkIdentity, S extends Schema = Schema> = Omit<
+  ChartMark<P>,
+  "table"
+> & { readonly table: ReadonlyTableOf<S> };
 
 /**
  * A mark along axes, as the chart model draws it: one visual layer. It
@@ -1029,11 +1062,21 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
    */
   summarized?(series: Series, position: number): (row: number) => boolean;
   /**
+   * For summaries whose points split their rows (a histogram's bins, a 2D
+   * histogram's cells): the position in `series` of the point counting a
+   * table row, as `summarized` says; -1 for none. Reads every point's rows
+   * in one pass; without it, or where it gives none (points sharing rows,
+   * a cumulative histogram's), `summarized` reads them point by point.
+   */
+  summaries?(series: Series): ((row: number) => number) | undefined;
+  /**
    * For summaries that list each point's rows (hexagonal bins): exactly the
    * rows the point at `position` of `series` summarizes, ascending, read
    * without a pass over the table; undefined leaves it to `summarized`.
    */
   members?(series: Series, position: number): Uint32Array | undefined;
+  /** How many rows `members` will return, without copying them; undefined when not known. */
+  memberCount?(series: Series, position: number): number | undefined;
   /**
    * What primitive `index` of `geometry`, which the mark made and `drawn`
    * paints (itself or as copies), stands for, for geometry that does not

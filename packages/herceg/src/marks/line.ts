@@ -26,7 +26,6 @@ import {
   type Bands,
   buildSeries,
   CATEGORY,
-  type ChartMark,
   categoryBands,
   categoryIndices,
   checkItemKey,
@@ -43,6 +42,7 @@ import {
   requireField,
   SeriesSplitter,
   seriesOf,
+  type TableMark,
   valueKind,
 } from "./mark.ts";
 import {
@@ -418,7 +418,7 @@ export class LineMark implements Mark<Frozen<LineSpec>> {
 export function line<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: LineOptions<S>,
-): ChartMark<Frozen<LineSpec>> {
+): TableMark<Frozen<LineSpec>, S> {
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const spec: LineSpec = {
@@ -455,7 +455,11 @@ export function line<S extends Schema>(
   } as LineSpec;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new LineMark(spec, table as unknown as Table, view as RowView | undefined);
+  return new LineMark(
+    spec,
+    table as unknown as Table,
+    view as RowView | undefined,
+  ) as unknown as TableMark<Frozen<LineSpec>, S>;
 }
 
 /** Copies only the options that are set, so specs stay free of undefined. */

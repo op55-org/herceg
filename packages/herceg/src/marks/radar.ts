@@ -40,13 +40,13 @@ import {
 } from "./layout-mark.ts";
 import {
   CATEGORY,
-  type ChartMark,
   frozen,
   keepsMissing,
   type MARK,
   type MarkKey,
   MISSING_TEXT,
   requireField,
+  type TableMark,
 } from "./mark.ts";
 import { refuseValues } from "./still.ts";
 import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
@@ -922,7 +922,7 @@ function rowsBySeries(
 export function radar<S extends Schema>(
   table: Table<S>,
   options: RadarOptions<S>,
-): ChartMark<Frozen<RadarSpec>> {
+): TableMark<Frozen<RadarSpec>, S> {
   const spec: RadarSpec = { type: "radar" };
   if (options.fields !== undefined) spec.fields = [...options.fields];
   else {
@@ -942,5 +942,8 @@ export function radar<S extends Schema>(
   if (options.panel !== undefined) spec.panel = options.panel;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new RadarMark(spec, table as unknown as Table);
+  return new RadarMark(spec, table as unknown as Table) as unknown as TableMark<
+    Frozen<RadarSpec>,
+    S
+  >;
 }

@@ -1748,7 +1748,7 @@ function placedSteps(
   // Every table marks read: a network's nodes as well as its links.
   const tables = new Set(
     config.marks.flatMap((m) => {
-      const { table, otherTables = [] } = m as { table?: Table; otherTables?: readonly Table[] };
+      const { table, otherTables = [] } = m as Mark & { otherTables?: readonly Table[] };
       return table ? [table, ...otherTables] : otherTables;
     }),
   );

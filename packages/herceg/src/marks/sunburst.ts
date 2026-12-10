@@ -45,7 +45,7 @@ import {
   secondOf,
 } from "./layout-mark.ts";
 import { definedFields } from "./line.ts";
-import { type ChartMark, DIM, frozen, type MARK } from "./mark.ts";
+import { DIM, frozen, type MARK, type TableMark } from "./mark.ts";
 import { SUMMARY_BUDGET } from "./summary-budget.ts";
 import { checkTooltip, type TreeTooltip } from "./tooltip-fields.ts";
 import { count, drillControls, TreeData, type TreeView, where } from "./tree-data.ts";
@@ -967,7 +967,7 @@ export class SunburstMark implements LayoutMark {
 export function sunburst<S extends Schema>(
   table: Table<S>,
   options: SunburstOptions<S>,
-): ChartMark<Frozen<SunburstSpec>> {
+): TableMark<Frozen<SunburstSpec>, S> {
   const { path } = options;
   // Every option is kept, so the mark refuses a tree named both ways.
   const spec = {
@@ -994,5 +994,8 @@ export function sunburst<S extends Schema>(
     ...(path !== undefined && { path: [...path] }),
   } as unknown as SunburstSpec;
   if (table.name !== undefined) spec.data = table.name;
-  return new SunburstMark(spec, table as unknown as Table);
+  return new SunburstMark(spec, table as unknown as Table) as unknown as TableMark<
+    Frozen<SunburstSpec>,
+    S
+  >;
 }

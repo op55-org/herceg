@@ -17,7 +17,6 @@ import {
   type Bands,
   buildSeries,
   CATEGORY,
-  type ChartMark,
   checkItemKey,
   type Frame,
   frozen,
@@ -32,6 +31,7 @@ import {
   type SeriesSource,
   SeriesSplitter,
   type SummaryContext,
+  type TableMark,
 } from "./mark.ts";
 import { isRowView, type MarkRows, rowsOf } from "./rows.ts";
 import { lowerPosition, rowOf, type Series, xExtent } from "./series.ts";
@@ -436,7 +436,7 @@ export class RugMark implements Mark<Frozen<RugSpec>> {
 export function rug<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: RugOptions<S>,
-): ChartMark<Frozen<RugSpec>> {
+): TableMark<Frozen<RugSpec>, S> {
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const spec = {
@@ -468,5 +468,9 @@ export function rug<S extends Schema>(
     ]),
   } as RugSpec;
   if (table.name !== undefined) spec.data = table.name;
-  return new RugMark(spec, table as unknown as Table, view as RowView | undefined);
+  return new RugMark(
+    spec,
+    table as unknown as Table,
+    view as RowView | undefined,
+  ) as unknown as TableMark<Frozen<RugSpec>, S>;
 }

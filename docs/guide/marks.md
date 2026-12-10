@@ -105,6 +105,39 @@ as does an annotation placed by constants alone: it reads no rows to name.
 `[6.4, 1.6, 1, 1.6]` times the stroke width; arrays stay in CSS pixels.
 `line(t, { x, y, strokeWidth: 2, dash: "--" })` draws `[7.4, 3.2]`.
 
+### Reading a mark's inputs
+
+A mark keeps what it was given. `mark.table` is the table it reads (a
+row view's source; undefined for an annotation of constants alone),
+`mark.view` the [row view](data.md#row-views) it shows when it was given
+one, and a network's `mark.nodes` its nodes table. Each is the object
+given, read live; read them, never write through them. A mark function
+given a table types `table` by its fields (`TableMark`), so reads check
+their field names; a mark typed only as `ChartMark`, or as a mark
+function's return type (`ReturnType<typeof bar>`, which takes every bar),
+reads any field, checked when read:
+
+```ts
+const teams = table({ team: ["A", "B"], v: [1, 2] });
+const mark = bar(teams, { x: "team", y: "v" });
+mark.table === teams; // true
+mark.spec.y; // "v": its channels, as declared
+mark.table.value("v", 1); // 2
+mark.table.value("w", 0); // a type error: no field "w"
+```
+
+Channels are read from `mark.spec`, in the forms they were declared in:
+a field's name, a list of value fields (`y: ["p50", "p99"]`), a constant
+or a coordinate, or a condition (`encode`). A stack's computed base and
+top are geometry, not fields; a derived table's computed columns are its
+own fields. Before reading a channel as a field, narrow it:
+`typeof field === "string" && mark.table.has(field)`. With a view,
+`mark.view.read().indices` holds the positions in `table` it shows, in its
+order (undefined: every row, in table order). Marks of a loaded spec
+(`loadSpec(spec).config.marks`) read alike, their tables named by the
+spec. Python's spec (`chart.to_spec()`) names the same tables and
+channels.
+
 ### Value fields split by a series field
 
 A line, area, or bar of several value fields and a `series` field draws a

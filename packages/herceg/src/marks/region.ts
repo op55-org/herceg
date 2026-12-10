@@ -73,6 +73,7 @@ import {
   type RowParts,
   rowBuffer,
   seriesKey,
+  type TableMark,
 } from "./mark.ts";
 import type { RuleLabel } from "./rule.ts";
 
@@ -873,7 +874,7 @@ export function region(options: RegionOptions): ChartMark<Frozen<RegionSpec>>;
 export function region<S extends Schema>(
   table: Table<S>,
   options: RegionDataOptions<S>,
-): ChartMark<Frozen<RegionSpec>>;
+): TableMark<Frozen<RegionSpec>, S>;
 export function region<S extends Schema>(
   first: Table<S> | RegionOptions,
   second?: RegionDataOptions<S>,

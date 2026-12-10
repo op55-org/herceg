@@ -30,7 +30,7 @@ import {
   secondOf,
 } from "./layout-mark.ts";
 import { definedFields } from "./line.ts";
-import { type ChartMark, DIM, frozen, type MARK } from "./mark.ts";
+import { DIM, frozen, type MARK, type TableMark } from "./mark.ts";
 import { refuseValues } from "./still.ts";
 import { SUMMARY_BUDGET } from "./summary-budget.ts";
 import { checkTooltip, type TreeTooltip } from "./tooltip-fields.ts";
@@ -720,7 +720,7 @@ export class TreemapMark implements LayoutMark {
 export function treemap<S extends Schema>(
   table: Table<S>,
   options: TreemapOptions<S>,
-): ChartMark<Frozen<TreemapSpec>> {
+): TableMark<Frozen<TreemapSpec>, S> {
   const { path } = options;
   // Every option is kept, so the mark refuses a tree named both ways.
   const spec = {
@@ -746,5 +746,8 @@ export function treemap<S extends Schema>(
     ...(path !== undefined && { path: [...path] }),
   } as unknown as TreemapSpec;
   if (table.name !== undefined) spec.data = table.name;
-  return new TreemapMark(spec, table as unknown as Table);
+  return new TreemapMark(spec, table as unknown as Table) as unknown as TableMark<
+    Frozen<TreemapSpec>,
+    S
+  >;
 }

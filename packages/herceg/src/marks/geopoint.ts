@@ -42,7 +42,6 @@ import {
 import { legendParts } from "./legend-parts.ts";
 import { definedFields } from "./line.ts";
 import {
-  type ChartMark,
   type ColorRamp,
   checkItemKey,
   DIM,
@@ -53,6 +52,7 @@ import {
   type MarkKey,
   painted,
   requireField,
+  type TableMark,
 } from "./mark.ts";
 import { type MarkRows, positiveExtentAt, rowsOf } from "./rows.ts";
 import { rowsByCode } from "./series.ts";
@@ -836,7 +836,7 @@ function plural(count: number, one: string, many: string): string {
 export function geopoint<S extends Schema>(
   table: Table<S>,
   options: GeoPointOptions<S>,
-): ChartMark<Frozen<GeoPointSpec>> {
+): TableMark<Frozen<GeoPointSpec>, S> {
   // A radius or a size, as the options' types allow; the mark refuses both from others.
   const spec = {
     type: "geopoint",
@@ -869,5 +869,8 @@ export function geopoint<S extends Schema>(
   if (options.colorDomain) spec.colorDomain = [options.colorDomain[0], options.colorDomain[1]];
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new GeoPointMark(spec, table as unknown as Table);
+  return new GeoPointMark(spec, table as unknown as Table) as unknown as TableMark<
+    Frozen<GeoPointSpec>,
+    S
+  >;
 }

@@ -58,6 +58,18 @@ the model to a writer.
   inspection text. More than 5,000 targets, and charts whose other tooltip
   marks would be left without titles, are refused. The titles code belongs
   to static export and adds nothing to mounted line charts.
+- `report: "items"` lists what the written scene drew (`render/items.ts`),
+  read from the drawn-mark records picking reads, never from the SVG:
+  shapes' parts through `partReader` (bars, points, histograms' bins),
+  observations along each series' trace, cells and box plots' groups
+  through their marks' own lookups asked for each item (`PickQuery.owner`),
+  and layout items through `LayoutResult.items` or, for Sankey diagrams
+  and networks, `itemBounds`. Keys come from the item resolver and rows
+  from `itemPositions` (`model/provenance.ts`), which clicks keep by
+  identity, so an item is named as a click on it is. The resolver reads
+  rows by name through an index built once per field (`indexed`), and the
+  budgets (5,000 items, 50,000 rows) refuse the whole export. It loads
+  with the SVG writer, never with mounted charts.
 - The root has `role="img"`, `<title>`, and `<desc>` with the generated
   summary.
 - Python renders SVG with the same DOM-free renderer in an embedded V8

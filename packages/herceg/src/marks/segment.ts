@@ -22,7 +22,7 @@ import {
 import type { ColorChannels, CssColor, ItemKeyed, RowChannels, SeriesName } from "./encoding.ts";
 import type { DrawChannel } from "./features/encoded.ts";
 import { definedFields } from "./line.ts";
-import { CATEGORY, type ChartMark, frozen, type Mark, requireField } from "./mark.ts";
+import { CATEGORY, frozen, type Mark, requireField, type TableMark } from "./mark.ts";
 import { isRowView } from "./rows.ts";
 import type { MarkTooltip } from "./tooltip-fields.ts";
 
@@ -447,7 +447,7 @@ export function segmentMark(input: SegmentSpec, table: Table, view?: RowView): M
 export function segment<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: SegmentOptions<S>,
-): ChartMark<Frozen<SegmentSpec>> {
+): TableMark<Frozen<SegmentSpec>, S> {
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const spec = {
@@ -459,5 +459,5 @@ export function segment<S extends Schema>(
     spec,
     table as unknown as Table,
     view as RowView | undefined,
-  ) as unknown as ChartMark<Frozen<SegmentSpec>>;
+  ) as unknown as TableMark<Frozen<SegmentSpec>, S>;
 }

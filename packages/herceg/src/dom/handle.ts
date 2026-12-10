@@ -18,7 +18,16 @@ import type { SvgSizing } from "../render/svg.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { PlotRect } from "../scene/scene.ts";
 import type { CameraSpec, CursorShowSpec } from "../spec/spec.ts";
-import type { ChartSelection, ItemReference, PinTarget, SeriesReference } from "../spec/state.ts";
+import type {
+  ChartSelection,
+  ItemReference,
+  PinTarget,
+  ReferenceOf,
+  SeriesReference,
+} from "../spec/state.ts";
+
+export type { ReferenceOf } from "../spec/state.ts";
+
 import type { Camera } from "../three/camera.ts";
 import type { ChartUpdate } from "./chart.ts";
 import type {
@@ -114,12 +123,6 @@ export interface LegendEntry {
    * points, add none.
    */
   readonly references: readonly (SeriesReference | ItemReference)[];
-}
-
-/** What `Chart.referenceOf` gives for each kind of key. */
-export interface ReferenceOf {
-  series: SeriesReference;
-  item: ItemReference;
 }
 
 /** Network nodes moved by the chart's user, by item key: where each is, in the network's layout units. */

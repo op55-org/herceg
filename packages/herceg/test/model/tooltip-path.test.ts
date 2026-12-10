@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import type { FieldDisplays } from "../../src/fields/rules.ts";
 import { estimateText } from "../../src/layout/text.ts";
+import type { Mark } from "../../src/marks/mark.ts";
 import { sunburst } from "../../src/marks/sunburst.ts";
 import { tooltipWriters } from "../../src/marks/tooltip-writers.ts";
 import { treemap } from "../../src/marks/treemap.ts";
@@ -124,7 +125,10 @@ describe("tooltip paths", () => {
       tooltip: { content: ["[", { path: true, separator: "" }, "]"] },
     });
     const at = (names: readonly string[]) =>
-      texts(write(mark, undefined, { label: "", value: 0, text: "" }, names)?.content);
+      texts(
+        write(mark as unknown as Mark, undefined, { label: "", value: 0, text: "" }, names)
+          ?.content,
+      );
     expect(at([])).toBe("[]");
     expect(at(["vis", "data"])).toBe("[visdata]");
     const arrows = sunburst(classes(), {
@@ -133,7 +137,8 @@ describe("tooltip paths", () => {
       tooltip: { content: [{ path: true, separator: " → ", style: { fontWeight: 600 } }] },
     });
     expect(
-      write(arrows, undefined, { label: "", value: 0, text: "" }, ["a", "b"])?.content,
+      write(arrows as unknown as Mark, undefined, { label: "", value: 0, text: "" }, ["a", "b"])
+        ?.content,
     ).toEqual([{ text: "a → b", style: { fontWeight: 600 } }]);
   });
 

@@ -22,7 +22,6 @@ import {
   bandIndices,
   buildSeries,
   CATEGORY,
-  type ChartMark,
   checkItemKey,
   type Dodging,
   type Frame,
@@ -37,6 +36,7 @@ import {
   type Palette,
   requireField,
   SeriesSplitter,
+  type TableMark,
   valueKind,
 } from "./mark.ts";
 import { bindRows, offAxis, type RowBindings } from "./row-bindings.ts";
@@ -658,7 +658,7 @@ function swap(s: Series): Series {
 export function errorbar<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: ErrorBarOptions<S>,
-): ChartMark<Frozen<ErrorBarSpec>> {
+): TableMark<Frozen<ErrorBarSpec>, S> {
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const spec = {
@@ -697,7 +697,11 @@ export function errorbar<S extends Schema>(
   } as ErrorBarSpec;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new ErrorBarMark(spec, table as unknown as Table, view as RowView | undefined);
+  return new ErrorBarMark(
+    spec,
+    table as unknown as Table,
+    view as RowView | undefined,
+  ) as unknown as TableMark<Frozen<ErrorBarSpec>, S>;
 }
 
 /** What its lookup reads of this module (see marks/lookups.ts). */

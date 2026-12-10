@@ -115,6 +115,24 @@ for mark in exported.reports[0].marks:
         print(mark.mark, omission.reason, omission.count, omission.field)
 ```
 
+- `to_svg(report="items")` returns `hg.SvgItemOutput`, adding `.items`:
+  each bar, point, line or area observation, sector, stage, tree, Sankey,
+  or network node and link, heatmap cell, bin, hexagon, and box plot
+  group the SVG draws, as an `hg.DrawnItem` carrying what a click on it
+  carries in a browser: `key`, `series_key` and `series` (an
+  `hg.SeriesReference`, for marks with an `id`), `rows` (a tuple of
+  positions in the mark's data a click selects), and `box`, in the SVG's
+  viewBox units, and `row_table`, which of the mark's tables the rows are
+  of ("nodes" for a network's nodes). Charts with other marks, bars
+  crowded into columns, points sampled by pixel, more than 5,000 items,
+  or items standing for more than 50,000 rows are refused
+  ([What an SVG export drew](../export.md#what-an-svg-export-drew)).
+
+```python
+for item in chart.to_svg(report="items").items:
+    print(item.kind, item.key, item.series, item.rows, item.box)
+```
+
 ## Web pages
 
 `herceg.web` puts charts in pages without repeating the engine in each:

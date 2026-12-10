@@ -50,7 +50,6 @@ import {
   bandIndices,
   buildSeries,
   CATEGORY,
-  type ChartMark,
   checkItemKey,
   type Dodging,
   type Frame,
@@ -69,6 +68,7 @@ import {
   type SelectionDrawing,
   SeriesSplitter,
   type SummaryContext,
+  type TableMark,
 } from "./mark.ts";
 import { isRowView, type MarkRows, rowsOf } from "./rows.ts";
 import { rowOf, type Series } from "./series.ts";
@@ -1230,7 +1230,7 @@ function ordered(rows: MarkRows, positions: NumericArray, categorical: boolean):
 export function waterfall<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: WaterfallOptions<S>,
-): ChartMark<Frozen<WaterfallSpec>> {
+): TableMark<Frozen<WaterfallSpec>, S> {
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   refuseOptions(options);
@@ -1265,5 +1265,9 @@ export function waterfall<S extends Schema>(
   };
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new WaterfallMark(spec, table as unknown as Table, view as RowView | undefined);
+  return new WaterfallMark(
+    spec,
+    table as unknown as Table,
+    view as RowView | undefined,
+  ) as unknown as TableMark<Frozen<WaterfallSpec>, S>;
 }

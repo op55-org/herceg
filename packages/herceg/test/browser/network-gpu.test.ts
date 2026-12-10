@@ -40,6 +40,7 @@ import { createChart } from "../../src/dom/chart.ts";
 import { networkDrawing } from "../../src/draw/network.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { GPU_WORK, graph } from "../../src/marks/graph.ts";
+import type { ChartMark } from "../../src/marks/mark.ts";
 import { facet } from "../../src/model/facet.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { paintCanvas } from "../../src/render/canvas.ts";
@@ -151,7 +152,7 @@ function network(shape: Shape) {
 }
 
 /** A model of `mark` at `ratio`, its view zoomed `zoom` times about the node named `around`. */
-function modelOf(mark: ReturnType<typeof graph>, ratio: number, zoom = 1, around = "n0") {
+function modelOf(mark: ChartMark, ratio: number, zoom = 1, around = "n0") {
   const model = new ChartModel({ marks: [mark] });
   model.setSize(600, 400, ratio);
   model.scene(estimateText, true);

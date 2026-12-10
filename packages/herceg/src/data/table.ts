@@ -259,6 +259,23 @@ export interface ReadonlyTable<S extends Schema = Schema>
 }
 
 /**
+ * `ReadonlyTable` of fields known only at runtime: a mark's `table` where
+ * its fields are not known (`ChartMark`). Every `ReadonlyTable` is one.
+ * It is compared member by member: TypeScript compares `ReadonlyTable`s by
+ * their fields, and a table's known fields are no kind of unknown ones.
+ */
+export type AnyReadonlyTable = { readonly [K in keyof ReadonlyTable]: ReadonlyTable[K] };
+
+/**
+ * The `ReadonlyTable` of schema `S`; where `S` is any schema, as a generic
+ * mark function's return type has it with its schema erased
+ * (`ReturnType<typeof bar>`), `AnyReadonlyTable`, which every table is.
+ */
+export type ReadonlyTableOf<S extends Schema> = Schema extends S
+  ? AnyReadonlyTable
+  : ReadonlyTable<S>;
+
+/**
  * Columnar data with equal-length typed columns.
  *
  * Create tables with `table()`, which infers the schema so marks only accept

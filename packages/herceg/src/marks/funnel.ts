@@ -45,13 +45,13 @@ import {
 } from "./layout-mark.ts";
 import {
   CATEGORY,
-  type ChartMark,
   DIM,
   frozen,
   keepsMissing,
   type MARK,
   type MarkKey,
   requireField,
+  type TableMark,
 } from "./mark.ts";
 import type { CountedRows } from "./selected-counts.ts";
 import { refuseValues } from "./still.ts";
@@ -692,7 +692,7 @@ export class FunnelMark implements LayoutMark {
 export function funnel<S extends Schema>(
   table: Table<S>,
   options: FunnelOptions<S>,
-): ChartMark<Frozen<FunnelSpec>> {
+): TableMark<Frozen<FunnelSpec>, S> {
   const spec: FunnelSpec = { type: "funnel", category: options.category };
   if (options.color !== undefined) spec.color = options.color;
   if (options.value !== undefined) spec.value = options.value;
@@ -704,5 +704,8 @@ export function funnel<S extends Schema>(
   if (options.panel !== undefined) spec.panel = options.panel;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new FunnelMark(spec, table as unknown as Table);
+  return new FunnelMark(spec, table as unknown as Table) as unknown as TableMark<
+    Frozen<FunnelSpec>,
+    S
+  >;
 }

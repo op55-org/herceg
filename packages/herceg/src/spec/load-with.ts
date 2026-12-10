@@ -22,7 +22,7 @@ import { holds, misfit } from "../fields/check.ts";
 import type { FieldDisplays } from "../fields/rules.ts";
 import type { alignGroup } from "../layout/align.ts";
 import type { LayoutMark } from "../marks/layout-mark.ts";
-import type { Mark } from "../marks/mark.ts";
+import type { ChartMark, Mark } from "../marks/mark.ts";
 import type { SelectionLineage } from "../model/lineage-binding.ts";
 import type { ChartConfig } from "../model/model.ts";
 import type { rangeNavigator } from "../model/navigator.ts";
@@ -39,6 +39,7 @@ import type {
   ColumnSpec,
   ColumnsSpec,
   DataSpec,
+  Frozen,
   MarkSpec,
   MarkTooltipSpec,
   RowSelectionSpec,
@@ -49,8 +50,16 @@ import { describeUnknown, findUnknown, unknownRefusal } from "./validate.ts";
 export type SpecBuffer = ArrayBuffer | ArrayBufferView;
 
 export interface LoadedSpec {
-  /** Chart options with marks, ready for `createChart` or `renderToSVG`. */
-  config: ChartConfig & { width?: number; height?: number };
+  /**
+   * Chart options with marks, ready for `createChart` or `renderToSVG`:
+   * each mark's `spec` its spec as loaded, whose `type` narrows it, and
+   * its `table` and `view` those the spec names.
+   */
+  config: Omit<ChartConfig, "marks"> & {
+    marks: readonly ChartMark<Frozen<MarkSpec>>[];
+    width?: number;
+    height?: number;
+  };
   /**
    * The spec's tables by name, groups' and totals' tables too; changing the
    * tables of columns updates charts built from the spec (the others follow
@@ -269,7 +278,8 @@ export function loadWith(
     config: {
       ...chart,
       ...(displays && { fields: fieldTables(displays, tables, views) }),
-      marks,
+      // Made of the spec's marks: their specs are built-in marks'.
+      marks: marks as readonly ChartMark[] as readonly ChartMark<Frozen<MarkSpec>>[],
       ...(xAxis && { x: xAxis }),
       ...(facet && { facet }),
       ...(subplots && { panels: subplots }),

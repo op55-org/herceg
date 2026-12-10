@@ -2,8 +2,9 @@
 // summary's point summarizes (a bin, a box) in its panel, or every row of
 // a heatmap's cell with a value. Clicks' row selections
 // (model/selected-rows.ts) and click targets' `rows()` (model/provenance.ts)
-// read points alike. It imports no code, so the picking chunk takes it
-// without sharing a module with charts' first chunks.
+// read a point's; SVG exports listing their items read a series' points at
+// once (render/items.ts), alike. It imports no code, so the picking chunk
+// takes it without sharing a module with charts' first chunks.
 
 import type { Mark } from "../marks/mark.ts";
 import type { Series } from "../marks/series.ts";
@@ -18,46 +19,120 @@ export function pointRows(
   position: number,
   panel: DrawnPanel,
 ): Uint32Array {
+  return pointRowsOf(model, mark, series, [position], panel).get(position)!;
+}
+
+/**
+ * The rows each of `positions` of `series`, drawn in `panel`, stands for:
+ * in one pass over the series or the mark's rows where the mark can say
+ * where a row counts (a heatmap's cells, by where rows stand; summaries
+ * whose points split their rows, `Mark.summaries`), else point by point.
+ * With `limit`, refuses through `over` as soon as they hold more rows in
+ * all, before reading the rest.
+ */
+export function pointRowsOf(
+  model: ChartModel,
+  mark: Mark,
+  series: Series,
+  positions: readonly number[],
+  panel: DrawnPanel,
+  limit = Number.POSITIVE_INFINITY,
+  over?: () => never,
+): Map<number, Uint32Array> {
   const table = mark.table!;
   const at = (k: number) => (series.rows === undefined ? k : series.rows[k]!);
-  const row = at(position);
-  if (!mark.summarizes && mark.tooltip !== "cell") return Uint32Array.of(row);
-  const found: number[] = [];
+  const out = new Map<number, Uint32Array>();
+  let held = 0;
+  const hold = (count: number) => {
+    held += count;
+    if (held > limit) over!();
+  };
+  if (!mark.summarizes && mark.tooltip !== "cell") {
+    for (const position of positions) {
+      hold(1);
+      out.set(position, Uint32Array.of(at(position)));
+    }
+    return out;
+  }
+  const found = new Map<number, number[]>();
+  const push = (position: number, row: number) => {
+    hold(1);
+    found.get(position)!.push(row);
+  };
   if (!mark.summarizes) {
-    // Every row drawn in the cell (with a value), not only the one whose value it shows.
-    const [x, y] = [series.x[row]!, series.y[row]!];
+    // Every row drawn in a cell (with a value), not only the one whose value
+    // it shows; positions in one cell share the first's.
+    const cells = new Map<number, Map<number, number>>();
+    const shared = new Map<number, number>();
+    for (const position of positions) {
+      const row = at(position);
+      const across = cells.get(series.x[row]!) ?? new Map<number, number>();
+      cells.set(series.x[row]!, across);
+      const first = across.get(series.y[row]!);
+      if (first !== undefined) shared.set(position, first);
+      else {
+        across.set(series.y[row]!, position);
+        found.set(position, []);
+      }
+    }
     const values = table.numbers((mark.spec as unknown as { color: string }).color as never);
     const scale = panel.y ?? panel.yRight!;
     for (let k = 0; k < series.length; k++) {
       const other = at(k);
+      const position = cells.get(series.x[other]!)?.get(series.y[other]!);
       if (
-        series.x[other] === x &&
-        series.y[other] === y &&
+        position !== undefined &&
         Number.isFinite(values[other]!) &&
         (mark.shows?.(series, other, scale, panel.x) ?? true)
       )
-        found.push(other);
+        push(position, other);
     }
-    return Uint32Array.from(found);
+    for (const [position, first] of shared) {
+      hold(found.get(first)!.length);
+      out.set(position, Uint32Array.from(found.get(first)!));
+    }
+  } else {
+    // Of its panel's facet values, where the facet splits the mark.
+    const facets = facetsOf(model, panel.key, mark).map(({ field, ...group }) => {
+      const { codes, dictionary } = table.categories(field as never);
+      const code = dictionary.indexOf((group as { value: string }).value);
+      return (row: number) => codes[row] === code;
+    });
+    // The rows the mark reads: a view's, or every row of its table.
+    const read = mark.rows?.().positions;
+    const length = read ? read.length : table.length;
+    const each = (visit: (row: number) => void) => {
+      for (let k = 0; k < length; k++) {
+        const row = read ? read[k]! : k;
+        if (facets.every((holds) => holds(row))) visit(row);
+      }
+    };
+    const summaryOf = mark.members ? undefined : mark.summaries?.(series);
+    for (const position of positions) found.set(position, []);
+    if (summaryOf)
+      each((row) => {
+        const position = summaryOf(row);
+        if (found.has(position)) push(position, row);
+      });
+    else
+      for (const position of positions) {
+        // A summary that lists its points' rows (a hexagon's, in its panel) names them itself.
+        const count = mark.memberCount?.(series, position);
+        if (count !== undefined) hold(count);
+        const listed = mark.members?.(series, position);
+        if (listed) {
+          if (count === undefined) hold(listed.length);
+          found.delete(position);
+          out.set(position, listed);
+        } else if (mark.summarized) {
+          const member = mark.summarized(series, position);
+          each((row) => {
+            if (member(row)) push(position, row);
+          });
+        }
+        // A summary that names no rows of its own (a contour's band, of a grid it interpolates) stands for none.
+      }
   }
-  // A summary that lists its points' rows (a hexagon's, in its panel) names them itself.
-  const listed = mark.members?.(series, position);
-  if (listed) return listed;
-  // A summary that names no rows of its own (a contour's band, of a grid it interpolates) stands for none.
-  if (!mark.summarized) return new Uint32Array(0);
-  const member = mark.summarized(series, position);
-  // Of its panel's facet values, where the facet splits the mark.
-  const facets = facetsOf(model, panel.key, mark).map(({ field, ...group }) => {
-    const { codes, dictionary } = table.categories(field as never);
-    const code = dictionary.indexOf((group as { value: string }).value);
-    return (row: number) => codes[row] === code;
-  });
-  // The rows the mark reads: a view's, or every row of its table.
-  const read = mark.rows?.().positions;
-  const length = read ? read.length : table.length;
-  for (let k = 0; k < length; k++) {
-    const at = read ? read[k]! : k;
-    if (member(at) && facets.every((holds) => holds(at))) found.push(at);
-  }
-  return Uint32Array.from(found);
+  for (const [position, rows] of found) out.set(position, Uint32Array.from(rows));
+  return out;
 }

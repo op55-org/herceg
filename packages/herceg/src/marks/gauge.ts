@@ -16,7 +16,7 @@ import type { NumberFormatSpec } from "../spec/guides.ts";
 import type { Frozen, GaugeBand, GaugeSpec, MarkTooltipSpec } from "../spec/spec.ts";
 import { refuseColor } from "./colored.ts";
 import type { LayoutFrame, LayoutItem, LayoutMark, LayoutResult } from "./layout-mark.ts";
-import { type ChartMark, frozen, type MARK, requireField } from "./mark.ts";
+import { frozen, type MARK, requireField, type TableMark } from "./mark.ts";
 import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
 
 export interface GaugeOptions<S extends Schema> {
@@ -419,7 +419,7 @@ function outside(value: number, min: number, max: number): string {
 export function gauge<S extends Schema>(
   table: Table<S>,
   options: GaugeOptions<S>,
-): ChartMark<Frozen<GaugeSpec>> {
+): TableMark<Frozen<GaugeSpec>, S> {
   refuseColor(options, "gauge");
   const spec: GaugeSpec = { type: "gauge", value: options.value };
   if (options.min !== undefined) spec.min = options.min;
@@ -432,5 +432,8 @@ export function gauge<S extends Schema>(
   if (options.panel !== undefined) spec.panel = options.panel;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new GaugeMark(spec, table as unknown as Table);
+  return new GaugeMark(spec, table as unknown as Table) as unknown as TableMark<
+    Frozen<GaugeSpec>,
+    S
+  >;
 }

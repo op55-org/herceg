@@ -17,7 +17,13 @@ import {
 } from "../data/bins.ts";
 import type { NumericArray } from "../data/column.ts";
 import type { RowView } from "../data/row-view.ts";
-import type { NumberField, NumericField, Schema, Table } from "../data/table.ts";
+import {
+  type NumberField,
+  type NumericField,
+  type Schema,
+  type Table,
+  upperBound,
+} from "../data/table.ts";
 import { rasterDrawing } from "../draw/raster.ts";
 import { formatNumber } from "../format/format.ts";
 import type { TimeZone } from "../format/zone.ts";
@@ -1116,6 +1122,34 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     const cells = this.cellsOf(s);
     const stops = this.spec.colorType === "log" ? (k: number) => this.drawsCell(s, k) : undefined;
     return cells && stepCell(cells.index, position, columns, rows, frame, {}, stops);
+  }
+
+  /** The cell counting a row, as `summarized` says: its x and y binned, with a usable weight; -1 for none. */
+  summaries(s: Series): (row: number) => number {
+    const cells = this.cellsOf(s)!;
+    const xs = this.#numbers("x");
+    const ys = this.#numbers("y");
+    const weights =
+      this.spec.weight === undefined ? undefined : this.table.numbers(this.spec.weight as never);
+    // A value's bin: from its left edge up to its right one, the last bin's included.
+    const binOf = (edges: Float64Array, value: number) => {
+      const last = edges.length - 2;
+      if (!(value >= edges[0]! && value <= edges[last + 1]!)) return -1;
+      return Math.min(upperBound(edges, value) - 1, last);
+    };
+    // Each cell's position by its bins, whatever its measure (the cell index leaves out cells
+    // of none, which `summarized` still counts rows in).
+    const across = cells.xEdges.length - 1;
+    const positions = new Map<number, number>();
+    for (let k = 0; k < cells.columns.length; k++)
+      positions.set(cells.rows[k]! * across + cells.columns[k]!, k);
+    return (row) => {
+      const weight = weights ? weights[row]! : 1;
+      if (!(weight >= 0 && weight < Infinity)) return -1;
+      const c = binOf(cells.xEdges, xs[row]!);
+      const r = binOf(cells.yEdges, ys[row]!);
+      return c < 0 || r < 0 ? -1 : (positions.get(r * across + c) ?? -1);
+    };
   }
 
   /** Whether a row is counted in the cell at `position`: its x and y in the cell's bins, and a usable weight. */

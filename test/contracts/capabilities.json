@@ -80,7 +80,7 @@
     {
       "id": "export",
       "title": "Export",
-      "capabilities": ["export.svg", "export.png", "export.pdf"]
+      "capabilities": ["export.svg", "export.png", "export.items", "export.pdf"]
     },
     {
       "id": "integration",
@@ -251,6 +251,12 @@
       "na": null,
       "suite": "herceg-browser",
       "shared": ["export.current-state"]
+    },
+    "export.items": {
+      "title": "Items",
+      "works": "renderToSVG with report: \"items\" lists the mark's items the SVG draws, each keyed (its mark's index, its panel, a kind, and an item key), standing for ascending positions of rows of its table, and boxed inside the chart; click parity is proved apart (export.svg.items.clicks).",
+      "na": "Annotations explain the data rather than hold it: report \"items\" lists none of theirs.",
+      "suite": "herceg-unit"
     },
     "selection.brush-x": {
       "title": "Brush x",

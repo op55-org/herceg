@@ -217,6 +217,7 @@ from ._interaction import (
     WheelGesture,
     ZoomAction,
 )
+from ._items import DrawnItem, DrawnItemKind, SvgItemOutput
 from ._layout import Align, Cell, GridLayout, GridLayoutCells, Weight
 from ._marks.common import SCHEMES, Dash
 from ._marks.distributions import Bandwidth
@@ -309,6 +310,8 @@ __all__ = [
     "Dot",
     "DoubleClickGesture",
     "DragGesture",
+    "DrawnItem",
+    "DrawnItemKind",
     "DrillRoot",
     "Duration",
     "Edge",
@@ -440,6 +443,7 @@ __all__ = [
     "sunburst",
     "SunburstLabels",
     "surface",
+    "SvgItemOutput",
     "Swatch",
     "SymbolName",
     "SYMBOLS",

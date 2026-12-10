@@ -53,7 +53,6 @@ import {
   type Bands,
   bandIndices,
   type CellRows,
-  type ChartMark,
   type Frame,
   fieldBands,
   frozen,
@@ -67,6 +66,7 @@ import {
   type SelectionDrawing,
   type SummaryContext,
   seriesKey,
+  type TableMark,
 } from "./mark.ts";
 import { rampLegend } from "./ramp-legend.ts";
 import {
@@ -1907,7 +1907,7 @@ function lastBand(places: BandPlaces | undefined, count: number): number {
 export function heatmap<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: HeatmapOptions<S>,
-): ChartMark<Frozen<HeatmapSpec>> {
+): TableMark<Frozen<HeatmapSpec>, S> {
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const shared = definedFields(options, [
@@ -1960,7 +1960,11 @@ export function heatmap<S extends Schema>(
   if (options.sampling) spec.sampling = { ...options.sampling };
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new HeatmapMark(spec, table as unknown as Table, view as RowView | undefined);
+  return new HeatmapMark(
+    spec,
+    table as unknown as Table,
+    view as RowView | undefined,
+  ) as unknown as TableMark<Frozen<HeatmapSpec>, S>;
 }
 
 /** What its lookup reads of this module (see marks/lookups.ts). */

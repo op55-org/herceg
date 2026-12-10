@@ -34,15 +34,17 @@ POSITIONAL = {
 
 def _option_classes() -> dict[str, type]:
     """hg's classes of options of more than one field: its dataclasses but
-    the event and state records herceg's decoders make (``_events.py``) and
-    the omission reports exports make (``_omissions.py``)."""
+    the event and state records herceg's decoders make (``_events.py``), the
+    omission reports exports make (``_omissions.py``), and the items SVG
+    exports list (``_items.py``)."""
     found = {}
     for name in hg.__all__:
         value = getattr(hg, name)
         if not (inspect.isclass(value) and dataclasses.is_dataclass(value)):
             continue
         fields = [field for field in dataclasses.fields(value) if field.init]
-        if value.__module__ not in ("herceg._events", "herceg._omissions") and len(fields) > 1:
+        records = ("herceg._events", "herceg._omissions", "herceg._items")
+        if value.__module__ not in records and len(fields) > 1:
             found[name] = value
     return found
 

@@ -51,13 +51,13 @@ import {
 } from "./layout-mark.ts";
 import {
   CATEGORY,
-  type ChartMark,
   DIM,
   frozen,
   keepsMissing,
   type MARK,
   MISSING_TEXT,
   requireField,
+  type TableMark,
 } from "./mark.ts";
 import type { CountedRows } from "./selected-counts.ts";
 import { refuseValues } from "./still.ts";
@@ -711,6 +711,20 @@ export class SankeyMark implements LayoutMark {
       },
       count: nodeCount + links.length,
       item: (index) => (index < nodeCount ? nodeItem(order[index]!) : linkItem(index - nodeCount)),
+      // A node's bar; a band's ends, and the heights it runs between, as thick as it is.
+      itemBounds: (index) => {
+        if (index < nodeCount) {
+          const at = order[index]! * 4;
+          const [x, y] = [boxes[at]!, boxes[at + 1]!];
+          const box = { x, y, width: boxes[at + 2]! - x, height: boxes[at + 3]! - y };
+          return { kind: "node", box };
+        }
+        const link = links[index - nodeCount]!;
+        const [x0, x1] = ends(link);
+        const top = Math.min(sourceY[link]!, targetY[link]!);
+        const bottom = Math.max(sourceY[link]!, targetY[link]!) + thickness[link]!;
+        return { kind: "link", box: { x: x0, y: top, width: x1 - x0, height: bottom - top } };
+      },
       indexOf: (key) => {
         const found = find(key);
         if (!found) return -1;
@@ -1000,7 +1014,7 @@ function count(n: number, one: string, many: string): string {
 export function sankey<S extends Schema>(
   table: Table<S>,
   options: SankeyOptions<S>,
-): ChartMark<Frozen<SankeySpec>> {
+): TableMark<Frozen<SankeySpec>, S> {
   refuseColor(options, "sankey");
   const spec: SankeySpec = { type: "sankey", source: options.source, target: options.target };
   if (options.value !== undefined) spec.value = options.value;
@@ -1013,5 +1027,8 @@ export function sankey<S extends Schema>(
   if (options.panel !== undefined) spec.panel = options.panel;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new SankeyMark(spec, table as unknown as Table);
+  return new SankeyMark(spec, table as unknown as Table) as unknown as TableMark<
+    Frozen<SankeySpec>,
+    S
+  >;
 }

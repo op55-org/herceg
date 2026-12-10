@@ -101,13 +101,14 @@ function exported(run: () => string): Exported {
 (globalThis as { hercegStatic?: unknown }).hercegStatic = {
   /**
    * Standalone SVG; with `report` in its settings, as JSON `{ output,
-   * reports }`, what the chart's marks left out beside it.
+   * reports }`, what the chart's marks left out beside it, and with
+   * `report: "items"`, `items` too, what it drew.
    */
   svg(spec: string, buffers: string[], options = "[]", raster = false, settings = "{}"): Exported {
     return exported(() => {
       const { sources, fonts } = fontsOf(options);
       const drawn = specToSVG(JSON.parse(spec) as ChartSpec, buffers.map(decodeBase64), {
-        ...(JSON.parse(settings) as SvgSettings & { report?: boolean }),
+        ...(JSON.parse(settings) as SvgSettings),
         ...(fonts && { fonts }),
       });
       if (typeof drawn !== "string") return JSON.stringify(drawn);

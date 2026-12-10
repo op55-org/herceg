@@ -465,6 +465,9 @@ const { indices, length } = view.read(); // positions into `requests`, in view o
 | `indexOf(position)` | Where a table row shows in the view, or -1. |
 | `subscribe(listener)`, `dispose()` | Told when the view goes out of date; stop following the table and the store. |
 
+A mark given a view keeps it as `mark.view`, its table as `mark.table`
+([Reading a mark's inputs](marks.md#reading-a-marks-inputs)).
+
 Views follow their table. A change marks them out of date at once, and the
 next `read` catches up: appended rows are filtered and merged into the
 order, rows that left a rolling window are dropped, and a change to a field

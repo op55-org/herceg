@@ -46,7 +46,9 @@ write and read holds every chart but those with custom marks.
   split by a series field draw a series per pair ([value fields by
   series](docs/guide/marks.md#value-fields-split-by-a-series-field)),
   keyed by its parts in scales and legends, and named by `pairNames` or
-  `label` parts that order and join them.
+  `label` parts that order and join them. A mark's `table`, `view`, and a
+  network's `nodes` read what it was given, typed by the table's fields
+  ([a mark's inputs](docs/guide/marks.md#reading-a-marks-inputs)).
 - **Data.** Columnar tables over typed arrays, streaming appends, rolling
   windows, derived tables, row views, row selections that charts and grids
   share, row groups, totals, and pivots. Their `first`, `last`, `min`,
@@ -87,10 +89,13 @@ write and read holds every chart but those with custom marks.
   positions](docs/guide/marks.md#bars)). [Large data](docs/guide/large-data.md)
 - **Export.** SVG, PNG, JPEG, WebP, and PDF; native SVG tooltip titles
   for bars, points, line and area observations, heatmap cells, pie and
-  donut sectors, and funnel stages; server rendering with
-  hydration; specs with their JSON Schema, binary payloads, and page
-  fragments; the page's text measurer and the built-in estimate, `measurer`
-  and `estimateText` ([fonts](docs/guide/export.md#fonts)).
+  donut sectors, and funnel stages; the items an SVG export drew, each
+  with the key, series, rows, and box a click on it carries (`report:
+  "items"`, for the common marks; [what an SVG export
+  drew](docs/guide/export.md#what-an-svg-export-drew)); server
+  rendering with hydration; specs with their JSON Schema, binary payloads,
+  and page fragments; the page's text measurer and the built-in estimate,
+  `measurer` and `estimateText` ([fonts](docs/guide/export.md#fonts)).
   [Export](docs/guide/export.md)
 - **Grids.** Virtualized grids with grouped rows, totals (whose cells
   without a total columns may name for screen readers), pivots, remote

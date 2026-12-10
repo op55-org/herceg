@@ -662,14 +662,17 @@ describe("the omission caption", () => {
 });
 
 describe("report settings", () => {
-  it("are true or false", () => {
+  it('are true or false, or for SVG, "items"', () => {
     const options = {
       ...size,
       marks: [bar(table({ g: category(["A"]), v: [1] }), { x: "g", y: "v" })],
     };
-    const refused = /report: is true or false; received "false"/;
-    expect(() => renderToSVG(options, { report: "false" as never })).toThrow(refused);
-    expect(() => renderToPDF(options, { report: "false" as never })).toThrow(refused);
+    expect(() => renderToSVG(options, { report: "false" as never })).toThrow(
+      /report: is true, false, or "items"; received "false"/,
+    );
+    expect(() => renderToPDF(options, { report: "false" as never })).toThrow(
+      /report: is true or false; received "false"/,
+    );
   });
 });
 

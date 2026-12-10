@@ -42,7 +42,6 @@ import {
   type Bands,
   buildSeries,
   CATEGORY,
-  type ChartMark,
   categoryBands,
   categoryIndices,
   checkItemKey,
@@ -63,6 +62,7 @@ import {
   requireField,
   SeriesSplitter,
   seriesOf,
+  type TableMark,
   valueKind,
 } from "./mark.ts";
 import {
@@ -1424,7 +1424,7 @@ function atLow(
 export function area<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: AreaOptions<S>,
-): ChartMark<Frozen<AreaSpec>> {
+): TableMark<Frozen<AreaSpec>, S> {
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const { x, y } = options;
@@ -1472,5 +1472,9 @@ export function area<S extends Schema>(
   } as unknown as AreaSpec;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new AreaMark(spec, table as unknown as Table, view as RowView | undefined);
+  return new AreaMark(
+    spec,
+    table as unknown as Table,
+    view as RowView | undefined,
+  ) as unknown as TableMark<Frozen<AreaSpec>, S>;
 }

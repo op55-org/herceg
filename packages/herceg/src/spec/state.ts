@@ -35,6 +35,12 @@ export interface SeriesReference {
   readonly series: string | null | SeriesPair;
 }
 
+/** What `referenceOf` gives for each kind of key. */
+export interface ReferenceOf {
+  series: SeriesReference;
+  item: ItemReference;
+}
+
 /**
  * The series of a value field and a series field's value, of a mark of
  * several value fields split by a series field (`y: ["revenue", "cost"]`

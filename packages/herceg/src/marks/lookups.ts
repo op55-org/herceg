@@ -597,7 +597,8 @@ export function lookups(kit: LookupKit) {
      */
     hexbin(mark: HexbinMark, drawn: DrawnMark, query: PickQuery): PickResult | undefined {
       const box = drawn.frame && clipBox(mark.spec.clip, drawn.frame);
-      if (!box || !inside(box, query.x, query.y)) return undefined;
+      // A query naming its item (`owner`) names it wherever it is.
+      if (!box || (!query.owner && !inside(box, query.x, query.y))) return undefined;
       /** What the clip keeps of the hexagon at `position`, as x, y in turn. */
       const kept = (s: Series, position: number, frame: Frame) =>
         clipConvex(mark.corners(s, position, frame), box);

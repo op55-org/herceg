@@ -437,6 +437,8 @@ READ |= {"ContentRun", "ContentStyle"}
 READ |= {"Coverage", "CoverageMeasure"}
 # What charts left out, which exports report.
 READ |= {"OmissionReport", "MarkOmissions", "Omission", "ReportedOutput"}
+# What an SVG export drew, which `to_svg(report="items")` reports.
+READ |= {"DrawnItem", "SvgItemOutput"}
 
 # Fields that replace what an object is given above, which are refused together.
 REPLACING = {("Ticks", "every"), ("Ticks", "values"), ("Place", "inside"), ("Label", "content")}

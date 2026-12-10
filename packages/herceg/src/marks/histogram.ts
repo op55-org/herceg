@@ -12,7 +12,14 @@ import {
 } from "../data/bins.ts";
 import type { NumericArray } from "../data/column.ts";
 import type { RowView } from "../data/row-view.ts";
-import type { CategoryField, NumberField, NumericField, Schema, Table } from "../data/table.ts";
+import {
+  type CategoryField,
+  type NumberField,
+  type NumericField,
+  type Schema,
+  type Table,
+  upperBound,
+} from "../data/table.ts";
 import { areaDrawing } from "../draw/area.ts";
 import { lineDrawing } from "../draw/line.ts";
 import { rectDrawing } from "../draw/rect.ts";
@@ -50,7 +57,6 @@ import {
   type AxisFormat,
   type BandContext,
   CATEGORY,
-  type ChartMark,
   type Frame,
   frozen,
   keepsMissing,
@@ -69,6 +75,7 @@ import {
   SeriesSplitter,
   type SummaryContext,
   seriesKey,
+  type TableMark,
 } from "./mark.ts";
 import { isRowView, type MarkRows, rowAt, rowCount, rowsOf } from "./rows.ts";
 import type { CountedParts } from "./selected-counts.ts";
@@ -1086,6 +1093,30 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     const [lo, hi] = [edges[this.spec.cumulative ? 0 : position]!, edges[position + 1]!];
     const last = position === edges.length - 2;
     const values = this.table.numbers(this.#field as never);
+    const counts = this.#counts(series);
+    return (row) => {
+      const value = values[row]!;
+      return counts(row) && value >= lo && (last ? value <= hi : value < hi);
+    };
+  }
+
+  /** The bin counting a row, as `summarized` says; -1 for none. A cumulative histogram's bins share rows. */
+  summaries(series: Series): ((row: number) => number) | undefined {
+    if (this.spec.cumulative) return undefined;
+    const { edges } = this.#binsOf(series);
+    const last = edges.length - 2;
+    const values = this.table.numbers(this.#field as never);
+    const counts = this.#counts(series);
+    return (row) => {
+      const value = values[row]!;
+      if (!(counts(row) && value >= edges[0]! && value <= edges[last + 1]!)) return -1;
+      // From a bin's left edge up to its right one, the last bin's included.
+      return Math.min(upperBound(edges, value) - 1, last);
+    };
+  }
+
+  /** Whether a bin of `series` may count a row: of its series, with a usable weight. */
+  #counts(series: Series): (row: number) => boolean {
     const field = this.spec.series;
     const codes = field === undefined ? undefined : this.table.categories(field as never);
     // The missing category's series (keyed null) holds the rows missing one.
@@ -1094,15 +1125,8 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     // Rows without a usable weight count in no bin.
     const weights = this.#weights();
     return (row) => {
-      const value = values[row]!;
       const weight = weights ? weights[row]! : 1;
-      return (
-        (!codes || codes.codes[row] === code) &&
-        weight >= 0 &&
-        weight < Infinity &&
-        value >= lo &&
-        (last ? value <= hi : value < hi)
-      );
+      return (!codes || codes.codes[row] === code) && weight >= 0 && weight < Infinity;
     };
   }
 
@@ -1630,7 +1654,7 @@ function calendarEdges(min: number, max: number, count: number, zone: TimeZone):
 export function histogram<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: HistogramOptions<S>,
-): ChartMark<Frozen<HistogramSpec>> {
+): TableMark<Frozen<HistogramSpec>, S> {
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   if (options.x !== undefined && options.y !== undefined) {
@@ -1666,7 +1690,11 @@ export function histogram<S extends Schema>(
     if (colors) spec.colors = [...colors];
     if (colorDomain) spec.colorDomain = [...colorDomain];
     if (table.name !== undefined) spec.data = table.name;
-    return new Histogram2DMark(spec, table as unknown as Table, view as RowView | undefined);
+    return new Histogram2DMark(
+      spec,
+      table as unknown as Table,
+      view as RowView | undefined,
+    ) as unknown as TableMark<Frozen<HistogramSpec>, S>;
   }
   const spec = {
     type: "histogram",
@@ -1704,5 +1732,9 @@ export function histogram<S extends Schema>(
   } as unknown as Histogram1DSpec;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new HistogramMark(spec, table as unknown as Table, view as RowView | undefined);
+  return new HistogramMark(
+    spec,
+    table as unknown as Table,
+    view as RowView | undefined,
+  ) as unknown as TableMark<Frozen<HistogramSpec>, S>;
 }

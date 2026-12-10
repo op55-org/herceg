@@ -40,13 +40,26 @@ export function reportOf(model: ChartModel, revision = 0): OmissionReport {
   return { revision, marks: model.omissions() };
 }
 
-/** Refuses a `report` setting of export `where` that is not true or false. */
-export function checkReport(where: string, settings: { readonly report?: unknown }): void {
+/**
+ * Refuses a `report` setting of export `where` that is not true or false,
+ * or with `items` (SVG export's), "items".
+ */
+export function checkReport(
+  where: string,
+  settings: { readonly report?: unknown },
+  items = false,
+): void {
   const { report } = settings;
-  if (report !== undefined && typeof report !== "boolean")
+  if (report === "items" && !items)
+    throw new ChartError({
+      code: "unsupported",
+      path: "report",
+      message: `${where} report: "items" lists what an SVG export drew; export with renderToSVG for items, or report: true for omissions`,
+    });
+  if (report !== undefined && typeof report !== "boolean" && report !== "items")
     throw new ChartError({
       code: "invalid-option",
       path: "report",
-      message: `${where} report: is true or false; received ${JSON.stringify(report)}`,
+      message: `${where} report: is ${items ? 'true, false, or "items"' : "true or false"}; received ${JSON.stringify(report)}`,
     });
 }

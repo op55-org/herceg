@@ -103,6 +103,23 @@ export function rowsOfItem(
   panel: string,
   picked?: { readonly series: Series; readonly position: number } | "group",
 ): (() => ItemRows) | undefined {
+  const found = itemPositions(model, items, mark, key, panel, picked);
+  return found && keptRows(found.table, found.positions);
+}
+
+/**
+ * The positions now of the rows `rowsOfItem` keeps, and of which of the
+ * mark's tables: for a click to keep by identity, and for an export's
+ * items to copy.
+ */
+export function itemPositions(
+  model: ChartModel,
+  items: ItemResolver,
+  mark: Mark,
+  key: string,
+  panel: string,
+  picked?: { readonly series: Series; readonly position: number } | "group",
+): { readonly table: Table; readonly positions: ArrayLike<number> } | undefined {
   const table = mark.table;
   if (!table) return undefined;
   if (picked === "group") {
@@ -110,24 +127,24 @@ export function rowsOfItem(
     if (model.drawnMarks().some((d) => d.layout && d.mark === owner && d.panel === panel)) {
       const others = (mark as { otherTables?: readonly Table[] }).otherTables ?? [];
       for (const of of [table, ...others]) {
-        const rows = model.items?.rowsAt(key, of, panel);
-        if (rows) return keptRows(of, rows);
+        const positions = model.items?.rowsAt(key, of, panel);
+        if (positions) return { table: of, positions };
       }
-      return keptRows(table, []);
+      return { table, positions: [] };
     }
   }
   const drawn = picked && picked !== "group" && model.panels().find(({ key }) => key === panel);
   if (drawn) {
     const { series, position } = picked as { series: Series; position: number };
-    return keptRows(table, pointRows(model, mark, series, position, drawn));
+    return { table, positions: pointRows(model, mark, series, position, drawn) };
   }
   const facets = facetsOf(model, panel, mark);
-  return keptRows(
+  return {
     table,
-    items
+    positions: items
       .rowsOf(key, table)
       .filter((row) => facets.every((f) => "value" in f && table.value(f.field, row) === f.value)),
-  );
+  };
 }
 
 /**

@@ -317,6 +317,13 @@ export interface LayoutResult {
   /** The place in reading order of the item keyed `key`; -1 when it was not drawn. */
   indexOf(key: string): number;
   /**
+   * For marks whose items publish no geometry (`items`): what the item at
+   * a place in reading order is, a node or a link, and the box it is drawn
+   * in, as far as the room shows it; undefined where it shows none. SVG
+   * exports' items read it (render/items.ts).
+   */
+  itemBounds?(index: number): { kind: "node" | "link"; box: Rect } | undefined;
+  /**
    * A sentence or two describing what was drawn, for screen readers; what
    * the mark left out, the chart says after it (`omissions`).
    */
