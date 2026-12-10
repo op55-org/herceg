@@ -252,6 +252,26 @@ describe("<Chart>", () => {
     );
     expect(host.textContent).toContain("20%");
   });
+  it("stands bar marks on number positions side by side where they ask", () => {
+    let chart: HercegChart | null = null;
+    act(() =>
+      root.render(
+        <Chart
+          renderer="svg"
+          ref={(value) => {
+            chart = value;
+          }}
+        >
+          <Bar data={metrics} x="t" y="a" dodge />
+          <Bar data={metrics} x="t" y="b" axis="right" dodge={{ group: "b" }} />
+        </Chart>,
+      ),
+    );
+    const svg = chart!.toSVG();
+    const left = (fill: string) =>
+      Number(svg.match(new RegExp(`<path d="M([\\d.]+) [^"]*"[^>]*fill="${fill}"`))?.[1]);
+    expect(left("#ec6a2c")).toBeGreaterThan(left("#3266d6"));
+  });
   it("draws dendrogram elements with summary-only reading", () => {
     const linkage = table({ first: [0], second: [1], height: [2] });
     act(() =>

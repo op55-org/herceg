@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { encodedCategory } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { table } from "../../src/data/table.ts";
+import { rectDrawing } from "../../src/draw/rect.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { type BarMark, bar } from "../../src/marks/bar.ts";
 import type { ChartMark, Frame } from "../../src/marks/mark.ts";
+import { rowOf, type Series } from "../../src/marks/series.ts";
 import { facet } from "../../src/model/facet.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { rangeNavigator } from "../../src/model/navigator.ts";
@@ -15,7 +17,36 @@ import type { RectGeometry, TextGeometry } from "../../src/scene/scene.ts";
 import { LIGHT } from "../../src/theme.ts";
 import { setViewport } from "../helpers/views.ts";
 
-/** Compare full bar geometry and the strip at the same scales and column width. */
+/**
+ * Each drawable row's bar where the strip measures it: its group's width
+ * and offset, as bars stand apart. The chart draws crowded rows in
+ * columns instead (marks/bar-columns.ts); the strip keeps its own envelope.
+ */
+function footprints(mark: BarMark, series: readonly Series[], frame: Frame): RectGeometry[] {
+  const visible = series.filter((s) => !frame.hidden.has(s.key));
+  const { width, offset } = mark.placement(visible, frame.x, frame, true);
+  return visible.map((s) => {
+    const rects: number[] = [];
+    const [start, end] = mark.range(s, frame);
+    for (let k = start; k < end; k++) {
+      const ends = mark.ends(s, rowOf(s, k), frame.x, frame.y);
+      if (!ends) continue;
+      const { center, tip, root } = ends;
+      rects.push(center + offset(s), Math.min(tip, root), width, Math.abs(tip - root));
+    }
+    return {
+      kind: "rect",
+      draw: rectDrawing,
+      key: s.key,
+      fill: s.color,
+      fillOpacity: 1,
+      rects: Float32Array.from(rects),
+      count: rects.length / 4,
+    };
+  });
+}
+
+/** Compare bars where the strip measures them with the strip, at the same scales and column width. */
 function drawing(input: ChartMark, axes: Partial<Frame> = {}) {
   const mark = input as BarMark;
   const model = new ChartModel({ marks: [mark] }, undefined, staticCompilers());
@@ -38,7 +69,7 @@ function drawing(input: ChartMark, axes: Partial<Frame> = {}) {
   };
   const exactGeometry = mark.geometry(series, frame);
   const reducedGeometry = overviewBars(mark, series, frame, 0);
-  const exact = exactGeometry.filter((g): g is RectGeometry => g.kind === "rect");
+  const exact = footprints(mark, series, frame);
   const reduced = reducedGeometry.filter((g): g is RectGeometry => g.kind === "rect");
   return { exact, reduced, series, frame, exactGeometry, reducedGeometry };
 }
@@ -171,7 +202,8 @@ describe("bar overviews", () => {
         },
       }),
     );
-    expect(few.reduced.map((g) => [g.fillOpacity, g.count])).toEqual([
+    // Crowded here, they stand in columns, as the chart draws them.
+    expect(few.reduced.filter((g) => g.count > 0).map((g) => [g.fillOpacity, g.count])).toEqual([
       [1, 3],
       [0, 2],
     ]);
@@ -179,7 +211,10 @@ describe("bar overviews", () => {
     const outlined = drawing(bar(sparse, { x: "t", y: "v", strokeWidth: 2 }));
     expect(outlined.reduced[0]!.edge?.width).toBe(2);
     const hollow = drawing(bar(sparse, { x: "t", y: "v", fillOpacity: 0, stroke: "#000000" }));
-    expect(hollow.reduced.map((g) => [g.count, g.edge?.stroke])).toEqual([[5, "#000000"]]);
+    // Columns of unfilled bars take their outlines' paint.
+    expect(hollow.reduced.filter((g) => g.count > 0).map((g) => [g.count, g.fill])).toEqual([
+      [5, "#000000"],
+    ]);
     const layers = table({
       t: Array.from({ length: 40 }, (_, i) => (i + 0.5) / 4),
       a: Array.from({ length: 40 }, () => 5),

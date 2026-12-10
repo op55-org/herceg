@@ -2942,20 +2942,49 @@ describe("value animation", () => {
     vi.restoreAllMocks();
   });
 
+  it("move bars in columns along their lanes, never a lane across zero", () => {
+    const rows = (values: (i: number) => number) => ({
+      x: Float64Array.from({ length: 1000 }, (_, i) => i),
+      y: Float64Array.from({ length: 1000 }, (_, i) => values(i)),
+    });
+    const data = table(rows(() => 5));
+    const model = chart({ marks: [bar(data, { x: "x", y: "y" })], y: { domain: [-10, 10] } });
+    model.scene(estimateText);
+    const zero = model.panels()[0]!.y.map(0);
+    // Lanes keeping their side move their ends; those changing sides show at once.
+    for (const values of [() => -5, (i: number) => -3 - (i % 4), (i: number) => (i % 2 ? -5 : 4)]) {
+      const { tween } = change(model, () => data.reset(rows(values)));
+      for (const elapsed of [0, 100, 200]) {
+        const scene = tween ? frameAt(tween, elapsed) : model.scene(estimateText);
+        for (const g of bars(scene))
+          for (const [, y, , height] of rects(g))
+            expect(y! >= zero - 1e-3 || y! + height! <= zero + 1e-3).toBe(true);
+      }
+    }
+  });
+
   it("leave out more bars than it can move every frame, before copying them", () => {
     const rows = (length: number) => ({
       x: Float64Array.from({ length }, (_, i) => i),
       y: Float64Array.from({ length }, () => 1),
     });
-    // A series this long says nothing of its bars.
-    const long = chart({ marks: [bar(table(rows(MOVING_ITEMS + 1)), { x: "x", y: "y" })] });
+    // A series this long says nothing of its bars. Bars of a width of their
+    // own stand apart, however crowded (others stand in columns, a few to
+    // a pixel, and move as lists do).
+    const own = { width: { px: 0.25 } };
+    const long = chart({
+      marks: [bar(table(rows(MOVING_ITEMS + 1)), { x: "x", y: "y", ...own })],
+    });
     const scene = long.scene(estimateText);
     expect(bars(scene)[0]!.bars).toBeUndefined();
     expect(snapshot(scene, long.panels(), 0)).toBeUndefined();
     // Two short enough, but too many together.
     const half = table(rows(MOVING_ITEMS / 2 + 1));
     const model = chart({
-      marks: [bar(half, { x: "x", y: "y" }), bar(half, { x: "x", y: "y", id: "again" })],
+      marks: [
+        bar(half, { x: "x", y: "y", ...own }),
+        bar(half, { x: "x", y: "y", id: "again", ...own }),
+      ],
     });
     const shown = model.scene(estimateText);
     const copies = vi.spyOn(bars(shown)[0]!.bars!.names as (string | number)[], "slice");
@@ -2964,7 +2993,7 @@ describe("value animation", () => {
     // Bars growing past the limit show at once beside marks that could move.
     const growing = table(rows(10));
     const mixed = chart({
-      marks: [bar(growing, { x: "x", y: "y" }), point(table(rows(3)), { x: "x", y: "y" })],
+      marks: [bar(growing, { x: "x", y: "y", ...own }), point(table(rows(3)), { x: "x", y: "y" })],
       x: { domain: [-1, 2100] },
       y: { domain: [0, 2] },
     });

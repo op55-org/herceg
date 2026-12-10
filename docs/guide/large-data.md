@@ -12,7 +12,7 @@ fast.
 - [Renderers](#renderers)
 - [Lines and areas: level of detail](#lines-and-areas-level-of-detail)
 - [Points: canvas and WebGL](#points-canvas-and-webgl)
-- [Heatmaps, histograms, candlesticks](#heatmaps-histograms-candlesticks)
+- [Heatmaps, histograms, candlesticks, bars](#heatmaps-histograms-candlesticks-bars)
 - [Streaming](#streaming)
 - [Many charts on a page](#many-charts-on-a-page)
 - [Limits](#limits)
@@ -82,7 +82,7 @@ How the reduction and indexes work is in
 - Points on category axes, points of a row view, and points on a time axis
   with breaks are placed on the CPU.
 
-## Heatmaps, histograms, candlesticks
+## Heatmaps, histograms, candlesticks, bars
 
 | Mark | Bounded by |
 | --- | --- |
@@ -90,6 +90,7 @@ How the reduction and indexes work is in
 | Contours | Traced once per grid and projected again as the view moves; every traced vertex in view is drawn, so a noisy field draws millions at an overview. |
 | Histograms | At most a thousand bars; bins are counted, values not kept. |
 | Candlesticks, OHLC | With more candles than pixel columns, one candle per column: first open, last close, highest high, lowest low. |
+| Bars on a number or time axis | Unstacked bars too crowded to stand apart are drawn in columns, a lane per side-by-side bar at least a CSS and a device pixel wide: from zero to the column's nearest end, then lighter to its farthest, on each side of zero. Each row is still read and counted ([crowded positions](marks.md#bars)). |
 
 ## Streaming
 

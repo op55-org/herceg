@@ -1,4 +1,5 @@
-// Bar scenes: 2,000 horizontal bars on a category y and on ranks, and a sparse bar overview.
+// Bar scenes: 2,000 horizontal bars on a category y and on ranks, a sparse
+// bar overview, and 100k and 1M positions on a number x, drawn in columns.
 
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
@@ -6,6 +7,7 @@ import { type BarMark, bar } from "../../src/marks/bar.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { overviewBars } from "../../src/model/navigator-bars.ts";
 import { LinearScale } from "../../src/scale/scale.ts";
+import type { RectGeometry } from "../../src/scene/scene.ts";
 import { measure, N } from "./shared.ts";
 
 export async function run(): Promise<void> {
@@ -70,4 +72,36 @@ export async function run(): Promise<void> {
   measure("bar overview exact: 1M rows, 20 usable, 600 px", () =>
     overviewBars(sparseBars, barSeries, barFrame, 0),
   );
+
+  // Crowded positions on a number x, one field and three side by side: a
+  // scene at alternating widths (each a new scale), and the rectangles it
+  // draws, a few per pixel column whatever the rows.
+  for (const n of [100_000, N]) {
+    for (const fields of [["a"], ["a", "b", "c"]]) {
+      const columns: Record<string, Float64Array> = {
+        t: Float64Array.from({ length: n }, (_, i) => i),
+      };
+      for (const [f, field] of fields.entries())
+        columns[field] = Float64Array.from({ length: n }, (_, i) => 1 + ((i * (7919 + f)) % 97));
+      const model = new ChartModel({ marks: [bar(table(columns), { x: "t", y: fields })] });
+      let width = 800;
+      model.setSize(width, 300, 1);
+      const scene = model.scene(estimateText);
+      const drawn = scene.panels[0]!.marks.reduce(
+        (sum, g) => sum + (g.kind === "rect" ? (g as RectGeometry).count : 0),
+        0,
+      );
+      const name = `scene of ${n / 1000}k bar positions × ${fields.length}, 800 px`;
+      measure(
+        name,
+        () => {
+          width = width === 800 ? 801 : 800;
+          model.setSize(width, 300, 1);
+          model.scene(estimateText);
+        },
+        { warmup: 3, samples: 15 },
+      );
+      console.log(`${"  rectangles drawn".padEnd(48)} ${drawn}`);
+    }
+  }
 }

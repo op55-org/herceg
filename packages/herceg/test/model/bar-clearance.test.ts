@@ -249,17 +249,23 @@ describe("automatic bar group clearance", () => {
       const frame = record.frame!;
       // The formatter/anchor path requests named scales again after drawing.
       frame.scaleOf!("position", "x");
-      const shapes = scene.panels[0]!.marks.filter((g): g is RectGeometry => g.kind === "rect");
+      // The close pair stands in a column; 1 and 2 stand apart, as wide as the gaps beside them allow.
+      const shapes = scene.panels[0]!.marks.filter(
+        (g): g is RectGeometry => g.kind === "rect" && (g as RectGeometry).rows !== undefined,
+      );
       expect(shapes).toHaveLength(2);
+      const gap = Math.min(frame.x.map(1) - frame.x.map(0.001), frame.x.map(2) - frame.x.map(1));
       for (const [i, series] of record.series.entries()) {
         const g = shapes[i]!;
-        expect(g.rects[2]).toBeCloseTo(0.6, 6);
-        expect(mark.placement(record.series, frame.x, frame).width).toBeCloseTo(g.rects[2]!, 6);
-        const x = g.rects[8]! + g.rects[10]! / 2;
+        expect([...g.rows!.subarray(0, g.count)]).toEqual([i * 4 + 2, i * 4 + 3]);
+        // Three slots: the line's series value shares the roster.
+        expect(g.rects[2]).toBeCloseTo((Math.min(64, 0.8 * gap) / 3) * 0.9, 4);
+        expect(mark.placement(record.series, frame.x, frame).width).toBeCloseTo(g.rects[2]!, 5);
+        const x = g.rects[0]! + g.rects[2]! / 2;
         const y = frame.y.map(2);
         expect(frame.x.map(1) + mark.displace(series, 2, frame)[0]).toBeCloseTo(x, 4);
         expect(model.inspect(x, y, "nearest")?.points[0]?.key).toBe(series.key);
-        const top = g.rects[9]!;
+        const top = g.rects[1]!;
         const selected = brushedRows(
           model,
           mark.table!,

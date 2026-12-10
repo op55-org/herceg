@@ -104,8 +104,10 @@ the generated [capability matrix](../capabilities.md).
   could not draw, which `getOmissions()`, exports' reports, the
   description, and the omission caption say; the others report
   `unreported: true` instead, an empty list that promises nothing; rules,
-  regions, and text of constants leave nothing out.
-  [What charts leave out](data.md#what-charts-leave-out)
+  regions, and text of constants leave nothing out. Bars drawn in columns
+  where positions crowd leave nothing out either: each row's bar is in its
+  lane's range, and read there. [What charts leave out](data.md#what-charts-leave-out),
+  [crowded bars](marks.md#bars)
 - **Missing categories.** Every mark that places or groups rows by a
   category field gives rows missing its value a place of their own where
   a field display includes the missing category: a band, a series, a
@@ -122,7 +124,8 @@ the generated [capability matrix](../capabilities.md).
   their sectors and drills; treemaps refuse value animation. Custom marks
   move the fields they declare (`x`, `y`, and those `encode` reads); what
   else `draw` reads shows at once. Segments move their ends, widths,
-  colors, and opacities.
+  colors, and opacities. Bars in columns move their lanes' ranges where
+  both scenes draw the same columns, and show at once otherwise.
   [Animation](interaction.md#animation)
 - **Everywhere.** Marks on the chart's scales take `clip`, `zIndex`
   ([Paint order](styling.md#paint-order)), and `legend: false`; lines,
