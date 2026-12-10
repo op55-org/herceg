@@ -549,7 +549,11 @@ def radar(
         codes = self._tables[table][1].column(category).values
         # Derived tables have no rows here; their spokes are checked when drawn.
         spokes = len(np.unique(codes[codes >= 0]))
-        if spokes > 0:
+        # Rows missing the category may make a spoke of their own, where the
+        # chart's fields include it: two named spokes and that one are three,
+        # which the chart decides as it draws.
+        lacking = bool((codes < 0).any())
+        if spokes > 0 and (spokes > 100 or spokes + lacking < 3):
             _check_spokes(spokes, "category", f"{category!r} has")
     self._require(table, series, ("category",), "radar series")
     if reduce not in (None, "last", "mean", "sum", "min", "max"):

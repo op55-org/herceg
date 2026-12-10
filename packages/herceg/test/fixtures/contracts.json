@@ -5,7 +5,8 @@
     "v": [1, 2, 3, 4],
     "w": [4, 3, 2, 1],
     "region": ["eu", "eu", "us", "us"],
-    "paint": ["#d62728", "#1f77b4", "#d62728", "#1f77b4"]
+    "paint": ["#d62728", "#1f77b4", "#d62728", "#1f77b4"],
+    "zone": ["a", null, "a", null]
   },
   "cases": [
     {
@@ -3916,6 +3917,87 @@
       "python": "legend.entries[0].targets[0].field: expected a name; received 3"
     },
     {
+      "contract": "legend.targets.missing",
+      "name": "a legend entry hiding the rows missing a value",
+      "spec": {
+        "legend": {
+          "include": [],
+          "entries": [
+            {
+              "key": "none",
+              "label": "No zone",
+              "swatch": {
+                "type": "rect",
+                "fill": "#000"
+              },
+              "targets": [
+                {
+                  "mark": "p",
+                  "field": "zone",
+                  "values": [null]
+                }
+              ]
+            }
+          ]
+        },
+        "marks": [
+          {
+            "type": "point",
+            "x": "t",
+            "y": "v",
+            "id": "p"
+          }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "legend": {
+            "hg": "LegendOptions",
+            "args": {
+              "include": [],
+              "entries": [
+                {
+                  "hg": "LegendEntry",
+                  "args": {
+                    "key": "none",
+                    "label": "No zone",
+                    "swatch": {
+                      "hg": "Swatch",
+                      "args": {
+                        "type": "rect",
+                        "fill": "#000"
+                      }
+                    },
+                    "targets": [
+                      {
+                        "hg": "LegendTarget",
+                        "args": {
+                          "mark": "p",
+                          "field": "zone",
+                          "values": [null]
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "calls": [
+          {
+            "method": "point",
+            "args": {
+              "x": "t",
+              "y": "v",
+              "id": "p"
+            }
+          }
+        ]
+      },
+      "legend": ["No zone"]
+    },
+    {
       "contract": "colorbar.scale.named",
       "name": "a colorbar of a scale by name",
       "spec": {
@@ -4373,6 +4455,359 @@
       "path": "marks[0].thresholds[0]",
       "message": "thresholds[0]: a log ramp colors levels above zero",
       "python": "thresholds[0]: a log ramp colors levels above zero"
+    },
+    {
+      "contract": "fields.missing-category.histogram",
+      "name": "a histogram's series of rows missing the series value",
+      "spec": {
+        "fields": [
+          {
+            "match": "zone",
+            "missing": "(none)",
+            "includeMissingCategory": true
+          }
+        ],
+        "marks": [
+          {
+            "type": "histogram",
+            "x": "v",
+            "series": "zone"
+          }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "fields": [
+            {
+              "hg": "FieldDisplay",
+              "args": {
+                "match": "zone",
+                "include_missing_category": true,
+                "missing": "(none)"
+              }
+            }
+          ]
+        },
+        "calls": [
+          {
+            "method": "histogram",
+            "args": {
+              "x": "v",
+              "series": "zone"
+            }
+          }
+        ]
+      },
+      "legend": ["a", "(none)"]
+    },
+    {
+      "contract": "fields.missing-category.boxplot",
+      "name": "box plots' series of rows missing the series value",
+      "spec": {
+        "fields": [
+          {
+            "match": "zone",
+            "missing": "(none)",
+            "includeMissingCategory": true
+          }
+        ],
+        "marks": [
+          {
+            "type": "boxplot",
+            "x": "region",
+            "y": "v",
+            "series": "zone"
+          }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "fields": [
+            {
+              "hg": "FieldDisplay",
+              "args": {
+                "match": "zone",
+                "include_missing_category": true,
+                "missing": "(none)"
+              }
+            }
+          ]
+        },
+        "calls": [
+          {
+            "method": "boxplot",
+            "args": {
+              "x": "region",
+              "y": "v",
+              "series": "zone"
+            }
+          }
+        ]
+      },
+      "legend": ["a", "(none)"]
+    },
+    {
+      "contract": "fields.missing-category.violin",
+      "name": "violins' series of rows missing the series value",
+      "spec": {
+        "fields": [
+          {
+            "match": "zone",
+            "missing": "(none)",
+            "includeMissingCategory": true
+          }
+        ],
+        "marks": [
+          {
+            "type": "violin",
+            "x": "region",
+            "y": "v",
+            "series": "zone"
+          }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "fields": [
+            {
+              "hg": "FieldDisplay",
+              "args": {
+                "match": "zone",
+                "include_missing_category": true,
+                "missing": "(none)"
+              }
+            }
+          ]
+        },
+        "calls": [
+          {
+            "method": "violin",
+            "args": {
+              "x": "region",
+              "y": "v",
+              "series": "zone"
+            }
+          }
+        ]
+      },
+      "legend": ["a", "(none)"]
+    },
+    {
+      "contract": "fields.missing-category.boxen",
+      "name": "boxen plots' series of rows missing the series value",
+      "spec": {
+        "fields": [
+          {
+            "match": "zone",
+            "missing": "(none)",
+            "includeMissingCategory": true
+          }
+        ],
+        "marks": [
+          {
+            "type": "boxen",
+            "x": "region",
+            "y": "v",
+            "series": "zone"
+          }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "fields": [
+            {
+              "hg": "FieldDisplay",
+              "args": {
+                "match": "zone",
+                "include_missing_category": true,
+                "missing": "(none)"
+              }
+            }
+          ]
+        },
+        "calls": [
+          {
+            "method": "boxen",
+            "args": {
+              "x": "region",
+              "y": "v",
+              "series": "zone"
+            }
+          }
+        ]
+      },
+      "legend": ["a", "(none)"]
+    },
+    {
+      "contract": "fields.missing-category.radar",
+      "name": "a radar's polygon of rows missing the series value",
+      "spec": {
+        "fields": [
+          {
+            "match": "zone",
+            "missing": "(none)",
+            "includeMissingCategory": true
+          }
+        ],
+        "marks": [
+          {
+            "type": "radar",
+            "fields": ["t", "v", "w"],
+            "series": "zone"
+          }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "fields": [
+            {
+              "hg": "FieldDisplay",
+              "args": {
+                "match": "zone",
+                "include_missing_category": true,
+                "missing": "(none)"
+              }
+            }
+          ]
+        },
+        "calls": [
+          {
+            "method": "radar",
+            "args": {
+              "fields": ["t", "v", "w"],
+              "series": "zone"
+            }
+          }
+        ]
+      },
+      "legend": ["a", "(none)"]
+    },
+    {
+      "contract": "fields.missing-category.sankey",
+      "name": "a Sankey node of rows missing the target",
+      "spec": {
+        "fields": [
+          {
+            "match": "zone",
+            "missing": "(none)",
+            "includeMissingCategory": true
+          }
+        ],
+        "marks": [
+          {
+            "type": "sankey",
+            "source": "region",
+            "target": "zone"
+          }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "fields": [
+            {
+              "hg": "FieldDisplay",
+              "args": {
+                "match": "zone",
+                "include_missing_category": true,
+                "missing": "(none)"
+              }
+            }
+          ]
+        },
+        "calls": [
+          {
+            "method": "sankey",
+            "args": {
+              "source": "region",
+              "target": "zone"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "contract": "fields.missing-category.treemap",
+      "name": "a treemap's node of rows missing a level's value",
+      "spec": {
+        "fields": [
+          {
+            "match": "zone",
+            "missing": "(none)",
+            "includeMissingCategory": true
+          }
+        ],
+        "marks": [
+          {
+            "type": "treemap",
+            "path": ["zone", "region"]
+          }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "fields": [
+            {
+              "hg": "FieldDisplay",
+              "args": {
+                "match": "zone",
+                "include_missing_category": true,
+                "missing": "(none)"
+              }
+            }
+          ]
+        },
+        "calls": [
+          {
+            "method": "treemap",
+            "args": {
+              "path": ["zone", "region"]
+            }
+          }
+        ]
+      },
+      "legend": ["a", "(none)"]
+    },
+    {
+      "contract": "fields.missing-category.sunburst",
+      "name": "a sunburst's node of rows missing a level's value",
+      "spec": {
+        "fields": [
+          {
+            "match": "zone",
+            "missing": "(none)",
+            "includeMissingCategory": true
+          }
+        ],
+        "marks": [
+          {
+            "type": "sunburst",
+            "path": ["zone", "region"]
+          }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "fields": [
+            {
+              "hg": "FieldDisplay",
+              "args": {
+                "match": "zone",
+                "include_missing_category": true,
+                "missing": "(none)"
+              }
+            }
+          ]
+        },
+        "calls": [
+          {
+            "method": "sunburst",
+            "args": {
+              "path": ["zone", "region"]
+            }
+          }
+        ]
+      },
+      "legend": ["a", "(none)"]
     }
   ],
   "exports": [

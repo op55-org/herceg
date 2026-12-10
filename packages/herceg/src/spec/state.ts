@@ -128,8 +128,11 @@ export interface VisibilityState {
     | undefined;
 }
 
-/** A tree's drill root: its item key or its names from the top; null for the whole tree. */
-export type DrillState = Scoped<string | readonly string[] | null>;
+/**
+ * A tree's drill root: its item key or its names from the top (null names a
+ * level's missing value, where kept); null for the whole tree.
+ */
+export type DrillState = Scoped<string | readonly (string | null)[] | null>;
 
 /**
  * State the chart keeps that options may set, not hold (they are not

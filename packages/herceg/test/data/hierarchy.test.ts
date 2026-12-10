@@ -3,10 +3,38 @@ import { category } from "../../src/data/column.ts";
 import { hierarchy, pathOf, pruneHierarchy, subtreeValues } from "../../src/data/hierarchy.ts";
 import { table } from "../../src/data/table.ts";
 
-const names = (tree: { names: readonly string[] }, nodes: ArrayLike<number>) =>
+const names = (tree: { names: readonly (string | null)[] }, nodes: ArrayLike<number>) =>
   Array.from(nodes, (node) => tree.names[node]);
 
 describe("hierarchy", () => {
+  it("goes on through a node of a kept level's missing value, after its siblings", () => {
+    const sales = table({
+      region: ["Europe", null, "Europe", "Asia", null],
+      country: [null, "Peru", "France", "Japan", null],
+    });
+    const tree = hierarchy(sales, { path: ["region", "country"] }, [true, true]);
+    const top = tree.children.subarray(tree.childStart[0]!, tree.childStart[1]!);
+    expect(names(tree, top)).toEqual(["Europe", "Asia", null]);
+    // Rows missing a value end at its node, or go on beneath it.
+    expect(Array.from(tree.nodeOfRow, (node) => pathOf(tree, node))).toEqual([
+      ["Europe", null],
+      [null, "Peru"],
+      ["Europe", "France"],
+      ["Asia", "Japan"],
+      [null, null],
+    ]);
+    // A missing value's node follows its siblings, wherever its rows come first.
+    const europe = top[0]!;
+    expect(
+      names(tree, tree.children.subarray(tree.childStart[europe]!, tree.childStart[europe + 1]!)),
+    ).toEqual(["France", null]);
+    // A level not kept stops the path above it, whatever follows.
+    const regions = hierarchy(sales, { path: ["region", "country"] }, [false, true]);
+    expect(
+      Array.from(regions.nodeOfRow, (node) => (node < 0 ? null : pathOf(regions, node))),
+    ).toEqual([["Europe", null], null, ["Europe", "France"], ["Asia", "Japan"], null]);
+  });
+
   it("builds a tree from paths, sharing prefixes and stopping at missing values", () => {
     const sales = table({
       region: ["Europe", "Europe", "Asia", "Asia", null],

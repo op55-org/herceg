@@ -146,3 +146,78 @@ def test_pointers_and_brushes_name_the_missing_category_by_none():
     assert encoded is not None and encoded["x"] == ["North", None]
     with pytest.raises(ValueError, match=re.escape("needs two category labels (None for the")):
         encode_selection(hg.BrushSelection(x=("North", 3)))  # type: ignore[arg-type]
+
+
+SPLIT = {
+    "region": ["North", None, "North", None, "(none)", "South"],
+    "zone": ["a", "a", None, None, "b", "b"],
+    "sales": [3.0, 5.0, 2.0, 4.0, 1.0, 6.0],
+    "units": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+    "cost": [2.0, 2.0, 1.0, 1.0, 3.0, 3.0],
+}
+BOTH = [
+    hg.FieldDisplay(
+        match=hg.Match(field=["region", "zone"]), include_missing_category=True, missing="(none)"
+    )
+]
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda c: c.histogram(x="sales", series="region"),
+        lambda c: c.boxplot(x="region", y="sales", series="zone"),
+        lambda c: c.violin(x="region", y="sales"),
+        lambda c: c.boxen(x="region", y="sales"),
+        lambda c: c.radar(fields=["sales", "units", "cost"], series="region"),
+        lambda c: c.sankey(source="region", target="zone"),
+        lambda c: c.treemap(path=["region", "zone"], value="sales"),
+        lambda c: c.sunburst(path=["region", "zone"], value="sales"),
+    ],
+    ids=["histogram", "boxplot", "violin", "boxen", "radar", "sankey", "treemap", "sunburst"],
+)
+def test_every_mark_family_draws_the_missing_category_by_its_text(make):
+    chart = make(hg.Chart(SPLIT, fields=BOTH, width=420, height=280))
+    spec, _ = chart.to_spec()
+    assert json.loads(json.dumps(spec)) == spec
+    jsonschema.validate(spec, SCHEMA)
+    rendered = chart.to_svg(report=True)
+    # The missing category is written by its text, beside the real "(none)".
+    written = [t for t in texts(rendered.output) if t.startswith("(none)")]
+    assert written, texts(rendered.output)
+    assert all(
+        o.reason != "missing-category" for m in rendered.reports[0].marks for o in m.omissions
+    )
+
+
+def test_legend_targets_name_rows_missing_a_value_by_none():
+    target = hg.LegendTarget(mark="p", field="zone", values=[None, "a"])
+    assert target._spec() == {"mark": "p", "field": "zone", "values": [None, "a"]}
+    scale = hg.LegendTarget(scale="color", values=[None])
+    assert scale._spec() == {"scale": "color", "values": [None]}
+    with pytest.raises(hg.ChartError, match="LegendTarget values"):
+        hg.LegendTarget(mark="p", field="zone", values=[3])  # type: ignore[list-item]
+    entry = hg.LegendEntry(
+        key="none", label="No zone", swatch=hg.Swatch(type="rect", fill="#000"), targets=[target]
+    )
+    chart = hg.Chart(SPLIT, legend=hg.LegendOptions(include=[], entries=[entry]))
+    # A chart sends the columns its marks read: the points' colors read zone.
+    chart.point(x="sales", y="units", color="zone", id="p")
+    spec, _ = chart.to_spec()
+    assert json.loads(json.dumps(spec))["legend"]["entries"][0]["targets"] == [
+        {"mark": "p", "field": "zone", "values": [None, "a"]}
+    ]
+    jsonschema.validate(spec, SCHEMA)
+    assert "No zone" in texts(chart.to_svg())
+
+
+def test_a_radar_of_two_named_spokes_and_rows_missing_one_is_three_when_kept():
+    data = {"k": ["a", "b", None], "v": [1.0, 2.0, 3.0]}
+    keep = [hg.FieldDisplay(match="k", include_missing_category=True, missing="(none)")]
+    chart = hg.Chart(data, fields=keep).radar(category="k", value="v")
+    assert "(none)" in texts(chart.to_svg())
+    # Without the option, two spokes are too few to draw.
+    report = hg.Chart(data).radar(category="k", value="v").to_svg(report=True).reports[0]
+    assert report.marks[0].omissions == (hg.Omission("limit", "spoke", 2),)
+    with pytest.raises(hg.ChartError, match="radar category: needs at least 3 spokes"):
+        hg.Chart({"k": ["a", "b"], "v": [1.0, 2.0]}).radar(category="k", value="v")

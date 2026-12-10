@@ -316,6 +316,12 @@ const strings: Check = (v, path) => {
   if (!Array.isArray(v)) fail(path, "an array of strings", v);
   for (const [i, item] of v.entries()) string(item, `${path}[${i}]`);
 };
+/** Values naming categories, null their missing one (a legend target's). */
+const stringsOrNull: Check = (v, path) => {
+  if (!Array.isArray(v)) fail(path, "an array of strings and null", v);
+  for (const [i, item] of v.entries())
+    if (item !== null && typeof item !== "string") fail(`${path}[${i}]`, "a string or null", item);
+};
 const numbers: Check = (v, path) => {
   if (!Array.isArray(v)) fail(path, "an array of numbers", v);
   for (const [i, item] of v.entries()) finite(item, `${path}[${i}]`);
@@ -673,9 +679,9 @@ const visibility: Check = (v, path) => {
   });
 };
 
-/** A drill root: an item key, names from the top, or null. */
+/** A drill root: an item key, names from the top (null a missing value's), or null. */
 const drillRoot: Check = (v, path) => {
-  if (v !== null && typeof v !== "string") strings(v, path);
+  if (v !== null && typeof v !== "string") stringsOrNull(v, path);
 };
 
 /** A brush: its shape, or its shape with its settings (`BrushOptions`). */
@@ -1783,7 +1789,12 @@ const legendEntry: Check = (v, path) => {
             : "field" in spec || "values" in spec
               ? ["mark", "field", "values"]
               : ["mark"],
-          { mark: string, field, values: strings, scale: string } satisfies ChecksOf<LegendTarget>,
+          {
+            mark: string,
+            field,
+            values: stringsOrNull,
+            scale: string,
+          } satisfies ChecksOf<LegendTarget>,
         );
       }
     },

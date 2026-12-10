@@ -475,13 +475,15 @@ export type SwatchSpec =
 /**
  * What a legend entry of your own hides and shows: a mark whole, the rows
  * of a mark whose `field` holds one of `values`, or the values of one of
- * the chart's scales (in every mark reading it). The entry is hidden when
- * everything it targets is.
+ * the chart's scales (in every mark reading it). null among `values` names
+ * rows missing a value (a series field's, the missing category's series),
+ * or a scale's missing category. The entry is hidden when everything it
+ * targets is.
  */
 export type LegendTarget =
   | { mark: string; field?: never; values?: never; scale?: never }
-  | { mark: string; field: string; values: readonly string[]; scale?: never }
-  | { scale: string; values: readonly string[]; mark?: never; field?: never };
+  | { mark: string; field: string; values: readonly (string | null)[]; scale?: never }
+  | { scale: string; values: readonly (string | null)[]; mark?: never; field?: never };
 
 /**
  * A legend entry of your own: its label, and either a swatch or a sample

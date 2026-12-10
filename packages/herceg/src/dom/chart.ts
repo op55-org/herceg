@@ -867,7 +867,7 @@ export class MountedChart implements Chart, ExportsScene {
         const items = this.#items();
         state.write("setDrillRoot", target, undefined, () =>
           items.by("options", () =>
-            items.setDrillRoot(value as string | readonly string[] | null, panel),
+            items.setDrillRoot(value as string | readonly (string | null)[] | null, panel),
           ),
         );
       }
@@ -1347,7 +1347,7 @@ export class MountedChart implements Chart, ExportsScene {
   }
 
   setDrillRoot(
-    node: string | readonly string[] | null,
+    node: string | readonly (string | null)[] | null,
     target: PanelTarget & Conditional = {},
   ): void {
     this.#state.write("setDrillRoot", target, undefined, () => {

@@ -9,14 +9,22 @@ import type { Chart } from "../../src/dom/handle.ts";
 import { chartFromSpec } from "../../src/from-spec.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
+import { boxen } from "../../src/marks/boxen.ts";
+import { boxplot } from "../../src/marks/boxplot.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
+import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
 import type { ChartMark } from "../../src/marks/mark.ts";
 import { point } from "../../src/marks/point.ts";
 import { point3d } from "../../src/marks/point3d.ts";
+import { radar } from "../../src/marks/radar.ts";
 import { region } from "../../src/marks/region.ts";
 import { rule } from "../../src/marks/rule.ts";
+import { sankey } from "../../src/marks/sankey.ts";
+import { sunburst } from "../../src/marks/sunburst.ts";
 import { text } from "../../src/marks/text.ts";
+import { treemap } from "../../src/marks/treemap.ts";
+import { violin } from "../../src/marks/violin.ts";
 import { panels } from "../../src/model/panels.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import contracts from "../fixtures/contracts.json";
@@ -58,13 +66,21 @@ export function chartOptions({ marks: _, panels: list, layout, ...options }: Dra
 const FACTORIES: Record<string, (data: Table, options: never) => ChartMark> = {
   area: area as never,
   bar: bar as never,
+  boxen: boxen as never,
+  boxplot: boxplot as never,
   heatmap: heatmap as never,
+  histogram: histogram as never,
   line: line as never,
   point: point as never,
   point3d: point3d as never,
+  radar: radar as never,
   region: region as never,
   rule: rule as never,
+  sankey: sankey as never,
+  sunburst: sunburst as never,
   text: text as never,
+  treemap: treemap as never,
+  violin: violin as never,
 };
 
 /** The case's marks made with the mark functions over `data`, the fixture's table. */

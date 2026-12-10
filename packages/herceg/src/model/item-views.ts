@@ -1404,7 +1404,7 @@ export class ItemViews {
    * without trees. In facets, every panel shares the root.
    */
   setDrillRoot(
-    node: string | readonly string[] | null,
+    node: string | readonly (string | null)[] | null,
     panel?: string,
   ): ItemChanges["drill"] | undefined {
     const view = this.#owner("drill", panel, "setDrillRoot");

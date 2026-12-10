@@ -11,6 +11,7 @@ import { fitLayout, type LayoutFit, layoutFit, separate } from "../layout/force.
 import { graphView } from "../layout/graph-view.ts";
 import { finish, HitGrid, STEP, type Visit } from "../layout/hit-grid.ts";
 import { labelFor } from "../layout/text.ts";
+import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import { isLightColor } from "../scale/color.ts";
@@ -37,9 +38,18 @@ import {
   type LayoutItem,
   type LayoutMark,
   type LayoutResult,
-  memberOf,
+  memberKeys,
 } from "./layout-mark.ts";
-import { CATEGORY, type ChartMark, DIM, frozen, type MARK, requireField } from "./mark.ts";
+import {
+  CATEGORY,
+  type ChartMark,
+  DIM,
+  frozen,
+  keepsMissing,
+  type MARK,
+  MISSING_TEXT,
+  requireField,
+} from "./mark.ts";
 import {
   type LayoutNetwork,
   type NetworkLayout,
@@ -188,8 +198,18 @@ interface Network extends LayoutNetwork {
   tabled: number;
   /** Per node: its group's index in `groups`, or -1 for none. */
   group: Int32Array;
-  /** Group names, in the order of their first node. */
-  groups: string[];
+  /**
+   * Group names, in the order of their first node; null, last, the group of
+   * nodes whose row misses the color field's value, where the chart's
+   * displays keep it (see `#grouped`).
+   */
+  groups: (string | null)[];
+  /**
+   * Per node, 1 where its row of the nodes table misses the color field's
+   * value (nodes only links name have no row, nor a group); undefined
+   * where no row misses it.
+   */
+  colorless: Uint8Array | undefined;
   /** Per node: its `size` value, NaN where missing or infinite; undefined without `size`. */
   size: Float64Array | undefined;
   /**
@@ -385,6 +405,8 @@ export class GraphMark implements LayoutMark {
   readonly #layout: NetworkLayout;
   /** Each facet panel's part of the network, by its rows (see `#part`). */
   readonly #parts = new WeakMap<Uint32Array, Network>();
+  /** Networks with the group of nodes missing their color, by the network without it (see `#grouped`). */
+  readonly #withMissing = new WeakMap<Network, Network>();
   /** Placements by the positions they place, then by the size of the room, at its top left corner (see `#place`). */
   readonly #placed = new WeakMap<NodePositions, Map<string, Placement>>();
   /** What is drawn whatever the view, by the positions or facet panel's rows drawn (see `#sketch`). */
@@ -431,7 +453,7 @@ export class GraphMark implements LayoutMark {
     // Nodes colored by a field of the nodes table stand for its values.
     this.identity =
       nodes && spec.color !== undefined
-        ? { field: spec.color, table: nodes, read: memberOf("group") }
+        ? { field: spec.color, table: nodes, ...memberKeys("group") }
         : undefined;
   }
 
@@ -485,6 +507,7 @@ export class GraphMark implements LayoutMark {
     };
     const groupOf: number[] = [];
     const sizeOf: number[] = [];
+    const lacking: number[] = [];
     let groupNames: readonly string[] = [];
     if (nodes) {
       const ids = nodes.categories(spec.node!);
@@ -496,6 +519,7 @@ export class GraphMark implements LayoutMark {
         if (code < 0) continue;
         const node = add(ids.dictionary[code]!);
         groupOf[node] = groups ? groups.codes[row]! : -1;
+        lacking[node] = groups && groups.codes[row]! < 0 ? 1 : 0;
         // Infinite sizes have no area to scale; they count as missing.
         const size = sizes ? sizes[row]! : Number.NaN;
         sizeOf[node] = Number.isFinite(size) ? size : Number.NaN;
@@ -579,6 +603,7 @@ export class GraphMark implements LayoutMark {
       tabled,
       group: new Int32Array(count).fill(-1),
       groups: [],
+      colorless: colorlessOf(lacking, count),
       size: spec.size === undefined ? undefined : new Float64Array(count).fill(Number.NaN),
       source: Int32Array.from(kept, (link) => source[link]!),
       target: Int32Array.from(kept, (link) => target[link]!),
@@ -762,13 +787,39 @@ export class GraphMark implements LayoutMark {
     return overLimit(this.#build());
   }
 
-  legend(id: string | number, color: (key: string) => string): LegendEntry[] {
-    const network = this.#build();
+  legend(
+    id: string | number,
+    color: (key: string) => string,
+    _theme?: unknown,
+    _paint?: unknown,
+    features?: Pick<CompiledFeatures, "fields">,
+  ): LegendEntry[] {
+    const network = this.#grouped(this.#build(), features);
     if (overLimit(network)) return [];
     return network.groups.map((group) => {
       const key = groupKey(id, group);
-      return { key, label: group, color: color(key) };
+      return { key, label: group ?? MISSING_TEXT, color: color(key) };
     });
+  }
+
+  /**
+   * `network` with the group of nodes whose row misses the color field's
+   * value (keyed null, after the others), where the chart of `features`
+   * keeps it (see `keepsMissing`); as it is otherwise.
+   */
+  #grouped(network: Network, features: Pick<CompiledFeatures, "fields"> | undefined): Network {
+    const { colorless } = network;
+    const field = this.spec.color;
+    if (!colorless || !this.nodes || field === undefined) return network;
+    if (!keepsMissing(features, this.nodes, field)) return network;
+    let grouped = this.#withMissing.get(network);
+    if (!grouped) {
+      const index = network.groups.length;
+      const group = Int32Array.from(network.group, (g, node) => (colorless[node] ? index : g));
+      grouped = { ...network, group, groups: [...network.groups, null] };
+      this.#withMissing.set(network, grouped);
+    }
+    return grouped;
   }
 
   draw(frame: LayoutFrame): LayoutResult {
@@ -814,7 +865,7 @@ export class GraphMark implements LayoutMark {
     const { bounds, theme, hidden, locale, rows } = frame;
     // A facet panel draws its rows' links, with their totals there, and the
     // nodes they join, where the whole network's layout puts them.
-    const network = rows ? this.#part(whole, rows) : whole;
+    const network = this.#grouped(rows ? this.#part(whole, rows) : whole, frame.features);
     const { names, source, target, value, group, groups } = network;
     const count = names.length;
     // Names, labels, and amounts through the fields' displays, where the chart
@@ -1161,7 +1212,7 @@ export class GraphMark implements LayoutMark {
       const { color, size } = spec;
       if (group[node]! >= 0) {
         const name = groups[group[node]!]!;
-        details.push(`${nodeLabel(color!)} ${groupText?.(name) ?? name}`);
+        details.push(`${nodeLabel(color!)} ${groupText?.(name) ?? name ?? MISSING_TEXT}`);
       }
       if (network.size && Number.isFinite(network.size[node]))
         details.push(`${nodeLabel(size!)} ${sizeText(network.size[node]!)}`);
@@ -2231,8 +2282,20 @@ function routePath(r: Route, half: number): string {
   return d;
 }
 
-/** The legend key and color key of a group; `undefined` for nodes of a network without groups. */
-function groupKey(id: string | number, group: string | undefined): string {
+/**
+ * Per node of `count`, 1 where `lacking` says its last row misses the color
+ * field's value; undefined where none does.
+ */
+function colorlessOf(lacking: readonly number[], count: number): Uint8Array | undefined {
+  if (!lacking.includes(1)) return undefined;
+  return Uint8Array.from({ length: count }, (_, node) => lacking[node] ?? 0);
+}
+
+/**
+ * The legend key and color key of a group (null: the group of nodes missing
+ * the color field's value); `undefined` for nodes of a network without groups.
+ */
+function groupKey(id: string | number, group: string | null | undefined): string {
   // An object, so no node's or link's key (arrays) can be the same.
   return JSON.stringify({ mark: id, group });
 }

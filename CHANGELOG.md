@@ -54,9 +54,11 @@ write and read holds every chart but those with custom marks.
 - **Layout and look.** [Small multiples, subplots, and insets](docs/guide/layout.md);
   [axes and legends](docs/guide/axes-and-legends.md); [field
   displays](docs/guide/fields.md), which may give a missing category a
-  place of its own; [themes](docs/guide/styling.md) and their palettes;
-  linear and log color ramps (`colorType: "log"`) on every mark coloring
-  by a number ([continuous color](docs/guide/styling.md#continuous-color)).
+  place of its own in every mark (a band, a series, a slice, a spoke, a
+  Sankey node, a tree node, a network's group) and in legends' targets;
+  [themes](docs/guide/styling.md) and their palettes; linear and log color
+  ramps (`colorType: "log"`) on every mark coloring by a number
+  ([continuous color](docs/guide/styling.md#continuous-color)).
 - **Interaction.** Zoom, pan, brushes, lassos, selections, synced cursors,
   tooltips, events, and animation. [Interaction](docs/guide/interaction.md)
 - **Accessibility.** Keyboard reading, a described figure that says what

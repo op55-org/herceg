@@ -35,10 +35,12 @@ import {
   fieldBands,
   frozen,
   type Hit,
+  keepsMissing,
   type MARK,
   type Mark,
   type MarkKey,
   type MarkSources,
+  MISSING_TEXT,
   NUMERIC,
   type Palette,
   painted,
@@ -114,6 +116,24 @@ export const STATS = ["q1", "median", "q3", "low", "high", "count"] as const;
 export type Stat = (typeof STATS)[number];
 
 /**
+ * Whether rows missing the category, and rows missing the series field's
+ * value, take a group of their own (see `DistributionMark.keeps`).
+ */
+export interface Keeps {
+  readonly category: boolean;
+  readonly series: boolean;
+}
+
+/** Every policy, as one object each, which caches key summaries by. */
+const KEEPS: readonly Keeps[] = [
+  { category: false, series: false },
+  { category: false, series: true },
+  { category: true, series: false },
+  { category: true, series: true },
+];
+const KEEP_NONE = KEEPS[0]!;
+
+/**
  * The statistics of groups of a number field's values, by category and
  * series value: one chart's, or one facet panel's. Built once, never changed.
  */
@@ -128,6 +148,8 @@ export interface Summary<G> {
   first: Uint32Array;
   /** Summary rows by series value. */
   split: SeriesSplitter;
+  /** Which missing values have groups of their own. */
+  keep: Keeps;
   /** The table rows it summarizes (a facet panel's, or the mark's when it reads some); every row when undefined. */
   rows: Uint32Array | undefined;
   /**
@@ -195,12 +217,17 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
   protected abstract readonly noun: readonly [string, string];
   /** The fraction of its series' room in a slot a shape is wide. */
   protected abstract readonly width: number;
-  /** One chart's summary of all the mark's rows, as of their revision. */
-  #whole: { rows: MarkRows; summary: Summary<G> } | undefined;
-  /** Facet panels' summaries, by their first panel's rows: charts split rows apart. */
+  /**
+   * Charts' summaries of all the mark's rows, as of their revision, by what
+   * each keeps (charts sharing the mark, or subplots, may keep others).
+   */
+  readonly #wholes = new Map<Keeps, { rows: MarkRows; summary: Summary<G> }>();
+  /** What the chart last asking for a summary kept. */
+  #kept: Keeps = KEEP_NONE;
+  /** Facet panels' summaries, by their first panel's rows (charts split rows apart), and by what they keep. */
   readonly #panels = new WeakMap<
     Uint32Array,
-    { revision: string; rows: readonly Uint32Array[]; summaries: Summary<G>[] }
+    Map<Keeps, { revision: string; rows: readonly Uint32Array[]; summaries: Summary<G>[] }>
   >();
   /**
    * The summary each series reads, by its values (the summary's medians),
@@ -212,8 +239,8 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
    * table's rows they were read from: charts sharing the mark may have others.
    */
   readonly #positions = new WeakMap<Summary<G>, WeakMap<Int32Array, Int32Array>>();
-  /** The series one chart's summary has, in its order, as of the mark's rows. */
-  #roster: { rows: MarkRows; ids: string[] } | undefined;
+  /** The series charts' summaries have, in their order, as of the mark's rows, by what each keeps. */
+  readonly #rosters = new Map<Keeps, { rows: MarkRows; ids: (string | null)[] }>();
   readonly dodging: Dodging | undefined;
   /** Each summary's rows in order, made the first time a selection of them is drawn. */
   readonly #orders = new WeakMap<Summary<G>, Order>();
@@ -316,33 +343,87 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
     return series;
   }
 
-  /** One chart's summary, of every row the mark reads. */
-  protected wholeSummary(): Summary<G> {
+  /**
+   * What the chart of `context` keeps of rows missing a value (see
+   * `keepsMissing`): those missing the category, where its displays keep
+   * them or the category axis lists null (`BandContext.reserves`), a band;
+   * those missing the series field's value, where its displays keep them,
+   * a series.
+   */
+  protected keeps(context: Pick<BandContext, "features" | "reserves"> | undefined): Keeps {
+    const { table, spec } = this;
+    const category =
+      !!context?.reserves?.[this.horizontal ? "y" : "x"] ||
+      keepsMissing(context?.features, table, this.category);
+    const series = spec.series !== undefined && keepsMissing(context?.features, table, spec.series);
+    return KEEPS[+category * 2 + +series]!;
+  }
+
+  /** One chart's summary, of every row the mark reads, keeping what `keep` says. */
+  protected wholeSummary(keep: Keeps = this.#kept): Summary<G> {
     const rows = this.rows();
-    if (this.#whole?.rows !== rows)
-      this.#whole = { rows, summary: this.summarizeRows(rows.positions) };
-    return this.#whole.summary;
+    this.#kept = keep;
+    let whole = this.#wholes.get(keep);
+    if (whole?.rows !== rows) {
+      // Summaries of older rows go.
+      for (const [other, { rows: read }] of this.#wholes)
+        if (read !== rows) this.#wholes.delete(other);
+      whole = { rows, summary: this.summarizeRows(keep, rows.positions) };
+      this.#wholes.set(keep, whole);
+    }
+    return whole.summary;
   }
 
   /**
-   * The statistics of each category's (and series value's) values at
-   * `rows` of the table, or at every row.
+   * Each row's group codes: its category's and its series value's, a value
+   * `keep` keeps missing coded past its field's dictionary, so the groups
+   * of missing values come after the others; -1 for rows of no group.
    */
-  protected summarizeRows(rows?: Uint32Array): Summary<G> {
+  protected groupCodes(keep: Keeps): {
+    category(row: number): number;
+    series(row: number): number;
+    /** How many series codes there are: a group's key is category * width + series. */
+    width: number;
+  } {
     const source = this.table;
     const categories = source.categories(this.category as never);
     const series =
       this.spec.series !== undefined ? source.categories(this.spec.series as never) : undefined;
+    const noCategory = keep.category ? categories.dictionary.length : -1;
+    const noSeries = series && keep.series ? series.dictionary.length : -1;
+    return {
+      category: (row) => {
+        const c = categories.codes[row]!;
+        return c < 0 ? noCategory : c;
+      },
+      series: series
+        ? (row) => {
+            const s = series.codes[row]!;
+            return s < 0 ? noSeries : s;
+          }
+        : () => 0,
+      width: series ? series.dictionary.length + 1 : 1,
+    };
+  }
+
+  /**
+   * The statistics of each category's (and series value's) values at
+   * `rows` of the table, or at every row, with groups of the missing
+   * values `keep` keeps.
+   */
+  protected summarizeRows(keep: Keeps, rows?: Uint32Array): Summary<G> {
+    const source = this.table;
+    const codes = this.groupCodes(keep);
+    const { width } = codes;
     const values = source.numbers(this.value as never);
-    const width = series ? series.dictionary.length : 1;
     // The values of each group, keyed by category and series code, and a row of it.
     const lists = new Map<number, number[]>();
     const firsts = new Map<number, number>();
     const length = rows ? rows.length : source.length;
     for (let k = 0; k < length; k++) {
       const row = rows ? rows[k]! : k;
-      const c = categories.codes[row]!;
-      const s = series ? series.codes[row]! : 0;
+      const c = codes.category(row);
+      const s = codes.series(row);
       const value = values[row]!;
       if (c < 0 || s < 0 || !Number.isFinite(value)) continue;
       const key = c * width + s;
@@ -368,6 +449,7 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
       columns as Record<Stat, Float64Array>,
       groups,
       rows,
+      keep,
     );
   }
 
@@ -382,17 +464,19 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
     columns: Record<Stat, Float64Array>,
     groups: G[],
     rows: Uint32Array | undefined,
+    keep: Keeps,
   ): Summary<G> {
     const source = this.table;
     const categories = source.categories(this.category as never);
     const series =
       this.spec.series !== undefined ? source.categories(this.spec.series as never) : undefined;
+    // Groups of missing values (`keep`) are named null.
     const summary = table({
       category: category(
-        Array.from(first, (row) => categories.dictionary[categories.codes[row]!]!),
+        Array.from(first, (row) => categories.dictionary[categories.codes[row]!] ?? null),
       ),
       group: category(
-        Array.from(first, (row) => (series ? series.dictionary[series.codes[row]!]! : "")),
+        Array.from(first, (row) => (series ? (series.dictionary[series.codes[row]!] ?? null) : "")),
       ),
       ...columns,
     }) as unknown as Table;
@@ -411,6 +495,7 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
         this.spec.series !== undefined ? "group" : undefined,
         this.spec.label ?? this.value,
       ),
+      keep,
       rows,
     };
     this.#summaries.set(built.stats.median, built);
@@ -430,7 +515,7 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
       const summary = this.summaryOf(s);
       // Facet panels' summaries are summarized again: their ranks would be one more array a panel.
       const part =
-        followed && summary === this.#whole?.summary
+        followed && this.#wholes.get(summary.keep)?.summary === summary
           ? followed.followers.selectedSummary(
               this.#orderOf(summary),
               this.table.numbers(this.value as never),
@@ -574,7 +659,7 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
         weightsOf?.(g),
       );
     }
-    const part = this.buildSummary(summary.first, columns, groups, summary.rows);
+    const part = this.buildSummary(summary.first, columns, groups, summary.rows, summary.keep);
     part.whole = summary;
     return part;
   }
@@ -588,19 +673,17 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
     const known = this.#orders.get(summary);
     if (known) return known;
     const source = this.table;
-    const categories = source.categories(this.category as never);
-    const field = this.spec.series;
-    const series = field === undefined ? undefined : source.categories(field as never);
-    const width = series ? series.dictionary.length : 1;
+    const codes = this.groupCodes(summary.keep);
+    const { width } = codes;
     const values = source.numbers(this.value as never);
     // Each group's summary row, by its category and series codes.
     const groupOf = new Map<number, number>();
     summary.first.forEach((row, g) => {
-      groupOf.set(categories.codes[row]! * width + (series ? series.codes[row]! : 0), g);
+      groupOf.set(codes.category(row) * width + codes.series(row), g);
     });
     const group = (row: number) => {
-      const c = categories.codes[row]!;
-      const s = series ? series.codes[row]! : 0;
+      const c = codes.category(row);
+      const s = codes.series(row);
       return c < 0 || s < 0 || !Number.isFinite(values[row]!)
         ? -1
         : (groupOf.get(c * width + s) ?? -1);
@@ -646,18 +729,23 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
    * Facet panels' summaries, one per panel of `rows`: kept while the table
    * and the panels' rows are the same, so redrawing sorts nothing again.
    */
-  #panelSummaries(rows: readonly Uint32Array[]): Summary<G>[] {
+  #panelSummaries(rows: readonly Uint32Array[], keep: Keeps): Summary<G>[] {
     const { revision } = this.rows();
     const key = rows[0]!;
-    const cached = this.#panels.get(key);
+    let byKeep = this.#panels.get(key);
+    if (!byKeep) {
+      byKeep = new Map();
+      this.#panels.set(key, byKeep);
+    }
+    const cached = byKeep.get(keep);
     if (
       cached?.revision === revision &&
       cached.rows.length === rows.length &&
       cached.rows.every((r, p) => r === rows[p])
     )
       return cached.summaries;
-    const summaries = rows.map((panel) => this.summarizeRows(panel));
-    this.#panels.set(key, { revision, rows, summaries });
+    const summaries = rows.map((panel) => this.summarizeRows(keep, panel));
+    byKeep.set(keep, { revision, rows, summaries });
     return summaries;
   }
 
@@ -688,28 +776,33 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
 
   /**
    * The series values one chart's summary has groups of, in its order: by
-   * the first category each has values in, as its summary lists them. A
-   * pass over the mark's rows per revision, with nothing summarized.
+   * the first category each has values in, as its summary lists them, and
+   * null, the missing value's series where `keep` keeps it, after them all.
+   * A pass over the mark's rows per revision, with nothing summarized.
    */
-  protected rosterIds(): readonly string[] {
+  protected rosterIds(keep: Keeps = this.#kept): readonly (string | null)[] {
     const rows = this.rows();
-    if (this.#roster?.rows === rows) return this.#roster.ids;
-    let ids = ["median"];
+    const known = this.#rosters.get(keep);
+    if (known?.rows === rows) return known.ids;
+    let ids: (string | null)[] = ["median"];
     if (this.spec.series !== undefined) {
-      const source = rows.table;
-      const categories = source.categories(this.category as never).codes;
-      const { codes, dictionary } = source.categories(this.spec.series as never);
-      const first = new Float64Array(dictionary.length).fill(Infinity);
+      const codes = this.groupCodes(keep);
+      const { dictionary } = rows.table.categories(this.spec.series as never);
+      // Codes past the dictionary's: its missing value's series.
+      const first = new Float64Array(codes.width).fill(Infinity);
       for (let k = 0; k < rowCount(rows); k++) {
         const row = rowAt(rows, k);
-        const c = categories[row]!;
-        const s = codes[row]!;
+        const c = codes.category(row);
+        const s = codes.series(row);
         if (c >= 0 && s >= 0 && this.acceptsRow(row) && c < first[s]!) first[s] = c;
       }
-      const order = Array.from(dictionary, (_, s) => s).filter((s) => first[s]! < Infinity);
-      ids = order.sort((a, b) => first[a]! - first[b]! || a - b).map((s) => dictionary[s]!);
+      const order = Array.from(first.keys()).filter((s) => first[s]! < Infinity);
+      const missing = dictionary.length;
+      ids = order
+        .sort((a, b) => +(a === missing) - +(b === missing) || first[a]! - first[b]! || a - b)
+        .map((s) => dictionary[s] ?? null);
     }
-    this.#roster = { rows, ids };
+    this.#rosters.set(keep, { rows, ids });
     return ids;
   }
 
@@ -732,9 +825,9 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
   }
 
   bands(axis: "x" | "y", context: BandContext): BandList | undefined {
-    // Summaries group rows by category: rows missing one have no shape, nor a band.
+    // Rows missing a category have a shape, and a band, where the displays keep them.
     return axis === (this.horizontal ? "y" : "x")
-      ? fieldBands(this.rows(), this.category, context, false)
+      ? fieldBands(this.rows(), this.category, context)
       : undefined;
   }
 
@@ -746,23 +839,33 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
     context: BandContext,
     split = false,
   ): Series[] {
+    const keep = this.keeps(context);
     // Facets summarize each panel's rows (summarizePanels).
     if (split) {
       // A name of parts is the series' label until the feature compiler names it.
       const label = (this.spec.label as string | undefined) ?? this.value;
-      return this.rosterIds().map((name) => {
+      return this.rosterIds(keep).map((name) => {
         const id = seriesKey(key, name);
         const series = this.spec.series === undefined ? label : name;
         const color = palette(id, series, this.spec.fill);
         const own = painted(context.paint, this.spec.fill, `${this.spec.type} fill`);
-        return this.#series(id, series, own ?? color, NO_ROWS, NO_ROWS, NO_ROWS, 0);
+        const s = this.#series(
+          id,
+          series ?? MISSING_TEXT,
+          own ?? color,
+          NO_ROWS,
+          NO_ROWS,
+          NO_ROWS,
+          0,
+        );
+        return series === null ? { ...s, missing: true } : s;
       });
     }
-    const summary = this.wholeSummary();
+    const summary = this.wholeSummary(keep);
     const positions = this.#placed(summary, this.#bands(bands, context));
     const series = buildSeries(
       summary.table,
-      summary.split.sources(undefined),
+      summary.split.sourcesKeeping(keep.series),
       positions,
       key,
       palette,
@@ -786,13 +889,14 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
     bands: Bands,
     context: BandContext,
   ): Series[][] {
-    const ids = this.rosterIds();
+    const keep = this.keeps(context);
+    const ids = this.rosterIds(keep);
     const indices = this.#bands(bands, context);
-    return this.#panelSummaries(rows).map((summary) => {
+    return this.#panelSummaries(rows, keep).map((summary) => {
       const positions = this.#placed(summary, indices);
       const median = summary.stats.median;
       const sources = new Map(
-        summary.split.sources(undefined).map((source) => [source.id, source]),
+        summary.split.sourcesKeeping(keep.series).map((source) => [source.id, source]),
       );
       const series = roster.map(({ key, label, color, write, fields, about }, i) => {
         // Without a series field, the one series has every summary row.
@@ -1010,16 +1114,19 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
   summarized(series: Series, position: number): (row: number) => boolean {
     const summary = this.summaryOf(series);
     const row = rowOf(series, position);
-    const label = (field: string) => {
+    // A group's code in the source's dictionary of `field`: -1, rows missing
+    // a value, for the group of a missing value (named null).
+    const codeIn = (source: { dictionary: readonly string[] }, field: string) => {
       const { codes, dictionary } = summary.table.categories(field as never);
-      return dictionary[codes[row]!]!;
+      const code = codes[row]!;
+      return code < 0 ? -1 : source.dictionary.indexOf(dictionary[code]!);
     };
     const source = this.table;
     const categories = source.categories(this.category as never);
-    const category = categories.dictionary.indexOf(label("category"));
+    const category = codeIn(categories, "category");
     const field = this.spec.series;
     const groups = field === undefined ? undefined : source.categories(field as never);
-    const group = groups?.dictionary.indexOf(label("group"));
+    const group = groups && codeIn(groups, "group");
     return (at) =>
       categories.codes[at] === category &&
       (!groups || groups.codes[at] === group) &&
@@ -1053,9 +1160,10 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
         const value = median[row]!;
         if (!Number.isFinite(value)) continue;
         count++;
+        // The missing category's group is named null, which its display writes.
         const label = () => {
-          const raw = labels.dictionary[labels.codes[row]!]!;
-          return category ? category(raw) : raw;
+          const raw = labels.dictionary[labels.codes[row]!] ?? null;
+          return category ? category(raw) : (raw ?? MISSING_TEXT);
         };
         if (!lowest || value < lowest[0]) lowest = [value, label()];
         if (!highest || value > highest[0]) highest = [value, label()];

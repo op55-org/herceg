@@ -15,27 +15,43 @@ import {
 import {
   Area,
   Bar,
+  Boxen,
+  BoxPlot,
   Chart,
   Heatmap,
+  Histogram,
   Line,
   Point,
   Point3D,
+  Radar,
   Region,
   Rule,
+  Sankey,
+  Sunburst,
   Text,
+  Treemap,
+  Violin,
 } from "../src/index.ts";
 
 /** Vue's mark components, by the mark type of the spec. */
 const COMPONENTS: Record<string, Component> = {
   area: Area,
   bar: Bar,
+  boxen: Boxen,
+  boxplot: BoxPlot,
   heatmap: Heatmap,
+  histogram: Histogram,
   line: Line,
   point: Point,
   point3d: Point3D,
+  radar: Radar,
   region: Region,
   rule: Rule,
+  sankey: Sankey,
+  sunburst: Sunburst,
   text: Text,
+  treemap: Treemap,
+  violin: Violin,
 };
 
 function host(): HTMLDivElement {

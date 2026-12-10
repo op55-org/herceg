@@ -7,6 +7,7 @@ import type { ItemText } from "../fields/chart.ts";
 import { formatNumber, numberFormatter } from "../format/format.ts";
 import { labelFor } from "../layout/text.ts";
 import { CUT_LEFT, CUT_RIGHT, layoutTreemap } from "../layout/treemap.ts";
+import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
@@ -176,7 +177,14 @@ export class TreemapMark implements LayoutMark {
     this.#labels.use(text);
   }
 
-  legend(id: string | number, color: (key: string) => string): LegendEntry[] {
+  legend(
+    id: string | number,
+    color: (key: string) => string,
+    _theme?: unknown,
+    _paint?: unknown,
+    features?: Pick<CompiledFeatures, "fields">,
+  ): LegendEntry[] {
+    this.#data.use(features);
     return this.#data.legend(id, color);
   }
 
@@ -186,6 +194,8 @@ export class TreemapMark implements LayoutMark {
 
   draw(frame: LayoutFrame): LayoutResult {
     refuseValues(frame.keyed, this.spec.type);
+    // Rows missing a path's value have a node of their own where the chart's displays keep them.
+    this.#data.use(frame.features);
     const { theme, hidden, locale } = frame;
     const data = this.#data;
     const labels = this.#labels;

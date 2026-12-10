@@ -1067,10 +1067,12 @@ class LegendTarget:
     """What a legend entry of your own hides and shows besides whole marks
     (named by id): the rows of ``mark`` whose ``field`` holds one of
     ``values``, or with ``scale`` (and no mark), the ``values`` of one of
-    the chart's scales in every mark reading it."""
+    the chart's scales in every mark reading it. ``None`` among ``values``
+    names rows missing a value (a series column's: the missing category's
+    series), or a scale's missing category."""
 
     _: KW_ONLY
-    values: Sequence[str]
+    values: Sequence[str | None]
     mark: str | None = None
     field: str | None = None
     scale: str | None = None
@@ -1080,10 +1082,11 @@ class LegendTarget:
         if (
             isinstance(self.values, (str, bytes))
             or not isinstance(self.values, Sequence)
-            or any(not isinstance(v, str) for v in self.values)
+            or any(v is not None and not isinstance(v, str) for v in self.values)
         ):
             raise ChartError(
-                f"LegendTarget values: expected a list of values; received {shown(self.values)}"
+                "LegendTarget values: expected a list of values (text, or None for rows missing "
+                f"one); received {shown(self.values)}"
             )
         for name in ("mark", "field", "scale"):
             value = getattr(self, name)

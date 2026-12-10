@@ -34,7 +34,7 @@ import {
   type LayoutItem,
   type LayoutMark,
   type LayoutResult,
-  memberOf,
+  memberKeys,
   ownOr,
 } from "./layout-mark.ts";
 import { definedFields } from "./line.ts";
@@ -172,7 +172,7 @@ export class Line3DMark implements Layer3D {
     this.identity =
       this.spec.series === undefined
         ? undefined
-        : { field: this.spec.series, read: memberOf("series") };
+        : { field: this.spec.series, ...memberKeys("series") };
   }
 
   join(

@@ -259,13 +259,17 @@ export interface Chart {
   /**
    * Drills a treemap or sunburst into a node, named by its item key (as
    * inspections, the legend, and `drill` events give it) or by its names
-   * from the top level down, or with null back out to the whole tree, as
+   * from the top level down (null: the node of a level's missing value,
+   * where the chart's fields include it), or with null back out to the whole tree, as
    * clicks do with `interaction.zoom`: in every facet panel, or in the
    * subplot `panel` names. A `drill` event follows when the root changed.
    * Throws for a node the tree does not have, for charts without trees,
    * and without `panel` when several subplots draw trees.
    */
-  setDrillRoot(node: string | readonly string[] | null, target?: PanelTarget & Conditional): void;
+  setDrillRoot(
+    node: string | readonly (string | null)[] | null,
+    target?: PanelTarget & Conditional,
+  ): void;
   /**
    * The nodes the chart's user moved (dragged, moved with keys, or put with
    * `setItemPosition`), by item key, where each is in the network's layout

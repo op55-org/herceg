@@ -10,10 +10,13 @@ import { colorbar, legend } from "../../src/guides/options.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
+import { geopoint } from "../../src/marks/geopoint.ts";
 import { geoshape } from "../../src/marks/geoshape.ts";
 import { line } from "../../src/marks/line.ts";
+import { line3d } from "../../src/marks/line3d.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
+import { point3d } from "../../src/marks/point3d.ts";
 import { region } from "../../src/marks/region.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { text } from "../../src/marks/text.ts";
@@ -350,6 +353,70 @@ describe("legends composed", () => {
 });
 
 describe("targets", () => {
+  it.each(["geopoint", "point3d", "line3d"] as const)(
+    "hide and restore a %s series through a legend target after redraw",
+    (kind) => {
+      for (const hiding of ["target", "identity", "mark"] as const) {
+        const rows = table({
+          x: [0, 1, 2, 3],
+          y: [0, 1, 0, 1],
+          z: [0, 1, 2, 3],
+          s: category(["a", "a", "b", "b"]),
+        });
+        const options = { id: "m", series: "s" } as const;
+        const mark =
+          kind === "geopoint"
+            ? geopoint(rows, { ...options, longitude: "x", latitude: "y" })
+            : kind === "point3d"
+              ? point3d(rows, { ...options, x: "x", y: "y", z: "z" })
+              : line3d(rows, { ...options, x: "x", y: "y", z: "z" });
+        const { model } = build({
+          marks: [mark],
+          legend: {
+            entries: [
+              { key: "mine", label: "Mine", targets: [{ mark: "m", field: "s", values: ["a"] }] },
+            ],
+          },
+        });
+        const entry = () => entriesOf(model.scene(estimateText)).find(({ key }) => key === "mine")!;
+        const items = () => {
+          const keys: string[] = [];
+          for (let key = model.stepItem(undefined, 1); key && !keys.includes(key); ) {
+            keys.push(key);
+            key = model.stepItem(key, 1);
+          }
+          return keys;
+        };
+        const before = items();
+        expect(before).toHaveLength(4);
+        expect(entry().targets).toEqual(['{"mark":"m","series":"a"}']);
+        const target = entry().targets![0]!;
+        model.hidden.add(
+          hiding === "mark"
+            ? '{"mark":"m"}'
+            : hiding === "identity"
+              ? model.hidden.groups.get(target)!
+              : target,
+        );
+        const hidden = entry();
+        expect(hidden.hidden, hiding).toBe(true);
+        expect(items()).toEqual(hiding === "mark" ? [] : ['["m",2]', '["m",3]']);
+        // Use the redrawn entry's click action, including what else showing must release.
+        const show = !!(hidden.hidden || hidden.mixed);
+        const stored = new Set([...model.hidden].map((key) => model.hidden.groups.get(key) ?? key));
+        for (const key of (show && hidden.shows) || hidden.targets!) {
+          const identity = model.hidden.groups.get(key) ?? key;
+          if (show) stored.delete(identity);
+          else stored.add(identity);
+        }
+        model.hidden.clear();
+        for (const key of stored) model.hidden.add(key);
+        expect(entry().hidden, hiding).toBe(false);
+        expect(items(), hiding).toEqual(before);
+      }
+    },
+  );
+
   contractTest(
     "legend.targets.rows",
     () => {

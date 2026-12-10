@@ -553,9 +553,9 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
           const readers = marks.flatMap(({ mark }) =>
             scaleFields(mark, name).flatMap((field) => {
               const place = places.get(mark)!;
-              if (byRows(mark)) return [(value: string) => rowKey(place, field, value)];
+              if (byRows(mark)) return [(value: string | null) => rowKey(place, field, value)];
               return field === mark.identity?.field
-                ? [(value: string) => seriesKey(place, value)]
+                ? [(value: string | null) => seriesKey(place, value)]
                 : [];
             }),
           );
@@ -601,8 +601,11 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
         if (target.field === undefined) return [markKey(place)];
         const { field, values } = target;
         const by = mark.identity?.field;
-        // A series field's values are its series.
-        if (field === by) return values.map((value) => seriesKey(place, value));
+        // A series field's values are its series (a layout mark's items, keyed its way).
+        if (field === by) {
+          const keyOf = layout?.identity?.key;
+          return values.map((value) => keyOf?.(place, value) ?? seriesKey(place, value));
+        }
         const { type } = mark.spec;
         if (!series || !byRows(series))
           throw refused(

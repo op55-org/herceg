@@ -1421,9 +1421,20 @@ export class SeriesSplitter {
    * `keepsMissing`).
    */
   sources(context: BandContext | undefined): SeriesSource[] {
-    const rows = this.#rows();
     const field = this.#seriesField;
-    const keep = field !== undefined && keepsMissing(context?.features, rows.table, field);
+    return this.sourcesKeeping(
+      field !== undefined && keepsMissing(context?.features, this.#rows().table, field),
+    );
+  }
+
+  /**
+   * The sources of the mark's rows, rows missing their series field's
+   * category in one of their own with `keep`: for marks deciding that
+   * apart from a chart's displays (summaries of rows, whose own tables
+   * displays do not name).
+   */
+  sourcesKeeping(keep: boolean): SeriesSource[] {
+    const rows = this.#rows();
     if (this.#cache?.rows !== rows || this.#cache.keep !== keep)
       this.#cache = { rows, keep, sources: this.#split(rows, keep) };
     return this.#cache.sources;

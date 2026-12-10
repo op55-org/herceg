@@ -47,6 +47,11 @@ export type ItemSources = (
   readonly values?: readonly string[];
   /** What the item keyed `key` stands for: a value (null, a missing category), or undefined for nothing. */
   read(key: string): string | null | undefined;
+  /**
+   * The key of the item standing for `value` of the mark placed `mark`,
+   * where it is not `[mark, value]` (`seriesKey`), as legends' targets name it.
+   */
+  key?(mark: MarkKey, value: string | null): string;
 };
 
 /**
@@ -87,13 +92,18 @@ export function ownOr(
 }
 
 /**
- * What reads the value of item keys `{ mark, [name]: value }`, as maps,
- * networks, and 3D marks key their groups (undefined for a group of all).
+ * What reads the value of item keys `{ mark, [name]: value }`, and makes
+ * them, as maps, networks, and 3D marks key their groups (undefined for a
+ * group of all).
  */
-export function memberOf(name: string): (key: string) => string | undefined {
-  return (key) => {
-    const value = (JSON.parse(key) as Record<string, unknown>)[name];
-    return typeof value === "string" ? value : undefined;
+export function memberKeys(name: string): Pick<ItemSources, "read" | "key"> {
+  return {
+    read: (key) => {
+      const value = (JSON.parse(key) as Record<string, unknown>)[name];
+      // null names a missing category's item (a network's group of nodes missing their color).
+      return typeof value === "string" || value === null ? value : undefined;
+    },
+    key: (mark, value) => JSON.stringify({ mark, [name]: value }),
   };
 }
 

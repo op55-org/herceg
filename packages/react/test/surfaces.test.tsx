@@ -17,14 +17,22 @@ import {
 import {
   Area,
   Bar,
+  Boxen,
+  BoxPlot,
   Chart,
   Heatmap,
+  Histogram,
   Line,
   Point,
   Point3D,
+  Radar,
   Region,
   Rule,
+  Sankey,
+  Sunburst,
   Text,
+  Treemap,
+  Violin,
 } from "../src/index.ts";
 
 declare global {
@@ -36,13 +44,21 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const ELEMENTS: Record<string, (props: Record<string, unknown>) => null> = {
   area: Area as never,
   bar: Bar as never,
+  boxen: Boxen as never,
+  boxplot: BoxPlot as never,
   heatmap: Heatmap as never,
+  histogram: Histogram as never,
   line: Line as never,
   point: Point as never,
   point3d: Point3D as never,
+  radar: Radar as never,
   region: Region as never,
   rule: Rule as never,
+  sankey: Sankey as never,
+  sunburst: Sunburst as never,
   text: Text as never,
+  treemap: Treemap as never,
+  violin: Violin as never,
 };
 
 function host(): HTMLDivElement {

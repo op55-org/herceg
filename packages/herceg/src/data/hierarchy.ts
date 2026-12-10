@@ -5,7 +5,8 @@ import type { CategoryField, Schema, Table } from "./table.ts";
  * How a table describes a tree. With `id` and `parent`, each row is a node
  * naming its parent (rows without a parent are top-level). With `path`, each
  * row is a leaf at the end of its path of category fields, outermost first;
- * a path may stop early at a missing value.
+ * a path may stop early at a missing value, or go on through a node of the
+ * level's missing value where it is kept (see `hierarchy`).
  */
 export type HierarchyEncoding<S extends Schema = Schema> =
   | { id: CategoryField<S>; parent: CategoryField<S> }
@@ -30,19 +31,29 @@ export interface Hierarchy {
   readonly children: Uint32Array;
   /** Every node, each after its parent. */
   readonly order: Uint32Array;
-  /** Each node's name: its id or path value; "" for the root. */
-  readonly names: readonly string[];
+  /**
+   * Each node's name: its id or path value; "" for the root; null for a
+   * node of rows missing their path's value at its level, where kept.
+   */
+  readonly names: readonly (string | null)[];
   /** The node each row belongs to; -1 for rows outside the tree. */
   readonly nodeOfRow: Int32Array;
 }
 
-/** Builds the tree a table describes; throws on duplicate ids, unknown parents, and cycles. */
+/**
+ * Builds the tree a table describes; throws on duplicate ids, unknown
+ * parents, and cycles. With a path, `keep` says per level whether rows
+ * missing its value go on through a node of their own there (named null),
+ * rather than stopping above it. A missing id or parent is structure, not
+ * a value: `keep` does not apply to them.
+ */
 export function hierarchy<S extends Schema>(
   table: Table<S>,
   encoding: HierarchyEncoding<S>,
+  keep?: readonly boolean[],
 ): Hierarchy {
   const { parent, names, nodeOfRow } =
-    "path" in encoding ? fromPaths(table, encoding.path) : fromParents(table, encoding);
+    "path" in encoding ? fromPaths(table, encoding.path, keep) : fromParents(table, encoding);
   return link(parent, names, nodeOfRow);
 }
 
@@ -85,28 +96,37 @@ function fromParents<S extends Schema>(
   return { parent, names, nodeOfRow };
 }
 
-function fromPaths<S extends Schema>(table: Table<S>, path: readonly CategoryField<S>[]) {
+function fromPaths<S extends Schema>(
+  table: Table<S>,
+  path: readonly CategoryField<S>[],
+  keep: readonly boolean[] | undefined,
+) {
   if (path.length === 0) throw new Error("hierarchy: a path needs at least one field");
   const levels = path.map((field) => table.categories(field));
   const n = table.length;
-  const names = [""];
+  const names: (string | null)[] = [""];
   const parents = [-1];
   // A node's child per name, keyed by parent node and the name's code: the
-  // parent's depth decides which level's dictionary the code is from.
+  // parent's depth decides which level's dictionary the code is from. A
+  // kept missing value is coded past its level's dictionary, within the stride.
   const stride = Math.max(...levels.map((level) => level.dictionary.length)) + 1;
   const childOf = new Map<number, number>();
   const nodeOfRow = new Int32Array(n).fill(-1);
   for (let row = 0; row < n; row++) {
     let node = 0;
-    for (const level of levels) {
-      const code = level.codes[row]!;
-      if (code < 0) break;
+    for (let at = 0; at < levels.length; at++) {
+      const level = levels[at]!;
+      let code = level.codes[row]!;
+      if (code < 0) {
+        if (!keep?.[at]) break;
+        code = level.dictionary.length;
+      }
       const key = node * stride + code;
       let child = childOf.get(key);
       if (child === undefined) {
         child = names.length;
         childOf.set(key, child);
-        names.push(level.dictionary[code]!);
+        names.push(level.dictionary[code] ?? null);
         parents.push(node);
       }
       node = child;
@@ -117,7 +137,11 @@ function fromPaths<S extends Schema>(table: Table<S>, path: readonly CategoryFie
 }
 
 /** Child lists, depths, and a parents-first order from the parent array. */
-function link(parent: Int32Array, names: readonly string[], nodeOfRow: Int32Array): Hierarchy {
+function link(
+  parent: Int32Array,
+  names: readonly (string | null)[],
+  nodeOfRow: Int32Array,
+): Hierarchy {
   const size = parent.length;
   const childStart = new Uint32Array(size + 1);
   for (let i = 1; i < size; i++) childStart[parent[i]! + 1]!++;
@@ -125,6 +149,17 @@ function link(parent: Int32Array, names: readonly string[], nodeOfRow: Int32Arra
   const children = new Uint32Array(Math.max(0, size - 1));
   const next = childStart.slice(0, size);
   for (let i = 1; i < size; i++) children[next[parent[i]!]!++] = i;
+  // A missing value's node (named null) follows its siblings, as a missing
+  // category follows the others; a parent has at most one.
+  if (names.includes(null))
+    for (let node = 0; node < size; node++) {
+      const siblings = children.subarray(childStart[node]!, childStart[node + 1]!);
+      const at = siblings.findIndex((child) => names[child] === null);
+      if (at < 0 || at === siblings.length - 1) continue;
+      const missing = siblings[at]!;
+      siblings.copyWithin(at, at + 1);
+      siblings[siblings.length - 1] = missing;
+    }
   // Breadth first from the root: nodes on a cycle are never reached.
   const order = new Uint32Array(size);
   const depth = new Uint32Array(size);
@@ -255,9 +290,9 @@ export function underNode(tree: Hierarchy, root: number): Uint8Array {
   return under;
 }
 
-/** Names from the outermost ancestor down to `node`, for labels and tooltips. */
-export function pathOf(tree: Hierarchy, node: number): string[] {
-  const names: string[] = [];
+/** Names from the outermost ancestor down to `node`, for labels and tooltips (null: a missing value's node). */
+export function pathOf(tree: Hierarchy, node: number): (string | null)[] {
+  const names: (string | null)[] = [];
   for (let at = node; at > 0; at = tree.parent[at]!) names.push(tree.names[at]!);
   return names.reverse();
 }

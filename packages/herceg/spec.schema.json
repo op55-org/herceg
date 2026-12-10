@@ -3212,11 +3212,11 @@
       "additionalProperties": false
     },
     "DrillState": {
-      "description": "A tree's drill root: its item key or its names from the top; null for the whole tree.",
+      "description": "A tree's drill root: its item key or its names from the top (null names a level's missing value, where kept); null for the whole tree.",
       "anyOf": [
         { "type": "null" },
         { "type": "string" },
-        { "type": "array", "items": { "type": "string" } },
+        { "type": "array", "items": { "anyOf": [{ "type": "null" }, { "type": "string" }] } },
         {
           "type": "object",
           "properties": {
@@ -3228,7 +3228,10 @@
                 "anyOf": [
                   { "type": "null" },
                   { "type": "string" },
-                  { "type": "array", "items": { "type": "string" } }
+                  {
+                    "type": "array",
+                    "items": { "anyOf": [{ "type": "null" }, { "type": "string" }] }
+                  }
                 ]
               }
             }
@@ -5681,12 +5684,16 @@
       "additionalProperties": false
     },
     "LegendTarget": {
-      "description": "What a legend entry of your own hides and shows: a mark whole, the rows of a mark whose `field` holds one of `values`, or the values of one of the chart's scales (in every mark reading it). The entry is hidden when everything it targets is.",
+      "description": "What a legend entry of your own hides and shows: a mark whole, the rows of a mark whose `field` holds one of `values`, or the values of one of the chart's scales (in every mark reading it). null among `values` names rows missing a value (a series field's, the missing category's series), or a scale's missing category. The entry is hidden when everything it targets is.",
       "type": "object",
       "properties": {
         "mark": { "title": "Mark", "type": "string" },
         "field": { "title": "Field", "type": "string" },
-        "values": { "title": "Values", "type": "array", "items": { "type": "string" } },
+        "values": {
+          "title": "Values",
+          "type": "array",
+          "items": { "anyOf": [{ "type": "null" }, { "type": "string" }] }
+        },
         "scale": { "title": "Scale", "type": "string" }
       },
       "anyOf": [
