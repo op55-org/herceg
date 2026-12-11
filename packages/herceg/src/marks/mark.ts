@@ -1185,10 +1185,12 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
   /** Series of drawable observations for tooltips and keyboard reading in this frame. */
   readSeries?(series: readonly Series[], frame: Frame): Series[];
   /**
-   * For marks the keyboard reads cell by cell (heatmaps): the position of
+   * For marks the keyboard reads cell by cell: the position of
    * the cell `columns` to the right and `rows` up from the one at
    * `position`, as `frame` draws them, or undefined when there is none; a
-   * negative position asks for the first cell.
+   * negative position asks for the first cell. Infinite steps on both
+   * axes go to the reading order's end in that direction; a page jumps
+   * within the row by a tenth of its drawn cells.
    */
   stepCell?(
     series: Series,
@@ -1196,6 +1198,7 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
     columns: number,
     rows: number,
     frame: { x: PositionScale; y: PositionScale },
+    page?: boolean,
   ): number | undefined;
   /**
    * The text alternative's sentence for a series, over its parts in every

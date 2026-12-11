@@ -157,8 +157,13 @@ hg.line(latency, x="time", y=["api", "web"], title="Request latency",
   where it went and clicks nothing. With nothing to hand it to, there is still none: Enter
   and `i` do nothing, and an arrow key starts afresh, as on first focus.
 - With `inspection: false`, the keyboard still reads and announces points.
-- Heatmaps step cell by cell across rows and columns as drawn, skipping
-  empty cells; points and cells outside a zoomed view are reached too.
+- **Cell marks** (heatmaps, 2D histograms, hexbins) stop at every drawn
+  cell: Left and Right stay in its row; Up and Down prefer its column
+  (the nearest hexagon in the next row for hexbins), then leave the mark
+  past its edge. Home and End go to the first and last cell in reading
+  order, top-left first, row by row; Page Up and Page Down jump within
+  the row. Empty and hidden cells are skipped; points and cells outside
+  a zoomed view are reached too.
 - Arriving in a facet panel or subplot, the cursor names it and reads the
   annotations that panel alone draws.
 - The chart's description says to use the arrow keys, and `i` where it

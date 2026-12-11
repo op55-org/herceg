@@ -57,17 +57,16 @@ describe("the arrow keys", () => {
     }
   });
 
-  it("read a sparse grid as heatmaps are read: from its top row's first cell, row by row", () => {
+  it("keep Left and Right in a sparse cell mark's row, starting at its top left", () => {
     const model = drawn({
       marks: [histogram(samples, { x: "x", y: "y", bins: { x: [0, 3, 6], y: [0, 25, 50] } })],
     });
-    // The top row's one cell is in the last column: Right stays, Left
-    // finds the nearest cell behind it in another row.
+    // The top row holds one cell: neither direction leaves that row.
     expect(readKeys(model, ["ArrowRight", "ArrowRight", "ArrowLeft", "ArrowRight"])).toEqual([
       "4.5. x 3 – 6, y 25 – 50: 2",
       "4.5. x 3 – 6, y 25 – 50: 2",
-      "1.5. x 0 – 3, y 0 – 25: 3",
-      "4.5. x 3 – 6, y 0 – 25: 1",
+      "4.5. x 3 – 6, y 25 – 50: 2",
+      "4.5. x 3 – 6, y 25 – 50: 2",
     ]);
   });
 });

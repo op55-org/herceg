@@ -624,8 +624,8 @@ describe("heatmap keyboard steps on sparse grids", () => {
         const [c, r] = key.split(",").map(Number) as [number, number];
         return { c: reversed ? -c : c, r, row };
       });
-      // The scan's rule: the nearest cell ahead in the same row or column,
-      // else the nearest ahead in another, nearest across.
+      // Left and Right stay in the row; Up and Down prefer the column,
+      // then the nearest ahead in another, nearest across.
       const expected = (row: number, dc: number, dr: number) => {
         const c0 = reversed ? -x[row]! : x[row]!;
         const r0 = y[row]!;
@@ -634,6 +634,7 @@ describe("heatmap keyboard steps on sparse grids", () => {
           const offset = dc ? (c - c0) * dc : (r - r0) * dr;
           if (offset <= 0) continue;
           const across = Math.abs(dc ? r - r0 : c - c0);
+          if (dc && across !== 0) continue;
           const rank = [across === 0 ? 0 : 1, offset, across];
           const better =
             !best ||

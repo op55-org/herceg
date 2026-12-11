@@ -1118,10 +1118,11 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     columns: number,
     rows: number,
     frame: { x: PositionScale; y: PositionScale },
+    page = false,
   ): number | undefined {
     const cells = this.cellsOf(s);
     const stops = this.spec.colorType === "log" ? (k: number) => this.drawsCell(s, k) : undefined;
-    return cells && stepCell(cells.index, position, columns, rows, frame, {}, stops);
+    return cells && stepCell(cells.index, position, columns, rows, frame, {}, stops, { page });
   }
 
   /** The cell counting a row, as `summarized` says: its x and y binned, with a usable weight; -1 for none. */

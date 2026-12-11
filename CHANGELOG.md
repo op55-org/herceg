@@ -12,6 +12,9 @@ release may change.
 
 ## Unreleased
 
+- Cell marks follow screen rows and columns with the keyboard, including
+  staggered hexbin rows; Home and End span the mark in reading order, and
+  Page Up and Page Down jump within the row.
 - `omissions(options)` (`herceg`) and Python's `Chart.omissions()` return
   what a chart's marks leave out from its options alone, before it mounts
   or exports: the report `renderToSVG(options, { report: true })` returns

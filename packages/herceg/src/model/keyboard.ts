@@ -425,7 +425,7 @@ function nearest(
 }
 
 /**
- * For series the keyboard reads cell by cell (heatmaps): the position of
+ * For series the keyboard reads cell by cell: the position of
  * the cell `columns` to the right and `rows` up from the one at `position`
  * in the series keyed `key`, as the panel draws them, or undefined when
  * there is none.
@@ -436,9 +436,10 @@ export function stepCell(
   position: number,
   columns: number,
   rows: number,
+  page = false,
 ): number | undefined {
   const [entry, s] = entryOf(inspector, key) ?? [];
-  return s && entry!.mark.stepCell?.(s, position, columns, rows, inspector!.frame);
+  return s && entry!.mark.stepCell?.(s, position, columns, rows, entry!.frame, page);
 }
 
 /**
