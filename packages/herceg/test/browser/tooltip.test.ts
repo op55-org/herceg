@@ -7,6 +7,7 @@ import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import { line } from "../../src/marks/line.ts";
 import type { Inspection } from "../../src/model/model.ts";
+import { dateTimes } from "./helpers.ts";
 
 let host: HTMLDivElement;
 const charts: Chart[] = [];
@@ -98,11 +99,11 @@ describe("the tooltip", () => {
       y: { format: { notation: "compact" } },
     });
     hover(chart, start + hour);
-    expect(rows(chart)).toEqual(["Jan 19, 2026, 01:00:00", "v48,210.46"]);
+    expect(rows(chart).map(dateTimes)).toEqual(["Jan 19, 2026, 01:00:00", "v48,210.46"]);
     expect(chart.formatValue(48_210.4567, { axis: "y" })).toBe("48,210.46");
     key(chart, "ArrowRight");
     key(chart, "ArrowRight");
-    expect(chart.root.querySelector("[aria-live]")!.textContent).toBe(
+    expect(dateTimes(chart.root.querySelector("[aria-live]")!.textContent!)).toBe(
       "48,210.46 at Jan 19, 2026, 01:00:00",
     );
   });
