@@ -14,7 +14,7 @@ between TypeScript, Python, and the adapters, and why.
 - ✗1 refused: asking for it fails with note 1's message, which names an alternative tested to work.
 - ·2 not applicable, for note 2's reason.
 
-Of 2381 cells: 1798 proved to work, 0 supported but not yet proved, 365 refused, and 218 not applicable.
+Of 2424 cells: 1821 proved to work, 0 supported but not yet proved, 380 refused, and 223 not applicable.
 
 [By mark](#by-mark) · [Placement](#placement) · [Selection](#selection) · [Events](#events) · [Legends](#legends) · [Reading](#reading) · [Rendering](#rendering) · [Lifecycle](#lifecycle) · [Export](#export) · [Integration](#integration) · [Express recipes](#express-recipes) · [Interaction in panels](#interaction-in-panels) · [GPU paths](#gpu-paths)
 
@@ -22,49 +22,49 @@ Of 2381 cells: 1798 proved to work, 0 supported but not yet proved, 365 refused,
 
 | Mark | ✓ | ○ | ✗ | · |
 | --- | ---: | ---: | ---: | ---: |
-| line | 49 | 0 | 3 | 1 |
-| line along y | 49 | 0 | 3 | 1 |
-| area | 49 | 0 | 3 | 1 |
-| area between two fields | 49 | 0 | 3 | 1 |
-| bar | 49 | 0 | 3 | 1 |
-| stacked bars | 49 | 0 | 3 | 1 |
-| point | 50 | 0 | 2 | 1 |
-| histogram | 45 | 0 | 7 | 1 |
-| 2D histogram | 45 | 0 | 4 | 4 |
-| hexbin | 44 | 0 | 5 | 4 |
-| boxplot | 44 | 0 | 8 | 1 |
-| boxen | 43 | 0 | 8 | 2 |
-| violin | 43 | 0 | 8 | 2 |
-| rug | 45 | 0 | 6 | 2 |
-| errorbar | 48 | 0 | 3 | 2 |
-| candlestick | 47 | 0 | 2 | 4 |
-| waterfall | 45 | 0 | 2 | 6 |
-| waterfall along y | 45 | 0 | 2 | 6 |
-| heatmap | 47 | 0 | 2 | 4 |
-| calendar heatmap | 47 | 0 | 2 | 4 |
-| contour | 41 | 0 | 7 | 5 |
-| dendrogram | 29 | 0 | 11 | 13 |
-| rule (constant) | 33 | 0 | 1 | 19 |
-| rules of a table | 33 | 0 | 9 | 11 |
-| region (constant) | 32 | 0 | 2 | 19 |
-| regions of a table | 33 | 0 | 9 | 11 |
-| text (constant) | 32 | 0 | 2 | 19 |
-| text of a table | 33 | 0 | 9 | 11 |
-| segment | 48 | 0 | 3 | 2 |
-| custom | 45 | 0 | 2 | 6 |
-| pie | 34 | 0 | 17 | 2 |
-| treemap | 34 | 0 | 17 | 2 |
-| sunburst | 35 | 0 | 16 | 2 |
-| gauge | 27 | 0 | 19 | 7 |
-| funnel | 33 | 0 | 17 | 3 |
-| radar | 29 | 0 | 21 | 3 |
-| sankey | 30 | 0 | 17 | 6 |
-| graph (network) | 36 | 0 | 15 | 2 |
-| geoshape | 35 | 0 | 14 | 4 |
-| geopoint | 35 | 0 | 14 | 4 |
-| point3d | 28 | 0 | 20 | 5 |
-| line3d | 27 | 0 | 21 | 5 |
-| surface | 26 | 0 | 20 | 7 |
+| line | 50 | 0 | 3 | 1 |
+| line along y | 50 | 0 | 3 | 1 |
+| area | 50 | 0 | 3 | 1 |
+| area between two fields | 50 | 0 | 3 | 1 |
+| bar | 50 | 0 | 3 | 1 |
+| stacked bars | 50 | 0 | 3 | 1 |
+| point | 51 | 0 | 2 | 1 |
+| histogram | 46 | 0 | 7 | 1 |
+| 2D histogram | 45 | 0 | 5 | 4 |
+| hexbin | 44 | 0 | 6 | 4 |
+| boxplot | 45 | 0 | 8 | 1 |
+| boxen | 44 | 0 | 8 | 2 |
+| violin | 44 | 0 | 8 | 2 |
+| rug | 46 | 0 | 6 | 2 |
+| errorbar | 49 | 0 | 3 | 2 |
+| candlestick | 48 | 0 | 2 | 4 |
+| waterfall | 47 | 0 | 2 | 5 |
+| waterfall along y | 47 | 0 | 2 | 5 |
+| heatmap | 48 | 0 | 2 | 4 |
+| calendar heatmap | 48 | 0 | 2 | 4 |
+| contour | 41 | 0 | 8 | 5 |
+| dendrogram | 29 | 0 | 11 | 14 |
+| rule (constant) | 33 | 0 | 1 | 20 |
+| rules of a table | 33 | 0 | 9 | 12 |
+| region (constant) | 32 | 0 | 2 | 20 |
+| regions of a table | 33 | 0 | 9 | 12 |
+| text (constant) | 32 | 0 | 2 | 20 |
+| text of a table | 33 | 0 | 9 | 12 |
+| segment | 49 | 0 | 3 | 2 |
+| custom | 45 | 0 | 3 | 6 |
+| pie | 35 | 0 | 17 | 2 |
+| treemap | 34 | 0 | 18 | 2 |
+| sunburst | 35 | 0 | 17 | 2 |
+| gauge | 27 | 0 | 20 | 7 |
+| funnel | 34 | 0 | 17 | 3 |
+| radar | 29 | 0 | 22 | 3 |
+| sankey | 30 | 0 | 18 | 6 |
+| graph (network) | 36 | 0 | 16 | 2 |
+| geoshape | 35 | 0 | 15 | 4 |
+| geopoint | 35 | 0 | 15 | 4 |
+| point3d | 28 | 0 | 21 | 5 |
+| line3d | 27 | 0 | 22 | 5 |
+| surface | 26 | 0 | 21 | 7 |
 
 ## Placement
 
@@ -556,56 +556,59 @@ Of 2381 cells: 1798 proved to work, 0 supported but not yet proved, 365 refused,
 - **SVG**: toSVG writes a well-formed SVG document at the chart's size, with the live chart's text, which the browser draws with the mark's colors at every place inside its plots the mark draws at, and its text in its place; exports draw the chart as it is now (a shared proof). Proved in [export.test.ts](../packages/herceg/test/browser/contracts/export.test.ts).
 - **PNG**: toPNG writes a PNG of the SVG export at the chart's size (or a dpi's), which shows the mark's colors at every place inside its plots the mark draws at, and its text in its place; exports draw the chart as it is now (a shared proof). Proved in [export.test.ts](../packages/herceg/test/browser/contracts/export.test.ts).
 - **Items**: renderToSVG with report: "items" lists the mark's items the SVG draws, each keyed (its mark's index, its panel, a kind, and an item key), standing for ascending positions of rows of its table, and boxed inside the chart; click parity is proved apart (export.svg.items.clicks). The unlisted array is empty when all drawn items can be listed. Proved in [export.test.ts](../packages/herceg/test/contracts/export.test.ts).
+- **Titles**: renderToSVG with tooltip: "title" writes an invisible target titled with the tooltip's text on each of the mark's items it draws, at least one, and the SVG without them is the export without titles; each title says what the keyboard's tooltip says of its item alone (svg.titles.* prove each mark's text and targets). Proved in [export.test.ts](../packages/herceg/test/contracts/export.test.ts).
 - **PDF**: renderToPDF writes a document qpdf checks clean, whose page MuPDF draws with the mark's colors at every place inside its plots the mark draws at, and its text in its place; MuPDF reads the text the SVG export writes. Proved in [export.test.ts](../packages/herceg/test/contracts/export.test.ts).
 
-| Mark | SVG | PNG | Items | PDF |
-| --- | :---: | :---: | :---: | :---: |
-| line | ✓ | ✓ | ✓ | ✓ |
-| line along y | ✓ | ✓ | ✓ | ✓ |
-| area | ✓ | ✓ | ✓ | ✓ |
-| area between two fields | ✓ | ✓ | ✓ | ✓ |
-| bar | ✓ | ✓ | ✓ | ✓ |
-| stacked bars | ✓ | ✓ | ✓ | ✓ |
-| point | ✓ | ✓ | ✓ | ✓ |
-| histogram | ✓ | ✓ | ✓ | ✓ |
-| 2D histogram | ✓ | ✓ | ✓ | ✓ |
-| hexbin | ✓ | ✓ | ✓ | ✓ |
-| boxplot | ✓ | ✓ | ✓ | ✓ |
-| boxen | ✓ | ✓ | ·94 | ✓ |
-| violin | ✓ | ✓ | ·94 | ✓ |
-| rug | ✓ | ✓ | ·94 | ✓ |
-| errorbar | ✓ | ✓ | ·94 | ✓ |
-| candlestick | ✓ | ✓ | ·94 | ✓ |
-| waterfall | ✓ | ✓ | ·94 | ✓ |
-| waterfall along y | ✓ | ✓ | ·94 | ✓ |
-| heatmap | ✓ | ✓ | ✓ | ✓ |
-| calendar heatmap | ✓ | ✓ | ✓ | ✓ |
-| contour | ✓ | ✓ | ·94 | ✓ |
-| dendrogram | ✓ | ✓ | ·94 | ✓ |
-| rule (constant) | ✓ | ✓ | ·95 | ✓ |
-| rules of a table | ✓ | ✓ | ·95 | ✓ |
-| region (constant) | ✓ | ✓ | ·95 | ✓ |
-| regions of a table | ✓ | ✓ | ·95 | ✓ |
-| text (constant) | ✓ | ✓ | ·95 | ✓ |
-| text of a table | ✓ | ✓ | ·95 | ✓ |
-| segment | ✓ | ✓ | ·94 | ✓ |
-| custom | ✓ | ✓ | ·94 | ✓ |
-| pie | ✓ | ✓ | ✓ | ✓ |
-| treemap | ✓ | ✓ | ✓ | ✓ |
-| sunburst | ✓ | ✓ | ✓ | ✓ |
-| gauge | ✓ | ✓ | ·94 | ✓ |
-| funnel | ✓ | ✓ | ✓ | ✓ |
-| radar | ✓ | ✓ | ·94 | ✓ |
-| sankey | ✓ | ✓ | ✓ | ✓ |
-| graph (network) | ✓ | ✓ | ✓ | ✓ |
-| geoshape | ✓ | ✓ | ·94 | ✓ |
-| geopoint | ✓ | ✓ | ·94 | ✓ |
-| point3d | ✓ | ✓ | ·94 | ✓ |
-| line3d | ✓ | ✓ | ·94 | ✓ |
-| surface | ✓ | ✓ | ·94 | ✓ |
+| Mark | SVG | PNG | Items | Titles | PDF |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| line | ✓ | ✓ | ✓ | ✓ | ✓ |
+| line along y | ✓ | ✓ | ✓ | ✓ | ✓ |
+| area | ✓ | ✓ | ✓ | ✓ | ✓ |
+| area between two fields | ✓ | ✓ | ✓ | ✓ | ✓ |
+| bar | ✓ | ✓ | ✓ | ✓ | ✓ |
+| stacked bars | ✓ | ✓ | ✓ | ✓ | ✓ |
+| point | ✓ | ✓ | ✓ | ✓ | ✓ |
+| histogram | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 2D histogram | ✓ | ✓ | ✓ | ✗94 | ✓ |
+| hexbin | ✓ | ✓ | ✓ | ✗94 | ✓ |
+| boxplot | ✓ | ✓ | ✓ | ✓ | ✓ |
+| boxen | ✓ | ✓ | ·95 | ✓ | ✓ |
+| violin | ✓ | ✓ | ·95 | ✓ | ✓ |
+| rug | ✓ | ✓ | ·95 | ✓ | ✓ |
+| errorbar | ✓ | ✓ | ·95 | ✓ | ✓ |
+| candlestick | ✓ | ✓ | ·95 | ✓ | ✓ |
+| waterfall | ✓ | ✓ | ✓ | ✓ | ✓ |
+| waterfall along y | ✓ | ✓ | ✓ | ✓ | ✓ |
+| heatmap | ✓ | ✓ | ✓ | ✓ | ✓ |
+| calendar heatmap | ✓ | ✓ | ✓ | ✓ | ✓ |
+| contour | ✓ | ✓ | ·95 | ✗94 | ✓ |
+| dendrogram | ✓ | ✓ | ·95 | ·96 | ✓ |
+| rule (constant) | ✓ | ✓ | ·97 | ·96 | ✓ |
+| rules of a table | ✓ | ✓ | ·97 | ·96 | ✓ |
+| region (constant) | ✓ | ✓ | ·97 | ·96 | ✓ |
+| regions of a table | ✓ | ✓ | ·97 | ·96 | ✓ |
+| text (constant) | ✓ | ✓ | ·97 | ·96 | ✓ |
+| text of a table | ✓ | ✓ | ·97 | ·96 | ✓ |
+| segment | ✓ | ✓ | ·95 | ✓ | ✓ |
+| custom | ✓ | ✓ | ·95 | ✗94 | ✓ |
+| pie | ✓ | ✓ | ✓ | ✓ | ✓ |
+| treemap | ✓ | ✓ | ✓ | ✗94 | ✓ |
+| sunburst | ✓ | ✓ | ✓ | ✗94 | ✓ |
+| gauge | ✓ | ✓ | ·95 | ✗94 | ✓ |
+| funnel | ✓ | ✓ | ✓ | ✓ | ✓ |
+| radar | ✓ | ✓ | ·95 | ✗94 | ✓ |
+| sankey | ✓ | ✓ | ✓ | ✗94 | ✓ |
+| graph (network) | ✓ | ✓ | ✓ | ✗94 | ✓ |
+| geoshape | ✓ | ✓ | ·95 | ✗94 | ✓ |
+| geopoint | ✓ | ✓ | ·95 | ✗94 | ✓ |
+| point3d | ✓ | ✓ | ·95 | ✗94 | ✓ |
+| line3d | ✓ | ✓ | ·95 | ✗94 | ✓ |
+| surface | ✓ | ✓ | ·95 | ✗94 | ✓ |
 
-- ·94 Not applicable: The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason "unsupported-mark".
-- ·95 Not applicable: An annotation explains the data rather than holding it: report "items" lists none of its own, and refuses nothing.
+- ✗94 Refused: `renderToSVG tooltip: "title" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (histogram) bins along both x and y; export without tooltip, or with that mark in a chart of its own` (for 2D histogram). Instead: Export without tooltip: the SVG draws the mark as it is. ([export.test.ts](../packages/herceg/test/browser/contracts/export.test.ts))
+- ·95 Not applicable: The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason "unsupported-mark".
+- ·96 Not applicable: It holds no items a tooltip reads: the export writes no title for it.
+- ·97 Not applicable: An annotation explains the data rather than holding it: report "items" lists none of its own, and refuses nothing.
 
 ## Integration
 
@@ -647,7 +650,7 @@ Of 2381 cells: 1798 proved to work, 0 supported but not yet proved, 365 refused,
 | text (constant) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | text of a table | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | segment | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| custom | ✓ | ✓ | ✓ | ·96 | ·96 | ·96 |
+| custom | ✓ | ✓ | ✓ | ·98 | ·98 | ·98 |
 | pie | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | treemap | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | sunburst | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -662,7 +665,7 @@ Of 2381 cells: 1798 proved to work, 0 supported but not yet proved, 365 refused,
 | line3d | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | surface | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-- ·96 Not applicable: It is a TypeScript function: a spec sent from Python cannot hold it.
+- ·98 Not applicable: It is a TypeScript function: a spec sent from Python cannot hold it.
 
 ## Express recipes
 
@@ -687,12 +690,12 @@ Each recipe is all the marks it draws, proved together in Python.
 | rugplot | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | regplot (points, fit, and band) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | residplot | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| pairplot (grid of panels) | ✗97 | ✓ | ✓ | ✓ | ✓ | ✓ |
-| jointplot (joint and marginal panels) | ✗97 | ✓ | ✓ | ✓ | ✓ | ✓ |
-| clustermap (heatmap and dendrograms) | ✗97 | ·98 | ✓ | ✓ | ✓ | ✓ |
+| pairplot (grid of panels) | ✗99 | ✓ | ✓ | ✓ | ✓ | ✓ |
+| jointplot (joint and marginal panels) | ✗99 | ✓ | ✓ | ✓ | ✓ | ✓ |
+| clustermap (heatmap and dendrograms) | ✗99 | ·100 | ✓ | ✓ | ✓ | ✓ |
 
-- ✗97 Refused: `pairplot panel: draws several panels, in a chart of its own; drop panel` (for pairplot (grid of panels)). Instead: Draw it as a chart of its own, which a page or dashboard places beside others. ([test_capabilities.py](../python/tests/test_capabilities.py))
-- ·98 Not applicable: It colors cells by value, which its colorbar explains: it draws no series a legend entry could hide. ([test_capabilities.py](../python/tests/test_capabilities.py))
+- ✗99 Refused: `pairplot panel: draws several panels, in a chart of its own; drop panel` (for pairplot (grid of panels)). Instead: Draw it as a chart of its own, which a page or dashboard places beside others. ([test_capabilities.py](../python/tests/test_capabilities.py))
+- ·100 Not applicable: It colors cells by value, which its colorbar explains: it draws no series a legend entry could hide. ([test_capabilities.py](../python/tests/test_capabilities.py))
 
 ## Interaction in panels
 

@@ -81,7 +81,7 @@
     {
       "id": "export",
       "title": "Export",
-      "capabilities": ["export.svg", "export.png", "export.items", "export.pdf"]
+      "capabilities": ["export.svg", "export.png", "export.items", "export.titles", "export.pdf"]
     },
     {
       "id": "integration",
@@ -375,6 +375,11 @@
       "works": "renderToSVG with report: \"items\" lists the mark's items the SVG draws, each keyed (its mark's index, its panel, a kind, and an item key), standing for ascending positions of rows of its table, and boxed inside the chart; click parity is proved apart (export.svg.items.clicks). The unlisted array is empty when all drawn items can be listed.",
       "na": "Annotations explain the data rather than hold it and have no listed items or unlisted entry. Other unsupported marks are named in unlisted with their panel, mark index, optional markId, type, and reason; the SVG and other marks' items are returned."
     },
+    "export.titles": {
+      "title": "Titles",
+      "works": "renderToSVG with tooltip: \"title\" writes an invisible target titled with the tooltip's text on each of the mark's items it draws, at least one, and the SVG without them is the export without titles; each title says what the keyboard's tooltip says of its item alone (svg.titles.* prove each mark's text and targets).",
+      "na": "Annotations explain the data rather than hold it, and a dendrogram's tooltip reads nothing: the export writes no title for them and is the export without titles."
+    },
     "export.pdf": {
       "title": "PDF",
       "works": "renderToPDF writes a document qpdf checks clean, whose page MuPDF draws with the mark's colors at every place inside its plots the mark draws at, and its text in its place; MuPDF reads the text the SVG export writes."
@@ -502,6 +507,7 @@
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
         "export.items": { "state": "works" },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -605,6 +611,7 @@
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
         "export.items": { "state": "works" },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -708,6 +715,7 @@
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
         "export.items": { "state": "works" },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -811,6 +819,7 @@
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
         "export.items": { "state": "works" },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -914,6 +923,7 @@
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
         "export.items": { "state": "works" },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -1017,6 +1027,7 @@
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
         "export.items": { "state": "works" },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -1112,6 +1123,7 @@
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
         "export.items": { "state": "works" },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -1247,6 +1259,7 @@
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
         "export.items": { "state": "works" },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -1367,6 +1380,15 @@
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
         "export.items": { "state": "works" },
+        "export.titles": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (histogram) bins along both x and y; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": "Export without tooltip: the SVG draws the mark as it is."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -1494,6 +1516,15 @@
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
         "export.items": { "state": "works" },
+        "export.titles": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (hexbin) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": "Export without tooltip: the SVG draws the mark as it is."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -1636,6 +1667,7 @@
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
         "export.items": { "state": "works" },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -1781,6 +1813,7 @@
           "state": "na",
           "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
         },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -1926,6 +1959,7 @@
           "state": "na",
           "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
         },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -2055,6 +2089,7 @@
           "state": "na",
           "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
         },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -2161,6 +2196,7 @@
           "state": "na",
           "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
         },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -2265,6 +2301,7 @@
           "state": "na",
           "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
         },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -2371,10 +2408,8 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
-        "export.items": {
-          "state": "na",
-          "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
-        },
+        "export.items": { "state": "works" },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -2481,10 +2516,8 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
-        "export.items": {
-          "state": "na",
-          "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
-        },
+        "export.items": { "state": "works" },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -2589,6 +2622,7 @@
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
         "export.items": { "state": "works" },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -2693,6 +2727,7 @@
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
         "export.items": { "state": "works" },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -2838,6 +2873,15 @@
         "export.items": {
           "state": "na",
           "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        },
+        "export.titles": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (contour) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": "Export without tooltip: the SVG draws the mark as it is."
         },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
@@ -3040,6 +3084,10 @@
           "state": "na",
           "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
         },
+        "export.titles": {
+          "state": "na",
+          "reason": "It holds no items a tooltip reads: the export writes no title for it."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -3178,6 +3226,10 @@
         "export.items": {
           "state": "na",
           "reason": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
+        },
+        "export.titles": {
+          "state": "na",
+          "reason": "It holds no items a tooltip reads: the export writes no title for it."
         },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
@@ -3359,6 +3411,10 @@
           "state": "na",
           "reason": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
         },
+        "export.titles": {
+          "state": "na",
+          "reason": "It holds no items a tooltip reads: the export writes no title for it."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -3505,6 +3561,10 @@
         "export.items": {
           "state": "na",
           "reason": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
+        },
+        "export.titles": {
+          "state": "na",
+          "reason": "It holds no items a tooltip reads: the export writes no title for it."
         },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
@@ -3686,6 +3746,10 @@
           "state": "na",
           "reason": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
         },
+        "export.titles": {
+          "state": "na",
+          "reason": "It holds no items a tooltip reads: the export writes no title for it."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -3832,6 +3896,10 @@
         "export.items": {
           "state": "na",
           "reason": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
+        },
+        "export.titles": {
+          "state": "na",
+          "reason": "It holds no items a tooltip reads: the export writes no title for it."
         },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
@@ -4013,6 +4081,10 @@
           "state": "na",
           "reason": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
         },
+        "export.titles": {
+          "state": "na",
+          "reason": "It holds no items a tooltip reads: the export writes no title for it."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -4119,6 +4191,7 @@
           "state": "na",
           "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
         },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -4219,6 +4292,15 @@
         "export.items": {
           "state": "na",
           "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        },
+        "export.titles": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (custom) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": "Export without tooltip: the SVG draws the mark as it is."
         },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
@@ -4440,6 +4522,7 @@
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
         "export.items": { "state": "works" },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -4651,6 +4734,15 @@
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
         "export.items": { "state": "works" },
+        "export.titles": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (treemap) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": "Export without tooltip: the SVG draws the mark as it is."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -4854,6 +4946,15 @@
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
         "export.items": { "state": "works" },
+        "export.titles": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (sunburst) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": "Export without tooltip: the SVG draws the mark as it is."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -5096,6 +5197,15 @@
           "state": "na",
           "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
         },
+        "export.titles": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (gauge) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": "Export without tooltip: the SVG draws the mark as it is."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -5310,6 +5420,7 @@
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
         "export.items": { "state": "works" },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -5556,6 +5667,15 @@
           "state": "na",
           "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
         },
+        "export.titles": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (radar) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": "Export without tooltip: the SVG draws the mark as it is."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -5779,6 +5899,15 @@
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
         "export.items": { "state": "works" },
+        "export.titles": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (sankey) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": "Export without tooltip: the SVG draws the mark as it is."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -5974,6 +6103,15 @@
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
         "export.items": { "state": "works" },
+        "export.titles": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (graph) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": "Export without tooltip: the SVG draws the mark as it is."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -6167,6 +6305,15 @@
           "state": "na",
           "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
         },
+        "export.titles": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (geoshape) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": "Export without tooltip: the SVG draws the mark as it is."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -6359,6 +6506,15 @@
         "export.items": {
           "state": "na",
           "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        },
+        "export.titles": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (geopoint) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": "Export without tooltip: the SVG draws the mark as it is."
         },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
@@ -6603,6 +6759,15 @@
         "export.items": {
           "state": "na",
           "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        },
+        "export.titles": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (point3d) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": "Export without tooltip: the SVG draws the mark as it is."
         },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
@@ -6856,6 +7021,15 @@
           "state": "na",
           "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
         },
+        "export.titles": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (line3d) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": "Export without tooltip: the SVG draws the mark as it is."
+        },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -7105,6 +7279,15 @@
         "export.items": {
           "state": "na",
           "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        },
+        "export.titles": {
+          "state": "refused",
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (surface) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": "Export without tooltip: the SVG draws the mark as it is."
         },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
