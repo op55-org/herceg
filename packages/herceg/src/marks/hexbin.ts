@@ -1037,9 +1037,16 @@ export class HexbinMark implements Mark<Frozen<HexbinSpec>> {
     columns: number,
     rows: number,
     frame: { x: PositionScale; y: PositionScale },
+    page = false,
   ): number | undefined {
     const cells = this.cellsOf(s);
-    return cells && stepCell(cells.index, position, columns, rows, frame);
+    return (
+      cells &&
+      stepCell(cells.index, position, columns, rows, frame, {}, undefined, {
+        page,
+        staggered: true,
+      })
+    );
   }
 
   /**

@@ -743,6 +743,7 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
     columns: number,
     rows: number,
     frame: { x: PositionScale; y: PositionScale },
+    page = false,
   ): number | undefined {
     // The index holds chart bands, or cells; a panel's own categories are
     // read at their places, as the panel draws them.
@@ -758,7 +759,7 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
       x: this.#banded.x ? series.places?.x : undefined,
       y: this.#banded.y ? series.places?.y : undefined,
     };
-    return stepCell(cells.index, position, columns, rows, frame, places, stops);
+    return stepCell(cells.index, position, columns, rows, frame, places, stops, { page });
   }
 
   /**

@@ -3,14 +3,19 @@
 // stands.
 import "./interactive.ts";
 import { describe, expect, it, vi } from "vitest";
+import { compileExpression } from "../../src/data/expression.ts";
 import { orderedTable } from "../../src/data/ordered.ts";
+import { selectionStore } from "../../src/data/selection.ts";
 import { table } from "../../src/data/table.ts";
 import type { Chart, ChartOptions } from "../../src/dom/chart.ts";
 import { columns, panel, rows } from "../../src/layout.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
+import { contour } from "../../src/marks/contour.ts";
 import { custom } from "../../src/marks/custom.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
+import { hexbin } from "../../src/marks/hexbin.ts";
+import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
@@ -18,6 +23,7 @@ import { placeAt, rowOf, type Series } from "../../src/marks/series.ts";
 import { facet } from "../../src/model/facet.ts";
 import { itemAt, keyedItem } from "../../src/model/keyboard.ts";
 import { panels } from "../../src/model/panels.ts";
+import { rowSelection } from "../../src/model/row-selection.ts";
 import { modelOf } from "./helpers.ts";
 import { frame, heard, host, key, mount } from "./interaction/helpers.ts";
 
@@ -72,6 +78,380 @@ function plotMiddle(chart: Chart): number {
   const { plot } = modelOf(chart).panels()[0]!;
   return plot.y + plot.height / 2;
 }
+
+describe("cell keyboard stops", () => {
+  for (const kind of ["heatmap", "histogram", "hexbin"] as const)
+    it.each(["svg", "canvas"] as const)(
+      `visits every ${kind} cell and acts on it in %s`,
+      async (renderer) => {
+        const hex = kind === "hexbin";
+        const centers = hex
+          ? [
+              [0, 2],
+              [2, 2],
+              [4, 2],
+              [3, 1],
+              [1, 1],
+              [0, 0],
+              [2, 0],
+              [4, 0],
+            ]
+          : [
+              [0.5, 2.5],
+              [1.5, 2.5],
+              [2.5, 2.5],
+              [2.5, 1.5],
+              [1.5, 1.5],
+              [0.5, 1.5],
+              [0.5, 0.5],
+              [1.5, 0.5],
+              [2.5, 0.5],
+            ];
+        const cells = table({
+          x: centers.map(([x]) => x!),
+          y: centers.map(([, y]) => y!),
+          v: centers.map((_, i) => i + 1),
+        });
+        const store = selectionStore(cells);
+        const mark =
+          kind === "heatmap"
+            ? heatmap(cells, { x: "x", y: "y", color: "v" })
+            : kind === "histogram"
+              ? histogram(cells, { x: "x", y: "y", bins: [0, 1, 2, 3] })
+              : hexbin(cells, {
+                  x: "x",
+                  y: "y",
+                  bins: { x: 2, y: 2 },
+                  extent: { x: [0, 4], y: [0, 4] },
+                });
+        const chart = await mount({
+          marks: [mark],
+          renderer,
+          rowSelection: rowSelection({ store, channel: "focus" }),
+        });
+        const clicks = heard(chart, "click");
+        const moves = hex
+          ? [
+              "ArrowRight",
+              "ArrowRight",
+              "ArrowRight",
+              "ArrowDown",
+              "ArrowLeft",
+              "ArrowDown",
+              "ArrowRight",
+              "ArrowRight",
+            ]
+          : [
+              "ArrowRight",
+              "ArrowRight",
+              "ArrowRight",
+              "ArrowDown",
+              "ArrowLeft",
+              "ArrowLeft",
+              "ArrowDown",
+              "ArrowRight",
+              "ArrowRight",
+            ];
+        chart.root.focus();
+        for (let i = 0; i < moves.length; i++) {
+          await press(chart, moves[i]!);
+          const at = ring(chart)!;
+          expect(at).toBeDefined();
+          expect(at.cx).toBeCloseTo(chart.toPixel(centers[i]![0]!, { axis: "x" })!, 0);
+          expect(at.cy).toBeCloseTo(chart.toPixel(centers[i]![1]!, { axis: "y" })!, 0);
+          const inspection = modelOf(chart).inspect(at.cx, at.cy)!;
+          const cell = inspection.points[0]!;
+          expect(said(chart)).toContain(`${cell.label}: ${cell.text}`);
+          expect(tooltipOf(chart)?.textContent).toContain(cell.label);
+          expect(tooltipOf(chart)?.textContent).toContain(cell.text);
+          expect(await press(chart, "i")).toBe(
+            `1 series at ${inspection.label}: ${cell.label} ${cell.text}`,
+          );
+        }
+        await press(chart, "Enter");
+        const last = centers.at(-1)!;
+        expect(clicks).toHaveLength(1);
+        expect(clicks[0]).toMatchObject({
+          cause: "keyboard",
+          inspection: {
+            points: [
+              {
+                px: chart.toPixel(last[0]!, { axis: "x" }),
+                py: chart.toPixel(last[1]!, { axis: "y" }),
+              },
+            ],
+          },
+        });
+        await press(chart, " ");
+        const selected = store.get("focus")!;
+        expect(selected).toBeTruthy();
+        const rows =
+          selected.kind === "rows"
+            ? [...selected.rows.positions()]
+            : centers
+                .map((_, i) => i)
+                .filter((i) => compileExpression(selected.expression, cells).at(i) === true);
+        expect(rows).toEqual([centers.length - 1]);
+        await press(chart, "Home");
+        expect(ring(chart)?.cx).toBeCloseTo(chart.toPixel(centers[0]![0]!, { axis: "x" })!, 0);
+        expect(ring(chart)?.cy).toBeCloseTo(chart.toPixel(centers[0]![1]!, { axis: "y" })!, 0);
+        await press(chart, "PageDown");
+        expect(ring(chart)?.cx).toBeCloseTo(chart.toPixel(centers[1]![0]!, { axis: "x" })!, 0);
+        expect(ring(chart)?.cy).toBeCloseTo(chart.toPixel(centers[0]![1]!, { axis: "y" })!, 0);
+        await press(chart, "PageUp");
+        expect(ring(chart)?.cx).toBeCloseTo(chart.toPixel(centers[0]![0]!, { axis: "x" })!, 0);
+        await press(chart, "End");
+        expect(ring(chart)?.cx).toBeCloseTo(chart.toPixel(last[0]!, { axis: "x" })!, 0);
+        expect(ring(chart)?.cy).toBeCloseTo(chart.toPixel(last[1]!, { axis: "y" })!, 0);
+        await press(chart, "ArrowUp");
+        const above = hex ? [3, 1] : [2.5, 1.5];
+        expect(ring(chart)?.cx).toBeCloseTo(chart.toPixel(above[0]!, { axis: "x" })!, 0);
+        expect(ring(chart)?.cy).toBeCloseTo(chart.toPixel(above[1]!, { axis: "y" })!, 0);
+      },
+    );
+
+  it("reaches every heatmap cell along its row and column", async () => {
+    const cells = table({
+      x: ["a", "b", "c", "a", "b", "c", "a", "b", "c"],
+      y: ["top", "top", "top", "middle", "middle", "middle", "bottom", "bottom", "bottom"],
+      v: [1, 2, 3, 4, 5, 6, 7, 8, 9],
+    });
+    const chart = await mount({ marks: [heatmap(cells, { x: "x", y: "y", color: "v" })] });
+    chart.root.focus();
+    const stops = [];
+    for (const name of [
+      "ArrowRight",
+      "ArrowRight",
+      "ArrowRight",
+      "ArrowDown",
+      "ArrowLeft",
+      "ArrowLeft",
+      "ArrowDown",
+      "ArrowRight",
+      "ArrowRight",
+    ])
+      stops.push(await press(chart, name));
+    expect(stops).toEqual([
+      "a. top: 1",
+      "b. top: 2",
+      "c. top: 3",
+      "c. middle: 6",
+      "b. middle: 5",
+      "a. middle: 4",
+      "a. bottom: 7",
+      "b. bottom: 8",
+      "c. bottom: 9",
+    ]);
+  });
+
+  it("reaches 2D histogram cells sharing x", async () => {
+    const cells = table({ x: [0.5, 1.5, 0.5, 1.5], y: [0.5, 0.5, 1.5, 1.5] });
+    const chart = await mount({ marks: [histogram(cells, { x: "x", y: "y", bins: [0, 1, 2] })] });
+    chart.root.focus();
+    await press(chart, "ArrowRight");
+    expect(await press(chart, "ArrowDown")).toContain("x 0 – 1, y 0 – 1");
+  });
+
+  it("starts a hexbin at the first cell in reading order", async () => {
+    const cells = table({ x: [0, 2, 4, 1, 3], y: [0, 0, 0, 1, 1] });
+    const chart = await mount({
+      marks: [
+        hexbin(cells, {
+          x: "x",
+          y: "y",
+          bins: { x: 2, y: 2 },
+          extent: { x: [0, 4], y: [0, 4] },
+        }),
+      ],
+    });
+    chart.root.focus();
+    expect(await press(chart, "ArrowRight")).toContain("x 1, y 1");
+  });
+
+  it("uses Home and End over all rows in reading order", async () => {
+    const cells = table({ x: [0, 1, 0, 1], y: [0, 0, 1, 1], v: [1, 2, 3, 4] });
+    const chart = await mount({ marks: [heatmap(cells, { x: "x", y: "y", color: "v" })] });
+    chart.root.focus();
+    await press(chart, "ArrowRight");
+    expect(await press(chart, "End")).toBe("1. 0: 2");
+    expect(await press(chart, "Home")).toBe("0. 1: 3");
+  });
+
+  it.each([false, true])("jumps within the screen row, with reversed axes %s", async (reversed) => {
+    const cells = table({
+      x: Array.from({ length: 42 }, (_, i) => i % 21),
+      y: Array.from({ length: 42 }, (_, i) => Math.floor(i / 21)),
+      v: Array.from({ length: 42 }, (_, i) => i),
+    });
+    const chart = await mount({
+      marks: [heatmap(cells, { x: "x", y: "y", color: "v" })],
+      ...(reversed && { x: { domain: [20.5, -0.5] }, y: { domain: [1.5, -0.5] } }),
+    });
+    chart.root.focus();
+    await press(chart, "ArrowRight");
+    expect(await press(chart, "PageDown")).toBe(reversed ? "18. 0: 18" : "2. 1: 23");
+    expect(await press(chart, "PageUp")).toBe(reversed ? "20. 0: 20" : "0. 1: 21");
+    for (let i = 0; i < 12; i++) await press(chart, "PageDown");
+    expect(said(chart)).toBe(reversed ? "0. 0: 0" : "20. 1: 41");
+    expect(await press(chart, "End")).toBe(reversed ? "0. 1: 21" : "20. 0: 20");
+    expect(await press(chart, "Home")).toBe(reversed ? "20. 0: 20" : "0. 1: 21");
+    await press(chart, "Escape");
+    expect(await press(chart, "End")).toBe(reversed ? "0. 1: 21" : "20. 0: 20");
+    await press(chart, "Escape");
+    expect(await press(chart, "PageDown")).toBe(reversed ? "18. 0: 18" : "2. 1: 23");
+  });
+
+  it("keeps Left and Right in the same row on a sparse heatmap", async () => {
+    const cells = table({ x: [0, 2, 1], y: [0, 0, 1], v: [1, 2, 3] });
+    const chart = await mount({ marks: [heatmap(cells, { x: "x", y: "y", color: "v" })] });
+    chart.root.focus();
+    await press(chart, "ArrowRight");
+    expect(await press(chart, "ArrowRight")).toBe("1. 1: 3");
+    expect(await press(chart, "ArrowLeft")).toBe("1. 1: 3");
+  });
+
+  it("visits the nearest hexagon in the next staggered row", async () => {
+    const cells = table({ x: [0, 2, 1, 3, 0, 2], y: [0, 0, 1, 1, 2, 2] });
+    const chart = await mount({
+      marks: [
+        hexbin(cells, {
+          x: "x",
+          y: "y",
+          bins: { x: 2, y: 2 },
+          extent: { x: [0, 4], y: [0, 4] },
+        }),
+      ],
+    });
+    chart.root.focus();
+    expect(await press(chart, "ArrowRight")).toContain("x 0, y 2");
+    expect(await press(chart, "ArrowDown")).toContain("x 1, y 1");
+  });
+
+  it("leaves a heatmap for the series above only past its top row", async () => {
+    const cells = table({ x: [0, 1, 0, 1], y: [0, 0, 1, 1], v: [1, 2, 3, 4] });
+    const chart = await mount({
+      marks: [
+        heatmap(cells, { x: "x", y: "y", color: "v" }),
+        line(table({ x: [0, 1], y: [3, 3] }), { x: "x", y: "y", label: "above" }),
+      ],
+    });
+    chart.root.focus();
+    await press(chart, "ArrowRight");
+    await press(chart, "ArrowDown");
+    await press(chart, "ArrowUp");
+    expect(ring(chart)?.cy).toBeCloseTo(chart.toPixel(1, { axis: "y" })!, 0);
+    expect(await press(chart, "ArrowUp")).toBe("above, 1 of 2: 3 at 0");
+  });
+
+  it("steps within each facet's heatmap before leaving for another panel", async () => {
+    const cells = table({
+      x: ["a", "b", "a", "b", "b", "a", "b", "a"],
+      y: ["top", "top", "bottom", "bottom", "top", "top", "bottom", "bottom"],
+      f: ["A", "A", "A", "A", "B", "B", "B", "B"],
+      v: [1, 2, 3, 4, 5, 6, 7, 8],
+    });
+    const chart = await mount({
+      marks: [heatmap(cells, { x: "x", y: "y", color: "v" })],
+      facet: facet("f"),
+      x: { scope: "panel", order: "rows" },
+    });
+    chart.root.focus();
+    expect(await press(chart, "ArrowRight")).toBe("A: a. top: 1");
+    expect(await press(chart, "ArrowRight")).toBe("b. top: 2");
+    expect(await press(chart, "ArrowDown")).toBe("b. bottom: 4");
+    expect(await press(chart, "ArrowLeft")).toBe("a. bottom: 3");
+    expect(await press(chart, "ArrowDown")).toBe("B: b. top: 5");
+    expect(await press(chart, "ArrowRight")).toBe("a. top: 6");
+    expect(await press(chart, "ArrowDown")).toBe("a. bottom: 8");
+    expect(await press(chart, "ArrowLeft")).toBe("b. bottom: 7");
+    expect(await press(chart, "Home")).toBe("b. top: 5");
+    expect(await press(chart, "ArrowUp")).toBe("A: a. top: 1");
+  });
+
+  it("skips empty and unpainted heatmap cells in arrows and jumps", async () => {
+    const cells = table({
+      x: [0, 1, 2, 0, 1, 2],
+      y: [1, 1, 1, 0, 0, 0],
+      v: [0, 2, 3, 4, Number.NaN, -1],
+    });
+    const chart = await mount({
+      marks: [heatmap(cells, { x: "x", y: "y", color: "v", colorType: "log" })],
+    });
+    chart.root.focus();
+    expect(await press(chart, "ArrowRight")).toBe("1. 1: 2");
+    expect(await press(chart, "PageDown")).toBe("2. 1: 3");
+    expect(await press(chart, "ArrowDown")).toBe("0. 0: 4");
+    expect(await press(chart, "End")).toBe("0. 0: 4");
+    expect(await press(chart, "Home")).toBe("1. 1: 2");
+    for (const [x, y] of [
+      [0, 1],
+      [1, 0],
+      [2, 0],
+    ])
+      expect(
+        modelOf(chart).inspect(
+          chart.toPixel(x!, { axis: "x" })!,
+          chart.toPixel(y!, { axis: "y" })!,
+        ),
+      ).toBeUndefined();
+  });
+
+  it("keeps contours as paths, with every component reachable even at repeated x", async () => {
+    const x = Array.from({ length: 35 }, (_, i) => i % 7);
+    const y = Array.from({ length: 35 }, (_, i) => Math.floor(i / 7));
+    const cells = table({
+      x,
+      y,
+      z: x.map((v, i) => (v === 3 && (y[i] === 1 || y[i] === 3) ? 10 : 0)),
+    });
+    const chart = await mount({
+      marks: [contour(cells, { x: "x", y: "y", color: "z", thresholds: [5] })],
+    });
+    const [s] = modelOf(chart).series();
+    expect(s!.length).toBe(2);
+    expect(s!.x[0]).toBe(s!.x[1]);
+    const clicks = heard(chart, "click");
+    chart.root.focus();
+    await press(chart, "ArrowRight");
+    await press(chart, "Enter");
+    await press(chart, "ArrowRight");
+    await press(chart, "Enter");
+    expect(clicks.map((click) => click.inspection?.points[0]?.py)).toEqual(
+      Array.from(s!.y, (v) => chart.toPixel(v, { axis: "y" })),
+    );
+    expect(modelOf(chart).markOf(s!)?.stepCell).toBeUndefined();
+  });
+
+  it.each(["histogram", "hexbin"] as const)("skips unpainted %s cells", async (kind) => {
+    const cells = table({ x: [0, 2, 0, 2], y: [2, 2, 0, 0], v: [0, 2, -1, 3] });
+    const mark =
+      kind === "histogram"
+        ? histogram(cells, { x: "x", y: "y", weight: "v", bins: [-1, 1, 3], colorType: "log" })
+        : hexbin(cells, {
+            x: "x",
+            y: "y",
+            bins: { x: 2, y: 2 },
+            extent: { x: [0, 4], y: [0, 4] },
+            aggregate: { op: "sum", field: "v" },
+            colorType: "log",
+          });
+    const chart = await mount({ marks: [mark] });
+    chart.root.focus();
+    await press(chart, "ArrowRight");
+    expect(ring(chart)?.cx).toBeCloseTo(chart.toPixel(2, { axis: "x" })!, 0);
+    expect(ring(chart)?.cy).toBeCloseTo(chart.toPixel(2, { axis: "y" })!, 0);
+    await press(chart, "ArrowDown");
+    expect(ring(chart)?.cy).toBeCloseTo(chart.toPixel(0, { axis: "y" })!, 0);
+    await press(chart, "Home");
+    expect(ring(chart)?.cy).toBeCloseTo(chart.toPixel(2, { axis: "y" })!, 0);
+    await press(chart, "End");
+    expect(ring(chart)?.cx).toBeCloseTo(chart.toPixel(2, { axis: "x" })!, 0);
+    for (const y of [0, 2])
+      expect(
+        modelOf(chart).inspect(chart.toPixel(0, { axis: "x" })!, chart.toPixel(y, { axis: "y" })!),
+      ).toBeUndefined();
+  });
+});
 
 describe("Up and Down", () => {
   // Twelve crowded, crossing lines of one table, as in the study's A1.

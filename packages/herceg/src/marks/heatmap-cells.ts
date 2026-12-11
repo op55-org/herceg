@@ -422,11 +422,13 @@ export function heldCells(
 const LOOKUPS = 32;
 
 /**
- * For marks read cell by cell (heatmaps, 2D histograms): the position in
+ * For marks read cell by cell: the position in
  * `index` of the cell `columns` to the right and `rows` up from the one at
  * `position`, as `frame` draws them, or undefined when there is none; a
  * negative position asks for the top left cell. Infinite steps jump to the
- * row's (or column's) far end. On band axes holding only some of the
+ * row's (or column's) far end; infinite steps on both axes ask for the
+ * first or last cell in reading order. A page jumps a tenth of its row's
+ * drawn cells, clamped to its ends. On band axes holding only some of the
  * chart's bands, `places` say where the index's bands are drawn. With
  * `stops`, only the cells it accepts (those drawn) are stepped to.
  */
@@ -438,6 +440,7 @@ export function stepCell(
   frame: { x: PositionScale; y: PositionScale },
   places: { x?: BandPlaces | undefined; y?: BandPlaces | undefined } = {},
   stops?: (position: number) => boolean,
+  options: { page?: boolean; staggered?: boolean } = {},
 ): number | undefined {
   const { x: xPlaces, y: yPlaces } = places;
   const xs = index.x;
@@ -458,34 +461,65 @@ export function stepCell(
   // Places in the chart's order leave cells where the index has them; a
   // panel's bands in an order of their own (the rows') are found by place.
   const [xOrdered, yOrdered] = [xPlaces?.ascending !== false, yPlaces?.ascending !== false];
-  if (position < 0) {
-    // Entering the grid: its top left cell, which places, kept in the
-    // chart's order, leave where the index has it; else the first stop in
-    // reading order, top row first, left to right.
-    const cell = xOrdered && yOrdered ? index.corner(up > 0, right < 0) : -1;
-    if (xOrdered && yOrdered && (cell < 0 || !stops || stops(cell)))
-      return cell < 0 ? undefined : cell;
-    index.forEachCell((cb, rb, k) => {
-      const [c, r] = [placeOf(xPlaces, cb), placeOf(yPlaces, rb)];
-      if (c >= 0 && r >= 0 && (!stops || stops(k))) consider(k, -up * r, right * c);
-    });
-    return best < 0 ? undefined : best;
+  if (position < 0 || (!Number.isFinite(columns) && !Number.isFinite(rows))) {
+    const last = columns === Number.POSITIVE_INFINITY && rows === Number.NEGATIVE_INFINITY;
+    const vertical = last ? -up : up;
+    const horizontal = last ? -right : right;
+    // The first or last stop in reading order: a corner of the index
+    // where places keep chart order, otherwise found by drawn place.
+    const cell = xOrdered && yOrdered ? index.corner(vertical > 0, horizontal < 0) : -1;
+    if (xOrdered && yOrdered && (cell < 0 || !stops || stops(cell))) best = cell;
+    else
+      index.forEachCell((cb, rb, k) => {
+        const [c, r] = [placeOf(xPlaces, cb), placeOf(yPlaces, rb)];
+        if (c >= 0 && r >= 0 && (!stops || stops(k))) consider(k, -vertical * r, horizontal * c);
+      });
+    if (best < 0) return undefined;
+    if (!options.page) return best;
+    position = best;
   }
   const along = columns !== 0;
   const steps = Math.abs(along ? columns : rows);
   const ahead = Math.sign(along ? columns * right : rows * up);
   const row = index.rowOf(position);
   const [column, line] = [placeOf(xPlaces, xs[row]!), placeOf(yPlaces, ys[row]!)];
+  if (options.page) {
+    const cells: number[] = [];
+    index.forEachIn(0, index.columns - 1, ys[row]!, ys[row]!, (c, _, k) => {
+      if (placeOf(xPlaces, c) >= 0 && (!stops || stops(k))) cells.push(k);
+    });
+    const place = (k: number) => placeOf(xPlaces, xs[index.rowOf(k)]!);
+    if (!xOrdered) cells.sort((a, b) => place(a) - place(b));
+    const page = Math.max(1, Math.round(cells.length / 10));
+    const at = Math.min(cells.length - 1, Math.max(0, cells.indexOf(position) + ahead * page));
+    return cells[at];
+  }
   // A step finds the next cell in its row (or column) by binary search
   // while there is one near; jumps and steps off the end scan the cells.
   if (steps !== Number.POSITIVE_INFINITY) {
     if (along) {
       const near = xOrdered ? index.beside(xs[row]!, ys[row]!, ahead > 0) : -1;
+      if (xOrdered && near < 0) return undefined;
       if (near >= 0 && (!stops || stops(near))) return near;
     } else {
       for (let j = 1; j <= LOOKUPS && line + j * ahead >= 0; j++) {
         const band = bandOf(yPlaces, line + j * ahead);
         if (band < 0) break;
+        if (options.staggered) {
+          // The closest column in this hexagon row is at the cursor's
+          // column or immediately either side, found by binary search.
+          for (const near of [
+            index.find(xs[row]!, band),
+            index.beside(xs[row]!, band, false),
+            index.beside(xs[row]!, band, true),
+          ]) {
+            if (near < 0 || (stops && !stops(near))) continue;
+            const c = placeOf(xPlaces, xs[index.rowOf(near)]!);
+            consider(near, Math.abs(c - column), right * c);
+          }
+          if (best >= 0) return best;
+          continue;
+        }
         const near = index.find(xs[row]!, band);
         if (near >= 0 && (!stops || stops(near))) return near;
       }
@@ -498,11 +532,13 @@ export function stepCell(
     const offset = (along ? c - column : r - line) * ahead;
     if (offset <= 0) return;
     const across = Math.abs(along ? r - line : c - column);
-    // The next cell in the same row (or column), else the nearest ahead in
-    // another, so no cell is out of reach; the furthest for jumps.
+    if (along && across !== 0) return;
+    // Rectangles prefer their column; staggered hexagons prefer the next
+    // row, then its nearest column. Left and Right stay in their row.
     if (steps === Number.POSITIVE_INFINITY) {
       if (across === 0) consider(k, -offset);
-    } else consider(k, across === 0 ? 0 : 1, offset, across);
+    } else if (!along && options.staggered) consider(k, offset, across, right * c);
+    else consider(k, across === 0 ? 0 : 1, offset, across);
   });
   return best < 0 ? undefined : best;
 }

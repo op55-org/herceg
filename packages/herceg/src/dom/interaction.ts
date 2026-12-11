@@ -2875,15 +2875,16 @@ export class Interaction {
     return keyboardStops(this.#host.model.inspectorOf(panel));
   }
 
-  /** For heatmaps: the cell the keyboard steps to (see `stepCell`). */
+  /** The cell the keyboard steps to (see `stepCell`). */
   #stepCell(
     panel: string,
     key: string,
     position: number,
     columns: number,
     rows: number,
+    page = false,
   ): number | undefined {
-    return stepCell(this.#host.model.inspectorOf(panel), key, position, columns, rows);
+    return stepCell(this.#host.model.inspectorOf(panel), key, position, columns, rows, page);
   }
 
   #listen() {
@@ -4158,16 +4159,22 @@ export class Interaction {
       this.#itemKey(event, start.panel);
       return;
     }
-    // Heatmaps step cell by cell, in rows and columns as drawn; Up and Down
+    // Cell marks step in rows and columns as drawn; Up and Down
     // leave the grid at its edges. Contours' regions and lines are read as points are.
     const cells = (series: Series | undefined) =>
       series !== undefined && model.markOf(series)?.stepCell !== undefined;
     let cell: number | undefined;
-    if (cells(start.series) && current >= 0) {
+    if (cells(start.series)) {
       const [columns, rows] = CELL_STEPS[event.key] ?? [0, 0];
       cell =
-        this.#stepCell(start.panel, start.series!.key, current, columns, rows) ??
-        (vertical ? undefined : current);
+        this.#stepCell(
+          start.panel,
+          start.series!.key,
+          current,
+          columns,
+          rows,
+          event.key === "PageUp" || event.key === "PageDown",
+        ) ?? (vertical || current < 0 ? undefined : current);
     }
     let panel = start.panel;
     let series = start.series;
@@ -4623,10 +4630,10 @@ const CELL_STEPS: Record<string, readonly [number, number]> = {
   ArrowRight: [1, 0],
   ArrowUp: [0, 1],
   ArrowDown: [0, -1],
-  Home: [Number.NEGATIVE_INFINITY, 0],
-  End: [Number.POSITIVE_INFINITY, 0],
-  PageUp: [0, Number.POSITIVE_INFINITY],
-  PageDown: [0, Number.NEGATIVE_INFINITY],
+  Home: [Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY],
+  End: [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY],
+  PageUp: [-1, 0],
+  PageDown: [1, 0],
 };
 
 /**
