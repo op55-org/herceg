@@ -6,7 +6,7 @@
 import { CUT_BOTTOM, CUT_LEFT, CUT_RIGHT, CUT_TOP } from "../layout/treemap.ts";
 import type { Drawing, RectGeometry, SvgElement } from "../scene/scene.ts";
 import { deviceGap } from "./device-pixels.ts";
-import { markupOf, SvgPath } from "./markup.ts";
+import { markupOf, n } from "./markup.ts";
 import { rectDrawing } from "./rect.ts";
 
 /** A treemap's rectangles: which sides of each face a gap, where its middle is, and how wide gaps are. */
@@ -33,23 +33,26 @@ export interface TileGeometry extends RectGeometry {
 export const SPLIT_RIGHT = 16;
 export const SPLIT_LEFT = 32;
 
-/** Keep subpixel tiles' dimensions when the usual tenth-pixel rounding would erase them. */
+/**
+ * A tile's path as SVG draws it, its numbers exact where the usual
+ * tenth-pixel rounding would erase a subpixel tile; its item's outline too.
+ */
+export function tilePath(x: number, y: number, w: number, h: number): string {
+  if (w > 0 && h > 0 && (Math.round(w * 10) === 0 || Math.round(h * 10) === 0))
+    return `M${x} ${y}h${w}v${h}h${-w}Z`;
+  return `M${n(x)} ${n(y)}h${n(w)}v${n(h)}h${n(-w)}Z`;
+}
+
 function tileElements(mark: RectGeometry): SvgElement[] {
-  const path = new SvgPath();
+  let d = "";
   for (let i = 0; i < mark.count; i++) {
     const at = i * 4;
-    const x = mark.rects[at]!;
-    const y = mark.rects[at + 1]!;
-    const w = mark.rects[at + 2]!;
-    const h = mark.rects[at + 3]!;
-    if (w > 0 && h > 0 && (Math.round(w * 10) === 0 || Math.round(h * 10) === 0))
-      path.d += `M${x} ${y}h${w}v${h}h${-w}Z`;
-    else path.rect(x, y, w, h);
+    d += tilePath(mark.rects[at]!, mark.rects[at + 1]!, mark.rects[at + 2]!, mark.rects[at + 3]!);
   }
   return [
     {
       tag: "path",
-      attributes: { d: path.d, fill: mark.fill, "fill-opacity": String(mark.fillOpacity) },
+      attributes: { d, fill: mark.fill, "fill-opacity": String(mark.fillOpacity) },
     },
   ];
 }

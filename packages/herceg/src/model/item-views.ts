@@ -1718,6 +1718,8 @@ export class ItemViews {
   get panels(): readonly (ItemPanel & {
     items: true;
     result: LayoutResult;
+    /** The mark's index among the chart's marks (a map's or a 3D box's first layer's). */
+    index: number;
     state: string;
     camera?: Camera | undefined;
   })[] {

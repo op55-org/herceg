@@ -574,6 +574,7 @@ export class SunburstMark implements LayoutMark {
           px: cx,
           py: cy,
           outline: outline.d,
+          ...(!center.opacity && { unpainted: true }),
         };
       }
       const [r0, r1] = radii(node);
@@ -591,6 +592,7 @@ export class SunburstMark implements LayoutMark {
         py: cy + ((r0 + r1) / 2) * Math.sin(mid),
         outline: outline.d,
         coverage: data.coverageOf(counts, node),
+        ...((fills[node] === undefined || !opacities[node]) && { unpainted: true }),
       };
     };
     // An item's geometry: its ring's radii before gaps, angles from 12 o'clock.

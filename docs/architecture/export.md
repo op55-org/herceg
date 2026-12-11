@@ -55,10 +55,31 @@ the model to a writer.
 - `tooltip: "title"` reuses `titlesOf` (`render/titles.ts`) over the
   export's scene, drawn with the tooltip writers: each target's text is
   the keyboard cursor's inspection of its item alone (`keyedPoint`'s
-  `inspectAt` with the item as anchor). Bars and points are targeted by
-  the rows their geometry records, line and area observations by circles,
-  heatmap cells by their rectangles, and layout items (pies, funnels) by
-  their outlines. Marks drawing an item in several shapes (waterfalls,
+  `inspectAt` with the item as anchor; a layout item's, `inspectItem`),
+  but a contour's without its heading, which live names the pointer's
+  place along the band or level. Bars and points are targeted by the rows
+  their geometry records, line and area observations by circles. Cells
+  (`render/cell-targets.ts`) are visited one by one, their paths written
+  only for cells within the budget, and traced as drawn, after their
+  mark's last geometry: heatmap and 2D bin rectangles (to tenths of a
+  pixel, or exact where the raster's SVG cells are), hexagons from the
+  polygons painted (each found by its center through `binAt`, in their
+  color batches' order, as neighbors' hairlines overlap), contour levels'
+  lines as stroked, and contour bands' regions, each its outer ring and
+  the holes it owns (the smallest ring around each), filled even-odd as
+  drawn, polygons' outlines with the round joins they paint. Layout items
+  (`render/layout-targets.ts`) follow the last geometry drawing them,
+  before labels, in the order they stack: slices', stages', tiles',
+  sectors', and Sankey nodes' and bands' outlines, which are their paint
+  (tree nodes not filled or filled with no opacity, `LayoutItem.unpainted`,
+  or in a color of no alpha get none; a tile's outline is the path its
+  tile paints, `tilePath` in `draw/tiles.ts`, from its box in single
+  precision; Sankey links in reading order, as live picking takes the
+  later of two, then nodes);
+  a network's nodes and links as its `LayoutResult.paints` says they
+  paint (its outlines reach past them for the pointer), links as picking
+  stacks them; a gauge's dial and bands; a radar's dots, or circles
+  around its values. Marks drawing an item in several shapes (waterfalls,
   candles, error bars, rugs, segments, 1D histograms, box, boxen, and
   violin plots) go through `itemTargets` (`render/item-targets.ts`): it
   walks each drawn-mark record's geometry in paint order, names each
@@ -71,9 +92,9 @@ the model to a writer.
   are one target after its last geometry, unless paint of another item
   between them overlaps them (a highlight's dimmed and selected parts of
   overlapping series), where each part is a target with the same title.
-  `TITLED` lists the marks titles go on and writes the refusal of others;
-  candles merged into pixel columns, GPU point clouds, and more than 5,000
-  targets are refused too. The titles code belongs to static export and
+  `TITLED` lists the marks titles go on and writes the refusal of others
+  (maps, 3D marks, and custom marks); candles merged into pixel columns,
+  GPU point clouds, and more than 5,000 targets are refused too. The titles code belongs to static export and
   adds nothing to mounted line charts.
 - `report: true` reads `model.omissions()` of the scene the export draws
   (`reportOf`, `render/export-scene.ts`). `omissions(options)`

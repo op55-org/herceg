@@ -47,6 +47,8 @@ export interface Piece {
   readonly clip?: Box;
   /** Only its stroke takes the pointer, not what it encloses (a hollow candle, a violin's outline). */
   readonly hollow?: true;
+  /** Filled by the even-odd rule, as drawn: its inner rings are holes (a contour band's region). */
+  readonly evenodd?: true;
 }
 
 /** An item's target: the pieces it takes the pointer at, and the geometry it follows. */
@@ -57,7 +59,10 @@ export interface ItemTarget {
 }
 
 /** A box in CSS pixels, as left, top, right, bottom. */
-type Box = [number, number, number, number];
+export type Box = [number, number, number, number];
+
+/** Pixels around an observation of a line or area (a value drawn without a symbol) its target reaches. */
+export const OBSERVATION = 5;
 
 /** What no box bounds (paint whose extent is not worked out): it overlaps everything. */
 const EVERYWHERE: Box = [-Infinity, -Infinity, Infinity, Infinity];
@@ -253,20 +258,14 @@ function runsOf(
       break;
     }
     case "line": {
-      const { path, strokeWidth, dash, dashOffset } = geometry as LineGeometry;
-      if (!(strokeWidth > 0)) break;
-      // Dashed as drawn (draw/line.ts), so the pointer passes through its gaps.
-      const dashes = dash?.length
-        ? ` stroke-dasharray="${dash.join(" ")}"${dashOffset ? ` stroke-dashoffset="${dashOffset}"` : ""}`
-        : "";
-      const stroke = `${outline(strokeWidth)} stroke-linejoin="round" stroke-linecap="round"${dashes}`;
+      const line = geometry as LineGeometry;
+      const { path } = line;
+      if (!(line.strokeWidth > 0)) break;
       for (let run = 0; run < path.starts.length; run++) {
         const start = path.starts[run]!;
-        const end = path.runEnd(run);
-        if (end - start < 1) continue;
-        add(start, grown(pathBox(path, start, end), strokeWidth / 2), () => [
-          { d: runPath(path, run), stroke, hollow: true },
-        ]);
+        if (path.runEnd(run) - start < 1) continue;
+        const { box, pieces } = lineRunPieces(line, run);
+        add(start, box, pieces);
       }
       break;
     }
@@ -505,6 +504,26 @@ function shapePieces(shape: PathShape): Piece[] {
   return stroke ? [{ d, stroke, hollow: true }] : [];
 }
 
+/**
+ * Run `run` of a line as stroked, written when asked for: round joins and
+ * caps, dashed as drawn (draw/line.ts), so the pointer passes through its
+ * gaps; and the box it covers.
+ */
+export function lineRunPieces(
+  line: LineGeometry,
+  run: number,
+): { pieces: () => Piece[]; box: Box } {
+  const { path, strokeWidth, dash, dashOffset } = line;
+  const dashes = dash?.length
+    ? ` stroke-dasharray="${dash.join(" ")}"${dashOffset ? ` stroke-dashoffset="${dashOffset}"` : ""}`
+    : "";
+  const stroke = `${outline(strokeWidth)} stroke-linejoin="round" stroke-linecap="round"${dashes}`;
+  return {
+    pieces: () => [{ d: runPath(path, run), stroke, hollow: true }],
+    box: grown(pathBox(path, path.starts[run]!, path.runEnd(run)), strokeWidth / 2),
+  };
+}
+
 /** Run `run` of a polyline as path data: a lone point as the dot its round caps paint (draw/line.ts). */
 function runPath(path: Polyline, run: number): string {
   const start = path.starts[run]!;
@@ -579,11 +598,13 @@ function merged(pieces: readonly Piece[]): Piece[] {
 export function targetMarkup(pieces: readonly Piece[], title: string): string {
   const titled = ` fill="none" pointer-events="all"><title>${escapeXml(title)}</title>`;
   const [only] = pieces;
+  const rule = (piece: Piece) => (piece.evenodd ? ' fill-rule="evenodd"' : "");
   if (pieces.length === 1 && !only!.clip && !only!.hollow)
-    return `<path d="${only!.d}"${only!.stroke || ' stroke-width="0"'}${titled}</path>`;
+    return `<path d="${only!.d}"${only!.stroke || ' stroke-width="0"'}${rule(only!)}${titled}</path>`;
   let inside = "";
   let cut: Box | undefined;
-  for (const { d, stroke, clip, hollow } of pieces) {
+  for (const piece of pieces) {
+    const { d, stroke, clip, hollow } = piece;
     // Pieces cut alike share a viewport, which cuts what is in it (no ids needed).
     if (clip !== cut) {
       if (cut) inside += "</svg>";
@@ -593,7 +614,7 @@ export function targetMarkup(pieces: readonly Piece[], title: string): string {
       }
       cut = clip;
     }
-    inside += `<path d="${d}"${stroke}${hollow ? ' pointer-events="stroke"' : ""}/>`;
+    inside += `<path d="${d}"${stroke}${rule(piece)}${hollow ? ' pointer-events="stroke"' : ""}/>`;
   }
   if (cut) inside += "</svg>";
   return `<g stroke-width="0"${titled}${inside}</g>`;

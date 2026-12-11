@@ -225,7 +225,8 @@ value or content, fields, formats, locale, and time zone, and no rows of
 other series at the same place; `tooltip: { heading: false }` leaves the
 heading out, and marks with `inspect: false` get no titles. A target
 takes the pointer exactly where its item paints, and what paints over an
-item on screen takes the pointer over its target too.
+item on screen takes the pointer over its target too, but for a
+highlighted Sankey link (below).
 
 | Marks | Each title goes on |
 | --- | --- |
@@ -234,18 +235,34 @@ item on screen takes the pointer over its target too.
 | Waterfalls | each step's body (`+480 · total 480`); connectors carry none |
 | Candlesticks and OHLC | each candle's strokes and body, or bar and ticks (a hollow candle's inside takes no pointer) |
 | Error bars, rugs, segments | each interval's stem and caps, each tick, each segment with its caps |
-| Histograms binning one field | each bar, or each bin's strip of a step or polygon outline |
+| Histograms | each bar, each bin's strip of a step or polygon outline, or each 2D cell |
 | Box, boxen, and violin plots | each group's box, whiskers, outliers, levels, or violin |
+| Hexbins | each hexagon with its hairline |
+| Contours | each band's region, its holes left out (the bands inside it take the pointer there), or each level's line, titled without the default heading, which live names where the pointer is along it (a `tooltip.heading` of the mark's own stays) |
+| Treemaps, sunbursts | each filled tile, where it shows between the tiles over it; each sector, without the gaps; a drilled sunburst's middle, its root |
+| Sankey diagrams | each link's band, the later of two crossing bands over the earlier, then each node over their ends |
+| Networks | each link's stroke, a directed link's arrowhead and bow with it, and each node's circle and ring over the links |
+| Gauges | the value item on its dial: the track, the value's arc, and the bands |
+| Radars | each value's dot, or without dots, a circle around each value |
 
 Annotations (rules, regions, text) and dendrograms hold no items a tooltip
-reads: they get no titles and export beside titled marks. A chart with
-another mark the tooltip reads (2D bins, hexbins, contours, treemaps,
-sunbursts, Sankey diagrams, networks, gauges, radars, maps, 3D, custom
-marks) is refused, as is one whose candles merge into pixel columns (more
+reads: they get no titles and export beside titled marks. A treemap's or
+sunburst's nodes that paint nothing (above the level its colors name,
+which are not filled, or filled with no opacity, `"none"`,
+`"transparent"`, or a color of no alpha) take no pointer in SVG, though
+the live chart reads them there. A gauge's target is what it paints of
+its dial; the live chart reads its item anywhere on its disc, its
+value's text and middle too. Live, links and nodes of Sankey diagrams
+and networks, and radar values, answer a few pixels past what they
+paint, which is easier to point at; a target takes the pointer only
+where its item paints. A chart with a map, a 3D mark, or a custom mark
+is refused, as is one whose candles merge into pixel columns (more
 candles than the plot is wide) and one needing more than 5,000 targets;
-export it without `tooltip`. A highlighted item's dimmed and selected parts
-are one target unless another item paints between them, where each part
-carries the same title.
+export it without `tooltip`. A highlighted item's dimmed and selected
+parts are one target unless another item paints between them, where
+each part carries the same title; a highlighted Sankey link is one
+target, its whole band, the bands in reading order as the live chart
+reads them, even where highlighting paints them in another order.
 
 Static SVG says how it looks in presentation attributes, without style
 elements or attributes, so it draws alike inlined into a page whose content

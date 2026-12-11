@@ -888,6 +888,7 @@
         "export.svg",
         "export.png",
         "export.items",
+        "export.titles",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -957,17 +958,6 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.titles": {
-          "error": {
-            "code": "unsupported",
-            "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (histogram) bins along both x and y; export without tooltip, or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export without tooltip: the SVG draws the mark as it is.",
-            "proofs": ["histogram-2d.export.svg"]
-          }
         }
       },
       "na": {
@@ -1014,6 +1004,7 @@
         "export.svg",
         "export.png",
         "export.items",
+        "export.titles",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -1092,17 +1083,6 @@
           "alternative": {
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
-          }
-        },
-        "export.titles": {
-          "error": {
-            "code": "unsupported",
-            "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (hexbin) is none of them; export without tooltip, or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export without tooltip: the SVG draws the mark as it is.",
-            "proofs": ["hexbin.export.svg"]
           }
         }
       },
@@ -2306,6 +2286,7 @@
         "rendering.canvas",
         "rendering.auto",
         "export.svg",
+        "export.titles",
         "export.png",
         "lifecycle.hydration",
         "selection.brush-x",
@@ -2407,17 +2388,6 @@
           "alternative": {
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
-          }
-        },
-        "export.titles": {
-          "error": {
-            "code": "unsupported",
-            "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (contour) is none of them; export without tooltip, or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export without tooltip: the SVG draws the mark as it is.",
-            "proofs": ["contour.export.svg"]
           }
         }
       },
@@ -3576,7 +3546,7 @@
           "error": {
             "code": "unsupported",
             "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (custom) is none of them; export without tooltip, or with that mark in a chart of its own"
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, and radars, and marks[0] (custom) is none of them; export without tooltip, or with that mark in a chart of its own"
           },
           "alternative": {
             "text": "Export without tooltip: the SVG draws the mark as it is.",
@@ -3869,6 +3839,7 @@
         "export.svg",
         "export.png",
         "export.items",
+        "export.titles",
         "lifecycle.hydration",
         "reading.fields",
         "integration.react",
@@ -4069,17 +4040,6 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.titles": {
-          "error": {
-            "code": "unsupported",
-            "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (treemap) is none of them; export without tooltip, or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export without tooltip: the SVG draws the mark as it is.",
-            "proofs": ["treemap.export.svg"]
-          }
         }
       },
       "na": {
@@ -4121,6 +4081,7 @@
         "export.svg",
         "export.png",
         "export.items",
+        "export.titles",
         "lifecycle.hydration",
         "reading.fields",
         "lifecycle.value-animation",
@@ -4311,17 +4272,6 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.titles": {
-          "error": {
-            "code": "unsupported",
-            "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (sunburst) is none of them; export without tooltip, or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export without tooltip: the SVG draws the mark as it is.",
-            "proofs": ["sunburst.export.svg"]
-          }
         }
       },
       "na": {
@@ -4355,6 +4305,7 @@
         "rendering.canvas",
         "rendering.auto",
         "export.svg",
+        "export.titles",
         "export.png",
         "lifecycle.hydration",
         "reading.fields",
@@ -4577,17 +4528,6 @@
           "alternative": {
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
-          }
-        },
-        "export.titles": {
-          "error": {
-            "code": "unsupported",
-            "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (gauge) is none of them; export without tooltip, or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export without tooltip: the SVG draws the mark as it is.",
-            "proofs": ["gauge.export.svg"]
           }
         }
       },
@@ -4872,6 +4812,7 @@
         "rendering.canvas",
         "rendering.auto",
         "export.svg",
+        "export.titles",
         "export.png",
         "lifecycle.hydration",
         "reading.fields",
@@ -5116,17 +5057,6 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.titles": {
-          "error": {
-            "code": "unsupported",
-            "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (radar) is none of them; export without tooltip, or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export without tooltip: the SVG draws the mark as it is.",
-            "proofs": ["radar.export.svg"]
-          }
         }
       },
       "na": {
@@ -5166,6 +5096,7 @@
         "export.svg",
         "export.png",
         "export.items",
+        "export.titles",
         "lifecycle.hydration",
         "reading.fields",
         "integration.react",
@@ -5365,17 +5296,6 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
-        },
-        "export.titles": {
-          "error": {
-            "code": "unsupported",
-            "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (sankey) is none of them; export without tooltip, or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export without tooltip: the SVG draws the mark as it is.",
-            "proofs": ["sankey.export.svg"]
-          }
         }
       },
       "na": {
@@ -5422,6 +5342,7 @@
         "export.svg",
         "export.png",
         "export.items",
+        "export.titles",
         "lifecycle.hydration",
         "selection.lasso",
         "lifecycle.view-animation",
@@ -5600,17 +5521,6 @@
           "alternative": {
             "text": "Hover a node or a link: the tooltip names it.",
             "proofs": ["graph.reading.nearest"]
-          }
-        },
-        "export.titles": {
-          "error": {
-            "code": "unsupported",
-            "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (graph) is none of them; export without tooltip, or with that mark in a chart of its own"
-          },
-          "alternative": {
-            "text": "Export without tooltip: the SVG draws the mark as it is.",
-            "proofs": ["graph.export.svg"]
           }
         }
       },
@@ -5826,7 +5736,7 @@
           "error": {
             "code": "unsupported",
             "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (geoshape) is none of them; export without tooltip, or with that mark in a chart of its own"
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, and radars, and marks[0] (geoshape) is none of them; export without tooltip, or with that mark in a chart of its own"
           },
           "alternative": {
             "text": "Export without tooltip: the SVG draws the mark as it is.",
@@ -6048,7 +5958,7 @@
           "error": {
             "code": "unsupported",
             "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (geopoint) is none of them; export without tooltip, or with that mark in a chart of its own"
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, and radars, and marks[0] (geopoint) is none of them; export without tooltip, or with that mark in a chart of its own"
           },
           "alternative": {
             "text": "Export without tooltip: the SVG draws the mark as it is.",
@@ -6329,7 +6239,7 @@
           "error": {
             "code": "unsupported",
             "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (point3d) is none of them; export without tooltip, or with that mark in a chart of its own"
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, and radars, and marks[0] (point3d) is none of them; export without tooltip, or with that mark in a chart of its own"
           },
           "alternative": {
             "text": "Export without tooltip: the SVG draws the mark as it is.",
@@ -6621,7 +6531,7 @@
           "error": {
             "code": "unsupported",
             "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (line3d) is none of them; export without tooltip, or with that mark in a chart of its own"
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, and radars, and marks[0] (line3d) is none of them; export without tooltip, or with that mark in a chart of its own"
           },
           "alternative": {
             "text": "Export without tooltip: the SVG draws the mark as it is.",
@@ -6901,7 +6811,7 @@
           "error": {
             "code": "unsupported",
             "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (surface) is none of them; export without tooltip, or with that mark in a chart of its own"
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, and radars, and marks[0] (surface) is none of them; export without tooltip, or with that mark in a chart of its own"
           },
           "alternative": {
             "text": "Export without tooltip: the SVG draws the mark as it is.",

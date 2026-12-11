@@ -12,15 +12,23 @@ import { bar } from "../../src/marks/bar.ts";
 import { boxen } from "../../src/marks/boxen.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
 import { candlestick } from "../../src/marks/candlestick.ts";
+import { contour } from "../../src/marks/contour.ts";
 import { errorbar } from "../../src/marks/errorbar.ts";
 import { funnel } from "../../src/marks/funnel.ts";
+import { gauge } from "../../src/marks/gauge.ts";
+import { graph } from "../../src/marks/graph.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
+import { hexbin } from "../../src/marks/hexbin.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
+import { radar } from "../../src/marks/radar.ts";
 import { rug } from "../../src/marks/rug.ts";
+import { sankey } from "../../src/marks/sankey.ts";
 import { segment } from "../../src/marks/segment.ts";
 import { placeAt, rowOf } from "../../src/marks/series.ts";
+import { sunburst } from "../../src/marks/sunburst.ts";
+import { treemap } from "../../src/marks/treemap.ts";
 import { violin } from "../../src/marks/violin.ts";
 import { waterfall } from "../../src/marks/waterfall.ts";
 import type { Inspection } from "../../src/model/inspect.ts";
@@ -527,5 +535,339 @@ describe("titles in static SVG, in a page", () => {
       expect(taken, name).toBeGreaterThan(100);
       expect(differ, name).toBe(0);
     }
+  });
+});
+
+describe("titles on layout marks and cells, in a page", () => {
+  const sales = table({
+    region: ["N", "N", "S", "S"],
+    country: ["a", "b", "c", "d"],
+    revenue: [1, 2, 3, 4],
+  });
+  const tree = { path: ["region", "country"], value: "revenue" } as const;
+  const flows = table({ from: ["A", "A", "B"], to: ["B", "C", "C"], v: [3, 1, 2] });
+  const links = table({ a: ["x", "y", "x", "z"], b: ["y", "z", "z", "x"] });
+  const scores = table({
+    skill: ["s", "p", "r", "s", "p", "r"],
+    score: [1, 2, 3, 3, 2, 1],
+    player: ["a", "a", "a", "b", "b", "b"],
+  });
+  const spokes = { category: "skill", value: "score", series: "player" } as const;
+  const points = table({ x: [1, 2, 2, 3, 7, 8], y: [1, 1, 2, 3, 8, 9] });
+  /** Distances from (4, 4) on a 9 by 9 grid: rings of contours around its middle. */
+  const field = (() => {
+    const [x, y, v]: [number[], number[], number[]] = [[], [], []];
+    for (let i = 0; i < 9; i++)
+      for (let j = 0; j < 9; j++) {
+        x.push(i);
+        y.push(j);
+        v.push(Math.hypot(i - 4, j - 4));
+      }
+    return table({ x, y, v });
+  })();
+  const levels = { x: "x", y: "y", color: "v", thresholds: [1, 2, 3] } as const;
+  const dial = () =>
+    gauge(table({ cpu: [42] }), { value: "cpu", bands: [{ to: 70 }, { to: 100 }] });
+
+  /** What the chart's tooltip shows: its heading, then each line's label and value. */
+  const tooltipText = () => {
+    const box = [...chart!.root.querySelectorAll<HTMLElement>('div[aria-hidden="true"]')].find(
+      (div) => div.style.display === "block",
+    );
+    if (!box || box.children.length < 2) return undefined;
+    const [heading, ...lines] = [...box.children];
+    return [
+      heading!.textContent,
+      lines
+        .map((line) => {
+          const [, label, value] = [...line.children];
+          return `${label!.textContent}: ${value!.textContent}`;
+        })
+        .join(", "),
+    ].join("\n");
+  };
+
+  it.each([
+    ["treemap", treemap(sales, tree)],
+    ["sunburst", sunburst(sales, tree)],
+    ["sankey", sankey(flows, { source: "from", target: "to", value: "v" })],
+    ["graph", graph(links, { source: "a", target: "b", directed: true })],
+    ["gauge", dial()],
+    ["radar", radar(scores, spokes)],
+  ] as const)("%s titles match the keyboard's live tooltip of each item", async (_name, mark) => {
+    chart = createChart(host, { locale: "en-US", timeZone: "UTC", legend: false, marks: [mark] });
+    await chart.ready;
+    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+    const svg = new DOMParser().parseFromString(
+      renderToSVG(chart, { tooltip: "title" }),
+      "image/svg+xml",
+    );
+    const titles = [...svg.querySelectorAll('[pointer-events="all"] > title')].map(
+      (title) => title.textContent!,
+    );
+    expect(titles.length).toBeGreaterThan(0);
+    chart.root.focus();
+    // The keyboard reads every item once, in its own order (titles follow
+    // the order items stack in): its tooltip says what that item's title does.
+    const read: string[] = [];
+    for (let i = 0; i < titles.length; i++) {
+      key(chart, "ArrowRight");
+      await expect
+        .poll(() => (tooltipText() === read.at(-1) ? undefined : tooltipText()), { timeout: 5000 })
+        .toBeDefined();
+      read.push(tooltipText()!);
+    }
+    expect(read.sort()).toEqual([...titles].sort());
+  });
+
+  it.each([
+    ["2D histogram", histogram(points, { x: "x", y: "y", bins: 3 })],
+    ["hexbin", hexbin(points, { x: "x", y: "y" })],
+    ["contour lines", contour(field, levels)],
+    ["contour bands", contour(field, { ...levels, variant: "bands" })],
+  ] as const)("%s titles match the live tooltip at each cell", async (name, mark) => {
+    chart = createChart(host, {
+      locale: "en-US",
+      timeZone: "UTC",
+      legend: false,
+      inspection: { mode: "nearest" },
+      marks: [mark],
+    });
+    await chart.ready;
+    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+    const svg = new DOMParser().parseFromString(
+      renderToSVG(chart, { tooltip: "title" }),
+      "image/svg+xml",
+    );
+    const titles = [...svg.querySelectorAll('[pointer-events="all"] > title')].map(
+      (title) => title.textContent!,
+    );
+    // Each cell read alone, at its own point, as the pointer there reads it;
+    // a contour's but for its heading, which says where the pointer is.
+    const placed = !name.startsWith("contour");
+    const model = modelOf(chart);
+    const inspector = model.inspectorOf(model.panels()[0]!.key)!;
+    const root = chart.root.getBoundingClientRect();
+    const read: string[] = [];
+    let last: string | undefined;
+    for (const s of inspector.marks[0]!.visible)
+      for (let k = 0; k < s.length; k++) {
+        const reading = inspector.inspectAt(
+          "x",
+          placeAt(s, "x", rowOf(s, k)),
+          [s],
+          undefined,
+          s,
+          k,
+        );
+        const at = reading.points[0];
+        if (!at) continue;
+        const hover = () =>
+          chart!.root.dispatchEvent(
+            new PointerEvent("pointermove", {
+              bubbles: true,
+              clientX: root.left + at.px,
+              clientY: root.top + at.py,
+            }),
+          );
+        const before = last;
+        // Move again until the tooltip shows: on a slow runner its controller attaches later.
+        await expect
+          .poll(
+            () => {
+              hover();
+              const text = tooltipText();
+              return text === before ? undefined : text;
+            },
+            { timeout: 5000 },
+          )
+          .toBeDefined();
+        last = tooltipText()!;
+        read.push(placed ? last : last.split("\n").slice(1).join("\n"));
+      }
+    expect(read.sort()).toEqual([...titles].sort());
+  });
+
+  contractTest(
+    "svg.titles.layouts.reach",
+    () => {
+      // Each item's target takes the pointer exactly where it paints: tiles
+      // and sectors without the gaps between them, Sankey bands and nodes, a
+      // network's strokes, arrowheads, and rings, a gauge's dial and bands,
+      // hexagons with their hairlines, contour bands with their holes, and
+      // level lines.
+      const marks = {
+        treemap: treemap(sales, { ...tree, labels: false }),
+        sunburst: sunburst(sales, { ...tree, labels: false }),
+        sankey: sankey(flows, { source: "from", target: "to", value: "v", labels: false }),
+        graph: graph(links, { source: "a", target: "b", directed: true, labels: false }),
+        gauge: dial(),
+        hexbin: hexbin(points, { x: "x", y: "y" }),
+        lines: contour(field, levels),
+        bands: contour(field, { ...levels, variant: "bands" }),
+      };
+      for (const [name, mark] of Object.entries(marks)) {
+        const { taken, differ } = reach(mark, { x: { show: false, grid: false } });
+        expect(taken, name).toBeGreaterThan(20);
+        expect(differ, name).toBe(0);
+      }
+    },
+    undefined,
+    // Every pixel of eight plots is read: Firefox takes over 15 s on a loaded machine.
+    60000,
+  );
+
+  contractTest("svg.titles.layouts.pixels", () => {
+    const at = (svg: SVGSVGElement, selector: string) =>
+      [...svg.querySelectorAll<SVGGraphicsElement>('[pointer-events="all"]')].find((target) =>
+        target.querySelector(":scope > title")!.textContent!.includes(selector),
+      )!;
+    // A treemap's region shows between its tiles: there, its title; on a tile, the tile's.
+    const tiles = titledSvg([treemap(sales, { ...tree, labels: false })]);
+    const boxes = tiles.model.items!.result()!.items!();
+    const south = boxes.find(({ label }) => label === "S")!.box;
+    const inner = boxes.filter(({ parent }) => parent === boxes.find((b) => b.label === "S")!.key);
+    // Half a pixel clear of every tile, in the gap between them.
+    const under = (x: number, y: number) =>
+      inner.some(
+        ({ box }) =>
+          x >= box.x - 0.5 &&
+          x <= box.x + box.width + 0.5 &&
+          y >= box.y - 0.5 &&
+          y <= box.y + box.height + 0.5,
+      );
+    let gap: [number, number] | undefined;
+    for (let x = Math.ceil(south.x) + 0.5; x < south.x + south.width && !gap; x++)
+      for (let y = Math.ceil(south.y) + 0.5; y < south.y + south.height && !gap; y++)
+        if (!under(x, y)) gap = [x, y];
+    expect(gap).toBeDefined();
+    expect(tiles.titleAt(...gap!)).toBe("revenue\nS: 7 (70%)");
+    for (const { label, box } of inner)
+      expect(tiles.titleAt(box.x + box.width / 2, box.y + box.height / 2)).toMatch(
+        new RegExp(`^revenue\\n${label}: `),
+      );
+    // A drilled sunburst's middle is its root; between two sectors, nothing.
+    const ring = titledSvg([sunburst(sales, { ...tree, labels: false })], {}, (model) => {
+      model.scene(estimateText);
+      model.items!.setDrillRoot(["S"]);
+    });
+    const [middle, first, second] = ring.model.items!.result()!.items!();
+    const { cx, cy, innerRadius, outerRadius, endAngle } = first!.sector!;
+    expect(ring.titleAt(cx, cy)).toBe(`revenue\n${middle!.label}: 7`);
+    const along = (angle: number) => {
+      const r = (innerRadius + outerRadius) / 2;
+      return [cx + r * Math.sin(angle), cy - r * Math.cos(angle)] as const;
+    };
+    expect(ring.titleAt(...along(endAngle))).toBeUndefined();
+    expect(ring.titleAt(...along(endAngle - 0.2))).toMatch(
+      new RegExp(`^revenue\\n${first!.label}: `),
+    );
+    expect(ring.titleAt(...along(endAngle + 0.2))).toMatch(
+      new RegExp(`^revenue\\n${second!.label}: `),
+    );
+    // Crossing Sankey bands: where two hold a pixel, the later link, as the
+    // live pointer picks it; elsewhere, each its own.
+    const crossing = table({
+      from: ["A", "A", "B", "B"],
+      to: ["C", "D", "C", "D"],
+      v: [1, 5, 5, 1],
+    });
+    const diagram = titledSvg([
+      sankey(crossing, { source: "from", target: "to", value: "v", labels: false }),
+    ]);
+    const bands = [
+      ...diagram.svg.querySelectorAll<SVGPathElement>('path[pointer-events="all"]'),
+    ].filter((path) => path.textContent!.includes("→"));
+    expect(bands).toHaveLength(4);
+    const { plot } = diagram.model.items!.panels[0]!;
+    let shared = 0;
+    for (let x = plot.x + 0.5; x < plot.x + plot.width; x += 4)
+      for (let y = plot.y + 0.5; y < plot.y + plot.height; y += 2) {
+        const pixel = diagram.svg.createSVGPoint();
+        [pixel.x, pixel.y] = [x, y];
+        const holding = bands.filter((band) => band.isPointInFill(pixel));
+        if (holding.length < 2) continue;
+        shared++;
+        const live = diagram.model.items!.inspect(x, y)!;
+        const title = diagram.titleAt(x, y)!;
+        expect(title).toBe(holding.at(-1)!.textContent);
+        expect(title.split("\n")[1]).toBe(`${live.points[0]!.label}: ${live.points[0]!.text}`);
+      }
+    expect(shared).toBeGreaterThan(0);
+    // A directed link's arrowhead is its link's, beside it nothing.
+    const network = titledSvg([
+      graph(table({ a: ["x"], b: ["y"] }), { source: "a", target: "b", directed: true }),
+    ]);
+    const arrow = at(network.svg, "x → y").querySelector("path")!.getAttribute("d")!;
+    // Its last segment, from its tip to a wing.
+    const [tx, ty, wx, wy] = [...arrow.matchAll(/M([\d.]+) ([\d.]+)L([\d.]+) ([\d.]+)/g)]
+      .at(-1)!
+      .slice(1)
+      .map(Number) as [number, number, number, number];
+    const [dx, dy] = [wx - tx, wy - ty];
+    const length = Math.hypot(dx, dy);
+    const [ox, oy] = [tx + dx * 0.6, ty + dy * 0.6];
+    expect(network.titleAt(ox, oy)).toMatch(/\nx → y: /);
+    // Past the wing's end, away from the link, nothing.
+    const past = (length + 4) / length;
+    expect(network.titleAt(tx + dx * past, ty + dy * past)).toBeUndefined();
+    // A contour band's hole is the band inside it, or nothing in the middle.
+    const bands2 = titledSvg([contour(field, { ...levels, variant: "bands" })], {
+      y: { show: false, grid: false },
+    });
+    const { frame } = bands2.model.inspectorOf("")!.marks[0]!;
+    const px = (x: number, y: number) => [frame.x.map(x), frame.y.map(y)] as const;
+    expect(bands2.titleAt(...px(4, 4))).toBeUndefined();
+    expect(bands2.titleAt(...px(4, 5.5))).toBe("v: 1 – 2");
+    expect(bands2.titleAt(...px(4, 6.5))).toBe("v: 2 – 3");
+    // A hexagon to its edge, its hairline included; past it, nothing.
+    const two = titledSvg([hexbin(table({ x: [1, 9], y: [1, 9] }), { x: "x", y: "y" })]);
+    const hexagon = two.svg.querySelector<SVGPathElement>('path[pointer-events="all"]')!;
+    const [corner, center] = (() => {
+      const [x, y] = hexagon
+        .getAttribute("d")!
+        .match(/M([\d.]+) ([\d.]+)/)!
+        .slice(1)
+        .map(Number);
+      const box = hexagon.getBBox();
+      return [
+        [x!, y!],
+        [box.x + box.width / 2, box.y + box.height / 2],
+      ];
+    })();
+    const toward = (by: number) => {
+      const [dx, dy] = [center![0]! - corner![0]!, center![1]! - corner![1]!];
+      const d = Math.hypot(dx, dy);
+      return [corner![0]! + (dx / d) * by, corner![1]! + (dy / d) * by] as const;
+    };
+    const own = hexagon.querySelector("title")!.textContent;
+    expect(two.titleAt(...toward(1))).toBe(own);
+    expect(two.titleAt(...toward(-2))).toBeUndefined();
+    // A 2D bin's cell, and none where no row is.
+    const bins = titledSvg([histogram(points, { x: "x", y: "y", bins: 3 })], {
+      y: { show: false, grid: false },
+    });
+    const cells = bins.model.inspectorOf("")!.marks[0]!.frame;
+    expect(bins.titleAt(cells.x.map(1), cells.y.map(2.5))?.split("\n")[1]).toBe(
+      "x 0 – 2, y 0 – 5: 1",
+    );
+    expect(bins.titleAt(cells.x.map(5), cells.y.map(2.5))).toBeUndefined();
+    // A radar's dot, and none at a hidden series' dot.
+    const shown = titledSvg([radar(scores, spokes)], {}, (model) => {
+      model.scene(estimateText);
+      model.hidden.add(model.legendEntries().find(({ label }) => label === "b")!.key);
+    });
+    const [, , , ...rest] = [...shown.svg.querySelectorAll('[pointer-events="all"]')];
+    expect(rest).toEqual([]);
+    const dot = shown.svg.querySelector<SVGPathElement>('path[pointer-events="all"]')!.getBBox();
+    expect(shown.titleAt(dot.x + dot.width / 2, dot.y + dot.height / 2)).toBe(
+      "score\na: s: 1 (of 0 to 3)",
+    );
+    // A gauge's track past its value is its item's; its middle is not.
+    const meter = titledSvg([dial()]);
+    const target = meter.svg.querySelector<SVGPathElement>('path[pointer-events="all"]')!;
+    const { x, y, width } = target.getBBox();
+    expect(meter.titleAt(x + width / 2, y + 4)).toBe("cpu\ncpu: 42 of 0 to 100");
+    expect(meter.titleAt(x + width / 2, y + width / 2)).toBeUndefined();
   });
 });

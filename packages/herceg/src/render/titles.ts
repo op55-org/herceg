@@ -17,7 +17,6 @@ import type { MeasureText } from "../layout/text.ts";
 import type { CandlestickMark } from "../marks/candlestick.ts";
 import type { DrawnMark } from "../marks/drawn.ts";
 import { partReader } from "../marks/drawn-parts.ts";
-import type { HeatmapMark } from "../marks/heatmap.ts";
 import type { Mark } from "../marks/mark.ts";
 import { placeAt, rowOf, type Series, visibleRange } from "../marks/series.ts";
 import { tooltipWriters } from "../marks/tooltip-writers.ts";
@@ -34,20 +33,20 @@ import {
 } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { ThemeEnvironment } from "../theme.ts";
+import { cellTargets } from "./cell-targets.ts";
 import {
   barPieces,
   glyphPieces,
   itemTargets,
+  OBSERVATION,
   type Piece,
   paintOrder,
   targetMarkup,
 } from "./item-targets.ts";
+import { layoutTargets } from "./layout-targets.ts";
 
 /** Targets written with titles by default, at most. */
 const BUDGET = 5000;
-
-/** Pixels around an observation of a line or area its target reaches. */
-const TARGET = 5;
 
 /**
  * The marks native titles go on, by type, as refusals name them: those
@@ -67,10 +66,18 @@ export const TITLED: ReadonlyMap<string, string> = /* @__PURE__ */ new Map([
   ["errorbar", "error bars"],
   ["rug", "rugs"],
   ["segment", "segments"],
-  ["histogram", "1D histograms"],
+  ["histogram", "histograms"],
   ["boxplot", "box plots"],
   ["boxen", "boxen plots"],
   ["violin", "violins"],
+  ["hexbin", "hexbins"],
+  ["contour", "contours"],
+  ["treemap", "treemaps"],
+  ["sunburst", "sunbursts"],
+  ["sankey", "Sankey diagrams"],
+  ["graph", "networks"],
+  ["gauge", "gauges"],
+  ["radar", "radars"],
 ]);
 
 /** Marks of no items, which titles leave as they are: annotations, and dendrograms, which no tooltip reads. */
@@ -101,12 +108,9 @@ const SHAPED: ReadonlySet<string> = /* @__PURE__ */ new Set([
 export function untitled(mark: Mark, index: number): string | undefined {
   const { type } = mark.spec;
   if (UNTITLED.has(type)) return undefined;
+  if (TITLED.has(type)) return undefined;
   const nouns = [...TITLED.values()];
   const list = `${nouns.slice(0, -1).join(", ")}, and ${nouns.at(-1)}`;
-  // A histogram binning both x and y reads its cells.
-  if (type === "histogram" && mark.tooltip === "cell")
-    return `"title" goes on ${list}, and marks[${index}] (histogram) bins along both x and y`;
-  if (TITLED.has(type)) return undefined;
   return `"title" goes on ${list}, and marks[${index}] (${type}) is none of them`;
 }
 
@@ -152,6 +156,15 @@ export function titlesOf(
   const markup = (element: string, attributes: string, title: string, inside = "") =>
     `<${element}${attributes} fill="none" pointer-events="all"><title>${escapeXml(title)}</title>${inside}</${element}>`;
   const chart = { x: 0, y: 0, width: scene.width, height: scene.height };
+  const marks = model.config.marks as readonly Mark[];
+  /** The index among the chart's marks of the mark `drawn` records. */
+  const indexOf = ({ mark }: DrawnMark) =>
+    typeof mark === "number" ? mark : marks.findIndex(({ spec }) => spec.id === mark);
+  /** What `mark` drew in panel `panel`. */
+  const recordOf = (mark: Mark, panel: string) =>
+    model
+      .drawnMarks()
+      .find((drawn) => !drawn.layout && drawn.panel === panel && marks[indexOf(drawn)] === mark);
   const { tooltip } = model.config;
   const headed = !(typeof tooltip === "object" && tooltip.heading === false);
   for (const panel of scene.panels) {
@@ -159,8 +172,8 @@ export function titlesOf(
     if (!inspector) continue;
     const owners = new Map<string, Owner>();
     for (const { mark, visible, frame } of inspector.marks) {
-      // Marks of shapes of their own are titled from their records, below.
-      if (SHAPED.has(mark.spec.type)) continue;
+      // Marks of shapes of their own, and cells, are titled from their records, below.
+      if (SHAPED.has(mark.spec.type) || mark.tooltip === "cell") continue;
       const axis = mark.tooltip === "y" ? "y" : "x";
       const lit = mark.table && frame.highlighted?.(mark.table);
       for (const s of visible) owners.set(s.key, { s, axis, domain: frame[axis].domain, lit });
@@ -236,59 +249,43 @@ export function titlesOf(
         counted(1);
         out[owner.lit?.[rowOf(owner.s, k)] ?? 0] += markup(
           "circle",
-          ` cx="${n(at.px)}" cy="${n(at.py)}" r="${TARGET}"`,
+          ` cx="${n(at.px)}" cy="${n(at.py)}" r="${OBSERVATION}"`,
           titleOf(point, headed),
         );
       }
       after.set(last, (after.get(last) ?? "") + out[0]);
       after.set(lit, (after.get(lit) ?? "") + out[1]);
     }
-    // Cells have exact bounds even when their drawing is one raster image.
-    // Visit the cell index once, reading the same combined series as the tooltip.
+    // Cells have exact shapes even when their drawing is one raster image:
+    // each read as the tooltip reads it (a heatmap's combined series), its
+    // mark's after its last geometry, as cells do not overlap. A contour's
+    // tooltip is headed by wherever the pointer is along it, which no one
+    // title can say: its title says what every reading of it shares.
     for (const { mark, visible, frame } of inspector.marks) {
-      if (mark.spec.type !== "heatmap") continue;
-      const heatmap = mark as HeatmapMark;
-      for (const s of visible) {
-        const owner = owners.get(s.key)!;
-        const last = lastOf.get(owner) ?? lastLit.get(owner);
-        if (!last) continue;
-        const box = clipOf(last) === "plot" ? panel.plot : chart;
-        const across = heatmap.resolve(s, "x", frame.x);
-        const down = heatmap.resolve(s, "y", frame.y);
-        const cells = heatmap.cellsOf(s, across, down);
-        let out = "";
-        cells.index.forEachCell((c, r, k) => {
-          if (!heatmap.drawsCell(cells, k)) return;
-          const [a, b] = heatmap.edges(across, frame.x, c);
-          const [p, q] = heatmap.edges(down, frame.y, r);
-          const [x0, x1, y0, y1] = [Math.min(a, b), Math.max(a, b), Math.min(p, q), Math.max(p, q)];
+      if (mark.tooltip !== "cell") continue;
+      const geometry = recordOf(mark, panel.key)?.geometry ?? [];
+      const last = geometry.at(-1);
+      if (!last) continue;
+      const box = clipOf(last) === "plot" ? panel.plot : chart;
+      const placed = mark.spec.type !== "contour";
+      let out = "";
+      for (const s of visible)
+        cellTargets(mark, s, frame, geometry, ({ position, pieces, box: [x0, y0, x1, y1] }) => {
           if (!(x1 > box.x && x0 < box.x + box.width && y1 > box.y && y0 < box.y + box.height))
             return;
-          const point = titleAt(owner, k);
+          const point = inspectAlone(inspector, s, "x", position);
           if (!point.points.length) return;
           counted(1);
-          out += markup(
-            "path",
-            ` d="M${n(x0)} ${n(y0)}H${n(x1)}V${n(y1)}H${n(x0)}Z" stroke-width="0"`,
-            titleOf(point, headed),
-          );
+          out += targetMarkup(pieces(), titleOf(point, headed, placed));
         });
-        after.set(last, (after.get(last) ?? "") + out);
-      }
+      after.set(last, (after.get(last) ?? "") + out);
     }
   }
   // Marks drawing items of several shapes: each item's, read through the
   // parts picking reads, titled as the keyboard reads it alone.
   const reader = partReader({ rowOf, placeAt });
-  const marks = model.config.marks as readonly Mark[];
   for (const drawn of model.drawnMarks()) {
-    const mark = drawn.layout
-      ? undefined
-      : marks[
-          typeof drawn.mark === "number"
-            ? drawn.mark
-            : marks.findIndex(({ spec }) => spec.id === drawn.mark)
-        ];
+    const mark = drawn.layout ? undefined : marks[indexOf(drawn)];
     if (!mark || !SHAPED.has(mark.spec.type)) continue;
     const inspector = model.inspectorOf(drawn.panel);
     const entry = inspector?.marks.find((one) => one.mark === mark);
@@ -318,17 +315,18 @@ export function titlesOf(
       after.set(geometry, (after.get(geometry) ?? "") + targetMarkup(pieces, text));
     }
   }
-  // Layout items already expose both the outline and the tooltip inspection.
-  // Keep their targets with their data geometry, before any decorations over it.
-  for (const { key, result } of model.items?.panels ?? []) {
-    const last = result.geometry.findLast((g) => g.kind === "arc" || g.kind === "rect");
+  // Layout marks' items, read as their tooltips read them, after the
+  // geometry drawing them, before their labels.
+  for (const { key, result, index } of model.items?.panels ?? []) {
+    const type = marks[index]?.spec.type;
+    const { after: last, targets } = layoutTargets(type ?? "", result);
     if (!last) continue;
     let out = "";
-    for (const item of result.items?.() ?? []) {
+    for (const { item, pieces } of targets) {
       const point = model.inspectItem(item.key, key);
-      if (point?.axis !== "item" || !point.outline) continue;
+      if (point?.axis !== "item") continue;
       counted(1);
-      out += markup("path", ` d="${point.outline}" stroke-width="0"`, titleOf(point, headed));
+      out += targetMarkup(pieces, titleOf(point, headed));
     }
     after.set(last, (after.get(last) ?? "") + out);
   }
@@ -397,13 +395,14 @@ function positionsOf(s: Series, wanted: ReadonlySet<number>): Map<number, number
  * (its name and value, or its content) and its fields. The heading is the
  * tooltip's (`headingOf` in dom/tooltip.ts, not imported: exports would
  * share a chunk with the interaction controller for it): a point shown
- * alone is headed by its mark's heading where it has one.
+ * alone is headed by its mark's heading where it has one, else by its
+ * place, unless that is not the item's (`placed` false).
  */
-function titleOf(inspection: Inspection, headed: boolean): string {
+function titleOf(inspection: Inspection, headed: boolean, placed = true): string {
   const { points } = inspection;
   const heading = points.length === 1 && points[0]!.heading;
   return [
-    ...(headed ? [heading ? textOf(heading) : inspection.label] : []),
+    ...(headed && (heading || placed) ? [heading ? textOf(heading) : inspection.label] : []),
     ...points.map(({ label, text, content, fields = [] }) =>
       [
         content ? textOf(content) : `${label}: ${text}`,

@@ -138,12 +138,16 @@ release may change.
   activate.".
 - SVG `tooltip: "title"` (Python `to_svg(tooltip="title")`) titles the
   items of waterfalls, candlesticks and OHLC bars, error bars, rugs,
-  segments, histograms binning one field (bars, steps, and polygons), and
-  box, boxen, and violin plots, each on the shape it paints, with the
-  text the keyboard's tooltip shows for that item alone. Dendrograms
-  export beside titled marks without titles of their own. The refusal of
-  other marks lists the marks titles go on, and candles merged into pixel
-  columns are refused.
+  segments, histograms (bars, steps, polygons, and 2D cells), box, boxen,
+  and violin plots, hexbins, contour bands and levels, treemaps,
+  sunbursts (a drilled one's middle too), Sankey diagrams' and networks'
+  nodes and links (a directed link's arrowhead with it), gauges, and
+  radars, each on the shape it paints, with the text the tooltip shows
+  for that item alone (a contour's without the heading that follows the
+  pointer). Dendrograms export beside titled marks without
+  titles of their own. Maps, 3D marks, and custom marks are refused, with
+  a refusal listing the marks titles go on, and so are candles merged
+  into pixel columns.
 
 ## 0.1.0
 

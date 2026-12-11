@@ -234,6 +234,24 @@ export interface LayoutItem {
   layer?: number;
   /** What a store channel's selection holds of the rows behind the item, while a binding highlights it. */
   coverage?: InspectedCoverage | undefined;
+  /**
+   * Not painted, though the pointer reads it: a tree's node above the
+   * level its colors name, or one filled with no opacity. SVG titles give
+   * it no target (render/layout-targets.ts).
+   */
+  unpainted?: true;
+}
+
+/**
+ * What an item paints (`LayoutResult.paints`): path data, filled, or only
+ * stroked, and the width of its stroke (its ring's, for a filled shape).
+ */
+export interface ItemPaint {
+  /** Its place in reading order. */
+  readonly index: number;
+  readonly d: string;
+  readonly filled: boolean;
+  readonly width: number;
 }
 
 /**
@@ -323,6 +341,13 @@ export interface LayoutResult {
    * exports' items read it (render/items.ts).
    */
   itemBounds?(index: number): { kind: "node" | "link"; box: Rect } | undefined;
+  /**
+   * For marks whose outlines reach past what their items paint (a
+   * network's, wider to be easy to point at): what each item paints, in
+   * the order picking stacks them, the later over the earlier. SVG titles
+   * take the pointer there (render/titles.ts).
+   */
+  paints?(): Iterable<ItemPaint>;
   /**
    * A sentence or two describing what was drawn, for screen readers; what
    * the mark left out, the chart says after it (`omissions`).
