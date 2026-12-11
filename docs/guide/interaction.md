@@ -402,11 +402,13 @@ hg.Chart(daily).line(x="time", y="p99", tooltip=hg.Tooltip(fields=["requests"]))
   says, under the entry's own `label` and `format`; without one, numbers
   are written as the chart's other numbers, times as the x axis writes
   them, missing values as "–". A format of the wrong kind for its field
-  (a number format for a time field) is refused. Marks whose points are rows take fields (lines, areas, bars,
-  points, rugs, error bars, candlesticks, heatmaps, map regions and points,
-  3D points, lines, and surfaces, radars, gauges, custom marks with
-  series); pies, funnels, trees, and Sankey links show them for items of
-  one row. Histograms, box plots, boxen, violins, and contours refuse
+  (a number format for a time field) is refused. Marks whose points are
+  rows take fields and `content`: lines, areas, bars, points, rugs,
+  segments, error bars, candlesticks, waterfalls, heatmaps (calendar
+  heatmaps too), map regions and points, 3D points, lines, and surfaces,
+  radars, gauges, and custom marks with series. Pies and donuts, funnels,
+  treemaps, sunbursts, and Sankey links show fields for items of one row.
+  Histograms, hexbins, box plots, boxen, violins, and contours refuse
   fields; networks take none. A Python helper's `tooltip` is its chart's,
   with fields for its one mark.
 - **`renderTooltip`** text is shown as text, never parsed as markup. It is
@@ -455,7 +457,8 @@ chart.line(x="time", y="value", series="series", tooltip=hg.Tooltip(content=row)
   is the point (a pie slice or tree node of several rows), a field part
   writes "–", but the fields naming it (a slice's category, a node's
   path) write its name. Marks whose points summarize rows (histograms,
-  box plots, boxen, violins, contours) refuse `tooltip`, so `content` too.
+  hexbins, box plots, boxen, violins, contours) refuse `tooltip`, so
+  `content` too.
 - **Checks.** Parts are typed by the mark's table: a field it lacks is a
   compile error, and in JavaScript `line tooltip.content[0].field: no
   field "temperature"; the table has "time", "series", "value"`. A
