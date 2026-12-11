@@ -12,6 +12,11 @@ release may change.
 
 ## Unreleased
 
+- Time axes preserve years below 100 and historic zone offsets, including
+  changes within a quarter hour, and keep calendar ticks finite near
+  JavaScript's date limits. Calendar heatmaps and line continuity keep early
+  years too.
+
 - Remote grid queries group times by calendar buckets and numbers by bins:
   `group.by` takes `{ field, unit }` (`"year"` to `"minute"`) and
   `{ field, bin: { step, origin } }` beside field names, and queries take

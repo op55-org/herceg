@@ -1,3 +1,4 @@
+import { utcDate } from "../data/utc-date.ts";
 import { fromWall, type TimeZone, toWall, zoneOffset } from "../format/zone.ts";
 import type { Weekday } from "../spec/spec.ts";
 import { LinearScale, type PositionScale } from "./scale.ts";
@@ -124,6 +125,8 @@ export function chooseInterval(span: number, count: number, finest?: TimeUnit): 
 
 /** Floors a wall time to the start of its interval, weeks starting on `weekStart`. */
 function floorWall(wall: number, interval: TimeInterval, weekStart: Weekday): number {
+  if (interval.unit === "quarter")
+    interval = { ...interval, unit: "month", step: 3 * interval.step };
   const { unit, step } = interval;
   if (unit === "millisecond" || unit === "second" || unit === "minute" || unit === "hour") {
     const size = UNIT_MS[unit] * step;
@@ -134,13 +137,6 @@ function floorWall(wall: number, interval: TimeInterval, weekStart: Weekday): nu
     }
     return Math.floor(wall / size) * size;
   }
-  const date = new Date(wall);
-  const year = date.getUTCFullYear();
-  const month = date.getUTCMonth();
-  if (unit === "day") {
-    const dayOfMonth = date.getUTCDate();
-    return Date.UTC(year, month, dayOfMonth - ((dayOfMonth - 1) % step));
-  }
   if (unit === "week") {
     // Steps of weeks count from one week start, so they stay where they
     // are as a view pans.
@@ -148,30 +144,45 @@ function floorWall(wall: number, interval: TimeInterval, weekStart: Weekday): nu
     const size = step * WEEK;
     return origin + Math.floor((wall - origin) / size) * size;
   }
-  if (unit === "month") return Date.UTC(year, month - (month % step), 1);
-  return Date.UTC(year - (year % step), 0, 1);
+  // Calendar floors before Date's first day use its first representable midnight.
+  if (wall < -8.64e15) return -8.64e15;
+  const date = new Date(Math.min(wall, 8.64e15));
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth();
+  let floor: number;
+  if (unit === "day") {
+    const dayOfMonth = date.getUTCDate();
+    floor = utcDate(year, month, dayOfMonth - ((dayOfMonth - 1) % step));
+  } else if (unit === "month") floor = utcDate(year, month - (month % step), 1);
+  else floor = utcDate(year - (year % step), 0, 1);
+  return Number.isNaN(floor) ? -8.64e15 : floor;
 }
 
 function addWall(wall: number, interval: TimeInterval): number {
+  if (interval.unit === "quarter")
+    interval = { ...interval, unit: "month", step: 3 * interval.step };
   const { unit, step } = interval;
   const date = new Date(wall);
+  let next: number;
   switch (unit) {
-    case "day":
+    case "day": {
       // Day steps start again each month, as floorWall and explicit
       // `every: "N days"` do: a short final step reaches the next first.
-      return Math.min(
-        wall + step * DAY,
-        Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1),
-      );
+      const month = utcDate(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+      return Math.min(wall + step * DAY, Number.isNaN(month) ? Infinity : month);
+    }
     case "week":
-      return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 7 * step);
+      return wall + 7 * step * DAY;
     case "month":
-      return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + step, 1);
+      next = utcDate(date.getUTCFullYear(), date.getUTCMonth() + step, 1);
+      break;
     case "year":
-      return Date.UTC(date.getUTCFullYear() + step, 0, 1);
+      next = utcDate(date.getUTCFullYear() + step, 0, 1);
+      break;
     default:
       return wall + UNIT_MS[unit] * step;
   }
+  return Number.isNaN(next) ? Infinity : next;
 }
 
 const SUB_DAY: readonly TimeUnit[] = ["millisecond", "second", "minute", "hour"];
@@ -261,7 +272,11 @@ function calendarTicks(
 ): number[] {
   const ticks: number[] = [];
   const first = floorWall(toWall(zone, lo), interval, weekStart);
-  for (let wall = first, i = 0; i < 10_000; wall = addWall(wall, interval), i++) {
+  for (
+    let wall = first, i = 0;
+    Number.isFinite(wall) && i < 10_000;
+    wall = addWall(wall, interval), i++
+  ) {
     const t = fromWall(zone, wall);
     if (t > hi) break;
     if (t >= lo && !(t <= (ticks[ticks.length - 1] ?? -Infinity))) ticks.push(t);
@@ -351,13 +366,13 @@ export function niceTimeDomain(
   const lo = fromWall(zone, floorWall(toWall(zone, start), interval, weekStart));
   let hiWall = floorWall(toWall(zone, stop), interval, weekStart);
   if (fromWall(zone, hiWall) < stop) hiWall = addWall(hiWall, interval);
-  let hi = fromWall(zone, hiWall);
+  let hi = Number.isFinite(hiWall) ? fromWall(zone, hiWall) : 8.64e15;
   // In a repeated hour (DST ending), a wall time names its earlier instant,
   // so a wall boundary may still fall before `stop`. Intervals shorter than
   // a day are fixed lengths of time: step in absolute time instead.
   const size = UNIT_MS[interval.unit] * interval.step;
   if (hi < stop && size < DAY) hi += Math.ceil((stop - hi) / size) * size;
-  return [lo, Math.max(hi, stop)];
+  return [Math.max(-8.64e15, Math.min(lo, start)), Math.min(8.64e15, Math.max(hi, stop))];
 }
 
 /**

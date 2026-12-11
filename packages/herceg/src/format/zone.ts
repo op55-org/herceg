@@ -1,6 +1,6 @@
 // Time zone arithmetic. Times are epoch milliseconds; "wall" times are the
 // same calendar fields expressed as if they were UTC, which lets calendar math
-// use Date.UTC regardless of the zone.
+// use UTC calendar arithmetic regardless of the zone.
 
 import { intlOffset } from "../data/zone-offset.ts";
 
@@ -8,22 +8,24 @@ import { intlOffset } from "../data/zone-offset.ts";
 export type TimeZone = string;
 
 const QUARTER_HOUR = 900_000;
-const offsets = new Map<string, number>();
+const offsets = new Map<string, number | null>();
 
 /** Offset of `zone` from UTC at time `t`, in milliseconds. */
 export function zoneOffset(zone: TimeZone, t: number): number {
   if (zone === "UTC") return 0;
   if (zone === "local") return -new Date(t).getTimezoneOffset() * 60_000;
-  // Offset changes happen on quarter-hour boundaries, so one lookup per
-  // quarter hour is exact. Tick generation asks for many nearby instants.
+  // Cache quarters without transitions; historic changes can fall within
+  // one. Tick generation and formatting ask for many nearby instants.
   const key = `${zone}|${Math.floor(t / QUARTER_HOUR)}`;
   let offset = offsets.get(key);
   if (offset === undefined) {
-    offset = intlOffset(zone, Math.floor(t / QUARTER_HOUR) * QUARTER_HOUR);
+    const start = Math.floor(t / QUARTER_HOUR) * QUARTER_HOUR;
+    const first = intlOffset(zone, start);
+    offset = first === intlOffset(zone, start + QUARTER_HOUR - 1000) ? first : null;
     if (offsets.size > 10_000) offsets.clear();
     offsets.set(key, offset);
   }
-  return offset;
+  return offset ?? intlOffset(zone, t);
 }
 
 export function toWall(zone: TimeZone, t: number): number {

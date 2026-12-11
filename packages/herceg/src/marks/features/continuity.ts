@@ -357,7 +357,7 @@ export class Topology {
    * quarters from January.
    */
   #span(t: number): [number, number] {
-    const { toWall, fromWall } = this.#kit;
+    const { toWall, fromWall, utcDate } = this.#kit;
     const zone = this.#zone;
     const wall = toWall(zone, t);
     let start: number;
@@ -383,8 +383,8 @@ export class Topology {
         // Months in each span: a month's, a quarter's, or a year's.
         const months = this.#unit === "month" ? 1 : this.#unit === "quarter" ? 3 : 12;
         const month = date.getUTCMonth() - (date.getUTCMonth() % months);
-        start = Date.UTC(year, month, 1);
-        next = Date.UTC(year, month + months, 1);
+        start = utcDate(year, month, 1);
+        next = utcDate(year, month + months, 1);
       }
     }
     return [fromWall(zone, start), fromWall(zone, next)];

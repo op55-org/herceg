@@ -3,6 +3,7 @@
 // spec validation (spec/validate.ts), which checks them without loading
 // what resolves them.
 
+import { utcDate } from "../data/utc-date.ts";
 import type { Weekday } from "../spec/spec.ts";
 
 const MINUTE = 60_000;
@@ -38,9 +39,7 @@ function clock(value: unknown, path: string, end: boolean): number {
 function date(value: unknown, path: string): number {
   const match = typeof value === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(value) : null;
   const [year, month, day] = [Number(match?.[1]), Number(match?.[2]), Number(match?.[3])];
-  // setUTCFullYear, unlike Date.UTC, does not read years 0 to 99 as 1900 to 1999.
-  const check = new Date(0);
-  check.setUTCFullYear(year, month - 1, day);
+  const check = new Date(utcDate(year, month - 1, day));
   // Dates roll over (February 30 is March 2); a real date reads back the same.
   const real =
     check.getUTCFullYear() === year &&

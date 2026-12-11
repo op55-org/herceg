@@ -6,6 +6,7 @@
 // charts that use none of it carry none of it.
 
 import { origins } from "../data/origin.ts";
+import { utcDate } from "../data/utc-date.ts";
 import { markupOf, n } from "../draw/markup.ts";
 import { textItemMarkup } from "../draw/text.ts";
 import {
@@ -130,6 +131,7 @@ export const GUIDE_KIT = {
   wholeFirst,
   toWall,
   fromWall,
+  utcDate,
   chooseInterval,
   timeTicks,
   weekOrigin,

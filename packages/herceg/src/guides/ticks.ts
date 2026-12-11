@@ -579,6 +579,7 @@ function calendarTicks(
   weekStart: Weekday,
   shift: number,
 ): number[] {
+  const { utcDate } = kit;
   // A quarter is three months; steps of them start again each year.
   if (unit === "quarter") {
     unit = "month";
@@ -608,7 +609,7 @@ function calendarTicks(
     return date.getUTCFullYear() - (date.getUTCMonth() < shift ? 1 : 0);
   };
   if (unit === "year") {
-    const year = (y: number) => new Date(0).setUTCFullYear(y, shift, 1);
+    const year = (y: number) => utcDate(y, shift, 1);
     const from = yearOf(first);
     for (let y = Math.floor(from / step) * step; year(y) <= last; y += step) add(year(y));
     return out;
@@ -618,8 +619,8 @@ function calendarTicks(
   const parent = PARENT[unit]!;
   const startOf = (wall: number, by: number) => {
     const date = new Date(wall);
-    if (parent === "month") return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + by, 1);
-    if (parent === "year") return new Date(0).setUTCFullYear(yearOf(wall) + by, shift, 1);
+    if (parent === "month") return utcDate(date.getUTCFullYear(), date.getUTCMonth() + by, 1);
+    if (parent === "year") return utcDate(yearOf(wall) + by, shift, 1);
     const size = UNIT_MS[parent];
     return (Math.floor(wall / size) + by) * size;
   };
@@ -628,7 +629,7 @@ function calendarTicks(
     for (let k = 0; ; k += step) {
       const wall =
         parent === "year"
-          ? Date.UTC(new Date(start).getUTCFullYear(), shift + k, 1)
+          ? utcDate(new Date(start).getUTCFullYear(), shift + k, 1)
           : start + k * UNIT_MS[unit];
       if (wall >= end) break;
       add(wall);
