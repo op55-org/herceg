@@ -12,6 +12,10 @@ release may change.
 
 ## Unreleased
 
+- Automatic shares in pies, donuts, treemaps, sunbursts, funnels, filled
+  stacks, and contour grid diagnostics add only enough decimals to avoid
+  writing a nonzero share as 0% or any other share as 100%; explicit user
+  formats keep their precision.
 - Every leaf a treemap or sunburst admits is drawn, however small: gaps
   and padding give way to it, within its parent and off its siblings, so
   it is pickable and listed in item reports. Thin sectors and rings keep

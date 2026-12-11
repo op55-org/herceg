@@ -19,6 +19,7 @@ import { lineDrawing } from "../draw/line.ts";
 import { polygonsDrawing } from "../draw/polygons.ts";
 import type { ShownField } from "../fields/chart.ts";
 import { formatNumber } from "../format/format.ts";
+import { shareFormatter } from "../format/share.ts";
 import type { LegendPart } from "../model/legend.ts";
 import { CONTOUR_NAMES } from "../options/names.ts";
 import { made, refuseUnknown } from "../options/refuse.ts";
@@ -1025,7 +1026,7 @@ export function gridOf(
   const refuse = (given: number) => {
     if (given < points * FILLED)
       throw new RangeError(
-        `contour: the rows give values at ${given} (${Math.round((given / points) * 1000) / 10}%) of the ${nx} by ${ys.length} grid points of their x and y values; contours need a value at (nearly) every x with every y, as fromMatrix holds them; for scattered points, use a 2D histogram or a density estimate`,
+        `contour: the rows give values at ${given} (${shareFormatter("en-US")(given / points)}) of the ${nx} by ${ys.length} grid points of their x and y values; contours need a value at (nearly) every x with every y, as fromMatrix holds them; for scattered points, use a 2D histogram or a density estimate`,
       );
   };
   // Rows with values bound the grid points with them: too few are refused

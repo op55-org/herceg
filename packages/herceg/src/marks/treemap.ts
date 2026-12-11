@@ -4,7 +4,8 @@ import { labelsDrawing, textDrawing } from "../draw/labels.ts";
 import { n } from "../draw/markup.ts";
 import { SPLIT_LEFT, SPLIT_RIGHT, type TileGeometry, tileDrawing } from "../draw/tiles.ts";
 import type { ItemText } from "../fields/chart.ts";
-import { formatNumber, numberFormatter } from "../format/format.ts";
+import { formatNumber } from "../format/format.ts";
+import { shareFormatter } from "../format/share.ts";
 import { labelFor } from "../layout/text.ts";
 import { CUT_LEFT, CUT_RIGHT, layoutTreemap } from "../layout/treemap.ts";
 import type { CompiledFeatures } from "../model/features.ts";
@@ -447,7 +448,7 @@ export class TreemapMark implements LayoutMark {
         ),
       );
 
-    const percent = numberFormatter({ style: "percent", maximumFractionDigits: 1 }, locale);
+    const percent = shareFormatter(locale);
     const total = shown[0]!;
     const rootKey = root > 0 ? data.keyOf(frame.id, view, 0) : undefined;
     // A node's path, as the fields' displays write it (`written`); keys read `view`.

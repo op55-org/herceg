@@ -98,6 +98,18 @@ const fields: FieldDisplays = {
 };
 
 describe("pie slices through the displays", () => {
+  it("keeps explicit percent precision for values while writing shares at both ends", () => {
+    const data = table({ name: ["Large", "Small"], value: [0.99996, 0.00004] });
+    const { model } = build({
+      marks: [pie(data, { category: "name", value: "value" })],
+      fields: { value: { format: { style: "percent", maximumFractionDigits: 1 } } },
+    });
+    expect(items(model).map((item) => item.points[0]!.text)).toEqual([
+      "100% (99.996%)",
+      "0% (0.004%)",
+    ]);
+  });
+
   const slices = () => pie(sales(), { category: "region", value: "revenue" });
 
   it("name slices, sum them in the value's format, and keep their keys raw", () => {

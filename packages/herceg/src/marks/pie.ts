@@ -11,7 +11,8 @@ import {
 import { textDrawing } from "../draw/labels.ts";
 import { segmentDrawing } from "../draw/segments.ts";
 import type { ItemText } from "../fields/chart.ts";
-import { formatNumber, numberFormatter } from "../format/format.ts";
+import { formatNumber } from "../format/format.ts";
+import { shareFormatter } from "../format/share.ts";
 import { ELBOW, placePieLabels, RUN } from "../layout/pie-labels.ts";
 import { fitText, oneLineText } from "../layout/text.ts";
 import type { CompiledFeatures } from "../model/features.ts";
@@ -449,7 +450,7 @@ export class PieMark implements LayoutMark {
       };
     let listed: ItemInfo[] | undefined;
 
-    const percent = numberFormatter({ style: "percent", maximumFractionDigits: 1 }, locale);
+    const percent = shareFormatter(locale);
     const middle = (r0 + r) / 2 || r * 0.6;
     const items: LayoutItem[] = [];
     const itemOf = (i: number): LayoutItem => {

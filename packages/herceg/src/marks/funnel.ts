@@ -10,7 +10,8 @@ import { n } from "../draw/markup.ts";
 import { rectDrawing } from "../draw/rect.ts";
 import { shapesDrawing } from "../draw/shapes.ts";
 import type { ItemText } from "../fields/chart.ts";
-import { formatNumber, numberFormatter } from "../format/format.ts";
+import { formatNumber } from "../format/format.ts";
+import { shareFormatter } from "../format/share.ts";
 import { fitText, isEllipsis, oneLineText } from "../layout/text.ts";
 import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
@@ -472,7 +473,7 @@ export class FunnelMark implements LayoutMark {
       ),
     );
 
-    const percent = numberFormatter({ style: "percent", maximumFractionDigits: 1 }, locale);
+    const percent = shareFormatter(locale);
     const first = stages[0]?.value ?? 0;
     if (labeled)
       geometry.push(...this.#labels(stages, box, nameRoom, colors, frame, percent, amount));

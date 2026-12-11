@@ -206,6 +206,14 @@ describe("contours", () => {
     expect(describeChart(model)).toContain("height 2 – 5: 1 region, x from");
   });
 
+  it("writes a nonzero grid coverage share when refusing very sparse rows", () => {
+    const coordinates = Float64Array.from({ length: 10_000 }, (_, i) => i);
+    const data = table({ x: coordinates, y: coordinates, z: coordinates });
+    expect(() => build({ marks: [contour(data, { x: "x", y: "y", color: "z" })] })).toThrow(
+      "the rows give values at 10000 (0.01%) of the 10000 by 10000 grid points",
+    );
+  });
+
   it("leave holes where grid points have no value, and refuse rows that are not a grid", () => {
     const { x, y, z } = cone();
     z[10 * 21 + 10] = Number.NaN;

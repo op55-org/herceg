@@ -142,6 +142,40 @@ describe("funnel", () => {
     expect(beside.coords[0]).toBeGreaterThan(x! + w!);
   });
 
+  it("writes small nonzero shares in titles, labels, and the summary", () => {
+    const stages = table({
+      stage: ["Visited", "Signed up", "Paid"],
+      users: new Float64Array([100_000, 400, 30]),
+    });
+    const mark = funnel(stages, { id: "f", category: "stage", value: "users" });
+    const svg = renderToSVG(
+      { marks: [mark], width: 480, height: 300, locale: "en-US" },
+      { tooltip: "title" },
+    );
+    expect(svg).toContain("Signed up: 400, 0.4% of the first stage</title>");
+    expect(svg).toContain("Paid: 30, 0.03% of the first stage, 7.5% of the previous</title>");
+    expect(svg).toContain(">400 · 0.4%</text>");
+    expect(svg).toContain(">30 · 0.03%</text>");
+    expect(build({ marks: [mark] }).model.layoutSummary()).toBe(
+      "Funnel of users by stage: 3 stages from 100,000 (Visited) to 30 (Paid), 0.03% of the first.",
+    );
+  });
+
+  it("keeps a stage short of the first from reading as the whole", () => {
+    const stages = table({ stage: ["Visited", "Paid"], users: [100_000, 99_996] });
+    const svg = renderToSVG(
+      {
+        marks: [funnel(stages, { category: "stage", value: "users" })],
+        width: 480,
+        height: 300,
+        locale: "en-US",
+      },
+      { tooltip: "title" },
+    );
+    expect(svg).toContain("Paid: 99,996, 99.996% of the first stage</title>");
+    expect(svg).toContain(">99,996 · 99.996%</text>");
+  });
+
   it("shortens long names, falls back to shares, and drops labels without room", () => {
     const long = table({
       stage: ["Visited the landing page", "Signed up", "Activated the trial account"],
