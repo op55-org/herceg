@@ -36,6 +36,7 @@ import type { AxisType } from "../model/axis.ts";
 import { Bindings } from "../model/bindings.ts";
 import { GUIDE_KIT } from "../model/guides.ts";
 import { panelInteraction } from "../model/panel-interaction.ts";
+import { closest } from "../options/closest.ts";
 import { checkBreaks } from "../scale/break-rules.ts";
 import { VERSION } from "../version.ts";
 import { MARK_CHANNELS } from "./channels.ts";
@@ -162,10 +163,15 @@ type AllKeys<T> = T extends unknown ? keyof T : never;
  */
 type ChecksOf<T> = Record<AllKeys<T>, Check>;
 
-/** A property no check knows, with the properties its object may have. */
+/**
+ * A property no check knows, with the properties its object may have:
+ * its path, and its key, which with the path says where the object holding
+ * it is where keys hold dots (a scale's name).
+ */
 export interface UnknownProperty {
   path: string;
   known: readonly string[];
+  key: string;
 }
 
 /** The properties no check knows, collected while `checkSpec` runs. */
@@ -390,6 +396,7 @@ function properties(
       unknownPaths?.push({
         path: inSpec(`${path}.${key}`)!,
         known: [...Object.keys(checks), ...others],
+        key,
       });
   }
   for (const [key, check] of Object.entries(checks)) {
@@ -925,7 +932,7 @@ function format(type: unknown): Check {
       ...(type !== "time" ? NUMBER_OPTIONS : []),
     ];
     for (const key of keys)
-      if (!known.includes(key)) unknownPaths?.push({ path: inSpec(`${path}.${key}`)!, known });
+      if (!known.includes(key)) unknownPaths?.push({ path: inSpec(`${path}.${key}`)!, known, key });
   };
 }
 
@@ -4570,38 +4577,6 @@ export function unknownError(unknown: readonly UnknownProperty[]): string {
         : 'remove it, or load with { unknown: "warn" } or "ignore"';
   const more = rest.length > 0 ? ` (also unknown: ${rest.map(describeUnknown).join(", ")})` : "";
   return `${first!.path}: not a property of herceg's spec format; ${fix}${more}`;
-}
-
-/** The known name a misspelling most likely means: one or two edits away, or the same but for case. */
-function closest(name: string, known: readonly string[]): string | undefined {
-  let best: string | undefined;
-  let distance = name.length < 4 ? 1 : 2;
-  for (const candidate of known) {
-    if (candidate.toLowerCase() === name.toLowerCase()) return candidate;
-    const d = edits(name, candidate, distance);
-    if (d <= distance && (best === undefined || d < distance)) {
-      best = candidate;
-      distance = d;
-    }
-  }
-  return best;
-}
-
-/** Levenshtein distance between `a` and `b`, or more than `limit` once it surely is. */
-function edits(a: string, b: string, limit: number): number {
-  if (Math.abs(a.length - b.length) > limit) return limit + 1;
-  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j++)
-      next[j] = Math.min(
-        row[j]! + 1,
-        next[j - 1]! + 1,
-        row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1),
-      );
-    row = next;
-  }
-  return row[b.length]!;
 }
 
 /** Refuse panel rows' order where a waterfall's position axis is known. */

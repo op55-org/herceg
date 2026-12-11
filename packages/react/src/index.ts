@@ -1,7 +1,7 @@
 // React components for herceg charts.
 
 export { Anchor, type AnchorProps } from "./anchor.tsx";
-export { Chart, type ChartProps } from "./chart.tsx";
+export { Chart, type ChartProps, type HostAttributes } from "./chart.tsx";
 export {
   Area,
   Bar,

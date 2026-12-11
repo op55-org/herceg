@@ -10,6 +10,7 @@ import type { Fonts } from "./fonts/registry.ts";
 import { type Fail, type RasterSource, rasterize } from "./image/raster.ts";
 import { describeChart } from "./model/describe.ts";
 import type { OmissionReport } from "./model/omissions.ts";
+import { checkChart } from "./options/check.ts";
 import { canvasRasterUrl } from "./render/canvas.ts";
 import { checkCoverage } from "./render/coverage.ts";
 import {
@@ -140,7 +141,7 @@ export function renderToImage(
           underOf(where, scene, plan, page, (color) => CSS.supports("color", color)),
         );
         return { where, fail, svg, plan, under, faces: fonts?.faces };
-      });
+      }, checkChart);
     } else {
       document = globalThis.document;
       if (!document)

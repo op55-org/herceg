@@ -20,6 +20,8 @@ import type { MarkFeatures } from "../model/features.ts";
 import { asksFeatures, type RowPaint } from "../model/features.ts";
 import type { LegendPart } from "../model/legend.ts";
 import { type Nearest, TIE } from "../model/nearest.ts";
+import { BAR_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import { alphaOf } from "../scale/alpha.ts";
 import { contrastingText } from "../scale/color.ts";
 import { LinearScale, LogScale, type PositionScale } from "../scale/scale.ts";
@@ -2540,6 +2542,7 @@ export function bar<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: BarOptions<S>,
 ): TableMark<Frozen<BarSpec>, S> {
+  refuseUnknown("bar", options, BAR_NAMES);
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   // Lists of fields are copied; a field or a coordinate is kept as given.
@@ -2588,9 +2591,13 @@ export function bar<S extends Schema>(
   } as BarSpec;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new BarMark(
-    spec,
-    table as unknown as Table,
-    view as RowView | undefined,
-  ) as unknown as TableMark<Frozen<BarSpec>, S>;
+  return made(
+    new BarMark(
+      spec,
+      table as unknown as Table,
+      view as RowView | undefined,
+    ) as unknown as TableMark<Frozen<BarSpec>, S>,
+    "bar",
+    options,
+  );
 }

@@ -16,6 +16,8 @@ import type { Breaks } from "../lod/m4.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendPart } from "../model/legend.ts";
 import type { Tally } from "../model/omissions.ts";
+import { HEATMAP_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import {
   checkColorField,
   checkColorScale,
@@ -1908,6 +1910,7 @@ export function heatmap<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: HeatmapOptions<S>,
 ): TableMark<Frozen<HeatmapSpec>, S> {
+  refuseUnknown("heatmap", options, HEATMAP_NAMES);
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const shared = definedFields(options, [
@@ -1960,11 +1963,15 @@ export function heatmap<S extends Schema>(
   if (options.sampling) spec.sampling = { ...options.sampling };
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new HeatmapMark(
-    spec,
-    table as unknown as Table,
-    view as RowView | undefined,
-  ) as unknown as TableMark<Frozen<HeatmapSpec>, S>;
+  return made(
+    new HeatmapMark(
+      spec,
+      table as unknown as Table,
+      view as RowView | undefined,
+    ) as unknown as TableMark<Frozen<HeatmapSpec>, S>,
+    "heatmap",
+    options,
+  );
 }
 
 /** What its lookup reads of this module (see marks/lookups.ts). */

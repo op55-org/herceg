@@ -27,6 +27,8 @@ import { formatNumber } from "../format/format.ts";
 import type { TimeZone } from "../format/zone.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { Tally } from "../model/omissions.ts";
+import { HISTOGRAM_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { chooseInterval, niceTimeDomain, timeTicks } from "../scale/time.ts";
 import {
@@ -1660,10 +1662,12 @@ export function histogram<S extends Schema>(
 ): TableMark<Frozen<HistogramSpec>, S> {
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
-  if (options.x !== undefined && options.y !== undefined) {
-    // Options the spec leaves out are refused rather than dropped.
-    const problem = histogramFormError(options as unknown as Record<string, unknown>);
-    if (problem) throw new TypeError(problem);
+  const both = options.x !== undefined && options.y !== undefined;
+  // Options of bars a 2D histogram does not take are refused with what to do instead.
+  const problem = both && histogramFormError(options as unknown as Record<string, unknown>);
+  if (problem) throw new TypeError(problem);
+  refuseUnknown("histogram", options, HISTOGRAM_NAMES);
+  if (both) {
     const spec = {
       type: "histogram",
       ...definedFields(options as Histogram2DOptions<S>, [
@@ -1693,11 +1697,15 @@ export function histogram<S extends Schema>(
     if (colors) spec.colors = [...colors];
     if (colorDomain) spec.colorDomain = [...colorDomain];
     if (table.name !== undefined) spec.data = table.name;
-    return new Histogram2DMark(
-      spec,
-      table as unknown as Table,
-      view as RowView | undefined,
-    ) as unknown as TableMark<Frozen<HistogramSpec>, S>;
+    return made(
+      new Histogram2DMark(
+        spec,
+        table as unknown as Table,
+        view as RowView | undefined,
+      ) as unknown as TableMark<Frozen<HistogramSpec>, S>,
+      "histogram",
+      options,
+    );
   }
   const spec = {
     type: "histogram",
@@ -1735,9 +1743,13 @@ export function histogram<S extends Schema>(
   } as unknown as Histogram1DSpec;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new HistogramMark(
-    spec,
-    table as unknown as Table,
-    view as RowView | undefined,
-  ) as unknown as TableMark<Frozen<HistogramSpec>, S>;
+  return made(
+    new HistogramMark(
+      spec,
+      table as unknown as Table,
+      view as RowView | undefined,
+    ) as unknown as TableMark<Frozen<HistogramSpec>, S>,
+    "histogram",
+    options,
+  );
 }

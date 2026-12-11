@@ -21,6 +21,8 @@ import type {
 } from "../data/table.ts";
 import { n } from "../draw/markup.ts";
 import { shapesDrawing } from "../draw/shapes.ts";
+import { CUSTOM_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import type {
   CustomRedraw,
   Geometry,
@@ -1369,10 +1371,15 @@ export function custom<S extends Schema>(
   const view = data && isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S> | undefined);
   const options = (second ?? first) as CustomDataOptions<S>;
+  refuseUnknown("custom", options, CUSTOM_NAMES);
   // Field names were checked against S above; marks work on the erased schema.
-  return new CustomShapeMark(
-    table as unknown as Table | undefined,
-    options as unknown as CustomDataOptions<Schema>,
-    view as unknown as RowView | undefined,
+  return made(
+    new CustomShapeMark(
+      table as unknown as Table | undefined,
+      options as unknown as CustomDataOptions<Schema>,
+      view as unknown as RowView | undefined,
+    ),
+    "custom",
+    options,
   );
 }

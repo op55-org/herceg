@@ -18,6 +18,8 @@ import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
+import { SUNBURST_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import { contrastingText } from "../scale/color.ts";
 import type {
   Geometry,
@@ -968,6 +970,7 @@ export function sunburst<S extends Schema>(
   table: Table<S>,
   options: SunburstOptions<S>,
 ): TableMark<Frozen<SunburstSpec>, S> {
+  refuseUnknown("sunburst", options, SUNBURST_NAMES);
   const { path } = options;
   // Every option is kept, so the mark refuses a tree named both ways.
   const spec = {
@@ -994,8 +997,12 @@ export function sunburst<S extends Schema>(
     ...(path !== undefined && { path: [...path] }),
   } as unknown as SunburstSpec;
   if (table.name !== undefined) spec.data = table.name;
-  return new SunburstMark(spec, table as unknown as Table) as unknown as TableMark<
-    Frozen<SunburstSpec>,
-    S
-  >;
+  return made(
+    new SunburstMark(spec, table as unknown as Table) as unknown as TableMark<
+      Frozen<SunburstSpec>,
+      S
+    >,
+    "sunburst",
+    options,
+  );
 }

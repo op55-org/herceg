@@ -44,6 +44,11 @@ for supported marks and the 5,000-target limit.
 - **Props are options.** `<Chart>` takes every chart option as a prop;
   removing a prop restores its default. Unchanged options and marks leave
   the chart alone, so inline objects are fine.
+- **Other props are its element's attributes**: `className`, `style`,
+  `id`, `role`, `tabIndex`, `aria-*`, `data-*`, and DOM listeners
+  (`onDoubleClick`); `hostAttrs` sets any other. A prop that is neither
+  is refused, with the option likely meant (`y2: no such chart option;
+  did you mean "yRight"?`).
 - **Marks read `data`.** Each mark element takes its table as `data`, so
   TypeScript checks field names against its columns.
 - **Live data.** Keep the table outside render (`useMemo`, a ref, module

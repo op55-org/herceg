@@ -11,6 +11,8 @@ import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
+import { TREEMAP_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import { contrastingText, overColor } from "../scale/color.ts";
 import type { Geometry, LabelsGeometry, TextGeometry, TextItem } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
@@ -721,6 +723,7 @@ export function treemap<S extends Schema>(
   table: Table<S>,
   options: TreemapOptions<S>,
 ): TableMark<Frozen<TreemapSpec>, S> {
+  refuseUnknown("treemap", options, TREEMAP_NAMES);
   const { path } = options;
   // Every option is kept, so the mark refuses a tree named both ways.
   const spec = {
@@ -746,8 +749,12 @@ export function treemap<S extends Schema>(
     ...(path !== undefined && { path: [...path] }),
   } as unknown as TreemapSpec;
   if (table.name !== undefined) spec.data = table.name;
-  return new TreemapMark(spec, table as unknown as Table) as unknown as TableMark<
-    Frozen<TreemapSpec>,
-    S
-  >;
+  return made(
+    new TreemapMark(spec, table as unknown as Table) as unknown as TableMark<
+      Frozen<TreemapSpec>,
+      S
+    >,
+    "treemap",
+    options,
+  );
 }

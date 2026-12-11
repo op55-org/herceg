@@ -12,6 +12,34 @@ release may change.
 
 ## Unreleased
 
+- Every TypeScript function that takes options (marks, `axis`, `legend`,
+  `colorbar`, `createChart`, `update`, `renderToSVG` and the other static
+  exports, with their settings) refuses options it does not take, when
+  given as `undefined` too, with the name likely meant, instead of
+  ignoring them:
+  `line strokeWidht: no such option; did you mean "strokeWidth"?`. Names
+  are refused at once; what options hold, at any depth (but settings
+  given as `undefined`), by the chart they are given to: static exports
+  at once, a mounted chart once its full
+  check of options loads after its first frame, reported as its other
+  errors (`onError`, in its place, `ready`), and at once from then on. A
+  refused `update` keeps the chart as it was. The lists are written from
+  the functions' types (`npm run option-keys`). What to do: fix or remove
+  the options named; a mark given `where` that draws the rows of its data
+  says to pass a filtered row view instead.
+- Destroying a chart rejects `ready` with an `AbortError` (`DOMException`)
+  if it is still waiting for code to load or a first frame to draw,
+  without an "error" event or `onError`.
+- The React, Vue, and Svelte `<Chart>` refuse props that are neither
+  chart options nor attributes of the chart's element (`class`, `style`,
+  `id`, `role`, `tabindex`, `aria-*`, `data-*`, listeners); the new
+  `hostAttrs` prop sets any other attribute. Vue's `<Chart>` no longer
+  passes other attributes through to its element.
+- `compileFields` returns an instance rather than a plain object.
+- Python's refusal of an unknown keyword reads as TypeScript's:
+  `line tittle: no such option; did you mean 'title'?` (was
+  `line: no option 'tittle'; ...`).
+
 - Automatic ticks take a floor, `ticks: { finest }`: a step on number axes
   (`1` for whole numbers) or a calendar unit on time axes (`"month"`),
   thinned on it where labels would meet, on axes, tick layers, and

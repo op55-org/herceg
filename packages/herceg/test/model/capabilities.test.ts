@@ -64,6 +64,8 @@ import { rangeNavigator } from "../../src/model/navigator.ts";
 import { panels } from "../../src/model/panels.ts";
 import { rowSelection, type SelectionBinding } from "../../src/model/row-selection.ts";
 import { brushedRows } from "../../src/model/selected-rows.ts";
+import { MARK_KEYS } from "../../src/options/keys.ts";
+import { origins } from "../../src/options/refuse.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { pngDataUrl } from "../../src/render/png.ts";
@@ -2812,5 +2814,25 @@ describe("capabilities: what marks leave out", () => {
       ],
     });
     expect(model.omissions().map((mark) => mark.unreported)).toEqual([true, true, true]);
+  });
+});
+
+// Mark functions keep the options they were given (options/refuse.ts
+// `origins`), which the chart given the mark checks at every depth: every
+// one of them, so that none leaves its options unchecked.
+describe("capabilities: options the chart checks", () => {
+  it("every mark function keeps the options it was given for the chart", () => {
+    const made = [
+      ...all.map((c) => c.make()),
+      graph(links, { source: "source", target: "target" }),
+      dendrogram(table({ first: [0, 2], second: [1, 3], height: [1, 2] }), {
+        first: "first",
+        second: "second",
+        height: "height",
+        leaves: ["a", "b", "c"],
+      }),
+    ];
+    const names = new Set(made.map((mark) => origins.get(mark)?.[0]));
+    expect([...names].sort()).toEqual(Object.keys(MARK_KEYS).sort());
   });
 });

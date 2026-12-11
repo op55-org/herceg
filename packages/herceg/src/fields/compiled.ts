@@ -108,7 +108,21 @@ export function compile(displays: FieldDisplays, surface: string): CompiledField
     const resolved = resolve([...inherited, ...rules], field, surface);
     return displayed(field, resolved, KIT, settings, surface, textOf);
   };
-  return { displays, displayOf: displayOf as CompiledFields["displayOf"] };
+  return new Compiled(displays, displayOf as CompiledFields["displayOf"]);
+}
+
+/**
+ * Compiled fields: an instance, not a plain object, so that checks of
+ * options (options/misfit.ts) take them as built rather than as displays
+ * by field name.
+ */
+class Compiled implements CompiledFields {
+  readonly displays: FieldDisplays;
+  readonly displayOf: CompiledFields["displayOf"];
+  constructor(displays: FieldDisplays, displayOf: CompiledFields["displayOf"]) {
+    this.displays = displays;
+    this.displayOf = displayOf;
+  }
 }
 
 /** The field `of` asks for, refused where its table lacks it or its kind is not one displays write. */

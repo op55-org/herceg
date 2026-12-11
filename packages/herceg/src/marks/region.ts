@@ -13,6 +13,8 @@ import {
 } from "../layout/placer.ts";
 import { lineCount, type MeasureText, textLines } from "../layout/text.ts";
 import type { CompiledFeatures, RowPaint } from "../model/features.ts";
+import { REGION_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { Geometry, LabelsGeometry, RectGeometry } from "../scene/scene.ts";
 import type { LabelLayoutSpec, LabelPlaceSpec } from "../spec/encoding.ts";
@@ -883,6 +885,7 @@ export function region<S extends Schema>(
 ): ChartMark<Frozen<RegionSpec>> {
   const table = second ? (first as Table<S>) : undefined;
   const options = (second ?? first) as RegionDataOptions<S>;
+  refuseUnknown("region", options, REGION_NAMES);
   const spec = {
     type: "region",
     ...definedFields(
@@ -927,7 +930,7 @@ export function region<S extends Schema>(
     readsTable([spec.x1, spec.x2, spec.y1, spec.y2], spec.label, spec.encode)
   )
     spec.data = table.name;
-  return new RegionMark(spec, table as unknown as Table | undefined);
+  return made(new RegionMark(spec, table as unknown as Table | undefined), "region", options);
 }
 
 /** A region's label: its row, its place in the region, and its request. */

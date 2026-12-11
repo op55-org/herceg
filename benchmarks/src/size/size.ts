@@ -78,7 +78,8 @@ interface Bundle {
   css: Uint8Array | undefined;
   /**
    * Chunks every mounted chart loads right after its first frame, unasked:
-   * Herceg's interaction controller and what it imports.
+   * Herceg's interaction controller and the full check of its options, and
+   * what they import.
    */
   deferred: Uint8Array[];
   /** Other chunks the page can reach only through dynamic imports, loaded when needed. */
@@ -160,8 +161,9 @@ async function bundle(entry: string, minify: boolean, external: string[]): Promi
     for (const { path: imported, kind } of outputs[path]!.imports)
       if (kind === "import-statement" && outputs[imported]) defer(imported);
   };
+  const unasked = ["src/dom/interaction.ts", "src/options/check.ts"];
   for (const path of [...lazy])
-    if (outputs[path]!.entryPoint?.endsWith("src/dom/interaction.ts")) defer(path);
+    if (unasked.some((entry) => outputs[path]!.entryPoint?.endsWith(entry))) defer(path);
   const css = Object.keys(outputs).find((path) => path.endsWith(".css"));
   const bytes = (paths: Set<string>) => [...paths].map((path) => contents.get(path)!);
   return {
@@ -204,7 +206,8 @@ for (const file of readdirSync(ENTRIES)
     chunks: minified.initial.length,
     // Stylesheets the library requires, reported separately from JavaScript.
     css: css ? { minified: css.byteLength, gzip: gzip(css), brotli: brotli(css) } : null,
-    // Code a chart loads after its first frame, unasked: Herceg's interaction controller.
+    // Code a chart loads after its first frame, unasked: Herceg's interaction
+    // controller and the full check of its options.
     deferred: minified.deferred.length
       ? {
           minified: total(minified.deferred, (bytes) => bytes.byteLength),

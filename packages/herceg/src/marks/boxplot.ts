@@ -6,6 +6,8 @@ import { pointDrawing } from "../draw/point.ts";
 import { rectDrawing } from "../draw/rect.ts";
 import { segmentDrawing } from "../draw/segments.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
+import { BOXPLOT_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import type {
   AreaGeometry,
   Geometry,
@@ -591,6 +593,7 @@ export function boxplot<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: BoxPlotOptions<S>,
 ): TableMark<Frozen<BoxPlotSpec>, S> {
+  refuseUnknown("boxplot", options, BOXPLOT_NAMES);
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const spec = {
@@ -629,9 +632,13 @@ export function boxplot<S extends Schema>(
   } as unknown as BoxPlotSpec;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new BoxPlotMark(
-    spec,
-    table as unknown as Table,
-    view as RowView | undefined,
-  ) as unknown as TableMark<Frozen<BoxPlotSpec>, S>;
+  return made(
+    new BoxPlotMark(
+      spec,
+      table as unknown as Table,
+      view as RowView | undefined,
+    ) as unknown as TableMark<Frozen<BoxPlotSpec>, S>,
+    "boxplot",
+    options,
+  );
 }

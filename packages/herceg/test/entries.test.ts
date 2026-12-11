@@ -9,7 +9,7 @@ import * as internal from "../src/internal.ts";
 import * as layout from "../src/layout.ts";
 import * as web from "../src/web.ts";
 
-const INTERNAL = ["chartError", "normalizeLayout", "tablesOf", "viewOf"];
+const INTERNAL = ["chartError", "chartProps", "normalizeLayout", "spelledAs", "tablesOf", "viewOf"];
 const SERIALIZERS = [
   "edgePayload",
   "inputEventPayload",

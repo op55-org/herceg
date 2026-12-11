@@ -229,7 +229,12 @@ in every engine.
   from a complete passing check; CI fails when they are stale
   (`-- --check`). `packages/herceg/spec.schema.json` is written by
   `npm run spec:schema` from the spec's types; `npm run test:contracts`
-  fails when it is stale. Result tables in `docs/comparison.md`
+  fails when it is stale. `packages/herceg/src/options/keys.ts`, the
+  options each public function takes, which it refuses others against,
+  is written by `npm run option-keys` from the functions' types;
+  `npm run test:contracts` fails when it is stale, or when it refuses an
+  option the types take, or leaves settings they type unchecked, that
+  `test/contracts/api.json`'s `runtime` does not list. Result tables in `docs/comparison.md`
   between `<!-- results:NAME -->` markers are written by
   `npm run bench:report` from `benchmarks/results/*.json`; edit the text
   around them, not the tables.

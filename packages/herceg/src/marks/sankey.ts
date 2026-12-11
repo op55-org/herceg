@@ -21,6 +21,8 @@ import type { LegendEntry } from "../model/legend.ts";
 import type { RowsCoverage } from "../model/lineage-kit.ts";
 import type { Membership } from "../model/memberships.ts";
 import { type Omission, Tally } from "../model/omissions.ts";
+import { SANKEY_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import { isLightColor } from "../scale/color.ts";
 import type {
   Geometry,
@@ -1016,6 +1018,7 @@ export function sankey<S extends Schema>(
   options: SankeyOptions<S>,
 ): TableMark<Frozen<SankeySpec>, S> {
   refuseColor(options, "sankey");
+  refuseUnknown("sankey", options, SANKEY_NAMES);
   const spec: SankeySpec = { type: "sankey", source: options.source, target: options.target };
   if (options.value !== undefined) spec.value = options.value;
   if (options.labels !== undefined) spec.labels = options.labels;
@@ -1027,8 +1030,9 @@ export function sankey<S extends Schema>(
   if (options.panel !== undefined) spec.panel = options.panel;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new SankeyMark(spec, table as unknown as Table) as unknown as TableMark<
-    Frozen<SankeySpec>,
-    S
-  >;
+  return made(
+    new SankeyMark(spec, table as unknown as Table) as unknown as TableMark<Frozen<SankeySpec>, S>,
+    "sankey",
+    options,
+  );
 }

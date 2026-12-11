@@ -118,7 +118,7 @@ export async function loadSpecWithFamilies(
   options: LoadOptions & { signal?: AbortSignal | undefined } = {},
 ): Promise<LoadedSpec> {
   const { signal, ...load } = options;
-  let unknown: string[];
+  let unknown: ReturnType<typeof checkUnknown>;
   try {
     unknown = checkUnknown(spec, load);
   } catch (error) {

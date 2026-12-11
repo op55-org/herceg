@@ -14,6 +14,8 @@ import { labelFor } from "../layout/text.ts";
 import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry } from "../model/legend.ts";
+import { GRAPH_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import { isLightColor } from "../scale/color.ts";
 import type {
   Geometry,
@@ -2511,6 +2513,7 @@ export function graph<S extends Schema, N extends Schema = Schema>(
   links: Table<S>,
   options: GraphOptions<S, N>,
 ): TableMark<Frozen<GraphSpec>, S> & { readonly nodes: ReadonlyTableOf<N> | undefined } {
+  refuseUnknown("graph", options, GRAPH_NAMES);
   const spec: GraphSpec = { type: "graph", source: options.source, target: options.target };
   if (options.value !== undefined) spec.value = options.value;
   if (options.directed !== undefined) spec.directed = options.directed;
@@ -2535,7 +2538,11 @@ export function graph<S extends Schema, N extends Schema = Schema>(
   // the picture back.
   const refused = mark.overLimit();
   if (refused) throw new Error(`graph: ${refused}; filter or aggregate the links first`);
-  return mark as unknown as TableMark<Frozen<GraphSpec>, S> & {
-    readonly nodes: ReadonlyTableOf<N> | undefined;
-  };
+  return made(
+    mark as unknown as TableMark<Frozen<GraphSpec>, S> & {
+      readonly nodes: ReadonlyTableOf<N> | undefined;
+    },
+    "graph",
+    options,
+  );
 }

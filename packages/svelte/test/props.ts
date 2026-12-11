@@ -62,6 +62,7 @@ import type { RemoteGridModel, RemoteGridOptions } from "herceg/grid/remote";
 import type { GridLayoutSettings, InsetOptions, PanelDefinition, Tracks } from "herceg/layout";
 import type { Snippet } from "svelte";
 import type { MarkProps, Mixed, Takes } from "../../herceg/test/helpers/props.ts";
+import type { HostAttributes } from "../src/chart.js";
 import type { PivotGrid } from "../src/grid/pivot.js";
 import type { RemoteGrid } from "../src/grid/remote.js";
 import type { Grid } from "../src/grid.js";
@@ -180,8 +181,20 @@ true satisfies Takes<
 true satisfies Takes<PropsOf<typeof Legend>, Omit<LegendGuideOptions, "type">>;
 true satisfies Takes<PropsOf<typeof Anchor>, AnchorOptions & Children>;
 
-/** <Chart>'s props of its own, which the API audit names (`chart svelte` in test/contracts/api.json). */
-type Own = "renderTooltip" | "marks" | "children" | "class" | "style" | "chart" | "initial";
+/**
+ * <Chart>'s props of its own, which the API audit names (`chart svelte` in
+ * test/contracts/api.json), and the attributes of its element.
+ */
+type Own =
+  | "renderTooltip"
+  | "marks"
+  | "children"
+  | "class"
+  | "style"
+  | "chart"
+  | "initial"
+  | "hostAttrs"
+  | keyof HostAttributes;
 type Listeners = {
   [E in Exclude<keyof ChartEvents, "error"> as `on${Lowercase<E>}`]?: ChartListener<E> | undefined;
 } & { onerror?: ((error: ChartError) => void) | undefined };

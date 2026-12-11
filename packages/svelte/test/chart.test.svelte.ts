@@ -33,6 +33,7 @@ import Faulty from "./Faulty.svelte";
 import Fields from "./Fields.svelte";
 import Formats from "./Formats.svelte";
 import Gauges from "./Gauges.svelte";
+import Hosted from "./Hosted.svelte";
 import Lines from "./Lines.svelte";
 import Lollipops from "./Lollipops.svelte";
 import Maps from "./Maps.svelte";
@@ -731,6 +732,72 @@ describe("<Chart>", () => {
     props.field = "missing";
     flushSync();
     expect(String(errors[0])).toMatch(/no field "missing"/);
+  });
+
+  it("refuses props that are no chart options, undefined ones too, naming the option meant", () => {
+    const errors: string[] = [];
+    const props = $state({
+      data: metrics,
+      extra: { y2: undefined } as Record<string, unknown>,
+      heard: (error: Error) => errors.push(error.message),
+    });
+    render(Hosted, props);
+    expect(errors).toEqual(['y2: no such chart option; did you mean "yRight"?']);
+    props.extra = { lang: "fr" };
+    flushSync();
+    expect(errors.at(-1)).toBe(
+      "lang: no such chart option; remove it, or set attributes of the chart's element with hostAttrs",
+    );
+    props.extra = {};
+    flushSync();
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(paths()).toHaveLength(1);
+  });
+
+  it("reports what options hold that the chart does not take", async () => {
+    const errors: string[] = [];
+    const props = $state({
+      data: metrics,
+      extra: { padding: { lft: 10 } } as Record<string, unknown>,
+      heard: (error: Error) => errors.push(error.message),
+    });
+    render(Hosted, props);
+    await expect.poll(() => errors).toEqual(['padding.lft: no such option; did you mean "left"?']);
+    props.extra = { padding: { left: 10 } };
+    flushSync();
+    await expect.poll(() => host.querySelector('[role="alert"]')).toBeNull();
+    expect(paths()).toHaveLength(1);
+  });
+
+  it("gives host attributes and hostAttrs to the chart's element", () => {
+    const clicks: string[] = [];
+    render(Hosted, {
+      data: metrics,
+      extra: {
+        class: "sales",
+        style: "border: 1px solid",
+        id: "sales-chart",
+        tabindex: 0,
+        "aria-label": "Sales by day",
+        "data-kind": "line",
+        title: "Sales",
+        ondblclick: () => clicks.push("double"),
+        hostAttrs: { lang: "fr" },
+      },
+    });
+    const element = host.firstElementChild as HTMLElement;
+    expect(element.className).toBe("sales");
+    expect(element.style.border).toBe("1px solid");
+    expect(element.style.height).toBe("320px");
+    expect(element.id).toBe("sales-chart");
+    expect(element.tabIndex).toBe(0);
+    expect(element.getAttribute("aria-label")).toBe("Sales by day");
+    expect(element.dataset.kind).toBe("line");
+    expect(element.lang).toBe("fr");
+    // `title` is the chart's title, not the element's.
+    expect(element.hasAttribute("title")).toBe(false);
+    element.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    expect(clicks).toEqual(["double"]);
   });
 
   it("shows invalid marks over the chart, and recovers once they are fixed", async () => {

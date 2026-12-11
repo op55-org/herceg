@@ -16,11 +16,14 @@ import {
   type RenderTooltip,
   showFailure,
 } from "herceg";
-import { chartError, tablesOf, viewOf } from "herceg/internal";
+import { chartError, chartProps, tablesOf, viewOf } from "herceg/internal";
 import {
+  type AriaAttributes,
   Children,
   type CSSProperties,
+  type DOMAttributes,
   Fragment,
+  type HTMLAttributes,
   isValidElement,
   type ReactElement,
   type ReactNode,
@@ -36,13 +39,29 @@ import { createPortal } from "react-dom";
 import { canonical, heldCustoms, markBuilder } from "./marks.tsx";
 
 /**
+ * Attributes of the chart's element beside its options: `id`, `role`,
+ * `tabIndex`, `aria-*` and `data-*`, and listeners of the element's events
+ * but those named as the chart's are (`onClick`, `onContextMenu`,
+ * `onSelect`, `onError`: the chart's). `className` and `style` are props of
+ * their own, `title` is the chart's title, and `hostAttrs` sets any other.
+ */
+export type HostAttributes = Pick<HTMLAttributes<HTMLDivElement>, "id" | "role" | "tabIndex"> &
+  AriaAttributes &
+  Omit<
+    DOMAttributes<HTMLDivElement>,
+    "children" | "dangerouslySetInnerHTML" | "onClick" | "onContextMenu" | "onSelect" | "onError"
+  >;
+
+/**
  * Chart options as props: one left out, or `undefined`, takes its default.
  * The state options (`selection`, `viewport`, `visibility`, `drillRoot`)
  * set the chart's state when their value changes: give back what the
  * chart reports (`onSelect={(e) => setSelection(e.selection)}`, the
  * events' `state` for the others) to keep it in the application's state.
  */
-export interface ChartProps extends Omit<ChartUpdate, "marks" | "renderTooltip" | "onError"> {
+export interface ChartProps
+  extends Omit<ChartUpdate, "marks" | "renderTooltip" | "onError">,
+    HostAttributes {
   /**
    * The tooltip's content, rendered by React (with the application's
    * context) into the chart's own box, which keeps its placement, the
@@ -60,6 +79,12 @@ export interface ChartProps extends Omit<ChartUpdate, "marks" | "renderTooltip" 
   className?: string;
   /** Style of the container. Without a `height` prop or style height, the chart is 320 px tall. */
   style?: CSSProperties;
+  /**
+   * Attributes of the chart's element that are no props of <Chart>, such
+   * as `lang` or `hidden`. Props that are neither chart options nor
+   * `HostAttributes` are refused, as options the chart does not take.
+   */
+  hostAttrs?: HTMLAttributes<HTMLDivElement> | undefined;
   /** The underlying chart, for imperative calls such as `setViewport` or `toSVG`. */
   ref?: Ref<HercegChart | null>;
   /**
@@ -467,6 +492,7 @@ export function Chart({
   style,
   ref,
   initial,
+  hostAttrs,
   onViewport,
   onEdge,
   onSelect,
@@ -482,8 +508,11 @@ export function Chart({
   onRender,
   onError,
   renderTooltip,
-  ...props
+  ...rest
 }: ChartProps) {
+  // The chart's options and its element's attributes; other props are refused.
+  const split = chartProps(rest);
+  const props = split.options as Options;
   const container = useRef<HTMLDivElement>(null);
   // The server's markup, as the first render found it: shown in a host of
   // its own until the chart takes it over, which only the first mount does.
@@ -506,16 +535,17 @@ export function Chart({
   // Mark elements refused (an unknown field) leave the chart as it was, saying why.
   let marks: ChartMark[] = applied.current?.marks.slice() ?? [];
   let refused: ChartError | undefined;
-  let given: Partial<Pick<Options, "panels" | "guides">> = {};
+  let made: Partial<Pick<Options, "panels" | "guides">> = {};
   const parts: Parts = { marks: [], guides: [], rendered: [], chart };
   try {
+    if (split.refused) throw split.refused;
     collect(children, parts);
     marks = [...(markProp ?? []), ...parts.marks];
     if (parts.panels && props.panels)
       throw new Error(
         "<Chart> panels: layout elements among its children place its panels; drop panels, or the layout elements",
       );
-    given = {
+    made = {
       ...(parts.panels && { panels: parts.panels }),
       ...(parts.guides.length > 0 && { guides: [...(props.guides ?? []), ...parts.guides] }),
     };
@@ -524,7 +554,7 @@ export function Chart({
     refused = chartError(error, "validate");
   }
   const tooltip = useTooltip(renderTooltip, marks, () => applied.current?.marks ?? []);
-  const shown: Options = { ...props, ...given, onError: failing.report };
+  const shown: Options = { ...props, ...made, onError: failing.report };
   const options: Options = tooltip.option ? { ...shown, renderTooltip: tooltip.option } : shown;
   // The tooltip's renderer is new when its version is: canonical JSON
   // compares functions by identity.
@@ -635,6 +665,8 @@ export function Chart({
   return (
     <>
       <div
+        {...hostAttrs}
+        {...split.attributes}
         ref={container}
         className={className}
         style={{ width: options.width ?? "100%", height: options.height ?? 320, ...style }}

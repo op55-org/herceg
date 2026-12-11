@@ -4,6 +4,8 @@ import type { CategoryField, NumericField, PositionField, Schema, Table } from "
 import { segmentDrawing } from "../draw/segments.ts";
 import type { Breaks } from "../lod/m4.ts";
 import { clearDomain } from "../model/clearance.ts";
+import { ERRORBAR_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import type { Rect, SegmentGeometry } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { Clip, Dodge, ErrorBarSpec, Frozen } from "../spec/spec.ts";
@@ -662,6 +664,7 @@ export function errorbar<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: ErrorBarOptions<S>,
 ): TableMark<Frozen<ErrorBarSpec>, S> {
+  refuseUnknown("errorbar", options, ERRORBAR_NAMES);
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const spec = {
@@ -700,11 +703,15 @@ export function errorbar<S extends Schema>(
   } as ErrorBarSpec;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new ErrorBarMark(
-    spec,
-    table as unknown as Table,
-    view as RowView | undefined,
-  ) as unknown as TableMark<Frozen<ErrorBarSpec>, S>;
+  return made(
+    new ErrorBarMark(
+      spec,
+      table as unknown as Table,
+      view as RowView | undefined,
+    ) as unknown as TableMark<Frozen<ErrorBarSpec>, S>,
+    "errorbar",
+    options,
+  );
 }
 
 /** What its lookup reads of this module (see marks/lookups.ts). */

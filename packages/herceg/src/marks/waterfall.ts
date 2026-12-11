@@ -23,6 +23,8 @@ import { clearDomain } from "../model/clearance.ts";
 import type { LegendPart } from "../model/legend.ts";
 import { type Nearest, settle } from "../model/nearest.ts";
 import type { Tally } from "../model/omissions.ts";
+import { WATERFALL_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import {
   type Geometry,
   MOVING_BARS,
@@ -1234,6 +1236,7 @@ export function waterfall<S extends Schema>(
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   refuseOptions(options);
+  refuseUnknown("waterfall", options, WATERFALL_NAMES);
   const spec: WaterfallSpec = {
     type: "waterfall",
     x: options.x,
@@ -1265,9 +1268,13 @@ export function waterfall<S extends Schema>(
   };
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new WaterfallMark(
-    spec,
-    table as unknown as Table,
-    view as RowView | undefined,
-  ) as unknown as TableMark<Frozen<WaterfallSpec>, S>;
+  return made(
+    new WaterfallMark(
+      spec,
+      table as unknown as Table,
+      view as RowView | undefined,
+    ) as unknown as TableMark<Frozen<WaterfallSpec>, S>,
+    "waterfall",
+    options,
+  );
 }

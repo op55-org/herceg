@@ -94,7 +94,7 @@ describe("itemKey", () => {
       );
     expect(() => rule(notes, { x: "at", itemKey: "id" })).not.toThrow();
     // Text following a mark's series reads that mark's rows, not its own.
-    const spec = { type: "text", from: { mark: "l", at: "last" }, label: "end", itemKey: "id" };
+    const spec = { from: { mark: "l", at: "last" }, label: "end", itemKey: "id" };
     expect(() => text(spec as never)).toThrow(
       "text itemKey: names the rows of the mark's data; give it data, or drop itemKey",
     );

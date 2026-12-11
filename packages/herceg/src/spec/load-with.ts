@@ -44,7 +44,7 @@ import type {
   MarkTooltipSpec,
   RowSelectionSpec,
 } from "./spec.ts";
-import { describeUnknown, findUnknown, unknownRefusal } from "./validate.ts";
+import { describeUnknown, findUnknown, type UnknownProperty, unknownRefusal } from "./validate.ts";
 
 /** Bytes of a binary column: an ArrayBuffer, or a view such as a Uint8Array or DataView. */
 export type SpecBuffer = ArrayBuffer | ArrayBufferView;
@@ -184,7 +184,7 @@ const TYPED: Record<
  * handles them: refused ("error", the default), logged ("warn"), or only
  * returned. Throws for what is not valid. Loading checks first.
  */
-export function checkUnknown(spec: ChartSpec, options: LoadOptions = {}): string[] {
+export function checkUnknown(spec: ChartSpec, options: LoadOptions = {}): UnknownProperty[] {
   const found = findUnknown(spec);
   const handling = options.unknown ?? "error";
   if (found.length > 0 && handling === "error") throw unknownRefusal(found);
@@ -192,7 +192,7 @@ export function checkUnknown(spec: ChartSpec, options: LoadOptions = {}): string
     console.warn(
       `herceg spec: ignoring properties the format does not have: ${found.map(describeUnknown).join(", ")}`,
     );
-  return found.map(({ path }) => path);
+  return found;
 }
 
 /**
@@ -205,8 +205,11 @@ export function loadWith(
   spec: ChartSpec,
   buffers: readonly SpecBuffer[] = [],
   options: LoadOptions = {},
-  unknown: string[] = checkUnknown(spec, options),
+  unknown: readonly UnknownProperty[] = checkUnknown(spec, options),
 ): LoadedSpec {
+  // Properties the format does not have are left out, as the functions the
+  // config is given to refuse what they do not take.
+  if (unknown.length > 0) spec = withoutUnknown(spec, unknown);
   const views = new Map<string, RowView>();
   const listed = Array.isArray(spec.rowSelection);
   const bindings = (
@@ -290,8 +293,76 @@ export function loadWith(
     tables,
     views,
     stores: made?.made ?? new Map(),
-    unknown,
+    unknown: unknown.map(({ path }) => path),
   };
+}
+
+/**
+ * `spec` without the properties `unknown` lists, each where it was found
+ * (an object given in two places keeps its keys in the other), copied
+ * along the way there so that the spec given is not changed.
+ */
+function withoutUnknown(spec: ChartSpec, unknown: readonly UnknownProperty[]): ChartSpec {
+  // Each one's key, by the path of the object holding it.
+  const keys = new Map<string, Set<string>>();
+  for (const { path, key } of unknown) {
+    const holder = path.slice(0, -key.length).replace(/\.$/, "");
+    keys.set(holder, (keys.get(holder) ?? new Set()).add(key));
+  }
+  return omitted(spec, [""], keys) as ChartSpec;
+}
+
+/**
+ * `value`, at `paths` (as the validator may write its path: a key as
+ * `.name`, `["name"]`, or `."name"`), without the keys `keys` lists at
+ * theirs. Only the way to them is walked, not a table's values.
+ */
+function omitted(
+  value: unknown,
+  paths: readonly string[],
+  keys: ReadonlyMap<string, ReadonlySet<string>>,
+): unknown {
+  if (typeof value !== "object" || value === null) return value;
+  const places = [...keys.keys()];
+  const onTheWay = (path: string) =>
+    path === "" ||
+    places.some(
+      (place) => place === path || place.startsWith(`${path}.`) || place.startsWith(`${path}[`),
+    );
+  const within = (made: string[]) => made.filter(onTheWay);
+  if (Array.isArray(value)) {
+    let copy: unknown[] | undefined;
+    for (let i = 0; i < value.length; i++) {
+      const item = value[i];
+      const at = within(paths.map((path) => `${path}[${i}]`));
+      const left = at.length > 0 ? omitted(item, at, keys) : item;
+      if (left === item) continue;
+      copy ??= [...value];
+      copy[i] = left;
+    }
+    return copy ?? value;
+  }
+  // Typed arrays and other instances hold no options.
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return value;
+  const unknown = new Set(paths.flatMap((path) => [...(keys.get(path) ?? [])]));
+  let copy =
+    unknown.size > 0
+      ? Object.fromEntries(Object.entries(value).filter(([key]) => !unknown.has(key)))
+      : undefined;
+  for (const [key, item] of Object.entries(copy ?? value)) {
+    const quoted = JSON.stringify(key);
+    const at = within(
+      paths.flatMap((path) =>
+        path ? [`${path}.${key}`, `${path}[${quoted}]`, `${path}.${quoted}`] : [key],
+      ),
+    );
+    const left = at.length > 0 ? omitted(item, at, keys) : item;
+    if (left === item) continue;
+    copy ??= { ...value };
+    copy[key] = left;
+  }
+  return copy ?? value;
 }
 
 /**

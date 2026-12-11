@@ -692,7 +692,7 @@ def test_outputs_and_express_functions_refuse_at_the_setting(tmp_path):
         chart.to_pdf(fallback=np.array(["Brand"]))
     assert raised.value.path == "fallback"
     # A keyword a function does not take is Python's TypeError, with what was meant.
-    with pytest.raises(TypeError, match="lineplot: no option 'markers'"):
+    with pytest.raises(TypeError, match="lineplot markers: no such option"):
         hx.lineplot(DATA, x="t", y="v", markers=3)
 
 

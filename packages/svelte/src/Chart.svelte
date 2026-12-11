@@ -18,7 +18,7 @@
     type RenderTooltip,
     showFailure,
   } from "herceg";
-  import { chartError, tablesOf, viewOf } from "herceg/internal";
+  import { chartError, chartProps, tablesOf, viewOf } from "herceg/internal";
   import { untrack } from "svelte";
   import {
     type Basis,
@@ -38,6 +38,7 @@
     style = "",
     chart = $bindable(null),
     initial,
+    hostAttrs,
     onviewport,
     onedge,
     onselect,
@@ -172,10 +173,13 @@
     return () => observer.disconnect();
   });
 
+  /** The chart's options, the attributes of its element, and what refuses other props. */
+  const given = $derived(chartProps(plain(options) as Record<string, unknown>));
+
   /** What the props describe; reading every option and mark tracks each one. */
   const described: View = $derived.by(() => {
     void moves;
-    const view = { ...(plain(options) as Options), onError: report };
+    const view = { ...(given.options as Options), onError: report };
     // Components refused (an unknown field) leave the chart as it was, saying why.
     const next: ChartMark[] = [...marks];
     const guides: GuideOptions[] = [];
@@ -185,6 +189,7 @@
       if (view.errorMode === "throw") throw error;
       refused ??= chartError(error, "validate");
     };
+    if (given.refused) refuse(given.refused);
     for (const entry of entries.toSorted(byPosition)) {
       if ("kind" in entry) layouts.push(entry);
       else if ("mark" in entry) {
@@ -355,6 +360,8 @@
 </script>
 
 <div
+  {...hostAttrs}
+  {...given.attributes}
   bind:this={container}
   class={className}
   style="width: {size(options.width, '100%')}; height: {size(options.height, '320px')}; {style}"

@@ -153,7 +153,11 @@ export interface Chart {
    * Replaces options (see `ChartUpdate`). Unspecified keys keep their
    * current values. Returns whether the chart took them: options it refuses
    * leave it as it was, said in its place and reported (`onError`, "error"
-   * listeners), or thrown with `errorMode: "throw"`.
+   * listeners), or thrown with `errorMode: "throw"`. Options it does not
+   * take are refused by name, and what they hold at every depth once the
+   * chart's full check of options has loaded (see `loading`); before, what
+   * they hold is checked when it loads, and refused, keeps the chart from
+   * drawing until an update fixes it.
    */
   update(options: ChartUpdate): boolean;
   /**
@@ -423,17 +427,21 @@ export interface Chart {
    * it; its GPU painter for large point series, which it draws once loaded;
    * its `animation` of views and values, without which they change at once;
    * its crosshair labels; what reads tooltip fields and draws
-   * `renderTooltip`'s content; or what turns a 3D chart. Undefined when
-   * nothing is pending.
+   * `renderTooltip`'s content; what turns a 3D chart; or the full check of
+   * its options, which checks what they hold at every depth and loads after
+   * the first frame. Undefined when nothing is pending.
    */
   readonly loading: Promise<void> | undefined;
   /**
    * Settles once the chart's first frame is on screen, the code it waits
-   * for loaded (its compilers), and what writes its marks' `tooltip.fields`
+   * for loaded (its compilers), what writes its marks' `tooltip.fields`
    * and `tooltip.content` loaded (which the first frame does not wait
-   * for), so that `inspect()` carries them; or rejects with the
-   * `ChartError` that kept the first frame from drawing or that code from
-   * loading. A later failure is an "error" event.
+   * for), so that `inspect()` carries them, and its options checked at
+   * every depth (the full check loads after the first frame); or rejects
+   * with the `ChartError` that kept the first frame from drawing, or that
+   * code from loading, or the options it refused. A later failure is an
+   * "error" event. Destroying the chart rejects pending readiness with an
+   * `AbortError` (a `DOMException`), without an "error" event or `onError`.
    */
   readonly ready: Promise<void>;
   /**

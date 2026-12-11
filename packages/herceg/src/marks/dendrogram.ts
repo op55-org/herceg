@@ -1,6 +1,8 @@
 import type { NumberField, Schema, Table } from "../data/table.ts";
 import { segmentDrawing } from "../draw/segments.ts";
 import { formatNumber } from "../format/format.ts";
+import { DENDROGRAM_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { Geometry, Rect, SegmentGeometry } from "../scene/scene.ts";
 import type { Clip, DendrogramSpec, Frozen } from "../spec/spec.ts";
@@ -272,6 +274,7 @@ export function dendrogram<S extends Schema>(
   table: Table<S>,
   options: DendrogramOptions<S>,
 ): TableMark<Frozen<DendrogramSpec>, S> {
+  refuseUnknown("dendrogram", options, DENDROGRAM_NAMES);
   const spec = {
     type: "dendrogram",
     ...definedFields(options, [
@@ -293,8 +296,12 @@ export function dendrogram<S extends Schema>(
     ]),
   } as unknown as DendrogramSpec;
   if (table.name !== undefined) spec.data = table.name;
-  return new DendrogramMark(spec, table as unknown as Table) as unknown as TableMark<
-    Frozen<DendrogramSpec>,
-    S
-  >;
+  return made(
+    new DendrogramMark(spec, table as unknown as Table) as unknown as TableMark<
+      Frozen<DendrogramSpec>,
+      S
+    >,
+    "dendrogram",
+    options,
+  );
 }

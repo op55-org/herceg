@@ -6,6 +6,8 @@ import { segmentDrawing } from "../draw/segments.ts";
 import type { Breaks } from "../lod/m4.ts";
 import { type Nearest, settle } from "../model/nearest.ts";
 import { accepts, type SeriesFacts, type Tally } from "../model/omissions.ts";
+import { CANDLESTICK_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { Geometry, Rect, RectGeometry, SegmentGeometry } from "../scene/scene.ts";
 import type { CandlestickSpec, Clip, Frozen } from "../spec/spec.ts";
@@ -763,6 +765,7 @@ export function candlestick<S extends Schema>(
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   refuseColor(options, "candlestick");
+  refuseUnknown("candlestick", options, CANDLESTICK_NAMES);
   const spec: CandlestickSpec = {
     type: "candlestick",
     x: options.x,
@@ -793,11 +796,15 @@ export function candlestick<S extends Schema>(
   };
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new CandlestickMark(
-    spec,
-    table as unknown as Table,
-    view as RowView | undefined,
-  ) as unknown as TableMark<Frozen<CandlestickSpec>, S>;
+  return made(
+    new CandlestickMark(
+      spec,
+      table as unknown as Table,
+      view as RowView | undefined,
+    ) as unknown as TableMark<Frozen<CandlestickSpec>, S>,
+    "candlestick",
+    options,
+  );
 }
 
 /**

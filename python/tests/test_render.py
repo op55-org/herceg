@@ -787,7 +787,7 @@ def test_module_save_names_options_it_does_not_take(tmp_path):
     path = tmp_path / "report.pdf"
     with pytest.raises(TypeError) as raised:
         hg.save([chart()], path, page_sizes="A4")  # type: ignore[call-arg]
-    assert str(raised.value) == "save: no option 'page_sizes'; did you mean 'page_size'?"
+    assert str(raised.value) == "save page_sizes: no such option; did you mean 'page_size'?"
     assert not path.exists()
 
 

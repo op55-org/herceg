@@ -79,6 +79,7 @@ import {
   type WaterfallOptions,
   waterfall,
 } from "herceg";
+import { spelledAs } from "herceg/internal";
 import { camelize, toRaw } from "vue";
 
 /** Props of a mark component: the mark's options plus the table it reads. */
@@ -164,21 +165,40 @@ export function markBuilder(type: unknown): ((props: object | null) => ChartMark
   const build = component?.buildMark;
   if (typeof build !== "function") return undefined;
   const flags = component!.flags ?? [];
-  return (props) => build(optionsOf(props, flags));
+  return (props) => builtFrom(props, flags, build);
 }
 
 /**
- * A vnode's props as options: kebab-case names camelized, bare `flags`
- * (`<Area stack />`) true, and values without Vue's proxies.
+ * What `make` builds of a vnode's props as options (`optionsOf`), where it
+ * refuses an option the template wrote in kebab case, naming it as written
+ * (`stroke-widht`) and what it likely meant in that case; so too where the
+ * chart given the mark refuses what its options hold (`pair-names.foo`).
+ */
+export function builtFrom<T>(
+  props: object | null,
+  flags: readonly string[],
+  make: (options: Record<string, unknown>) => T,
+): T {
+  const written = new Map<string, string>();
+  const options = optionsOf(props, flags, written);
+  return spelledAs(written, () => make(options));
+}
+
+/**
+ * A vnode's props as options: kebab-case names camelized (each one's name
+ * as written kept in `written`), bare `flags` (`<Area stack />`) true, and
+ * values without Vue's proxies.
  */
 export function optionsOf(
   props: object | null,
   flags: readonly string[] = [],
+  written?: Map<string, string>,
 ): Record<string, unknown> {
   const options: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(props ?? {})) {
     if (RESERVED.has(key) || key.startsWith("onVnode")) continue;
     const name = camelize(key);
+    if (name !== key) written?.set(name, key);
     options[name] = value === "" && flags.includes(name) ? true : plain(value);
   }
   return options;
