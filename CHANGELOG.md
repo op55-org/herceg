@@ -28,6 +28,28 @@ release may change.
   (`col(f).bucket(unit, { timeZone, weekStart })`, Python
   `hg.col(f).bucket(unit, time_zone=..., week_start=...)`). `memorySource`
   and the conformance fixtures cover both.
+- Remote pivots: `createRemotePivotModel` and `createRemotePivotGrid`
+  (`herceg/grid/remote`) show a pivot a source computes (`GridSource.pivot`),
+  asked with `pivot: { by, across, aggregate, totals, acrossOrder, maxKeys,
+  sort }` in place of a query's `sort` and `group`. Keys across past
+  `maxKeys` (64 by default) are left out with a notice, totals still
+  covering them; a query whose keys times aggregates pass
+  `limits.generatedColumns` (1,024) is refused. Header clicks sort through
+  the source, a row selects its records as a condition, copy writes cells,
+  and `exportGrid` writes the whole pivot from one snapshot. `memorySource`
+  answers pivots and the conformance fixtures check them.
+- Grid sources may compute aggregates by name, declared in their schema
+  (`aggregates`, each with a display) and asked for as `{ aggregate:
+  name }` in groups, totals, and pivots; `memorySource` takes them with a
+  `reduce`.
+- A grid source's schema may declare that it orders text its own way
+  (`textOrder: "source"`), finds labels equal its own way (`textEquality:
+  "source"`), or holds no infinities (`infinities: false`). The grid takes
+  its order as given, and the conformance fixtures check the source for
+  consistency instead of UTF-16 order and identity.
+- A remote grid's group header that loads in place of its placeholder no
+  longer keeps the placeholder's `aria-selected`; its checkbox alone says
+  how much of the group is selected, as other headers' do.
 - Filled stacks' automatic bar value labels and label value parts write
   percentages through the share formatter, including small nonzero shares
   and values close to 100%. Explicit label formats keep their precision.

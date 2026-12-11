@@ -36,15 +36,14 @@ import type { FieldDisplays } from "../fields/rules.ts";
 import type { TimeZone } from "../format/zone.ts";
 import type { NumberFormatSpec, TimeFormatSpec } from "../spec/guides.ts";
 import { type GridCellRead, type GridPresentation, type GridTotalsLabel, TOTAL } from "./base.ts";
+import { checkLayout, type Described, GeneratedColumns } from "./column-order.ts";
 import {
   type ColumnContent,
-  columnId,
   describeColumn,
   type FormatOf,
   type FormatSettings,
   type GridColumn,
   keyFormatter,
-  MIN_COLUMN_WIDTH,
   resultCell,
   resultText,
   valueFormatter,
@@ -238,9 +237,6 @@ export function pivotOfModel(model: GridModel): RowPivot | undefined {
   return pivots.get(model);
 }
 
-/** What a column's layout says: the model's record of it, apart from what it shows. */
-type Layout = Pick<GridColumn, "width" | "pin" | "hidden">;
-
 type Column = GridColumn & { readonly id: string };
 
 interface LayoutOptions {
@@ -267,13 +263,6 @@ interface Writer {
   readonly several: string;
 }
 
-/** A generated column: its full title (for menus and announcements) and what it shows. */
-interface Described {
-  readonly title: string;
-  readonly content: ColumnContent;
-  readonly width: number | undefined;
-}
-
 /** The pivot's columns and their layout, as the grid model takes them (see `GridPivot`). */
 class PivotLayout implements GridPivot {
   readonly groups;
@@ -288,14 +277,8 @@ class PivotLayout implements GridPivot {
   #seen: object | null = null;
   #values: readonly PivotValue[] = [];
   #revision = 0;
-  /**
-   * The layout of columns not generated now, by id, given back when they
-   * are again, with the column each followed in an order the user chose
-   * (null for none: it was first); the oldest are forgotten.
-   */
-  readonly #gone = new Map<string, { layout: Layout; after?: string | null }>();
-  /** The columns' ids in their own order as last generated: what tells an order the user chose. */
-  #order: readonly string[] = [];
+  /** Where the generated columns go, and the layout of those that went. */
+  readonly #placed = new GeneratedColumns();
   /** The totals row's tables, and the pivot's state they are of. */
   #totals: { key: string; tables: Table[] } | null = null;
 
@@ -310,9 +293,10 @@ class PivotLayout implements GridPivot {
     if (field.startsWith('["pivot"'))
       throw new Error(`A pivot grid's rows field cannot be named like its columns ("${field}")`);
     const { width } = options.rowColumn;
-    check(field, { field, ...(width !== undefined && { width }) });
+    checkLayout(field, { field, ...(width !== undefined && { width }) });
     for (const [name, aggregate] of Object.entries(options.aggregates))
-      if (aggregate?.width !== undefined) check(name, { field: name, width: aggregate.width });
+      if (aggregate?.width !== undefined)
+        checkLayout(name, { field: name, width: aggregate.width });
     // Rows sort by generated columns through `compare`, never their values.
     this.fields = {
       fields: () => [field, ...pivot.read().columns.map(({ id }) => id)],
@@ -368,59 +352,9 @@ class PivotLayout implements GridPivot {
     given: readonly GridColumn[] | null,
     settings: FormatSettings,
   ): { columns: Column[]; contents: Map<string, ColumnContent> } {
-    const described = this.#describe(settings);
-    // Layouts by id: the columns', then those given (to restore).
-    const layouts = new Map<string, Layout>();
-    for (const column of current) layouts.set(column.id, layoutOf(column));
-    const named = new Set<string>();
-    for (const column of given ?? []) {
-      const id = columnId(column);
-      if (named.has(id)) throw new Error(`Two grid columns have the id "${id}"`);
-      named.add(id);
-      check(id, column);
-      layouts.set(id, layoutOf(column));
-    }
-    const ids = [...described.keys()];
-    const idOf = (column: GridColumn) => columnId(column);
-    const placed = (given ?? current).map(idOf).filter((id) => described.has(id));
-    // Columns going keep their layout, and where they were in an order the
-    // user chose: the current one once the user moved columns, or one given.
-    const gone = this.#gone;
-    const remember = (columns: readonly GridColumn[], ordered: boolean) => {
-      let previous: string | null = null;
-      for (const column of columns) {
-        const id = idOf(column);
-        if (!described.has(id)) {
-          gone.delete(id);
-          gone.set(id, { layout: layouts.get(id)!, ...(ordered && { after: previous }) });
-        }
-        previous = id;
-      }
-    };
-    remember(current, !follows(current.map(idOf), this.#order));
-    if (given) remember(given, true);
-    for (const id of gone.keys()) {
-      if (gone.size <= 64 + 2 * ids.length) break;
-      gone.delete(id);
-    }
-    const contents = new Map<string, ColumnContent>();
-    const order = arrange(ids, placed, (id) => gone.get(id)?.after);
-    this.#order = ids;
-    const columns = order.map((id): Column => {
-      const { title, content, width } = described.get(id)!;
-      contents.set(id, content);
-      const layout = layouts.get(id) ?? gone.get(id)?.layout ?? {};
-      gone.delete(id);
-      return {
-        field: id,
-        id,
-        title,
-        ...(width !== undefined && { width }),
-        ...layout,
-      } as Column;
-    });
-    this.#written!.contents = contents;
-    return { columns, contents };
+    const placed = this.#placed.place(this.#describe(settings), current, given);
+    this.#written!.contents = placed.contents;
+    return placed;
   }
 
   check(settings: FormatSettings): void {
@@ -756,66 +690,6 @@ class PivotLayout implements GridPivot {
 const TIERS: readonly GridCellRead["state"][] = ["value", "several", "missing", "absent"];
 
 /**
- * Ids in the order `placed` has them, with the others placed: a column that
- * was in an order the user chose (`after` gives the column it followed,
- * null when it was first) goes back after that column, or after the one
- * that one followed if it is gone too; others go just before the one after
- * them in `ids` (last when none is), so new values go last, before the
- * totals. `ids` itself while `placed` keeps their order and nothing has a
- * place to go back to.
- */
-function arrange(
-  ids: readonly string[],
-  placed: readonly string[],
-  after: (id: string) => string | null | undefined,
-): string[] {
-  const known = new Set(placed);
-  const returning = ids.filter((id) => !known.has(id) && after(id) !== undefined);
-  if (returning.length === 0 && follows(placed, ids)) return [...ids];
-  const order = [...placed];
-  for (const id of returning) {
-    // Through the columns it followed that are gone too, to one that is here.
-    let before = after(id);
-    const passed = new Set<string>();
-    while (typeof before === "string" && !known.has(before) && !passed.has(before)) {
-      passed.add(before);
-      before = after(before);
-    }
-    if (before === null) order.unshift(id);
-    else if (typeof before === "string" && known.has(before))
-      order.splice(order.indexOf(before) + 1, 0, id);
-    // Nothing it followed is known: it goes where new columns do.
-    else continue;
-    known.add(id);
-  }
-  for (let k = ids.length - 1; k >= 0; k--) {
-    const id = ids[k]!;
-    if (known.has(id)) continue;
-    // The one after it is placed already: placed, or added on the way here.
-    order.splice(k === ids.length - 1 ? order.length : order.indexOf(ids[k + 1]!), 0, id);
-    known.add(id);
-  }
-  return order;
-}
-
-/** Whether the ids of `order` that `reference` has come in its order. */
-function follows(order: readonly string[], reference: readonly string[]): boolean {
-  const [inOrder, inReference] = [new Set(order), new Set(reference)];
-  const kept = reference.filter((id) => inOrder.has(id));
-  const shared = order.filter((id) => inReference.has(id));
-  return kept.length === shared.length && kept.every((id, i) => id === shared[i]);
-}
-
-/** A column's layout, without what it shows. */
-function layoutOf({ width, pin, hidden }: GridColumn): Layout {
-  return {
-    ...(width !== undefined && { width }),
-    ...(pin !== undefined && { pin }),
-    ...(hidden !== undefined && { hidden }),
-  };
-}
-
-/**
  * A rank test of a pivot's cells: each value column's own, over the
  * combinations holding its pivot value (positions of the pivot's table), so
  * "the top 3" are a column's three largest.
@@ -888,14 +762,4 @@ function combinationsByValue(table: Table, field: string): Map<PivotValue, Uint3
     else lists.set(value, [position]);
   }
   return new Map(Array.from(lists, ([value, list]) => [value, Uint32Array.from(list)]));
-}
-
-/** Throws unless a column's layout can be taken. */
-function check(id: string, { width, pin }: GridColumn) {
-  if (width !== undefined && !(Number.isFinite(width) && width >= MIN_COLUMN_WIDTH))
-    throw new RangeError(
-      `Column "${id}" needs a width of at least ${MIN_COLUMN_WIDTH} pixels, not ${width}`,
-    );
-  if (pin !== undefined && pin !== "left" && pin !== "right")
-    throw new TypeError(`Column "${id}" pins to "left" or "right", not "${pin}"`);
 }

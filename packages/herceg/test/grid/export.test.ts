@@ -488,7 +488,7 @@ describe("exportGrid's rows", () => {
     for (const [options, message] of refused)
       await expect(exportGrid(model, options)).rejects.toThrow(message);
     await expect(exportGrid({} as GridModel)).rejects.toThrow(
-      "exportGrid: expected a grid model (createGridModel, createPivotGridModel, or createRemoteGridModel)",
+      "exportGrid: expected a grid model (createGridModel, createPivotGridModel, createRemoteGridModel, or createRemotePivotModel)",
     );
   });
 

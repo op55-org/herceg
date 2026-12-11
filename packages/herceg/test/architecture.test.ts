@@ -336,8 +336,10 @@ describe("architecture", () => {
       for (const file of files(join(SRC, directory))) {
         const source = readFileSync(file, "utf8").replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, "");
         const kinds = KINDS.includes(file);
+        // Words in quoted text (a fixture's description, a message) are not the DOM's.
+        const code = source.replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, '""');
         expect(
-          DOM.test(kinds ? source.replace(/\bHTMLElement\b/g, "") : source),
+          DOM.test(kinds ? code.replace(/\bHTMLElement\b/g, "") : code),
           `${file} uses a DOM API`,
         ).toBe(false);
         if (kinds)

@@ -20,6 +20,7 @@ Python has none.
 - [Totals row](#totals-row)
 - [Pivots](#pivots)
 - [Remote grids](#remote-grids)
+- [Remote pivots](#remote-pivots)
 - [Export and copy](#export-and-copy)
 - [Accessibility](#accessibility)
 - [In React, Vue, and Svelte](#in-react-vue-and-svelte)
@@ -875,7 +876,8 @@ model.update({ totals: null }); // and back with update({ totals })
 ## Pivots
 
 A [row pivot](data.md#row-pivots) shows in a grid from `herceg/grid/pivot`,
-which grids without one never load.
+which grids without one never load. A pivot of records that live
+elsewhere, which a server computes, is a [remote pivot](#remote-pivots).
 
 ```ts
 import { createPivotGrid, createPivotGridModel } from "herceg/grid/pivot";
@@ -966,12 +968,14 @@ table match the source's name.
 **The query** (`GridQuery`) is plain JSON a server can run: a version (1),
 the source's name, a filter (a portable expression, as `col(...)`
 builds), sort keys, and optional groups with aggregates (`count`, `sum`,
-`mean`, `min`, `max`). Layout and user state stay in the model.
-`validateGridQuery(query, schema)` checks one and refuses unknown
-properties. Its semantics are the local grid's: missing values sort last
-both ways, labels by UTF-16 code units, ties by the source's key; times are
-epoch ms. Groups may be of a field's values, of a time's calendar buckets,
-or of a number's bins (below).
+`mean`, `min`, `max`, or [one the source names](#named-aggregates)); or,
+in place of sort keys and groups, a [pivot](#remote-pivots). Layout and
+user state stay in the model. `validateGridQuery(query, schema)` checks
+one and refuses unknown properties. Its semantics are the local grid's:
+missing values sort last both ways, labels by UTF-16 code units (unless
+the source [declares an order of its own](#text-order-equality-and-infinities)),
+ties by the source's key; times are epoch ms. Groups may be of a field's
+values, of a time's calendar buckets, or of a number's bins (below).
 
 **The source** (`GridSource`) has a `schema` (field kinds and a unique,
 unchanging key field) and answers `rows(request, signal)`: `limit` rows or
@@ -1032,8 +1036,8 @@ const source: GridSource = {
 
 | Entry | Gives |
 | --- | --- |
-| `herceg/grid/memory` | `memorySource(table, { key: "id", latency: 20 })`: a source over a Herceg table that answers as a server would, for tests, trials, and workers. |
-| `herceg/grid/conformance` | Fixtures a server must answer alike (missing values, string order, times and calendar buckets, group sorts and bins, pagination within a snapshot), and `checkGridSource(driver)` to run them. |
+| `herceg/grid/memory` | `memorySource(table, { key: "id", latency: 20 })`: a source over a Herceg table that answers as a server would, pivots and [named aggregates](#named-aggregates) included, for tests, trials, and workers. |
+| `herceg/grid/conformance` | Fixtures a server must answer alike (missing values, string order, times and calendar buckets, group sorts and bins, pagination within a snapshot, totals, pivots), and `checkGridSource(driver)` to run them. |
 
 **Loading.** Rows not loaded are placeholders ("Loading…", `aria-busy`).
 Failures are announced, with a notice offering to retry (`model.retry()`;
@@ -1152,10 +1156,281 @@ createRemoteGridModel({ source, totals: [{ op: "count", as: "n" }, { op: "mean",
   `Float64Array`), including over no rows. Counts remain 0. Missing totals
   use the field's missing text, or stay blank when none is set.
 
+### Named aggregates
+
+A source may compute aggregates no operation of one field gives: a
+distinct count, a ratio, a weighted mean. Its schema declares them by
+name, with a [display](#field-displays) that writes their results, and
+queries ask for them as `{ aggregate: name }` (with `as` to name the
+result otherwise) beside `{ op, field, as }`, in groups, totals, and
+pivots alike. The source computes them over whatever rows are asked: a
+group's, a pivot's cell, row, or column, every row's.
+
+```ts
+const source: GridSource = {
+  schema: {
+    source: "orders",
+    version: "7",
+    fields: { id: "number", placed: "time", region: "category", customer: "category", amount: "number" },
+    key: "id",
+    aggregates: [{ name: "customers", kind: "number", display: { label: "Customers" } }],
+  },
+  // rows, totals, pivot ...
+};
+model.setQuery({ group: { by: ["region"], aggregate: [{ aggregate: "customers" }] } });
+```
+
+- A result is a number or a time (`kind`: epoch milliseconds), missing
+  where the source has none. Group rows, totals, and pivots read it as any
+  aggregate's, by its `as` (its name unless given); its columns are titled
+  by the display's label, else the `as`.
+- `memorySource(table, { aggregates })` computes each with a
+  `reduce(rows, table)` over the rows' positions. Give them in the call,
+  where `table` takes the table's own type. Keys other than `name`,
+  `kind`, `display`, and `reduce` are refused.
+- The conformance fixtures ask for each of a source's named aggregates in
+  place of their own, and check that every group, cell, and total gets a
+  result of its kind, the same when asked again.
+
+### Text order, equality, and infinities
+
+By default a source orders labels as the grid does, by UTF-16 code units,
+takes two labels as equal only when they are identical, and holds both
+infinities, in order. A database often does otherwise, and its schema
+says so:
+
+| Schema | Default | Otherwise |
+| --- | --- | --- |
+| `textOrder` | `"utf16"` | `"source"`: an order of its own (a collation), total and the same in every window. |
+| `textEquality` | `"identical"` | `"source"`: labels its equality finds equal are one label (a case-insensitive collation), and a group's key is unique under it. |
+| `infinities` | `true` | `false`: it holds none; a value that is not finite reads as missing. |
+
+- The grid takes orders as the source gives them: rows, groups, and a
+  pivot's keys across. It checks that a pivot's keys across are unique
+  and the same in every window, and in UTF-16 order only where the source
+  keeps the default.
+- Conditions name keys as the source wrote them, so a group's selection
+  (`==` on its key) selects what the source finds equal to it.
+- A selection made elsewhere (by another grid, or the app) is a
+  condition the grid reads on the records loaded. Where it compares
+  labels the source compares its own way, the grid knows only what
+  identical labels settle: they are equal, and neither less nor greater.
+  A record it cannot settle shows as partly selected, as a row partly
+  selected through lineage does: not highlighted, with a description
+  saying the source decides. A click selects it by its key. A key given
+  to a selection is compared as written: spell it as the source writes
+  the record's key.
+- Within a snapshot, a source writes each group's key one way: the grid
+  matches expanded groups, the focus, and a pivot row's selection by the
+  key as written. A key written otherwise in a new snapshot is another
+  group, collapsed and not selected.
+- The conformance fixtures check what the source declares. Under its own
+  order, it must be total and consistent between windows, descending the
+  reverse of ascending (ties by key both ways), missing last both ways.
+  Under its own equality, `==` on a group's key finds exactly that
+  group's rows, and no window holds two keys it finds equal. Without
+  infinities, values that are not finite read as missing. Steps that take
+  another declaration for granted count as not applying.
+
+## Remote pivots
+
+`createRemotePivotModel` and `createRemotePivotGrid`, from
+`herceg/grid/remote`, show a pivot a source computes: a row per
+combination of keys down (`by`), and for each key across (`across`) a
+column per aggregate. The page holds the rows in view and a few around
+them; the source computes every cell and total.
+
+```ts
+import { createRemotePivotGrid, createRemotePivotModel } from "herceg/grid/remote";
+
+const model = createRemotePivotModel({
+  source, // with pivot(request, signal)
+  query: {
+    timeZone: "America/New_York",
+    filter: ["==", ["field", "status"], "paid"],
+    pivot: {
+      by: ["region"],
+      across: { field: "placed", unit: "month" },
+      aggregate: [{ op: "sum", field: "amount", as: "sales" }, { aggregate: "customers" }],
+      totals: true,
+    },
+  },
+  rowColumns: { region: { title: "Region" } },
+  aggregates: { sales: { title: "Sales", format: { maximumFractionDigits: 0 } } },
+});
+createRemotePivotGrid(element, { model, ariaLabel: "Monthly sales by region" });
+```
+
+**The query** has `pivot` in place of `sort` and `group`:
+
+| `pivot` | Default | Means |
+| --- | --- | --- |
+| `by` | | The keys down, one or more: fields, calendar buckets, or bins, as `group.by` takes them. |
+| `across` | | The key across, of the same kinds. |
+| `aggregate` | | Each cell's aggregates, as groups take them, [named ones](#named-aggregates) too. |
+| `totals` | none | `true`, or `{ row, columns }`: a totals row (each column's totals), total columns (each row's), and with both the grand total. Totals cover every row and key across, those left out too. |
+| `acrossOrder` | `"ascending"` | Or `"descending"`: the order of the keys across, missing last either way. |
+| `maxKeys` | 64 | The keys across kept: the first in `acrossOrder`. |
+| `sort` | the keys down | `{ field }`, a field of `by`; `{ across, aggregate }`, an aggregate under a key across, kept or not; `{ total }`, a row's total of an aggregate. Ties, and rows without a value, go by the keys down, ascending, missing last. |
+
+**Local and remote.** The same pivot, of a view in the page and of a
+source:
+
+```ts
+// herceg/pivot and herceg/grid/pivot: a function over a view.
+const traffic = pivotRows(rowView(requests), {
+  rows: "region",
+  pivot: "status",
+  ops: { n: count(), latency: mean("latency") },
+  totals: true,
+});
+createPivotGridModel({ data: traffic, rowColumn: { title: "Region" } });
+
+// herceg/grid/remote: a query the source runs.
+createRemotePivotModel({
+  source,
+  query: {
+    pivot: {
+      by: ["region"],
+      across: "status",
+      aggregate: [{ op: "count", as: "n" }, { op: "mean", field: "latency", as: "latency" }],
+      totals: true,
+    },
+  },
+  rowColumns: { region: { title: "Region" } },
+});
+```
+
+Their words differ because they are different things. `pivotRows` is a
+function over a view, written as Herceg's data functions are (`ops` of
+`count()` and `mean(...)`). A remote pivot is part of the grid query, JSON
+a server runs, in the words the rest of that query uses (`by` and
+`aggregate` as in `group`), so a server compiles a pivot's levels and
+aggregates as it compiles groups'. Totals are written alike.
+
+| | Local pivot | Remote pivot |
+| --- | --- | --- |
+| Rows | A field's values | Combinations of one or more keys (fields, buckets, bins) |
+| Keys across | Every value, within the pivot's limits | The first `maxKeys`, with a notice when keys are left out |
+| Aggregates | Any `herceg` aggregate, `only` too | `count`, `sum`, `mean`, `min`, `max`, and named ones |
+| Row order | Values' first appearance; header clicks sort in the page | `pivot.sort`, which the source runs |
+| Selecting a row | Its rows of the view | Its records, as a condition |
+| New data | Follows the view's changes | A snapshot; `refresh()` reads again |
+
+**The source** answers `pivot(request, signal)`: the request is the query,
+`revision`, `schemaVersion`, `snapshot` (null to start one, released as
+rows' snapshots are), `offset`, and `limit`; the answer (`PivotWindow`) is
+plain JSON a server can send as it is. Two regions' sales across two
+months:
+
+```json
+{
+  "kind": "pivot", "revision": 1, "snapshot": "s1", "offset": 0, "length": 2, "total": 2,
+  "across": [1735707600000, 1738386000000], "acrossCount": 2, "truncated": false,
+  "rows": [
+    { "key": ["N"], "cells": [[40], null], "rowTotals": [40] },
+    { "key": ["S"], "cells": [[12], [8]], "rowTotals": [20] }
+  ],
+  "columnTotals": [[52], [8]],
+  "grandTotal": [60]
+}
+```
+
+- `total` (the pivot's rows), `across` (the keys kept, in their order),
+  `acrossCount` (how many keys there are, where the source knows),
+  `truncated`, and the totals are the same in every window of a snapshot,
+  so any window can come first.
+- A row's `key` holds a value for each level of `by`, as group paths do (a
+  bucket's or bin's start). Its `cells` hold, for each key across, the
+  query's aggregates in order, or `null` where no record has the
+  combination. Numbers are JSON's (times as epoch ms), `null` is missing,
+  and infinities are `{ "number": "+infinity" }`.
+- `rowTotals` come with `totals.columns`, `columnTotals` (each kept key's)
+  with `totals.row`, and `grandTotal` with both.
+- The grid checks each answer against its request and the snapshot's
+  other windows (`"invalid-response"` where they disagree). Keys across
+  must be unique, and in UTF-16 order unless the source
+  [declares its own](#text-order-equality-and-infinities).
+
+**In the grid:**
+
+- Columns are the fields down, then each key's aggregates (headed by the
+  key as group headers write it: "Jan 2025"; with several aggregates, a
+  heading of the key spans them), then the totals. Ids name the grouping
+  across, the key, and the aggregate, so a layout given by id
+  (`setColumns`: order, widths, pins, hidden columns) holds for the keys
+  it names as queries change. Until a new query's first answer, the grid
+  keeps the columns it has.
+- `rowColumns` (by field) and `aggregates` (by `as`) take titles, widths,
+  alignment, and [formats](#formats); `fields` displays write keys and
+  values as in remote grids.
+- **Keys left out.** Past `maxKeys`, a notice under the rows says so:
+  "Showing 64 of 365 day keys." (with the source's `acrossCount`), or
+  "Showing the first 64 day keys.", adding "Totals include all days." with
+  total columns. `model.notice` holds it and `model.status.truncated` says
+  whether keys were left out.
+- **The column bound.** A query whose `maxKeys` times its aggregates
+  passes `limits.generatedColumns` (1,024 by default, as the local
+  pivot's) is refused when the model is made or the query set, before
+  anything is asked.
+- **Sorting.** Clicking a header sorts by its column (a field down, a
+  key's aggregate, or a total; Shift adds a key) and asks the source
+  again; `aria-sort` marks the column. A sort on a key left out or a
+  hidden column stays in the query.
+- **Selecting.** A loaded row selects its records as a condition, the
+  query's filter and the row's keys (`["and", filter, ["==", ["field",
+  "region"], "N"]]`), so a chart restricted to the selection shows them.
+  Rows select one at a time: ranges are refused, as are rows still
+  loading. Ctrl+A selects every record the filter keeps. `selectedCount`
+  is null, as for conditions.
+- **Copy** writes the focused cell. With rows selected it copies nothing
+  and says why: a row stands for records the pivot shows only as
+  aggregates.
+- Loading and failures show as remote grids' do (placeholders, a notice,
+  `retry()`, `refresh()`), and `dispose()` releases the snapshot.
+- There is no `columns` option (columns are generated), and no `cells`,
+  `encode`, or `scales`.
+
+**On a server.** In SQL, a pivot is a query for the keys across and one
+for a window of rows and their cells, both on one snapshot (a transaction,
+or a result stored under the snapshot's name):
+
+```sql
+-- The keys across: the first maxKeys in acrossOrder, missing last.
+SELECT DISTINCT status FROM requests WHERE <filter>
+ORDER BY status NULLS LAST LIMIT 64;
+
+-- A window: the rows' keys in the sort's order, then their cells.
+WITH page AS (
+  SELECT region FROM requests WHERE <filter>
+  GROUP BY region ORDER BY region NULLS LAST LIMIT <limit> OFFSET <offset>
+)
+SELECT r.region, r.status, GROUPING(r.status) AS total,
+       count(*) AS n, avg(r.latency) AS latency
+FROM requests r JOIN page p ON r.region IS NOT DISTINCT FROM p.region
+WHERE <filter>
+GROUP BY GROUPING SETS ((r.region, r.status), (r.region));
+```
+
+A row with `total` 1 holds a region's totals over every key across, those
+left out too; one with `total` 0 is a cell, whose `status` null is the
+missing key's. The server writes the cells of the keys kept into each
+row's `cells`, in their order (`null` where a region has none), and leaves
+the others out.
+
+Aggregates read finite values only, where SQL's skip only nulls, so a
+column holding infinities leaves them out of its aggregates. A collation
+orders text its own way: declare `textOrder: "source"` unless it orders
+text by UTF-16 code units. The conformance fixtures check a server's
+answers against these rules.
+
 ## Export and copy
 
 `exportGrid(model, options)` writes what a grid shows as CSV or TSV, a
-UTF-8 `Blob`: local, grouped, pivot, and remote models, mounted or not.
+UTF-8 `Blob`: local, grouped, pivot, and remote models, remote pivots
+too, mounted or not. Exports are the application's to start: no grid has
+a control of its own that starts one, so a page offers them where it
+chooses (a button, a menu) and decides what a user may download.
 
 ```ts
 import { exportGrid } from "herceg/grid";
@@ -1201,6 +1476,9 @@ await exportGrid(model, { format: "tsv", rows: "selected", columns: ["service", 
   from, which the export keeps through a new query until it ends. A
   snapshot the source no longer has fails it (`code: "snapshot-expired"`);
   a grid that has no rows yet starts one of its own.
+- **Remote pivots** export the whole pivot the same way: every row, not
+  only those loaded, under the columns the snapshot's keys across make
+  (hidden ones left out unless named), and its totals row once, last.
 - **Formulas.** Text starting with a tab or a line break, or with `=`,
   `+`, `-`, or `@` (or their full-width forms) after any controls and
   spaces an importer drops or trims, is written after a `'`, so a
@@ -1233,8 +1511,9 @@ grid.update({ copy: false }); // leaves Ctrl+C to the page
 - A remote grid copies a selection of keys whose rows are all loaded; a
   selection of every row matching a condition, or with rows it has not
   loaded, copies nothing and says why.
-- A pivot copies cells, not selected rows: they stand for records it shows
-  only as aggregates. Cells loading, failed, or without text copy nothing.
+- A pivot, local or remote, copies cells, not selected rows: they stand
+  for records it shows only as aggregates. Cells loading, failed, or
+  without text copy nothing.
 - `copy: { escapeFormulas: false }` copies text as it is.
 
 ## Accessibility
@@ -1424,8 +1703,10 @@ cells.
   menu moves them), sorting or moving columns by their headings, editing,
   pasting, copying ranges of cells, Excel files, custom renderers in
   pivot grids and on the totals row, and a totals row at the top.
-  Remote grids have no pivots, and export and copy only the rows they
-  show.
+  Remote grids export only the rows they show (`rows: "shown"`), and copy
+  only rows loaded. React, Vue, and Svelte have no component for remote
+  pivots yet: mount `createRemotePivotGrid` from the component's own
+  lifecycle.
 - Exports and copies write text and values, not looks, links' targets, or
   what custom renderers draw (a column's `text` is what they know of it).
   An export holds its whole output in its `Blob`. A million rows of 20

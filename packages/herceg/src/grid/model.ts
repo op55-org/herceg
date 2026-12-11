@@ -62,7 +62,13 @@ import {
   resultCell,
   type ScopeOf,
 } from "./columns.ts";
-import { COPY_ROWS, type CopiedRows, EXPORT_ROWS, type LocalRows } from "./export-rows.ts";
+import {
+  COPY_ROWS,
+  type CopiedRows,
+  EXPORT_ROWS,
+  type LocalRows,
+  PIVOT_ROWS,
+} from "./export-rows.ts";
 import {
   countGroup,
   countRow,
@@ -1721,10 +1727,6 @@ export function createGridModel<
 >(options: GridModelOptions<S, G, B, T, R>): GridModel<S, R> {
   return new GridModel(options);
 }
-
-/** Why copy writes no rows of a pivot (selecting one selects its records). */
-const PIVOT_ROWS =
-  "A pivot's selected rows stand for its records, which it shows only as aggregates; copy a cell, or export the grid";
 
 /** Adds the rows at view indices `[start, end)`. */
 function addRows<S extends Schema>(

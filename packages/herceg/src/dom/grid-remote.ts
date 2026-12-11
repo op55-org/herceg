@@ -4,11 +4,13 @@
 // for its query's first rows; rows that failed say so, and a notice under
 // the grid offers to try again. Failures and the model's refusals are
 // announced once each through the grid's live region, which is outside the
-// busy grid so announcements are not held back.
+// busy grid so announcements are not held back. A remote pivot's grid
+// (grid-remote-pivot.ts) loads its rows so too, and adds its own words.
 
 import type { Schema } from "../data/table.ts";
 import type { ShownRow } from "../grid/base.ts";
 import type { RemoteGridModel, RemoteGridRow, RemoteGridStatus } from "../grid/remote.ts";
+import type { RemotePivotModel } from "../grid/remote-pivot.ts";
 import { Grid, type GridExtras, type GridOptions } from "./grid.ts";
 import { setAttribute } from "./grid-place.ts";
 
@@ -47,28 +49,53 @@ export function createRemoteGrid<S extends Schema>(
   return new Grid(
     container,
     options as GridOptions<S, RemoteGridModel<S>>,
-    new LoadingRows(container.ownerDocument, options.model as unknown as RemoteGridModel),
+    new LoadingRows(container.ownerDocument, options.model as unknown as RemoteGridModel, RECORDS),
   );
 }
 
+/** What a kind of remote grid says: its maker in messages, its keyboard instructions, and a note of its own. */
+export interface LoadingWords {
+  readonly maker: string;
+  instructions(grouped: boolean): string;
+  /** Why it refuses custom renderers, where it does. */
+  readonly refuseCells?: string;
+  /** What the notice says while the grid holds it (a pivot's keys left out), announced as it changes. */
+  note?(): string | null;
+}
+
+const RECORDS: LoadingWords = {
+  maker: "createRemoteGrid",
+  instructions: (grouped) => (grouped ? INSTRUCTIONS + GROUP_INSTRUCTIONS : INSTRUCTIONS),
+};
+
 /** What loading adds to the DOM grid: busy and failed rows, the notice, and announcements. */
-class LoadingRows implements GridExtras {
-  readonly maker = "createRemoteGrid";
+export class LoadingRows implements GridExtras {
+  readonly maker: string;
+  readonly refuseCells: string | undefined;
   readonly css = CSS;
-  readonly #model: RemoteGridModel;
+  readonly #model: RemoteGridModel | RemotePivotModel;
+  readonly #words: LoadingWords;
   readonly #notice: HTMLDivElement;
   readonly #text: Text;
   readonly #button: HTMLButtonElement;
-  /** The failure and the message last announced. */
-  #said: { error: Error | null; message: number } = { error: null, message: 0 };
+  readonly #note: Text;
+  /** The failure, the message, and the note last announced. */
+  #said: { error: Error | null; message: number; note: string | null } = {
+    error: null,
+    message: 0,
+    note: null,
+  };
   #scroller: HTMLElement | null = null;
   /** The height the notice was last given under the rows, in CSS pixels. */
   #room = 0;
   /** Ended as the grid is destroyed: the page may keep the button, which must not keep the model. */
   readonly #listening = new AbortController();
 
-  constructor(document: Document, model: RemoteGridModel) {
+  constructor(document: Document, model: RemoteGridModel | RemotePivotModel, words: LoadingWords) {
     this.#model = model;
+    this.#words = words;
+    this.maker = words.maker;
+    this.refuseCells = words.refuseCells;
     const notice = document.createElement("div");
     notice.className = "hg-status";
     notice.hidden = true;
@@ -103,12 +130,13 @@ class LoadingRows implements GridExtras {
     };
     button.addEventListener("click", click, { signal: this.#listening.signal });
     this.#button = button;
-    notice.append(this.#text, button);
+    this.#note = document.createTextNode("");
+    notice.append(this.#text, button, this.#note);
     this.#notice = notice;
   }
 
   instructions(grouped: boolean): string {
-    return grouped ? INSTRUCTIONS + GROUP_INSTRUCTIONS : INSTRUCTIONS;
+    return this.#words.instructions(grouped);
   }
 
   destroy(): void {
@@ -137,28 +165,32 @@ class LoadingRows implements GridExtras {
     // Busy while the first rows of a query load; rows loading later are busy themselves.
     if (status.starting) setAttribute(scroller, "aria-busy", "true");
     else scroller.removeAttribute("aria-busy");
-    this.#show(status, scroller);
+    const note = this.#words.note?.() ?? null;
+    this.#show(status, note, scroller);
     const said = this.#said;
     if (status.error && status.error !== said.error)
       say(`${totalsAlone(status) ? "Totals" : "Rows"} could not load: ${status.error.message}`);
     const message = model.message;
     if (message && message.count !== said.message) say(message.text);
-    this.#said = { error: status.error, message: message?.count ?? 0 };
+    if (note && note !== said.note) say(note);
+    this.#said = { error: status.error, message: message?.count ?? 0, note };
   }
 
   /**
    * Shows the notice while blocks failed, under the grid's rows rather than
    * over them, with a button to try again (to refresh, past an expired
-   * snapshot); none for refusals trying again cannot change.
+   * snapshot); none for refusals trying again cannot change. A note of the
+   * grid's own shows in it too, while the grid has one.
    */
-  #show(status: RemoteGridStatus, scroller: HTMLElement) {
+  #show(status: RemoteGridStatus, note: string | null, scroller: HTMLElement) {
     const { error, failed } = status;
-    const shown = error !== null || failed > 0;
-    this.#notice.hidden = !shown;
+    const failing = error !== null || failed > 0;
+    this.#notice.hidden = !failing && note === null;
+    if (this.#note.data !== (note ?? "")) this.#note.data = note ?? "";
     const code = (error as { code?: string } | null)?.code;
     const final =
       code === "invalid-query" || code === "unsupported-query" || code === "schema-changed";
-    const text = !shown
+    const text = !failing
       ? ""
       : code === "snapshot-expired"
         ? "The rows changed where they live. "
@@ -168,7 +200,7 @@ class LoadingRows implements GridExtras {
             ? "The totals could not load. "
             : "Some rows could not load. ";
     if (this.#text.data !== text) this.#text.data = text;
-    this.#button.hidden = final;
+    this.#button.hidden = !failing || final;
     const label = code === "snapshot-expired" ? "Refresh" : "Try again";
     if (this.#button.textContent !== label) this.#button.textContent = label;
     this.#reserve(scroller);
@@ -197,7 +229,10 @@ function totalsAlone({ failed, totals }: RemoteGridStatus): boolean {
  * `columnIndex` is scrolled away (columns held at an edge always show), or
  * undefined when it is in view.
  */
-function shownColumn(model: RemoteGridModel, columnIndex: number): string | undefined {
+function shownColumn(
+  model: RemoteGridModel | RemotePivotModel,
+  columnIndex: number,
+): string | undefined {
   const layout = model.columnLayout;
   const column = layout[columnIndex];
   if (!column || column.pinned !== null) return undefined;

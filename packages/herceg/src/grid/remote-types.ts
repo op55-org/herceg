@@ -1,7 +1,7 @@
 import type { Expression } from "../data/expression.ts";
 import type { GroupKey } from "../data/groups.ts";
 import type { GridRef } from "./base.ts";
-import type { GridQuery, RowKey } from "./query.ts";
+import type { GridRecordQuery, RowKey } from "./query.ts";
 import type { RowsWindow, WindowRows } from "./source.ts";
 
 /** One query's answer, as the model has read it. */
@@ -12,7 +12,7 @@ export interface Revision {
    * (by a custom renderer, past the query or the model) holds no rows.
    */
   readonly token: { readonly revision: number };
-  readonly query: GridQuery;
+  readonly query: GridRecordQuery;
   /** The fields its levels of groups group by, which name their key columns. */
   readonly by: readonly string[];
   snapshot: string | null;
@@ -74,8 +74,8 @@ export interface Block {
   version: number;
   used: number;
   bytes: number;
-  /** The condition of the selection, compiled for the block. */
-  test: { selection: RemoteSelection; at: (row: number) => boolean } | null;
+  /** The condition of the selection, compiled for the block: null where only the source can say. */
+  test: { selection: RemoteSelection; at: (row: number) => boolean | null } | null;
 }
 
 export type RemoteRef = GridRef & { readonly list: List; readonly ordinal: number };

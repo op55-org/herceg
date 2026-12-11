@@ -8,9 +8,26 @@
 // Topics: missing values and NaN; string order (UTF-16 code units, no
 // normalization); times (epoch milliseconds) and their calendar buckets on
 // a zone's clock; group versus leaf sorts, and bins of numbers; pagination
-// within one snapshot; and totals of a snapshot's rows.
+// within one snapshot; totals of a snapshot's rows; and pivots. A source's
+// named aggregates (`GridSchema.aggregates`) are checked for their shape.
+//
+// A source may declare a text order or equality of its own, or that it
+// holds no infinities (`GridSchema`): steps that take the defaults for
+// granted say so (`assumes`) and do not apply to it, and the `labels` step
+// checks its own order and equality for consistency instead. Outside the
+// `strings` fixture and steps that say so, labels are words of lowercase
+// letters, single capitals, or ISO dates, which any text order puts in the
+// same order and any text equality tells apart.
 
-import { type GridAggregate, type GridFieldKind, type GridQuery, groupField } from "./query.ts";
+import { checkPivotWindow, type PivotRequest } from "./pivot-source.ts";
+import {
+  aggregateAs,
+  type GridAggregate,
+  type GridFieldKind,
+  type GridPivotQuery,
+  type GridRecordQuery,
+  groupField,
+} from "./query.ts";
 import {
   checkTotals,
   checkWindow,
@@ -19,6 +36,7 @@ import {
   type GroupPath,
   type RowsRequest,
   type RowsWindow,
+  type TotalsRequest,
   type WindowColumn,
 } from "./source.ts";
 
@@ -35,6 +53,20 @@ export interface FixtureColumn {
 }
 
 /**
+ * What a step's answer takes for granted of the source, where its schema
+ * may declare otherwise: labels in UTF-16 order (`textOrder`), equal only
+ * when identical (`textEquality`), and infinities held, or not
+ * (`infinities`). A step applies only to sources that declare as it
+ * assumes (the defaults where they declare nothing).
+ * @experimental
+ */
+export interface FixtureAssumptions {
+  readonly textOrder?: "utf16";
+  readonly textEquality?: "identical";
+  readonly infinities?: boolean;
+}
+
+/**
  * A request and what must answer it: the rows (for a row window, the
  * values of `fields` in order; for a group window, the grouping values down
  * to the level, each aggregate in the query's order, the group's row count,
@@ -45,11 +77,12 @@ export interface FixtureColumn {
  * @experimental
  */
 export interface FixtureRequest {
-  readonly query: Omit<GridQuery, "version" | "source">;
+  readonly query: Omit<GridRecordQuery, "version" | "source">;
   readonly parent?: GroupPath;
   readonly offset: number;
   readonly limit: number;
   readonly fields?: readonly string[];
+  readonly assumes?: FixtureAssumptions;
   readonly expect:
     | { readonly total: number; readonly rows: readonly (readonly FixtureValue[])[] }
     | { readonly error: readonly GridSourceErrorCode[] };
@@ -70,22 +103,78 @@ export interface FixtureInsert {
  * totals row asks), from the snapshot of the fixture's last request of the
  * query, and each aggregate's value in order. Sources without `totals`
  * skip it.
+ * @experimental
  */
 export interface FixtureTotals {
-  readonly query: Omit<GridQuery, "version" | "source">;
+  readonly query: Omit<GridRecordQuery, "version" | "source">;
   readonly totals: readonly GridAggregate[];
+  readonly assumes?: FixtureAssumptions;
   readonly expect: readonly FixtureValue[];
+}
+
+/**
+ * A request for a window of a pivot (`pivot`, as a pivot grid asks) and
+ * what must answer it, as the window carries it (`PivotWindow`, without
+ * its revision, snapshot, offset, and length); `acrossCount` must match
+ * where the source says it. Or the errors any of which may refuse it.
+ * Sources without `pivot` skip it.
+ * @experimental
+ */
+export interface FixturePivot {
+  readonly query: Omit<GridPivotQuery, "version" | "source">;
+  readonly offset: number;
+  readonly limit: number;
+  readonly assumes?: FixtureAssumptions;
+  readonly expect:
+    | {
+        readonly total: number;
+        readonly across: readonly FixtureValue[];
+        readonly acrossCount: number;
+        readonly truncated: boolean;
+        readonly rows: readonly {
+          readonly key: readonly FixtureValue[];
+          readonly cells: readonly (readonly FixtureValue[] | null)[];
+          readonly rowTotals?: readonly FixtureValue[];
+        }[];
+        readonly columnTotals?: readonly (readonly FixtureValue[])[];
+        readonly grandTotal?: readonly FixtureValue[];
+      }
+    | { readonly error: readonly GridSourceErrorCode[] };
+}
+
+/**
+ * A check of a source's own text order and equality on the labels of
+ * `labels` (a category field), which holds whatever it declares. Sorted
+ * by them, ascending, missing labels come last, and windows of three rows
+ * agree with the whole list. Sorted descending, missing labels come last
+ * again, and the rest in reverse, but for ties, which go by the key both
+ * ways: so the two orders split the rows into the same runs of labels the
+ * source finds equal. Grouped by the field, there is a group per run, in
+ * order, of as many rows, and the missing group last; `==` on a group's
+ * key finds exactly its run's rows, so no window holds two keys the source
+ * finds equal. Of a source whose labels are equal only when identical, a
+ * run's labels are one label, which no other run has.
+ * @experimental
+ */
+export interface FixtureLabels {
+  readonly labels: string;
 }
 
 /** @experimental */
 export interface SourceFixture {
   readonly name: string;
-  readonly topic: "missing" | "strings" | "time" | "groups" | "pagination";
+  readonly topic: "missing" | "strings" | "time" | "groups" | "pagination" | "pivots";
   readonly description: string;
   /** The key field: unique, unchanging. */
   readonly key: string;
   readonly columns: Readonly<Record<string, FixtureColumn>>;
-  readonly steps: readonly (FixtureRequest | FixtureInsert | FixtureTotals)[];
+  readonly steps: readonly (
+    | FixtureRequest
+    | FixtureInsert
+    | FixtureTotals
+    | FixturePivot
+    | FixtureLabels
+  )[];
 }
 
 /**
@@ -93,6 +182,11 @@ export interface SourceFixture {
  * @experimental
  */
 export interface ConformanceDriver {
+  /**
+   * Installs a fixture's rows. Of a source without infinities, the
+   * fixture's infinities are stored as it stores what reads as missing,
+   * or as it reads them.
+   */
   install(fixture: SourceFixture): GridSource | Promise<GridSource>;
   /** Appends rows to an installed fixture's data; without it, insert steps are skipped. */
   insert?(source: GridSource, rows: FixtureInsert["insert"]): void | Promise<void>;
@@ -100,10 +194,15 @@ export interface ConformanceDriver {
   remove?(source: GridSource): void | Promise<void>;
 }
 
-/** @experimental */
+/**
+ * Steps checked, skipped (what the source cannot take), and not applying
+ * (what it declares otherwise than they assume), and the failures.
+ * @experimental
+ */
 export interface ConformanceReport {
   readonly checked: number;
   readonly skipped: number;
+  readonly notApplicable: number;
   readonly failures: readonly {
     readonly fixture: string;
     readonly step: number;
@@ -135,7 +234,7 @@ const missing: SourceFixture = {
   name: "missing values and NaN",
   topic: "missing",
   description:
-    "Missing numbers (NaN) and categories sort last in both directions; infinities are ordered values but no aggregate reads them; missing values compare false except as unequal.",
+    "Missing numbers (NaN) and categories sort last in both directions; infinities are ordered values but no aggregate reads them (of a source without infinities, they are missing); missing values compare false except as unequal.",
   key: "id",
   columns: {
     id: { kind: "number", values: [1, 2, 3, 4, 5, 6, 7, 8] },
@@ -148,6 +247,7 @@ const missing: SourceFixture = {
       offset: 0,
       limit: 10,
       fields: ["id", "v"],
+      assumes: { infinities: true },
       expect: {
         total: 8,
         rows: [
@@ -162,6 +262,26 @@ const missing: SourceFixture = {
         ],
       },
     },
+    {
+      query: { sort: [{ field: "v" }] },
+      offset: 0,
+      limit: 10,
+      fields: ["id", "v"],
+      assumes: { infinities: false },
+      expect: {
+        total: 8,
+        rows: [
+          [3, -1],
+          [5, 0],
+          [8, 2],
+          [1, 3],
+          [2, null],
+          [4, null],
+          [6, null],
+          [7, null],
+        ],
+      },
+    },
     // Totals read the rows' finite values, as groups do.
     { query: { sort: [{ field: "v" }] }, totals: EVERY_OP, expect: [8, 4, 4, 1, -1, 3] },
     {
@@ -169,7 +289,16 @@ const missing: SourceFixture = {
       offset: 0,
       limit: 10,
       fields: ["id"],
+      assumes: { infinities: true },
       expect: { total: 8, rows: [[4], [1], [8], [5], [3], [6], [2], [7]] },
+    },
+    {
+      query: { sort: [{ field: "v", order: "descending" }] },
+      offset: 0,
+      limit: 10,
+      fields: ["id"],
+      assumes: { infinities: false },
+      expect: { total: 8, rows: [[1], [8], [5], [3], [2], [4], [6], [7]] },
     },
     {
       query: { sort: [{ field: "host", order: "descending" }] },
@@ -183,12 +312,28 @@ const missing: SourceFixture = {
       offset: 0,
       limit: 10,
       fields: ["id"],
+      assumes: { infinities: true },
       expect: { total: 2, rows: [[2], [7]] },
     },
     {
       query: { filter: ["missing", ["field", "v"]] },
       totals: EVERY_OP,
+      assumes: { infinities: true },
       expect: [2, 0, null, null, null, null],
+    },
+    {
+      query: { filter: ["missing", ["field", "v"]] },
+      offset: 0,
+      limit: 10,
+      fields: ["id"],
+      assumes: { infinities: false },
+      expect: { total: 4, rows: [[2], [4], [6], [7]] },
+    },
+    {
+      query: { filter: ["missing", ["field", "v"]] },
+      totals: EVERY_OP,
+      assumes: { infinities: false },
+      expect: [4, 0, null, null, null, null],
     },
     {
       query: { filter: ["==", ["field", "host"], "c"] },
@@ -214,10 +359,30 @@ const missing: SourceFixture = {
       offset: 0,
       limit: 10,
       fields: ["id"],
+      assumes: { infinities: true },
       expect: { total: 3, rows: [[1], [4], [8]] },
     },
     // Totals are of the rows the query keeps.
-    { query: { filter: [">", ["field", "v"], 0] }, totals: EVERY_OP, expect: [3, 2, 5, 2.5, 2, 3] },
+    {
+      query: { filter: [">", ["field", "v"], 0] },
+      totals: EVERY_OP,
+      assumes: { infinities: true },
+      expect: [3, 2, 5, 2.5, 2, 3],
+    },
+    {
+      query: { filter: [">", ["field", "v"], 0] },
+      offset: 0,
+      limit: 10,
+      fields: ["id"],
+      assumes: { infinities: false },
+      expect: { total: 2, rows: [[1], [8]] },
+    },
+    {
+      query: { filter: [">", ["field", "v"], 0] },
+      totals: EVERY_OP,
+      assumes: { infinities: false },
+      expect: [2, 2, 5, 2.5, 2, 3],
+    },
     {
       query: { filter: ["==", ["field", "host"], null] },
       offset: 0,
@@ -285,7 +450,7 @@ const strings: SourceFixture = {
   name: "string order",
   topic: "strings",
   description:
-    "Labels order by UTF-16 code units (not code points, bytes, a locale, or case folding) and compare equal only when identical (no Unicode normalization); the empty label is not missing.",
+    "Labels order by UTF-16 code units (not code points, bytes, a locale, or case folding) and compare equal only when identical (no Unicode normalization), unless the source declares an order or equality of its own; either way they order consistently, ties by key; the empty label is not missing.",
   key: "id",
   columns: {
     id: { kind: "number", values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] },
@@ -300,6 +465,7 @@ const strings: SourceFixture = {
       offset: 0,
       limit: 20,
       fields: ["id", "s"],
+      assumes: { textOrder: "utf16", textEquality: "identical" },
       expect: {
         total: 12,
         rows: [
@@ -323,6 +489,7 @@ const strings: SourceFixture = {
       offset: 0,
       limit: 20,
       fields: ["id"],
+      assumes: { textOrder: "utf16", textEquality: "identical" },
       expect: {
         total: 12,
         rows: [[9], [8], [6], [7], [1], [12], [3], [2], [11], [10], [4], [5]],
@@ -333,6 +500,7 @@ const strings: SourceFixture = {
       offset: 0,
       limit: 20,
       fields: ["id"],
+      assumes: { textEquality: "identical" },
       expect: { total: 1, rows: [[6]] },
     },
     {
@@ -347,6 +515,7 @@ const strings: SourceFixture = {
       offset: 0,
       limit: 20,
       fields: ["id"],
+      assumes: { textOrder: "utf16" },
       expect: { total: 6, rows: [[1], [6], [7], [8], [9], [12]] },
     },
     {
@@ -355,8 +524,10 @@ const strings: SourceFixture = {
       offset: 4,
       limit: 3,
       fields: ["s"],
+      assumes: { textOrder: "utf16", textEquality: "identical" },
       expect: { total: 12, rows: [["b"], ["a b"], ["a"]] },
     },
+    { labels: "s" },
   ],
 };
 
@@ -935,6 +1106,7 @@ const groups: SourceFixture = {
       query: { group: { by: ["k"], aggregate: [{ op: "count", as: "n" }] } },
       offset: 0,
       limit: 10,
+      assumes: { infinities: true },
       expect: {
         total: 6,
         rows: [
@@ -953,7 +1125,33 @@ const groups: SourceFixture = {
       offset: 0,
       limit: 10,
       fields: ["id"],
+      assumes: { infinities: true },
       expect: { total: 1, rows: [[2]] },
+    },
+    // Of a source without infinities, they are in the missing group.
+    {
+      query: { group: { by: ["k"], aggregate: [{ op: "count", as: "n" }] } },
+      offset: 0,
+      limit: 10,
+      assumes: { infinities: false },
+      expect: {
+        total: 4,
+        rows: [
+          [0, 2, 2, 2],
+          [1, 3, 3, 3],
+          [2, 1, 1, 1],
+          [null, 3, 3, 3],
+        ],
+      },
+    },
+    {
+      query: { group: { by: ["k"], aggregate: [] } },
+      parent: [null],
+      offset: 0,
+      limit: 10,
+      fields: ["id"],
+      assumes: { infinities: false },
+      expect: { total: 3, rows: [[2], [3], [4]] },
     },
   ],
 };
@@ -1036,6 +1234,485 @@ const pagination: SourceFixture = {
   ],
 };
 
+// Pivots: Novi's orders, six amounts 10 to 60 twenty days apart from 1
+// January 2025 (UTC), north and south in turn.
+const JAN = 1_735_689_600_000;
+const FEB = 1_738_368_000_000;
+const MAR = 1_740_787_200_000;
+const APR = 1_743_465_600_000;
+const BY_MONTH = { field: "placed", unit: "month" } as const;
+const SALES: readonly GridAggregate[] = [{ op: "sum", field: "amount", as: "sales" }];
+/** The worked example: two months kept, rows by February's sales, every total. */
+const FEBRUARY = {
+  pivot: {
+    by: ["region"],
+    across: BY_MONTH,
+    aggregate: SALES,
+    totals: true,
+    maxKeys: 2,
+    sort: [{ across: FEB, aggregate: "sales", order: "descending" }],
+  },
+} as const;
+const FEBRUARY_META = {
+  total: 2,
+  across: [JAN, FEB],
+  acrossCount: 4,
+  truncated: true,
+  columnTotals: [[30], [30]],
+  grandTotal: [210],
+} as const;
+const NORTH = { key: ["N"], cells: [[10], [30]], rowTotals: [90] } as const;
+const SOUTH = { key: ["S"], cells: [[20], null], rowTotals: [120] } as const;
+
+const orders: SourceFixture = {
+  name: "pivot of orders",
+  topic: "pivots",
+  description:
+    "One row per region, one column per month and aggregate: absent cells are null, totals cover every month (those left out too) and come only as asked; the first `maxKeys` months are kept, `truncated` only where some were left out; rows sort by a cell before paging, and every window of a snapshot repeats its keys across and totals, whatever its offset.",
+  key: "id",
+  columns: {
+    id: { kind: "number", values: [0, 1, 2, 3, 4, 5] },
+    region: { kind: "category", values: ["N", "S", "N", "S", "N", "S"] },
+    placed: {
+      kind: "time",
+      values: [
+        1_735_689_600_000, 1_737_417_600_000, 1_739_145_600_000, 1_740_873_600_000,
+        1_742_601_600_000, 1_744_329_600_000,
+      ],
+    },
+    amount: { kind: "number", values: [10, 20, 30, 40, 50, 60] },
+  },
+  steps: [
+    // A later window first, then the first, overlapping, and past the end.
+    { query: FEBRUARY, offset: 1, limit: 1, expect: { ...FEBRUARY_META, rows: [SOUTH] } },
+    { query: FEBRUARY, offset: 0, limit: 1, expect: { ...FEBRUARY_META, rows: [NORTH] } },
+    { query: FEBRUARY, offset: 0, limit: 2, expect: { ...FEBRUARY_META, rows: [NORTH, SOUTH] } },
+    { query: FEBRUARY, offset: 5, limit: 2, expect: { ...FEBRUARY_META, rows: [] } },
+    // Novi's pivot: no totals unless asked.
+    {
+      query: { pivot: { by: ["region"], across: BY_MONTH, aggregate: SALES } },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 2,
+        across: [JAN, FEB, MAR, APR],
+        acrossCount: 4,
+        truncated: false,
+        rows: [
+          { key: ["N"], cells: [[10], [30], [50], null] },
+          { key: ["S"], cells: [[20], null, [40], [60]] },
+        ],
+      },
+    },
+    {
+      query: {
+        pivot: { by: ["region"], across: BY_MONTH, aggregate: SALES, totals: true, maxKeys: 4 },
+      },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 2,
+        across: [JAN, FEB, MAR, APR],
+        acrossCount: 4,
+        truncated: false,
+        rows: [
+          { key: ["N"], cells: [[10], [30], [50], null], rowTotals: [90] },
+          { key: ["S"], cells: [[20], null, [40], [60]], rowTotals: [120] },
+        ],
+        columnTotals: [[30], [30], [90], [60]],
+        grandTotal: [210],
+      },
+    },
+    // The filter decides which month is first; the last three months, newest first.
+    {
+      query: {
+        filter: [">", ["field", "amount"], 25],
+        pivot: {
+          by: ["region"],
+          across: BY_MONTH,
+          aggregate: SALES,
+          totals: { columns: true },
+          maxKeys: 1,
+        },
+      },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 2,
+        across: [FEB],
+        acrossCount: 3,
+        truncated: true,
+        rows: [
+          { key: ["N"], cells: [[30]], rowTotals: [80] },
+          { key: ["S"], cells: [null], rowTotals: [100] },
+        ],
+      },
+    },
+    {
+      query: {
+        pivot: {
+          by: ["region"],
+          across: BY_MONTH,
+          aggregate: SALES,
+          totals: { row: true },
+          acrossOrder: "descending",
+          maxKeys: 3,
+        },
+      },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 2,
+        across: [APR, MAR, FEB],
+        acrossCount: 4,
+        truncated: true,
+        rows: [
+          { key: ["N"], cells: [null, [50], [30]] },
+          { key: ["S"], cells: [[60], [40], null] },
+        ],
+        columnTotals: [[60], [90], [30]],
+      },
+    },
+    // Rows added later are not in the snapshot (or it expires).
+    { insert: { id: [6], region: ["N"], placed: [JAN], amount: [1000] } },
+    { query: FEBRUARY, offset: 0, limit: 2, expect: { ...FEBRUARY_META, rows: [NORTH, SOUTH] } },
+  ],
+};
+
+const denominators: SourceFixture = {
+  name: "pivot denominators",
+  topic: "pivots",
+  description:
+    "Totals are of the rows they cover, not of the cells shown: a mean over every finite value (not a mean of means), whatever the keys kept; a cell whose rows hold no finite value has counts and missing statistics, unlike an absent one; a row whose rows all sit under keys left out is a row; no rows give zero counts and missing statistics.",
+  key: "id",
+  columns: {
+    id: { kind: "number", values: [0, 1, 2, 3, 4, 5] },
+    d: { kind: "category", values: ["A", "A", "A", "B", "B", "C"] },
+    x: { kind: "category", values: ["X", "X", "Y", "X", "Y", "Y"] },
+    v: { kind: "number", values: [2, 4, 12, 12, null, null] },
+  },
+  steps: [
+    {
+      query: { pivot: { by: ["d"], across: "x", aggregate: EVERY_OP, totals: true, maxKeys: 1 } },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 3,
+        across: ["X"],
+        acrossCount: 2,
+        truncated: true,
+        rows: [
+          { key: ["A"], cells: [[2, 2, 6, 3, 2, 4]], rowTotals: [3, 3, 18, 6, 2, 12] },
+          { key: ["B"], cells: [[1, 1, 12, 12, 12, 12]], rowTotals: [2, 1, 12, 12, 12, 12] },
+          { key: ["C"], cells: [null], rowTotals: [1, 0, null, null, null, null] },
+        ],
+        columnTotals: [[3, 3, 18, 6, 2, 12]],
+        grandTotal: [6, 4, 30, 7.5, 2, 12],
+      },
+    },
+    {
+      query: { pivot: { by: ["d"], across: "x", aggregate: EVERY_OP } },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 3,
+        across: ["X", "Y"],
+        acrossCount: 2,
+        truncated: false,
+        rows: [
+          {
+            key: ["A"],
+            cells: [
+              [2, 2, 6, 3, 2, 4],
+              [1, 1, 12, 12, 12, 12],
+            ],
+          },
+          {
+            key: ["B"],
+            cells: [
+              [1, 1, 12, 12, 12, 12],
+              [1, 0, null, null, null, null],
+            ],
+          },
+          { key: ["C"], cells: [null, [1, 0, null, null, null, null]] },
+        ],
+      },
+    },
+    {
+      query: {
+        filter: false,
+        pivot: { by: ["d"], across: "x", aggregate: EVERY_OP, totals: true },
+      },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 0,
+        across: [],
+        acrossCount: 0,
+        truncated: false,
+        rows: [],
+        columnTotals: [],
+        grandTotal: [0, 0, null, null, null, null],
+      },
+    },
+  ],
+};
+
+const SUM_V: readonly GridAggregate[] = [{ op: "sum", field: "v", as: "sum" }];
+
+const pivotSorts: SourceFixture = {
+  name: "pivot sorts",
+  topic: "pivots",
+  description:
+    'Rows sort by their keys down, a cell (values, then cells observed without one, then absent ones; only values reverse), or a row\'s total (values, then missing), in the order given; ties by the keys down, ascending, missing last. A sort may read a key left out, or missing. Keys across sort as labels do, missing last; a label reading "missing" is a label.',
+  key: "id",
+  columns: {
+    id: { kind: "number", values: [0, 1, 2, 3, 4, 5] },
+    g: { kind: "number", values: [1, 1, 1, 2, 2, null] },
+    h: { kind: "category", values: ["p", "q", "r", "p", "q", "p"] },
+    k: { kind: "category", values: ["a", "a", "a", "b", null, "missing"] },
+    v: { kind: "number", values: [5, 0, null, 7, 3, 1] },
+  },
+  steps: [
+    {
+      query: {
+        pivot: {
+          by: ["g", "h"],
+          across: "k",
+          aggregate: SUM_V,
+          sort: [{ across: "a", aggregate: "sum", order: "descending" }],
+        },
+      },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 6,
+        across: ["a", "b", "missing", null],
+        acrossCount: 4,
+        truncated: false,
+        rows: [
+          { key: [1, "p"], cells: [[5], null, null, null] },
+          { key: [1, "q"], cells: [[0], null, null, null] },
+          { key: [1, "r"], cells: [[null], null, null, null] },
+          { key: [2, "p"], cells: [null, [7], null, null] },
+          { key: [2, "q"], cells: [null, null, null, [3]] },
+          { key: [null, "p"], cells: [null, null, [1], null] },
+        ],
+      },
+    },
+    // "b" is left out, and still sorts the rows.
+    {
+      query: {
+        pivot: {
+          by: ["g", "h"],
+          across: "k",
+          aggregate: SUM_V,
+          maxKeys: 1,
+          sort: [{ across: "b", aggregate: "sum" }],
+        },
+      },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 6,
+        across: ["a"],
+        acrossCount: 4,
+        truncated: true,
+        rows: [
+          { key: [2, "p"], cells: [null] },
+          { key: [1, "p"], cells: [[5]] },
+          { key: [1, "q"], cells: [[0]] },
+          { key: [1, "r"], cells: [[null]] },
+          { key: [2, "q"], cells: [null] },
+          { key: [null, "p"], cells: [null] },
+        ],
+      },
+    },
+    {
+      query: {
+        pivot: {
+          by: ["g", "h"],
+          across: "k",
+          aggregate: SUM_V,
+          maxKeys: 1,
+          sort: [{ across: null, aggregate: "sum" }],
+        },
+      },
+      offset: 0,
+      limit: 3,
+      expect: {
+        total: 6,
+        across: ["a"],
+        acrossCount: 4,
+        truncated: true,
+        rows: [
+          { key: [2, "q"], cells: [null] },
+          { key: [1, "p"], cells: [[5]] },
+          { key: [1, "q"], cells: [[0]] },
+        ],
+      },
+    },
+    {
+      query: {
+        pivot: {
+          by: ["g", "h"],
+          across: "k",
+          aggregate: SUM_V,
+          maxKeys: 1,
+          sort: [{ total: "sum", order: "descending" }],
+        },
+      },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 6,
+        across: ["a"],
+        acrossCount: 4,
+        truncated: true,
+        rows: [
+          { key: [2, "p"], cells: [null] },
+          { key: [1, "p"], cells: [[5]] },
+          { key: [2, "q"], cells: [null] },
+          { key: [null, "p"], cells: [null] },
+          { key: [1, "q"], cells: [[0]] },
+          { key: [1, "r"], cells: [[null]] },
+        ],
+      },
+    },
+    {
+      query: {
+        pivot: {
+          by: ["g", "h"],
+          across: "k",
+          aggregate: SUM_V,
+          maxKeys: 1,
+          sort: [{ field: "h", order: "descending" }],
+        },
+      },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 6,
+        across: ["a"],
+        acrossCount: 4,
+        truncated: true,
+        rows: [
+          { key: [1, "r"], cells: [[null]] },
+          { key: [1, "q"], cells: [[0]] },
+          { key: [2, "q"], cells: [null] },
+          { key: [1, "p"], cells: [[5]] },
+          { key: [2, "p"], cells: [null] },
+          { key: [null, "p"], cells: [null] },
+        ],
+      },
+    },
+  ],
+};
+
+const pivotTimes: SourceFixture = {
+  name: "pivot of calendar buckets",
+  topic: "pivots",
+  description:
+    "Keys across are buckets on the query's clock, as groups' are; the minimum and maximum of times are times; a sort names a key across by its bucket's start, and a key that starts no bucket is refused, as are pivots alongside a group or a sort and aggregates named twice.",
+  key: "id",
+  columns: {
+    id: { kind: "number", values: [0, 1, 2] },
+    g: { kind: "category", values: ["x", "x", "y"] },
+    label: { kind: "category", values: ["\uFFFD", "\u{1F600}", "a"] },
+    t: { kind: "time", values: [1_738_378_800_000, 1_738_389_600_000, null] },
+  },
+  steps: [
+    {
+      query: {
+        timeZone: "America/New_York",
+        pivot: {
+          by: ["g"],
+          across: { field: "t", unit: "month" },
+          aggregate: [
+            { op: "count", as: "n" },
+            { op: "min", field: "t", as: "first" },
+          ],
+          sort: [{ across: 1_738_386_000_000, aggregate: "n", order: "descending" }],
+        },
+      },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 2,
+        // 03:00 on 1 February in UTC is still January in New York.
+        across: [1_735_707_600_000, 1_738_386_000_000, null],
+        acrossCount: 3,
+        truncated: false,
+        rows: [
+          {
+            key: ["x"],
+            cells: [[1, 1_738_378_800_000], [1, 1_738_389_600_000], null],
+          },
+          { key: ["y"], cells: [null, null, [1, null]] },
+        ],
+      },
+    },
+    {
+      query: { pivot: { by: ["g"], across: "label", aggregate: [{ op: "count", as: "n" }] } },
+      offset: 0,
+      limit: 10,
+      assumes: { textOrder: "utf16", textEquality: "identical" },
+      // UTF-16 code units: "a" (0x61), then the emoji (0xD83D 0xDE00), then U+FFFD.
+      expect: {
+        total: 2,
+        across: ["a", "\u{1F600}", "\uFFFD"],
+        acrossCount: 3,
+        truncated: false,
+        rows: [
+          { key: ["x"], cells: [null, [1], [1]] },
+          { key: ["y"], cells: [[1], null, null] },
+        ],
+      },
+    },
+    ...[
+      {
+        timeZone: "America/New_York",
+        pivot: {
+          by: ["g"],
+          across: { field: "t", unit: "month" },
+          aggregate: COUNT,
+          sort: [{ across: FEB, aggregate: "n" }],
+        },
+      },
+      {
+        pivot: { by: ["g"], across: "label", aggregate: COUNT },
+        group: { by: ["g"], aggregate: [] },
+      },
+      { pivot: { by: ["g"], across: "label", aggregate: COUNT }, sort: [] },
+      {
+        pivot: {
+          by: ["g"],
+          across: "label",
+          aggregate: [
+            { op: "count", as: "n" },
+            { op: "min", field: "t", as: "n" },
+          ],
+        },
+      },
+      { pivot: { by: ["g"], across: "label", aggregate: COUNT, maxKeys: 0 } },
+      { pivot: { by: [], across: "label", aggregate: COUNT } },
+    ].map(
+      (query): FixturePivot => ({
+        query: query as never,
+        offset: 0,
+        limit: 10,
+        expect: { error: ["invalid-query"] },
+      }),
+    ),
+    {
+      query: { pivot: { by: ["g"], across: "label", aggregate: COUNT } },
+      offset: -1,
+      limit: 10,
+      expect: { error: ["invalid-query"] },
+    },
+  ],
+};
+
 /**
  * Every fixture, by topic.
  * @experimental
@@ -1048,13 +1725,27 @@ export const GRID_SOURCE_FIXTURES: readonly SourceFixture[] = [
   groups,
   bins,
   pagination,
+  orders,
+  denominators,
+  pivotSorts,
+  pivotTimes,
 ];
 
 /**
  * Checks a source against every fixture: installs each, answers its
  * requests in order (those of one query from one snapshot), and compares
  * the windows' values (not their category codes or dictionaries) with the
- * fixture's.
+ * fixture's. Steps a source cannot take (totals or pivots without
+ * `totals` or `pivot`, inserts without `driver.insert`) are skipped and
+ * counted: a report whose pivot steps were all skipped says nothing of
+ * pivots. Steps that assume what the source's schema declares otherwise
+ * (`assumes`) are counted as not applying; of a source without
+ * infinities, a fixture's infinities read as missing. Where the installed
+ * source names aggregates of its own (`GridSchema.aggregates`), each is
+ * asked for in place of the aggregates of the fixture's first group query,
+ * pivot, and totals, and its answers are checked for their shape (a result
+ * per group, cell, and total, of its kind) and asked again to give the
+ * same.
  * @experimental
  */
 export async function checkGridSource(
@@ -1064,6 +1755,7 @@ export async function checkGridSource(
   const failures: { fixture: string; step: number; problem: string }[] = [];
   let checked = 0;
   let skipped = 0;
+  let notApplicable = 0;
   for (const fixture of fixtures) {
     const source = await driver.install(fixture);
     const snapshots = new Map<string, string>();
@@ -1081,7 +1773,18 @@ export async function checkGridSource(
           } else skipped++;
           continue;
         }
-        if ("totals" in step && !source.totals) {
+        if ("labels" in step) {
+          checked++;
+          const problem = await checkLabels(source, fixture, step.labels, snapshots, opened);
+          if (problem) failures.push({ fixture: fixture.name, step: index, problem });
+          continue;
+        }
+        if (!holds(step.assumes, source.schema)) {
+          notApplicable++;
+          continue;
+        }
+        const pivot = !("totals" in step) && "pivot" in step.query;
+        if (("totals" in step && !source.totals) || (pivot && !source.pivot)) {
           skipped++;
           continue;
         }
@@ -1089,15 +1792,45 @@ export async function checkGridSource(
         const problem =
           "totals" in step
             ? await checkTotalsStep(source, step, snapshots, inserted)
-            : await checkStep(source, step, snapshots, totals, opened, inserted);
+            : pivot
+              ? await checkPivotStep(source, step as FixturePivot, snapshots, opened, inserted)
+              : await checkStep(
+                  source,
+                  step as FixtureRequest,
+                  snapshots,
+                  totals,
+                  opened,
+                  inserted,
+                );
         if (problem) failures.push({ fixture: fixture.name, step: index, problem });
+      }
+      for (const declared of source.schema.aggregates ?? []) {
+        const problems = await checkNamed(source, fixture, declared, opened);
+        checked += problems.checked;
+        for (const problem of problems.failures)
+          failures.push({
+            fixture: fixture.name,
+            step: -1,
+            problem: `aggregate "${declared.name}": ${problem}`,
+          });
       }
     } finally {
       for (const snapshot of opened) source.release?.(snapshot);
       await driver.remove?.(source);
     }
   }
-  return { checked, skipped, failures };
+  return { checked, skipped, notApplicable, failures };
+}
+
+/** Whether a source declares as a step assumes (the defaults where either says nothing). */
+function holds(assumes: FixtureAssumptions | undefined, schema: GridSource["schema"]): boolean {
+  return (
+    assumes === undefined ||
+    ((assumes.textOrder === undefined || (schema.textOrder ?? "utf16") === assumes.textOrder) &&
+      (assumes.textEquality === undefined ||
+        (schema.textEquality ?? "identical") === assumes.textEquality) &&
+      (assumes.infinities === undefined || (schema.infinities ?? true) === assumes.infinities))
+  );
 }
 
 async function checkStep(
@@ -1108,7 +1841,7 @@ async function checkStep(
   opened: Set<string>,
   inserted: boolean,
 ): Promise<string | null> {
-  const query: GridQuery = { ...step.query, version: 1, source: source.schema.source };
+  const query: GridRecordQuery = { ...step.query, version: 1, source: source.schema.source };
   const id = JSON.stringify(query);
   const request: RowsRequest = {
     query,
@@ -1154,12 +1887,14 @@ async function checkStep(
   if (kind === "rows") for (const field of request.fields) kinds[field] = fields[field]!;
   else {
     for (const field of by.slice(0, depth + 1)) kinds[field] = fields[field]!;
-    for (const { as } of step.query.group!.aggregate) kinds[as] = "number";
+    for (const aggregate of step.query.group!.aggregate) kinds[aggregateAs(aggregate)] = "number";
   }
   try {
-    checkWindow(answer, request, kind, kinds, {
+    // As the grid reads it: of a source without infinities, they read as missing.
+    answer = checkWindow(answer, request, kind, kinds, {
       key: kind === "rows" ? source.schema.key : null,
-    });
+      infinities: source.schema.infinities,
+    }).checked;
   } catch (error) {
     return (error as Error).message;
   }
@@ -1184,7 +1919,7 @@ async function checkStep(
       : (step.fields ?? Object.keys(source.schema.fields));
   if (answer.kind === "groups") {
     const by = step.query.group!.by.slice(0, (step.parent ?? []).length + 1).map(groupField);
-    const aggregates = step.query.group!.aggregate.map(({ as }) => as);
+    const aggregates = step.query.group!.aggregate.map(aggregateAs);
     for (const name of [...by, ...aggregates]) {
       const column = answer.columns[name];
       if (!column) return `lacks "${name}"`;
@@ -1197,9 +1932,10 @@ async function checkStep(
       if (!column) return `lacks "${name}"`;
       columns.push(column);
     }
+  const infinities = source.schema.infinities !== false;
   for (let row = 0; row < rows.length; row++) {
     const actual = columns.map((column) => valueAt(column, row));
-    const expected = rows[row]!;
+    const expected = infinities ? rows[row]! : rows[row]!.map(finite);
     if (actual.length !== expected.length || actual.some((value, k) => !same(value, expected[k]!)))
       return `row ${row} is ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`;
   }
@@ -1212,10 +1948,10 @@ async function checkTotalsStep(
   snapshots: Map<string, string>,
   inserted: boolean,
 ): Promise<string | null> {
-  const query: GridQuery = { ...step.query, version: 1, source: source.schema.source };
+  const query: GridRecordQuery = { ...step.query, version: 1, source: source.schema.source };
   const snapshot = snapshots.get(JSON.stringify(query));
   if (snapshot === undefined) return "the fixture asks totals before the query's rows";
-  const request = {
+  const request: TotalsRequest = {
     query,
     revision: 1,
     schemaVersion: source.schema.version,
@@ -1223,17 +1959,422 @@ async function checkTotalsStep(
     aggregate: step.totals,
   };
   try {
-    const answer = await source.totals!(request, new AbortController().signal);
-    checkTotals(answer, request);
-    const actual = step.totals.map(({ as }) => valueAt(answer.columns[as]!, 0));
-    return actual.every((value, k) => same(value, step.expect[k]!))
+    const answer = checkTotals(
+      await source.totals!(request, new AbortController().signal),
+      request,
+      source.schema,
+    );
+    const actual = step.totals.map((one) => valueAt(answer.columns[aggregateAs(one)]!, 0));
+    const expected = source.schema.infinities === false ? step.expect.map(finite) : step.expect;
+    return actual.every((value, k) => same(value, expected[k]!))
       ? null
-      : `totals are ${JSON.stringify(actual)}, expected ${JSON.stringify(step.expect)}`;
+      : `totals are ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`;
   } catch (error) {
     // A snapshot read after an insert may be refused as expired.
     if (inserted && (error as { code?: string }).code === "snapshot-expired") return null;
     return `refused totals: ${(error as Error).message}`;
   }
+}
+
+async function checkPivotStep(
+  source: GridSource,
+  step: FixturePivot,
+  snapshots: Map<string, string>,
+  opened: Set<string>,
+  inserted: boolean,
+): Promise<string | null> {
+  const query: GridPivotQuery = { ...step.query, version: 1, source: source.schema.source };
+  const id = JSON.stringify(query);
+  const request: PivotRequest = {
+    query,
+    revision: 1,
+    schemaVersion: source.schema.version,
+    snapshot: snapshots.get(id) ?? null,
+    offset: step.offset,
+    limit: step.limit,
+  };
+  let answer: Awaited<ReturnType<NonNullable<GridSource["pivot"]>>>;
+  try {
+    answer = await source.pivot!(request, new AbortController().signal);
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if ("error" in step.expect)
+      return step.expect.error.includes(code as GridSourceErrorCode)
+        ? null
+        : `refused with "${code}", expected ${step.expect.error.join(" or ")}`;
+    if (inserted && code === "snapshot-expired" && request.snapshot !== null) return null;
+    return `refused: ${(error as Error).message}`;
+  }
+  const snapshot = (answer as { snapshot?: unknown } | null)?.snapshot;
+  if (request.snapshot === null && typeof snapshot === "string") opened.add(snapshot);
+  if ("error" in step.expect) return `answered; expected ${step.expect.error.join(" or ")}`;
+  try {
+    // What the grid checks of every answer, first.
+    checkPivotWindow(answer, request, source.schema);
+  } catch (error) {
+    return (error as Error).message;
+  }
+  if (request.snapshot === null) snapshots.set(id, answer.snapshot);
+  const { expect } = step;
+  const said = {
+    total: answer.total,
+    across: answer.across,
+    truncated: answer.truncated,
+    rows: answer.rows.map(({ key, cells, rowTotals }) => ({
+      key,
+      cells,
+      ...(rowTotals !== undefined && { rowTotals }),
+    })),
+    ...(answer.columnTotals !== undefined && { columnTotals: answer.columnTotals }),
+    ...(answer.grandTotal !== undefined && { grandTotal: answer.grandTotal }),
+  };
+  const { acrossCount, ...wanted } = expect;
+  if (answer.acrossCount !== undefined && answer.acrossCount !== acrossCount)
+    return `counts ${answer.acrossCount} keys across, expected ${acrossCount}`;
+  return sameJson(said, wanted)
+    ? null
+    : `answered ${JSON.stringify(said)}, expected ${JSON.stringify(wanted)}`;
+}
+
+/** A row's key and label, as the labels step reads them. */
+type Labelled = readonly [key: FixtureValue, label: FixtureValue];
+
+/** The labels step (`FixtureLabels`): a source's own text order and equality, held to consistency. */
+async function checkLabels(
+  source: GridSource,
+  fixture: SourceFixture,
+  field: string,
+  snapshots: Map<string, string>,
+  opened: Set<string>,
+): Promise<string | null> {
+  const { key } = fixture;
+  const size = fixture.columns[key]!.values.length;
+  const base = { version: 1 as const, source: source.schema.source };
+  const kinds = source.schema.fields as Readonly<Record<string, string>>;
+  const read = async (query: GridRecordQuery, offset: number, limit: number) => {
+    const id = JSON.stringify(query);
+    const grouped = query.group !== undefined;
+    const request: RowsRequest = {
+      query,
+      revision: 1,
+      schemaVersion: source.schema.version,
+      snapshot: snapshots.get(id) ?? null,
+      parent: [],
+      offset,
+      limit,
+      fields: grouped ? [] : [key, field],
+    };
+    const asked = await source.rows(request, new AbortController().signal);
+    if (request.snapshot === null && typeof asked?.snapshot === "string") {
+      opened.add(asked.snapshot);
+      snapshots.set(id, asked.snapshot);
+    }
+    const expected: Record<string, string> = { [field]: kinds[field]! };
+    if (grouped) expected.n = "number";
+    else expected[key] = kinds[key]!;
+    const answer = checkWindow(asked, request, grouped ? "groups" : "rows", expected, {
+      key: grouped ? null : source.schema.key,
+      infinities: source.schema.infinities,
+    }).checked;
+    const columns =
+      answer.kind === "groups"
+        ? [answer.columns[field]!, answer.rowCounts]
+        : [answer.columns[key]!, answer.columns[field]!];
+    const rows: Labelled[] = [];
+    for (let row = 0; row < answer.length; row++)
+      rows.push([valueAt(columns[0]!, row), valueAt(columns[1]!, row)]);
+    // Grouped, a row is a label and its count.
+    return grouped ? rows.map(([label, count]): Labelled => [count, label]) : rows;
+  };
+  const sorted = (order: "ascending" | "descending"): GridRecordQuery => ({
+    ...base,
+    sort: [{ field, order }],
+  });
+  const show = (rows: readonly Labelled[]) => JSON.stringify(rows.map(([id]) => id));
+  try {
+    const up = await read(sorted("ascending"), 0, size);
+    // Every record of the fixture, once, with its label: the rest is checked against these.
+    const ids = fixture.columns[key]!.values;
+    const labels = fixture.columns[field]!.values;
+    const expected = new Map(ids.map((id, i) => [JSON.stringify(id), labels[i] ?? null]));
+    const listed = new Set(up.map(([id]) => JSON.stringify(id)));
+    if (
+      up.length !== size ||
+      listed.size !== size ||
+      up.some(([id, label]) => {
+        const at = JSON.stringify(id);
+        return !expected.has(at) || !sameJson(expected.get(at), label);
+      })
+    )
+      return `sorted by "${field}", the rows are ${show(up)} with their labels, where the fixture has ${JSON.stringify(ids)}`;
+    // Ties go by the key: in the source's own order where its keys are labels it orders so.
+    let before = (a: FixtureValue, b: FixtureValue) => (a as number) < (b as number);
+    if (kinds[key] === "category" && source.schema.textOrder === "source") {
+      const byKey = await read({ ...base, sort: [{ field: key }] }, 0, size);
+      const rank = new Map(byKey.map(([id], i) => [JSON.stringify(id), i]));
+      if (
+        byKey.length !== size ||
+        rank.size !== size ||
+        byKey.some(([id]) => !expected.has(JSON.stringify(id)))
+      )
+        return `sorted by "${key}", the rows are ${show(byKey)}, where the fixture has ${JSON.stringify(ids)}`;
+      before = (a, b) => rank.get(JSON.stringify(a))! < rank.get(JSON.stringify(b))!;
+    }
+    for (let offset = 0; offset < up.length; offset += 3) {
+      const part = await read(sorted("ascending"), offset, 3);
+      if (!sameJson(part, up.slice(offset, offset + 3)))
+        return `sorted by "${field}", the rows from ${offset} are ${show(part)}, where the whole list has ${show(up.slice(offset, offset + 3))}`;
+    }
+    const down = await read(sorted("descending"), 0, size);
+    const labelled = (rows: readonly Labelled[]) => {
+      const end = rows.findIndex(([, label]) => label === null);
+      return end < 0 ? rows.length : end;
+    };
+    const ends = [labelled(up), labelled(down)] as const;
+    for (const [rows, end, order] of [
+      [up, ends[0], "ascending"],
+      [down, ends[1], "descending"],
+    ] as const)
+      if (rows.slice(end).some(([, label]) => label !== null) || !ascends(rows.slice(end), before))
+        return `sorted by "${field}", ${order}, missing labels are not last, in key order`;
+    if (!sameJson(up.slice(ends[0]), down.slice(ends[1])))
+      return `sorted by "${field}", the rows of missing labels differ ascending and descending`;
+    const runs = runsOf(up.slice(0, ends[0]), down.slice(0, ends[1]), before);
+    if (typeof runs === "string") return `sorted by "${field}", ${runs}`;
+    if (source.schema.textEquality !== "source") {
+      const seen = new Set<FixtureValue>();
+      for (const run of runs) {
+        const label = run[0]![1];
+        if (run.some(([, other]) => other !== label))
+          return `sorted by "${field}", rows ${show(run)} tie, though only identical labels are equal`;
+        if (seen.has(label))
+          return `sorted by "${field}", ${JSON.stringify(label)} is in two places`;
+        seen.add(label);
+      }
+    }
+    const missing = up.length - ends[0];
+    const groups = await read(
+      { ...base, group: { by: [field], aggregate: [{ op: "count", as: "n" }] } },
+      0,
+      size,
+    );
+    const counts = [...runs.map((run) => run.length), ...(missing > 0 ? [missing] : [])];
+    if (
+      !sameJson(
+        groups.map(([count]) => count),
+        counts,
+      )
+    )
+      return `grouped by "${field}", the groups count ${JSON.stringify(groups.map(([count]) => count))} rows, where the sorted runs of labels the source finds equal have ${JSON.stringify(counts)}`;
+    for (const [g, [, label]] of groups.entries()) {
+      if (label === null) {
+        if (g !== groups.length - 1) return `grouped by "${field}", the missing group is not last`;
+        continue;
+      }
+      const found = await read(
+        { ...base, filter: ["==", ["field", field], label as string] },
+        0,
+        size,
+      );
+      const run = runs[g]!;
+      if (
+        !sameJson(
+          found.map(([id]) => id),
+          run.map(([id]) => id),
+        )
+      )
+        return `== ${JSON.stringify(label)} finds ${show(found)}, where its group has ${show(run)}`;
+    }
+    return null;
+  } catch (error) {
+    return `refused: ${(error as Error).message}`;
+  }
+}
+
+/** Whether rows are in their keys' order, which `before` gives. */
+function ascends(
+  rows: readonly Labelled[],
+  before: (a: FixtureValue, b: FixtureValue) => boolean,
+): boolean {
+  return rows.every((row, i) => i === 0 || before(rows[i - 1]![0], row[0]));
+}
+
+/**
+ * The runs of labels a source finds equal, from its ascending and
+ * descending orders of the rows with labels: the shortest stretches of
+ * the ascending list that hold the same rows as the descending list read
+ * backwards. A run's rows go by key both ways; or what is wrong.
+ */
+function runsOf(
+  up: readonly Labelled[],
+  down: readonly Labelled[],
+  before: (a: FixtureValue, b: FixtureValue) => boolean,
+): Labelled[][] | string {
+  if (up.length !== down.length)
+    return `${up.length} rows have labels ascending, ${down.length} descending`;
+  const back = [...down].reverse();
+  const runs: Labelled[][] = [];
+  const open = new Map<FixtureValue, number>();
+  const count = (id: FixtureValue, by: number) => {
+    const next = (open.get(id) ?? 0) + by;
+    if (next === 0) open.delete(id);
+    else open.set(id, next);
+  };
+  let start = 0;
+  for (let i = 0; i < up.length; i++) {
+    count(up[i]![0], 1);
+    count(back[i]![0], -1);
+    if (open.size > 0) continue;
+    const run = up.slice(start, i + 1);
+    if (!ascends(run, before) || !sameJson([...run].reverse(), back.slice(start, i + 1)))
+      return `descending is not ascending reversed, ties by key both ways (at rows ${JSON.stringify(run.map(([id]) => id))})`;
+    runs.push(run);
+    start = i + 1;
+  }
+  return start === up.length ? runs : "descending holds other rows than ascending";
+}
+
+/**
+ * Checks a source's named aggregate on a fixture: asked for in place of
+ * the aggregates of its first group query, pivot, and totals, each answer
+ * is checked as the grid checks it and asked again to give the same.
+ */
+async function checkNamed(
+  source: GridSource,
+  fixture: SourceFixture,
+  declared: { readonly name: string; readonly kind: "number" | "time" },
+  opened: Set<string>,
+): Promise<{ checked: number; failures: string[] }> {
+  const failures: string[] = [];
+  let checked = 0;
+  const named: GridAggregate[] = [{ aggregate: declared.name, as: "named" }];
+  const base = { version: 1 as const, source: source.schema.source };
+  const signal = new AbortController().signal;
+  const twice = async <T extends { snapshot: string }>(
+    ask: (snapshot: string | null) => Promise<T>,
+    check: (answer: T, snapshot: string | null) => void,
+    what: string,
+  ) => {
+    checked++;
+    try {
+      const first = await ask(null);
+      opened.add(first.snapshot);
+      check(first, null);
+      const again = await ask(first.snapshot);
+      check(again, first.snapshot);
+      const plain = (answer: T) => JSON.stringify({ ...answer, snapshot: "" }, valueJson);
+      if (plain(first) !== plain(again))
+        failures.push(`${what} gave another answer when asked again`);
+    } catch (error) {
+      failures.push(`${what}: ${(error as Error).message}`);
+    }
+  };
+  const steps = fixture.steps.filter(
+    (step): step is FixtureRequest | FixturePivot => "query" in step && !("totals" in step),
+  );
+  const grouped = steps.find(
+    (step) => "group" in step.query && step.query.group && !("pivot" in step.query),
+  );
+  if (grouped) {
+    const { group, ...rest } = grouped.query as Omit<GridRecordQuery, "version" | "source">;
+    const query: GridRecordQuery = {
+      ...rest,
+      ...base,
+      group: { by: group!.by, aggregate: named },
+    };
+    const request = (snapshot: string | null): RowsRequest => ({
+      query,
+      revision: 1,
+      schemaVersion: source.schema.version,
+      snapshot,
+      parent: [],
+      offset: 0,
+      limit: 100,
+      fields: [],
+    });
+    const kinds: Record<string, string> = Object.create(null);
+    const fields = source.schema.fields as Readonly<Record<string, string>>;
+    kinds[groupField(group!.by[0]!)] = fields[groupField(group!.by[0]!)]!;
+    kinds.named = declared.kind;
+    await twice(
+      (snapshot) => source.rows(request(snapshot), signal),
+      (answer, snapshot) =>
+        checkWindow(answer, request(snapshot), "groups", kinds, {
+          key: null,
+          infinities: source.schema.infinities,
+        }),
+      "a group query",
+    );
+    if (source.totals) {
+      const { group: _, ...records } = query;
+      const rows = (snapshot: string | null): RowsRequest => ({
+        ...request(snapshot),
+        query: records,
+        fields: [],
+      });
+      await twice(
+        async (snapshot) => {
+          const start = snapshot ?? (await source.rows(rows(null), signal)).snapshot;
+          opened.add(start);
+          const asked: TotalsRequest = {
+            query: records,
+            revision: 1,
+            schemaVersion: source.schema.version,
+            snapshot: start,
+            aggregate: named,
+          };
+          return checkTotals(await source.totals!(asked, signal), asked, source.schema);
+        },
+        () => {},
+        "totals",
+      );
+    }
+  }
+  const pivoted = steps.find(
+    (step): step is FixturePivot => "pivot" in step.query && !("error" in step.expect),
+  );
+  if (pivoted && source.pivot) {
+    const { pivot } = pivoted.query;
+    const query: GridPivotQuery = {
+      ...pivoted.query,
+      ...base,
+      pivot: { by: pivot.by, across: pivot.across, aggregate: named, totals: true },
+    };
+    const request = (snapshot: string | null): PivotRequest => ({
+      query,
+      revision: 1,
+      schemaVersion: source.schema.version,
+      snapshot,
+      offset: 0,
+      limit: 100,
+    });
+    await twice(
+      (snapshot) => source.pivot!(request(snapshot), signal),
+      (answer, snapshot) => checkPivotWindow(answer, request(snapshot), source.schema),
+      "a pivot",
+    );
+  }
+  return { checked, failures };
+}
+
+/** Typed arrays as lists, for comparing answers. */
+function valueJson(_: string, value: unknown): unknown {
+  return ArrayBuffer.isView(value) ? Array.from(value as Float64Array) : value;
+}
+
+/** Whether two JSON values are alike (numbers by value, -0 as 0). */
+function sameJson(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a))
+    return Array.isArray(b) && a.length === b.length && a.every((x, i) => sameJson(x, b[i]));
+  if (typeof a === "object" && a !== null) {
+    if (typeof b !== "object" || b === null || Array.isArray(b)) return false;
+    const keys = Object.keys(a);
+    return (
+      keys.length === Object.keys(b).length &&
+      keys.every((key) => Object.hasOwn(b, key) && sameJson((a as never)[key], (b as never)[key]))
+    );
+  }
+  return a === b;
 }
 
 function valueAt(column: WindowColumn, row: number): FixtureValue {
@@ -1246,6 +2387,11 @@ function valueAt(column: WindowColumn, row: number): FixtureValue {
   }
   const code = column.codes[row]!;
   return code < 0 ? null : (column.dictionary[code] ?? null);
+}
+
+/** A fixture value as a source without infinities holds it: an infinity is missing. */
+function finite(value: FixtureValue): FixtureValue {
+  return typeof value === "object" && value !== null ? null : value;
 }
 
 function same(a: FixtureValue, b: FixtureValue): boolean {

@@ -38,6 +38,8 @@ const ENTRY_PACKAGES: Record<string, string> = {
   "herceg-lineage": "herceg",
   "herceg-grid-pivot": "herceg",
   "herceg-grid-remote": "herceg",
+  "herceg-grid-remote-pivot": "herceg",
+  "herceg-grid-memory": "herceg",
   "herceg-grid-sparklines": "herceg",
   "herceg-grid-export": "herceg",
   "herceg-bar": "herceg",

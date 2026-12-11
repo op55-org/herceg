@@ -2,6 +2,7 @@
 // a server answers, for tests, benchmarks, and tables served from a worker.
 
 export {
+  type MemoryAggregate,
   MemorySource,
   type MemorySourceOptions,
   type MemorySourceStats,

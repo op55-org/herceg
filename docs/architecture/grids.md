@@ -476,9 +476,39 @@ it is given. Looks are checked against the totals' kinds when columns,
 totals, or scales are given, and compile against each answer as group
 rows' compile against each window.
 
+**Remote pivots** (`grid/remote-pivot.ts`, `RemotePivotModel`) share the
+record model's base, block plan, cache bounds, settling, and source
+errors (`grid/remote-blocks.ts`), but hold one flat list: a pivot's rows
+are combinations of keys down, which never expand. An answer
+(`grid/pivot-source.ts`, `checkPivotWindow`) is checked and packed into
+typed arrays (a `Float64Array` of cells, row by key across by aggregate,
+and a byte per cell saying whether any record holds it); what every
+window of a snapshot repeats (the row count, the keys across, the totals)
+is kept once and must agree between windows. Columns are generated from
+those keys (`grid/remote-pivot-columns.ts`) when a snapshot's first answer
+comes, by ids naming the grouping across, the key, and the aggregate, so
+the layout follows keys from query to query; until then the last
+columns stay. The model refuses a query whose `maxKeys` times its
+aggregates passes its generated-column limit before asking. A row selects
+its records as a condition (the filter and its keys down), compared with
+the model's own selections by key identity. Keys and labels are never
+compared by order where the schema declares the source's own
+(`textOrder`, `textEquality`): the source orders rows and keys across,
+and conditions send its keys back as it wrote them. Exports of either
+kind of remote model load their readers from one lazy chunk
+(`grid/remote-readers.ts`), and the readers share window decoding
+(`grid/remote-windows.ts`), not the record model, so a pivot app loads no
+record model.
+
 **The reference source** (`grid/memory.ts`) runs queries with the local
 grid's row views and groups, a snapshot being a view of the table that
-expires when the table changes. A derived level groups a private table of
+expires when the table changes. A pivot is computed once per snapshot
+(`grid/memory-pivot.ts`): the keys across are found among the rows the
+filter keeps, each row takes a slot (its key's place among those kept,
+or one place for every other key), and grouping by the fields down and
+the slot gives each cell and each row's totals over all its rows, the
+keys left out too. Named aggregates are functions of the rows'
+positions, called for each group, cell, and total. A derived level groups a private table of
 the same row positions: the source's number and time fields and the
 categories the query reads, borrowed (a category's dictionary is copied),
 and one `Float64Array` of keys per derived level, filled only for rows the

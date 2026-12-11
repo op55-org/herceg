@@ -86,8 +86,7 @@ The long-term target covers the major chart families. Not yet available:
 - Column groups (headers over several columns) beyond pivots, sizing
   columns to their content, and moving columns by touch.
 - Editing cells.
-- Pivots and binned times in remote grids, a SQL generator for grid
-  queries, and remote grids from Python.
+- A SQL generator for grid queries, and remote grids from Python.
 
 ## Python and live integration
 

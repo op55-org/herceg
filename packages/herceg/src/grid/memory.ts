@@ -7,23 +7,29 @@
 // follow their table, rather than copying the table to keep them. Groups
 // of calendar buckets and bins group a table of the same rows, borrowing
 // the fields the query reads, with each level's keys in a column of its
-// own.
+// own (keyed-table.ts). Pivots are memory-pivot.ts's.
 
-import { type ColumnInput, encodedCategory, time } from "../data/column.ts";
-import { compileExpression, type Expression } from "../data/expression.ts";
+import type { Expression } from "../data/expression.ts";
 import { type GroupKey, groupId, groupRows, type RowGroups } from "../data/groups.ts";
-import { rowComparator, type SortKey } from "../data/order.ts";
+import { keyComparator, type SortKey } from "../data/order.ts";
 import { type RowView, rowView } from "../data/row-view.ts";
-import { type Schema, type Table, table as tableOf } from "../data/table.ts";
+import type { Schema, Table } from "../data/table.ts";
 import { rowTotals } from "../data/totals.ts";
-import { type GroupLevel, groupLevels, holdsKey, keyOf } from "./group-keys.ts";
+import { type GroupLevel, groupLevels, holdsKey } from "./group-keys.ts";
+import { keyedTable } from "./keyed-table.ts";
+import { opsOf, type PivotPlan, pivotPlan } from "./memory-pivot.ts";
+import { validatePivotQuery } from "./pivot-query.ts";
+import type { PivotRequest, PivotWindow } from "./pivot-source.ts";
 import {
+  aggregateAs,
   aggregatesOf,
   type GridAggregate,
-  type GridQuery,
+  type GridNamedAggregate,
+  type GridPivotQuery,
+  type GridRecordQuery,
   type GridSchema,
   queryFields,
-  validateGridQuery,
+  validateRecordQuery,
 } from "./query.ts";
 import {
   decodeGroupPath,
@@ -41,18 +47,55 @@ import {
 } from "./source.ts";
 
 /** @experimental */
-export interface MemorySourceOptions {
+export interface MemorySourceOptions<S extends Schema = Schema> {
   /** The source's name, which queries give; "memory" by default. */
   name?: string;
   /** The field whose values are each row's key: unique, never missing. None by default. */
   key?: string | null;
+  /**
+   * Aggregates the source computes by name (see `GridSchema.aggregates`),
+   * which its schema declares, without their `reduce`.
+   */
+  aggregates?: readonly MemoryAggregate<S>[];
   /** Milliseconds each answer waits, or a function of the request; none by default (answers still arrive later). */
-  latency?: number | ((request: RowsRequest | LocateRequest | TotalsRequest) => number);
+  latency?:
+    | number
+    | ((request: RowsRequest | LocateRequest | TotalsRequest | PivotRequest) => number);
   /** Snapshots kept at once; older ones expire. 8 by default. */
   snapshots?: number;
   /** The most rows a request may ask for; 10,000 by default. */
   maxLimit?: number;
 }
+
+/**
+ * An aggregate `memorySource` computes by name: `reduce` gives its result
+ * over rows of the table (their positions, in no order; borrowed, so read
+ * them, never keep or change them): a number, a time's epoch
+ * milliseconds, or NaN for none. It is asked for every group, cell, and
+ * total that holds rows, and for the totals of no rows. Give them in the
+ * call, where `table` takes the table's own type.
+ *
+ * ```ts
+ * const source = memorySource(orders, {
+ *   key: "id",
+ *   aggregates: [
+ *     {
+ *       name: "customers",
+ *       kind: "number",
+ *       display: { label: "Customers" },
+ *       reduce: (rows, table) => {
+ *         const { codes } = table.categories("customer");
+ *         return new Set(Array.from(rows, (row) => codes[row])).size;
+ *       },
+ *     },
+ *   ],
+ * });
+ * ```
+ * @experimental
+ */
+export type MemoryAggregate<S extends Schema = Schema> = GridNamedAggregate & {
+  reduce(rows: Uint32Array, table: Table<S>): number;
+};
 
 /**
  * Requests a source answered, refused, and saw aborted.
@@ -68,6 +111,7 @@ export interface MemorySourceStats {
 interface Snapshot {
   readonly id: string;
   readonly query: string;
+  readonly checked: GridRecordQuery;
   readonly view: RowView;
   readonly groups: RowGroups | null;
   /** The query's levels of groups, and the names of their key columns in the groups' tables. */
@@ -75,6 +119,13 @@ interface Snapshot {
   readonly names: readonly string[];
   /** Each parent's groups in order, by the parent's id. */
   readonly siblings: Map<string, Int32Array>;
+}
+
+/** A snapshot of a pivot query. */
+interface PivotSnapshot {
+  readonly id: string;
+  readonly query: string;
+  readonly plan: PivotPlan;
 }
 
 /**
@@ -85,14 +136,17 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
   readonly table: Table<S>;
   readonly schema: GridSchema<S>;
   readonly stats: MemorySourceStats = { requests: 0, answered: 0, failed: 0, aborted: 0 };
-  readonly #latency: (request: RowsRequest | LocateRequest | TotalsRequest) => number;
+  readonly #latency: (
+    request: RowsRequest | LocateRequest | TotalsRequest | PivotRequest,
+  ) => number;
+  readonly #reducers = new Map<string, MemoryAggregate<S>["reduce"]>();
   readonly #keep: number;
   readonly #maxLimit: number;
-  readonly #snapshots = new Map<string, Snapshot>();
+  readonly #snapshots = new Map<string, Snapshot | PivotSnapshot>();
   #next = 0;
   readonly #stop: () => void;
 
-  constructor(table: Table<S>, options: MemorySourceOptions = {}) {
+  constructor(table: Table<S>, options: MemorySourceOptions<S> = {}) {
     this.table = table;
     const key = options.key ?? null;
     // Without a prototype: a field may be named "__proto__".
@@ -102,11 +156,36 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
       if (kind !== "geometry") fields[field] = kind;
     }
     if (key !== null && !(key in fields)) throw new Error(`Unknown key field "${key}"`);
+    const aggregates = (options.aggregates ?? []).map(({ reduce, ...declared }, i) => {
+      const at = `memorySource aggregates[${i}]`;
+      for (const key of Object.keys(declared))
+        if (key !== "name" && key !== "kind" && key !== "display")
+          throw new TypeError(
+            `${at}.${key}: not part of a declaration; give name, kind, display, and reduce`,
+          );
+      if (typeof declared.name !== "string" || declared.name === "")
+        throw new TypeError(
+          `${at}.name: expected a nonempty name; received ${String(declared.name)}`,
+        );
+      if (this.#reducers.has(declared.name))
+        throw new Error(`${at}.name: "${declared.name}" is named twice; name each aggregate once`);
+      if (declared.kind !== "number" && declared.kind !== "time")
+        throw new TypeError(
+          `${at}.kind: expected "number" or "time"; received ${String((declared as { kind: unknown }).kind)}`,
+        );
+      if (typeof reduce !== "function")
+        throw new TypeError(
+          `${at}.reduce: expected a function of (rows, table); received ${typeof reduce}`,
+        );
+      this.#reducers.set(declared.name, reduce);
+      return Object.freeze(declared) as GridNamedAggregate;
+    });
     this.schema = Object.freeze({
       source: options.name ?? "memory",
       version: "1",
       fields: Object.freeze(fields) as unknown as Readonly<S>,
       key: key as (keyof S & string) | null,
+      ...(aggregates.length > 0 && { aggregates: Object.freeze(aggregates) }),
     });
     const latency = options.latency ?? 0;
     this.#latency = typeof latency === "number" ? () => latency : latency;
@@ -176,18 +255,60 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
     } catch (error) {
       throw new GridSourceError("invalid-query", (error as Error).message);
     }
-    const totals = rowTotals(snapshot.view, { ops: opsOf(aggregates) } as never);
+    const ops = opsOf(aggregates);
+    // Named aggregates alone need no totals of the table's.
+    const totals = Object.keys(ops).length > 0 ? rowTotals(snapshot.view, { ops } as never) : null;
     try {
-      const table = totals.table as unknown as Table;
+      const table = totals?.table as unknown as Table;
+      const { indices, length } = snapshot.view.read();
+      const rows = indices?.slice(0, length) ?? Uint32Array.from({ length }, (_, i) => i);
       return {
         revision: request.revision,
         snapshot: snapshot.id,
         columns: Object.fromEntries(
-          aggregates.map(({ as }) => [as, Float64Array.of(table.numbers(as)[0]!)]),
+          aggregates.map((aggregate) => {
+            const as = aggregateAs(aggregate);
+            const value =
+              aggregate.op === undefined
+                ? this.#reduce(aggregate.aggregate, rows)
+                : table.numbers(as)[0]!;
+            return [as, Float64Array.of(value)];
+          }),
         ),
       };
     } finally {
-      totals.dispose();
+      totals?.dispose();
+    }
+  }
+
+  /** A window of a pivot query's rows (see `memory-pivot.ts`). */
+  async pivot(request: PivotRequest, signal: AbortSignal): Promise<PivotWindow> {
+    this.stats.requests++;
+    try {
+      await wait(this.#latency(request), signal);
+      if (request.schemaVersion !== this.schema.version)
+        throw new GridSourceError("schema-changed", "The source's fields changed");
+      const { offset, limit } = request;
+      this.#checkPlace(offset, limit);
+      const snapshot =
+        request.snapshot === null
+          ? this.#createPivot(request.query)
+          : this.#snapshotOf(request.snapshot, request.query);
+      if (!("plan" in snapshot))
+        throw new GridSourceError("invalid-query", `Snapshot "${snapshot.id}" is of another query`);
+      const answer: PivotWindow = {
+        kind: "pivot",
+        revision: request.revision,
+        snapshot: snapshot.id,
+        offset,
+        ...snapshot.plan.answer(offset, limit),
+      };
+      this.stats.answered++;
+      return answer;
+    } catch (error) {
+      if (signal.aborted) this.stats.aborted++;
+      else this.stats.failed++;
+      throw error;
     }
   }
 
@@ -206,10 +327,7 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
     if (request.schemaVersion !== this.schema.version)
       throw new GridSourceError("schema-changed", "The source's fields changed");
     const { offset, limit } = request;
-    if (!(Number.isInteger(offset) && offset >= 0 && Number.isInteger(limit) && limit > 0))
-      throw new GridSourceError("invalid-query", "A request needs a whole offset and limit");
-    if (limit > this.#maxLimit)
-      throw new GridSourceError("unsupported-query", `Windows hold at most ${this.#maxLimit} rows`);
+    this.#checkPlace(offset, limit);
     const snapshot =
       request.snapshot === null
         ? this.#create(request.query)
@@ -276,12 +394,16 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
     // Key columns go by their fields' names, as the query names its groups.
     const as = [...levels.slice(0, depth + 1).map(({ field }) => field), ...aggregates];
     const last = names.length - 1;
+    const columns = gather(level, fields, shown, as);
+    for (const aggregate of snapshot.checked.group!.aggregate)
+      if (aggregate.op === undefined)
+        columns[aggregateAs(aggregate)] = this.#named(snapshot, aggregate.aggregate, depth, shown);
     return {
       kind: "groups",
       ...base,
       length: shown.length,
       total: siblings.length,
-      columns: gather(level, fields, shown, as),
+      columns,
       rowCounts: Float64Array.from(shown, (group) => groups.size(group, depth)),
       childCounts: Float64Array.from(shown, (group) =>
         depth < last ? groups.childrenOf(group, depth).length : groups.size(group, depth),
@@ -289,11 +411,55 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
     };
   }
 
-  /** A new snapshot of a query: a view sorted with ties by key, and its groups. */
-  #create(query: GridQuery): Snapshot {
-    let checked: GridQuery;
+  /** Throws unless a request asks for a whole number of rows, from a whole place, within the limit. */
+  #checkPlace(offset: number, limit: number) {
+    if (!(Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(limit) && limit > 0))
+      throw new GridSourceError("invalid-query", "A request needs a whole offset and limit");
+    if (limit > this.#maxLimit)
+      throw new GridSourceError("unsupported-query", `Windows hold at most ${this.#maxLimit} rows`);
+  }
+
+  /** Named aggregate `name` over rows of the table, as its `reduce` computes it. */
+  #reduce(name: string, rows: Uint32Array): number {
+    const value = this.#reducers.get(name)!(rows, this.table);
+    if (typeof value !== "number")
+      throw new TypeError(
+        `memorySource aggregate "${name}": reduce gave ${typeof value}; give a number, or NaN for none`,
+      );
+    return value;
+  }
+
+  /** Named aggregate `name` of groups `groups` of level `depth` of a snapshot. */
+  #named(snapshot: Snapshot, name: string, depth: number, groups: ArrayLike<number>): Float64Array {
+    const of = snapshot.groups!;
+    return Float64Array.from({ length: groups.length }, (_, i) =>
+      this.#reduce(name, of.members(groups[i]!, depth)),
+    );
+  }
+
+  /** A new snapshot of a pivot query (see `memory-pivot.ts`). */
+  #createPivot(query: GridPivotQuery): PivotSnapshot {
+    let checked: GridPivotQuery;
     try {
-      checked = validateGridQuery(query, this.schema);
+      checked = validatePivotQuery(query, this.schema);
+    } catch (error) {
+      throw new GridSourceError("invalid-query", (error as Error).message);
+    }
+    const plan = pivotPlan(
+      this.table as unknown as Table,
+      Object.keys(this.schema.fields),
+      this.schema.key,
+      checked,
+      (name, rows) => this.#reduce(name, rows),
+    );
+    return this.#kept({ id: `s${++this.#next}`, query: JSON.stringify(query), plan });
+  }
+
+  /** A new snapshot of a query: a view sorted with ties by key, and its groups. */
+  #create(query: GridRecordQuery): Snapshot {
+    let checked: GridRecordQuery;
+    try {
+      checked = validateRecordQuery(query, this.schema);
     } catch (error) {
       throw new GridSourceError("invalid-query", (error as Error).message);
     }
@@ -310,8 +476,9 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
           table,
           Object.keys(this.schema.fields),
           new Set([...queryFields(checked), ...(key === null ? [] : [key])]),
-          checked,
+          checked.filter,
           levels,
+          group!.aggregate.map(aggregateAs),
         )
       : { table, names: levels.map(({ field }) => field) };
     const view = rowView(keyed.table, {
@@ -324,17 +491,21 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
           ops: opsOf(group.aggregate),
         } as never) as unknown as RowGroups)
       : null;
-    const snapshot: Snapshot = {
+    return this.#kept({
       id: `s${++this.#next}`,
       query: JSON.stringify(query),
+      checked,
       view,
       groups,
       levels,
       names: keyed.names,
       siblings: new Map(),
-    };
+    });
+  }
+
+  /** Keeps a new snapshot; the oldest expire past the limit. */
+  #kept<T extends Snapshot | PivotSnapshot>(snapshot: T): T {
     this.#snapshots.set(snapshot.id, snapshot);
-    // The oldest snapshots expire past the limit.
     for (const old of this.#snapshots.values()) {
       if (this.#snapshots.size <= this.#keep) break;
       this.#forget(old);
@@ -342,10 +513,18 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
     return snapshot;
   }
 
-  #snapshot(id: string, query: GridQuery): Snapshot {
+  #snapshotOf(id: string, query: GridRecordQuery | GridPivotQuery): Snapshot | PivotSnapshot {
     const snapshot = this.#snapshots.get(id);
     if (!snapshot) throw new GridSourceError("snapshot-expired", `Snapshot "${id}" has expired`);
     if (snapshot.query !== JSON.stringify(query))
+      throw new GridSourceError("invalid-query", `Snapshot "${id}" is of another query`);
+    return snapshot;
+  }
+
+  /** A snapshot of a query of records. */
+  #snapshot(id: string, query: GridRecordQuery): Snapshot {
+    const snapshot = this.#snapshotOf(id, query);
+    if ("plan" in snapshot)
       throw new GridSourceError("invalid-query", `Snapshot "${id}" is of another query`);
     return snapshot;
   }
@@ -368,15 +547,29 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
       list = group < 0 ? new Int32Array(0) : groups.childrenOf(group, depth - 1).slice();
     }
     const table = groups.tableOf(names[depth]!) as unknown as Table;
-    const query = JSON.parse(snapshot.query) as GridQuery;
-    // A grouping field's key goes by its key column's name.
-    const keys = (query.group?.sort ?? [])
-      .map((key) => {
-        const k = levels.findIndex(({ field }) => field === key.field);
-        return k < 0 ? key : { ...key, field: names[k]! };
-      })
-      .filter(({ field }) => table.has(field));
-    list.sort(rowComparator(table, [...keys, { field: names[depth]! }]));
+    const group = snapshot.checked.group!;
+    const compares = (group.sort ?? []).flatMap((key) => {
+      // A grouping field's key goes by its key column's name.
+      const k = levels.findIndex(({ field }) => field === key.field);
+      if (k >= 0) return k <= depth ? [keyComparator(table, { ...key, field: names[k]! })] : [];
+      const aggregate = group.aggregate.find((one) => aggregateAs(one) === key.field)!;
+      if (aggregate.op !== undefined) return [keyComparator(table, key)];
+      // A named aggregate's values, by group of the level.
+      const values = this.#named(snapshot, aggregate.aggregate, depth, list);
+      const byGroup = new Float64Array(groups.countAt(depth));
+      list.forEach((group, i) => {
+        byGroup[group] = values[i]!;
+      });
+      return [numberComparator(byGroup, key.order)];
+    });
+    compares.push(keyComparator(table, { field: names[depth]! }));
+    list.sort((a, b) => {
+      for (const compare of compares) {
+        const order = compare(a, b);
+        if (order !== 0) return order;
+      }
+      return a - b;
+    });
     snapshot.siblings.set(id, list);
     return list;
   }
@@ -401,9 +594,12 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
     return values[lo] === key ? lo : -1;
   }
 
-  #forget(snapshot: Snapshot) {
-    snapshot.groups?.dispose();
-    snapshot.view.dispose();
+  #forget(snapshot: Snapshot | PivotSnapshot) {
+    if ("plan" in snapshot) snapshot.plan.dispose();
+    else {
+      snapshot.groups?.dispose();
+      snapshot.view.dispose();
+    }
     this.#snapshots.delete(snapshot.id);
   }
 
@@ -412,64 +608,19 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
   }
 }
 
-/**
- * The rows of `table` with each bucketed or binned level's keys in a column
- * of its own (named apart from the table's fields and the aggregates),
- * beside the source's fields, borrowed: the same rows at the same
- * positions, which a view, its groups, and totals asked later are of.
- * Number and time fields are borrowed whole, as totals may ask of any;
- * categories only where the query reads them (`read`, with the key), as a
- * table copies a category's dictionary. Keys are computed for the rows the
- * filter keeps, so a row it drops cannot refuse the query; a finite number
- * kept whose bin has no two finite edges does.
- */
-function keyedTable(
-  table: Table,
-  fields: readonly string[],
-  read: ReadonlySet<string>,
-  query: GridQuery,
-  levels: readonly GroupLevel[],
-): { table: Table; names: string[] } {
-  // Without a prototype: a field may be named "__proto__".
-  const columns: Record<string, ColumnInput> = Object.create(null);
-  for (const field of fields) {
-    const kind = table.kind(field);
-    if (kind === "category") {
-      if (!read.has(field)) continue;
-      const { codes, dictionary } = table.categories(field);
-      columns[field] = encodedCategory(codes, dictionary);
-    } else columns[field] = kind === "time" ? time(table.numbers(field)) : table.numbers(field);
-  }
-  const taken = new Set<string>([...table.fields(), ...query.group!.aggregate.map(({ as }) => as)]);
-  const kept = query.filter === undefined ? null : compileExpression(query.filter, table).at;
-  const names = levels.map((level) => {
-    if (level.kind === "values") return level.field;
-    let name = `\u0000${level.field}`;
-    while (taken.has(name)) name += "\u0000";
-    taken.add(name);
-    const values = table.numbers(level.field);
-    const keys = new Float64Array(table.length).fill(Number.NaN);
-    for (let row = 0; row < keys.length; row++) {
-      if (kept && kept(row) !== true) continue;
-      const value = values[row]!;
-      keys[row] = keyOf(level, value);
-      if (level.kind === "bin" && Number.isNaN(keys[row]!) && Number.isFinite(value))
-        throw new GridSourceError(
-          "unsupported-query",
-          `"${level.field}" holds ${value}, whose bin ${level.step} wide has no two edges numbers can hold; give a wider step`,
-        );
-    }
-    columns[name] = level.kind === "bucket" ? time(keys) : keys;
-    return name;
-  });
-  return { table: tableOf(columns) as unknown as Table, names };
-}
-
-/** A query's aggregates as groups' and totals' `ops`. */
-function opsOf(aggregates: readonly GridAggregate[]) {
-  return Object.fromEntries(
-    aggregates.map(({ op, field, as }) => [as, field === undefined ? { op } : { op, field }]),
-  );
+/** Compares groups by their values of a named aggregate (NaN missing, last either way). */
+function numberComparator(
+  values: Float64Array,
+  order: "ascending" | "descending" | undefined,
+): (a: number, b: number) => number {
+  const sign = order === "descending" ? -1 : 1;
+  return (a, b) => {
+    const x = values[a]!;
+    const y = values[b]!;
+    if (Number.isNaN(x) || Number.isNaN(y))
+      return Number.isNaN(x) === Number.isNaN(y) ? 0 : Number.isNaN(x) ? 1 : -1;
+    return x === y ? 0 : (x < y ? -1 : 1) * sign;
+  };
 }
 
 /**
@@ -485,7 +636,7 @@ function opsOf(aggregates: readonly GridAggregate[]) {
  */
 export function memorySource<S extends Schema>(
   table: Table<S>,
-  options?: MemorySourceOptions,
+  options?: MemorySourceOptions<S>,
 ): MemorySource<S> {
   return new MemorySource(table, options);
 }

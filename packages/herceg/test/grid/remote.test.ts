@@ -7,8 +7,13 @@ import { category } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import { memorySource } from "../../src/grid/memory.ts";
-import { type GridQuery, validateGridQuery } from "../../src/grid/query.ts";
-import { createRemoteGridModel, type RemoteGridModelOptions } from "../../src/grid/remote.ts";
+import { validateGridQuery } from "../../src/grid/pivot-query.ts";
+import type { GridRecordQuery, GridSchema } from "../../src/grid/query.ts";
+import {
+  createRemoteGridModel,
+  type RemoteGridModel,
+  type RemoteGridModelOptions,
+} from "../../src/grid/remote.ts";
 import {
   remoteSelectionStore,
   selectionCondition,
@@ -116,7 +121,7 @@ const texts = (m: ReturnType<typeof model>, column: number, from = 0, to = 10) =
 
 describe("grid queries", () => {
   const schema = memorySource(requests(1), { key: "id" }).schema;
-  const valid: GridQuery = {
+  const valid: GridRecordQuery = {
     version: 1,
     source: "memory",
     filter: [">", ["field", "ms"], 10],
@@ -722,7 +727,7 @@ describe("remote grids, at the edges", () => {
   });
 
   it("refuse keys that are neither strings nor safe integers, and bad group counts or repeats", async () => {
-    const cases: [string, (w: RowsWindow) => RowsWindow, GridQuery["group"]?][] = [
+    const cases: [string, (w: RowsWindow) => RowsWindow, GridRecordQuery["group"]?][] = [
       [
         "safe integers",
         (w) => ({
@@ -2022,4 +2027,156 @@ it("manual simple acceptance cancels an older commit and ignores its stale answe
   await answer(0);
   expect(m.textAt(0, 0)).toBe("29");
   expect(m.sort).toEqual([{ field: "id", order: "descending" }]);
+});
+
+describe("remote grids of sources declaring what they hold", () => {
+  it("read numbers that are not finite as missing, of a source without infinities", async () => {
+    const data = table({
+      id: Float64Array.of(0, 1, 2),
+      ms: Float64Array.of(Number.POSITIVE_INFINITY, Number.NaN, 3),
+      host: category(["api", "db", "web"]),
+    });
+    const memory = memorySource(data, { key: "id" });
+    const source: GridSource = {
+      schema: { ...memory.schema, infinities: false },
+      rows: (request, signal) => memory.rows(request, signal),
+    };
+    const m = model(source);
+    await settle();
+    expect(m.status.error).toBeNull();
+    expect([m.textAt(0, 1), m.textAt(2, 1)]).toEqual([m.textAt(1, 1), "3"]);
+  });
+
+  it("read a source's frozen answers without writing to them, finite or not", async () => {
+    const data = table({
+      id: Float64Array.of(0, 1, 2),
+      ms: Float64Array.of(Number.POSITIVE_INFINITY, 2, 3),
+      host: category(["api", "db", "web"]),
+    });
+    const memory = memorySource(data, { key: "id" });
+    const frozen = <T extends { columns: object }>(answer: T): T =>
+      Object.freeze({ ...answer, columns: Object.freeze({ ...answer.columns }) });
+    const source: GridSource = {
+      schema: { ...memory.schema, infinities: false },
+      rows: async (request, signal) => frozen(await memory.rows(request, signal)),
+      // A total the source holds as an infinity.
+      totals: async ({ revision, snapshot }) =>
+        frozen({ revision, snapshot, columns: { ms: Float64Array.of(Number.POSITIVE_INFINITY) } }),
+      release: (snapshot) => memory.release(snapshot),
+    };
+    const m = model(source, { totals: [{ op: "max", field: "ms", as: "ms" }] } as never);
+    await settle();
+    expect(m.status.error).toBeNull();
+    expect([m.textAt(0, 1), m.textAt(1, 1)]).toEqual(["", "2"]);
+    expect(m.totalsRow!.state).toBe("loaded");
+    expect(m.totalsRow!.textAt(1)).toBe("");
+  });
+
+  it("show a group's records selected by their place, not by comparing labels", async () => {
+    // A case-insensitive source: "api" and "API" are one group, keyed "api".
+    const data = table({
+      id: Float64Array.of(0, 1, 2),
+      ms: Float64Array.of(1, 2, 3),
+      host: category(["api", "API", "db"]),
+      fold: category(["api", "api", "db"]),
+    });
+    const memory = memorySource(data, { key: "id" });
+    const folded = (query: GridRecordQuery): GridRecordQuery =>
+      query.group ? { ...query, group: { ...query.group, by: ["fold"] } } : query;
+    const source: GridSource = {
+      schema: { ...memory.schema, textEquality: "source" },
+      async rows(request, signal) {
+        const answer = await memory.rows({ ...request, query: folded(request.query) }, signal);
+        if (answer.kind !== "groups") return answer;
+        const { fold, ...columns } = answer.columns;
+        return { ...answer, columns: { ...columns, host: fold! } };
+      },
+      release: (snapshot) => memory.release(snapshot),
+    };
+    const m = model(source, { query: { group: { by: ["host"], aggregate: [] } } as never });
+    m.setExpanded(["api"], true);
+    await settle();
+    expect([m.textAt(1, 2), m.textAt(2, 2)]).toEqual(["api", "API"]);
+    m.select(0);
+    expect([m.isSelected(1), m.isSelected(2), m.isSelected(3)]).toEqual([true, true, false]);
+    expect(m.selectionState(0)).toBe("all");
+  });
+
+  it("leave to a source comparing text its own way what a condition from elsewhere selects", async () => {
+    const data = table({
+      id: Float64Array.of(0, 1, 2, 3, 4),
+      ms: Float64Array.of(1, 2, 3, 4, 5),
+      host: category(["api", "API", "db", "api", null]),
+    });
+    const memory = memorySource(data, { key: "id" });
+    const over = (schema: GridSchema) => {
+      const source: GridSource = {
+        schema,
+        rows: (request, signal) => memory.rows(request, signal),
+        release: (snapshot) => memory.release(snapshot),
+      };
+      const store = remoteSelectionStore(schema);
+      return { store, m: model(source, { selectionStore: store }) };
+    };
+    const states = (m: RemoteGridModel) =>
+      Array.from({ length: m.rowCount }, (_, i) => m.selectionState(i));
+    // Equal as the source says: identical labels surely, others perhaps
+    // ("some"); a missing label is equal to none, and in a list with null.
+    const { store, m } = over({ ...memory.schema, textEquality: "source" });
+    await settle();
+    store.set("grid-rows", selectMatching(["==", ["field", "host"], "api"]));
+    expect(states(m)).toEqual(["all", "some", "some", "all", "none"]);
+    store.set("grid-rows", selectMatching(["in", ["field", "host"], "api", null]));
+    expect(states(m)).toEqual(["all", "some", "some", "all", "all"]);
+    store.set("grid-rows", selectMatching(["not", ["in", ["field", "host"], null]]));
+    expect(states(m)).toEqual(["all", "all", "all", "all", "none"]);
+    store.set("grid-rows", selectMatching(["!=", ["field", "host"], "api"]));
+    expect(states(m)).toEqual(["none", "some", "some", "none", "all"]);
+    // A click selects a record not known to be selected, by its key, and takes it out again.
+    m.select(1, "toggle");
+    expect(store.get("grid-rows")).toMatchObject({ include: [1], except: [] });
+    m.select(1, "toggle");
+    m.select(0, "toggle");
+    expect(store.get("grid-rows")).toMatchObject({ include: [0], except: [1] });
+    expect(states(m)).toEqual(["all", "none", "some", "none", "all"]);
+    // Ordered as the source says, equal only when identical: equality is the grid's to read.
+    const ordered = over({ ...memory.schema, textOrder: "source" });
+    await settle();
+    ordered.store.set("grid-rows", selectMatching(["in", ["field", "host"], "api", "db"]));
+    expect(states(ordered.m)).toEqual(["all", "none", "all", "all", "none"]);
+    ordered.store.set("grid-rows", selectMatching([">=", ["field", "host"], "api"]));
+    expect(states(ordered.m)).toEqual(["all", "some", "some", "all", "none"]);
+    ordered.store.set(
+      "grid-rows",
+      selectMatching(["not", ["<", ["field", "host"], "api"]], { except: [3] }),
+    );
+    expect(states(ordered.m)).toEqual(["all", "some", "some", "none", "all"]);
+  });
+
+  it("show a group partly selected where a source comparing text its own way may select its records", async () => {
+    const data = table({
+      id: Float64Array.of(0, 1, 2),
+      ms: Float64Array.of(1, 2, 3),
+      host: category(["api", "db", "db"]),
+    });
+    const memory = memorySource(data, { key: "id" });
+    const schema: GridSchema = { ...memory.schema, textEquality: "source" };
+    const source: GridSource = {
+      schema,
+      rows: (request, signal) => memory.rows(request, signal),
+      release: (snapshot) => memory.release(snapshot),
+    };
+    const store = remoteSelectionStore(schema);
+    const m = model(source, {
+      selectionStore: store,
+      query: { group: { by: ["host"], aggregate: [] } } as never,
+    });
+    m.setExpanded(["db"], true);
+    await settle();
+    await settle();
+    store.set("grid-rows", selectMatching(["==", ["field", "ms"], 1]));
+    expect(m.selectionState(1)).toBe("none");
+    store.set("grid-rows", selectMatching(["==", ["field", "host"], "api"]));
+    expect([m.selectionState(1), m.selectionState(2)]).toEqual(["some", "some"]);
+  });
 });

@@ -23,6 +23,11 @@ export type {
 export type { GridCopyOptions } from "./dom/grid-copy.ts";
 export { createRemoteGrid, type RemoteGrid, type RemoteGridOptions } from "./dom/grid-remote.ts";
 export {
+  createRemotePivotGrid,
+  type RemotePivotGrid,
+  type RemotePivotGridOptions,
+} from "./dom/grid-remote-pivot.ts";
+export {
   type BarCellOptions,
   barCell,
   chipCell,
@@ -31,6 +36,13 @@ export {
   symbolCell,
 } from "./grid/cells.ts";
 export { exportGrid, GridExportError, type GridExportOptions } from "./grid/export.ts";
+export { validateGridQuery } from "./grid/pivot-query.ts";
+export type {
+  PivotNumber,
+  PivotRequest,
+  PivotRow,
+  PivotWindow,
+} from "./grid/pivot-source.ts";
 export {
   type GridAggregate,
   type GridBinGroup,
@@ -38,17 +50,25 @@ export {
   type GridFieldKind,
   type GridGroupBy,
   type GridGrouping,
+  type GridNamedAggregate,
+  type GridPivot,
+  type GridPivotQuery,
+  type GridPivotQueryOf,
+  type GridPivotSort,
+  type GridPivotTotals,
   type GridQuery,
   type GridQueryOf,
+  type GridRecordQuery,
+  type GridRecordQueryOf,
   type GridSchema,
   type GridTimeGroup,
   type GridTimeUnit,
   queryFields,
   type RowKey,
-  validateGridQuery,
 } from "./grid/query.ts";
 export {
   createRemoteGridModel,
+  type GridPivotQueryInput,
   type GridQueryInput,
   type RemoteGridMessage,
   RemoteGridModel,
@@ -57,6 +77,13 @@ export {
   type RemoteGridStatus,
   type RemoteTotal,
 } from "./grid/remote.ts";
+export {
+  createRemotePivotModel,
+  RemotePivotModel,
+  type RemotePivotModelOptions,
+  type RemotePivotRow,
+  type RemotePivotStatus,
+} from "./grid/remote-pivot.ts";
 export {
   type RemoteSelection,
   type RemoteSelectionChange,

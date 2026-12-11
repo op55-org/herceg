@@ -123,7 +123,9 @@ framework's runtime out, as an application already ships it.
   `herceg-lineage` is a bar of row groups following a selection of their
   source's rows. `herceg-grid`, `herceg-grid-pivot`, and
   `herceg-grid-remote` mount grids, also through each adapter
-  (`herceg-react-grid` and the others); `herceg-grid-presentation` adds
+  (`herceg-react-grid` and the others), `herceg-grid-remote-pivot` a
+  remote pivot, and `herceg-grid-memory` a remote grid over
+  `memorySource`; `herceg-grid-presentation` adds
   looks, a bar cell, and links, `herceg-grid-sparklines` a sparkline
   column, and `herceg-grid-export` a CSV download; `herceg-fields` is a
   field display alone, and `herceg-line-fields` and `herceg-grid-fields`
@@ -842,7 +844,8 @@ limit by default. TanStack Table groups and aggregates rows but has no
 pivot, and Glide Data Grid has no row model. Of the chart libraries, none
 has a grid that pivots (Plotly's `table` trace shows given cells). So no
 pivot is benchmarked against another library; Herceg's measurements are
-its own, in Node:
+its own, in Node, of pivots computed in the page (remote pivots, which a
+server computes, are under [Remote grids](#remote-grids)):
 
 | Pivot of 1M rows, 3 aggregates | Row keys × values | Combinations | Build | Kept |
 | --- | ---: | ---: | ---: | ---: |
@@ -935,10 +938,16 @@ Virtual and a fetching library. Glide Data Grid draws whatever
 data in on demand (an async data source hook kept by the application),
 with no cache or query of its own. Herceg's remote grid
 (`herceg/grid/remote`) sends a portable query (filter, sort, groups with
-aggregates) and asks for blocks of typed columns from one snapshot, with
-grouped results as windows of siblings under a key path; focus and
-selection follow keys or conditions; conformance fixtures say what a
-server must answer. With `sortMode: "manual"`, local, pivot, and remote
+aggregates, which may be ones the source names) and asks for blocks of
+typed columns from one snapshot, with grouped results as windows of
+siblings under a key path; focus and selection follow keys or conditions;
+conformance fixtures say what a server must answer. Its remote pivot
+sends a pivot in the same query language and reads windows of rows with
+the keys across the source kept (the first `maxKeys`, 64 by default, with
+a notice of how many were left out) and totals the source computed over
+all of them; exports read the whole pivot from one snapshot. AG Grid's
+server-side row model pivots on the server too, in Enterprise; no remote
+pivot is benchmarked here. With `sortMode: "manual"`, local, pivot, and remote
 models let the application decide a header's frozen `sortRequest` before
 committing it. Local acknowledgements update headers while preserving the
 supplied row order; a remote acceptance commits one query with leaf and

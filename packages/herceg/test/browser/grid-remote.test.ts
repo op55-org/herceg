@@ -335,6 +335,70 @@ describe("remote grids in the browser", () => {
     expect(model.isSelected(1)).toBe(true);
   });
 
+  it("write no selection on a group's header loaded in place of a placeholder", async () => {
+    const memory = memorySource(
+      table({
+        id: Float64Array.from({ length: 30 }, (_, i) => i),
+        host: category(Array.from({ length: 30 }, (_, i) => HOSTS[i % 3]!)),
+      }),
+      { key: "id" },
+    );
+    let open: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const source: GridSource = {
+      schema: memory.schema,
+      rows: async (request, signal) => {
+        await gate;
+        return memory.rows(request, signal);
+      },
+    };
+    const { grid, model } = mount(source, [{ field: "id" }, { field: "host" }]);
+    model.setQuery({ group: { by: ["host"], aggregate: [] } });
+    grid.render();
+    const first = grid.root.querySelector<HTMLElement>(".hg-body [role=row]")!;
+    expect(first.getAttribute("aria-selected")).toBe("false");
+    open();
+    await until(() => model.row(0).kind === "group");
+    grid.render();
+    // The same element, a header now: its checkbox says how much is selected.
+    expect(grid.root.querySelector(".hg-body [role=row]")).toBe(first);
+    expect(first.hasAttribute("aria-selected")).toBe(false);
+  });
+
+  it("describe a record only the source can say is selected or not", async () => {
+    const memory = memorySource(
+      table({ id: Float64Array.of(0, 1, 2), host: category(["api", "API", null]) }),
+      { key: "id" },
+    );
+    const source: GridSource = {
+      schema: { ...memory.schema, textEquality: "source" },
+      rows: (request, signal) => memory.rows(request, signal),
+    };
+    const { grid, model } = mount(source, [{ field: "id" }, { field: "host" }]);
+    await until(() => model.row(0).kind === "row");
+    model.selectionStore.set(model.channel, {
+      kind: "matching",
+      where: ["==", ["field", "host"], "api"],
+      include: [],
+      except: [],
+    });
+    grid.render();
+    const body = [...grid.root.querySelectorAll<HTMLElement>(".hg-body [role=row]")];
+    expect(body.map((row) => row.dataset.selection)).toEqual(["all", "some", "none"]);
+    expect(body.map((row) => row.getAttribute("aria-selected"))).toEqual([
+      "true",
+      "false",
+      "false",
+    ]);
+    expect(body.map((row) => row.getAttribute("aria-description"))).toEqual([
+      null,
+      "The source decides whether this row is selected",
+      null,
+    ]);
+  });
+
   it("keep the rows above the notice as it grows with a narrower grid", async () => {
     const { source } = synthetic(1000);
     const refusing: GridSource = {
