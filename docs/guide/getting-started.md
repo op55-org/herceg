@@ -106,7 +106,7 @@ camelCase, adapter components as props, Python in snake_case.
 | `interaction` | Pan, zoom, brush, bindings, view limits, sync | [Interaction](interaction.md) |
 | `rowSelection` | Selection stores that brushes and clicks write and the chart highlights | [Interaction](interaction.md#selected-rows) |
 | `animation` | Gradual changes of view and of values | [Interaction](interaction.md#animation) |
-| `theme`, `fonts`, `locale`, `timeZone` | Look, fonts for measuring and drawing, formatting | [Styling](styling.md), [Export](export.md#fonts) |
+| `theme`, `fonts`, `locale`, `timeZone`, `weekStart` | Look, fonts for measuring and drawing, formatting, the day weeks start on | [Styling](styling.md), [Export](export.md#fonts), [Weeks and quarters](axes-and-legends.md#weeks-and-quarters) |
 | `renderer` | `"auto"`, `"svg"`, or `"canvas"` | [Large data](large-data.md#renderers) |
 | `projection` | Map projection | [Maps](maps.md) |
 | `z`, `camera`, `boxAspect` | 3D axes, view, and box | [3D charts](three-dimensional.md) |

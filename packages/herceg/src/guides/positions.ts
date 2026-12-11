@@ -89,11 +89,23 @@ export function ownScales(
   // Each instance's domain, by what it was found from, kept while that stays.
   const kept = new Map<string, readonly [string, Instance]>();
   return {
-    resolve({ split, hidden, groups, zone, locale, instances, room, headroom, length, features }) {
+    resolve({
+      split,
+      hidden,
+      groups,
+      zone,
+      weekStart,
+      locale,
+      instances,
+      room,
+      headroom,
+      length,
+      features,
+    }) {
       const contexts = new Map(
         [...own].map(([name, spec]) => [
           name,
-          context({ type: spec.type!, spec: specOf(name, spec), zone, locale }, name),
+          context({ type: spec.type!, spec: specOf(name, spec), zone, weekStart, locale }, name),
         ]),
       );
       /**

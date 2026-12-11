@@ -116,8 +116,8 @@ def heatmap(
 
     A calendar lays the days out in the chart's ``time_zone``: with
     ``calendar="weeks"`` (the default), a column per week along a time
-    axis and a row per day of the week, from ``week_start`` (``"mon"``
-    by default) down; with ``calendar="months"``, a row per month, from
+    axis and a row per day of the week, from ``week_start`` (the chart's
+    ``week_start``, ``"mon"`` by default) down; with ``calendar="months"``, a row per month, from
     the first day's month to the last's, and a column per day of the
     month. Days without rows are empty; rows sharing a day share a cell.
 

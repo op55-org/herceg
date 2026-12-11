@@ -323,8 +323,9 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
           ? `${at(ticks, "ticks")}: a category axis labels the categories that fit; drop ticks, or give a count`
           : `${at(format, "format")}: a category axis writes its categories as they are; drop format`,
       );
+    // Automatic ticks no finer than quarters are written here as quarters.
     const planner =
-      plannedTicks || plannedFormat || policy
+      plannedTicks || plannedFormat || policy || finest === "quarter"
         ? tickPlanner(
             kit,
             ticks,
@@ -333,6 +334,7 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
             scale,
             { ticks: at(ticks, "ticks"), format: at(format, "format") },
             policy,
+            finest,
           )
         : undefined;
     const plan: AxisContext["plan"] =

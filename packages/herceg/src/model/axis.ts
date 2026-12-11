@@ -29,7 +29,7 @@ import {
   type TimeUnit,
 } from "../scale/time.ts";
 import type { AxisTick, Rect, SegmentGeometry } from "../scene/scene.ts";
-import type { XAxisSpec } from "../spec/spec.ts";
+import type { Weekday, XAxisSpec } from "../spec/spec.ts";
 import type { TextPaint } from "../style/style.ts";
 
 export type AxisType = "linear" | "log" | "time" | "band";
@@ -77,6 +77,8 @@ export interface AxisContext {
   type: AxisType;
   spec: AxisOptions | undefined;
   zone: TimeZone;
+  /** The day weeks start on, "mon" where it is not given (the chart's `weekStart`). */
+  weekStart?: Weekday | undefined;
   locale: string | undefined;
   /** Time a time axis leaves out, resolved in `zone` (scale/breaks.ts). */
   breaks?: AxisBreaks | undefined;
@@ -158,11 +160,15 @@ export interface AxisBreaks extends Breaks {
     options: NonNullable<XAxisSpec["seams"]>,
     color: string,
   ): SegmentGeometry | undefined;
-  /** A time scale over `domain` that leaves the breaks out, its ticks no finer than `finest`. */
+  /**
+   * A time scale over `domain` that leaves the breaks out, its ticks no
+   * finer than `finest`, its weeks starting on `weekStart`.
+   */
   scale(
     domain: readonly [number, number],
     range: readonly [number, number],
     finest?: TimeUnit,
+    weekStart?: Weekday,
   ): PositionScale;
   /** `domain` changed by `change` in positions (time shown), as room at its ends is. */
   inPositions(
@@ -217,7 +223,15 @@ export function niceAxisDomain(
     const breaks = context.breaks;
     // With breaks, the interval follows the time shown.
     const span = breaks && breaks.collapse(domain[1]) - breaks.collapse(domain[0]);
-    return niceTimeDomain(domain[0], domain[1], count, context.zone, span, finest as TimeUnit);
+    return niceTimeDomain(
+      domain[0],
+      domain[1],
+      count,
+      context.zone,
+      span,
+      finest as TimeUnit,
+      context.weekStart,
+    );
   }
   return niceDomain(domain[0], domain[1], count, finest as number);
 }
@@ -229,8 +243,10 @@ export function createScale(
 ): PositionScale {
   const { type, breaks, finest } = context;
   if (type === "log") return new LogScale(domain, range);
-  if (type === "time" && breaks) return breaks.scale(domain, range, finest as TimeUnit);
-  if (type === "time") return new TimeScale(domain, range, context.zone, finest as TimeUnit);
+  const { weekStart } = context;
+  if (type === "time" && breaks) return breaks.scale(domain, range, finest as TimeUnit, weekStart);
+  if (type === "time")
+    return new TimeScale(domain, range, context.zone, finest as TimeUnit, weekStart);
   return new LinearScale(domain, range, finest as number);
 }
 

@@ -10,6 +10,7 @@ import type { AxisBreaks, AxisContext, AxisType, TickPlan } from "../model/axis.
 import type { GuideKit } from "../model/guides.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { CalendarScale, TimeInterval, TimeUnit } from "../scale/time.ts";
+import type { Weekday } from "../spec/spec.ts";
 import type { Format, Ticks } from "./options.ts";
 
 const SECOND = 1000;
@@ -25,6 +26,7 @@ const UNIT_MS: Record<TimeUnit, number> = {
   day: DAY,
   week: 7 * DAY,
   month: 30 * DAY,
+  quarter: 90 * DAY,
   year: 365 * DAY,
 };
 
@@ -52,7 +54,8 @@ export interface LabelPolicy {
  * How an axis of `scale` with `ticks` and `format` plans its ticks; labels
  * repeating the one before them are left blank, their ticks kept, unless
  * `policy.duplicates` is "show"; and without a format, a time axis' first
- * label is written whole unless `policy.context` is false.
+ * label is written whole unless `policy.context` is false. Automatic
+ * ticks no finer than `finest` quarters are written as quarters.
  */
 export function tickPlanner(
   kit: GuideKit,
@@ -62,6 +65,7 @@ export function tickPlanner(
   scale: string,
   paths: SettingPaths,
   policy: LabelPolicy = {},
+  finest = context.finest,
 ): Planner {
   const generate = generator(kit, ticks, context, scale, paths.ticks);
   const write = writer(kit, format, context, scale, paths.format);
@@ -98,6 +102,7 @@ export function tickPlanner(
           whole,
           count,
           trim: !!labelled,
+          quarters: finest === "quarter",
         })
       : {
           labels: shown(
@@ -225,10 +230,10 @@ export function writer(
     }
   | undefined {
   if (format === undefined) return undefined;
-  const { type, zone, locale } = context;
+  const { type, zone, weekStart = "mon", locale } = context;
   const kind = type === "band" ? "linear" : type;
   if (typeof format === "function") {
-    const base = { scale, type: kind, timeZone: zone, locale };
+    const base = { scale, type: kind, timeZone: zone, weekStart, locale };
     const text = (written: unknown, value: number): string => {
       if (typeof written !== "string")
         throw new TypeError(
@@ -285,12 +290,14 @@ function defaultLabels(
     count,
     trim = false,
     generated,
+    quarters = false,
   }: {
     shown: (labels: string[]) => string[];
     whole: boolean;
     count: number;
     trim?: boolean;
     generated?: Generate | undefined;
+    quarters?: boolean;
   },
 ): Pick<TickPlan, "labels" | "lead"> {
   const { type, zone, locale } = context;
@@ -298,6 +305,9 @@ function defaultLabels(
     const time = ticker as CalendarScale;
     const interval =
       generated?.interval ?? (generated ? spacing(kit, ticks, ticker) : time.interval(count));
+    // Ticks of quarters, and automatic ticks no finer than quarters short of years.
+    if (interval.unit === "quarter" || (quarters && interval.unit === "month"))
+      return quarterLabels(kit, ticks, zone, locale, shown, whole);
     const contexts = generated ? undefined : time.tickContexts?.(ticks);
     // Repeats are judged as written, before the first is written whole.
     const labels = shown(kit.timeTickLabels(ticks, interval, zone, locale, contexts));
@@ -310,6 +320,35 @@ function defaultLabels(
   if (generated && !generated.regular)
     return { labels: shown(ticks.map((value) => kit.formatNumber(value, locale))) };
   return { labels: shown(kit.numberTickLabels(ticks, locale, trim)) };
+}
+
+/**
+ * Labels of quarters: "Q2", the first of a year with it ("Q1 2025"), and
+ * the first label with its year too unless not `whole`. Intl names no
+ * quarters, so "Q" is the same in every locale; the numbers are in the
+ * locale's digits.
+ */
+function quarterLabels(
+  kit: GuideKit,
+  ticks: readonly number[],
+  zone: string,
+  locale: string | undefined,
+  shown: (labels: string[]) => string[],
+  whole: boolean,
+): Pick<TickPlan, "labels" | "lead"> {
+  const number = kit.numberFormatter({ useGrouping: false }, locale);
+  const label = (t: number, year?: boolean) => {
+    const date = new Date(kit.toWall(zone, t));
+    const month = date.getUTCMonth();
+    const quarter = `Q${number(Math.floor(month / 3) + 1)}`;
+    return year || month === 0 ? `${quarter} ${number(date.getUTCFullYear())}` : quarter;
+  };
+  const labels = shown(ticks.map((t) => label(t)));
+  const first = labels.findIndex((written) => written !== "");
+  if (!whole || first < 0) return { labels };
+  const out = labels.slice();
+  out[first] = label(ticks[first]!, true);
+  return { labels: out, lead: labels[first] };
 }
 
 /** The calendar interval nearest the closest two of `ticks`. */
@@ -338,7 +377,7 @@ function generator(
   // Automatic ticks, as `chosenTicks` tells them apart.
   if (ticks === undefined || typeof ticks === "number" || "count" in ticks || "finest" in ticks)
     return undefined;
-  const { type, zone, locale, breaks } = context;
+  const { type, zone, weekStart = "mon", locale, breaks } = context;
   const kind = type === "band" ? "linear" : type;
   if (typeof ticks === "function")
     return (ticker, count) => {
@@ -350,6 +389,7 @@ function generator(
         pixels: pixelsOf(ticker),
         count,
         timeZone: zone,
+        weekStart,
         locale,
       });
       if (!Array.isArray(out))
@@ -391,6 +431,7 @@ function generator(
       `${path}.anchor: calendar steps start at calendar boundaries in the time zone; drop anchor, or step by { milliseconds }`,
     );
   const interval = calendarInterval(every, `${path}.every`);
+  if (fiscal && interval.unit === "quarter") throw new Error(`${path}.fiscal: ${FISCAL_QUARTERS}`);
   if (fiscal && interval.unit !== "month" && interval.unit !== "year") throw new Error(notFiscal);
   // The month years start in: January, or the fiscal year's first.
   const [shift] = fiscal ? fiscalOf(fiscal, `${path}.fiscal`) : [0];
@@ -399,7 +440,7 @@ function generator(
     // Zoomed far out, a coarser step of the same boundaries keeps ticks apart.
     const gap = (hi - lo) / Math.max(1, pixelsOf(ticker) / DENSEST);
     const [unit, step] = sparser(interval.unit, interval.step, gap);
-    return dropHidden(calendarTicks(kit, lo, hi, unit, step, zone, shift), breaks);
+    return dropHidden(calendarTicks(kit, lo, hi, unit, step, zone, weekStart, shift), breaks);
   };
   generate.interval = interval;
   return generate;
@@ -440,8 +481,13 @@ const UNITS: readonly TimeUnit[] = [
   "day",
   "week",
   "month",
+  "quarter",
   "year",
 ];
+
+/** Why ticks of quarters, which are calendar quarters, take no fiscal year, and what does. */
+export const FISCAL_QUARTERS =
+  'quarters start in January; for fiscal quarters step by "3 months" with fiscal, and write them with format: { time: "Q%q %Y", fiscal }';
 
 /** A calendar interval from its readable form ("day", "6 hours") or `{ unit, step }`. */
 export function calendarInterval(
@@ -460,13 +506,11 @@ export function calendarInterval(
   }
   if (!UNITS.includes(unit as TimeUnit) || !(Number.isInteger(step) && step >= 1))
     throw new Error(
-      `${path}: ${JSON.stringify(every)} is not a time interval; write a unit ("hour", "day", "week", "month", "year"), a count and a unit ("6 hours", "15 minutes"), or { unit, step }`,
+      `${path}: ${JSON.stringify(every)} is not a time interval; write a unit ("hour", "day", "week", "month", "quarter", "year"), a count and a unit ("6 hours", "15 minutes"), or { unit, step }`,
     );
   const known = unit as TimeUnit;
   return { unit: known, step, duration: UNIT_MS[known] * step };
 }
-
-const MONDAY = Date.UTC(1970, 0, 5);
 
 /** How many of a unit its steps count within before starting again: a second's milliseconds, a day's hours. */
 const WITHIN: Partial<Record<TimeUnit, number>> = {
@@ -477,6 +521,7 @@ const WITHIN: Partial<Record<TimeUnit, number>> = {
   // Months differ in length; a step past 28 days leaves only their first.
   day: 28,
   month: 12,
+  quarter: 4,
 };
 const PARENT: Partial<Record<TimeUnit, TimeUnit>> = {
   millisecond: "second",
@@ -485,6 +530,7 @@ const PARENT: Partial<Record<TimeUnit, TimeUnit>> = {
   hour: "day",
   day: "month",
   month: "year",
+  quarter: "year",
 };
 
 /**
@@ -510,8 +556,9 @@ function sparser(unit: TimeUnit, step: number, gap: number): [TimeUnit, number] 
  * Calendar boundaries every `step` units within [lo, hi] in `zone`, at the
  * same places whatever the domain: steps within the larger unit (seconds
  * within the minute, hours within the day, days within the month, months
- * within the year), weeks counted from a Monday, and years from year 0.
- * Years start `shift` months after January (a fiscal year's first month).
+ * and quarters within the year), weeks counted from one starting on
+ * `weekStart`, and years from year 0. Years start `shift` months after
+ * January (a fiscal year's first month).
  */
 function calendarTicks(
   kit: GuideKit,
@@ -520,11 +567,17 @@ function calendarTicks(
   unit: TimeUnit,
   step: number,
   zone: string,
+  weekStart: Weekday,
   shift: number,
 ): number[] {
+  // A quarter is three months; steps of them start again each year.
+  if (unit === "quarter") {
+    unit = "month";
+    step *= 3;
+  }
   // Hours step through absolute time, keeping both of a repeated hour.
   if ((step === 1 && !(unit === "year" && shift > 0)) || unit === "hour")
-    return kit.timeTicks(lo, hi, { unit, step, duration: UNIT_MS[unit] * step }, zone);
+    return kit.timeTicks(lo, hi, { unit, step, duration: UNIT_MS[unit] * step }, zone, weekStart);
   if (unit === "millisecond" || unit === "second" || unit === "minute")
     return withinHours(kit, lo, hi, unit, step, zone);
   const out: number[] = [];
@@ -536,7 +589,8 @@ function calendarTicks(
   const last = kit.toWall(zone, hi);
   if (unit === "week") {
     const size = step * UNIT_MS.week;
-    for (let w = MONDAY + Math.floor((first - MONDAY) / size) * size; w <= last; w += size) add(w);
+    const origin = kit.weekOrigin(weekStart);
+    for (let w = origin + Math.floor((first - origin) / size) * size; w <= last; w += size) add(w);
     return out;
   }
   // The year a wall time's (fiscal) year starts in.
@@ -550,7 +604,8 @@ function calendarTicks(
     for (let y = Math.floor(from / step) * step; year(y) <= last; y += step) add(year(y));
     return out;
   }
-  // Days within the month and months within the year, starting again at each of its starts.
+  // Days within the month, and months within the year, starting again at
+  // each of its starts.
   const parent = PARENT[unit]!;
   const startOf = (wall: number, by: number) => {
     const date = new Date(wall);
@@ -563,7 +618,7 @@ function calendarTicks(
     const end = startOf(start, 1);
     for (let k = 0; ; k += step) {
       const wall =
-        unit === "month"
+        parent === "year"
           ? Date.UTC(new Date(start).getUTCFullYear(), shift + k, 1)
           : start + k * UNIT_MS[unit];
       if (wall >= end) break;

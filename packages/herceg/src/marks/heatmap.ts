@@ -26,6 +26,7 @@ import {
   SequentialScale,
 } from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
+import { WEEKDAY_NAMES } from "../scale/time.ts";
 import type { Geometry, RasterCells, RasterGeometry } from "../scene/scene.ts";
 import type { CellReduce, Clip, ColorType, Frozen, HeatmapSpec, Weekday } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
@@ -340,11 +341,15 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
     object,
     { revision: string; extent: readonly [number, number] | null }
   >();
-  /** A calendar's layout and first day of the week, for heatmaps of a date. */
-  readonly #layout: { calendar: CalendarLayout; weekStart: Weekday } | undefined;
   /**
-   * Where the calendar places rows, for each of the few zones and locales
-   * (charts sharing the mark) it was last placed in.
+   * A calendar's layout and the first day of its weeks where it gives one
+   * (the chart's otherwise), for heatmaps of a date.
+   */
+  readonly #layout: { calendar: CalendarLayout; weekStart: Weekday | undefined } | undefined;
+  /**
+   * Where the calendar places rows, for each of the few zones, locales,
+   * and first days of the week (charts sharing the mark) it was last
+   * placed in.
    */
   readonly #calendars: PlacedCalendar[] = [];
   /** Each placement of the weeks, by the days it gave series along x. */
@@ -393,14 +398,14 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
       }
     } else {
       requireField(table, spec.date, ["time"], "heatmap date");
-      const { calendar = "weeks", weekStart = "mon" } = spec;
+      const { calendar = "weeks", weekStart } = spec;
       if (calendar !== "weeks" && calendar !== "months")
         throw new TypeError(
           `heatmap calendar: expected "weeks" or "months"; received ${JSON.stringify(calendar)}`,
         );
-      if (!WEEK_STARTS.includes(weekStart))
+      if (weekStart !== undefined && !WEEK_STARTS.includes(weekStart))
         throw new TypeError(
-          `heatmap weekStart: expected a day such as "mon"; received ${JSON.stringify(weekStart)}`,
+          `heatmap weekStart: expected ${WEEKDAY_NAMES}; received ${JSON.stringify(weekStart)}`,
         );
       this.#layout = { calendar, weekStart };
     }
@@ -471,19 +476,25 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
     return fieldBands(this.rows(), this.#field(axis), context);
   }
 
-  /** Where the calendar places the mark's rows, in the chart's zone and locale. */
-  #placedCalendar(context: Pick<BandContext, "zone" | "locale">): Calendar {
+  /**
+   * Where the calendar places the mark's rows, in the chart's zone and
+   * locale, its weeks from its own `weekStart` or the chart's.
+   */
+  #placedCalendar(context: Pick<BandContext, "zone" | "locale" | "weekStart">): Calendar {
     const rows = this.rows();
     const { revision } = rows;
     const { zone, locale } = context;
-    const found = this.#calendars.find((c) => c.zone === zone && c.locale === locale);
+    const { calendar, weekStart: own } = this.#layout!;
+    const weekStart = own ?? context.weekStart;
+    const found = this.#calendars.find(
+      (c) => c.zone === zone && c.locale === locale && c.weekStart === weekStart,
+    );
     if (found?.revision === revision) return found.placed;
-    const { calendar, weekStart } = this.#layout!;
     const dates = numbersAt(rows, this.spec.date!);
     const placed = placeCalendar(dates, calendar, weekStart, zone, locale);
     if (found) [found.revision, found.placed] = [revision, placed];
     else {
-      this.#calendars.unshift({ revision, zone, locale, placed });
+      this.#calendars.unshift({ revision, zone, locale, weekStart, placed });
       this.#calendars.length = Math.min(this.#calendars.length, 4);
     }
     if (placed.days) this.#byDays.set(placed.days, placed);
@@ -574,7 +585,8 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
         throw new Error("heatmap date: calendars cannot leave out time breaks; drop x.breaks");
       // The weeks `s`'s days were placed in, in its chart's zone (see `series`).
       const placed = (s && this.#byDays.get(s.x)) ?? this.#calendars[0]?.placed;
-      return (placed ?? this.#placedCalendar({ zone: "local", locale: undefined })).weeks!;
+      const fallback = { zone: "local", locale: undefined, weekStart: "mon" } as const;
+      return (placed ?? this.#placedCalendar(fallback)).weeks!;
     }
     const rows = this.rows();
     const { table, revision } = rows;
@@ -1842,6 +1854,7 @@ interface PlacedCalendar {
   revision: string;
   readonly zone: string;
   readonly locale: string | undefined;
+  readonly weekStart: Weekday;
   placed: Calendar;
 }
 

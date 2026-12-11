@@ -244,8 +244,56 @@ def test_ticks_no_finer_than_a_calendar_unit_tick_and_thin_on_it():
     assert axis_labels(phone) == ["2025", "2026", "2027"]
 
 
+@pytest.mark.contract("ticks.week-start.python")
+def test_week_ticks_start_on_the_charts_week_start():
+    sundays = {"at": [dt.datetime(2025, 1, 5 + 7 * i) for i in range(4)], "n": [1, 2, 3, 4]}
+    on_sundays = ["Sun Jan 5", "Sun Jan 12", "Sun Jan 19", "Sun Jan 26"]
+    on_mondays = ["Mon Jan 6", "Mon Jan 13", "Mon Jan 20", "Mon Jan 27"]
+    for ticks in (None, hg.Ticks(every="week"), hg.Ticks(finest="week")):
+        axis = hg.AxisOptions(format=hg.Format(time="%a %b %-d"), ticks=ticks)
+        sunday = hg.Chart(sundays, width=640, height=300, time_zone="UTC", x=axis, week_start="sun")
+        monday = hg.Chart(sundays, width=640, height=300, time_zone="UTC", x=axis)
+        assert axis_labels(sunday.bar(x="at", y="n")) == on_sundays
+        assert axis_labels(monday.bar(x="at", y="n")) == on_mondays
+    chart = hg.Chart(sundays, week_start="sun").bar(x="at", y="n")
+    assert spec_of(chart)["weekStart"] == "sun"
+    assert "weekStart" not in spec_of(hg.Chart(sundays).bar(x="at", y="n"))
+    days = '"mon", "tue", "wed", "thu", "fri", "sat", or "sun"'
+    with pytest.raises(hg.ChartError, match=re.escape(f"Chart week_start: expected {days}")):
+        hg.Chart(sundays, week_start="sunday").bar(x="at", y="n")  # type: ignore[arg-type]
+
+
+@pytest.mark.contract("ticks.quarter.python")
+def test_quarter_intervals_tick_quarter_starts_named_as_quarters():
+    months = {
+        "at": [dt.datetime(2024 + i // 12, 1 + i % 12, 1) for i in range(5, 17)],
+        "v": list(range(12)),
+    }
+    for every in ("quarter", "1 quarter"):
+        axis = hg.AxisOptions(ticks=hg.Ticks(every=every))
+        chart = hg.Chart(months, width=900, height=300, time_zone="UTC", x=axis)
+        chart.line(x="at", y="v")
+        assert spec_of(chart)["x"] == {"ticks": {"every": {"unit": "quarter"}}}
+        assert axis_labels(chart) == ["Q3 2024", "Q4", "Q1 2025", "Q2"]
+    # Two quarters, and quarters as the finest unit.
+    halves = hg.AxisOptions(ticks=hg.Ticks(every="2 quarters"))
+    chart = hg.Chart(months, width=900, height=300, time_zone="UTC", x=halves)
+    chart.line(x="at", y="v")
+    assert spec_of(chart)["x"] == {"ticks": {"every": {"unit": "quarter", "step": 2}}}
+    assert axis_labels(chart) == ["Q3 2024", "Q1 2025"]
+    finest = hg.AxisOptions(ticks=hg.Ticks(finest="quarter"))
+    chart = hg.Chart(months, width=900, height=300, time_zone="UTC", x=finest)
+    assert axis_labels(chart.line(x="at", y="v"))[0] == "Q3 2024"
+    with pytest.raises(hg.ChartError, match=re.escape("Ticks fiscal: quarters start in January")):
+        hg.Ticks(every="quarter", fiscal=hg.Fiscal(start=4))
+    breaks = hg.Continuity(break_by="quarter")
+    assert breaks._spec() == {"breakBy": "quarter"}
+
+
 def test_ticks_no_finer_than_finest_refuse_what_they_cannot_say_in_python_names():
-    units = '"millisecond", "second", "minute", "hour", "day", "week", "month", or "year"'
+    units = (
+        '"millisecond", "second", "minute", "hour", "day", "week", "month", "quarter", or "year"'
+    )
     correction = f"give a positive finite step, or one of {units}"
     for options, message in [
         ({"every": 2, "finest": 1}, "Ticks finest: every chooses the ticks, and finest limits"),

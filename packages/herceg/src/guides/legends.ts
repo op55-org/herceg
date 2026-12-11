@@ -34,6 +34,7 @@ import type {
   LegendStyles,
   ScaleRef,
   SwatchSpec,
+  Weekday,
 } from "../spec/spec.ts";
 import type { SeriesPair } from "../spec/state.ts";
 import type { PaintReader, Theme } from "../theme.ts";
@@ -95,6 +96,8 @@ interface Planned {
   panels: readonly string[];
   /** The chart's time zone, which annotations' labels in time patterns are written in. */
   zone: string;
+  /** The day the chart's weeks start on, which colorbars of times tick by. */
+  weekStart: Weekday;
 }
 
 /**
@@ -175,6 +178,7 @@ export function plannedLegends(kit: GuideKit, config: ChartConfig): Planned | un
     ),
     panels: config.panels?.list.map(({ id }) => id) ?? [],
     zone: config.timeZone ?? "UTC",
+    weekStart: config.weekStart ?? "mon",
   };
 }
 
@@ -800,7 +804,15 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
       );
       if (!part) return [];
       barred.add(part.key);
-      const measured = measureColorbar(kit, plan, part.colorbar!, text, theme, chart);
+      const measured = measureColorbar(
+        kit,
+        plan,
+        part.colorbar!,
+        text,
+        theme,
+        chart,
+        planned.weekStart,
+      );
       return [
         {
           index: plan.index,

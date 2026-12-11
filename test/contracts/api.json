@@ -1890,6 +1890,11 @@
         "separator": "As path."
       }
     },
+    "mark heatmap helper": {
+      "without": {
+        "week_start": "hg.heatmap's week_start is its chart's (HelperOptions), so the calendar's weeks and the axis's week ticks start on the same day; Chart.heatmap's own week_start overrides the chart's for that heatmap alone."
+      }
+    },
     "mark segment helper": {
       "spelled": {
         "width": {

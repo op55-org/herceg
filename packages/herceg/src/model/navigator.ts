@@ -810,7 +810,13 @@ function yScale(
   );
   const zero = (spec?.zero ?? stands) && !log && data;
   const domain = domainEnds(spec?.domain) ?? (zero ? unionExtent([data, [0, 0]]) : data);
-  const context: AxisContext = { type, spec, zone: x.zone, locale: x.locale };
+  const context: AxisContext = {
+    type,
+    spec,
+    zone: x.zone,
+    weekStart: x.weekStart,
+    locale: x.locale,
+  };
   return createScale(context, usableDomain(domain, type), [
     strip.y + strip.height - PAD,
     strip.y + PAD,

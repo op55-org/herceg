@@ -1508,9 +1508,9 @@
     },
     "BrushSpec": { "type": "string", "enum": ["x", "y", "xy", "lasso"] },
     "CalendarBreak": {
-      "description": "A calendar unit lines break at the boundaries of, in the chart's time zone.",
+      "description": "A calendar unit lines break at the boundaries of, in the chart's time zone: weeks start on the chart's `weekStart`, quarters in January.",
       "type": "string",
-      "enum": ["minute", "hour", "day", "week", "month", "year"]
+      "enum": ["minute", "hour", "day", "week", "month", "quarter", "year"]
     },
     "CameraSpec": {
       "description": "The view of a 3D chart: the eye's direction from the box's center, and how the box is drawn. Angles are in degrees.",
@@ -2612,6 +2612,12 @@
           "description": "\"local\" (default), \"UTC\", or an IANA zone for time axes and labels.",
           "type": "string",
           "default": "local"
+        },
+        "weekStart": {
+          "title": "Week start",
+          "description": "The day weeks start on, for everything on the chart that counts weeks: week ticks, lines' `breakBy: \"week\"`, time bins of weeks, and calendar heatmaps that set no `weekStart` of their own.",
+          "$ref": "#/$defs/Weekday",
+          "default": "mon"
         },
         "projection": {
           "title": "Projection",
@@ -3767,7 +3773,7 @@
       "additionalProperties": false
     },
     "FiscalSpec": {
-      "description": "A fiscal year: it starts on the first of month `start` (1 to 12) and is named by the year it ends in (\"end\", the default) or starts in. Time patterns write it with %Y, %y, and %q (its quarter); month and year ticks step from its start.",
+      "description": "A fiscal year: it starts on the first of month `start` (1 to 12) and is named by the year it ends in (\"end\", the default) or starts in. Time patterns write it with %Y, %y, and %q (its quarter); month and year ticks step from its start. Ticks of quarters are calendar quarters, so they take none: fiscal quarters step by \"3 months\".",
       "type": "object",
       "properties": {
         "start": { "title": "Start", "type": "integer", "minimum": 1, "maximum": 12 },
@@ -10069,7 +10075,7 @@
       "enum": ["room", "hide"]
     },
     "TickFloor": {
-      "description": "How fine automatic ticks may go: on a number axis a step, the ticks multiples of it from 0 (1 for whole numbers); on a time axis a calendar unit in the chart's time zone, the ticks on its boundaries (\"week\": Mondays). Coarser ticks keep to them: steps of 1, 2, 5, 10, ... times the step, and Mondays a few weeks apart, never month starts.",
+      "description": "How fine automatic ticks may go: on a number axis a step, the ticks multiples of it from 0 (1 for whole numbers); on a time axis a calendar unit in the chart's time zone, the ticks on its boundaries (\"week\": the chart's `weekStart`, Mondays by default; \"quarter\": quarter starts, written as quarters, or years). Coarser ticks keep to them: steps of 1, 2, 5, 10, ... times the step, and week starts a few weeks apart, never month starts.",
       "anyOf": [{ "type": "number", "exclusiveMinimum": 0 }, { "$ref": "#/$defs/TimeUnit" }]
     },
     "TickLabelsSpec": {
@@ -10454,9 +10460,9 @@
       "additionalProperties": false
     },
     "TimeUnit": {
-      "description": "A calendar unit of time, as time axes step through it in their time zone.",
+      "description": "A calendar unit of time, as time axes step through it in their time zone: weeks start on the chart's `weekStart`, and quarters in January, April, July, and October. Automatic ticks step by months, not quarters; ticks asked to be quarters are written \"Q1 2025 · Q2\" (a format writes them otherwise, %q the quarter).",
       "type": "string",
-      "enum": ["millisecond", "second", "minute", "hour", "day", "week", "month", "year"]
+      "enum": ["millisecond", "second", "minute", "hour", "day", "week", "month", "quarter", "year"]
     },
     "TitlePart": {
       "description": "A part of an axis' title: literal text, or a field's label (`{ label: \"p99\" }`).",

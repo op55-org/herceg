@@ -1087,14 +1087,18 @@ describe("panel groups", () => {
     const model = new ChartModel({ marks, facet: layout });
     model.setSize(400, 300);
     model.scene(estimateText);
-    const split = layout
-      .splitter()
-      .split(
-        model.series().length ? [{ mark: marks[0] as LineMark, series: model.series() }] : [],
-        model,
-        {},
-        { zone: "UTC", locale: undefined, theme: model.theme, paint: (value) => value },
-      );
+    const split = layout.splitter().split(
+      model.series().length ? [{ mark: marks[0] as LineMark, series: model.series() }] : [],
+      model,
+      {},
+      {
+        zone: "UTC",
+        weekStart: "mon",
+        locale: undefined,
+        theme: model.theme,
+        paint: (value) => value,
+      },
+    );
     const byPanel = layout.groups("panel", split, 2, "x", undefined);
     expect(byPanel.keys).toEqual(['["a"]', '["b"]', '["c"]', '["d"]']);
     const byRow = layout.groups("row", split, 2, "y", undefined);

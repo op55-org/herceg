@@ -29,7 +29,7 @@ import { TIME_UNIT_MS, type TimeUnit } from "../scale/time.ts";
 import type { Geometry, Rect } from "../scene/scene.ts";
 import type { NameSpec, Overlap } from "../spec/encoding.ts";
 import { ChartError } from "../spec/errors.ts";
-import type { AnyTooltipSpec, Clip, ColorType, Frozen } from "../spec/spec.ts";
+import type { AnyTooltipSpec, Clip, ColorType, Frozen, Weekday } from "../spec/spec.ts";
 import type { ItemReference, ReferenceOf, SeriesPair } from "../spec/state.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import type { AtThresholds } from "./annotation.ts";
@@ -192,6 +192,8 @@ export interface Bands {
 /** Settings marks need to label categories made from numbers and times. */
 export interface BandContext {
   zone: TimeZone;
+  /** The day weeks start on (the chart's `weekStart`). */
+  weekStart: Weekday;
   locale: string | undefined;
   theme: Theme;
   /** Reads the colors marks' options give, as renderers read them (see `PaintReader`). */
@@ -210,6 +212,14 @@ export interface BandContext {
    * in cells along x leave out what they hide before any panel draws them.
    */
   breaks?: Breaks | undefined;
+}
+
+/** The chart's time zone and first day of the week, which calendar boundaries depend on. */
+export type TimeSettings = Pick<BandContext, "zone" | "weekStart">;
+
+/** `time` as one key, for what is kept per chart's calendar (bins of times). */
+export function timeKey({ zone, weekStart }: TimeSettings): string {
+  return `${zone} ${weekStart}`;
 }
 
 /**
@@ -1035,9 +1045,10 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
    * For marks following a store selection's changes once it changes
    * (selected-counts.ts' items, rank-trees.ts' trees): the bytes they keep
    * to follow one channel, as the mark's rows are now, in the chart's time
-   * zone (calendar bins depend on it), which a binding's budget counts.
+   * zone and first day of the week (calendar bins depend on them), which a
+   * binding's budget counts.
    */
-  selectionIndexes?(zone: TimeZone): number;
+  selectionIndexes?(time: TimeSettings): number;
   /** What counts those bytes against a binding's budget, which marks keeping some bring (summary-budget.ts). */
   readonly summaryBudget?: SummaryBudget;
   /**

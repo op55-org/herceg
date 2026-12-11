@@ -26,14 +26,13 @@ import {
 } from "../data/table.ts";
 import { rasterDrawing } from "../draw/raster.ts";
 import { formatNumber } from "../format/format.ts";
-import type { TimeZone } from "../format/zone.ts";
 import { CellIndex } from "../lod/cell-index.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendPart } from "../model/legend.ts";
 import type { Tally } from "../model/omissions.ts";
 import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
-import { chooseInterval, niceTimeDomain, timeTicks } from "../scale/time.ts";
+import { calendarEdges } from "../scale/time.ts";
 import type { Geometry, RasterCells, RasterGeometry } from "../scene/scene.ts";
 import type { BinSpec, Clip, ColorType, Frozen, Histogram2DSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
@@ -59,6 +58,8 @@ import {
   type SelectionDrawing,
   type SummaryContext,
   seriesKey,
+  type TimeSettings,
+  timeKey,
 } from "./mark.ts";
 import { rampLegend } from "./ramp-legend.ts";
 import { ascending, type MarkRows, rowsOf } from "./rows.ts";
@@ -237,17 +238,17 @@ function hasRow(rows: Uint32Array, row: number): boolean {
   return lo < rows.length && rows[lo] === row;
 }
 
-/** One chart's cells: bins and counts over the whole table, as of its version and zone. */
+/** One chart's cells: bins and counts over the whole table, as of its version. */
 interface Binned {
   revision: string;
-  zone: TimeZone;
   series: Series;
 }
 
 /** A facet split's cells, as of what they were counted from. */
 interface PanelCounts {
   revision: string;
-  zone: TimeZone;
+  /** The zone and first day of the week counted in (`timeKey`). */
+  time: string;
   rows: readonly Uint32Array[];
   groups: string;
   series: Series[];
@@ -288,7 +289,8 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
   readonly tight = true;
   /** Explicit edges per axis, used as given. */
   readonly #explicit: { x: Float64Array | undefined; y: Float64Array | undefined };
-  readonly #binned = new Map<TimeZone, Binned>();
+  /** One chart's cells per time zone and first day of the week (`timeKey`). */
+  readonly #binned = new Map<string, Binned>();
   /** The edges cells were last counted in along each axis, for what cells group by (see `groupsOf`). */
   readonly #binnings = { x: new Set<Float64Array>(), y: new Set<Float64Array>() };
   readonly #panels = new WeakMap<Uint32Array, PanelCounts>();
@@ -360,17 +362,17 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     const id = seriesKey(key, "cells");
     if (split) return [this.#empty(id, context.theme, context.paint)];
     const { positions, revision } = this.rows();
-    const zone = context.zone;
-    const cached = this.#binned.get(zone);
+    const time = timeKey(context);
+    const cached = this.#binned.get(time);
     if (cached?.revision === revision && cached.series.key === id) return [cached.series];
     this.#forget();
     const [xs, ys] = [this.#numbers("x"), this.#numbers("y")];
     const [rx, ry] = jointRanges(xs, ys, positions, NO_RANGE, NO_RANGE);
-    const xEdges = this.#edges("x", rx, zone);
-    const yEdges = this.#edges("y", ry, zone);
+    const xEdges = this.#edges("x", rx, context);
+    const yEdges = this.#edges("y", ry, context);
     const scale: CellScale = { max: 0, min: Infinity };
     const s = this.#count(id, context, xEdges, yEdges, positions && ascending(positions), scale);
-    this.#binned.set(zone, { revision, zone, series: s });
+    this.#binned.set(time, { revision, series: s });
     return [s];
   }
 
@@ -389,14 +391,14 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     yGroupOf: readonly number[] = xGroupOf,
   ): Series[][] {
     const { revision } = this.rows();
-    const zone = context.zone;
+    const time = timeKey(context);
     const groups = `${xGroupOf.join()}|${yGroupOf.join()}`;
     const key = rows[0]!;
     const cached = this.#panels.get(key);
     const id = roster[0]!.key;
     if (
       cached?.revision === revision &&
-      cached.zone === zone &&
+      cached.time === time &&
       cached.groups === groups &&
       cached.rows.length === rows.length &&
       cached.rows.every((r, p) => r === rows[p]) &&
@@ -419,8 +421,8 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
         yRanges[gy] ?? NO_RANGE,
       );
     });
-    const xEdges = xRanges.map((range) => (range ? this.#edges("x", range, zone) : NO_BINS));
-    const yEdges = yRanges.map((range) => (range ? this.#edges("y", range, zone) : NO_BINS));
+    const xEdges = xRanges.map((range) => (range ? this.#edges("x", range, context) : NO_BINS));
+    const yEdges = yRanges.map((range) => (range ? this.#edges("y", range, context) : NO_BINS));
     const scale: CellScale = { max: 0, min: Infinity };
     const series = rows.map((panel, p) =>
       this.#count(
@@ -432,7 +434,7 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
         scale,
       ),
     );
-    this.#panels.set(key, { revision, zone, rows, groups, series });
+    this.#panels.set(key, { revision, time, rows, groups, series });
     this.#rosters.set(roster[0]!, series);
     return series.map((s) => [s]);
   }
@@ -442,12 +444,12 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
   }
 
   /** Bin edges along an axis covering `range`: given, or round, or calendar ones for times. */
-  #edges(axis: "x" | "y", range: BinRange, zone: TimeZone): Float64Array {
+  #edges(axis: "x" | "y", range: BinRange, { zone, weekStart }: TimeSettings): Float64Array {
     const explicit = this.#explicit[axis];
     if (explicit) return explicit;
     const time = this.table.kind(this.spec[axis]) === "time";
     const calendar = time
-      ? (min: number, max: number, count: number) => calendarEdges(min, max, count, zone)
+      ? (min: number, max: number, count: number) => calendarEdges(min, max, count, zone, weekStart)
       : undefined;
     return binEdges(this.#bins(axis), range, sturges(range.finite), calendar);
   }
@@ -1236,15 +1238,6 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
 /** Sturges' rule for `count` values, at most 50 bins. */
 function sturges(count: number): number {
   return Math.min(50, Math.ceil(Math.log2(Math.max(1, count))) + 1);
-}
-
-/** Calendar boundaries in `zone`, about `count` bins covering [min, max]. */
-function calendarEdges(min: number, max: number, count: number, zone: TimeZone): number[] {
-  const [lo, hi] = niceTimeDomain(min, max, count, zone);
-  const edges = timeTicks(lo, hi, chooseInterval(hi - lo, count), zone);
-  if (edges[0] !== lo) edges.unshift(lo);
-  if (edges[edges.length - 1] !== hi) edges.push(hi);
-  return edges;
 }
 
 /** `x` and `y` ranges widened by the rows (every row without them) where both are values. */

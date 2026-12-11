@@ -19,7 +19,7 @@ import {
 } from "../fields/check.ts";
 import { intlWrites, NUMBER_OPTIONS, TIME_OPTIONS } from "../format/intl-options.ts";
 import { formatWriter, formOf } from "../format/patterns.ts";
-import { calendarInterval, checkFinest, finestConflict } from "../guides/ticks.ts";
+import { calendarInterval, checkFinest, FISCAL_QUARTERS, finestConflict } from "../guides/ticks.ts";
 import { areaFormError } from "../marks/area.ts";
 import { boxPlotFormError } from "../marks/boxplot-input.ts";
 import { contourFormError } from "../marks/contour-input.ts";
@@ -378,6 +378,9 @@ const positions: Check = (v, path) => {
 const object: Check = (v, path) => {
   if (!isRecord(v)) fail(path, "an object", v);
 };
+
+/** Days of the week as specs name them. */
+const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 
 function oneOf(...values: readonly string[]): Check {
   return (v, path) => {
@@ -1151,7 +1154,9 @@ function ticks(type: unknown): Check {
             at,
             `fiscal years step through time; a ${String(type ?? "number")} axis steps by numbers; drop fiscal`,
           );
-        if (!calendar || !/month|year/.test(calendarInterval(every as string, at).unit))
+        const unit = calendar && calendarInterval(every as string, at).unit;
+        if (unit === "quarter") throw refusal(at, FISCAL_QUARTERS);
+        if (!unit || !/month|year/.test(unit))
           throw refusal(
             at,
             "fiscal years start months and years; step by months or years, or drop fiscal",
@@ -3293,7 +3298,7 @@ const continuity: Check = (v, path) => {
     },
     breakBy: (b, at) => {
       if (typeof b === "string")
-        return oneOf("minute", "hour", "day", "week", "month", "year")(b, at);
+        return oneOf("minute", "hour", "day", "week", "month", "quarter", "year")(b, at);
       object(b, at);
       checkProperties(b as Record<string, unknown>, at, ["field"], { field });
     },
@@ -4119,7 +4124,7 @@ const MARKS: MarkChecks = {
       y2: field,
       date: field,
       calendar: oneOf("weeks", "months"),
-      weekStart: oneOf("sun", "mon", "tue", "wed", "thu", "fri", "sat"),
+      weekStart: oneOf(...WEEKDAYS),
       color: field,
       xStep: positive,
       yStep: positive,
@@ -5142,6 +5147,7 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
       theme,
       locale: string,
       timeZone: string,
+      weekStart: oneOf(...WEEKDAYS),
       projection,
       z: (v, path) => {
         if (isRecord(v) && v.style !== undefined)

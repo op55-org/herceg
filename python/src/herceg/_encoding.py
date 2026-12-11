@@ -52,7 +52,7 @@ SymbolName = Literal[
 SYMBOLS: tuple[str, ...] = get_args(SymbolName)
 
 #: The calendar units a line breaks at the boundaries of, in the chart's time zone.
-CalendarBreak = Literal["minute", "hour", "day", "week", "month", "year"]
+CalendarBreak = Literal["minute", "hour", "day", "week", "month", "quarter", "year"]
 CALENDAR_UNITS: tuple[str, ...] = get_args(CalendarBreak)
 
 Dash = Sequence[float] | Literal["-", "--", ":", "-."]
@@ -661,7 +661,8 @@ class Continuity:
     rejects (an expression such as ``hg.col("quality") >= 0.8``), more than
     ``max_gap`` along its positions (a number in their units, or for times
     an ``hg.Duration`` or ``timedelta``), or the boundaries ``break_by``
-    names: a calendar unit (``"day"``, in the chart's time zone) or
+    names: a calendar unit (``"day"``, in the chart's time zone; weeks
+    start on the chart's ``week_start``, quarters in January) or
     ``hg.col(name)``, a change of a column's value."""
 
     _: KW_ONLY

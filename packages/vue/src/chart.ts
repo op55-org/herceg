@@ -80,6 +80,7 @@ const optionProps = {
   theme: [String, Object] as Option<"theme">,
   locale: String,
   timeZone: String,
+  weekStart: String as Option<"weekStart">,
   projection: [String, Object] as Option<"projection">,
   z: Object as Option<"z">,
   camera: Object as Option<"camera">,

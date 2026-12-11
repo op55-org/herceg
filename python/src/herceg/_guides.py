@@ -77,8 +77,10 @@ TickEnds = Literal["room", "hide"]
 Channel = Literal["series", "color", "size", "symbol"]
 
 #: Calendar units of time, as time axes step through them (``hg.Ticks(finest=...)``).
-TimeUnit = Literal["millisecond", "second", "minute", "hour", "day", "week", "month", "year"]
-_UNITS = ("millisecond", "second", "minute", "hour", "day", "week", "month", "year")
+TimeUnit = Literal[
+    "millisecond", "second", "minute", "hour", "day", "week", "month", "quarter", "year"
+]
+_UNITS = ("millisecond", "second", "minute", "hour", "day", "week", "month", "quarter", "year")
 _INTERVAL = re.compile(r"^(?:(\d+) )?([a-z]+?)s?$")
 _NUMBER = re.compile(r"^([-+( ])?(,)?(?:\.(\d{1,2}))?(~)?([defgs%]?)$")
 _DIRECTIVE = re.compile(r"%(-?)(.?)")
@@ -212,8 +214,8 @@ def _interval(value: Any, role: str) -> Any:
         if not match or match.group(2) not in _UNITS:
             raise ChartError(
                 f'{role}: {shown(value)} is not a time interval; write a unit ("hour", "day", '
-                '"week", "month", "year"), a count and a unit ("6 hours", "15 minutes"), '
-                "or a timedelta for elapsed time"
+                '"week", "month", "quarter", "year"), a count and a unit ("6 hours", '
+                '"15 minutes"), or a timedelta for elapsed time'
             )
         step = int(match.group(1) or 1)
         unit = match.group(2)
@@ -274,13 +276,18 @@ class Ticks:
         hg.Ticks(count=6, finest="month")
 
     ``finest`` is a step on number axes, the ticks its multiples from 0, or
-    on time axes a calendar unit (``"day"``, ``"week"``, ``"month"``), the
-    ticks on its boundaries. Coarser ticks keep to them: 1, 2, 5, 10, ...
-    steps, and Mondays a few weeks apart, never month starts. Log and
-    category axes take none.
+    on time axes a calendar unit (``"day"``, ``"week"``, ``"month"``,
+    ``"quarter"``), the ticks on its boundaries. Weeks start on the chart's
+    ``week_start`` (Mondays by default), and quarters in January, April,
+    July, and October. Coarser ticks keep to them: 1, 2, 5, 10, ... steps,
+    and week starts a few weeks apart, never month starts. Log and category
+    axes take none. Automatic ticks step by months, not quarters; ticks
+    asked to be quarters (``every="quarter"``, ``finest="quarter"``) read
+    "Q1 2025 · Q2", or as a format writes them (``%q`` the quarter).
 
     Steps of months and years start in January, or with ``fiscal`` (an
-    ``hg.Fiscal``) in its year's first month.
+    ``hg.Fiscal``) in its year's first month. Quarters are calendar
+    quarters and take no ``fiscal``: step fiscal quarters by ``"3 months"``.
     """
 
     _: KW_ONLY
@@ -349,6 +356,12 @@ class Ticks:
                     f"{correction}"
                 )
             unit = _interval(self.every, "Ticks every")["unit"]
+            if unit == "quarter":
+                raise ChartError(
+                    "Ticks fiscal: quarters start in January; for fiscal quarters step by "
+                    '"3 months" with fiscal, and write them with '
+                    'hg.Format(time="Q%q %Y", fiscal=...)'
+                )
             if unit not in ("month", "year"):
                 raise ChartError(
                     "Ticks fiscal: fiscal years start months and years; step by months or "

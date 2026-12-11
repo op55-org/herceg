@@ -12,6 +12,18 @@ release may change.
 
 ## Unreleased
 
+- `weekStart` (Python `week_start`), beside `timeZone`, sets the day weeks
+  start on (`"mon"` by default, to `"sun"`): week ticks (`every: "week"`,
+  `"2 weeks"`, `finest: "week"`, automatic), `breakBy: "week"`, bins of
+  weeks, and calendar heatmaps without a `weekStart` of their own. Tick
+  and format functions are told it. Python's `hg.heatmap` takes
+  `week_start` as its chart's, so its calendar and axis agree.
+- `"quarter"` is a calendar unit where it is named: `every: "quarter"`
+  and `"2 quarters"`, `finest: "quarter"` (quarter starts, then years),
+  and `breakBy: "quarter"`, on January, April, July, and October 1. Ticks
+  of quarters read "Q1 2025 · Q2 · Q3"; a format pattern writes them
+  otherwise (`%q` the quarter). Automatic ticks still step by months.
+  Quarters refuse `fiscal`; fiscal quarters step by `"3 months"` with it.
 - Cell marks follow screen rows and columns with the keyboard, including
   staggered hexbin rows; Home and End span the mark in reading order, and
   Page Up and Page Down jump within the row.
