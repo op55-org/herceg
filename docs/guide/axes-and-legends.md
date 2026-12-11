@@ -99,6 +99,11 @@ chart drawn with it then keeps only what its guides draw: nothing more for
 a fixed `domain` rather than `padding: 0`: a set domain is drawn as given,
 without padding, and needs no compiler.
 
+Bars, error bars, candles, waterfalls and histograms extending past a set
+domain end bound their value axis to 1,024 CSS pixels beyond the plot edge,
+as do regions and rules on either axis, keeping their bases and in-domain
+positions unchanged while the plot clips the excess.
+
 ## Scale options
 
 `x`, `y`, and `yRight` (Python `hg.AxisOptions`, or a dict) take:

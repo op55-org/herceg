@@ -14,6 +14,8 @@ export interface Mapping {
   readonly factor: number;
   readonly log: boolean;
   readonly breaks?: Breaks | undefined;
+  /** Span marks limit drawing positions before storing packed geometry. */
+  readonly bounds?: readonly [number, number] | undefined;
 }
 
 /**
@@ -93,7 +95,8 @@ export interface Breaks {
 export function mapValue(mapping: Mapping, value: number): number {
   const { breaks } = mapping;
   const v = mapping.log ? Math.log10(value) : breaks ? breaks.collapse(value) : value;
-  return mapping.offset + (v - mapping.origin) * mapping.factor;
+  const pixel = mapping.offset + (v - mapping.origin) * mapping.factor;
+  return mapping.bounds ? Math.max(mapping.bounds[0], Math.min(mapping.bounds[1], pixel)) : pixel;
 }
 
 /** Values a mapping cannot place: non-finite, or not positive on a log scale. */

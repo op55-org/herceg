@@ -114,6 +114,7 @@ export const ITEM_BUDGET: ItemBudget = { items: 5000, rows: 50_000 };
 /** The kind of item each mark type listed draws. */
 const KINDS: Readonly<Record<string, DrawnItemKind>> = {
   bar: "bar",
+  waterfall: "bar",
   point: "point",
   line: "observation",
   area: "observation",

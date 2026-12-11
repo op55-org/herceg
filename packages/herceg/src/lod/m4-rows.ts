@@ -191,9 +191,14 @@ function emitPoint(
   out: PointSink,
 ): void {
   const row = rows[position]!;
+  const px = xMap.offset + (x[row]! - xMap.origin) * xMap.factor;
+  const py = yMap.offset + (y[row]! - yMap.origin) * yMap.factor;
+  // Match mapValue's drawing bounds without importing its runtime module.
+  const xb = xMap.bounds;
+  const yb = yMap.bounds;
   out.push(
-    xMap.offset + (x[row]! - xMap.origin) * xMap.factor,
-    yMap.offset + (y[row]! - yMap.origin) * yMap.factor,
+    xb ? Math.max(xb[0], Math.min(xb[1], px)) : px,
+    yb ? Math.max(yb[0], Math.min(yb[1], py)) : py,
     position,
   );
 }

@@ -1942,6 +1942,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -1993,8 +1994,7 @@
         "legend.toggle": "Its key explains its colors: hiding a direction would misstate the balance carried, so the key hides nothing.",
         "legend.panel-toggle": "Its key explains its colors: hiding a direction would misstate the balance carried, so the key hides nothing.",
         "legend.colorbar": "Waterfalls color their steps by direction (rise, fall, totalColor), of no field.",
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
-        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
       }
     },
     "waterfall-y": {
@@ -2034,6 +2034,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -2085,8 +2086,7 @@
         "legend.toggle": "Its key explains its colors: hiding a direction would misstate the balance carried, so the key hides nothing.",
         "legend.panel-toggle": "Its key explains its colors: hiding a direction would misstate the balance carried, so the key hides nothing.",
         "legend.colorbar": "Waterfalls color their steps by direction (rise, fall, totalColor), of no field.",
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
-        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
       }
     },
     "heatmap": {

@@ -286,10 +286,12 @@ export class Picker {
           : undefined;
       // A path's observation is its point; one no scale places (a stack's zero
       // drawn at a log axis' end) is the path's vertex nearest the query.
-      const box =
+      const bounds =
         part.kind === "trace"
           ? (observed ?? nearerEnd(hit.segment!, query))
           : (hit.box ?? observed);
+      // Rectangle items name the part their clip draws, as item reports do.
+      const box = geometry.kind === "rect" && bounds ? (cut(bounds, clip) ?? bounds) : bounds;
       if (!box) return undefined;
       return {
         drawn,

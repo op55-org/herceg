@@ -18,7 +18,7 @@ import { segmentDrawing } from "../draw/segments.ts";
 import { symbolPath } from "../draw/symbols.ts";
 import { numberFormatter } from "../format/format.ts";
 import { estimateText } from "../layout/text.ts";
-import type { Breaks } from "../lod/m4.ts";
+import { type Breaks, mapValue } from "../lod/m4.ts";
 import { clearDomain } from "../model/clearance.ts";
 import type { LegendPart } from "../model/legend.ts";
 import { type Nearest, settle } from "../model/nearest.ts";
@@ -825,6 +825,8 @@ export class WaterfallMark implements Mark<Frozen<WaterfallSpec>> {
   ): SegmentGeometry {
     const coords = frame.floats(s.key, "connectors", s.length * 4);
     const across = this.horizontal ? frame.x : frame.y;
+    // Connectors carry the exact balance, independently of bounded body ends.
+    const mapping = { ...across.mapping(), bounds: undefined };
     let count = 0;
     for (let k = 0; k < s.length; k++) {
       const row = rowOf(s, k);
@@ -837,7 +839,8 @@ export class WaterfallMark implements Mark<Frozen<WaterfallSpec>> {
       if (!after) continue;
       const b = after.center;
       const side = Math.sign(b - a) * (slot.width / 2);
-      const level = across.map(walk.end[from]!);
+      const level = mapValue(mapping, walk.end[from]!);
+      if (!Number.isFinite(Math.fround(level))) continue;
       const [p, q] = [a + side, b - side];
       const at = count++ * 4;
       if (this.horizontal) {

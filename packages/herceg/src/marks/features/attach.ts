@@ -316,7 +316,8 @@ function placeable(mapping: Mapping, value: number): boolean {
 function mapped(mapping: Mapping, value: number): number {
   const { breaks } = mapping;
   const v = mapping.log ? Math.log10(value) : breaks ? breaks.collapse(value) : value;
-  return mapping.offset + (v - mapping.origin) * mapping.factor;
+  const pixel = mapping.offset + (v - mapping.origin) * mapping.factor;
+  return mapping.bounds ? Math.max(mapping.bounds[0], Math.min(mapping.bounds[1], pixel)) : pixel;
 }
 
 /** Whether (x, y) is in the plot, or off it by no more than a path's 32-bit rounding. */

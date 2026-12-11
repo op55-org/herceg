@@ -94,9 +94,9 @@ export interface SvgSettings extends SvgSizing {
    * `true` returns `{ output, reports }`: the SVG, and what the chart's
    * marks left out. "items" returns `{ output, reports, items, unlisted }`:
    * each item the SVG can list with what a click on it carries (`DrawnItem`):
-   * of bars, points, lines, areas, pies, donuts, funnels, trees, Sankey
-   * diagrams, networks, heatmaps, histograms, hexagonal bins, and box
-   * plots, at most 5,000 items standing for at most 50,000 rows. Marks
+   * of bars, waterfalls, points, lines, areas, pies, donuts, funnels,
+   * trees, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins,
+   * and box plots, at most 5,000 items standing for at most 50,000 rows. Marks
    * whose items cannot be listed are named in `unlisted`, with a reason.
    */
   report?: boolean | "items" | undefined;

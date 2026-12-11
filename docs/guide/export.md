@@ -120,7 +120,7 @@ selects exactly these rows" without a browser. Each `DrawnItem` has:
 | --- | --- |
 | `mark`, `markId` | The mark's index in `marks`, and its `id` where it has one. |
 | `panel` | The panel it is drawn in (`""` in a chart of one panel). |
-| `kind` | `"bar"`, `"point"`, `"observation"` (a line's or area's), `"sector"` (a pie's or donut's), `"stage"` (a funnel's), `"node"` (a treemap's, sunburst's, Sankey diagram's, or network's), `"link"` (a Sankey flow or a network's link), `"cell"` (a heatmap's), `"bin"` (a histogram's, or a 2D histogram's cell), `"hexagon"`, or `"box"` (a box plot's group). |
+| `kind` | `"bar"` (a bar or waterfall step), `"point"`, `"observation"` (a line's or area's), `"sector"` (a pie's or donut's), `"stage"` (a funnel's), `"node"` (a treemap's, sunburst's, Sankey diagram's, or network's), `"link"` (a Sankey flow or a network's link), `"cell"` (a heatmap's), `"bin"` (a histogram's, or a 2D histogram's cell), `"hexagon"`, or `"box"` (a box plot's group). |
 | `key` | Its item key, as a click's `target.item` carries it; null for marks with `pick: false`. |
 | `seriesKey`, `series` | Its series' key, as `target.series` carries it, and that key's `SeriesReference` for marks with an `id`. Layout marks' items (sectors, stages, nodes, links) have no series. |
 | `row` | The row it draws, where it draws one. |
@@ -163,7 +163,7 @@ Entries are ordered by panel, then mark, with these reason codes:
 | `"pixel-sampled"` | Points with `sampling: "pixel"`, which share pixels. |
 | `"gpu-points"` | A point cloud whose geometry remains on the GPU. |
 | `"unsupported-element"` | A histogram drawn as steps (`element: "step"`) or a frequency polygon (`element: "poly"`), rather than bars. |
-| `"unsupported-mark"` | Other marks whose item representation is not supported: candlesticks, error bars, rugs, segments, waterfalls, violins, boxen plots, contours, radars, gauges, dendrograms, maps, 3D marks, and custom marks. |
+| `"unsupported-mark"` | Other marks whose item representation is not supported: candlesticks, error bars, rugs, segments, violins, boxen plots, contours, radars, gauges, dendrograms, maps, 3D marks, and custom marks. |
 
 A partly crowded bar mark is left unlisted whole in that panel, including
 its separated bars. It can still be listed in another panel where all its

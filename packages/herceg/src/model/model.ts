@@ -70,7 +70,7 @@ import type { Series } from "../marks/series.ts";
 import type { TooltipWriters } from "../marks/tooltip-fields.ts";
 import { domainExtent, unionExtent } from "../marks/trace.ts";
 import type { TimeBreaks } from "../scale/breaks.ts";
-import type { PositionScale } from "../scale/scale.ts";
+import { drawingScale, type PositionScale } from "../scale/scale.ts";
 import type { GridBatch } from "../scene/paint.ts";
 import {
   type AxisGuide,
@@ -3535,6 +3535,33 @@ export class ChartModel {
         if (mark.spec.panel === "*") own = { ...own, hidden };
         // Marks placing rows in a frame or on a scale of the chart's own draw with those scales.
         if (mark.bound) own = this.#featured?.frame(own, mark.bound) ?? own;
+        // Span ends must be bounded before packed geometry stores their
+        // position and length. Position axes keep their exact centers.
+        switch (mark.spec.type) {
+          case "bar":
+          case "errorbar":
+          case "candlestick":
+          case "waterfall":
+          case "histogram":
+          case "region":
+          case "rule": {
+            if (mark.tooltip === "cell") break;
+            const scaleOf = own.scaleOf;
+            const along =
+              mark.spec.type === "region" || mark.spec.type === "rule" ? undefined : mark.tooltip;
+            own = {
+              ...own,
+              x: along === "x" ? own.x : drawingScale(own.x),
+              y: along === "y" ? own.y : drawingScale(own.y),
+              ...(scaleOf && {
+                scaleOf: (name, axis) => {
+                  const scale = scaleOf(name, axis);
+                  return axis === along ? scale : drawingScale(scale);
+                },
+              }),
+            };
+          }
+        }
         // GPU clouds are drawn over the plot only: marks it does not cut place points on the CPU.
         const { clip } = mark.spec;
         return clip !== undefined && clip !== "plot" && own.clouds
@@ -3581,7 +3608,7 @@ export class ChartModel {
         if (segments) geometry.unshift({ ...segments, zIndex: -1 });
       }
       // Marks of every panel are inspected as drawn, in a panel with a visibility of its own.
-      const local = frame.hidden !== hidden;
+      let drawnIndex = 0;
       const inspected = panelMarks.flatMap((entry, index) =>
         members && !members[index]
           ? []
@@ -3589,9 +3616,7 @@ export class ChartModel {
               {
                 ...entry,
                 index: this.#positions[index]!,
-                ...(((local && entry.mark.spec.panel === "*") || entry.mark.bound) && {
-                  frame: frameOf(entry.mark),
-                }),
+                frame: drawn[drawnIndex++]!.frame,
                 ...(ownScales &&
                   entry.mark.bound && {
                     formats: ownScales.formats(entry.mark, i, plot, formatNumbers),
