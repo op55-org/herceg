@@ -1,10 +1,17 @@
-// Sub-day time ticks step by their interval where its step divides its
-// parent unit, and walk one unit at a time across offset changes and for
+// Calendar day ticks restart each month. Sub-day ticks step by their
+// interval where its step divides its parent unit, and walk one unit at
+// a time across offset changes and for
 // steps that do not divide: the same ticks as walking every unit, seeded
 // from absolute time, so a repeated hour draws its ticks.
 import { describe, expect, it } from "vitest";
 import { fromWall, toWall } from "../../src/format/zone.ts";
-import { type TimeInterval, type TimeUnit, timeTicks } from "../../src/scale/time.ts";
+import {
+  niceTimeDomain,
+  type TimeInterval,
+  TimeScale,
+  type TimeUnit,
+  timeTicks,
+} from "../../src/scale/time.ts";
 
 const UNIT: Partial<Record<TimeUnit, number>> = {
   millisecond: 1,
@@ -42,6 +49,67 @@ const interval = (unit: TimeUnit, step: number): TimeInterval => ({
   unit,
   step,
   duration: UNIT[unit]! * step,
+});
+
+describe("steps of days within each month", () => {
+  const DAY = 86_400_000;
+  // Views move over 31- and 30-day months, February in both kinds of
+  // year, a year boundary, and New York's spring DST change in March.
+  it.each([
+    [2025, 0, 30, "UTC"],
+    [2025, 3, 29, "UTC"],
+    [2025, 1, 27, "UTC"],
+    [2024, 1, 28, "UTC"],
+    [2025, 11, 30, "UTC"],
+    [2026, 1, 27, "America/New_York"],
+  ] as const)("stay on their dates from %i-%i-%i in %s", (year, month, day, zone) => {
+    const first = Date.UTC(year, month, day);
+    const last = first + 45 * DAY;
+    for (const step of [2, 5]) {
+      const by = { unit: "day" as const, step, duration: step * DAY };
+      // Read every date independently of where any view starts.
+      const expected: number[] = [];
+      for (let wall = first; wall <= last + 3 * DAY; wall += DAY)
+        if ((new Date(wall).getUTCDate() - 1) % step === 0) expected.push(fromWall(zone, wall));
+      const ticks = (lo: number, hi: number) => timeTicks(lo, hi, by, zone);
+      const lo = fromWall(zone, first);
+      const hi = fromWall(zone, last);
+      const original = ticks(lo, hi);
+      expect(original).toEqual(expected.filter((t) => t <= hi));
+      if (step === 2) {
+        const scale = new TimeScale([lo, hi], [0, 1000], zone);
+        expect(scale.interval(22)).toMatchObject({ unit: "day", step });
+        expect(scale.ticks(22)).toEqual(original);
+      }
+      for (const shift of [1, 2, 3]) {
+        const start = fromWall(zone, first + shift * DAY);
+        const stop = fromWall(zone, last + shift * DAY);
+        const moved = ticks(start, stop);
+        expect(moved).toEqual(expected.filter((t) => t >= start && t <= stop));
+        expect(moved.filter((t) => t <= hi)).toEqual(original.filter((t) => t >= start));
+        expect(ticks(stop, start)).toEqual(moved);
+        if (step === 2)
+          expect(new TimeScale([start, stop], [0, 1000], zone).ticks(22)).toEqual(moved);
+      }
+      if (zone === "America/New_York") {
+        expect(new Set(original.map((t) => new Date(t).getUTCHours()))).toEqual(new Set([4, 5]));
+        expect(original.every((t) => toWall(zone, t) % DAY === 0)).toBe(true);
+      }
+    }
+  });
+
+  it("uses the same boundaries for automatic ticks and rounded domains", () => {
+    const domain = [Date.UTC(2026, 0, 29, 12), Date.UTC(2026, 0, 31, 12)] as const;
+    const scale = new TimeScale(domain, [0, 400], "UTC");
+    expect(scale.interval(1)).toMatchObject({ unit: "day", step: 2 });
+    const nice = niceTimeDomain(...domain, 1, "UTC");
+    expect(nice).toEqual([Date.UTC(2026, 0, 29), Date.UTC(2026, 1, 1)]);
+    expect(new TimeScale(nice, [0, 400], "UTC").ticks(2)).toEqual([
+      Date.UTC(2026, 0, 29),
+      Date.UTC(2026, 0, 31),
+      Date.UTC(2026, 1, 1),
+    ]);
+  });
 });
 
 /** A seeded generator of numbers in [0, 1). */

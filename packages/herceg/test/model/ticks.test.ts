@@ -15,6 +15,7 @@ import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
+import { timeTicks } from "../../src/scale/time.ts";
 import type { AxisGuide, Scene } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import { contractTest } from "../helpers/contracts.ts";
@@ -233,6 +234,33 @@ describe("ticks every so often", () => {
     // Days 1, 3, 5, ... of the month, wherever the view starts.
     for (const t of later) expect((new Date(t).getUTCDate() - 1) % 2).toBe(0);
   });
+
+  it.each(["UTC", "America/New_York"])(
+    "keeps explicit day steps consistent with the scale across months in %s",
+    (zone) => {
+      const DAY = 24 * HOUR;
+      const from = Date.UTC(2026, 1, 27);
+      const to = Date.UTC(2026, 3, 12);
+      const marks = [line(table({ t: time([from, to]), v: [0, 1] }), { x: "t", y: "v" })];
+      for (const step of [2, 5]) {
+        for (const shift of [0, 1, 2, 3]) {
+          const lo = GUIDE_KIT.fromWall(zone, from + shift * DAY);
+          const hi = GUIDE_KIT.fromWall(zone, to + shift * DAY);
+          const { model } = build(
+            {
+              marks,
+              timeZone: zone,
+              x: { domain: [lo, hi], ticks: { every: `${step} days` } },
+            },
+            4000,
+          );
+          expect(xTicks(model)).toEqual(
+            timeTicks(lo, hi, { unit: "day", step, duration: step * DAY }, zone),
+          );
+        }
+      }
+    },
+  );
 
   it("steps by coarser boundaries of the same unit where ticks would crowd, across the whole domain", () => {
     const days = Array.from({ length: 8 }, (_, i) => start + i * 24 * HOUR);
