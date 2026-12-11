@@ -312,6 +312,11 @@ def _calls(tmp: Path) -> dict[str, Call]:
         "hg.derive": Call(hg.derive, {"data": DATA}),
         "hg.row_view": Call(hg.row_view, {"data": DATA, "filter": hg.col("v") > 1, "sort": "v"}),
         "hg.ordered_table": Call(hg.ordered_table, {"data": DATA, "by": "v", "max_rows": 2}),
+        "Expr.bucket": Call(
+            _method(lambda: hg.col("v"), "bucket"),
+            {"unit": "month", "time_zone": "UTC", "week_start": "mon"},
+            function=hg.Expr.bucket,
+        ),
         "RowView.source_columns": Call(
             _method(lambda: hg.row_view(DATA), "source_columns"),
             {"used": ["v"]},

@@ -245,19 +245,19 @@ class Expr:
 def _bucket_problem(unit: Any, time_zone: Any, week_start: Any) -> tuple[str, str] | None:
     """What is wrong with a bucket's unit, zone, or week start, by its
     parameter's name; None when nothing is."""
-    if unit not in CALENDAR_UNITS:
+    if not isinstance(unit, str) or unit not in CALENDAR_UNITS:
         return "unit", f"expected {listed(CALENDAR_UNITS)}; received {shown(unit)}"
     if not _calendar_zone(time_zone):
         hint = (
             '; a server has no "local" zone, so give this one\'s by name'
-            if time_zone == "local"
+            if isinstance(time_zone, str) and time_zone == "local"
             else ""
         )
         return "time_zone", (
             'expected "UTC" or an IANA time zone, such as "America/New_York"; '
             f"received {shown(time_zone)}{hint}"
         )
-    if week_start not in WEEK_DAYS:
+    if not isinstance(week_start, str) or week_start not in WEEK_DAYS:
         return "week_start", f"expected {listed(WEEK_DAYS)}; received {shown(week_start)}"
     return None
 
@@ -266,13 +266,11 @@ def _calendar_zone(zone: Any) -> bool:
     """Whether `zone` is "UTC" or an IANA zone's name, as the browser reads
     them: not "local" or a fixed offset. Where Python has no time zone
     database to look the name up in, the browser checks it."""
+    if not isinstance(zone, str):
+        return False
     if zone == "UTC":
         return True
-    if (
-        zone == "local"
-        or not isinstance(zone, str)
-        or not re.fullmatch(r"[A-Za-z][\w+-]*(?:/[\w+-]+)*", zone)
-    ):
+    if zone == "local" or not re.fullmatch(r"[A-Za-z][\w+-]*(?:/[\w+-]+)*", zone):
         return False
     try:
         zoneinfo.ZoneInfo(zone)
