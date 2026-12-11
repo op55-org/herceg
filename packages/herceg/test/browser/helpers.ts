@@ -6,6 +6,9 @@ import type { MouseInput } from "../../../../scripts/browser/commands.ts";
 
 export { MOUSE } from "../../../../scripts/browser/mouse.ts";
 
+import { MOUSE } from "../../../../scripts/browser/mouse.ts";
+import { category } from "../../src/data/column.ts";
+import { table } from "../../src/data/table.ts";
 import { type Chart, MountedChart } from "../../src/dom/chart.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import type { ChartModel } from "../../src/model/model.ts";
@@ -116,6 +119,36 @@ export const dateTimes = (text: string) => text.replace(/(\d{4}) at (\d)/g, "$1,
 export function modelOf(chart: Chart): ChartModel {
   return MountedChart.modelOf(chart);
 }
+
+/** A press and release of the mouse on the middle of the item keyed `key`, where the chart drew it. */
+export function clickItem(chart: Chart, key: string): void {
+  const { px, py } = modelOf(chart).inspectItem(key)!.points[0]!;
+  const rect = chart.root.getBoundingClientRect();
+  for (const type of ["pointerdown", "pointerup"])
+    chart.root.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        button: 0,
+        clientX: rect.left + px,
+        clientY: rect.top + py,
+        pointerId: MOUSE,
+      }),
+    );
+}
+
+/**
+ * Three flows, one missing its source and one its target, and the field
+ * displays that keep both fields' missing categories: a Sankey diagram's
+ * nodes `["flows",{"missing":"from"}]` and `["flows",{"missing":"to"}]`.
+ */
+export const missingEnds = () => ({
+  flows: table({
+    from: category(["Email", null, "Search"]),
+    to: category(["North", "South", null]),
+    count: [4, 6, 2],
+  }),
+  fields: [{ match: { field: ["from", "to"] }, includeMissingCategory: true, missing: "(empty)" }],
+});
 
 /**
  * The groups of what a chart's panels paint in its SVG layer, in paint

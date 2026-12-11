@@ -83,6 +83,18 @@ release may change.
   `hg.AxisOptions(tooltip_format=...)`, `hg.Scale(tooltip_format=...)`).
   A normalized stack's shares read as percents unless the axis gives a
   `tooltipFormat`; the text alternative describes their raw values.
+- A Sankey diagram whose `source` and `target` displays include the
+  missing category gives each field's missing category a node of its own:
+  rows missing a source no longer flow into the node of rows missing a
+  target, and a row missing both is a flow between the two, not a cycle.
+  Their keys name the field, `["flows",{"missing":"from"}]` and
+  `["flows","Search",{"missing":"to"}]`, where they held null; each node
+  reads its own field's `missing` text and color. Item references take the
+  part as `{ missing: field }` (`MissingCategory`, Python
+  `hg.MissingCategory(field=...)`); specs' selections, anchors, and
+  Python's references refuse an item part that is not a name, a number,
+  null, an interval, or that part. Where `source` and `target` are one
+  field, it has one missing node, as before.
 
 ## 0.1.0
 

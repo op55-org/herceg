@@ -1,6 +1,6 @@
 // A missing category in the marks that group rows their own way: a
 // histogram's series, a box plot's, violin's, or boxen plot's band and
-// series, a radar's spoke and polygon, a Sankey node, a network's node
+// series, a radar's spoke and polygon, a Sankey node of each end's field, a network's node
 // group, a tree's node at the level missing its value, a map's points
 // split by series, and legends' row targets naming the missing value. Each keys it by null, never its text,
 // apart from a real category written like it.
@@ -15,7 +15,7 @@ import { geopoint } from "../../src/marks/geopoint.ts";
 import { geoshape } from "../../src/marks/geoshape.ts";
 import { graph } from "../../src/marks/graph.ts";
 import { histogram } from "../../src/marks/histogram.ts";
-import type { Mark } from "../../src/marks/mark.ts";
+import { type Mark, referenceOf } from "../../src/marks/mark.ts";
 import { point } from "../../src/marks/point.ts";
 import { point3d } from "../../src/marks/point3d.ts";
 import { radar } from "../../src/marks/radar.ts";
@@ -31,6 +31,8 @@ import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { guidesOf, type PointGeometry, type Scene } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
+import { validateSpec } from "../../src/spec/validate.ts";
+import { contractTest } from "../helpers/contracts.ts";
 import { readKeys } from "../helpers/keyboard.ts";
 import { panelSeries } from "../helpers/scales.ts";
 
@@ -445,130 +447,273 @@ describe("radars", () => {
 });
 
 describe("Sankey diagrams", () => {
-  const flows = () =>
-    table({
-      from: category(["A", null, "A", "C", null, "null"]),
-      to: category(["B", "B", null, null, null, "B"]),
-      v: [1, 2, 3, 4, 5, 6],
+  // Flows as the mark reads them, by the field names every test gives.
+  const rows = (columns: Parameters<typeof table>[0]) => table(columns) as unknown as Table;
+  // Three flows, one missing its source and one its target.
+  const novi = () =>
+    rows({
+      from: category(["Email", null, "Search"]),
+      to: category(["North", "South", null]),
+      count: [4, 6, 2],
     });
-  const both = [
-    { match: { field: ["from", "to"] }, includeMissingCategory: true, missing: "(none)" },
+  const ENDS = [
+    { match: "from", includeMissingCategory: true, missing: "(empty)" },
+    { match: "to", includeMissingCategory: true, missing: "(empty)" },
   ];
+  const flows = (t: Table) =>
+    sankey(t, { id: "flows", source: "from", target: "to", value: "count" });
+  const FROM = '["flows",{"missing":"from"}]';
+  const TO = '["flows",{"missing":"to"}]';
 
-  it("give rows missing a source or a target one node, keyed null, its flows drawn", () => {
-    const { model } = build({
-      fields: both,
-      marks: [sankey(flows(), { id: "s", source: "from", target: "to", value: "v" })],
-    });
-    const keys = itemsOf(model).map(([key]) => key);
-    expect(keys.filter((key) => JSON.parse(key).length === 2).sort()).toEqual(
-      ['["s","A"]', '["s","B"]', '["s","C"]', '["s","null"]', '["s",null]'].sort(),
-    );
-    expect(keys.filter((key) => JSON.parse(key).length === 3).sort()).toEqual(
-      [
-        '["s","A","B"]',
-        '["s",null,"B"]',
-        '["s","A",null]',
-        '["s","C",null]',
-        '["s","null","B"]',
-      ].sort(),
-    );
-    // A row missing both would flow from the node to itself: a cycle, counted.
-    expect(model.omissions()).toEqual([
-      { mark: "s", omissions: [{ reason: "cycle", unit: "flow", count: 1, sourceRows: 1 }] },
-    ]);
-    expect(itemsOf(model)).toContainEqual(['["s",null]', "(none): 7 in, 2 out"]);
-  });
+  contractTest(
+    "sankey.missing-category.per-field",
+    () => {
+      const { items, reports } = renderToSVG(
+        { width: 480, height: 240, fields: ENDS, marks: [flows(novi())] },
+        { report: "items" },
+      );
+      expect(items.map(({ kind, key, rows }) => [kind, key, rows])).toEqual([
+        ["node", '["flows","Email"]', [0]],
+        ["node", FROM, [1]],
+        ["node", '["flows","Search"]', [2]],
+        ["node", '["flows","North"]', [0]],
+        ["node", '["flows","South"]', [1]],
+        ["node", TO, [2]],
+        ["link", '["flows","Email","North"]', [0]],
+        ["link", '["flows",{"missing":"from"},"South"]', [1]],
+        ["link", '["flows","Search",{"missing":"to"}]', [2]],
+      ]);
+      expect(reports[0]!.marks[0]!.omissions).toEqual([]);
+      const svg = renderToSVG({ width: 480, height: 240, fields: ENDS, marks: [flows(novi())] });
+      expect(desc(svg)).toContain(
+        "Sankey of count: 6 nodes in 2 columns and 3 flows; the largest flow is (empty) → South, 6.",
+      );
+      const { model } = build({ fields: ENDS, marks: [flows(novi())] });
+      expect(model.inspectItem(FROM)!.points[0]).toMatchObject({ label: "(empty)", text: "6 out" });
+      expect(model.inspectItem(TO)!.points[0]).toMatchObject({ label: "(empty)", text: "2 in" });
+    },
+    "give each field's missing category a node of its own",
+  );
 
-  it("select the missing node's rows, of the flows drawn, by a condition naming null", () => {
-    const t = flows() as unknown as Table;
-    const { model } = build({
-      fields: both,
-      marks: [sankey(t, { id: "s", source: "from", target: "to", value: "v" })],
-    });
-    const result = model.items!.result()!;
-    expect(Array.from(result.rowsOf!('["s",null]', t)!)).toEqual([1, 2, 3]);
-    const condition = result.conditionOf!('["s",null]', t);
-    expect(JSON.stringify(condition)).toContain('["in",["field","from"],null]');
-    expect(JSON.stringify(condition)).toContain('["in",["field","to"],null]');
-    expect(Array.from(result.rowsOf!('["s","null","B"]', t)!)).toEqual([5]);
-  });
-
-  it("color the missing node by the source's missing color, else the target's, else a scale's", () => {
-    const colorOf = (config: Partial<ChartConfig>) => {
-      const { model } = build({
-        marks: [sankey(flows(), { id: "s", source: "from", target: "to", value: "v" })],
-        ...config,
+  contractTest(
+    "sankey.missing-category.reference.spec",
+    () => {
+      const reference = { mark: "flows", item: [{ missing: "from" }, "South"] };
+      const spec = (item: unknown[]) => ({
+        data: { t: { columns: { from: [null, "a"], to: ["South", null], count: [1, 2] } } },
+        fields: [{ match: { field: ["from", "to"] }, includeMissingCategory: true }],
+        marks: [{ type: "sankey", id: "flows", data: "t", source: "from", target: "to" }],
+        selection: { kind: "items", items: [{ mark: "flows", item }] },
       });
-      return model.inspectItem('["s",null]')!.points[0]!.color;
+      validateSpec(spec(reference.item));
+      const loaded = loadSpec(spec(reference.item) as never);
+      expect(loaded.config.selection).toEqual({ kind: "items", items: [reference] });
+      const key = '["flows",{"missing":"from"},"South"]';
+      expect(referenceOf("item", key, loaded.config.marks as Mark[])).toEqual(reference);
+      // The part is closed: a field's name under missing, and nothing else.
+      expect(() => validateSpec(spec([{ missing: 3 }]))).toThrow(
+        "selection.items[0].item[0].missing: expected a string; received 3",
+      );
+      expect(() => validateSpec(spec([{ missing: "from", field: "to" }]))).toThrow(
+        /selection\.items\[0\]\.item\[0\]\.field: not a property/,
+      );
+      expect(() => validateSpec(spec([{}]))).toThrow(
+        "selection.items[0].item[0].missing: required",
+      );
+      expect(() => validateSpec(spec([[0, 1, 2]]))).toThrow(
+        "selection.items[0].item[0]: expected a name, a number, null, an interval [from, to], or a field's missing category { missing: field }; received an array",
+      );
+    },
+    "name a missing node by its field's missing category in a spec's selection",
+  );
+
+  it("select a missing node's rows by a condition naming null in its own field", () => {
+    const t = novi();
+    const { model } = build({ fields: ENDS, marks: [flows(t)] });
+    const result = model.items!.result()!;
+    expect(Array.from(result.rowsOf!(FROM, t)!)).toEqual([1]);
+    expect(Array.from(result.rowsOf!(TO, t)!)).toEqual([2]);
+    const condition = JSON.stringify(result.conditionOf!(FROM, t));
+    expect(condition).toContain('["in",["field","from"],null]');
+    expect(condition).toContain('["==",["field","to"],"South"]');
+    expect(condition).not.toContain('["in",["field","to"],null]');
+    expect(result.soleRow!(FROM, t)).toBe(1);
+    expect(result.soleRow!('["flows","Search",{"missing":"to"}]', t)).toBe(2);
+    // A part naming the other field's missing category, or null, names nothing.
+    for (const key of [
+      '["flows",null]',
+      '["flows",{"missing":"to"},"South"]',
+      '["flows",{"missing":"count"}]',
+      '["flows",{"missing":"from","x":1}]',
+    ])
+      expect(result.rowsOf!(key, t), key).toBeUndefined();
+  });
+
+  it("color each missing node by its own field's missing color, else a scale's null", () => {
+    const colorOf = (key: string, config: Partial<ChartConfig>) => {
+      const { model } = build({ marks: [flows(novi())], ...config });
+      return model.inspectItem(key)!.points[0]!.color;
     };
-    const missing = (color: string) => ({ text: "(none)", color });
-    expect(
-      colorOf({
-        fields: [
-          { match: "from", includeMissingCategory: true, missing: missing("#111111") },
-          { match: "to", includeMissingCategory: true, missing: missing("#222222") },
-        ],
-      }),
-    ).toBe("#111111");
-    expect(
-      colorOf({
-        fields: [
-          { match: "from", includeMissingCategory: true },
-          { match: "to", includeMissingCategory: true, missing: missing("#222222") },
-        ],
-      }),
-    ).toBe("#222222");
-    // A declared scale colors it as it colors names: past its domain, its unknown.
-    expect(
-      colorOf({
-        fields: [
-          {
-            match: { field: ["from", "to"] },
-            includeMissingCategory: true,
-            missing: missing("#111111"),
-          },
-        ],
-        scales: {
-          color: {
-            type: "ordinal",
-            domain: ["A", "B", "C", "null"],
-            map: { A: "#aaaaaa" },
-            unknown: "#bbbbbb",
-          },
-        },
-      }),
-    ).toBe("#bbbbbb");
+    const missing = (color: string) => ({ text: "(empty)", color });
+    const fields = [
+      { match: "from", includeMissingCategory: true, missing: missing("#111111") },
+      { match: "to", includeMissingCategory: true, missing: missing("#222222") },
+    ];
+    expect(colorOf(FROM, { fields })).toBe("#111111");
+    expect(colorOf(TO, { fields })).toBe("#222222");
+    // Without a missing color, each takes a palette color of its own.
+    expect(colorOf(FROM, { fields: ENDS })).not.toBe(colorOf(TO, { fields: ENDS }));
+    // A declared scale colors both as it colors null: its own place for it, else its unknown.
+    const scales = (domain: (string | null)[]) => ({
+      color: { type: "ordinal" as const, domain, map: { Email: "#aaaaaa" }, unknown: "#bbbbbb" },
+    });
+    const named = scales(["Email", "Search", "North", "South"]);
+    expect(colorOf(FROM, { fields, scales: named })).toBe("#bbbbbb");
+    expect(colorOf(TO, { fields, scales: named })).toBe("#bbbbbb");
+    const placed = scales(["Email", null]);
+    expect(colorOf(FROM, { fields, scales: placed })).toBe(colorOf(TO, { fields, scales: placed }));
   });
 
-  it("keep it for one field alone, counting rows missing the other once", () => {
-    const { model } = build({
-      fields: [{ match: "from", includeMissingCategory: true }],
-      marks: [sankey(flows(), { id: "s", source: "from", target: "to", value: "v" })],
-    });
-    expect(itemsOf(model).map(([key]) => key)).toContain('["s",null,"B"]');
+  it("keep one field's missing category alone, counting rows missing the other", () => {
+    const { model } = build({ fields: [ENDS[0]!], marks: [flows(novi())] });
+    expect(itemsOf(model).map(([key]) => key)).toEqual([
+      '["flows","Email"]',
+      FROM,
+      '["flows","North"]',
+      '["flows","South"]',
+      '["flows","Email","North"]',
+      '["flows",{"missing":"from"},"South"]',
+    ]);
     expect(model.omissions()).toEqual([
       {
-        mark: "s",
-        omissions: [{ reason: "missing-category", unit: "row", count: 3, field: "to" }],
+        mark: "flows",
+        omissions: [{ reason: "missing-category", unit: "row", count: 1, field: "to" }],
       },
     ]);
   });
 
-  it("without the setting, leave those rows out and count them", () => {
-    const { model } = build({
-      marks: [sankey(flows(), { id: "s", source: "from", target: "to", value: "v" })],
-    });
-    expect(itemsOf(model).map(([key]) => key)).not.toContain('["s",null]');
+  it("without the setting, leave rows missing a name out and count them", () => {
+    const { model } = build({ marks: [flows(novi())] });
+    expect(itemsOf(model).map(([key]) => key)).toEqual([
+      '["flows","Email"]',
+      '["flows","North"]',
+      '["flows","Email","North"]',
+    ]);
     expect(model.omissions()).toEqual([
       {
-        mark: "s",
+        mark: "flows",
         omissions: [
-          { reason: "missing-category", unit: "row", count: 2, field: "from" },
-          { reason: "missing-category", unit: "row", count: 2, field: "to" },
+          { reason: "missing-category", unit: "row", count: 1, field: "from" },
+          { reason: "missing-category", unit: "row", count: 1, field: "to" },
         ],
       },
     ]);
+  });
+
+  it("draw a row missing both ends as a flow between the two missing nodes", () => {
+    const t = rows({
+      from: category(["a", null, null]),
+      to: category(["b", null, "b"]),
+      count: [1, 2, 3],
+    });
+    const { model } = build({ fields: ENDS, marks: [flows(t)] });
+    expect(itemsOf(model)).toContainEqual([
+      '["flows",{"missing":"from"},{"missing":"to"}]',
+      "(empty) → (empty): 2",
+    ]);
+    expect(itemsOf(model)).toContainEqual([FROM, "(empty): 5 out"]);
+    expect(itemsOf(model)).toContainEqual([TO, "(empty): 2 in"]);
+    expect(model.omissions()).toEqual([{ mark: "flows", omissions: [] }]);
+  });
+
+  it("give one field as both ends one missing node, whose rows flow to themselves", () => {
+    const t = rows({ stage: category(["a", null, "b"]), count: [1, 2, 3] });
+    const options = {
+      width: 480,
+      height: 240,
+      fields: [{ match: "stage", includeMissingCategory: true }],
+      marks: [sankey(t, { id: "flows", source: "stage", target: "stage", value: "count" })],
+    };
+    const { items, reports } = renderToSVG(options, { report: "items" });
+    // Every row is a self-link, the missing one too: two missing nodes would draw a flow.
+    expect(items).toEqual([]);
+    expect(reports[0]!.marks[0]!.omissions).toEqual([
+      { reason: "cycle", unit: "flow", count: 3, sourceRows: 3 },
+    ]);
+  });
+
+  it("keep real names written like a missing category apart from it", () => {
+    const t = rows({
+      from: category(["(empty)", "null", '{"missing":"from"}', null]),
+      to: category(["x", "x", "x", "x"]),
+      count: [1, 2, 3, 4],
+    });
+    const { model } = build({ fields: ENDS, marks: [flows(t)] });
+    expect(itemsOf(model).slice(0, 5)).toEqual([
+      ['["flows","(empty)"]', "(empty): 1 out"],
+      ['["flows","null"]', "null: 2 out"],
+      ['["flows","{\\"missing\\":\\"from\\"}"]', '{"missing":"from"}: 3 out'],
+      [FROM, "(empty): 4 out"],
+      ['["flows","x"]', "x: 10 in"],
+    ]);
+  });
+
+  it("join a name in both fields into one node, and count real cycles", () => {
+    const t = rows({
+      from: category(["a", "b", null, "c", "b"]),
+      to: category(["b", "c", "b", "b", null]),
+      count: [1, 2, 3, 4, 5],
+    });
+    const { model } = build({ fields: ENDS, marks: [flows(t)] });
+    const read = itemsOf(model);
+    // b receives from a and the missing source, and sends to c and the missing target.
+    expect(read).toContainEqual(['["flows","b"]', "b: 4 in, 7 out"]);
+    expect(read).toContainEqual([TO, "(empty): 5 in"]);
+    // c to b closes a cycle with b to c.
+    expect(model.omissions()).toEqual([
+      { mark: "flows", omissions: [{ reason: "cycle", unit: "flow", count: 1, sourceRows: 1 }] },
+    ]);
+  });
+
+  it("sum repeated flows into one link, and follow rows appended", () => {
+    const t = rows({
+      from: category([null, "a", null]),
+      to: category(["b", "b", "b"]),
+      count: [1, 2, 3],
+    });
+    const { model } = build({ fields: ENDS, marks: [flows(t)] });
+    const link = '["flows",{"missing":"from"},"b"]';
+    expect(itemsOf(model)).toContainEqual([link, "(empty) → b: 4"]);
+    expect(Array.from(model.items!.result()!.rowsOf!(link, t)!)).toEqual([0, 2]);
+    t.append({ from: [null, "a"], to: [null, null], count: [5, 6] });
+    model.scene(estimateText);
+    const read = itemsOf(model);
+    expect(read).toContainEqual([link, "(empty) → b: 4"]);
+    expect(read).toContainEqual([
+      '["flows",{"missing":"from"},{"missing":"to"}]',
+      "(empty) → (empty): 5",
+    ]);
+    expect(read).toContainEqual([TO, "(empty): 11 in"]);
+    expect(Array.from(model.items!.result()!.rowsOf!(TO, t)!)).toEqual([3, 4]);
+  });
+
+  it("give each facet panel the missing nodes of its own rows", () => {
+    const t = rows({
+      region: ["N", "N", "S", "S"],
+      from: category([null, "a", "a", "a"]),
+      to: category(["b", null, "b", "c"]),
+      count: [1, 2, 3, 4],
+    });
+    const { model } = build({ fields: ENDS, marks: [flows(t)], facet: facet("region") });
+    expect(itemsOf(model, "N").map(([key]) => key)).toEqual([
+      FROM,
+      '["flows","a"]',
+      '["flows","b"]',
+      TO,
+      '["flows",{"missing":"from"},"b"]',
+      '["flows","a",{"missing":"to"}]',
+    ]);
+    expect(itemsOf(model, "S").map(([key]) => key)).not.toContain(FROM);
   });
 });
 

@@ -427,6 +427,7 @@ READ |= {"InputEvent", "Pointer", "Box", "ItemTarget", "AxisLabelTarget"}
 READ |= {"LegendEntryTarget", "PlotTarget", "RowLink"}
 # Selections, which events report and charts and widgets take.
 READ |= {"ItemSelection", "SeriesSelection", "ItemReference", "SeriesReference", "SeriesPair"}
+READ |= {"MissingCategory"}
 # Pins, which events report and widgets take, and moves of items.
 READ |= {"PinTarget", "ItemMove", "ItemPosition"}
 # What a clicked item stands for, which click events report.

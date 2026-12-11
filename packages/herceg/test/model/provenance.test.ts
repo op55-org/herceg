@@ -6,6 +6,7 @@
 // and its rows, which the condition names wherever it says them.
 import { describe, expect, it } from "vitest";
 import { sum } from "../../src/data/aggregations.ts";
+import { category } from "../../src/data/column.ts";
 import { derive } from "../../src/data/derive.ts";
 import { col } from "../../src/data/expr.ts";
 import { compileExpression, type Expression } from "../../src/data/expression.ts";
@@ -34,6 +35,7 @@ import { itemResolver } from "../../src/model/items.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { Picker } from "../../src/model/pick.ts";
 import { provenanceOf, rowsOfItem } from "../../src/model/provenance.ts";
+import { staticCompilers } from "../../src/render/compilers.ts";
 import type { RectGeometry } from "../../src/scene/scene.ts";
 import { pickKit } from "../helpers/picker.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
@@ -423,6 +425,46 @@ describe("layout items", () => {
     const node = standsFor(model, 0, JSON.stringify([0, "a"]), "", "group");
     expect(node.groups).toEqual([]);
     expect([...node.rows!().positions]).toEqual([0, 1]);
+    expectRowsMatch(node, data);
+  });
+
+  it("name a Sankey link from a field's missing category by null in that field alone", () => {
+    const data = table({
+      from: category([null, "a", null]),
+      to: category(["b", null, null]),
+      flow: [1, 2, 3],
+    });
+    // Field displays are compiled by the chart's compilers.
+    const model = new ChartModel(
+      {
+        locale: "en-US",
+        fields: [{ match: { field: ["from", "to"] }, includeMissingCategory: true }],
+        marks: [sankey(data, { id: "s", source: "from", target: "to", value: "flow" })],
+      },
+      undefined,
+      staticCompilers(),
+    );
+    model.setSize(600, 300, 1);
+    model.scene(estimateText);
+    const positive = { field: "flow", from: Number.MIN_VALUE, to: Number.MAX_VALUE, closed: true };
+    const link = standsFor(model, 0, '["s",{"missing":"from"},"b"]', "", "group");
+    expect(link.groups).toEqual([
+      { field: "from", value: null },
+      { field: "to", value: "b" },
+      positive,
+    ]);
+    expect([...link.rows!().positions]).toEqual([0]);
+    expectRowsMatch(link, data);
+    const both = standsFor(model, 0, '["s",{"missing":"from"},{"missing":"to"}]', "", "group");
+    expect(both.groups).toEqual([
+      { field: "from", value: null },
+      { field: "to", value: null },
+      positive,
+    ]);
+    expect([...both.rows!().positions]).toEqual([2]);
+    // The target's missing node: the rows missing a target, of the links drawn into it.
+    const node = standsFor(model, 0, '["s",{"missing":"to"}]', "", "group");
+    expect([...node.rows!().positions]).toEqual([1, 2]);
     expectRowsMatch(node, data);
   });
 });

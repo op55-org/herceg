@@ -1767,6 +1767,11 @@
         "offset": "Python's hg.ItemAnchor takes its offset as (right, down) pixels, where the spec writes `{ x, y }`."
       }
     },
+    "settings ItemReference hg.ItemReference": {
+      "untyped": {
+        "item": "Python's hg.ItemReference takes its parts as a tuple of names, numbers (NumPy's too), None, a bin's (from, to), and hg.MissingCategory(field=column) for the spec's `{ missing }`."
+      }
+    },
     "settings PanelAxisSpec hg.AxisOptions": {
       "only": {
         "breaks": "Python's one hg.AxisOptions serves every axis; a panel's refuses the chart's x's (`Panel x seams: only the chart's x axis takes seams; drop them`).",

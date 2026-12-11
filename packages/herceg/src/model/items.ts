@@ -5,9 +5,14 @@
 import type { Table } from "../data/table.ts";
 import type { Mark, MarkKey } from "../marks/mark.ts";
 import type { Series } from "../marks/series.ts";
+import type { ItemPart } from "../spec/state.ts";
 
-/** One part of an item key after the mark's key: a value field, a facet value, a name, or an interval. */
-export type KeyPart = string | number | null | readonly [from: number, to: number];
+/**
+ * One part of an item key after the mark's key: a value field, a facet
+ * value, a name, an interval, or a field's missing category, as references
+ * name them (`ItemPart`).
+ */
+export type KeyPart = ItemPart;
 
 /**
  * What a pin, a selection, or a target keeps beside a key to find its item

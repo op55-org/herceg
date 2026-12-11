@@ -33,6 +33,7 @@ import type {
   TextGeometry,
 } from "../scene/scene.ts";
 import type { Frozen, MarkTooltipSpec, SankeySpec } from "../spec/spec.ts";
+import type { MissingCategory } from "../spec/state.ts";
 import type { Halo } from "../spec/style.ts";
 import { surface } from "../theme.ts";
 import { refuseColor } from "./colored.ts";
@@ -58,6 +59,7 @@ import {
   keepsMissing,
   type MARK,
   MISSING_TEXT,
+  missingField,
   requireField,
   type TableMark,
 } from "./mark.ts";
@@ -120,8 +122,8 @@ interface HeldNodes {
 
 /**
  * What a Sankey diagram keeps of rows missing a source or a target: a node
- * of their own (keyed null) where the field's displays include the missing
- * category, else nothing.
+ * of the field's own (`{ missing: field }`) where its displays include the
+ * missing category, else nothing.
  */
 interface Keep {
   readonly source: boolean;
@@ -136,15 +138,25 @@ const KEEPS: readonly Keep[] = [
   { source: true, target: true },
 ];
 
+/**
+ * A node's part of its item keys: a name, which is one node in either
+ * field, or a field's missing category.
+ */
+type NodeName = string | MissingCategory;
+
 /** The flows of a table's rows, rebuilt when it changes. */
 interface Flows {
   /**
-   * Node names, in the order they first appear; null names the node of
-   * rows missing a source or a target, where kept (one node, as a name in
-   * both fields is).
+   * Node names, in the order they first appear; where kept, the source
+   * field's missing category names the node of rows missing a source, and
+   * the target field's that of rows missing a target (one node where the
+   * two are one field).
    */
-  names: (string | null)[];
-  nodeOf: Map<string | null, number>;
+  names: NodeName[];
+  /** The node of each name. */
+  nodeOf: Map<string, number>;
+  /** The nodes of rows missing a source and of rows missing a target; -1 for none. */
+  missing: { source: number; target: number };
   /** What the flows keep of rows missing a source or a target. */
   keep: Keep;
   /** The link from one node to another: `linkOf.get(source * stride + target)`. */
@@ -222,7 +234,7 @@ export class SankeyMark implements LayoutMark {
    * them); a total beyond the largest double is Infinity, which the layout
    * leaves out. Rows with a missing name or any other value are left out,
    * and so are names only they mention; with `keep`, rows missing a name
-   * flow from or to the node of missing names.
+   * flow from or to the node of their field's missing category.
    */
   #graph(rows: Uint32Array | undefined, keep: Keep): Flows {
     let flows = this.#flows.get(keep);
@@ -239,9 +251,10 @@ export class SankeyMark implements LayoutMark {
     const from = table.categories(this.spec.source);
     const to = table.categories(this.spec.target);
     const values = this.spec.value === undefined ? undefined : table.numbers(this.spec.value);
-    const names: (string | null)[] = [];
-    const nodeOf = new Map<string | null, number>();
-    const nodeNamed = (name: string | null) => {
+    const names: NodeName[] = [];
+    const nodeOf = new Map<string, number>();
+    const missing = { source: -1, target: -1 };
+    const nodeNamed = (name: string) => {
       let node = nodeOf.get(name);
       if (node === undefined) {
         node = names.push(name) - 1;
@@ -249,22 +262,32 @@ export class SankeyMark implements LayoutMark {
       }
       return node;
     };
+    // A field's missing category is its own: missing a source is not
+    // missing a target, unless both are one field.
+    const same = this.spec.source === this.spec.target;
+    const missingNode = (end: "source" | "target") => {
+      if (missing[end] < 0) {
+        missing[end] = names.push({ missing: this.spec[end] }) - 1;
+        if (same) missing.source = missing.target = missing[end];
+      }
+      return missing[end];
+    };
     // Each field's codes are looked up by name once, in `nodes`; a name in
-    // both fields is one node, and so is the missing one.
+    // both fields is one node.
     const nodeOfCode = (
       nodes: Int32Array,
       dictionary: readonly string[],
       code: number,
-      kept: boolean,
+      end: "source" | "target",
     ) => {
-      if (code < 0) return kept ? nodeNamed(null) : -1;
+      if (code < 0) return keep[end] ? missingNode(end) : -1;
       if (nodes[code]! < 0) nodes[code] = nodeNamed(dictionary[code]!);
       return nodes[code]!;
     };
     const fromNodes = new Int32Array(from.dictionary.length).fill(-1);
     const toNodes = new Int32Array(to.dictionary.length).fill(-1);
-    // Room for every name of either field and the missing one.
-    const stride = from.dictionary.length + to.dictionary.length + 1;
+    // Room for every name of either field and each field's missing category.
+    const stride = from.dictionary.length + to.dictionary.length + 2;
     const linkOf = new Map<number, number>();
     const source: number[] = [];
     const target: number[] = [];
@@ -277,8 +300,8 @@ export class SankeyMark implements LayoutMark {
       if ((a < 0 && !keep.source) || (b < 0 && !keep.target)) continue;
       const value = values ? values[row]! : 1;
       if (!(value > 0 && value < Number.POSITIVE_INFINITY)) continue;
-      const s = nodeOfCode(fromNodes, from.dictionary, a, keep.source);
-      const t = nodeOfCode(toNodes, to.dictionary, b, keep.target);
+      const s = nodeOfCode(fromNodes, from.dictionary, a, "source");
+      const t = nodeOfCode(toNodes, to.dictionary, b, "target");
       let link = linkOf.get(s * stride + t);
       if (link === undefined) {
         link = sums.length;
@@ -292,6 +315,7 @@ export class SankeyMark implements LayoutMark {
     return {
       names,
       nodeOf,
+      missing,
       keep,
       linkOf,
       stride,
@@ -318,16 +342,16 @@ export class SankeyMark implements LayoutMark {
     const to = table.categories(this.spec.target);
     const values = this.spec.value === undefined ? undefined : table.numbers(this.spec.value);
     // Each field's codes as nodes, -1 for names no flow has; past them, the
-    // node of rows missing a name, where the flows keep them.
-    const nodes = (field: { dictionary: readonly string[] }, kept: boolean) => {
+    // node of the field's missing category, where the flows keep it.
+    const nodes = (field: { dictionary: readonly string[] }, missing: number) => {
       const out = new Int32Array(field.dictionary.length + 1);
       field.dictionary.forEach((name, code) => {
         out[code] = flows.nodeOf.get(name) ?? -1;
       });
-      out[field.dictionary.length] = kept ? (flows.nodeOf.get(null) ?? -1) : -1;
+      out[field.dictionary.length] = missing;
       return out;
     };
-    const [sources, targets] = [nodes(from, flows.keep.source), nodes(to, flows.keep.target)];
+    const [sources, targets] = [nodes(from, flows.missing.source), nodes(to, flows.missing.target)];
     const [noSource, noTarget] = [from.dictionary.length, to.dictionary.length];
     const count = rows ? rows.length : table.length;
     for (let k = 0; k < count; k++) {
@@ -424,16 +448,27 @@ export class SankeyMark implements LayoutMark {
   }
 
   /**
-   * What the link keyed `key` groups by: its source and target, and with a
-   * value, rows of a positive one. A node, none of its fields alone (see
-   * its layout's `conditionOf`).
+   * What the link keyed `key` groups by: its source and target (null for
+   * the field's missing category), and with a value, rows of a positive
+   * one. A node, none of its fields alone (see its layout's `conditionOf`).
    */
   groupsOf(key: string): ProvenanceGroup[] | undefined {
-    const [, from, to, ...rest] = JSON.parse(key) as (string | null)[];
+    const [, from, to, ...rest] = JSON.parse(key) as unknown[];
+    if (to === undefined || rest.length > 0) return undefined;
     const { source, target, value } = this.spec;
-    return to === undefined || rest.length > 0
+    const a = endValue(from, source);
+    const b = endValue(to, target);
+    return a === undefined || b === undefined
       ? undefined
-      : [{ field: source, value: from! }, { field: target, value: to }, ...positive(value)];
+      : [{ field: source, value: a }, { field: target, value: b }, ...positive(value)];
+  }
+
+  /** The node `part` of an item key names in `flows`: a name's, or a field's missing category's; -1 for none. */
+  #nodeNamed(flows: Flows, part: unknown): number {
+    if (typeof part === "string") return flows.nodeOf.get(part) ?? -1;
+    const field = missingField(part);
+    const { source, target } = this.spec;
+    return field === source ? flows.missing.source : field === target ? flows.missing.target : -1;
   }
 
   /** Nodes are labeled where they are drawn, so there is no legend. */
@@ -456,36 +491,37 @@ export class SankeyMark implements LayoutMark {
     const fieldText = fields?.items(table);
     const amount = fieldText?.amount(measured) ?? ((value: number) => formatNumber(value, locale));
     const label = fieldText?.label(measured!) ?? measured;
-    const texts =
-      fields?.names(
-        [
-          [table, spec.source],
-          [table, spec.target],
-        ],
-        names,
-      ) ?? names.map((name) => name ?? MISSING_TEXT);
+    // A name as both fields write it; a missing category as its own field does.
+    const both = [
+      [table, spec.source],
+      [table, spec.target],
+    ] as const;
+    const texts = names.map((name) =>
+      typeof name === "string"
+        ? (fields?.entry(both, name) ?? name)
+        : (fields?.entry([[table, name.missing]], null) ?? MISSING_TEXT),
+    );
     const layout = this.#layout(flows, bounds);
     const { boxes, order, status, sourceY, targetY, thickness } = layout;
     const { source, target } = graph;
 
     const nodeKey = (node: number) => JSON.stringify([frame.id, names[node]]);
-    // A declared color scale colors nodes by name; else colors are given in
-    // reading order, so the palette runs down the columns. Without one, the
-    // node of missing names takes the source field's missing color, else
-    // the target field's, where their displays give one.
+    // A declared color scale colors nodes by name, a missing category as
+    // null; else colors are given in reading order, so the palette runs down
+    // the columns. Without one, a field's missing category takes the
+    // field's missing color, where its display gives one.
     const scaled = frame.features?.items?.(this as never);
-    const lost =
-      scaled || !flows.nodeOf.has(null)
-        ? undefined
-        : (fields?.of(table, spec.source)?.color?.(null) ??
-          fields?.of(table, spec.target)?.color?.(null));
     const colors: string[] = [];
-    for (const node of order)
+    for (const node of order) {
+      const name = names[node]!;
+      const lost =
+        scaled || typeof name === "string"
+          ? undefined
+          : fields?.of(table, name.missing)?.color?.(null);
       colors[node] =
-        scaled?.color(names[node]!) ??
-        (names[node] === null && lost !== undefined
-          ? frame.paint(lost, "chart fields")
-          : frame.color(nodeKey(node)));
+        scaled?.color(typeof name === "string" ? name : null) ??
+        (lost !== undefined ? frame.paint(lost, "chart fields") : frame.color(nodeKey(node)));
+    }
     const place = new Int32Array(graph.nodes).fill(-1);
     order.forEach((node, i) => {
       place[node] = i;
@@ -678,11 +714,10 @@ export class SankeyMark implements LayoutMark {
         return undefined;
       }
       if (!Array.isArray(parts) || parts[0] !== frame.id) return undefined;
-      const [, a, b] = parts as [unknown, string | null, string | null | undefined];
-      const s = flows.nodeOf.get(a) ?? -1;
+      const s = this.#nodeNamed(flows, parts[1]);
       if (s < 0 || place[s]! < 0) return undefined;
       if (parts.length === 2) return { node: s };
-      const t = parts.length === 3 ? (flows.nodeOf.get(b as string | null) ?? -1) : -1;
+      const t = parts.length === 3 ? this.#nodeNamed(flows, parts[2]) : -1;
       const link = t < 0 ? undefined : flows.linkOf.get(s * flows.stride + t);
       return link === undefined ? undefined : { node: s, link };
     };
@@ -754,9 +789,11 @@ export class SankeyMark implements LayoutMark {
         const found = table === this.table ? find(key) : undefined;
         if (found?.link !== undefined || !found) return undefined;
         const { node } = found;
-        // A name, or the rows missing one: the missing category's node.
-        const named = (field: string, name: string | null): Expression =>
-          name === null ? ["in", ["field", field], null] : ["==", ["field", field], name];
+        // A name, or the rows missing one: a missing category's node.
+        const named = (field: string, name: NodeName): Expression =>
+          typeof name === "string"
+            ? ["==", ["field", field], name]
+            : ["in", ["field", field], null];
         const pairs: Expression[] = [];
         for (let at = 0; at < status.length; at++)
           if (status[at] === DRAWN && (source[at] === node || target[at] === node))
@@ -847,6 +884,16 @@ export class SankeyMark implements LayoutMark {
     const flow = `${names[graph.source[largest]!]} → ${names[graph.target[largest]!]}`;
     return `Sankey of ${what}: ${count(layout.order.length, "node", "nodes")} in ${count(layout.columns, "column", "columns")} and ${count(links.length, "flow", "flows")}; the largest flow is ${flow}, ${amount(graph.value[largest]!)}.`;
   }
+}
+
+/**
+ * What a link's end `part` (of its key) groups by in field `field`: a
+ * name, or null for the field's missing category; undefined for a part
+ * naming another field's.
+ */
+function endValue(part: unknown, field: string): string | null | undefined {
+  if (typeof part === "string") return part;
+  return missingField(part) === field ? null : undefined;
 }
 
 /** Node bars, one geometry per color, as palettes repeat colors; dimmed under keys ending in `dimmed`. */

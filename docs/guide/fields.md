@@ -154,10 +154,9 @@ createChart(element, {
   after the others; a field splitting series (histograms' and box plots'
   too) gives it a series, and the legend an entry; pies give it a slice,
   funnels a stage, facets a panel. Radars give it a spoke, or with
-  `series` a polygon. A Sankey diagram gives rows missing a source or a
-  target one node, keyed `[mark, null]` with its flows drawn (rows missing
-  both would flow from it to itself, a `cycle`). Treemaps and sunbursts
-  give rows missing a level's value a node at that level, the rest of
+  `series` a polygon. A Sankey diagram gives each end's field a node of
+  its own ([Fields sharing nodes](#fields-sharing-nodes)). Treemaps and
+  sunbursts give rows missing a level's value a node at that level, the rest of
   their path beneath it (`["EU", null, "Paris"]`), and nodes after their
   siblings where sorted by input; `setDrillRoot(["EU", null])`, or the
   `drillRoot` option, drills into it. A network's nodes whose row of `nodes` misses the `color` field's
@@ -172,7 +171,8 @@ createChart(element, {
   "(none)" beside it keeps a band, a series, and an entry of its own, and
   changing `missing` keeps what is selected or hidden. Series keys hold
   null (`["bars",null]`), legend entries name `{"field":"region","value":null}`,
-  series references take `{ mark, series: null }`, and a facet's panel is
+  series references take `{ mark, series: null }`, a Sankey diagram's
+  nodes name their field (`{ missing: "from" }`), and a facet's panel is
   keyed `[null]`. String facet values starting with `[` use a JSON array
   key (the real category "[null]" is keyed `["[null]"]`), keeping them distinct.
 - **Orders.** `null` in a category axis' `domain` places its band, and
@@ -198,6 +198,51 @@ createChart(element, {
   mark's series), or a scale's missing category (`{ scale, values: [null]
   }`), whether or not displays include it; a number field's `"null"` names
   its missing values too. Python writes `hg.LegendTarget(values=[None])`.
+
+### Fields sharing nodes
+
+A Sankey diagram's `source` and `target` share one space of names: a name
+in both fields is one node, which flows arrive at and leave. Their missing
+categories are not names: each field's is a node of its own. Rows missing
+a source flow from one node, rows missing a target into another, and a
+row missing both from the first to the second:
+
+```ts
+const flows = table({
+  from: ["Email", null, "Search"],
+  to: ["North", "South", null],
+  count: [4, 6, 2],
+});
+renderToSVG({
+  width: 480,
+  height: 240,
+  fields: [
+    { match: "from", includeMissingCategory: true, missing: "Unknown source" },
+    { match: "to", includeMissingCategory: true, missing: "Unknown destination" },
+  ],
+  marks: [sankey(flows, { id: "flows", source: "from", target: "to", value: "count" })],
+});
+```
+
+- **Keys name the field.** The node of rows missing a source is
+  `["flows",{"missing":"from"}]`, its link to South
+  `["flows",{"missing":"from"},"South"]`; references write the part as
+  `{ missing: "from" }`, Python as `hg.MissingCategory(field="from")`. A
+  real category "null" or "Unknown source" is a name of its own.
+- **Each reads its own field's display**: its `missing` text and color. A
+  declared color scale colors both as it colors null.
+- **Selections test their own field**: the source's missing node holds the
+  rows whose `from` is missing, of the links drawn out of it.
+- **One field as both ends** has one missing node, and its rows flow from
+  it to itself, a `cycle`. A field that keeps no missing category leaves
+  its rows out, counted.
+
+Other marks reading several fields keep their own rules. Networks
+(`graph`) share nodes between their link ends and a `nodes` table, by
+identity: a missing id or link end leaves its row out, whatever the
+displays say, and a `nodes` row missing its `color` value takes a group of
+its own. Trees name a node by its path from the top, so a level's missing
+value is a node of that level, under its parent.
 
 ## Expected missing values
 

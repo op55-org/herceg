@@ -125,6 +125,10 @@ names items alike.
   (one per table object, so a replaced table's rows are other items), the
   generation, and the identity. Aggregates' and layout items' keys are their parts and
   names (`groupKey`): a histogram's bin is its series value and interval.
+  A missing category is null, except where fields share one space of
+  names: a Sankey diagram names the node of each end's missing category
+  by its field, `{"missing":"from"}` (`MissingCategory`), so the two are
+  never one node, and a real name is never either.
 - **Finding rows again.** `rowsOf(key, table)` gives the positions a key
   names now, of the rows its mark draws (a view's): one row by identity,
   every row sharing a name (rows sharing an `itemKey` value are one item;

@@ -10,8 +10,10 @@ import {
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { clickItem, missingEnds } from "../../herceg/test/browser/helpers.ts";
+import { contractTest } from "../../herceg/test/helpers/contracts.ts";
 import { brushOf } from "../../herceg/test/helpers/selections.ts";
-import { Chart, Line } from "../src/index.ts";
+import { Chart, Line, Sankey } from "../src/index.ts";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -115,3 +117,38 @@ it("hears pins, from a click's pin to the application's", async () => {
   ]);
   expect(chart!.pinned).toMatchObject({ value: 2 });
 });
+
+contractTest(
+  "sankey.missing-category.reference.react",
+  async () => {
+    const { flows, fields } = missingEnds();
+    let chart: HercegChart | null = null;
+    const selections: (ChartSelection | null)[] = [];
+    const view = (selection?: ChartSelection) => (
+      <Chart
+        ref={(value) => {
+          chart = value;
+        }}
+        fields={fields}
+        interaction={{ select: "items" }}
+        selection={selection}
+        onSelect={(event) => selections.push(event.selection)}
+      >
+        <Sankey data={flows} id="flows" source="from" target="to" value="count" />
+      </Chart>
+    );
+    act(() => root.render(view()));
+    for (let loading = chart!.loading; loading; loading = chart!.loading) await loading;
+    const key = '["flows",{"missing":"from"}]';
+    act(() => clickItem(chart!, key));
+    expect(selections).toEqual([{ kind: "items", items: [key] }]);
+    const reference = chart!.referenceOf("item", key)!;
+    expect(reference).toEqual({ mark: "flows", item: [{ missing: "from" }] });
+    // The target's missing node, given back as the prop by its reference.
+    const target = { mark: "flows", item: [{ missing: "to" }] };
+    act(() => root.render(view({ kind: "items", items: [target] })));
+    expect(chart!.selection).toEqual({ kind: "items", items: ['["flows",{"missing":"to"}]'] });
+    expect(selections.at(-1)).toEqual({ kind: "items", items: ['["flows",{"missing":"to"}]'] });
+  },
+  "a click on a Sankey's missing node, and its reference given back",
+);

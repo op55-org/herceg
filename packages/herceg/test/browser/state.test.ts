@@ -21,6 +21,7 @@ import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
 import { point3d } from "../../src/marks/point3d.ts";
+import { sankey } from "../../src/marks/sankey.ts";
 import { sunburst } from "../../src/marks/sunburst.ts";
 import { facet } from "../../src/model/facet.ts";
 import { panels } from "../../src/model/panels.ts";
@@ -29,9 +30,10 @@ import { renderToSVG } from "../../src/render/static.ts";
 import { ChartError } from "../../src/spec/errors.ts";
 import type { Look } from "../../src/spec/state.ts";
 import pairReferences from "../fixtures/pair-references.json";
+import { contractTest } from "../helpers/contracts.ts";
 import { brushOf } from "../helpers/selections.ts";
 import { sceneOf } from "./contracts/mount.ts";
-import { MOUSE, modelOf } from "./helpers.ts";
+import { clickItem, MOUSE, missingEnds, modelOf } from "./helpers.ts";
 import { hasWebGL2 } from "./webgl.ts";
 
 let host: HTMLDivElement;
@@ -612,6 +614,36 @@ describe("selections of items", () => {
       );
     chart.root.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX, clientY }));
   };
+
+  contractTest(
+    "sankey.missing-category.reference.live",
+    async () => {
+      const { flows, fields } = missingEnds();
+      const chart = mount({
+        locale: "en-US",
+        fields,
+        marks: [sankey(flows, { id: "flows", source: "from", target: "to", value: "count" })],
+        interaction: { select: "items" },
+      });
+      await chart.loading;
+      const events = heard(chart, "select");
+      const key = '["flows",{"missing":"from"}]';
+      clickItem(chart, key);
+      expect(events.map(({ selection }) => selection)).toEqual([{ kind: "items", items: [key] }]);
+      // Its rows are those missing a source, of the links drawn out of it.
+      const [{ condition }] = events[0]!.conditions as [ChartEvents["select"]["conditions"][0]];
+      const holds = compileExpression(condition, flows as never);
+      expect([0, 1, 2].filter((row) => holds.at(row))).toEqual([1]);
+      const reference = chart.referenceOf("item", key)!;
+      expect(reference).toEqual({ mark: "flows", item: [{ missing: "from" }] });
+      chart.select(null);
+      chart.select({ kind: "items", items: [reference] });
+      expect(chart.selection).toEqual({ kind: "items", items: [key] });
+      chart.pin({ item: { mark: "flows", item: ["Search", { missing: "to" }] } });
+      expect(chart.pinned).toMatchObject({ item: '["flows","Search",{"missing":"to"}]' });
+    },
+    "name a Sankey's missing nodes by their fields, clicked and set",
+  );
 
   it("hold the item clicked, not another mark's point of the same row", async () => {
     const source = data();

@@ -1032,7 +1032,8 @@ const _CHART_KEYS_SCALES_EACH: Keys = /* @__PURE__ */ tagged(
   _CHART_KEYS_SCALES_EACH_LINEAR_TIME,
 );
 const _CHART_KEYS_SCALES: Keys = /* @__PURE__ */ record(_CHART_KEYS_SCALES_EACH);
-const _ITEM_REFERENCE: Keys = /* @__PURE__ */ keys("item mark");
+const _MISSING_CATEGORY: Keys = /* @__PURE__ */ keys("missing");
+const _ITEM_REFERENCE: Keys = /* @__PURE__ */ keys("item* mark", _MISSING_CATEGORY);
 const _SERIES_REFERENCE: Keys = /* @__PURE__ */ keys("mark series*", _SERIES_PAIR);
 const _BRUSH_SELECTION: Keys = /* @__PURE__ */ keys("kind lasso panel x y");
 const _ITEM_SELECTION: Keys = /* @__PURE__ */ keys("items* kind", _ITEM_REFERENCE);

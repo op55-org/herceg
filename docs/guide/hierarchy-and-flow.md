@@ -317,8 +317,10 @@ hg.sankey(energy, "source", "target", "twh")
 - Rows with missing names or nonpositive or infinite values, self-links,
   and links that would close a cycle are left out; the chart's description
   says how many. Where the source's or the target's field display
-  includes the missing category, rows missing that name flow from or to
-  one node of their own ([Missing categories](fields.md#missing-categories)).
+  includes the missing category, rows missing that name flow from or to a
+  node of that field's own: missing a source is not missing a target, and
+  the node is keyed by its field, `["flows",{"missing":"from"}]`
+  ([Fields sharing nodes](fields.md#fields-sharing-nodes)).
 - Nodes stand in columns by their longest path from a node nothing flows
   into, as d3-sankey's "justify" alignment does, and settle near the nodes
   they connect to (`sort: "input"` or `"value"` instead). `nodeWidth` sets

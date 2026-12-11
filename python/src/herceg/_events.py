@@ -70,9 +70,23 @@ class BrushSelection:
 
 
 @dataclass(frozen=True)
+class MissingCategory:
+    """The missing category of column ``field``, as a part of an item's name
+    where columns share one space of names: a Sankey diagram's node of rows
+    missing their source (``hg.MissingCategory(field="from")``) is not its
+    node of rows missing their target, while a name in both columns is one
+    node. Elsewhere a missing category's part is None."""
+
+    field: str
+
+
+@dataclass(frozen=True)
 class ItemReference:
     """An item of the mark whose ``id`` is ``mark``: the parts of its key
-    after the mark's, as events' item keys write them."""
+    after the mark's, as events' item keys write them. A part is a name, a
+    number, None, a bin's ``(from, to)``, or ``hg.MissingCategory``:
+    ``hg.ItemReference("flows", (hg.MissingCategory(field="from"), "South"))``
+    names a Sankey diagram's link from its node of rows missing a source."""
 
     mark: str
     item: tuple[Any, ...]
@@ -1355,8 +1369,34 @@ def _series_name(name: Any) -> Any:
 
 
 def _item_part(part: Any) -> Any:
-    """An item key's part as references hold it: a bin's interval as a tuple."""
-    return tuple(part) if isinstance(part, list) else part
+    """An item key's part, as JSON reads it, as references hold it: a bin's
+    interval as a tuple, a field's missing category as ``hg.MissingCategory``.
+    Raises ValueError for what is no part."""
+    if not _is_part(part):
+        raise ValueError(f"an item's part is a name, a number, null, or an interval, not {part!r}")
+    if isinstance(part, list):
+        return tuple(part)
+    field = _missing_field(part)
+    return part if field is None else MissingCategory(field)
+
+
+def _is_part(part: Any) -> bool:
+    """Whether ``part``, as JSON reads it, is a part of an item's name: a
+    name, a finite number, null, an interval of two, or a column's missing
+    category written ``{"missing": column}`` and nothing else."""
+    if part is None or isinstance(part, str) or _finite(part):
+        return True
+    if isinstance(part, list):
+        return len(part) == 2 and all(_finite(end) for end in part)
+    return _missing_field(part) is not None
+
+
+def _missing_field(part: Any) -> str | None:
+    """The column of a key's part written ``{"missing": column}`` and
+    nothing else, else None."""
+    if isinstance(part, Mapping) and set(part) == {"missing"} and isinstance(part["missing"], str):
+        return part["missing"]
+    return None
 
 
 def _no_constant(name: str) -> Any:
@@ -1394,7 +1434,7 @@ def reference_of(
         elif not (name is None or isinstance(name, str)):
             return None
         return SeriesReference(mark, _series_name(name))
-    if any(isinstance(part, dict) for part in named):
+    if not all(_is_part(part) for part in named):
         return None
     return ItemReference(mark, tuple(_item_part(value) for value in named)) if named else None
 
@@ -1466,7 +1506,10 @@ def _encode_chosen(value: ItemSelection | SeriesSelection) -> dict[str, Any] | N
         if isinstance(entry, str):
             encoded.append(entry)
         elif isinstance(entry, ItemReference) and kind == "items":
-            parts = [part.item() if hasattr(part, "item") else part for part in entry.item]
+            parts = [
+                _encode_part(part, f"{name} {kind}[{i}].item[{j}]")
+                for j, part in enumerate(entry.item)
+            ]
             encoded.append({"mark": entry.mark, "item": parts})
         elif isinstance(entry, SeriesReference) and kind == "series":
             series = entry.series
@@ -1489,6 +1532,30 @@ def _encode_chosen(value: ItemSelection | SeriesSelection) -> dict[str, Any] | N
                 f"{name} {kind}[{i}]: expected a key or an {reference}; received {shown(entry)}"
             )
     return {"kind": kind, kind: encoded} if encoded else None
+
+
+def _encode_part(part: Any, where: str) -> Any:
+    """An item reference's part as the browser takes it: NumPy's values as
+    Python's, a bin's ``(from, to)`` as a list, a column's missing category
+    as ``{"missing": column}``; refused, at ``where``, where it is none (a
+    dict too: the class names a missing category)."""
+    if isinstance(part, MissingCategory):
+        encoded: Any = {"missing": part.field}
+    else:
+        encoded = _python(part)
+        if isinstance(encoded, (tuple, list)):
+            encoded = [_python(end) for end in encoded]
+    if isinstance(part, Mapping) or not _is_part(encoded):
+        raise ChartError(
+            f"{where}: expected a name, a number, None, a bin's (from, to), or "
+            f"hg.MissingCategory(field=column); received {shown(part)}"
+        )
+    return encoded
+
+
+def _python(value: Any) -> Any:
+    """A NumPy value as Python's (an array as a list); any other as it is."""
+    return value.tolist() if hasattr(value, "tolist") else value
 
 
 #: The axes each kind of state has ranges on.

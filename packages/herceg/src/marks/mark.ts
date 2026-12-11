@@ -30,7 +30,7 @@ import type { Geometry, Rect } from "../scene/scene.ts";
 import type { NameSpec, Overlap } from "../spec/encoding.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { AnyTooltipSpec, Clip, ColorType, Frozen } from "../spec/spec.ts";
-import type { ItemReference, ReferenceOf, SeriesPair } from "../spec/state.ts";
+import type { ItemPart, ItemReference, ReferenceOf, SeriesPair } from "../spec/state.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import type { AtThresholds } from "./annotation.ts";
 import type { DrawnMark, DrawnPart, PartBuilders, PickQuery, PickResult } from "./drawn.ts";
@@ -85,6 +85,38 @@ export function isPair(source: unknown): source is SeriesPair {
   const { field, value } = source as { field?: unknown; value?: unknown };
   return typeof field === "string" && (typeof value === "string" || value === null);
 }
+
+/**
+ * The field whose missing category `part` (a part of an item's name) is,
+ * written `{ missing: field }` and nothing else (`MissingCategory`);
+ * undefined for any other part.
+ */
+export function missingField(part: unknown): string | undefined {
+  if (typeof part !== "object" || part === null || Array.isArray(part)) return undefined;
+  const keys = Object.keys(part);
+  const { missing } = part as { missing?: unknown };
+  return keys.length === 1 && keys[0] === "missing" && typeof missing === "string"
+    ? missing
+    : undefined;
+}
+
+/**
+ * Whether `part` is a part of an item's name (`ItemPart`): a name, a
+ * finite number, null, an interval of two, or a field's missing category.
+ */
+export function isItemPart(part: unknown): part is ItemPart {
+  return (
+    part === null ||
+    typeof part === "string" ||
+    Number.isFinite(part) ||
+    (Array.isArray(part) && part.length === 2 && part.every((end) => Number.isFinite(end))) ||
+    missingField(part) !== undefined
+  );
+}
+
+/** What a refusal of an item's part says it expected (`isItemPart`). */
+export const ITEM_PART =
+  "a name, a number, null, an interval [from, to], or a field's missing category { missing: field }";
 
 /**
  * The identity of the mark a series or item key belongs to: keys are JSON

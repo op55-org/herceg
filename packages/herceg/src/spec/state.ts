@@ -7,8 +7,27 @@
 
 import type { PaintStyle } from "./style.ts";
 
-/** A part of an item's name after its mark's: a name, or an interval of a bin. */
-export type ItemPart = string | number | null | readonly [from: number, to: number];
+/**
+ * A part of an item's name after its mark's: a name, an interval of a bin,
+ * or a field's missing category where fields share one space of names.
+ */
+export type ItemPart =
+  | string
+  | number
+  | null
+  | readonly [from: number, to: number]
+  | MissingCategory;
+
+/**
+ * The missing category of the field `missing` names, as a part of an item's
+ * name where several fields share one space of names: a Sankey diagram's
+ * node of rows missing their source (`{ missing: "from" }`) is not its node
+ * of rows missing their target (`{ missing: "to" }`), while a name in both
+ * fields is one node. Elsewhere a missing category's part is null.
+ */
+export interface MissingCategory {
+  readonly missing: string;
+}
 
 /**
  * An item named by the application where it has no key from an event yet:
@@ -16,7 +35,8 @@ export type ItemPart = string | number | null | readonly [from: number, to: numb
  * them: `{ mark: "brands", item: ["Coca-Cola"] }` (a bar keyed by brand),
  * `{ mark: "lines", item: ["auth", 1767225600000] }` (the `auth`
  * observation of a wide line keyed by time), `{ mark: "delays", item: [[0, 10]] }`
- * (a histogram's bin from 0 to 10).
+ * (a histogram's bin from 0 to 10), `{ mark: "flows", item: [{ missing: "from" }, "South"] }`
+ * (a Sankey diagram's link from its node of rows missing a source to South).
  */
 export interface ItemReference {
   readonly mark: string;

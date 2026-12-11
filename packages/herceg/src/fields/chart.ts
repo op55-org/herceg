@@ -239,7 +239,7 @@ export interface ChartFields {
   items(table: Table | RowView | undefined): ItemText;
   /**
    * `values`, names a layout mark reads from the fields `reads` names (a
-   * Sankey diagram's sources and targets), each as `entry` writes it.
+   * network's link ends and nodes), each as `entry` writes it.
    */
   names(
     reads: readonly (readonly [Table | undefined, string | undefined])[],
