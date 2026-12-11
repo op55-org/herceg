@@ -1532,6 +1532,26 @@ export class GraphMark implements LayoutMark {
         const box = cutTo(bounds, x0 - half, y0 - half, x1 + half, y1 + half);
         return box && { kind: "link", box };
       },
+      // Links stacked as picking stacks them (`linkAbove`), each its
+      // segments, arrowhead, and bow, in its part's width; then nodes as
+      // their runs stack them, each its circle and ring.
+      *paints() {
+        const order = links.map((_, i) => i).sort((a, b) => layer(a) - layer(b) || a - b);
+        for (const i of order) {
+          const { width } = sketch.parts[sketch.partOf[i]!]!;
+          const coords: number[] = [];
+          let d = trace(links[i]!, width, coords);
+          for (let k = 0; k < coords.length; k += 4)
+            d += `M${n(coords[k]!)} ${n(coords[k + 1]!)}L${n(coords[k + 2]!)} ${n(coords[k + 3]!)}`;
+          yield { index: nodes.length + i, d, filled: false, width };
+        }
+        for (const run of sketch.runs)
+          for (let k = 0; k < run.nodes.length; k++) {
+            const node = run.nodes[k]!;
+            const d = circle(x(node), y(node), run.sizes[k]!);
+            yield { index: nodePlace[node]!, d, filled: true, width: sketch.thinnest };
+          }
+      },
       indexOf(key) {
         // Keys are the mark's id and a node's name, or a link's two names.
         const parts = keyParts(key);

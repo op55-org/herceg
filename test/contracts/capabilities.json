@@ -260,7 +260,7 @@
     },
     "export.titles": {
       "title": "Titles",
-      "works": "renderToSVG with tooltip: \"title\" writes an invisible target titled with the tooltip's text on each of the mark's items it draws, at least one, and the SVG without them is the export without titles; each title says what the keyboard's tooltip says of its item alone (svg.titles.* prove each mark's text and targets).",
+      "works": "renderToSVG with tooltip: \"title\" writes an invisible target titled with the tooltip's text on each of the mark's items it draws, at least one, and the SVG without them is the export without titles; each title says what the keyboard's tooltip says of its item alone, a contour's without the default heading that names the pointer's place along it (svg.titles.* prove each mark's text and targets).",
       "na": "Annotations explain the data rather than hold it, and a dendrogram's tooltip reads nothing: the export writes no title for them and is the export without titles.",
       "suite": "herceg-unit"
     },

@@ -139,7 +139,7 @@ describe("SVG settings", () => {
     );
     expect([depth.code, depth.path]).toEqual(["unsupported", "tooltip"]);
     expect(depth.message).toBe(
-      'renderToSVG tooltip: "title" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (point3d) is none of them; export without tooltip, or with that mark in a chart of its own',
+      'renderToSVG tooltip: "title" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, and radars, and marks[0] (point3d) is none of them; export without tooltip, or with that mark in a chart of its own',
     );
     // More than the budget, whole: no title is written for the first 5,000.
     const many = table({

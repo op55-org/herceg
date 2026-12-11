@@ -82,9 +82,10 @@ const pdf = renderToPDF(chart); // a mounted chart as it is shown
 ```
 
 Pass `{ tooltip: "title" }` to `renderToSVG` for native tooltips on each
-item of Cartesian and statistical marks (waterfalls, candles, error bars,
-rugs, segments, histograms, box, boxen, and violin plots too), pies, and
-funnels, with the keyboard tooltip's text, up to 5,000 targets. `{ report: "items" }` returns the
+item of every mark but maps, 3D, and custom marks (statistical marks,
+hexbins, contours, trees, Sankey diagrams, networks, gauges, and radars
+too), on the shape it paints, with the keyboard tooltip's text, up to
+5,000 targets. `{ report: "items" }` returns the
 SVG, omission reports, listed items with their click keys, rows and boxes,
 and `unlisted`: marks it cannot list in each panel, with a reason such as
 `"crowded-bars"`. An empty `unlisted` means the account is complete.

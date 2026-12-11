@@ -65,12 +65,14 @@ export interface SvgSettings extends SvgSizing {
    */
   unit?: LengthUnit | undefined;
   /**
-   * "title": each bar, point, line or area observation, heatmap cell,
-   * pie or donut sector, and funnel stage carries its
-   * tooltip's text as a `<title>`, which viewers show under the pointer.
-   * Charts with other marks the tooltip reads are refused, as are more
-   * than 5,000 of them; the chart's title, description, and data summary
-   * stay what assistive technology reads.
+   * "title": each item the tooltip reads (a bar, point, line or area
+   * observation, cell, bin, hexagon, contour band or level, sector, tile,
+   * stage, Sankey or network node and link, gauge value, radar value, and
+   * statistical marks' items) carries its tooltip's text as a `<title>`
+   * on what it paints, which viewers show under the pointer. Charts with
+   * maps, 3D marks, or custom marks are refused, as are more than 5,000
+   * items; the chart's title, description, and data summary stay what
+   * assistive technology reads.
    */
   tooltip?: "title" | undefined;
   /**

@@ -2265,7 +2265,7 @@ describe("capabilities: dendrogram", () => {
 });
 
 /** Every built-in mark, as exports take them: the cases above, and a dendrogram. */
-/** Marks whose items native titles go on, the histogram binning one field only. */
+/** Marks whose items native titles go on. */
 const TITLED = new Set([
   "bar",
   "point",
@@ -2283,6 +2283,14 @@ const TITLED = new Set([
   "boxplot",
   "boxen",
   "violin",
+  "hexbin",
+  "contour",
+  "treemap",
+  "sunburst",
+  "sankey",
+  "graph",
+  "gauge",
+  "radar",
 ]);
 
 const exported: Pick<MarkCase, "name" | "make">[] = [
@@ -2327,17 +2335,17 @@ it("capabilities: every built-in mark exports as static SVG at a document's size
     expect(drawn.length, name).toBeGreaterThan(0);
     for (const markup of drawn) expect(svg.includes(markup), name).toBe(true);
     // Native titles go on the items of marks a tooltip reads, and of
-    // statistical marks drawing items of several shapes; annotations and
-    // dendrograms need none; other marks (2D bins among them) are refused.
+    // statistical and layout marks; annotations and dendrograms need none;
+    // maps, 3D marks, and custom marks are refused.
     const titled = () => renderToSVG(options, { tooltip: "title" });
     const { type } = make().spec;
-    if (TITLED.has(type) && name !== "histogram 2d") {
+    if (TITLED.has(type)) {
       expect(titled(), name).toContain("<title>");
     } else if (["rule", "region", "text", "dendrogram"].includes(type)) {
       expect(titled(), name).not.toContain("<title>");
     } else {
       expect(titled, name).toThrow(
-        '"title" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (',
+        '"title" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, and radars, and marks[0] (',
       );
     }
   }

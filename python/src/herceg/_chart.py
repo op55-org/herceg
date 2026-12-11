@@ -2003,12 +2003,14 @@ class Chart:
         shows for that item alone. Items are bars, points, line and area
         observations (stacked and ranged too), heatmap cells, pie or donut
         sectors, funnel stages, waterfall steps, candles and OHLC bars, error
-        bars, rug ticks, segments, 1D histograms' bins (bars, steps, or
-        polygons), and box, boxen, and violin groups. Charts with other marks
-        the tooltip reads (2D bins, layouts such as treemaps, maps, 3D, and
-        custom marks), candles merged into pixel columns, and more than 5,000
-        targets are refused; the chart's title and description stay what
-        assistive technology reads.
+        bars, rug ticks, segments, histograms' bins (bars, steps, or
+        polygons) and 2D cells, box, boxen, and violin groups, hexagons,
+        contour bands and levels, treemap tiles, sunburst sectors (a drilled
+        one's middle too), Sankey and network nodes and links (a directed
+        link's arrowhead with it), a gauge's dial, and radar values. Charts
+        with maps, 3D, or custom marks, candles merged into pixel columns,
+        and more than 5,000 targets are refused; the chart's title and
+        description stay what assistive technology reads.
         ``sizing="fluid"`` leaves out the width and height, so CSS or the
         container sizes the SVG and its viewBox scales the chart;
         ``preserve_aspect_ratio`` says how it fits a box of another shape

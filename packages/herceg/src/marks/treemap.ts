@@ -1,8 +1,13 @@
 import { pathOf } from "../data/hierarchy.ts";
 import type { CategoryField, NumberField, Schema, Table } from "../data/table.ts";
 import { labelsDrawing, textDrawing } from "../draw/labels.ts";
-import { n } from "../draw/markup.ts";
-import { SPLIT_LEFT, SPLIT_RIGHT, type TileGeometry, tileDrawing } from "../draw/tiles.ts";
+import {
+  SPLIT_LEFT,
+  SPLIT_RIGHT,
+  type TileGeometry,
+  tileDrawing,
+  tilePath,
+} from "../draw/tiles.ts";
 import type { ItemText } from "../fields/chart.ts";
 import { formatNumber } from "../format/format.ts";
 import { shareFormatter } from "../format/share.ts";
@@ -455,7 +460,8 @@ export class TreemapMark implements LayoutMark {
     const pathText = (node: number) =>
       [...written.prefix, ...pathOf(written.tree, node)].join(" / ");
     const itemOf = (node: number): LayoutItem => {
-      const [x, y, w, h] = boxes.subarray(node * 4, node * 4 + 4) as unknown as number[];
+      // Its box as its tile is drawn, in single precision.
+      const [x, y, w, h] = Float32Array.from(boxes.subarray(node * 4, node * 4 + 4));
       return {
         key: data.keyOf(frame.id, view, node),
         label: pathText(node),
@@ -465,8 +471,9 @@ export class TreemapMark implements LayoutMark {
         text: `${amount(shown[node]!)} (${percent(shown[node]! / total)}${where(written)})${data.selectedText(counts, node, locale, fieldText)}`,
         px: x! + w! / 2,
         py: y! + h! / 2,
-        outline: `M${n(x!)} ${n(y!)}h${n(w!)}v${n(h!)}h${n(-w!)}Z`,
+        outline: tilePath(x!, y!, w!, h!),
         coverage: data.coverageOf(counts, node),
+        ...((fills[node] === undefined || !opacities[node]) && { unpainted: true }),
       };
     };
     const inside = (node: number, px: number, py: number) => {
