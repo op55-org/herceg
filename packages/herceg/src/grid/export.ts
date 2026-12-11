@@ -3,14 +3,23 @@
 // rows, in chunks of about 8 ms that yield to the page. The model says
 // which rows and what each cell holds; this writes them.
 
+import type { Schema } from "../data/table.ts";
 import type { BaseGridModel, Column } from "./base.ts";
 import type { ColumnContent, PlacedColumn } from "./columns.ts";
 import { fieldWriter } from "./delimited.ts";
 import { readLocal } from "./export-local.ts";
-import { CONTENTS, EXPORT_ROWS, type RowsRead } from "./export-rows.ts";
+import {
+  CONTENTS,
+  EXPORT_ROWS,
+  type ExportSource,
+  PREPARE_EXPORT,
+  type PreparedExport,
+  type RowsRead,
+} from "./export-rows.ts";
 import type { GridModel } from "./model.ts";
 import type { PivotGridModel } from "./pivot.ts";
 import type { RemoteGridModel } from "./remote.ts";
+import type { RemotePivotModel } from "./remote-pivot.ts";
 
 export { GridExportError } from "./export-read.ts";
 
@@ -61,9 +70,14 @@ export interface GridExportOptions {
   onProgress?: ((rows: number, total: number | null) => void) | undefined;
 }
 
-/** A grid model of any kind and schema: local, pivot, or remote. */
+/** A grid model of any kind: local, a pivot, remote, or a remote pivot. */
+type GridModels<S extends Schema> =
+  | GridModel<S>
+  | PivotGridModel<S>
+  | RemoteGridModel<S>
+  | RemotePivotModel<S>;
 // biome-ignore lint/suspicious/noExplicitAny: models of any schema.
-type AnyGridModel = GridModel<any> | PivotGridModel<any> | RemoteGridModel<any>;
+type AnyGridModel = GridModels<any>;
 
 const OPTIONS = [
   "format",
@@ -97,7 +111,7 @@ export async function exportGrid(
   const model = grid as unknown as BaseGridModel;
   if (typeof (model as Partial<BaseGridModel>)?.[EXPORT_ROWS] !== "function")
     throw new TypeError(
-      `${at}: expected a grid model (createGridModel, createPivotGridModel, or createRemoteGridModel); received ${String(model)}`,
+      `${at}: expected a grid model (createGridModel, createPivotGridModel, createRemoteGridModel, or createRemotePivotModel); received ${String(model)}`,
     );
   if (typeof options !== "object" || options === null)
     throw new TypeError(`${at}: expected options such as { format: "csv" }`);
@@ -112,7 +126,6 @@ export async function exportGrid(
     escapeFormulas = true,
     bom = false,
     signal,
-    onProgress,
   } = options;
   choice(format, ["csv", "tsv"], `${at} format`);
   choice(values, ["text", "raw"], `${at} values`);
@@ -120,30 +133,15 @@ export async function exportGrid(
   choice(headers, [true, false, "titles", "ids"], `${at} headers`);
   choice(escapeFormulas, [true, false], `${at} escapeFormulas`);
   choice(bom, [true, false], `${at} bom`);
-  const shows = model.totalsRow !== null;
   if (options.totals !== undefined) {
     choice(options.totals, [true, false], `${at} totals`);
-    if (options.totals && !shows)
-      throw new Error(`${at} totals: the grid shows no totals row; drop totals`);
     if (options.totals && rows === "selected")
       throw new Error(
         `${at} totals: the totals are of every row the grid shows, not the selection; drop totals, or give rows: "shown"`,
       );
   }
-  const totals = options.totals ?? (shows && rows === "shown");
-  const columns = exportedColumns(model, options.columns ?? "shown", at);
-  signal?.throwIfAborted();
-  // What the rows are read from is taken here, as the export starts.
-  const request = { rows, columns, raw: values === "raw", totals, at } as const;
-  const state = model[EXPORT_ROWS](request);
-  // A local grid's rows are captured here; a remote grid's were, by its model.
-  const asked = "then" in state ? state : readLocal(state, request);
-  let reader: RowsRead | null = null;
-  const stop = () => reader?.close();
-  signal?.addEventListener("abort", stop);
-  // Stopped, the export ends at once, whatever a source it waits for does;
-  // each wait hears the signal only until it ends or the signal fires
-  // (a source may never answer).
+  // Each wait hears the signal only until it ends or the signal fires (a
+  // source may never answer): stopped, the export ends at once.
   const until = signal
     ? <T>(waited: T | Promise<T>) =>
         new Promise<T>((resolve, reject) => {
@@ -155,15 +153,37 @@ export async function exportGrid(
             .finally(() => signal.removeEventListener("abort", abort));
         })
     : <T>(waited: T | Promise<T>) => waited;
+  signal?.throwIfAborted();
+  // A model that must ask its source what its columns are first (a remote
+  // pivot before its first answer) prepares what the export reads.
+  const preparing = (model as Partial<Preparing>)[PREPARE_EXPORT]?.(at, signal);
+  let prepared: PreparedExport | undefined;
+  let asked: RowsRead | Promise<RowsRead> | undefined;
+  let reader: RowsRead | null = null;
+  const stop = () => reader?.close();
+  signal?.addEventListener("abort", stop);
   try {
+    if (preparing) prepared = await until(preparing);
+    const from: ExportSource = prepared ?? model;
+    const shows = from.totalsRow !== null;
+    if (options.totals && !shows)
+      throw new Error(`${at} totals: the grid shows no totals row; drop totals`);
+    const totals = options.totals ?? (shows && rows === "shown");
+    const columns = exportedColumns(from, options.columns ?? "shown", at);
+    signal?.throwIfAborted();
+    // What the rows are read from is taken here, as the export starts.
+    const request = { rows, columns, raw: values === "raw", totals, at } as const;
+    const state = from[EXPORT_ROWS](request);
+    // A local grid's rows are captured here; a remote grid's were, by its model.
+    asked = "then" in state ? state : readLocal(state, request);
     reader = await until(asked);
-    return await write(reader, columns, model, until, {
+    return await write(reader, columns, from.locale, until, {
       separator: format === "csv" ? "," : "\t",
       escapeFormulas,
       headers,
       bom,
       signal,
-      onProgress,
+      onProgress: options.onProgress,
       type: format === "csv" ? "text/csv;charset=utf-8" : "text/tab-separated-values;charset=utf-8",
     });
   } catch (error) {
@@ -171,20 +191,31 @@ export async function exportGrid(
     throw signal?.aborted ? signal.reason : error;
   } finally {
     signal?.removeEventListener("abort", stop);
+    // What the export stopped waiting for is let go of as it comes.
     if (reader) reader.close();
-    // A remote reader the export stopped waiting for is closed as it comes.
-    else if ("then" in asked)
+    else if (asked && "then" in asked)
       asked.then(
         (late) => late.close(),
+        () => {},
+      );
+    if (prepared) prepared.discard();
+    else
+      preparing?.then(
+        (late) => late.discard(),
         () => {},
       );
   }
 }
 
+/** A model that may prepare its exports (see `PREPARE_EXPORT`). */
+interface Preparing {
+  [PREPARE_EXPORT](at: string, signal: AbortSignal | undefined): Promise<PreparedExport> | null;
+}
+
 async function write(
   reader: RowsRead,
   columns: readonly PlacedColumn[],
-  model: BaseGridModel,
+  locale: string | undefined,
   until: <T>(waited: T | Promise<T>) => T | Promise<T>,
   options: {
     separator: "," | "\t";
@@ -197,7 +228,7 @@ async function write(
   },
 ): Promise<Blob> {
   const { signal, onProgress } = options;
-  const field = fieldWriter(options.separator, options.escapeFormulas, model.locale);
+  const field = fieldWriter(options.separator, options.escapeFormulas, locale);
   const count = columns.length;
   const cells = columns.map(() => "");
   let plain: Uint8Array = new Uint8Array(count);
@@ -264,7 +295,7 @@ async function write(
 
 /** The columns `given` names, checked: the shown ones with text, or those of the ids given. */
 function exportedColumns(
-  model: BaseGridModel,
+  model: ExportSource,
   given: "shown" | readonly string[],
   at: string,
 ): PlacedColumn[] {
@@ -305,7 +336,7 @@ function exportedColumns(
 
 /** Column `id`, shown or hidden, placed as exports read it; undefined for an id the grid lacks. */
 function columnOf(
-  model: BaseGridModel,
+  model: ExportSource,
   columns: readonly Column[],
   contents: ReadonlyMap<string, ColumnContent>,
   id: string,

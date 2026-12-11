@@ -23,7 +23,6 @@ import { type GroupKey, groupId, type NamedAggregate } from "../data/groups.ts";
 import type { SortKey } from "../data/order.ts";
 import type { PositionField, Schema } from "../data/table.ts";
 import { missingValue } from "../fields/display.ts";
-import { numberFormatter } from "../format/format.ts";
 import {
   BaseGridModel,
   type Column,
@@ -44,7 +43,6 @@ import {
 } from "./base.ts";
 import { type CellBinding, drawsSymbols } from "./cells.ts";
 import {
-  aggregateWriter,
   type ColumnContent,
   columnId,
   describeColumns,
@@ -74,20 +72,35 @@ import {
   withEncodingsCopied,
 } from "./looks.ts";
 import {
+  aggregateAs,
+  aggregateKind,
   aggregatesOf,
   expressionFields,
   type GridAggregate,
-  type GridQuery,
-  type GridQueryOf,
+  type GridRecordQuery,
+  type GridRecordQueryOf,
   type GridSchema,
   groupField,
   type RowKey,
+  sameAggregate,
   schemaFields,
-  validateGridQuery,
+  validateRecordQuery,
 } from "./query.ts";
+import {
+  type BlockOptions,
+  blockLimits,
+  DROPPED,
+  evicted,
+  FAILED,
+  JUMP,
+  LOADING,
+  MOUNTED,
+  rowsInView,
+  Settling,
+  sourceError,
+} from "./remote-blocks.ts";
 import type { RemoteRead } from "./remote-export.ts";
 import {
-  aggregateKind,
   at,
   attach,
   count,
@@ -122,6 +135,7 @@ import {
   selectionSets,
 } from "./remote-selection.ts";
 import type { Block, List, RemoteSelection, Revision, Scope } from "./remote-types.ts";
+import { groupCell, groupTexts, totalsOf, windowKinds, windowValue } from "./remote-windows.ts";
 import {
   checkTotals,
   checkWindow,
@@ -134,12 +148,12 @@ import {
   type RowsRequest,
   type RowsWindow,
   type TotalsRequest,
-  valueAt,
   type WindowRows,
   windowFields,
 } from "./source.ts";
 
 export type {
+  GridPivotQueryInput,
   GridQueryInput,
   RemoteGridMessage,
   RemoteGridModelOptions,
@@ -148,17 +162,8 @@ export type {
   RemoteTotal,
 } from "./remote-model-types.ts";
 
-/** What a request dropped before it asked the source fails with; its handlers find it no longer wanted. */
-const DROPPED = new Error("Dropped before it was asked");
-
-/** A jump farther than this many blocks waits for scrolling to settle. */
-const JUMP = 2;
-/** Rows the DOM grid mounts past the view on each side. */
-const MOUNTED = 10;
-const LOADING = "Loading…";
 /** Why copy writes no rows of a selection the grid has not loaded all of. */
 const UNLOADED = "The selection holds rows that are not loaded; select fewer rows to copy them";
-const FAILED = "Couldn't load rows";
 /** Why a remote grid's looks take no rank tests. */
 const RANKS = "a rank reads every row, which a remote grid does not hold; compare with a value";
 
@@ -200,11 +205,8 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
   readonly selectionStore: RemoteSelectionStore;
   readonly channel: string;
   readonly blockSize: number;
-  readonly #cachedBlocks: number;
-  readonly #cacheBytes: number;
-  readonly #maxRequests: number;
+  readonly #limits: Required<BlockOptions>;
   readonly #maxExpanded: number;
-  readonly #settle: number;
   #revision: Revision;
   #revisions = 0;
   readonly #abortBlock = this.#abort.bind(this);
@@ -230,9 +232,8 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
   #wantedFocus = -2;
   #wantedDown = true;
   #working = new Set<string>();
-  /** A jump waiting for scrolling to settle: when it began, its timer, and the first row in view. */
-  #deferred: { since: number; timer: ReturnType<typeof setTimeout> | null; first: number } | null =
-    null;
+  /** A jump waiting for scrolling to settle. */
+  readonly #settling: Settling;
   /** A record the focus goes back to once the source locates it in a new query. */
   #restore: {
     key: RowKey;
@@ -246,13 +247,13 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
   /** Groups' selected and loaded records, counted per selection and state of the blocks. */
   #countedSelection: RemoteSelection | null = null;
   #countedArrangement = -1;
-  #counts: Map<string, { selected: number; seen: number }> | null = null;
+  #counts: Map<string, Loaded> | null = null;
   #sets = new WeakMap<
     RemoteSelection,
     { keys: Set<RowKey>; include: Set<RowKey>; except: Set<RowKey> }
   >();
   #textLayout: readonly PlacedColumn[] | null = null;
-  #textQuery: GridQuery | null = null;
+  #textQuery: GridRecordQuery | null = null;
   #textWriters: ((data: RowsWindow, row: number, path: GroupKey) => string)[] | null = null;
   #looks: RemoteLooks | null = null;
   /** The totals the totals row shows (null for none), and the source's answer for one revision's snapshot. */
@@ -312,23 +313,17 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
       );
     this.selectionStore = selection;
     this.channel = options.channel ?? "grid-rows";
-    const positive = (value: number | undefined, fallback: number, what: string) => {
-      const n = value ?? fallback;
-      if (!(Number.isInteger(n) && n > 0))
-        throw new RangeError(`A remote grid's ${what} must be a positive integer, not ${n}`);
-      return n;
-    };
-    this.blockSize = positive(options.blockSize, 128, "blockSize");
-    this.#cachedBlocks = positive(options.cachedBlocks, 16, "cachedBlocks");
-    this.#cacheBytes = positive(options.cacheBytes, 8 * 2 ** 20, "cacheBytes");
-    this.#maxRequests = positive(options.maxRequests, 2, "maxRequests");
-    this.#maxExpanded = positive(options.maxExpanded, 256, "maxExpanded");
-    this.#settle = options.settleDelay ?? 50;
-    const settle = this.#settle;
-    if (!(Number.isFinite(settle) && settle >= 0))
+    const limits = blockLimits(options, "remote grid");
+    this.#limits = limits;
+    this.blockSize = limits.blockSize;
+    const maxExpanded = options.maxExpanded ?? 256;
+    if (!(Number.isInteger(maxExpanded) && maxExpanded > 0))
       throw new RangeError(
-        `remote grid settleDelay: expected 0 or more milliseconds; received ${settle}`,
+        `A remote grid's maxExpanded must be a positive integer, not ${maxExpanded}`,
       );
+    this.#maxExpanded = maxExpanded;
+    // Bound, not an arrow, as the listeners below are.
+    this.#settling = new Settling(limits.settleDelay, this.#plan.bind(this));
     this.#revision = start(
       ++this.#revisions,
       this.#validate(options.query ?? {}),
@@ -357,8 +352,8 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
   // Query
 
   /** The query the grid shows. */
-  get query(): GridQueryOf<S> {
-    return this.#revision.query as GridQueryOf<S>;
+  get query(): GridRecordQueryOf<S> {
+    return this.#revision.query as GridRecordQueryOf<S>;
   }
 
   /**
@@ -758,7 +753,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
         },
     };
     // All read above, before the reader loads, so the export is of the state it was asked in.
-    return import("./remote-export.ts")
+    return import("./remote-readers.ts")
       .then(({ readRemote }) => readRemote(read))
       .catch((error) => {
         release();
@@ -834,7 +829,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     const group = query.group;
     let groupSort: readonly SortKey[] | undefined;
     if (group) {
-      const names = group.aggregate.map(({ as }) => as);
+      const names = group.aggregate.map(aggregateAs);
       const aggregate =
         definition.aggregate !== undefined && names.includes(definition.aggregate)
           ? definition.aggregate
@@ -931,8 +926,9 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
 
   /**
    * Whether the row at `rowIndex` is selected: a loaded record by its key or
-   * the selection's condition; a group's header as far as the grid knows
-   * (see `#groupState`). Placeholders are not.
+   * the selection's condition ("some" where only a source comparing text
+   * its own way can say); a group's header as far as the grid knows (see
+   * `#groupState`). Placeholders are not.
    */
   selectionState(rowIndex: number): SelectionState {
     const selection = this.selectionStore.get(this.channel);
@@ -941,11 +937,21 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     const block = list.blocks.get(Math.floor(ordinal / this.blockSize));
     if (block?.state !== "loaded") return "none";
     const row = ordinal - block.index * this.blockSize;
-    if (list.leaf)
-      return rowSelected(selection, this.#sets, this.schema, block, row) ? "all" : "none";
+    if (list.leaf) {
+      const within = this.#within(selection, list);
+      const selected = rowSelected(selection, this.#sets, this.schema, block, row, within);
+      return selected ? "all" : selected === null ? "some" : "none";
+    }
     const path = [...list.parent, groupValue(block, list.depth, row, this.#by())];
     const rows = (block.data as RowsWindow & { kind: "groups" }).rowCounts[row]!;
     return this.#groupState(selection, path, rows);
+  }
+
+  /** What a record only the source can say is selected or not says of it (see `selectionState`). */
+  override selectionNote(rowIndex: number): string | undefined {
+    return this.#at(rowIndex).list.leaf && this.selectionState(rowIndex) === "some"
+      ? "The source decides whether this row is selected"
+      : undefined;
   }
 
   /**
@@ -994,13 +1000,16 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
         const keys = has ? current.keys.filter((other) => other !== key) : [...current.keys, key];
         this.#publish({ kind: "keys", keys });
       } else {
-        // A row the condition selects is taken out; one it does not, added (or taken out of `include`).
-        const selected = rowSelected(current, this.#sets, this.schema, block, row);
-        const meets = selectionMeets(current, block, row);
+        // A row selected is taken out, one not (or not known to be) added:
+        // by its key, unless leaving `include` or `except` does it.
+        const within = this.#within(current, list);
+        const selected = rowSelected(current, this.#sets, this.schema, block, row, within);
+        const meets = within ?? selectionMeets(current, this.schema, block, row);
         const include = current.include.filter((other) => other !== key);
         const except = current.except.filter((other) => other !== key);
-        if (selected && meets) except.push(key);
-        else if (!selected && !meets) include.push(key);
+        if (selected) {
+          if (meets !== false) except.push(key);
+        } else if (meets !== true) include.push(key);
         this.#publish({ ...current, include, except });
       }
       return;
@@ -1099,7 +1108,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     this.#end(this.#revision);
     this.#error = this.#rowsError = this.#totalsError = null;
     this.#counts = null;
-    if (this.#deferred?.timer) clearTimeout(this.#deferred.timer);
+    this.#settling.stop();
     super.dispose();
   }
 
@@ -1166,10 +1175,11 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
 
   // Requests
 
-  #validate(input: GridQueryInput<S>): GridQuery {
-    const query = validateGridQuery(
+  #validate(input: GridQueryInput<S>): GridRecordQuery {
+    const query = validateRecordQuery(
       { ...input, version: input.version ?? 1, source: input.source ?? this.schema.source },
       this.schema,
+      `${this.settings.surface} query.pivot: a remote grid shows records and groups; show a pivot with createRemotePivotModel`,
     );
     checkGroupKeys(query, this.settings, this.schema);
     // Columns' looks of group rows read the query's aggregates.
@@ -1183,7 +1193,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
    * source answers, of its fields, none named as one of the query's groups'
    * meaning another operation or field.
    */
-  #checkTotals(given: unknown, query: GridQuery): readonly GridAggregate[] | null {
+  #checkTotals(given: unknown, query: GridRecordQuery): readonly GridAggregate[] | null {
     if (given === null || given === undefined) return null;
     const at = `${this.settings.surface} totals`;
     if (!this.source.totals)
@@ -1200,11 +1210,12 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     } catch (error) {
       throw new TypeError(`${at}: ${(error as Error).message}`);
     }
-    for (const { as, op, field } of totals) {
-      const other = query.group?.aggregate.find((one) => one.as === as);
-      if (other && (other.op !== op || other.field !== field))
+    for (const total of totals) {
+      const as = aggregateAs(total);
+      const other = query.group?.aggregate.find((one) => aggregateAs(one) === as);
+      if (other && !sameAggregate(other, total))
         throw new Error(
-          `${at}: "${as}" is ${op}(${field ?? ""}) in the totals and ${other.op}(${other.field ?? ""}) in the query's groups; make them one operation of one field`,
+          `${at}: "${as}" is ${described(total)} in the totals and ${described(other)} in the query's groups; make them one aggregate`,
         );
     }
     return Object.freeze(totals);
@@ -1266,7 +1277,6 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     };
     this.#totalsAsked = read;
     this.#totalsVersion++;
-    const fields = this.schema.fields as Record<string, string>;
     Promise.resolve()
       .then(() => {
         // Asked a microtask later: not for totals replaced, a revision
@@ -1278,13 +1288,14 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
       })
       .then((answer) => {
         if (this.#totalsAsked !== read) return;
-        checkTotals(answer, request);
+        const checked = checkTotals(answer, request, this.schema);
         const kinds: Record<string, string> = Object.create(null);
         // Each total copied: an answer's arrays may view far larger buffers.
         const owned: Record<string, Float64Array> = Object.create(null);
         for (const aggregate of totals) {
-          kinds[aggregate.as] = aggregateKind(aggregate, fields);
-          owned[aggregate.as] = Float64Array.of(answer.columns[aggregate.as]![0]!);
+          const as = aggregateAs(aggregate);
+          kinds[as] = aggregateKind(aggregate, this.schema);
+          owned[as] = Float64Array.of(checked.columns[as]![0]!);
         }
         read.fields = windowFields(kinds, owned);
         read.state = "loaded";
@@ -1310,7 +1321,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     columns: readonly GridColumn[],
     settings: FormatSettings,
     presentation: LookPresentation,
-    query: GridQuery,
+    query: GridRecordQuery,
     totals: readonly GridAggregate[] | null,
   ): RemoteLooks {
     const { surface } = settings;
@@ -1365,7 +1376,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
    * which they read by the names of its grouping fields and aggregates
    * (names a level lacks give its rows no look).
    */
-  #groupLooks(looks: RemoteLooks, query: GridQuery) {
+  #groupLooks(looks: RemoteLooks, query: GridRecordQuery) {
     const group = query.group;
     if (group)
       this.#aggregateLooks(looks, this.#aggregateTable(group.by.map(groupField), group.aggregate));
@@ -1397,7 +1408,8 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     const fields = this.schema.fields as Record<string, string>;
     const kinds: Record<string, string> = Object.create(null);
     for (const field of by) kinds[field] = fields[field]!;
-    for (const aggregate of aggregates) kinds[aggregate.as] = aggregateKind(aggregate, fields);
+    for (const aggregate of aggregates)
+      kinds[aggregateAs(aggregate)] = aggregateKind(aggregate, this.schema);
     return {
       table: table ?? schemaFields({ ...this.schema, fields: kinds } as unknown as GridSchema),
       rank: RANKS,
@@ -1449,7 +1461,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
   }
 
   /** Shows a new revision of `query`, keeping the scroll offset and the focus's record. */
-  #replace(query: GridQuery) {
+  #replace(query: GridRecordQuery) {
     const old = this.#revision;
     const focus = this.focus;
     let restore: { key: RowKey; column: string } | null = null;
@@ -1463,8 +1475,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
       restore = { key: this.#restore.key, column: focus.column };
     this.#forgetRestore();
     // A new query is asked for at once, not after a jump that was settling.
-    if (this.#deferred?.timer) clearTimeout(this.#deferred.timer);
-    this.#deferred = null;
+    this.#settling.stop();
     this.#wantedFirst = -1;
     // Another calendar is another grouping: its buckets are others.
     const regrouped =
@@ -1593,13 +1604,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     const revision = this.#revision;
     const length = this.current().length;
     const size = this.blockSize;
-    const height = this.rowHeight;
-    const top = this.top;
-    const first = Math.min(Math.floor(top / height), Math.max(0, length - 1));
-    const last = Math.min(
-      length,
-      Math.max(first + 1, Math.ceil((top + this.viewportHeight) / height)),
-    );
+    const { first, last } = rowsInView(this.top, this.viewportHeight, this.rowHeight, length);
     const focus = this.focus?.rowIndex ?? -1;
     /** Adds the blocks of rows `[from, to)`, in order. */
     const add = (into: Map<string, { list: List; index: number }>, from: number, to: number) => {
@@ -1647,10 +1652,10 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     // but groups count the records loaded: listeners hear of it, last.
     const evicted = this.#evict();
     try {
-      if (this.#defer(far, first, focus !== previousFocus)) return;
+      if (this.#settling.waits(far, first, focus !== previousFocus)) return;
       if (revision.expired !== null || revision.starting) return;
       for (const { list, index } of wanted.values()) {
-        if (this.#loading >= this.#maxRequests) break;
+        if (this.#loading >= this.#limits.maxRequests) break;
         if (list.blocks.has(index)) continue;
         // Past a known end there is nothing to ask for.
         if (list.total !== null && index * size >= list.total) continue;
@@ -1661,48 +1666,6 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     } finally {
       if (evicted) this.#changed();
     }
-  }
-
-  /**
-   * Whether requests wait for scrolling to settle: from a jump (`far`) until
-   * the rows in view have stayed `settle` ms (other changes meanwhile, an
-   * answer or a resize, do not restart the wait), but no longer than three
-   * times that from the jump, and never past a move of the focus.
-   */
-  #defer(far: boolean, first: number, focused: boolean): boolean {
-    const settle = this.#settle;
-    const deferred = this.#deferred;
-    const now = Date.now();
-    // Each wait ends by the deadline, three times `settle` from the jump.
-    const wait = () => {
-      const pending = this.#deferred!;
-      if (pending.timer) clearTimeout(pending.timer);
-      pending.timer = setTimeout(
-        () => {
-          if (this.#deferred) this.#deferred.timer = null;
-          this.#plan();
-        },
-        Math.max(0, Math.min(settle, pending.since + 3 * settle - Date.now())),
-      );
-    };
-    if (deferred && !focused && now - deferred.since < 3 * settle) {
-      // Still scrolling: wait again. The wait over, or another change: go on waiting or ask.
-      if (first !== deferred.first) {
-        deferred.first = first;
-        wait();
-        return true;
-      }
-      if (deferred.timer) return true;
-    }
-    if (deferred) {
-      if (deferred.timer) clearTimeout(deferred.timer);
-      this.#deferred = null;
-      return false;
-    }
-    if (!far || focused || settle === 0) return false;
-    this.#deferred = { since: now, timer: null, first };
-    wait();
-    return true;
   }
 
   #request(list: List, index: number) {
@@ -1785,13 +1748,14 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     // Everything that can throw on a bad answer happens before the block changes.
     try {
       const kinds = this.#kinds(list);
-      const keys = checkWindow(data, request, list.leaf ? "rows" : "groups", kinds, {
+      const { checked, keys } = checkWindow(data, request, list.leaf ? "rows" : "groups", kinds, {
         key: list.leaf ? this.schema.key : null,
+        infinities: this.schema.infinities,
       });
       if (data.total !== null && list.total !== null && data.total !== list.total)
         throw new GridSourceError("invalid-response", "The answer changed its list's total");
       // Only the fields asked for are kept, in arrays of the block's own.
-      const own = ownColumns(data, kinds);
+      const own = ownColumns(checked, kinds);
       held = { data: own, keys, fields: windowFields(kinds, own.columns), bytes: bytesOf(own) };
     } catch (error) {
       unread();
@@ -1990,26 +1954,21 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     // The cache's limits are of the blocks besides those the view wants.
     // Dropping any changes the records loaded, which groups' counts are of.
     const kept: { block: Block; distance: number }[] = [];
-    let bytes = 0;
     for (const list of this.#revision.lists.values())
       for (const block of list.blocks.values()) {
         if (block.state === "loading" || working.has(`${list.id}\u0000${block.index}`)) continue;
         const start = indexOf(list, block.index * size);
         const distance = start >= last ? start - last : Math.max(0, first - start - size);
         kept.push({ block, distance });
-        bytes += block.bytes;
       }
-    if (kept.length <= this.#cachedBlocks && bytes <= this.#cacheBytes) return false;
-    kept.sort((a, b) => b.distance - a.distance || a.block.used - b.block.used);
+    const going = evicted(kept, {
+      blocks: this.#limits.cachedBlocks,
+      bytes: this.#limits.cacheBytes,
+    });
+    if (going.length === 0) return false;
     this.#countedSelection = null;
     this.#counts = null;
-    let held = kept.length;
-    for (const { block } of kept) {
-      if (held <= this.#cachedBlocks && bytes <= this.#cacheBytes) break;
-      block.list.blocks.delete(block.index);
-      held--;
-      bytes -= block.bytes;
-    }
+    for (const block of going) block.list.blocks.delete(block.index);
     return true;
   }
 
@@ -2065,17 +2024,14 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
    * A group's state, from what is known now: whole when it was selected as
    * a group (or a group holding it, or every row) and no record loaded
    * within it was taken out since; partly when a group within it was, or
-   * when some of its records loaded are selected; whole too when all of its
-   * records are loaded and selected. Records not loaded are not guessed at.
+   * when some of its records loaded are selected, or may be; whole too when
+   * all of its records are loaded and selected. Records not loaded are not
+   * guessed at.
    */
   #groupState(selection: RemoteSelection, path: GroupKey, rows: number): SelectionState {
-    const { selected, seen } = this.#loadedUnder(selection, path);
-    const scope = this.#scopeNow();
-    if (
-      scope?.selection === selection &&
-      scope.filter === JSON.stringify(this.#revision.query.filter ?? null) &&
-      scope.by === this.#grouping()
-    ) {
+    const { selected, seen, unsure } = this.#loadedUnder(selection, path);
+    const scope = this.#ownScope(selection);
+    if (scope) {
       const within = scope.path;
       if (within === null || isPrefix(within, path)) return selected < seen ? "some" : "all";
       // A group within this one was selected: all of it only if it is all there is.
@@ -2085,16 +2041,39 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
         return selected >= seen ? "all" : "some";
       }
     }
-    if (selected === 0) return "none";
+    if (selected === 0 && unsure === 0) return "none";
     return selected >= rows && seen >= rows ? "all" : "some";
   }
 
   #selectMatching(path: GroupKey | null) {
-    this.#publish(matchingSelection(this.#revision.query, path), path);
+    const { query } = this.#revision;
+    this.#publish(matchingSelection(query, query.group?.by ?? [], path), path);
+  }
+
+  /** The scope of a selection the model made of its query as it stands (filter and grouping). */
+  #ownScope(selection: RemoteSelection): Scope | null {
+    const scope = this.#scopeNow();
+    return scope?.selection === selection &&
+      scope.filter === JSON.stringify(this.#revision.query.filter ?? null) &&
+      scope.by === this.#grouping()
+      ? scope
+      : null;
+  }
+
+  /**
+   * Whether a list's records meet a condition the model selected of its
+   * own query, by their place (every row, or a group's), as the source put
+   * them there: labels are not compared here, against a source's own text
+   * order or equality. Undefined for a selection from elsewhere, whose
+   * condition is read on each record.
+   */
+  #within(selection: RemoteSelection, list: List): boolean | undefined {
+    const scope = this.#ownScope(selection);
+    return scope ? scope.path === null || isPrefix(scope.path, list.parent) : undefined;
   }
 
   /** Selected and loaded record counts within a group. */
-  #loadedUnder(selection: RemoteSelection, path: GroupKey): { selected: number; seen: number } {
+  #loadedUnder(selection: RemoteSelection, path: GroupKey): Loaded {
     if (this.#countedSelection !== selection || this.#countedArrangement !== this.#arrangement) {
       this.#countedSelection = selection;
       this.#countedArrangement = this.#arrangement;
@@ -2104,14 +2083,17 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     const id = groupId(path);
     let count = counts.get(id);
     if (!count) {
-      count = { selected: 0, seen: 0 };
+      count = { selected: 0, seen: 0, unsure: 0 };
       for (const list of this.#revision.lists.values()) {
         if (!list.leaf || !isPrefix(path, list.parent)) continue;
+        const within = this.#within(selection, list);
         for (const block of list.blocks.values()) {
           if (block.state !== "loaded") continue;
           for (let row = 0; row < block.data!.length; row++) {
             count.seen++;
-            if (rowSelected(selection, this.#sets, this.schema, block, row)) count.selected++;
+            const selected = rowSelected(selection, this.#sets, this.schema, block, row, within);
+            if (selected) count.selected++;
+            else if (selected === null) count.unsure++;
           }
         }
       }
@@ -2177,7 +2159,6 @@ export function createRemoteGridModel<S extends Schema>(
   return new RemoteGridModel(options);
 }
 
-/** Row `row`'s value of `field` in a window: a label, a number, or a time; null where missing. */
 /** The fields columns' texts and links read besides their own. */
 function readsOf(contents: ReadonlyMap<string, ColumnContent>): string[] {
   return [...contents.values()].flatMap((content) => content.reads ?? []);
@@ -2207,163 +2188,32 @@ function bindCells(
   return bindings;
 }
 
-/**
- * What writes and reads the totals `totals` as the source answered them
- * (`fields`), for a remote grid's totals row and its exports.
- */
-export function totalsOf(
-  totals: readonly GridAggregate[],
-  fields: Fields | null | undefined,
-  schema: GridSchema,
-  settings: FormatSettings,
-): Pick<TotalsSource, "writer" | "read"> {
-  return {
-    writer: (column) => {
-      const aggregate = totals.find(({ as }) => as === column.content.aggregate);
-      if (!aggregate) return null;
-      const { op, field } = aggregate;
-      const kind = aggregateKind(aggregate, schema.fields as Record<string, string>);
-      return aggregateWriter(column, op, field, kind, settings);
-    },
-    read: ({ content }) => {
-      const name = content.aggregate!;
-      const value = windowValue(fields!, name, 0) as number | null;
-      const kind = fields!.kind(name) as "number" | "time";
-      return missingValue(kind, value)
-        ? { state: "missing", value: null, kind }
-        : { state: "value", value, kind };
-    },
-  };
-}
-
 /** Refuses displays that cannot write the keys of `query`'s groups, as group rows will. */
-function checkGroupKeys(query: GridQuery, settings: FormatSettings, schema: GridSchema): void {
+function checkGroupKeys(
+  query: GridRecordQuery,
+  settings: FormatSettings,
+  schema: GridSchema,
+): void {
   const kinds = schema.fields as Record<string, "number" | "time" | "category">;
   for (const level of groupLevels(query.group?.by ?? [], query))
     keyWriter(level, kinds[level.field]!, settings);
 }
 
-/**
- * The fields of a list's windows and their kinds: of rows, `fields`; of
- * groups at `depth`, their grouping fields down to it and the query's
- * aggregates.
- */
-export function windowKinds(
-  leaf: boolean,
-  depth: number,
-  fields: readonly string[],
-  query: GridQuery,
-  schema: GridSchema,
-): Record<string, string> {
-  const kinds = schema.fields as Record<string, string>;
-  // Without a prototype: a field may be named "__proto__".
-  const of: Record<string, string> = Object.create(null);
-  if (leaf) {
-    for (const field of fields) of[field] = kinds[field]!;
-    return of;
-  }
-  const group = query.group!;
-  for (const by of group.by.slice(0, depth + 1)) of[groupField(by)] = kinds[groupField(by)]!;
-  for (const aggregate of group.aggregate) of[aggregate.as] = aggregateKind(aggregate, kinds);
-  return of;
-}
-
-/**
- * What each of `columns` (the shown ones by default) says on a group's
- * header of `query`, as a local grid's groups do: the first shown column
- * names the group and counts its rows.
- */
-export function groupTexts(
-  layout: readonly PlacedColumn[],
-  query: GridQuery,
-  settings: FormatSettings,
-  schema: GridSchema,
-  columns = layout,
-): ((data: RowsWindow, row: number, parent: GroupKey) => string)[] {
-  const group = query.group!;
-  const levels = groupLevels(group.by, query);
-  const by = levels.map(({ field }) => field);
-  const fields = schema.fields as Record<string, "number" | "time" | "category">;
-  const formats = levels.map((level) =>
-    keyWriter(
-      level,
-      fields[level.field]!,
-      settings,
-      layout.find((column) => column.field === level.field)?.content,
-    ),
-  );
-  const count = numberFormatter({ maximumFractionDigits: 0 }, settings.locale);
-  const value = (
-    data: RowsWindow,
-    row: number,
-    parent: GroupKey,
-    k: number,
-    format = formats[k]!,
-  ) => format(k < parent.length ? parent[k]! : valueAt(data, by[parent.length]!, row));
-  return columns.map((column): ((data: RowsWindow, row: number, parent: GroupKey) => string) => {
-    if (column.id === layout[0]?.id)
-      return (data, row, parent) =>
-        `${value(data, row, parent, parent.length)} (${count((data as RowsWindow & { kind: "groups" }).rowCounts[row]!)})`;
-    const k = column.field === null ? -1 : by.indexOf(column.field);
-    // A column of the grouped field writes its key as it writes the field.
-    const level = levels[k];
-    const own =
-      level?.kind === "values"
-        ? column.content.key
-        : level && keyWriter(level, fields[level.field]!, settings, column.content);
-    if (k >= 0)
-      return (data, row, parent) => (k <= parent.length ? value(data, row, parent, k, own) : "");
-    const aggregate = group.aggregate.find(({ as }) => as === column.content.aggregate);
-    if (!aggregate) return () => "";
-    const { op, field } = aggregate;
-    const format = aggregateWriter(column, op, field, aggregateKind(aggregate, fields), settings);
-    return (data, row) => format((data.columns[aggregate.as] as Float64Array)[row]!);
-  });
-}
-
-/**
- * What a group's row of a window holds in `column` (`label`: the first
- * shown, which names the group): a key's value, an aggregate, or nothing.
- */
-export function groupCell(
-  column: PlacedColumn,
-  data: RowsWindow,
-  fields: Fields,
-  row: number,
-  parent: GroupKey,
-  by: readonly string[],
-  schema: GridSchema,
-  label: boolean,
-): { value: number | string | null | undefined; kind: GridCellRead["kind"] } {
-  const depth = parent.length;
-  const k = label ? depth : column.field === null ? -1 : by.indexOf(column.field);
-  if (k >= 0 && k <= depth)
-    return {
-      value: k < depth ? parent[k]! : valueAt(data, by[depth]!, row),
-      kind: (schema.fields as Record<string, string>)[by[k]!] as "number" | "time" | "category",
-    };
-  const name = column.content.aggregate;
-  const kind = name !== undefined && fields.has(name) ? fields.kind(name) : null;
-  return kind === null || kind === "geometry"
-    ? { value: undefined, kind: null }
-    : { value: windowValue(fields, name!, row), kind };
-}
-
-export function windowValue(fields: Fields, field: string, row: number): number | string | null {
-  if (fields.kind(field) === "category") {
-    const { codes, dictionary } = fields.categories(field);
-    const code = codes[row]!;
-    return code < 0 ? null : dictionary[code]!;
-  }
-  const value = fields.numbers(field)[row]!;
-  return Number.isNaN(value) ? null : value;
-}
-
 const followers = new FinalizationRegistry<() => void>((stop) => stop());
 
-/** A query's aggregates named as looks read them. */
+/**
+ * Aggregates as looks read them; those a source computes by name are in
+ * no field's units, which looks treat as any field of the rows.
+ */
 function named(aggregates: readonly GridAggregate[]): NamedAggregate[] {
-  return aggregates.map(({ op, field, as }) => ({ name: as, op, field }));
+  return aggregates.flatMap(({ op, field, as }) =>
+    op === undefined ? [] : [{ name: as!, op, field }],
+  );
+}
+
+/** An aggregate as messages write it: `sum(v)`, or a named one's name. */
+function described({ op, field, aggregate }: GridAggregate): string {
+  return op === undefined ? `"${aggregate}"` : `${op}(${field ?? ""})`;
 }
 
 /** Whether two checked lists of totals ask the same of the source. */
@@ -2373,19 +2223,14 @@ function sameTotals(
 ): boolean {
   if (a === b) return true;
   if (!a || !b || a.length !== b.length) return false;
-  return a.every(
-    (one, k) => one.as === b[k]!.as && one.op === b[k]!.op && one.field === b[k]!.field,
-  );
+  return a.every((one, k) => aggregateAs(one) === aggregateAs(b[k]!) && sameAggregate(one, b[k]!));
 }
 
-/** A failure as a `GridSourceError`: the source's own, or "unavailable". */
-function sourceError(error: unknown): GridSourceError {
-  return error instanceof GridSourceError
-    ? error
-    : new GridSourceError(
-        "unavailable",
-        error instanceof Error ? error.message : `The source failed: ${String(error)}`,
-      );
+/** A group's records loaded: selected, and those only the source can say of. */
+interface Loaded {
+  selected: number;
+  seen: number;
+  unsure: number;
 }
 
 /** The totals asked of the source for a revision's snapshot, and its answer's fields once loaded. */

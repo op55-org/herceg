@@ -8,7 +8,8 @@ import { category, time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { compileFields } from "../../src/fields.ts";
 import { memorySource } from "../../src/grid/memory.ts";
-import { type GridQuery, validateGridQuery } from "../../src/grid/query.ts";
+import { validateGridQuery } from "../../src/grid/pivot-query.ts";
+import type { GridRecordQuery } from "../../src/grid/query.ts";
 import { createRemoteGridModel, type RemoteGridModelOptions } from "../../src/grid/remote.ts";
 import { remoteSelectionStore } from "../../src/grid/remote-selection.ts";
 import {
@@ -37,7 +38,7 @@ const signal = new AbortController().signal;
 const ask = (source: GridSource, query: object, parent: GroupPath = [], fields: string[] = []) =>
   source.rows(
     {
-      query: { version: 1, source: source.schema.source, ...query } as GridQuery,
+      query: { version: 1, source: source.schema.source, ...query } as GridRecordQuery,
       revision: 1,
       schemaVersion: source.schema.version,
       snapshot: null,
@@ -329,7 +330,7 @@ describe("the reference source's buckets and bins", () => {
       source: "memory",
       timeZone: "America/New_York",
       group: { by: [{ field: "placed", unit: "month" }, "region"], aggregate: [] },
-    } as GridQuery;
+    } as GridRecordQuery;
     await expect(ask(source, query, [at("2025-03-01T00:00Z")])).rejects.toMatchObject({
       code: "invalid-query",
       message: expect.stringMatching(/starts none of the groups of "placed"/),
@@ -354,7 +355,7 @@ describe("the reference source's buckets and bins", () => {
       version: 1,
       source: "memory",
       group: { by: [{ field: "placed", unit: "month" }], aggregate: [{ op: "count", as: "n" }] },
-    } as GridQuery;
+    } as GridRecordQuery;
     const first = await ask(source, query);
     const totals = await source.totals(
       {

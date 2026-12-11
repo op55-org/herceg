@@ -12,16 +12,22 @@ import type { Schema } from "../data/table.ts";
 import type { FormatSettings, PlacedColumn } from "./columns.ts";
 import { GridExportError, rawCell, summariesOf, totalsCells } from "./export-read.ts";
 import type { ReadRequest, RowsRead } from "./export-rows.ts";
-import { type GridAggregate, type GridQuery, type GridSchema, groupField } from "./query.ts";
+import {
+  aggregateAs,
+  aggregateKind,
+  type GridAggregate,
+  type GridRecordQuery,
+  type GridSchema,
+  groupField,
+} from "./query.ts";
+import { later, ownColumns } from "./remote-requests.ts";
 import {
   groupCell,
   groupTexts,
   totalsOf as remoteTotals,
   windowKinds,
   windowValue,
-} from "./remote.ts";
-import { aggregateKind } from "./remote-list.ts";
-import { later, ownColumns } from "./remote-requests.ts";
+} from "./remote-windows.ts";
 import {
   checkTotals,
   checkWindow,
@@ -40,7 +46,7 @@ import {
 export interface RemoteRead extends Omit<ReadRequest, "totals"> {
   readonly source: GridSource<Schema>;
   readonly schema: GridSchema<Schema>;
-  readonly query: GridQuery;
+  readonly query: GridRecordQuery;
   readonly revision: number;
   /** The grid's snapshot, which the model keeps until `release`; null for one the export starts. */
   readonly snapshot: string | null;
@@ -195,8 +201,9 @@ export function readRemote(read: RemoteRead): RowsRead {
         snapshot = started;
         own = true;
       }
-      checkWindow(data, request, list.leaf ? "rows" : "groups", kinds, {
+      const { checked } = checkWindow(data, request, list.leaf ? "rows" : "groups", kinds, {
         key: list.leaf ? schema.key : null,
+        infinities: schema.infinities,
       });
       if (started !== null) askTotals();
       // One list's answers agree: one total, which no answer holds rows past.
@@ -213,7 +220,7 @@ export function readRemote(read: RemoteRead): RowsRead {
         );
       list.total = total;
       // Its own arrays: a window viewing a source's larger buffers would keep them.
-      const owned = ownColumns(data, kinds);
+      const owned = ownColumns(checked, kinds);
       return { index, data: owned, fields: windowFields(kinds, owned.columns) };
     });
     promise.catch(() => {});
@@ -245,11 +252,9 @@ export function readRemote(read: RemoteRead): RowsRead {
       aggregate,
     };
     const kinds: Record<string, string> = Object.create(null);
-    for (const one of aggregate)
-      kinds[one.as] = aggregateKind(one, schema.fields as Record<string, string>);
+    for (const one of aggregate) kinds[aggregateAs(one)] = aggregateKind(one, schema);
     totalsRead = send(() => source.totals!(request, controller.signal)).then((answer) => {
-      checkTotals(answer, request);
-      totals = totalsOf(windowFields(kinds, answer.columns));
+      totals = totalsOf(windowFields(kinds, checkTotals(answer, request, schema).columns));
     });
     totalsRead.catch(() => {});
   }

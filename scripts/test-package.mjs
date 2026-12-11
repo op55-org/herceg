@@ -20,7 +20,12 @@ const publicAPIs = {
   "herceg/grid": ["createGrid"],
   "herceg/grid/model": ["createGridModel"],
   "herceg/grid/pivot": ["createPivotGrid"],
-  "herceg/grid/remote": ["createRemoteGrid", "createRemoteGridModel"],
+  "herceg/grid/remote": [
+    "createRemoteGrid",
+    "createRemoteGridModel",
+    "createRemotePivotGrid",
+    "createRemotePivotModel",
+  ],
   "herceg/grid/memory": ["memorySource"],
   "herceg/grid/conformance": ["checkGridSource", "GRID_SOURCE_FIXTURES"],
   "herceg/pivot": ["pivotRows"],
@@ -246,6 +251,21 @@ for (const bytes of [
   specToPDF({ spec, buffers: [] }, { pageSize: "Letter" }),
   specToPDF([spec, { spec, buffers: [] }]),
 ]) assert(new TextDecoder().decode(bytes).startsWith("%PDF-1.4"), "PDF output");
+// A remote pivot, exported whole from the reference source.
+const { memorySource } = await import("herceg/grid/memory");
+const { createRemotePivotModel, exportGrid } = await import("herceg/grid/remote");
+const pivot = createRemotePivotModel({
+  source: memorySource(table({ id: [1, 2, 3], region: ["N", "S", "N"], amount: [10, 20, 30] }), {
+    key: "id",
+  }),
+  query: { pivot: { by: ["region"], across: "region", aggregate: [{ op: "sum", field: "amount", as: "sales" }] } },
+});
+assert.equal(
+  await (await exportGrid(pivot, { values: "raw" })).text(),
+  "region,N,S\\r\\nN,40,\\r\\nS,,20\\r\\n",
+  "remote pivot export",
+);
+pivot.dispose();
 `,
     );
     run(process.execPath, ["smoke.mjs"], { cwd: consumer });

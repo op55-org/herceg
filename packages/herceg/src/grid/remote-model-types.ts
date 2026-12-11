@@ -3,7 +3,14 @@ import type { NumericField, Schema } from "../data/table.ts";
 import type { GridRef, GridSettings } from "./base.ts";
 import type { GridColumn } from "./columns.ts";
 import type { CellEncodings } from "./looks.ts";
-import type { GridAggregate, GridQuery, GridQueryOf, RowKey } from "./query.ts";
+import type {
+  GridAggregate,
+  GridPivotQuery,
+  GridPivotQueryOf,
+  GridRecordQuery,
+  GridRecordQueryOf,
+  RowKey,
+} from "./query.ts";
 import type { RemoteSelectionStore } from "./remote-selection.ts";
 import type { GridSource } from "./source.ts";
 
@@ -11,8 +18,21 @@ import type { GridSource } from "./source.ts";
  * A query as `setQuery` takes it: its version and source may be left out.
  * @experimental
  */
-export type GridQueryInput<S extends Schema = Schema> = Omit<GridQueryOf<S>, "version" | "source"> &
-  Partial<Pick<GridQuery, "version" | "source">>;
+export type GridQueryInput<S extends Schema = Schema> = Omit<
+  GridRecordQueryOf<S>,
+  "version" | "source"
+> &
+  Partial<Pick<GridRecordQuery, "version" | "source">>;
+
+/**
+ * A pivot query as a pivot grid's `setQuery` takes it: its version and source may be left out.
+ * @experimental
+ */
+export type GridPivotQueryInput<S extends Schema = Schema> = Omit<
+  GridPivotQueryOf<S>,
+  "version" | "source"
+> &
+  Partial<Pick<GridPivotQuery, "version" | "source">>;
 
 /**
  * A remote grid's total: an aggregate of a number or time field, as a query's groups take it.

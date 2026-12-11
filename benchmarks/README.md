@@ -641,9 +641,11 @@ could load for some chart, not what its own chart downloads.
   embedded-font support (font bytes excluded), `herceg-spec-pdf` a portable
   spec with its loader, and `herceg-pdf-document` a two-chart A4 report.
 - `herceg-grid`, `herceg-grid-pivot`, `herceg-grid-remote`, `herceg-pivot`,
-  `herceg-image`, and `herceg-web` measure those subpaths, and
-  `herceg-grid-sparklines` a grid with a sparkline column; the other
-  libraries have no counterparts.
+  `herceg-image`, and `herceg-web` measure those subpaths,
+  `herceg-grid-sparklines` a grid with a sparkline column,
+  `herceg-grid-remote-pivot` a remote pivot over a source of its own, and
+  `herceg-grid-memory` the remote grid with its rows served by
+  `memorySource`; the other libraries have no counterparts.
 - `herceg-web` is a page's script with series and annotation marks;
   `herceg-web-heatmap`, `herceg-web-segment`, and `herceg-web-dashboard`
   (a line, a heatmap, and a pie in panels) add the families of marks and

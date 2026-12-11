@@ -1,0 +1,168 @@
+// How remote grids read the windows a source answers: a group's cells and
+// texts, the kinds of a window's fields, a value, and totals as the source
+// answered them. The record model and its exports read them alike. They
+// live apart from the model so that the export chunk, which pivot apps
+// load too, does not bring the record model with it.
+
+import type { Fields } from "../data/expression.ts";
+import type { GroupKey } from "../data/groups.ts";
+import { missingValue } from "../fields/display.ts";
+import { numberFormatter } from "../format/format.ts";
+import type { GridCellRead, TotalsSource } from "./base.ts";
+import type { FormatSettings, PlacedColumn } from "./columns.ts";
+import { groupLevels } from "./group-keys.ts";
+import { keyWriter } from "./group-labels.ts";
+import { remoteAggregateWriter } from "./named-aggregates.ts";
+import {
+  aggregateAs,
+  aggregateKind,
+  type GridAggregate,
+  type GridRecordQuery,
+  type GridSchema,
+  groupField,
+} from "./query.ts";
+import { type RowsWindow, valueAt } from "./source.ts";
+
+/**
+ * What writes and reads the totals `totals` as the source answered them
+ * (`fields`), for a remote grid's totals row and its exports.
+ */
+export function totalsOf(
+  totals: readonly GridAggregate[],
+  fields: Fields | null | undefined,
+  schema: GridSchema,
+  settings: FormatSettings,
+): Pick<TotalsSource, "writer" | "read"> {
+  return {
+    writer: (column) => {
+      const aggregate = totals.find((one) => aggregateAs(one) === column.content.aggregate);
+      return aggregate ? remoteAggregateWriter(column, aggregate, schema, settings) : null;
+    },
+    read: ({ content }) => {
+      const name = content.aggregate!;
+      const value = windowValue(fields!, name, 0) as number | null;
+      const kind = fields!.kind(name) as "number" | "time";
+      return missingValue(kind, value)
+        ? { state: "missing", value: null, kind }
+        : { state: "value", value, kind };
+    },
+  };
+}
+
+/**
+ * The fields of a list's windows and their kinds: of rows, `fields`; of
+ * groups at `depth`, their grouping fields down to it and the query's
+ * aggregates.
+ */
+export function windowKinds(
+  leaf: boolean,
+  depth: number,
+  fields: readonly string[],
+  query: GridRecordQuery,
+  schema: GridSchema,
+): Record<string, string> {
+  const kinds = schema.fields as Record<string, string>;
+  // Without a prototype: a field may be named "__proto__".
+  const of: Record<string, string> = Object.create(null);
+  if (leaf) {
+    for (const field of fields) of[field] = kinds[field]!;
+    return of;
+  }
+  const group = query.group!;
+  for (const by of group.by.slice(0, depth + 1)) of[groupField(by)] = kinds[groupField(by)]!;
+  for (const aggregate of group.aggregate)
+    of[aggregateAs(aggregate)] = aggregateKind(aggregate, schema);
+  return of;
+}
+
+/**
+ * What each of `columns` (the shown ones by default) says on a group's
+ * header of `query`, as a local grid's groups do: the first shown column
+ * names the group and counts its rows.
+ */
+export function groupTexts(
+  layout: readonly PlacedColumn[],
+  query: GridRecordQuery,
+  settings: FormatSettings,
+  schema: GridSchema,
+  columns = layout,
+): ((data: RowsWindow, row: number, parent: GroupKey) => string)[] {
+  const group = query.group!;
+  const levels = groupLevels(group.by, query);
+  const by = levels.map(({ field }) => field);
+  const fields = schema.fields as Record<string, "number" | "time" | "category">;
+  const formats = levels.map((level) =>
+    keyWriter(
+      level,
+      fields[level.field]!,
+      settings,
+      layout.find((column) => column.field === level.field)?.content,
+    ),
+  );
+  const count = numberFormatter({ maximumFractionDigits: 0 }, settings.locale);
+  const value = (
+    data: RowsWindow,
+    row: number,
+    parent: GroupKey,
+    k: number,
+    format = formats[k]!,
+  ) => format(k < parent.length ? parent[k]! : valueAt(data, by[parent.length]!, row));
+  return columns.map((column): ((data: RowsWindow, row: number, parent: GroupKey) => string) => {
+    if (column.id === layout[0]?.id)
+      return (data, row, parent) =>
+        `${value(data, row, parent, parent.length)} (${count((data as RowsWindow & { kind: "groups" }).rowCounts[row]!)})`;
+    const k = column.field === null ? -1 : by.indexOf(column.field);
+    // A column of the grouped field writes its key as it writes the field.
+    const level = levels[k];
+    const own =
+      level?.kind === "values"
+        ? column.content.key
+        : level && keyWriter(level, fields[level.field]!, settings, column.content);
+    if (k >= 0)
+      return (data, row, parent) => (k <= parent.length ? value(data, row, parent, k, own) : "");
+    const aggregate = group.aggregate.find((one) => aggregateAs(one) === column.content.aggregate);
+    if (!aggregate) return () => "";
+    const format = remoteAggregateWriter(column, aggregate, schema, settings);
+    const as = aggregateAs(aggregate);
+    return (data, row) => format((data.columns[as] as Float64Array)[row]!);
+  });
+}
+
+/**
+ * What a group's row of a window holds in `column` (`label`: the first
+ * shown, which names the group): a key's value, an aggregate, or nothing.
+ */
+export function groupCell(
+  column: PlacedColumn,
+  data: RowsWindow,
+  fields: Fields,
+  row: number,
+  parent: GroupKey,
+  by: readonly string[],
+  schema: GridSchema,
+  label: boolean,
+): { value: number | string | null | undefined; kind: GridCellRead["kind"] } {
+  const depth = parent.length;
+  const k = label ? depth : column.field === null ? -1 : by.indexOf(column.field);
+  if (k >= 0 && k <= depth)
+    return {
+      value: k < depth ? parent[k]! : valueAt(data, by[depth]!, row),
+      kind: (schema.fields as Record<string, string>)[by[k]!] as "number" | "time" | "category",
+    };
+  const name = column.content.aggregate;
+  const kind = name !== undefined && fields.has(name) ? fields.kind(name) : null;
+  return kind === null || kind === "geometry"
+    ? { value: undefined, kind: null }
+    : { value: windowValue(fields, name!, row), kind };
+}
+
+/** Row `row`'s value of `field` in a window: a label, a number, or a time; null where missing. */
+export function windowValue(fields: Fields, field: string, row: number): number | string | null {
+  if (fields.kind(field) === "category") {
+    const { codes, dictionary } = fields.categories(field);
+    const code = codes[row]!;
+    return code < 0 ? null : dictionary[code]!;
+  }
+  const value = fields.numbers(field)[row]!;
+  return Number.isNaN(value) ? null : value;
+}

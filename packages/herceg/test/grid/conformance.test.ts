@@ -7,11 +7,15 @@ import { type Table, table } from "../../src/data/table.ts";
 import {
   type ConformanceDriver,
   checkGridSource,
+  type FixtureAssumptions,
   type FixtureColumn,
   type FixtureValue,
   GRID_SOURCE_FIXTURES,
+  type SourceFixture,
 } from "../../src/grid/conformance.ts";
 import { type MemorySource, memorySource } from "../../src/grid/memory.ts";
+import type { PivotWindow } from "../../src/grid/pivot-source.ts";
+import type { GridSchema } from "../../src/grid/query.ts";
 import type { GridSource, RowsRequest, RowsWindow } from "../../src/grid/source.ts";
 
 function number(value: FixtureValue): number {
@@ -56,10 +60,54 @@ const memory: ConformanceDriver = {
   },
 };
 
+/** Steps that assume what `fails` says a source does not declare. */
+function assuming(fails: (assumes: FixtureAssumptions) => boolean): number {
+  return GRID_SOURCE_FIXTURES.flatMap(({ steps }) => steps).filter(
+    (step) => "assumes" in step && step.assumes !== undefined && fails(step.assumes),
+  ).length;
+}
+
+/**
+ * The in-memory source declaring `declared`, its rows requests changed by
+ * `change`, and with `finite`, its fixtures' infinities stored as missing.
+ */
+function declaring(
+  declared: Partial<GridSchema>,
+  {
+    change,
+    finite = false,
+  }: { change?: (request: RowsRequest) => RowsRequest; finite?: boolean } = {},
+): ConformanceDriver {
+  return {
+    ...memory,
+    async install(fixture) {
+      const columns = Object.fromEntries(
+        Object.entries(fixture.columns).map(([name, column]) => [
+          name,
+          finite
+            ? { ...column, values: column.values.map((v) => (typeof v === "object" ? null : v)) }
+            : column,
+        ]),
+      );
+      const source = (await memory.install({ ...fixture, columns })) as MemorySource;
+      const wrapper: GridSource = {
+        schema: { ...source.schema, ...declared },
+        rows: (request, signal) => source.rows(change ? change(request) : request, signal),
+        totals: (request, signal) => source.totals(request, signal),
+        pivot: (request, signal) => source.pivot(request, signal),
+        release: (snapshot) => source.release(snapshot),
+      };
+      tables.set(wrapper, tables.get(source)!);
+      return wrapper;
+    },
+    remove: () => {},
+  };
+}
+
 describe("grid source conformance", () => {
   it("covers each topic", () => {
     expect(new Set(GRID_SOURCE_FIXTURES.map(({ topic }) => topic))).toEqual(
-      new Set(["missing", "strings", "time", "groups", "pagination"]),
+      new Set(["missing", "strings", "time", "groups", "pagination", "pivots"]),
     );
   });
 
@@ -68,6 +116,178 @@ describe("grid source conformance", () => {
     expect(report.failures).toEqual([]);
     expect(report.checked).toBeGreaterThan(30);
     expect(report.skipped).toBe(0);
+    // Only the steps for sources without infinities do not apply.
+    expect(report.notApplicable).toBe(assuming(({ infinities }) => infinities === false));
+    expect(report.notApplicable).toBeGreaterThan(0);
+  });
+
+  it("holds a source with its own text order and equality to consistency instead", async () => {
+    const own = { textOrder: "source", textEquality: "source" } as const;
+    const report = await checkGridSource(declaring(own));
+    expect(report.failures).toEqual([]);
+    expect(report.notApplicable).toBe(
+      assuming(
+        (a) => a.textOrder === "utf16" || a.textEquality === "identical" || a.infinities === false,
+      ),
+    );
+    // `==` finding labels its groups keep apart (a case-insensitive filter over identical groups).
+    const loose = (request: RowsRequest): RowsRequest => {
+      const filter = request.query.filter;
+      return Array.isArray(filter) && filter[0] === "==" && typeof filter[2] === "string"
+        ? {
+            ...request,
+            query: {
+              ...request.query,
+              filter: ["in", filter[1], filter[2], filter[2].toUpperCase()] as never,
+            },
+          }
+        : request;
+    };
+    for (const declared of [own, {}])
+      expect(
+        (await checkGridSource(declaring(declared, { change: loose }))).failures.map(
+          ({ problem }) => problem,
+        ),
+      ).toContain('== "b" finds [1,2], where its group has [1]');
+    // Ties reversed when sorting descending: a label in two places, or runs
+    // that are not the groups.
+    const ties: SourceFixture = {
+      name: "ties",
+      topic: "strings",
+      description: "Two rows of one label.",
+      key: "id",
+      columns: {
+        id: { kind: "number", values: [1, 2, 3, 4] },
+        s: { kind: "category", values: ["a", "b", "a", null] },
+      },
+      steps: [{ labels: "s" }],
+    };
+    const reversed = (request: RowsRequest): RowsRequest =>
+      request.query.sort?.[0]?.order === "descending"
+        ? {
+            ...request,
+            query: {
+              ...request.query,
+              sort: [...request.query.sort, { field: "id", order: "descending" }],
+            },
+          }
+        : request;
+    const problems = async (declared: Partial<GridSchema>) =>
+      (await checkGridSource(declaring(declared, { change: reversed }), [ties])).failures.map(
+        ({ problem }) => problem,
+      );
+    expect(await problems({})).toEqual(['sorted by "s", "a" is in two places']);
+    expect(await problems(own)).toEqual([
+      'grouped by "s", the groups count [2,1,1] rows, where the sorted runs of labels the source finds equal have [1,1,1,1]',
+    ]);
+  });
+
+  it("takes ties by key in a source's own order of keys that are labels", async () => {
+    const keyed: SourceFixture = {
+      name: "label keys",
+      topic: "strings",
+      description: "Two rows of one label, keyed by labels.",
+      key: "id",
+      columns: {
+        id: { kind: "category", values: ["a", "b"] },
+        s: { kind: "category", values: ["x", "x"] },
+      },
+      steps: [{ labels: "s" }],
+    };
+    // The source orders its keys backwards: "b" before "a", in ties and unsorted too.
+    const backwards = (request: RowsRequest): RowsRequest => {
+      if (request.query.group) return request;
+      const sort = request.query.sort ?? [];
+      const byKey = sort.some(({ field }) => field === "id");
+      return {
+        ...request,
+        query: {
+          ...request.query,
+          sort: byKey
+            ? sort.map((one) =>
+                one.field === "id"
+                  ? { ...one, order: one.order === "descending" ? "ascending" : "descending" }
+                  : one,
+              )
+            : [...sort, { field: "id", order: "descending" }],
+        },
+      };
+    };
+    const problems = async (declared: Partial<GridSchema>) =>
+      (await checkGridSource(declaring(declared, { change: backwards }), [keyed])).failures.map(
+        ({ problem }) => problem,
+      );
+    expect(await problems({ textOrder: "source" })).toEqual([]);
+    expect(await problems({})).toEqual([
+      'sorted by "s", descending is not ascending reversed, ties by key both ways (at rows ["b","a"])',
+    ]);
+  });
+
+  it("holds a source with its own order to every key when it sorts by key", async () => {
+    const keyed: SourceFixture = {
+      name: "label keys",
+      topic: "strings",
+      description: "Two rows of distinct labels, keyed by labels.",
+      key: "id",
+      columns: {
+        id: { kind: "category", values: ["a", "b"] },
+        s: { kind: "category", values: ["x", "y"] },
+      },
+      steps: [{ labels: "s" }],
+    };
+    // A keyless source that answers its sort by key with the first record twice.
+    const driver: ConformanceDriver = {
+      ...memory,
+      async install(fixture) {
+        const source = (await memory.install(fixture)) as MemorySource;
+        const wrapper: GridSource = {
+          schema: { ...source.schema, key: null, textOrder: "source" },
+          rows: async (request, signal) => {
+            const answer = await source.rows(request, signal);
+            const sort = request.query.sort ?? [];
+            if (sort.length !== 1 || sort[0]!.field !== "id") return answer;
+            const id = answer.columns.id as { codes: Int32Array; dictionary: readonly string[] };
+            const codes = id.codes.slice();
+            codes.fill(codes[0]!);
+            return { ...answer, columns: { ...answer.columns, id: { ...id, codes } } };
+          },
+          totals: (request, signal) => source.totals(request, signal),
+          pivot: (request, signal) => source.pivot(request, signal),
+          release: (snapshot) => source.release(snapshot),
+        };
+        tables.set(wrapper, tables.get(source)!);
+        return wrapper;
+      },
+      remove: () => {},
+    };
+    const report = await checkGridSource(driver, [keyed]);
+    expect(report.failures.map(({ problem }) => problem)).toEqual([
+      'sorted by "id", the rows are ["a","a"], where the fixture has ["a","b"]',
+    ]);
+  });
+
+  it("holds a source with its own order to every record of the fixture", async () => {
+    const own = { textOrder: "source", textEquality: "source" } as const;
+    // Sorted, the source answers no records, and grouped, no groups: consistent, but nothing.
+    const none = (request: RowsRequest): RowsRequest =>
+      request.query.sort || request.query.group
+        ? { ...request, query: { ...request.query, filter: ["==", ["field", "id"], -1] } }
+        : request;
+    const report = await checkGridSource(declaring(own, { change: none }), [
+      GRID_SOURCE_FIXTURES.find(({ name }) => name === "string order")!,
+    ]);
+    expect(report.failures.map(({ problem }) => problem)).toContain(
+      'sorted by "s", the rows are [] with their labels, where the fixture has [1,2,3,4,5,6,7,8,9,10,11,12]',
+    );
+  });
+
+  it("reads infinities as missing of a source that holds none", async () => {
+    const finite = await checkGridSource(declaring({ infinities: false }, { finite: true }));
+    expect(finite.failures).toEqual([]);
+    expect(finite.notApplicable).toBe(assuming(({ infinities }) => infinities === true));
+    // A source that says it holds none, but orders and counts them.
+    const holding = await checkGridSource(declaring({ infinities: false }));
+    expect(holding.failures.map(({ fixture }) => fixture)).toContain("missing values and NaN");
   });
 
   it("releases every snapshot it starts", async () => {
@@ -81,6 +301,11 @@ describe("grid source conformance", () => {
           schema: source.schema,
           rows: async (request, signal) => {
             const answer = await source.rows(request, signal);
+            if (request.snapshot === null) started.push(answer.snapshot);
+            return answer;
+          },
+          pivot: async (request, signal) => {
+            const answer = await source.pivot(request, signal);
             if (request.snapshot === null) started.push(answer.snapshot);
             return answer;
           },
@@ -140,9 +365,9 @@ describe("grid source conformance", () => {
     const shifted = wrapped((window) => ({ ...window, offset: window.offset + 1 }));
     const shiftedReport = await checkGridSource(shifted);
     expect(shiftedReport.failures.every(({ problem }) => /another place/.test(problem))).toBe(true);
-    // Every step it answers fails; those it refuses pass.
+    // Every step it answers fails; those it refuses pass (pivots are skipped).
     const refusals = GRID_SOURCE_FIXTURES.flatMap(({ steps }) => steps).filter(
-      (step) => "expect" in step && "error" in step.expect,
+      (step) => "expect" in step && "error" in step.expect && !("pivot" in step.query),
     ).length;
     expect(shiftedReport.failures.length).toBe(shiftedReport.checked - refusals);
     const truncated = wrapped((window) => ({
@@ -183,8 +408,12 @@ describe("grid source conformance", () => {
   });
 
   it("checks totals where a source answers them, and skips them where it does not", async () => {
+    // Those that apply to a source with infinities.
     const totalsSteps = GRID_SOURCE_FIXTURES.flatMap(({ steps }) =>
-      steps.filter((step) => "totals" in step),
+      steps.filter((step) => "totals" in step && step.assumes?.infinities !== false),
+    ).length;
+    const pivotSteps = GRID_SOURCE_FIXTURES.flatMap(({ steps }) =>
+      steps.filter((step) => "query" in step && "pivot" in step.query),
     ).length;
     expect(totalsSteps).toBeGreaterThanOrEqual(4);
     // Without the method: skipped.
@@ -203,7 +432,7 @@ describe("grid source conformance", () => {
     };
     const skipping = await checkGridSource(rowsOnly);
     expect(skipping.failures).toEqual([]);
-    expect(skipping.skipped).toBe(totalsSteps);
+    expect(skipping.skipped).toBe(totalsSteps + pivotSteps);
     // Infinities summed, and an answer of another snapshot: caught.
     const wrong = (
       change: (columns: Record<string, Float64Array>) => object,
@@ -245,5 +474,106 @@ describe("grid source conformance", () => {
     expect(
       elsewhere.failures.filter(({ problem }) => /another snapshot/.test(problem)),
     ).toHaveLength(totalsSteps - 1);
+  });
+
+  it("checks pivots: their values, order, totals, and keys across", async () => {
+    const pivotSteps = GRID_SOURCE_FIXTURES.flatMap(({ steps }) =>
+      steps.filter((step) => "query" in step && "pivot" in step.query),
+    ).length;
+    expect(pivotSteps).toBeGreaterThanOrEqual(20);
+    const wrong = (change: (window: PivotWindow) => PivotWindow): ConformanceDriver => ({
+      ...memory,
+      async install(fixture) {
+        const source = (await memory.install(fixture)) as MemorySource;
+        const wrapper: GridSource = {
+          schema: source.schema,
+          rows: (request, signal) => source.rows(request, signal),
+          pivot: async (request, signal) => change(await source.pivot(request, signal)),
+        };
+        tables.set(wrapper, tables.get(source)!);
+        return wrapper;
+      },
+      remove: () => {},
+    });
+    const failed = async (change: (window: PivotWindow) => PivotWindow, problem: RegExp) =>
+      (await checkGridSource(wrong(change))).failures.some((failure) =>
+        problem.test(failure.problem),
+      );
+    // Absent cells answered as observed ones, rows reversed, a key across
+    // dropped without saying so, and totals not asked for.
+    expect(
+      await failed(
+        (window) => ({
+          ...window,
+          rows: window.rows.map((row) => ({
+            ...row,
+            cells: row.cells.map((cell) => cell ?? row.cells.find(Boolean) ?? null),
+          })),
+        }),
+        /expected/,
+      ),
+    ).toBe(true);
+    expect(
+      await failed((window) => ({ ...window, rows: [...window.rows].reverse() }), /expected/),
+    ).toBe(true);
+    expect(
+      await failed(
+        (window) =>
+          window.across.length > 1
+            ? {
+                ...window,
+                across: window.across.slice(1),
+                rows: window.rows.map((row) => ({ ...row, cells: row.cells.slice(1) })),
+                ...(window.columnTotals && { columnTotals: window.columnTotals.slice(1) }),
+              }
+            : window,
+        /expected|keys across/,
+      ),
+    ).toBe(true);
+    expect(
+      await failed(
+        (window) => ({ ...window, grandTotal: window.grandTotal ?? [0] }),
+        /did not ask for/,
+      ),
+    ).toBe(true);
+    // A count of keys across that disagrees with the fixture's.
+    expect(
+      await failed(
+        (window) => ({ ...window, acrossCount: (window.acrossCount ?? 0) + 1 }),
+        /counts|keys across/,
+      ),
+    ).toBe(true);
+  });
+
+  it("checks a source's named aggregates for their shape", async () => {
+    // Rows held, as each group, cell, and total counts them.
+    const named = (reduce: (rows: Uint32Array) => number): ConformanceDriver => ({
+      ...memory,
+      install(fixture) {
+        const data = (memory.install(fixture) as MemorySource).table;
+        const source = memorySource(data, {
+          key: fixture.key,
+          name: "fixture",
+          aggregates: [{ name: "held", kind: "number", reduce }],
+        });
+        tables.set(source, data);
+        return source;
+      },
+    });
+    const report = await checkGridSource(named((rows) => rows.length));
+    expect(report.failures).toEqual([]);
+    const plain = await checkGridSource(memory);
+    // A group query, totals, and a pivot, for each fixture that has them.
+    expect(report.checked - plain.checked).toBeGreaterThanOrEqual(12);
+    // Answers that change when asked again, and counts that are not numbers.
+    let calls = 0;
+    const changing = await checkGridSource(named((rows) => rows.length + calls++));
+    expect(
+      changing.failures.some(({ problem }) =>
+        /held.*another answer when asked again/.test(problem),
+      ),
+    ).toBe(true);
+    const infinite = await checkGridSource(named(() => Number.POSITIVE_INFINITY));
+    expect(infinite.failures).toEqual([]);
   });
 });

@@ -4,12 +4,28 @@ import { expectTypeOf } from "vitest";
 import { category, time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { createRemoteGrid } from "../../src/dom/grid-remote.ts";
+import { createRemotePivotGrid } from "../../src/dom/grid-remote-pivot.ts";
 import { exportGrid } from "../../src/grid/export.ts";
 import { memorySource } from "../../src/grid/memory.ts";
-import type { GridAggregate, GridGroupBy } from "../../src/grid/query.ts";
+import { validateGridQuery } from "../../src/grid/pivot-query.ts";
+import type {
+  GridAggregate,
+  GridGroupBy,
+  GridQueryOf,
+  GridRecordQuery,
+} from "../../src/grid/query.ts";
 import { createRemoteGridModel, type RemoteGridModel } from "../../src/grid/remote.ts";
+import { createRemotePivotModel, type RemotePivotModel } from "../../src/grid/remote-pivot.ts";
 import type { RemoteSelection } from "../../src/grid/remote-selection.ts";
-import type { RemoteTotal, TotalsAnswer, TotalsRequest } from "../../src/grid-remote.ts";
+import type { RowsRequest } from "../../src/grid/source.ts";
+import type {
+  GridPivotQuery,
+  PivotRequest,
+  PivotWindow,
+  RemoteTotal,
+  TotalsAnswer,
+  TotalsRequest,
+} from "../../src/grid-remote.ts";
 
 const requests = table({
   id: new Float64Array(3),
@@ -155,4 +171,167 @@ void only;
   // @ts-expect-error a unit or a bin, not both
   const both: GridGroupBy = { field: "at", unit: "day", bin: { step: 1 } };
   void both;
+}
+
+// Remote pivots: keys down and across of the source's fields, aggregates of
+// its number and time fields or by the names it declares.
+{
+  type Requests = { id: "number"; at: "time"; host: "category" };
+  const pivot = createRemotePivotModel({
+    source,
+    query: {
+      timeZone: "UTC",
+      pivot: {
+        by: ["host"],
+        across: { field: "at", unit: "month" },
+        aggregate: [
+          { op: "count", as: "n" },
+          { op: "max", field: "at", as: "latest" },
+        ],
+        totals: { columns: true },
+        acrossOrder: "descending",
+        maxKeys: 12,
+        sort: [{ total: "n", order: "descending" }, { field: "host" }],
+      },
+    },
+    rowColumns: { host: { title: "Host" } },
+    aggregates: { latest: { format: { dateStyle: "medium" } } },
+    limits: { generatedColumns: 2048 },
+  });
+  expectTypeOf(pivot).toEqualTypeOf<RemotePivotModel<Requests>>();
+  expectTypeOf(pivot.query.pivot.by).toEqualTypeOf<
+    GridPivotQuery<"id" | "at" | "host", "at", "id", "id" | "at">["pivot"]["by"]
+  >();
+  expectTypeOf(pivot.notice).toEqualTypeOf<string | null>();
+  expectTypeOf(pivot.status.truncated).toEqualTypeOf<boolean | null>();
+  expectTypeOf(exportGrid(pivot)).toEqualTypeOf<Promise<Blob>>();
+  const pivotGrid = createRemotePivotGrid(document.body, { model: pivot, ariaLabel: "Hosts" });
+  expectTypeOf(pivotGrid.model).toEqualTypeOf(pivot);
+  pivotGrid.on("select", ({ selection }) => {
+    expectTypeOf(selection).toEqualTypeOf<RemoteSelection | null>();
+  });
+  // @ts-expect-error its rows are combinations of keys: no custom renderers
+  createRemotePivotGrid(document.body, { model: pivot, ariaLabel: "Hosts", cells: {} });
+
+  pivot.setQuery({
+    // @ts-expect-error keys down are the source's fields
+    pivot: { by: ["missing"], across: "host", aggregate: [] },
+  });
+  pivot.setQuery({
+    // @ts-expect-error a sum of a category field
+    pivot: { by: ["host"], across: "at", aggregate: [{ op: "sum", field: "host", as: "s" }] },
+  });
+  pivot.setQuery({
+    // @ts-expect-error a calendar unit of a number field across
+    pivot: { by: ["host"], across: { field: "id", unit: "day" }, aggregate: [] },
+  });
+  pivot.setQuery({
+    // @ts-expect-error keys across in one order or the other
+    pivot: { by: ["host"], across: "at", aggregate: [], acrossOrder: "newest" },
+  });
+  pivot.setQuery({
+    pivot: {
+      by: ["host"],
+      across: "at",
+      aggregate: [{ aggregate: "customers" }, { aggregate: "customers", as: "buyers" }],
+      // @ts-expect-error totals are on or off, or the row's and the columns'
+      totals: { rows: true },
+    },
+  });
+  createRemotePivotModel({
+    source,
+    query: { pivot: { by: ["host"], across: "at", aggregate: [] } },
+    // @ts-expect-error rowColumns are of the source's fields
+    rowColumns: { missing: { title: "Missing" } },
+  });
+  createRemotePivotModel({
+    source,
+    // @ts-expect-error a pivot's model takes a pivot
+    query: { group: { by: ["host"], aggregate: [] } },
+  });
+  createRemotePivotModel({
+    source,
+    query: { pivot: { by: ["host"], across: "at", aggregate: [] } },
+    // @ts-expect-error its columns are generated
+    columns: [{ field: "host" }],
+  });
+
+  // A source's pivot hook, typed through the public entry.
+  const answer = async (request: PivotRequest): Promise<PivotWindow> => ({
+    kind: "pivot",
+    revision: request.revision,
+    snapshot: request.snapshot ?? "s1",
+    offset: request.offset,
+    length: 0,
+    total: 0,
+    across: [],
+    truncated: false,
+    rows: [],
+  });
+  void answer;
+}
+
+// The guide's remote pivot ("Remote pivots" in docs/guide/grids.md), over a
+// source whose named aggregate is given in memorySource's call.
+{
+  const orders = table({
+    id: new Float64Array(2),
+    placed: time(new Float64Array(2)),
+    region: category(["N", "S"]),
+    customer: category(["a", "b"]),
+    amount: new Float64Array(2),
+    status: category(["paid", "paid"]),
+  });
+  const named = memorySource(orders, {
+    key: "id",
+    aggregates: [
+      {
+        name: "customers",
+        kind: "number",
+        display: { label: "Customers" },
+        reduce: (rows, t) => {
+          const { codes } = t.categories("customer");
+          return new Set(Array.from(rows, (row) => codes[row])).size;
+        },
+      },
+    ],
+  });
+  const sales = createRemotePivotModel({
+    source: named,
+    query: {
+      timeZone: "America/New_York",
+      filter: ["==", ["field", "status"], "paid"],
+      pivot: {
+        by: ["region"],
+        across: { field: "placed", unit: "month" },
+        aggregate: [{ op: "sum", field: "amount", as: "sales" }, { aggregate: "customers" }],
+        totals: true,
+      },
+    },
+    rowColumns: { region: { title: "Region" } },
+    aggregates: { sales: { title: "Sales", format: { maximumFractionDigits: 0 } } },
+  });
+  createRemotePivotGrid(document.body, { model: sales, ariaLabel: "Monthly sales by region" });
+}
+
+// A query typed as records or as a pivot is checked back typed so; JSON of
+// either kind, as the union.
+{
+  const records: GridRecordQuery = { version: 1, source: "memory", sort: [{ field: "at" }] };
+  const rowsQuery: RowsRequest["query"] = validateGridQuery(records, source.schema);
+  void rowsQuery;
+  const pivoted: GridPivotQuery = {
+    version: 1,
+    source: "memory",
+    pivot: { by: ["host"], across: "at", aggregate: [] },
+  };
+  const pivotQuery: PivotRequest["query"] = validateGridQuery(pivoted, source.schema);
+  void pivotQuery;
+  const parsed: unknown = JSON.parse("{}");
+  expectTypeOf(validateGridQuery(parsed, source.schema)).toEqualTypeOf<
+    GridQueryOf<{ id: "number"; at: "time"; host: "category" }>
+  >();
+  // @ts-expect-error JSON of either kind is not known to be of records
+  const unknownRows: RowsRequest["query"] = validateGridQuery(parsed, source.schema);
+  void unknownRows;
 }

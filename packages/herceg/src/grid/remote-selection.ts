@@ -5,9 +5,16 @@
 // so a server can run them as a query's filter (`selectionCondition`).
 
 import { Expr } from "../data/expr.ts";
-import { compileExpression, type Expression } from "../data/expression.ts";
+import { compileExpression, type Expression, type Operator } from "../data/expression.ts";
 import type { GroupKey } from "../data/groups.ts";
-import { checkJson, type GridQuery, type GridSchema, type RowKey, schemaFields } from "./query.ts";
+import {
+  checkJson,
+  type GridCalendar,
+  type GridGroupBy,
+  type GridSchema,
+  type RowKey,
+  schemaFields,
+} from "./query.ts";
 import { keyOf } from "./remote-list.ts";
 import type { Block, RemoteSelection } from "./remote-types.ts";
 import { groupCondition } from "./source.ts";
@@ -192,28 +199,49 @@ export function selectionSets(
   return sets;
 }
 
+/**
+ * Whether a loaded record is selected: by key, or by the condition, which
+ * `within` answers where the record's place does (the model selected the
+ * rows of its own query, every row or a group's); null where only the
+ * source can say (see `selectionMeets`).
+ */
 export function rowSelected(
   selection: RemoteSelection,
   cache: WeakMap<RemoteSelection, Sets>,
   schema: GridSchema,
   block: Block,
   row: number,
-): boolean {
+  within?: boolean,
+): boolean | null {
   const sets = selectionSets(cache, selection);
   const key = keyOf(block, row, schema.key);
   if (selection.kind === "keys") return key !== null && sets.keys.has(key);
   if (key !== null && sets.except.has(key)) return false;
-  return (key !== null && sets.include.has(key)) || selectionMeets(selection, block, row);
+  if (key !== null && sets.include.has(key)) return true;
+  return within ?? selectionMeets(selection, schema, block, row);
 }
 
-/** Whether a loaded record meets a selection's condition (never for a selection of keys). */
-export function selectionMeets(selection: RemoteSelection, block: Block, row: number): boolean {
+/**
+ * Whether a loaded record meets a selection's condition (never for a
+ * selection of keys): null where only the source can say, as it compares
+ * text its own way (see `conditionBounds`).
+ */
+export function selectionMeets(
+  selection: RemoteSelection,
+  schema: GridSchema,
+  block: Block,
+  row: number,
+): boolean | null {
   if (selection.kind !== "matching") return false;
   if (block.test?.selection !== selection) {
-    let at: (row: number) => boolean;
+    let at: (row: number) => boolean | null;
     try {
-      const test = compileExpression(selection.where, block.fields!);
-      at = (r) => test.at(r) === true;
+      const bounds = conditionBounds(selection.where, schema);
+      const sure = compileExpression(bounds?.[0] ?? selection.where, block.fields!).at;
+      const maybe = bounds && compileExpression(bounds[1], block.fields!).at;
+      at = maybe
+        ? (r) => (sure(r) === true ? true : maybe(r) === true ? null : false)
+        : (r) => sure(r) === true;
     } catch {
       // A condition over fields the grid does not read selects none of its rows.
       at = () => false;
@@ -223,11 +251,83 @@ export function selectionMeets(selection: RemoteSelection, block: Block, row: nu
   return block.test.at(row);
 }
 
-/** The query's filter, constrained to one of its groups when a path is given. */
-export function matchingSelection(query: GridQuery, path: GroupKey | null): RemoteSelection {
+/**
+ * A condition as far as the grid can read it of a source that compares
+ * text its own way (`textOrder` or `textEquality` "source"): the rows the
+ * source's condition surely meets, and those it may, as identical labels
+ * are equal, and neither less nor greater, under any equality or order.
+ * Null where the grid compares as the source does.
+ */
+function conditionBounds(
+  where: Expression,
+  schema: GridSchema,
+): readonly [sure: Expression, maybe: Expression] | null {
+  const ownEquality = schema.textEquality === "source";
+  const ownOrder = ownEquality || schema.textOrder === "source";
+  const text = (e: Expression | undefined): boolean =>
+    typeof e === "string" ||
+    (Array.isArray(e) &&
+      (e[0] === "field"
+        ? schema.fields[e[1] as string] === "category"
+        : e[0] === "if" && (text(e[2]) || text(e[3]))));
+  const bound = (e: Expression): readonly [Expression, Expression] | null => {
+    if (!Array.isArray(e) || e[0] === "field") return null;
+    const [op, ...args] = e as readonly [Operator, ...Expression[]];
+    const parts = args.map(bound);
+    if (op === "and" || op === "or")
+      return parts.some((part) => part !== null)
+        ? [
+            [op, ...parts.map((part, i) => part?.[0] ?? args[i]!)],
+            [op, ...parts.map((part, i) => part?.[1] ?? args[i]!)],
+          ]
+        : null;
+    if (op === "not")
+      return parts[0]
+        ? [
+            ["not", parts[0][1]],
+            ["not", parts[0][0]],
+          ]
+        : null;
+    // A value read from a condition the grid cannot read could be anything.
+    if (parts.some((part) => part !== null)) return [false, true];
+    const [a, b] = args as [Expression, Expression];
+    // Whether a label is missing is the grid's to say, whatever the source's equality.
+    if (op === "in")
+      return ownEquality && text(a) && args.some((arg, i) => i > 0 && arg !== null)
+        ? [e, args.includes(null, 1) ? true : ["not", ["missing", a]]]
+        : null;
+    const ordered = op === "<" || op === "<=" || op === ">" || op === ">=";
+    if (
+      !(ordered || op === "==" || op === "!=") ||
+      a === null ||
+      b === null ||
+      !(text(a) || text(b)) ||
+      !(ordered ? ownOrder : ownEquality)
+    )
+      return null;
+    // Missing values compare false, except as unequal.
+    const present: Expression = ["not", ["or", ["missing", a], ["missing", b]]];
+    if (op === "==") return [e, present];
+    if (op === "!=") return [["not", present], e];
+    return op === "<" || op === ">"
+      ? [false, ["and", present, ["!=", a, b]]]
+      : [["==", a, b], present];
+  };
+  return ownOrder ? bound(where) : null;
+}
+
+/**
+ * The query's filter, constrained when a path is given to the group with
+ * that key path over levels `by`, on the query's calendar.
+ */
+export function matchingSelection(
+  query: GridCalendar & { readonly filter?: Expression | undefined },
+  by: readonly GridGroupBy[],
+  path: GroupKey | null,
+): RemoteSelection {
   const tests: Expression[] = [];
   if (query.filter !== undefined) tests.push(query.filter);
-  if (path) tests.push(groupCondition(query.group!.by, path, query));
+  if (path) tests.push(groupCondition(by, path, query));
   const where: Expression =
     tests.length === 0 ? true : tests.length === 1 ? tests[0]! : ["and", ...tests];
   return { kind: "matching", where, include: [], except: [] };

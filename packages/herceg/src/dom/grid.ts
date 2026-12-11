@@ -228,6 +228,8 @@ interface Row {
   y: number;
   width: number;
   selected: SelectionState | null;
+  /** Whether its selection was written as a group's header's, which its checkbox says. */
+  header: boolean;
   /** What a partly selected row says of its selection (see `selectionNote`). */
   note?: string | undefined;
 }
@@ -250,7 +252,7 @@ export interface GridExtras {
   readonly css?: string;
   /** What makes the grid, in messages ("createRemoteGrid"); refuses `cells` where it says why. */
   readonly maker?: string;
-  readonly refuseCells?: string;
+  readonly refuseCells?: string | undefined;
   /** Called as the grid is destroyed: lets go of what the page may keep of it (listeners). */
   destroy?(): void;
 }
@@ -1021,10 +1023,13 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       this.#placeInTree(row.element, entry, grouped);
       this.#extras.row?.(row.element, entry);
       const selected = model.selectionState(index);
-      if (row.selected !== selected) {
+      // A row loading (a placeholder) and the group it becomes keep one ref, and one element.
+      const header = entry.kind === "group";
+      if (row.selected !== selected || row.header !== header) {
         row.selected = selected;
+        row.header = header;
         // A group's header can be partly selected, which its checkbox says.
-        if (entry.kind === "group") row.element.removeAttribute("aria-selected");
+        if (header) row.element.removeAttribute("aria-selected");
         else row.element.setAttribute("aria-selected", String(selected === "all"));
         row.element.dataset.selection = selected;
       }
@@ -1295,6 +1300,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       y: Number.NaN,
       width: -1,
       selected: null,
+      header: false,
     };
   }
 

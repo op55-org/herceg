@@ -6,7 +6,13 @@
 import type { RowSnapshot, RowView } from "../data/row-view.ts";
 import type { Table } from "../data/table.ts";
 import type { TotalsSource } from "./base.ts";
-import type { FormatSettings, PlacedColumn } from "./columns.ts";
+import type {
+  ColumnContent,
+  FormatSettings,
+  GridColumn,
+  GridColumnLayout,
+  PlacedColumn,
+} from "./columns.ts";
 import type { Projection } from "./grouped.ts";
 import type { GridPivot } from "./model.ts";
 
@@ -16,6 +22,16 @@ export const CONTENTS: unique symbol = Symbol("herceg grid contents");
 export const EXPORT_ROWS: unique symbol = Symbol("herceg grid export");
 /** The selected rows copy writes (see `CopiedRows`). */
 export const COPY_ROWS: unique symbol = Symbol("herceg grid copy");
+/**
+ * Where a model must ask its source what its columns are before an export
+ * can name them (a remote pivot before its first answer): a promise of what
+ * the export reads (`PreparedExport`); null where the model knows them.
+ */
+export const PREPARE_EXPORT: unique symbol = Symbol("herceg grid export preparation");
+
+/** Why copy writes no rows of a pivot, local or remote (selecting one selects its records). */
+export const PIVOT_ROWS =
+  "A pivot's selected rows stand for its records, which it shows only as aggregates; copy a cell, or export the grid";
 
 /** What an export asks a model for. */
 export interface ReadRequest {
@@ -79,3 +95,21 @@ export interface RowsRead {
  * is selected (the focused cell is copied), or why it copies no rows.
  */
 export type CopiedRows = { readonly total: number; next(cells: string[]): boolean } | string | null;
+
+/** What an export reads its columns and rows from: a model, or what one prepared. */
+export interface ExportSource {
+  readonly locale: string | undefined;
+  /** Every column, shown or hidden, with its id. */
+  readonly columns: readonly GridColumn[];
+  readonly columnLayout: readonly GridColumnLayout[];
+  /** Not null where the grid shows a totals row. */
+  readonly totalsRow: object | null;
+  readonly [CONTENTS]: ReadonlyMap<string, ColumnContent>;
+  [EXPORT_ROWS](request: ReadRequest): LocalRows | Promise<RowsRead>;
+}
+
+/** What a model prepared for an export (see `PREPARE_EXPORT`), holding what it read (a snapshot). */
+export interface PreparedExport extends ExportSource {
+  /** Lets go of what it holds, unless an export's reader took it. */
+  discard(): void;
+}

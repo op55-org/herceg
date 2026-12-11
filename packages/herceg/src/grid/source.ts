@@ -14,13 +14,15 @@ import { type GroupKey, groupId } from "../data/groups.ts";
 import type { Schema } from "../data/table.ts";
 import type { LinkRows } from "../fields/links.ts";
 import { groupLevels, holdsKey, keyCondition } from "./group-keys.ts";
-import type {
-  GridAggregate,
-  GridCalendar,
-  GridGroupBy,
-  GridQuery,
-  GridSchema,
-  RowKey,
+import type { PivotRequest, PivotWindow } from "./pivot-source.ts";
+import {
+  aggregateAs,
+  type GridAggregate,
+  type GridCalendar,
+  type GridGroupBy,
+  type GridRecordQuery,
+  type GridSchema,
+  type RowKey,
 } from "./query.ts";
 
 /**
@@ -51,7 +53,7 @@ export interface RowAddress {
  * @experimental
  */
 export interface RowsRequest {
-  readonly query: GridQuery;
+  readonly query: GridRecordQuery;
   /** Counts the grid's queries; answers echo it. */
   readonly revision: number;
   readonly schemaVersion: string;
@@ -106,7 +108,7 @@ export type RowsWindow =
 
 /** @experimental */
 export interface LocateRequest {
-  readonly query: GridQuery;
+  readonly query: GridRecordQuery;
   readonly revision: number;
   readonly schemaVersion: string;
   readonly snapshot: string;
@@ -132,7 +134,7 @@ export interface LocateResult {
  * @experimental
  */
 export interface TotalsRequest {
-  readonly query: GridQuery;
+  readonly query: GridRecordQuery;
   readonly revision: number;
   readonly schemaVersion: string;
   readonly snapshot: string;
@@ -162,6 +164,11 @@ export interface GridSource<S extends Schema = Schema> {
   locate?(request: LocateRequest, signal: AbortSignal): Promise<LocateResult>;
   /** Aggregates of every row of a snapshot, for grids with a totals row; optional. */
   totals?(request: TotalsRequest, signal: AbortSignal): Promise<TotalsAnswer>;
+  /**
+   * A window of a pivot query's rows (`GridPivotQuery`), for pivot grids
+   * (`createRemotePivotModel`); optional. Rejects as `rows` does.
+   */
+  pivot?(request: PivotRequest, signal: AbortSignal): Promise<PivotWindow>;
   /** The grid no longer reads a snapshot; optional. */
   release?(snapshot: string): void;
 }
@@ -281,16 +288,19 @@ export function windowFields(
  * dictionary), counts of at least one for groups, groups keyed as their
  * level keys them (a bucket's or bin's start) and none twice, and no
  * record (by `key`, a string or safe integer) twice. `kinds` are the
- * fields expected and their kinds. Gives each record's place by key, when
- * there is a key field.
+ * fields expected and their kinds. Gives the window as the grid reads it
+ * (`checked`): of a source without infinities (`infinities: false`), a
+ * number that is not finite reads as missing, in a copy of its column (the
+ * source's answer is never written to); and each record's place by key,
+ * when there is a key field (`keys`).
  */
 export function checkWindow(
   answer: RowsWindow,
   request: RowsRequest,
   kind: "rows" | "groups",
   kinds: Readonly<Record<string, string>>,
-  { key = null }: { key?: string | null } = {},
-): Map<RowKey, number> | null {
+  { key = null, infinities = true }: { key?: string | null; infinities?: boolean | undefined } = {},
+): { readonly checked: RowsWindow; readonly keys: Map<RowKey, number> | null } {
   const fail = (problem: string) => {
     throw new GridSourceError("invalid-response", `The answer ${problem}`);
   };
@@ -303,9 +313,10 @@ export function checkWindow(
   if (answer.offset !== request.offset || !samePath(answer.parent, request.parent))
     fail("is of another place");
   const { length, total } = answer;
-  if (!(Number.isInteger(length) && length >= 0 && length <= request.limit))
+  if (!(Number.isSafeInteger(length) && length >= 0 && length <= request.limit))
     fail(`has ${length} rows for a limit of ${request.limit}`);
-  if (total !== null && !(Number.isInteger(total) && total >= 0)) fail(`has a total of ${total}`);
+  if (total !== null && !(Number.isSafeInteger(total) && total >= 0))
+    fail(`has a total of ${total}`);
   // Past the end, an answer has no rows and says where the end is.
   const past = length === 0 && total !== null && total <= request.offset;
   if (!past && total !== null && total < request.offset + length)
@@ -313,6 +324,7 @@ export function checkWindow(
   if (total === null && length < request.limit) fail("is the last but has no total");
   if (!past && total !== null && length < request.limit && total !== request.offset + length)
     fail("is the last but its total says more");
+  let columns = answer.columns;
   for (const [field, fieldKind] of Object.entries(kinds)) {
     const column = answer.columns?.[field];
     if (fieldKind === "category") {
@@ -331,8 +343,11 @@ export function checkWindow(
       if (!(column instanceof Float64Array)) fail(`lacks number field "${field}"`);
       if ((column as Float64Array).length !== length)
         fail(`has ${(column as Float64Array).length} values of "${field}"`);
+      const finite = infinities ? column! : finiteColumn(column as Float64Array);
+      if (finite !== column) columns = { ...columns, [field]: finite };
     }
   }
+  const checked = columns === answer.columns ? answer : ({ ...answer, columns } as RowsWindow);
   if (answer.kind === "groups") {
     for (const counts of [answer.rowCounts, answer.childCounts]) {
       if (!(counts instanceof Float64Array) || counts.length !== length) fail("lacks group counts");
@@ -346,7 +361,7 @@ export function checkWindow(
       const level = groupLevels([group.by[depth]!], request.query)[0]!;
       const ids = new Set<string>();
       for (let row = 0; row < length; row++) {
-        const value = valueAt(answer, level.field, row);
+        const value = valueAt(checked, level.field, row);
         if (!holdsKey(level, value))
           fail(`has a group of "${level.field}" keyed ${value}, which starts none of its groups`);
         ids.add(groupId([value]));
@@ -357,30 +372,57 @@ export function checkWindow(
   if (kind === "rows" && key !== null) {
     const keys = new Map<RowKey, number>();
     for (let row = 0; row < length; row++) {
-      const value = valueAt(answer, key, row);
+      const value = valueAt(checked, key, row);
       if (value === null) fail("has a record without a key");
       if (typeof value === "number" && !Number.isSafeInteger(value))
         fail(`has a key of ${value}: keys are strings or safe integers`);
       keys.set(value as RowKey, row);
     }
     if (keys.size < length) fail("repeats a key");
-    return keys;
+    return { checked, keys };
   }
-  return null;
+  return { checked, keys: null };
 }
 
-/** Throws unless `answer` answers `request`: of its query and snapshot, with one value of each aggregate. */
-export function checkTotals(answer: TotalsAnswer, request: TotalsRequest): void {
+/**
+ * Throws unless `answer` answers `request`: of its query and snapshot, with
+ * one value of each aggregate. Gives the answer as the grid reads it: of a
+ * source without infinities, a value that is not finite reads as missing,
+ * in a copy (the source's answer is never written to).
+ */
+export function checkTotals(
+  answer: TotalsAnswer,
+  request: TotalsRequest,
+  { infinities = true }: { infinities?: boolean | undefined } = {},
+): TotalsAnswer {
   const fail = (problem: string) => {
     throw new GridSourceError("invalid-response", `The totals answer ${problem}`);
   };
   if (typeof answer !== "object" || answer === null) fail("is not an object");
   if (answer.revision !== request.revision) fail("answers another query");
   if (answer.snapshot !== request.snapshot) fail("comes from another snapshot");
-  for (const { as } of request.aggregate) {
+  let columns = answer.columns;
+  for (const aggregate of request.aggregate) {
+    const as = aggregateAs(aggregate);
     const column = answer.columns?.[as];
     if (!(column instanceof Float64Array && column.length === 1)) fail(`lacks "${as}"`);
+    const finite = infinities ? column! : finiteColumn(column!);
+    if (finite !== column) columns = { ...columns, [as]: finite };
   }
+  return columns === answer.columns ? answer : { ...answer, columns };
+}
+
+/** A column with values that are not finite read as missing: itself where it has none, else a copy. */
+function finiteColumn(column: Float64Array): Float64Array {
+  for (let i = 0; i < column.length; i++) {
+    const value = column[i]!;
+    if (value === Number.POSITIVE_INFINITY || value === Number.NEGATIVE_INFINITY) {
+      const copy = column.slice();
+      for (let j = i; j < copy.length; j++) if (!Number.isFinite(copy[j]!)) copy[j] = Number.NaN;
+      return copy;
+    }
+  }
+  return column;
 }
 
 /** A field's value at a window's row: a label, a number (-0 as 0), or null for missing. */

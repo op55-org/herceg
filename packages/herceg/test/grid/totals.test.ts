@@ -914,7 +914,7 @@ describe("a remote grid's totals row", () => {
         group: { by: ["host"], aggregate: [{ op: "max", field: "ms", as: "ms" }] },
       }),
     ).toThrow(
-      'remote grid totals: "ms" is mean(ms) in the totals and max(ms) in the query\'s groups; make them one operation of one field',
+      'remote grid totals: "ms" is mean(ms) in the totals and max(ms) in the query\'s groups; make them one aggregate',
     );
     grid.dispose();
   });

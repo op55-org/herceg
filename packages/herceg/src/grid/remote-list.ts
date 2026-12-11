@@ -3,14 +3,14 @@
 
 import { type GroupKey, groupId } from "../data/groups.ts";
 import type { GridRef } from "./base.ts";
-import { type GridAggregate, type GridQuery, groupField } from "./query.ts";
+import { type GridRecordQuery, groupField } from "./query.ts";
 import type { Block, List, RemoteRef, Revision } from "./remote-types.ts";
 import { type RowsWindow, valueAt } from "./source.ts";
 
 /** A new revision of the query, showing `provisional` rows until the source says. */
 export function start(
   number: number,
-  query: GridQuery,
+  query: GridRecordQuery,
   provisional: number,
   blockSize: number,
 ): Revision {
@@ -240,13 +240,6 @@ export function groupValue(
   by: readonly string[],
 ): string | number | null {
   return valueAt(block.data!, by[depth]!, row);
-}
-
-export function aggregateKind(aggregate: GridAggregate, fields: Record<string, string>): string {
-  const { op, field } = aggregate;
-  return op !== "count" && op !== "sum" && field !== undefined && fields[field] === "time"
-    ? "time"
-    : "number";
 }
 
 export function isPrefix(prefix: GroupKey, path: GroupKey): boolean {
