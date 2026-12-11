@@ -176,6 +176,47 @@ describe("funnel", () => {
     expect(svg).toContain(">99,996 · 99.996%</text>");
   });
 
+  it.each([9007199254740994, 9007199254740996])(
+    "writes a stage at %s, just past the first, as 100%%",
+    (second) => {
+      const stages = table({
+        stage: ["First", "Second"],
+        n: new Float64Array([9007199254740992, second]),
+      });
+      const svg = renderToSVG(
+        {
+          marks: [funnel(stages, { id: "f", category: "stage", value: "n" })],
+          width: 480,
+          height: 300,
+          locale: "en-US",
+        },
+        { tooltip: "title" },
+      );
+      const value = new Intl.NumberFormat("en-US").format(second);
+      expect(svg).toContain(`Second: ${value}, 100% of the first stage</title>`);
+      expect(svg).toContain(`>${value} · 100%</text>`);
+    },
+  );
+
+  it.each([
+    [1, "&#60;0.001%"],
+    [99_999_999, "&#62;99.999%"],
+  ])("escapes the share bound in a stage at %s", (second, share) => {
+    const stages = table({ stage: ["First", "Second"], n: [100_000_000, second] });
+    const svg = renderToSVG(
+      {
+        marks: [funnel(stages, { category: "stage", value: "n" })],
+        width: 480,
+        height: 300,
+        locale: "en-US",
+      },
+      { tooltip: "title" },
+    );
+    const value = new Intl.NumberFormat("en-US").format(second);
+    expect(svg).toContain(`Second: ${value}, ${share} of the first stage</title>`);
+    expect(svg).toContain(`>${value} · ${share}</text>`);
+  });
+
   it("shortens long names, falls back to shares, and drops labels without room", () => {
     const long = table({
       stage: ["Visited the landing page", "Signed up", "Activated the trial account"],
