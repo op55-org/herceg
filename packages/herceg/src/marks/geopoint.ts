@@ -14,6 +14,8 @@ import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import type { ChartConfig } from "../model/model.ts";
 import { Tally } from "../model/omissions.ts";
+import { GEOPOINT_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import {
   checkColorScale,
   checkRamp,
@@ -873,6 +875,7 @@ export function geopoint<S extends Schema>(
   table: Table<S>,
   options: GeoPointOptions<S>,
 ): TableMark<Frozen<GeoPointSpec>, S> {
+  refuseUnknown("geopoint", options, GEOPOINT_NAMES);
   // A radius or a size, as the options' types allow; the mark refuses both from others.
   const spec = {
     type: "geopoint",
@@ -905,8 +908,12 @@ export function geopoint<S extends Schema>(
   if (options.colorDomain) spec.colorDomain = [options.colorDomain[0], options.colorDomain[1]];
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new GeoPointMark(spec, table as unknown as Table) as unknown as TableMark<
-    Frozen<GeoPointSpec>,
-    S
-  >;
+  return made(
+    new GeoPointMark(spec, table as unknown as Table) as unknown as TableMark<
+      Frozen<GeoPointSpec>,
+      S
+    >,
+    "geopoint",
+    options,
+  );
 }

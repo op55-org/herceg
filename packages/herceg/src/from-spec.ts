@@ -15,6 +15,7 @@ import {
   svgFor,
   type Unreported,
 } from "./render/static.ts";
+import { ChartError } from "./spec/errors.ts";
 import { type LoadedSpec, type LoadOptions, loadSpec, type SpecBuffer } from "./spec/load.ts";
 import type { ChartSpec } from "./spec/spec.ts";
 
@@ -165,6 +166,9 @@ export function specToPDF(
       throw new (error instanceof RangeError ? RangeError : TypeError)(
         error.message.replace("renderToPDF", "specToPDF"),
       );
+    // Settings it does not take, named as given here.
+    if (error instanceof ChartError)
+      error.message = error.message.replace("renderToPDF", "specToPDF");
     throw error;
   }
 }

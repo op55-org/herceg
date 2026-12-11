@@ -20,6 +20,8 @@ import { symbolPath } from "../draw/symbols.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import type { ChartConfig } from "../model/model.ts";
+import { LINE3D_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import { isOpaqueColor } from "../scale/color.ts";
 import type { LineBatch3D } from "../scene/scene.ts";
 import type { Frozen, Line3DSpec } from "../spec/spec.ts";
@@ -721,6 +723,7 @@ export function line3d<S extends Schema>(
   table: Table<S>,
   options: Line3DOptions<S>,
 ): TableMark<Frozen<Line3DSpec>, S> {
+  refuseUnknown("line3d", options, LINE3D_NAMES);
   const spec: Line3DSpec = {
     type: "line3d",
     x: options.x,
@@ -739,8 +742,9 @@ export function line3d<S extends Schema>(
   };
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new Line3DMark(spec, table as unknown as Table) as unknown as TableMark<
-    Frozen<Line3DSpec>,
-    S
-  >;
+  return made(
+    new Line3DMark(spec, table as unknown as Table) as unknown as TableMark<Frozen<Line3DSpec>, S>,
+    "line3d",
+    options,
+  );
 }

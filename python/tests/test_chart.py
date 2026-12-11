@@ -2867,19 +2867,20 @@ def test_layout_marks_tooltips_show_more_of_their_items_rows():
 
 def test_helpers_name_themselves_for_options_they_do_not_take():
     # Python's own error would name Chart.__init__, which helpers pass options to.
-    with pytest.raises(TypeError, match=r"^line: no option 'tittle'; did you mean 'title'\?$"):
+    with pytest.raises(TypeError, match=r"^line tittle: no such option; did you mean 'title'\?$"):
         hg.line(DATA, "t", "p50", tittle="Latency")
-    with pytest.raises(TypeError, match=r"^line: no option 'seris'; did you mean 'series'\?$"):
+    with pytest.raises(TypeError, match=r"^line seris: no such option; did you mean 'series'\?$"):
         hg.line(DATA, "t", "p50", seris="host")
     # Other libraries' names point to herceg's.
     with pytest.raises(
-        TypeError, match=r"^line: no option 'c'; did you mean 'color' or 'stroke'\?$"
+        TypeError, match=r"^line c: no such option; did you mean 'color' or 'stroke'\?$"
     ):
         hg.line(DATA, "t", "p50", c="red")
     with pytest.raises(
         TypeError,
         match=(
-            r"^bar: no option 'colour'; did you mean 'color' or 'series' or 'stroke' or 'fill'\?$"
+            r"^bar colour: no such option; "
+            r"did you mean 'color' or 'series' or 'stroke' or 'fill'\?$"
         ),
     ):
         hg.bar(DATA, "t", "p50", colour="red")

@@ -148,7 +148,7 @@ def unknown_option(owner: str, name: str, known: Collection[str]) -> UnknownOpti
         if close
         else f"see help(herceg.{owner}) for the options it takes"
     )
-    return UnknownOption(f"{owner}: no option {name!r}; {hint}")
+    return UnknownOption(f"{owner} {name}: no such option; {hint}")
 
 
 @dataclass(frozen=True)

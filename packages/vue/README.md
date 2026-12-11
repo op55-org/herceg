@@ -43,6 +43,11 @@ for supported marks and the 5,000-target limit.
 
 - **Props are options**, in camelCase or kebab-case, with bare boolean
   attributes (`<Area stack />`). Removing a prop restores its default.
+- **Other attributes are its element's**: `class`, `style`, `id`, `role`,
+  `tabindex`, `aria-*`, `data-*`, and listeners (`@dblclick`);
+  `:host-attrs` sets any other. One that is neither is refused, named as
+  written (`line stroke-widht: no such option; did you mean
+  "stroke-width"?`).
 - **Marks read `data`**, so vue-tsc checks field names against the
   table's columns. Marks may sit in `v-if` and `v-for`, not in components
   of your own; pass reusable groups as `marks`.

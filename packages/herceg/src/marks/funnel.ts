@@ -18,6 +18,8 @@ import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import type { RowsCoverage } from "../model/lineage-kit.ts";
 import type { Membership } from "../model/memberships.ts";
+import { FUNNEL_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import { contrastingText } from "../scale/color.ts";
 import type { Geometry, RectGeometry, ShapesGeometry, TextGeometry } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
@@ -693,6 +695,7 @@ export function funnel<S extends Schema>(
   table: Table<S>,
   options: FunnelOptions<S>,
 ): TableMark<Frozen<FunnelSpec>, S> {
+  refuseUnknown("funnel", options, FUNNEL_NAMES);
   const spec: FunnelSpec = { type: "funnel", category: options.category };
   if (options.color !== undefined) spec.color = options.color;
   if (options.value !== undefined) spec.value = options.value;
@@ -704,8 +707,9 @@ export function funnel<S extends Schema>(
   if (options.panel !== undefined) spec.panel = options.panel;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new FunnelMark(spec, table as unknown as Table) as unknown as TableMark<
-    Frozen<FunnelSpec>,
-    S
-  >;
+  return made(
+    new FunnelMark(spec, table as unknown as Table) as unknown as TableMark<Frozen<FunnelSpec>, S>,
+    "funnel",
+    options,
+  );
 }

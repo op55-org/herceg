@@ -103,7 +103,7 @@ function intersected(a, b) {
  * props, which differ with the table it is given), an intersection's being
  * its members' intersected; objects of settings alone.
  */
-function alternativesOf(checker, type) {
+export function alternativesOf(checker, type) {
   return remember(checker, "alternatives", type, () => findAlternatives(checker, type));
 }
 
@@ -156,7 +156,7 @@ function joinedNested(nested = {}, more = {}) {
  * library's own (Date, a typed array): what an option takes beside its
  * settings, not settings.
  */
-function instanceType(type) {
+export function instanceType(type) {
   const symbol = type.getSymbol();
   if (!symbol || symbol.name === "__type") return false;
   return (
@@ -167,7 +167,7 @@ function instanceType(type) {
 }
 
 /** Whether a type is an object of settings: not an array, a function, or an instance. */
-function settingsObject(checker, type) {
+export function settingsObject(checker, type) {
   return (
     (type.flags & TypeFlags.Object) !== 0 &&
     !checker.isArrayType(type) &&
@@ -197,7 +197,7 @@ function heldTypes(checker, type, seen = new Set()) {
  * The values of a record of settings by name, an object with an index
  * signature (`scales`, with x and y named in it); none for other types.
  */
-function recordValues(checker, type) {
+export function recordValues(checker, type) {
   if (!(type.flags & TypeFlags.Object)) return undefined;
   const values = checker.getIndexInfosOfType(type).map(({ valueType }) => valueType);
   if (values.length === 0) return undefined;
@@ -266,7 +266,7 @@ function settingsOf(checker, type, within = new Set()) {
  * The alternatives a type is: its union members and conditional branches;
  * an intersection whole, its properties' types intersected.
  */
-function alternativeTypes(type) {
+export function alternativeTypes(type) {
   if (type.flags & TypeFlags.Union) return type.getTypes().flatMap(alternativeTypes);
   if (type.flags & TypeFlags.Conditional)
     return [type.getTrueType(), type.getFalseType()].flatMap(alternativeTypes);
@@ -402,7 +402,7 @@ function vueInstanceProps({ checker }, type) {
  * The engine's mark types, mark functions, and options, the adapters'
  * chart props and events, and every entry's exports with their labels.
  */
-function engineInventory(root) {
+export function engineInventory(root) {
   const api = new API({ cwd: root });
   try {
     const configs = ["herceg", "react", "svelte", "vue"].map((name) =>
@@ -476,8 +476,18 @@ function engineInventory(root) {
     const panelSpec = declared(engine, "herceg/src/spec/spec.ts", "PanelSpec");
     const events = (props, prefix) =>
       Object.keys(props).filter((name) => name.startsWith(prefix) && name.length > prefix.length);
-    const reactChart = typeOptions(react, "react/src/chart.tsx", "ChartProps");
-    const svelteChart = typeOptions(svelte, "svelte/src/chart.ts", "ChartProps");
+    // An adapter's chart props but the attributes of the chart's element.
+    const chartProps = (project, file) => {
+      const host = new Set(
+        project.checker
+          .getPropertiesOfType(declared(project, file, "HostAttributes"))
+          .map(({ name }) => name),
+      );
+      const props = typeOptions(project, file, "ChartProps");
+      return Object.fromEntries(Object.entries(props).filter(([name]) => !host.has(name)));
+    };
+    const reactChart = chartProps(react, "react/src/chart.tsx");
+    const svelteChart = chartProps(svelte, "svelte/src/chart.ts");
     return {
       spec: Object.keys(marks).sort(),
       typescript: Object.keys(factories).sort(),

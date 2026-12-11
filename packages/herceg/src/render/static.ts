@@ -11,6 +11,9 @@ import { estimateText, forgetShapes, type MeasureText } from "../layout/text.ts"
 import { describeChart } from "../model/describe.ts";
 import { type ChartConfig, ChartModel, STATIC_RASTER_RATIO } from "../model/model.ts";
 import type { OmissionReport } from "../model/omissions.ts";
+import { checkChart } from "../options/check.ts";
+import { closest } from "../options/closest.ts";
+import { REFUSAL } from "../options/refuse.ts";
 import { isLightColor } from "../scale/color.ts";
 import { cssColor } from "../scale/css-color.ts";
 import type { Scene } from "../scene/scene.ts";
@@ -298,10 +301,20 @@ function checkSvg(where: string, settings: object): void {
       refuseSetting(
         where,
         key,
-        NOT_SVG[key] ??
-          "is not a setting of SVG export, which takes size, unit, tooltip, fonts, measureText, idPrefix, sizing, preserveAspectRatio, strokeScaling, and report",
+        NOT_SVG[key] ?? unknownSetting(key, "SVG export", SVG_TAKES, "takes"),
         key in NOT_SVG ? "unsupported" : "invalid-option",
       );
+}
+
+/**
+ * Why `key` is no setting of `what`: the setting it likely means, else
+ * what `what` takes (`takes`, its settings, "which take(s) ...").
+ */
+function unknownSetting(key: string, what: string, takes: readonly string[], verb: string): string {
+  const meant = closest(key, takes);
+  return meant === undefined
+    ? `is not a setting of ${what}, which ${verb} ${takes.slice(0, -1).join(", ")}, and ${takes.at(-1)}`
+    : `is not a setting of ${what}; did you mean "${meant}"?`;
 }
 
 /** Settings of images SVG export refuses, and why. */
@@ -310,8 +323,8 @@ const NOT_SVG: Readonly<Record<string, string>> = {
   background: "is drawn under images; give an SVG a background with its theme's background",
 };
 
-const SVG_SETTINGS: ReadonlySet<string> = /* @__PURE__ */ new Set([
-  "report",
+/** The settings SVG export takes, as its refusals list them. */
+const SVG_TAKES = [
   "size",
   "unit",
   "tooltip",
@@ -321,9 +334,11 @@ const SVG_SETTINGS: ReadonlySet<string> = /* @__PURE__ */ new Set([
   "sizing",
   "preserveAspectRatio",
   "strokeScaling",
-  "dpi",
-  "quality",
-]);
+  "report",
+];
+
+/** What SVG export reads: its settings, and raster ones, which it refuses with their reasons. */
+const SVG_SETTINGS: ReadonlySet<string> = /* @__PURE__ */ new Set([...SVG_TAKES, "dpi", "quality"]);
 
 /**
  * Refuses what an image export does not take: SVG, and settings of no
@@ -333,11 +348,7 @@ export function checkRaster(where: string, settings: object): void {
   checkReport(where, settings);
   for (const key of Object.keys(settings))
     if (!RASTER_SETTINGS.has(key))
-      refuseSetting(
-        where,
-        key,
-        "is not a setting of image exports, which take format, size, unit, dpi, quality, background, fonts, and report",
-      );
+      refuseSetting(where, key, unknownSetting(key, "image exports", RASTER_TAKES, "take"));
   if ((settings as { format?: unknown }).format === "svg")
     refuseSetting(
       where,
@@ -346,17 +357,11 @@ export function checkRaster(where: string, settings: object): void {
     );
 }
 
-const RASTER_SETTINGS: ReadonlySet<string> = /* @__PURE__ */ new Set([
-  "report",
-  "format",
-  "size",
-  "unit",
-  "dpi",
-  "quality",
-  "background",
-  "fonts",
-  "tooltip",
-]);
+/** The settings image exports take, as their refusals list them. */
+const RASTER_TAKES = ["format", "size", "unit", "dpi", "quality", "background", "fonts", "report"];
+
+/** What image exports read: their settings, and `tooltip`, refused with its reason. */
+const RASTER_SETTINGS: ReadonlySet<string> = /* @__PURE__ */ new Set([...RASTER_TAKES, "tooltip"]);
 
 /**
  * What a raster export of static `options` draws: their SVG laid out at
@@ -370,6 +375,7 @@ export function staticRaster(
   fonts: Fonts | undefined,
   measure?: MeasureText,
 ): Omit<RasterSource, "fail"> & { report: OmissionReport | undefined } {
+  checkChart(where, options, REFUSAL);
   const plan = planFor(
     where,
     { ...settings, format: settings.format ?? "png" },
@@ -510,10 +516,12 @@ export function svgFor(
       return readPage((target as Chart).root, (page) =>
         write(scene, model, measure, page, own !== undefined, revision),
       );
-    });
+    }, checkChart);
     return outputOf(svg, report, account);
   }
   const options = target as StaticOptions;
+  // A chart's options, which a mounted chart may be given too.
+  checkChart(where, options, REFUSAL);
   checkFonts(options.fonts, where);
   const used = fonts ?? options.fonts;
   if (used && measureText)

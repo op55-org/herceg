@@ -10,6 +10,8 @@ import { clearDomain } from "../model/clearance.ts";
 import type { PointChannel, PointChannels, PointLooks } from "../model/features.ts";
 import type { LegendPart } from "../model/legend.ts";
 import { type Nearest, settle } from "../model/nearest.ts";
+import { POINT_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import {
   checkColorField,
   checkColorScale,
@@ -1503,6 +1505,7 @@ export function point<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: PointOptions<S>,
 ): TableMark<Frozen<PointSpec>, S> {
+  refuseUnknown("point", options, POINT_NAMES);
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   // A radius or a size, as the options' types allow; the mark refuses both from others.
@@ -1556,11 +1559,15 @@ export function point<S extends Schema>(
   if (options.jitter) spec.jitter = { ...options.jitter };
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new PointMark(
-    spec,
-    table as unknown as Table,
-    view as unknown as RowView | undefined,
-  ) as unknown as TableMark<Frozen<PointSpec>, S>;
+  return made(
+    new PointMark(
+      spec,
+      table as unknown as Table,
+      view as unknown as RowView | undefined,
+    ) as unknown as TableMark<Frozen<PointSpec>, S>,
+    "point",
+    options,
+  );
 }
 
 /** A shape for legends, about as large as the 10-pixel swatch, and how far it reaches. */

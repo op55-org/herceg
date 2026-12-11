@@ -616,8 +616,9 @@ production with tree shaking and reports raw, minified, gzip, and brotli
 sizes, JavaScript and required CSS apart. Sizes count what a page loads
 before the chart renders: the entry chunk and the chunks it imports
 statically, each compressed on its own as browsers fetch them. Herceg's
-interaction controller (tooltips, the pointer, the wheel, and keys), which
-every chart loads right after its first frame, is reported apart. Chunks
+interaction controller (tooltips, the pointer, the wheel, and keys) and
+the full check of options (what they hold, at every depth), which every
+chart loads right after its first frame, are reported apart. Chunks
 reached only through dynamic imports (the WebGL painter, animation,
 brushes, crosshair labels, the range navigator, and the controls of maps,
 trees, and 3D charts) are reported as optional chunks: the total an entry

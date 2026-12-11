@@ -303,11 +303,13 @@ describe("style runs", () => {
           alpha: [0.2, 0.2, 1],
         });
         const draw = kind === "line" ? line : area;
+        // Lines have no fill to leave out.
+        const unfilled = kind === "area" ? { fillOpacity: 0 } : {};
         const alike = draw(rows, {
           x: "t",
           y: "v",
           strokeWidth: 20,
-          fillOpacity: 0,
+          ...unfilled,
           opacity: 0.5,
           encode: painted,
         });
@@ -315,7 +317,7 @@ describe("style runs", () => {
           x: "t",
           y: "v",
           strokeWidth: 20,
-          fillOpacity: 0,
+          ...unfilled,
           encode: { ...painted, opacity: { field: "alpha", scale: { type: "identity" } } },
         });
         // In its own look, over the run it ends and over the dimmed blue run after it.
@@ -357,11 +359,13 @@ describe("style runs", () => {
           paint: ["#ff0000", "#ff0000", "#0000ff", "#0000ff", "#ff0000"],
         });
         const draw = kind === "line" ? line : area;
+        // Lines have no fill to leave out.
+        const unfilled = kind === "area" ? { fillOpacity: 0 } : {};
         const mark = draw(rows, {
           x: "t",
           y: "v",
           strokeWidth: 20,
-          fillOpacity: 0,
+          ...unfilled,
           opacity: 0.5,
           encode: painted,
         });

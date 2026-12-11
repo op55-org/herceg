@@ -1,0 +1,211 @@
+// What options take, at every depth, and what given options do not: the
+// keys keys.ts is written with, and the search the full check of options
+// (check.ts) makes with them. It finds what is refused; refuse.ts says why.
+// Settings an option holds are checked where they are plain objects;
+// tables and other class instances, functions, and arrays of values are
+// what the option takes, not settings.
+
+/**
+ * Settings an option holds, or a function giving them, for settings held
+ * inside themselves (a composite swatch's parts), made after.
+ */
+export type Held = Keys | (() => Keys);
+
+/** The options of a function or of settings an option holds. */
+export interface Keys {
+  /** Each option taken, with the settings its value holds (0: none to check); none for a record. */
+  readonly options: ReadonlyMap<string, Held | 0> | undefined;
+  /**
+   * Options only some forms take (a heatmap's grid and calendar), with a
+   * bit for each form taking them; options left out every form takes.
+   */
+  readonly forms: ReadonlyMap<string, number> | undefined;
+  /** Of a record, settings by any name (`scales`): what each holds. */
+  readonly each: Held | undefined;
+  /** Of a record, what each item holds where a list is given instead (`fields` as rules). */
+  readonly items: Held | undefined;
+  /**
+   * The option telling forms apart (a guide's `type`), and the keys of the
+   * forms each of its strings is of; these keys are for other values.
+   */
+  readonly tag: string | undefined;
+  readonly tagged: Readonly<Record<string, Held>> | undefined;
+}
+
+/**
+ * The keys of options from `spec`: the names every form takes, then each
+ * form's own, "|" between them, space separated; of those starred
+ * (`labels*`), what each holds, in `held`, in order.
+ */
+export function keys(spec: string, ...held: Held[]): Keys {
+  const options = new Map<string, Held | 0>();
+  const lists = spec.split("|");
+  const forms = lists.length > 1 ? new Map<string, number>() : undefined;
+  let next = 0;
+  lists.forEach((names, form) => {
+    for (const written of names.split(" ")) {
+      if (!written) continue;
+      const name = written.replace("*", "");
+      if (name !== written) options.set(name, held[next++]!);
+      else if (!options.has(name)) options.set(name, 0);
+      if (form) forms!.set(name, (forms!.get(name) ?? 0) | (1 << (form - 1)));
+    }
+  });
+  return {
+    options,
+    forms,
+    each: undefined,
+    items: undefined,
+    tag: undefined,
+    tagged: undefined,
+  };
+}
+
+/** The keys of a record of settings by any name, holding `each`, or a list of `items`. */
+export function record(each: Held | undefined, items?: Held): Keys {
+  return {
+    options: undefined,
+    forms: undefined,
+    each,
+    items,
+    tag: undefined,
+    tagged: undefined,
+  };
+}
+
+/**
+ * `otherwise`, the keys of every form, told apart by option `tag`: settings
+ * whose tag is one of `values` (space separated) are checked by the keys
+ * `by` gives in that order.
+ */
+export function tagged(tag: string, values: string, otherwise: Keys, ...by: Held[]): Keys {
+  const forms: Record<string, Held> = {};
+  values.split(" ").forEach((value, i) => {
+    forms[value] = by[i]!;
+  });
+  return { ...otherwise, tag, tagged: forms };
+}
+
+const resolved = (held: Held): Keys => (typeof held === "function" ? held() : held);
+
+/**
+ * What options do not take: the first at `path` (its keys and indexes),
+ * among settings `keys` describe, and where it is an option no form takes
+ * beside another given, that one (`with`).
+ */
+export interface Misfit {
+  path: (string | number)[];
+  keys: Keys;
+  with?: string;
+}
+
+/**
+ * The first option `keys` do not have in `options`, or one no form takes
+ * beside the others given, at any depth; undefined where they take all.
+ * Options are given as undefined too; settings inside them so given are
+ * not given (as forms take them), since adapters, comparing settings
+ * without them, could not take them back.
+ */
+export function misfit(options: object, keys: Keys): Misfit | undefined {
+  return objectMisfit(options as Record<string, unknown>, keys, true);
+}
+
+/** Whether `value` is an object of settings: an object literal, not an instance of a class. */
+function isPlain(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/** What an option's value holds that `keys` refuse: of an object of settings, or of each item of a list. */
+function valueMisfit(value: unknown, keys: Keys): Misfit | undefined {
+  if (Array.isArray(value)) {
+    const items = keys.items ? resolved(keys.items) : keys;
+    for (let i = 0; i < value.length; i++) {
+      const misfit = valueMisfit(value[i], items);
+      if (misfit) {
+        misfit.path.unshift(i);
+        return misfit;
+      }
+    }
+    return undefined;
+  }
+  return isPlain(value) ? objectMisfit(value, keys) : undefined;
+}
+
+function objectMisfit(
+  value: Record<string, unknown>,
+  given: Keys,
+  top = false,
+): Misfit | undefined {
+  // Settings of a form its tag names are checked as that form's.
+  const tag = given.tag === undefined ? undefined : value[given.tag];
+  const keys =
+    typeof tag === "string" && Object.hasOwn(given.tagged!, tag)
+      ? resolved(given.tagged![tag]!)
+      : given;
+  const { options, forms } = keys;
+  for (const name in value) {
+    if (!Object.hasOwn(value, name) || (value[name] === undefined && !top)) continue;
+    const held = options ? options.get(name) : (keys.each ?? 0);
+    // Of another form than the tag's (a force layout's `settle` on a circular one).
+    if (held === undefined)
+      return keys !== given && given.options?.has(name)
+        ? { path: [name], keys, with: `${given.tag} ${JSON.stringify(tag)}` }
+        : { path: [name], keys };
+    if (held === 0) continue;
+    const misfit = valueMisfit(value[name], resolved(held));
+    if (misfit) {
+      misfit.path.unshift(name);
+      return misfit;
+    }
+  }
+  return forms && formMisfit(value, keys, forms);
+}
+
+/**
+ * Where options of different forms are given together: of the form
+ * taking the most of those given, the first it does not take, with one
+ * given that no form takes beside it. Options given as undefined are not
+ * given.
+ */
+function formMisfit(
+  value: Record<string, unknown>,
+  keys: Keys,
+  forms: ReadonlyMap<string, number>,
+): Misfit | undefined {
+  let given = -1;
+  let all = 0;
+  for (const name in value) {
+    const bits = forms.get(name);
+    if (bits === undefined || value[name] === undefined || !Object.hasOwn(value, name)) continue;
+    given &= bits;
+    all |= bits;
+  }
+  if (given !== 0) return undefined;
+  // Options given beside the form taking most of them, and the first of them.
+  const missed = (form: number) => {
+    let count = 0;
+    let first: string | undefined;
+    for (const name in value) {
+      const bits = forms.get(name);
+      if (bits === undefined || value[name] === undefined || bits & (1 << form)) continue;
+      count++;
+      first ??= name;
+    }
+    return { count, first: first! };
+  };
+  let best = missed(0);
+  for (let form = 1; form < 32 - Math.clz32(all); form++) {
+    const next = missed(form);
+    if (next.count < best.count) best = next;
+  }
+  // An option given with it that no form takes beside it, if one does.
+  const bits = forms.get(best.first)!;
+  for (const other in value) {
+    const others = forms.get(other);
+    if (others !== undefined && value[other] !== undefined && !(others & bits))
+      return { path: [best.first], keys, with: other };
+  }
+  return { path: [best.first], keys, with: "the others given" };
+}

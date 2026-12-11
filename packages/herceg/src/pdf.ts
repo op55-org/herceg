@@ -9,6 +9,8 @@ import { describeChart } from "./model/describe.ts";
 import { ChartModel, STATIC_RASTER_RATIO } from "./model/model.ts";
 import type { OmissionReport } from "./model/omissions.ts";
 import { titleText } from "./model/titles.ts";
+import { checkChart, checkOptions, PDF_KEYS } from "./options/check.ts";
+import { REFUSAL } from "./options/refuse.ts";
 import { staticCompilers } from "./render/compilers.ts";
 import {
   checkReport,
@@ -86,6 +88,7 @@ export function renderToPDF(
     throw new TypeError(
       'renderToPDF tooltip: a PDF shows no tooltips; export SVG with renderToSVG(chart, { tooltip: "title" }) for them',
     );
+  checkOptions("renderToPDF", settings, PDF_KEYS, REFUSAL);
   // The fonts charts measure with, a mounted chart's or the options': one set for the document.
   let fonts = settings.fonts;
   let charts: Fonts | undefined;
@@ -147,6 +150,7 @@ export function renderToPDF(
   // A page of static options: laid out when its page is written, or at
   // floors first, which `lay` takes.
   const staticPage = (options: StaticOptions) => {
+    checkChart("renderToPDF", options, REFUSAL);
     // Validate fitting before laying out a chart with invalid dimensions.
     const page = paperPage(options.width, options.height, settings, resolver);
     const model = new ChartModel(options, NO_PAGE, staticCompilers());
@@ -181,8 +185,9 @@ export function renderToPDF(
   members.length = 0;
   targets.forEach((item, k) => {
     if (EXPORT_SCENE in item)
-      (item as unknown as ExportsScene)[EXPORT_SCENE]((scene, model, _measure, revision) =>
-        add(scene, model, undefined, revision),
+      (item as unknown as ExportsScene)[EXPORT_SCENE](
+        (scene, model, _measure, revision) => add(scene, model, undefined, revision),
+        checkChart,
       );
     else (grouped.get(k) ?? staticPage(item as StaticOptions)).write();
     grouped.delete(k);

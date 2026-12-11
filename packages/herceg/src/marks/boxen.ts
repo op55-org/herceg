@@ -5,6 +5,8 @@ import type { Schema, Table } from "../data/table.ts";
 import { pointDrawing } from "../draw/point.ts";
 import { rectDrawing } from "../draw/rect.ts";
 import { segmentDrawing } from "../draw/segments.ts";
+import { BOXEN_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import type { PointGeometry, RectGeometry, SegmentGeometry } from "../scene/scene.ts";
 import type { BoxenSpec, Frozen } from "../spec/spec.ts";
 import { boxenOptionError } from "./boxen-input.ts";
@@ -340,6 +342,7 @@ export function boxen<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: BoxenOptions<S>,
 ): TableMark<Frozen<BoxenSpec>, S> {
+  refuseUnknown("boxen", options, BOXEN_NAMES);
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const spec: BoxenSpec = {
@@ -374,9 +377,13 @@ export function boxen<S extends Schema>(
   };
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new BoxenMark(
-    spec,
-    table as unknown as Table,
-    view as RowView | undefined,
-  ) as unknown as TableMark<Frozen<BoxenSpec>, S>;
+  return made(
+    new BoxenMark(
+      spec,
+      table as unknown as Table,
+      view as RowView | undefined,
+    ) as unknown as TableMark<Frozen<BoxenSpec>, S>,
+    "boxen",
+    options,
+  );
 }

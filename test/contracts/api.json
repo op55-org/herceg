@@ -2,9 +2,27 @@
   "about": [
     "The API audit (scripts/contracts/api.mjs): every option, event, and string choice of the spec reaches each surface under the name that surface's convention makes of it. The spec, TypeScript, and the adapters spell options in camelCase, Python in snake_case; React's listeners are onSelect, Svelte's onselect, Vue's events select, and the notebook widget's on_select; a handle's getter and setter are the widget's property of their name (getHiddenKeys and setHiddenKeys, hidden_keys), where api.json spells them otherwise (the widget's get_viewport and set_viewport are methods); Python's mark methods split a number from its word (point_3d); and a Vue template's bare attribute (`<Line dodge />`) is true for every option of a mark component that takes true.",
     "Each audit's differences from its convention, with the reason: spelled (a reference option the surface spells otherwise), spread (a reference option whose settings are the surface's own options, each spelled by the convention after prefix, or as `as` says), without (a reference option the surface does not take), only (an option of the surface's own), choices (an option whose string choices differ: `takes`, the surface's, which it must take), and untyped (settings one side types and the other takes untyped). `<audit> <option>` audits the settings of an option both sides type, at any depth (`chart python x`: the spec's x axis and hg.AxisOptions). `mark * <surface>` and `mark * <surface> <option>` list what every mark's audit of that surface shares, and `express * ...` what every Express function's does. `express <function> seaborn` compares an Express function with seaborn's of the same name.",
+    "runtime: where the lists functions check their options against at run time (packages/herceg/src/options/keys.ts, written from the same types) differ from what the inventory finds the types take, with the reason: an option they refuse (`<function> <path>: refused`) or settings they take unchecked (`: unchecked`); `*` for every function (scripts/option-keys.test.mjs).",
     "The surfaces' behavior is proved by the spec contracts (packages/herceg/test/fixtures/contracts.json), whose cases each surface makes and draws; the audit proves the names and choices they are made with.",
     "Documented defaults are proved alike in the spec and in Python by test/contracts/fixtures/defaults.json's cases (`<contract>.spec`, `<contract>.python`)."
   ],
+  "runtime": {
+    "* tooltip.total.format.fiscal: refused": "A number format (NumberFormatSpec) types fiscal never: fiscal years are a time format's. The inventory keeps options typed never; the shipped lists do not take them.",
+    "gauge format.fiscal: refused": "As a tooltip total's: a gauge's format is a number format, which types fiscal never.",
+    "heatmap encode: refused": "Typed never (encode?: never): heatmaps take no channels.",
+    "region label.leader: refused": "Typed never: region labels slide along their side and draw no leaders.",
+    "sunburst labels.content.series: refused": "A hierarchy's label content excludes the series part (Exclude<LabelPartOf, { series: true } | { label: string }>), which the inventory does not apply.",
+    "sunburst labels.content.label: refused": "As series: the content excludes the label part.",
+    "treemap labels.content.series: refused": "As sunburst's.",
+    "treemap labels.content.label: refused": "As sunburst's.",
+    "chart marks: unchecked": "Marks are built by the mark functions, which check their own options; a chart takes them as built.",
+    "chart fields[*].displays: refused": "Of compileFields()'s compiled fields, which the inventory joins with displays by field name; compiled fields are built, and taken as they are.",
+    "chart fields[*].displayOf: refused": "As displays.",
+    "chart fields[*].match: refused": "A rule's (fields given as a list of rules), which the inventory joins with displays by field name; the shipped lists check rules as the list's items.",
+    "chart scales[*].map[*]: unchecked": "A map's values by name are values (colors, symbols), not settings; the pairs a map is given as instead are checked as its list's items, which the inventory joins with them.",
+    "chart fonts: unchecked": "Fonts are built by prepareFonts (herceg/fonts), and taken as they are."
+  },
+
   "audits": {
     "names panel": {
       "only": {
@@ -161,6 +179,7 @@
         "className": "The chart's element's class.",
         "style": "The chart's element's style.",
         "ref": "The chart's handle, once mounted.",
+        "hostAttrs": "Attributes of the chart's element that are not chart options, set as given (hostAttrs={...}); its host attributes, such as id, role, aria-*, data-*, and listeners, may also be given as props.",
         "initial": "The server's snapshot to hydrate (hydration(snapshot)): read when the chart mounts."
       }
     },
@@ -170,6 +189,7 @@
         "class": "The chart's element's class.",
         "style": "The chart's element's style.",
         "chart": "The chart's handle, bound once mounted (bind:chart).",
+        "hostAttrs": "Attributes of the chart's element that are not chart options, set as given (hostAttrs={...}); its host attributes, such as id, role, aria-*, data-*, and listeners, may also be given as props.",
         "initial": "The server's snapshot to hydrate (hydration(snapshot)): read when the chart mounts."
       }
     },

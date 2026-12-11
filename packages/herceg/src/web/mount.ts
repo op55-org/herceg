@@ -216,8 +216,9 @@ async function start(
       });
   });
   chart.on("visibility", (event) => dispatch(host, "herceg:visibility", { id, ...event }));
-  // A destroyed chart's `ready` never settles: unmounting settles this. An
-  // unmount just after the first frame finds `ready` settled, so ask again.
+  // Unmounting may happen before loading or the first frame ends. A chart's
+  // destruction rejects pending `ready` with AbortError too; check the signal
+  // afterward in case readiness had already resolved before unmounting.
   await Promise.race([chart.ready, aborted(signal)]);
   if (signal.aborted) throw signal.reason;
   dispatch(host, "herceg:ready", { id });

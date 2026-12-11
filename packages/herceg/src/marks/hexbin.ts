@@ -18,6 +18,8 @@ import { usableDomain } from "../model/axis.ts";
 import type { KeyPart } from "../model/items.ts";
 import type { LegendPart } from "../model/legend.ts";
 import type { Tally } from "../model/omissions.ts";
+import { HEXBIN_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { Geometry, PolygonGeometry } from "../scene/scene.ts";
@@ -1126,6 +1128,7 @@ export function hexbin<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: HexbinOptions<S>,
 ): TableMark<Frozen<HexbinSpec>, S> {
+  refuseUnknown("hexbin", options, HEXBIN_NAMES);
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const spec = {
@@ -1162,9 +1165,13 @@ export function hexbin<S extends Schema>(
   if (colorDomain) spec.colorDomain = [...colorDomain];
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new HexbinMark(
-    spec,
-    table as unknown as Table,
-    view as RowView | undefined,
-  ) as unknown as TableMark<Frozen<HexbinSpec>, S>;
+  return made(
+    new HexbinMark(
+      spec,
+      table as unknown as Table,
+      view as RowView | undefined,
+    ) as unknown as TableMark<Frozen<HexbinSpec>, S>,
+    "hexbin",
+    options,
+  );
 }

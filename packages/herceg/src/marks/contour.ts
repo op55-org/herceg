@@ -20,6 +20,8 @@ import { polygonsDrawing } from "../draw/polygons.ts";
 import type { ShownField } from "../fields/chart.ts";
 import { formatNumber } from "../format/format.ts";
 import type { LegendPart } from "../model/legend.ts";
+import { CONTOUR_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { linearTicks, niceDomain, tickStep } from "../scale/ticks.ts";
@@ -1535,6 +1537,7 @@ export function contour<S extends Schema>(
   table: Table<S>,
   options: ContourOptions<S>,
 ): TableMark<Frozen<ContourSpec>, S> {
+  refuseUnknown("contour", options, CONTOUR_NAMES);
   const spec: ContourSpec = {
     type: "contour",
     ...definedFields(options, [
@@ -1565,10 +1568,14 @@ export function contour<S extends Schema>(
   if (colorDomain) spec.colorDomain = [...colorDomain];
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new ContourMark(spec, table as unknown as Table) as unknown as TableMark<
-    Frozen<ContourSpec>,
-    S
-  >;
+  return made(
+    new ContourMark(spec, table as unknown as Table) as unknown as TableMark<
+      Frozen<ContourSpec>,
+      S
+    >,
+    "contour",
+    options,
+  );
 }
 
 /** What its lookup reads of this module (see marks/lookups.ts). */

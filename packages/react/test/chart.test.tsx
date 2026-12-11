@@ -32,6 +32,7 @@ import {
 } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { forgetChecks } from "../../herceg/src/dom/chart.ts";
 import {
   Area,
   Bar,
@@ -949,6 +950,67 @@ describe("<Chart>", () => {
     expect(ref.current!.toSVG()).toContain("1 of 4 rows selected.");
   });
 
+  it("refuses props that are no chart options, undefined ones too, naming the option meant", async () => {
+    const errors: string[] = [];
+    const render = (props: object) =>
+      act(() =>
+        root.render(
+          <Chart onError={(error) => errors.push(error.message)} {...props}>
+            <Line data={metrics} x="t" y="a" />
+          </Chart>,
+        ),
+      );
+    render({ y2: undefined });
+    expect(errors).toEqual(['y2: no such chart option; did you mean "yRight"?']);
+    expect(host.querySelector('[role="alert"]')).not.toBeNull();
+    render({ lang: "fr" });
+    expect(errors.at(-1)).toBe(
+      "lang: no such chart option; remove it, or set attributes of the chart's element with hostAttrs",
+    );
+    // What options hold the chart refuses, once its full check of options is here.
+    render({ padding: { lft: 10 } });
+    await expect
+      .poll(() => errors.at(-1))
+      .toBe('padding.lft: no such option; did you mean "left"?');
+    // The chart draws once the props are its own.
+    render({});
+    await expect.poll(() => host.querySelector('[role="alert"]')).toBeNull();
+    expect(paths()).toHaveLength(1);
+  });
+
+  it("gives host attributes and hostAttrs to the chart's element", () => {
+    const clicks: string[] = [];
+    act(() =>
+      root.render(
+        <Chart
+          className="sales"
+          id="sales-chart"
+          role="figure"
+          tabIndex={0}
+          aria-label="Sales by day"
+          data-kind="line"
+          onDoubleClick={() => clicks.push("double")}
+          hostAttrs={{ lang: "fr", hidden: false }}
+          title="Sales"
+        >
+          <Line data={metrics} x="t" y="a" />
+        </Chart>,
+      ),
+    );
+    const element = host.firstElementChild as HTMLElement;
+    expect(element.className).toBe("sales");
+    expect(element.id).toBe("sales-chart");
+    expect(element.getAttribute("role")).toBe("figure");
+    expect(element.tabIndex).toBe(0);
+    expect(element.getAttribute("aria-label")).toBe("Sales by day");
+    expect(element.dataset.kind).toBe("line");
+    expect(element.lang).toBe("fr");
+    // `title` is the chart's title, not the element's.
+    expect(element.hasAttribute("title")).toBe(false);
+    element.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    expect(clicks).toEqual(["double"]);
+  });
+
   it("tells onRender of the first frame, with the ref set", () => {
     const panels: number[] = [];
     function App() {
@@ -1376,17 +1438,50 @@ describe("<Chart>", () => {
     expect(ref.current).toBeNull();
   });
 
-  it("survives StrictMode's double mount", () => {
-    act(() =>
-      root.render(
-        <StrictMode>
-          <Chart>
-            <Line data={metrics} x="t" y="a" />
-          </Chart>
-        </StrictMode>,
-      ),
-    );
-    expect(host.querySelectorAll('[role="figure"]')).toHaveLength(1);
+  it("survives StrictMode's double mount, aborting discarded readiness and resolving kept readiness", async () => {
+    let release = () => {};
+    const checking = new Promise<typeof import("../../herceg/src/options/check.ts")>((resolve) => {
+      release = () => resolve(import("../../herceg/src/options/check.ts"));
+    });
+    forgetChecks(() => checking);
+    const charts: HercegChart[] = [];
+    const ready: Promise<unknown>[] = [];
+    const errors: unknown[] = [];
+    try {
+      act(() =>
+        root.render(
+          <StrictMode>
+            <Chart
+              onError={(error) => errors.push(error)}
+              ref={(chart) => {
+                if (!chart) return;
+                charts.push(chart);
+                chart.on("error", ({ error }) => errors.push(error));
+                ready.push(
+                  chart.ready.then(
+                    () => chart.toSVG(),
+                    (error: unknown) => error,
+                  ),
+                );
+              }}
+            >
+              <Line data={metrics} x="t" y="a" />
+            </Chart>
+          </StrictMode>,
+        ),
+      );
+      expect(charts).toHaveLength(2);
+      expect(await ready[0]).toBeInstanceOf(DOMException);
+      expect(await ready[0]).toMatchObject({ name: "AbortError" });
+      release();
+      expect(await ready[1]).toContain("<svg");
+      expect(errors).toEqual([]);
+      expect(host.querySelectorAll('[role="figure"]')).toHaveLength(1);
+    } finally {
+      release();
+      await Promise.all(charts.map((chart) => chart.loading));
+      forgetChecks();
+    }
   });
 
   it("renders tooltip content in the chart's box, with the application's context", async () => {

@@ -73,6 +73,18 @@ const metrics = table({ time: time(timestamps), p50, p99 });
   `interaction`, `navigator`, `renderer`, `theme`, `fonts`, `width`,
   `height`, ...). Vue also takes kebab-case (`:stroke-width="2"`) and bare
   boolean attributes (`<Area stack />`).
+- Props that are not chart options are attributes of the chart's element:
+  `class` (React `className`), `style`, `id`, `role`, `tabindex`,
+  `aria-*`, `data-*`, and listeners of its DOM events (`onDoubleClick`,
+  Svelte `ondblclick`, Vue `@dblclick`), but `title`, which is the chart's.
+  `hostAttrs` sets any other (`hostAttrs={{ lang: "fr" }}`). Any other
+  prop is refused as an unknown option, given as undefined too
+  (`y2: no such chart option; did you mean "yRight"?`); what an option
+  holds that the chart does not take, it reports as its other errors
+  (`onError`). Vue's `<Chart>` does not pass attributes through to its
+  element otherwise (`inheritAttrs: false`), and a refused mark attribute
+  is named as written (`line stroke-widht: no such option; did you mean
+  "stroke-width"?`, `line pair-names[0].nmae: ...`).
 - The chart fills its container's width and is 320 px tall unless `width`,
   `height`, or a style says otherwise.
 - **Props are the whole configuration**: removing a prop restores its

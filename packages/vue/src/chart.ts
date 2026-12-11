@@ -19,13 +19,14 @@ import {
   type ViewportState,
   type VisibilityState,
 } from "herceg";
-import { chartError, tablesOf, viewOf } from "herceg/internal";
+import { chartError, chartProps, tablesOf, viewOf } from "herceg/internal";
 import {
   Comment,
   defineComponent,
   Fragment,
   h,
   isVNode,
+  mergeProps,
   onBeforeUnmount,
   onMounted,
   onUpdated,
@@ -379,6 +380,10 @@ const px = (size: number | undefined) => (size === undefined ? undefined : `${si
  */
 export const Chart = defineComponent({
   name: "HercegChart",
+  // The chart's element takes `class`, `style`, `id`, `role`, `tabindex`,
+  // `aria-*` and `data-*` attributes, and listeners (`@focus`); <Chart>
+  // refuses others, as options the chart does not take.
+  inheritAttrs: false,
   props: {
     ...optionProps,
     /** Marks built with herceg's functions; mark components in the slot are added after them. */
@@ -393,6 +398,12 @@ export const Chart = defineComponent({
      * in its place; with errorMode "throw", it is thrown.
      */
     initial: Object as PropType<Hydration>,
+    /**
+     * Attributes of the chart's element other than `class`, `style`, `id`,
+     * `role`, `tabindex`, `aria-*`, `data-*`, and listeners, which it
+     * takes as they are: `:host-attrs="{ lang: 'sr' }"`.
+     */
+    hostAttrs: Object as PropType<Record<string, unknown>>,
     /**
      * The pointer moved, or what it or the keyboard cursor is on, or the
      * data the inspection reads there, changed (`@hover`). Pointer moves are
@@ -429,7 +440,7 @@ export const Chart = defineComponent({
     renderTooltip?: (props: { inspection: Inspection }) => VNode[];
   }>,
   expose: ["chart"],
-  setup(props, { emit, slots }) {
+  setup(props, { attrs, emit, slots }) {
     const container = shallowRef<HTMLDivElement | null>(null);
     // The server's markup, as setup found it: shown in a host of its own
     // until the chart takes it over.
@@ -467,11 +478,7 @@ export const Chart = defineComponent({
 
     // Called during render, so Vue tracks what the props and the slot read.
     // What the slot renders (`<Anchor>`'s) goes into `anchors`.
-    function describe(anchors: VNode[]): View {
-      const options: Record<string, unknown> = {};
-      for (const key of OPTION_KEYS) {
-        if (props[key] !== undefined) options[key] = plain(props[key]);
-      }
+    function describe(anchors: VNode[], options: Record<string, unknown>): View {
       const marks = (props.marks ?? []).map((mark) => toRaw(mark));
       const rendered = slots.renderTooltip !== undefined;
       const parts = collect(slots.default?.(), { marks, guides: [], rendered: anchors, chart });
@@ -646,21 +653,29 @@ export const Chart = defineComponent({
         // and strand the chart in the old one, so the error is thrown again
         // from the mounted or updated hook, where Vue reports it as well.
         const anchors: VNode[] = [];
+        // The options given, and the attributes of the chart's element; others are refused.
+        const given: Record<string, unknown> = {};
+        for (const key of OPTION_KEYS) if (props[key] !== undefined) given[key] = plain(props[key]);
+        const { options, attributes, refused } = chartProps({ ...attrs, ...given });
         try {
-          rendered = describe(anchors);
+          if (refused) throw refused;
+          rendered = describe(anchors, options);
           failure = undefined;
         } catch (error) {
           failure = { error };
         }
-        // Class, style, and other attributes fall through onto this element.
-        // The tooltip's content teleports out of it; the chart is appended after.
+        // The tooltip's content teleports out of this element; the chart is appended after.
         const content = slots.renderTooltip;
         return h(
           "div",
-          {
-            ref: container,
-            style: { width: px(props.width) ?? "100%", height: px(props.height) ?? "320px" },
-          },
+          mergeProps(
+            {
+              ref: container,
+              style: { width: px(props.width) ?? "100%", height: px(props.height) ?? "320px" },
+            },
+            props.hostAttrs ?? {},
+            attributes,
+          ),
           [
             snapshot &&
               h("div", {

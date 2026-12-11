@@ -9,7 +9,7 @@ export { default as Candlestick } from "./Candlestick.svelte";
 export { default as Chart } from "./Chart.svelte";
 export { default as Contour } from "./Contour.svelte";
 export { default as Custom } from "./Custom.svelte";
-export type { ChartProps } from "./chart.js";
+export type { ChartProps, HostAttributes } from "./chart.js";
 export { default as Dendrogram } from "./Dendrogram.svelte";
 export { default as ErrorBar } from "./ErrorBar.svelte";
 export { default as Funnel } from "./Funnel.svelte";

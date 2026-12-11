@@ -12,6 +12,8 @@ import { estimateText, fallingBack, type MeasureText } from "../layout/text.ts";
 import { chartDescription } from "../model/describe.ts";
 import { type ChartConfig, ChartModel } from "../model/model.ts";
 import { titleText } from "../model/titles.ts";
+import { checkChart, checkOptions, SNAPSHOT_KEYS } from "../options/check.ts";
+import { REFUSAL } from "../options/refuse.ts";
 import { eachPainted } from "../scene/paint.ts";
 import {
   type Geometry,
@@ -74,6 +76,9 @@ const HIDDEN_TEXT =
  * ```
  */
 export function renderToSnapshot(options: ChartConfig, env: SnapshotOptions): ChartSnapshot {
+  // The browser's chart's options, which it may be given too.
+  checkChart("renderToSnapshot", options, REFUSAL);
+  checkOptions("renderToSnapshot", env, SNAPSHOT_KEYS, REFUSAL);
   const { width, height, idPrefix, fonts } = env;
   for (const [name, value] of [
     ["width", width],

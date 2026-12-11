@@ -46,7 +46,7 @@ def test_matplotlib_option_errors_name_only_options_the_mark_takes(surface, mark
     with pytest.raises(TypeError) as error:
         # Unknown options are checked before columns or missing arguments.
         function(**{foreign: 1})
-    assert str(error.value) == f"{name}: no option {foreign!r}; {hint}"
+    assert str(error.value) == f"{name} {foreign}: no such option; {hint}"
     for option in (
         "opacity",
         "fill_opacity",
@@ -84,7 +84,7 @@ def test_unavailable_equivalents_point_to_help(surface, mark, foreign):
     with pytest.raises(TypeError) as error:
         function(**{foreign: 1})
     assert str(error.value) == (
-        f"{mark}: no option {foreign!r}; see help(herceg.{help_name}) for the options it takes"
+        f"{mark} {foreign}: no such option; see help(herceg.{help_name}) for the options it takes"
     )
 
 
@@ -102,7 +102,7 @@ def test_matplotlib_axis_limits_use_the_callers_axis_names(axis):
     ]:
         with pytest.raises(TypeError) as error:
             function(data=DATA, x="x", y="y", **{f"{axis}lim": (0, 1)})
-        assert str(error.value) == f"{name}: no option '{axis}lim'; {hint}"
+        assert str(error.value) == f"{name} {axis}lim: no such option; {hint}"
 
 
 @pytest.mark.parametrize(
@@ -119,7 +119,7 @@ def test_matplotlib_axis_limits_use_the_callers_axis_names(axis):
 def test_express_uses_the_same_errors_with_its_own_supported_options(function, foreign, hint):
     with pytest.raises(TypeError) as error:
         function(DATA, x="x", y="y", **{foreign: 1})
-    assert str(error.value) == f"{function.__name__}: no option {foreign!r}; {hint}"
+    assert str(error.value) == f"{function.__name__} {foreign}: no such option; {hint}"
 
 
 STYLES = [("-", None), ("--", "7.4 3.2"), (":", "2 3.3"), ("-.", "12.8 3.2 2 3.2")]

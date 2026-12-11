@@ -62,7 +62,10 @@ describe("architecture", () => {
   // chunk of its own (esbuild's splitting), so the compiler is handed what
   // it uses of the chart's code (GUIDE_KIT) and imports only types from it.
   // Legend swatches draw symbols with the markers' code, which the feature
-  // compiler loads too: a chunk of the two compilers' own.
+  // compiler loads too: a chunk of the two compilers' own. The guide
+  // functions (guides/options.ts: `axis`, `legend`, `colorbar`) check their
+  // options as the chart does, with the chart's code: the compiler takes
+  // only their types.
   it("the guide compiler imports only types from the chart's modules", () => {
     const shared = [
       ...FORMATS,
@@ -70,17 +73,30 @@ describe("architecture", () => {
       "draw/symbol-shapes.ts",
       "layout/block.ts",
     ];
+    const chartSide = ["guides/fields.ts", "guides/options.ts"].map((file) => join(SRC, file));
     const own = (path: string) =>
-      (path.startsWith(join(SRC, "guides")) && path !== join(SRC, "guides/fields.ts")) ||
+      (path.startsWith(join(SRC, "guides")) && !chartSide.includes(path)) ||
       shared.some((file) => path === join(SRC, file));
     for (const file of [
-      ...files(join(SRC, "guides")).filter((file) => !file.endsWith("guides/fields.ts")),
+      ...files(join(SRC, "guides")).filter((file) => !chartSide.includes(file)),
       ...FORMATS.map((file) => join(SRC, file)),
     ]) {
       const source = readFileSync(file, "utf8");
       for (const [, path] of source.matchAll(/^import (?!type )[^;]*?from "([^"]+)"/gm))
         expect(own(resolve(dirname(file), path!)), `${file} imports ${path}`).toBe(true);
     }
+  });
+
+  // Mounted charts load the full check of options (options/check.ts) once
+  // they mount, by the same rule: it is handed what it uses of the chart's
+  // code (refuse.ts `REFUSAL`) and imports only its lists and their search.
+  it("the full check of options imports only types from the chart's modules", () => {
+    const own = ["check.ts", "keys.ts", "misfit.ts"].map((file) => join(SRC, "options", file));
+    for (const file of own)
+      for (const [, path] of readFileSync(file, "utf8").matchAll(
+        /^(?:import|export) (?!type )[^;]*?from "([^"]+)"/gm,
+      ))
+        expect(own.includes(resolve(dirname(file), path!)), `${file} imports ${path}`).toBe(true);
   });
 
   // The display code loads only for charts that give fields or name series

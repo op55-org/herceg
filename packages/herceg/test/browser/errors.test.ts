@@ -4,12 +4,14 @@
 // thrown where they are made.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
-import { createChart } from "../../src/dom/chart.ts";
+import { createChart, forgetChecks } from "../../src/dom/chart.ts";
 import { showFailure } from "../../src/dom/errors.ts";
+import { bar } from "../../src/marks/bar.ts";
 import { custom } from "../../src/marks/custom.ts";
 import { line } from "../../src/marks/line.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToPDF } from "../../src/pdf.ts";
+import { renderToSVG } from "../../src/render/static.ts";
 import { ChartError, errorInfo } from "../../src/spec/errors.ts";
 
 let host: HTMLDivElement;
@@ -27,6 +29,33 @@ const alert = () => host.querySelector<HTMLElement>('[role="alert"]');
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 describe("charts that cannot draw", () => {
+  it("reject ready with AbortError when destroyed before the first frame with no check pending", async () => {
+    const primed = createChart(host, { marks: [] });
+    await primed.ready;
+    primed.destroy();
+    await expect(primed.ready).resolves.toBeUndefined();
+    const errors: ChartError[] = [];
+    const heard: ChartError[] = [];
+    const chart = createChart(host, {
+      marks: [line(data(), { x: "t", y: "v" })],
+      // No chart on this page has loaded the guide compiler yet.
+      x: { ticks: { every: 1 } },
+      onError: (error) => errors.push(error),
+    });
+    chart.on("error", ({ error }) => heard.push(error));
+    expect(chart.drawnRevision).toBeUndefined();
+    chart.destroy();
+    await expect(chart.ready).rejects.toBeInstanceOf(DOMException);
+    await expect(chart.ready).rejects.toMatchObject({
+      name: "AbortError",
+      message: "chart: destroyed before it was ready",
+    });
+    await chart.loading;
+    expect(errors).toEqual([]);
+    expect(heard).toEqual([]);
+    expect(host.childElementCount).toBe(0);
+  });
+
   it("show options they refuse in their place, at their size, and report them", async () => {
     const errors: ChartError[] = [];
     // Two marks of one id.
@@ -50,6 +79,7 @@ describe("charts that cannot draw", () => {
     expect(chart.getPanels()).toHaveLength(1);
     expect(host.querySelector("svg path")).not.toBeNull();
     chart.destroy();
+    await expect(chart.ready).rejects.toBeInstanceOf(ChartError);
   });
 
   it("show the chart again once an export draws options it takes", async () => {
@@ -271,6 +301,383 @@ describe("charts that cannot draw", () => {
     expect(shown.querySelector("img")).toBeNull();
     expect(shown.textContent).toContain('<img src=x onerror="alert(1)">');
     shown.remove();
+  });
+
+  it("refuse options they do not know as they take them, in every error mode", async () => {
+    const marks = [line(data(), { x: "t", y: "v" })];
+    const errors: ChartError[] = [];
+    const y2 = { y2: { domain: [0, 1] } } as object;
+    const chart = createChart(host, { marks, ...y2, onError: (error) => errors.push(error) });
+    await expect(chart.ready).rejects.toMatchObject({ code: "invalid-option", path: "y2" });
+    expect(errors.map(({ code, phase, message }) => ({ code, phase, message }))).toEqual([
+      {
+        code: "invalid-option",
+        phase: "validate",
+        message: 'y2: no such chart option; did you mean "yRight"?',
+      },
+    ]);
+    expect(alert()!.textContent).toContain('y2: no such chart option; did you mean "yRight"?');
+    chart.destroy();
+    expect(() => createChart(host, { marks, ...y2, errorMode: "throw" })).toThrow(
+      'y2: no such chart option; did you mean "yRight"?',
+    );
+    expect(host.childElementCount).toBe(0);
+  });
+
+  it("keep the chart they drew when an update has an option they do not know", async () => {
+    const rows = data();
+    const chart = createChart(host, { marks: [line(rows, { x: "t", y: "v" })] });
+    await chart.ready;
+    const drawn = () =>
+      [...host.querySelectorAll("svg path")].map((path) => path.getAttribute("d"));
+    const before = drawn();
+    // New marks, which would draw, beside a misspelled option: nothing is taken.
+    const marks = [line(table({ t: [0, 1, 2], v: [3, 1, 2] }), { x: "t", y: "v" })];
+    expect(chart.update({ marks, ...({ lgend: false } as object) })).toBe(false);
+    expect(alert()!.textContent).toMatch(
+      /^Chart update failed; showing previous data\.\n.*lgend: no such chart option; did you mean "legend"\?/,
+    );
+    chart.render();
+    expect(drawn()).toEqual(before);
+    // Each refusal is told and shown, one given as undefined too.
+    const heard: string[] = [];
+    chart.on("error", ({ error }) => heard.push(error.message));
+    expect(chart.update({ ...({ y2: {} } as object) })).toBe(false);
+    expect(chart.update({ ...({ lgend: undefined } as object) })).toBe(false);
+    expect(heard).toEqual([
+      'y2: no such chart option; did you mean "yRight"?',
+      'lgend: no such chart option; did you mean "legend"?',
+    ]);
+    expect(alert()!.textContent).toContain("lgend: no such chart option");
+    // The chart draws what it takes after.
+    expect(chart.update({ marks })).toBe(true);
+    chart.render();
+    expect(alert()).toBeNull();
+    expect(drawn()).not.toEqual(before);
+    expect(() => chart.update({ ...({ lgend: false } as object), errorMode: "throw" })).toThrow(
+      expect.objectContaining({ code: "invalid-option", path: "lgend" }),
+    );
+    chart.destroy();
+  });
+
+  describe("settings they do not know, which the full check refuses", () => {
+    // What options hold is checked by the full check of options, which
+    // charts load once they mount; until it is here they check names alone.
+    let release: () => void = () => {};
+    const held = () =>
+      forgetChecks(
+        () =>
+          new Promise((resolve) => {
+            release = () => resolve(import("../../src/options/check.ts"));
+          }),
+      );
+    afterEach(() => forgetChecks());
+    const tooltip = { fields: ["v", { field: "t", lable: "T" }] };
+    const typo = 'line tooltip.fields[1].lable: no such option; did you mean "label"?';
+    const drawn = () =>
+      [...host.querySelectorAll("svg path")].map((path) => path.getAttribute("d"));
+
+    it("are reported once it arrives, as options refused when the chart was made", async () => {
+      forgetChecks();
+      const errors: ChartError[] = [];
+      const marks = [line(data(), { x: "t", y: "v", tooltip: tooltip as never })];
+      const chart = createChart(host, { marks, onError: (error) => errors.push(error) });
+      // The first frame draws before it.
+      expect(alert()).toBeNull();
+      expect(chart.loading).toBeDefined();
+      await expect(chart.ready).rejects.toMatchObject({
+        code: "invalid-option",
+        phase: "validate",
+        path: "tooltip.fields[1].lable",
+        message: typo,
+      });
+      expect(errors.map(({ message }) => message)).toEqual([typo]);
+      expect(alert()!.textContent).toBe(`Chart could not be rendered\n${typo}`);
+      expect(getComputedStyle(host.querySelector("svg")!).visibility).toBe("hidden");
+      // Taken again only whole: an update leaving them as they were is refused.
+      expect(chart.update({ legend: false })).toBe(false);
+      expect(chart.update({ marks: [line(data(), { x: "t", y: "v" })] })).toBe(true);
+      chart.render();
+      expect(alert()).toBeNull();
+      chart.destroy();
+    });
+
+    it("are refused at once once it is here, made or updated, in every error mode", async () => {
+      await createChart(host, { marks: [line(data(), { x: "t", y: "v" })] }).ready;
+      host.replaceChildren();
+      const errors: string[] = [];
+      const labels = { overlpGroup: "values" } as never;
+      const marks = [bar(data(), { x: "t", y: "v", labels })];
+      const meant = 'bar labels.overlpGroup: no such option; did you mean "overlapGroup"?';
+      const refused = createChart(host, { marks, onError: (error) => errors.push(error.message) });
+      expect(errors).toEqual([meant]);
+      await expect(refused.ready).rejects.toMatchObject({ message: meant });
+      expect(alert()!.textContent).toBe(`Chart could not be rendered\n${meant}`);
+      refused.destroy();
+      expect(() => createChart(host, { marks, errorMode: "throw" })).toThrow(meant);
+      // An update holding them keeps the chart it drew.
+      const chart = createChart(host, { marks: [line(data(), { x: "t", y: "v" })] });
+      await chart.ready;
+      const before = drawn();
+      const typos = [
+        line(table({ t: [0, 1, 2], v: [3, 1, 2] }), { x: "t", y: "v", tooltip } as never),
+      ];
+      expect(chart.update({ marks: typos })).toBe(false);
+      expect(alert()!.textContent).toBe(`Chart update failed; showing previous data.\n${typo}`);
+      expect(chart.update({ x: { ticks: { cout: 3 } } as never })).toBe(false);
+      expect(alert()!.textContent).toContain('x.ticks.cout: no such option; did you mean "count"?');
+      chart.render();
+      expect(drawn()).toEqual(before);
+      expect(() => chart.update({ marks: typos, errorMode: "throw" })).toThrow(typo);
+      chart.destroy();
+    });
+
+    it("are reported once it arrives where an update holds them, the chart drawing them until then", async () => {
+      held();
+      const errors: string[] = [];
+      const chart = createChart(host, {
+        marks: [line(data(), { x: "t", y: "v" })],
+        onError: (error) => errors.push(error.message),
+      });
+      expect(chart.update({ padding: { lft: 10 } as never })).toBe(true);
+      chart.render();
+      expect(alert()).toBeNull();
+      release();
+      await expect(chart.ready).rejects.toMatchObject({ path: "padding.lft" });
+      expect(errors).toEqual(['padding.lft: no such option; did you mean "left"?']);
+      expect(alert()!.textContent).toContain("padding.lft: no such option");
+      // Fixed, it draws again.
+      expect(chart.update({ padding: { left: 10 } })).toBe(true);
+      chart.render();
+      expect(alert()).toBeNull();
+      chart.destroy();
+    });
+
+    it("are told once it arrives where an update since left them out, the chart drawing on", async () => {
+      held();
+      const errors: string[] = [];
+      const chart = createChart(host, {
+        marks: [line(data(), { x: "t", y: "v" })],
+        padding: { lft: 10 } as never,
+        onError: (error) => errors.push(error.message),
+      });
+      expect(chart.update({ padding: { left: 10 } })).toBe(true);
+      release();
+      await chart.ready;
+      expect(errors).toEqual(['padding.lft: no such option; did you mean "left"?']);
+      expect(alert()).toBeNull();
+      chart.destroy();
+    });
+
+    it("are judged by the state options given last, and a state option fixes them", async () => {
+      held();
+      const errors: string[] = [];
+      const typo = { x: [0, 1], z: [0, 1] } as never;
+      const meant = 'viewport.z: no such option; did you mean "x"?';
+      const replaced = createChart(host, {
+        marks: [line(data(), { x: "t", y: "v" })],
+        viewport: typo,
+        onError: (error) => errors.push(error.message),
+      });
+      expect(replaced.update({ viewport: { x: [0, 2] } })).toBe(true);
+      release();
+      await replaced.ready;
+      expect(errors).toEqual([meant]);
+      expect(alert()).toBeNull();
+      replaced.destroy();
+      held();
+      const kept = createChart(host, {
+        marks: [line(data(), { x: "t", y: "v" })],
+        viewport: typo,
+        onError: (error) => errors.push(error.message),
+      });
+      release();
+      await expect(kept.ready).rejects.toMatchObject({ message: meant });
+      expect(kept.update({ viewport: { x: [0, 2] } })).toBe(true);
+      kept.render();
+      expect(alert()).toBeNull();
+      kept.destroy();
+    });
+
+    it("are reported once it arrives after an update refused for others, in place of it", async () => {
+      held();
+      const errors: string[] = [];
+      const chart = createChart(host, {
+        marks: [line(data(), { x: "t", y: "v" })],
+        padding: { lft: 10 } as never,
+        onError: (error) => errors.push(error.message),
+      });
+      expect(chart.update({ ...({ y2: {} } as object) })).toBe(false);
+      expect(alert()!.textContent).toMatch(/^Chart update failed; showing previous data/);
+      release();
+      await expect.poll(() => errors.length).toBe(2);
+      expect(errors[1]).toBe('padding.lft: no such option; did you mean "left"?');
+      expect(alert()!.textContent).toBe(`Chart could not be rendered\n${errors[1]}`);
+      chart.destroy();
+    });
+
+    it("are refused by an export a listener makes during the update holding them", () => {
+      held();
+      const errors: string[] = [];
+      const chart = createChart(host, {
+        marks: [line(data(), { x: "t", y: "v" })],
+        onError: (error) => errors.push(error.message),
+      });
+      const meant = 'padding.lft: no such option; did you mean "left"?';
+      let thrown: unknown;
+      chart.on("viewport", () => {
+        try {
+          renderToSVG(chart);
+        } catch (error) {
+          thrown = error;
+        }
+      });
+      chart.update({ padding: { lft: 10 } as never, viewport: { x: [0, 1] } });
+      expect(thrown).toMatchObject({ code: "invalid-option", message: meant });
+      expect(errors).toEqual([meant]);
+      chart.destroy();
+    });
+
+    it("wait for the next try where it fails to load, checking what the chart took", async () => {
+      forgetChecks(() => Promise.reject(new Error("offline")));
+      const errors: ChartError[] = [];
+      const chart = createChart(host, {
+        marks: [line(data(), { x: "t", y: "v" })],
+        padding: { lft: 10 } as never,
+        onError: (error) => errors.push(error),
+      });
+      await expect(chart.ready).rejects.toMatchObject({ phase: "load" });
+      forgetChecks();
+      expect(chart.update({ width: 500 })).toBe(true);
+      await expect
+        .poll(() => errors.at(-1)?.message)
+        .toBe('padding.lft: no such option; did you mean "left"?');
+      chart.destroy();
+    });
+
+    it("keep a corrected submission's pending refusal across a failed load, drawing the latest options", async () => {
+      let rejectLoad = (_: Error) => {};
+      forgetChecks(() => new Promise((_, reject) => (rejectLoad = reject)));
+      const errors: ChartError[] = [];
+      const chart = createChart(host, {
+        marks: [line(data(), { x: "t", y: "v" })],
+        padding: { lft: 10 } as never,
+        onError: (error) => errors.push(error),
+      });
+      try {
+        expect(chart.update({ padding: { left: 10 } })).toBe(true);
+        rejectLoad(new Error("offline"));
+        await expect(chart.ready).rejects.toMatchObject({ phase: "load" });
+        expect(errors.map(({ phase }) => phase)).toEqual(["load"]);
+        forgetChecks();
+        expect(chart.update({ width: 500 })).toBe(true);
+        await chart.loading;
+        expect(errors.map(({ phase, path }) => [phase, path])).toEqual([
+          ["load", undefined],
+          ["validate", "padding.lft"],
+        ]);
+        expect(renderToSVG(chart)).toContain("<path");
+        expect(alert()).toBeNull();
+        expect(errors).toHaveLength(2);
+      } finally {
+        chart.destroy();
+      }
+    });
+
+    it("do not recreate refusals an export drained before a failed load", async () => {
+      let rejectLoad = (_: Error) => {};
+      forgetChecks(() => new Promise((_, reject) => (rejectLoad = reject)));
+      const errors: ChartError[] = [];
+      const chart = createChart(host, {
+        marks: [line(data(), { x: "t", y: "v" })],
+        padding: { lft: 10 } as never,
+        onError: (error) => errors.push(error),
+      });
+      try {
+        const loading = chart.loading;
+        expect(() => renderToSVG(chart)).toThrow(
+          'padding.lft: no such option; did you mean "left"?',
+        );
+        rejectLoad(new Error("offline"));
+        await loading;
+        expect(errors.map(({ phase, path }) => [phase, path])).toEqual([
+          ["validate", "padding.lft"],
+          ["load", undefined],
+        ]);
+        expect(chart.update({ padding: { left: 10 } })).toBe(true);
+        expect(renderToSVG(chart)).toContain("<path");
+        expect(renderToSVG(chart)).toContain("<path");
+        expect(alert()).toBeNull();
+        expect(errors).toHaveLength(2);
+      } finally {
+        chart.destroy();
+      }
+    });
+
+    for (const outcome of ["loaded", "failed"])
+      it(`reject ready on destruction while the check waits, then stay silent when it ${outcome}`, async () => {
+        let finish = () => {};
+        forgetChecks(
+          () =>
+            new Promise((resolve, reject) => {
+              finish = () =>
+                outcome === "loaded"
+                  ? resolve(import("../../src/options/check.ts"))
+                  : reject(new Error("offline"));
+            }),
+        );
+        const errors: ChartError[] = [];
+        const heard: ChartError[] = [];
+        const chart = createChart(host, {
+          marks: [],
+          padding: { lft: 10 } as never,
+          onError: (error) => errors.push(error),
+        });
+        chart.on("error", ({ error }) => heard.push(error));
+        const loading = chart.loading;
+        let settled = false;
+        const ready = chart.ready.then(
+          () => {
+            settled = true;
+            return undefined;
+          },
+          (error: unknown) => {
+            settled = true;
+            return error;
+          },
+        );
+        try {
+          await Promise.resolve();
+          expect(settled).toBe(false);
+          chart.destroy();
+          chart.destroy();
+          await Promise.resolve();
+          expect(settled).toBe(true);
+          expect(await ready).toBeInstanceOf(DOMException);
+          expect(await ready).toMatchObject({
+            name: "AbortError",
+            message: "chart: destroyed before it was ready",
+          });
+        } finally {
+          chart.destroy();
+          finish();
+          await loading;
+        }
+        expect(errors).toEqual([]);
+        expect(heard).toEqual([]);
+        await expect(chart.ready).rejects.toMatchObject({ name: "AbortError" });
+        expect(host.childElementCount).toBe(0);
+        expect(chart.loading).toBeUndefined();
+      });
+
+    it("are refused by an export before it arrives, which brings it", () => {
+      held();
+      const marks = [line(data(), { x: "t", y: "v", tooltip: tooltip as never })];
+      const chart = createChart(host, { marks });
+      expect(() => renderToSVG(chart)).toThrow(typo);
+      expect(alert()!.textContent).toContain(typo);
+      chart.destroy();
+    });
   });
 
   it("throw, made to, and report failures later than making and updating them", async () => {

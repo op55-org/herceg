@@ -295,6 +295,89 @@ describe("<Chart>", () => {
     expect(host.textContent).toContain("limit");
   });
 
+  it("refuses attributes that are no chart options, named as written", async () => {
+    const errors: string[] = [];
+    const extra = ref<Record<string, unknown>>({ y2: undefined });
+    mount(
+      `<Chart v-bind="extra" @error="heard"><Line :data="metrics" x="t" y="a" /></Chart>`,
+      () => ({ metrics, extra, heard: (error: Error) => errors.push(error.message) }),
+    );
+    expect(errors).toEqual(['y2: no such chart option; did you mean "yRight"?']);
+    extra.value = { lang: "fr" };
+    await nextTick();
+    expect(errors.at(-1)).toBe(
+      "lang: no such chart option; remove it, or set attributes of the chart's element with hostAttrs",
+    );
+    // Not the chart's error listener, which is @error.
+    extra.value = { "on-error": () => {} };
+    await nextTick();
+    expect(errors.at(-1)).toBe(
+      "on-error: no such chart option; remove it, or set attributes of the chart's element with hostAttrs",
+    );
+    extra.value = {};
+    await nextTick();
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(paths()).toHaveLength(1);
+  });
+
+  it("refuses a mark's attribute it does not take, in the template's spelling", () => {
+    const errors: string[] = [];
+    mount(
+      `<Chart @error="heard"><Line :data="metrics" x="t" y="a" stroke-widht="2" /></Chart>`,
+      () => ({ metrics, heard: (error: Error) => errors.push(error.message) }),
+    );
+    expect(errors).toEqual(['line stroke-widht: no such option; did you mean "stroke-width"?']);
+  });
+
+  it("reports what options hold that the chart does not take", async () => {
+    const errors: string[] = [];
+    const padding = ref<object>({ lft: 10 });
+    mount(
+      `<Chart :padding="padding" @error="heard"><Line :data="metrics" x="t" y="a" /></Chart>`,
+      () => ({ metrics, padding, heard: (error: Error) => errors.push(error.message) }),
+    );
+    await expect.poll(() => errors).toEqual(['padding.lft: no such option; did you mean "left"?']);
+    padding.value = { left: 10 };
+    await nextTick();
+    await expect.poll(() => host.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("reports what a mark's attributes hold that the chart does not take, named as written", async () => {
+    const errors: string[] = [];
+    const names = [{ field: "a", value: 1, name: "A", nmae: "B" }];
+    mount(
+      `<Chart @error="heard"><Line :data="metrics" x="t" y="a" :pair-names="names" /></Chart>`,
+      () => ({ metrics, names, heard: (error: Error) => errors.push(error.message) }),
+    );
+    await expect
+      .poll(() => errors.at(-1))
+      .toBe('line pair-names[0].nmae: no such option; did you mean "name"?');
+  });
+
+  it("gives host attributes and hostAttrs to the chart's element", () => {
+    const clicks: string[] = [];
+    mount(
+      `<Chart class="sales" style="border: 1px solid" id="sales-chart" tabindex="0"
+        aria-label="Sales by day" data-kind="line" title="Sales" :host-attrs="{ lang: 'fr' }"
+        @dblclick="clicked"><Line :data="metrics" x="t" y="a" /></Chart>`,
+      () => ({ metrics, clicked: () => clicks.push("double") }),
+    );
+    const element = host.firstElementChild as HTMLElement;
+    expect(element.classList.contains("sales")).toBe(true);
+    expect(element.style.border).toBe("1px solid");
+    // Its own style stays beside the one given.
+    expect(element.style.height).toBe("320px");
+    expect(element.id).toBe("sales-chart");
+    expect(element.tabIndex).toBe(0);
+    expect(element.getAttribute("aria-label")).toBe("Sales by day");
+    expect(element.dataset.kind).toBe("line");
+    expect(element.lang).toBe("fr");
+    // `title` is the chart's title, not the element's.
+    expect(element.hasAttribute("title")).toBe(false);
+    element.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    expect(clicks).toEqual(["double"]);
+  });
+
   it("takes groups of marks as marks, and names the fix for wrapping components", () => {
     const loadMarks = () => [line(metrics, { x: "t", y: "a" }), line(metrics, { x: "t", y: "b" })];
     mount(`<Chart :marks="loadMarks()" />`, () => ({ loadMarks }));

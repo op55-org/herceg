@@ -1,0 +1,174 @@
+// Refuses options a function does not take, by name, at once, so that a
+// misspelled or misplaced option (`where` on a bar, a chart's `y2`) is an
+// error rather than dropped without a word: the first check of every
+// public function's options (marks, guides, charts, static exports),
+// against the names scripts/generate-option-keys.mjs writes from their
+// parameters' types (names.ts). What options hold, at every depth, is
+// checked by the full check (check.ts), which mounted charts load after
+// they mount and static exports import: a mark's options wait for it in
+// `origins`. This module says what either refuses, and why.
+
+import { ChartError } from "../spec/errors.ts";
+import { closest } from "./closest.ts";
+import { CHART_NAMES } from "./names.ts";
+
+/**
+ * The names of a function's options, space separated, with a space before
+ * the first and after the last; and whose options they are: a chart's, or
+ * a mark's reading rows of a table or its views ("rows") or of a table
+ * alone ("table").
+ */
+export type Names = readonly [names: string, of?: "chart" | "rows" | "table"];
+
+/**
+ * A mark's making, until its options are checked at every depth: the
+ * function that made it, its options as given, and where an adapter gave
+ * them under other names (Vue's attributes, camelized), the names written.
+ */
+export type Origin = readonly [
+  where: string,
+  options: object,
+  written: ReadonlyMap<string, string> | undefined,
+];
+
+/** Of marks whose options are not checked at every depth yet, their making. */
+export const origins = /* @__PURE__ */ new WeakMap<object, Origin>();
+
+/** The names options were written with, while an adapter makes a mark of them (see `spelledAs`). */
+let writtenNames: ReadonlyMap<string, string> | undefined;
+
+/**
+ * Refuses an option `names` does not have: a ChartError ("invalid-option")
+ * at its name, whose message starts with `where` (a function's name, empty
+ * for a chart's options) and corrects it, `otherwise` where no name is
+ * close. Options given as undefined are options given.
+ */
+export function refuseUnknown(
+  where: string,
+  options: object,
+  [names, of]: Names,
+  otherwise = "remove it",
+): void {
+  for (const name in options) {
+    if (!Object.hasOwn(options, name) || (!name.includes(" ") && names.includes(` ${name} `)))
+      continue;
+    const written = writtenNames?.get(name) ?? name;
+    throw invalid(
+      where,
+      pathName(written),
+      noSuch(written, names.trim().split(" "), of, otherwise),
+    );
+  }
+}
+
+/** `mark`, made by `where` of `options`: its making waits for the full check (see `origins`). */
+export function made<T extends object>(mark: T, where: string, options: object): T {
+  // As given now, as the mark copied them: what the caller changes after is not the mark's.
+  origins.set(mark, [where, copied(options), writtenNames]);
+  return mark;
+}
+
+/**
+ * The settings of `object` as they are now, as the full check reads them:
+ * its own, and arrays and objects of settings (plain objects) in them,
+ * copied all the way down; other values (a table, a function) as they
+ * are. Defining properties keeps a key "__proto__" as an own property.
+ */
+function copied(object: object, seen = new WeakMap<object, object>()): object {
+  const previous = seen.get(object);
+  if (previous) return previous;
+  const result = Array.isArray(object) ? new Array(object.length) : {};
+  seen.set(object, result);
+  for (const key of Object.keys(object)) {
+    // Like object spread, a throwing getter fails the builder.
+    const value = (object as Record<string, unknown>)[key];
+    Object.defineProperty(result, key, {
+      value: Array.isArray(value) || isSettings(value) ? copied(value, seen) : value,
+      enumerable: true,
+    });
+  }
+  return result;
+}
+
+/** Whether `value` is an object of settings: an object literal, not an instance of a class. */
+function isSettings(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * What `make` makes of options an adapter gave under other names than
+ * its caller wrote them (Vue's attributes, camelized), `written` by
+ * name: refusals of them, at once or once a chart checks a mark made at
+ * every depth, name each as written, and what it likely meant in that
+ * spelling (`stroke-widht`: did you mean "stroke-width"?).
+ */
+export function spelledAs<T>(written: ReadonlyMap<string, string>, make: () => T): T {
+  writtenNames = written.size ? written : undefined;
+  try {
+    return make();
+  } finally {
+    writtenNames = undefined;
+  }
+}
+
+/**
+ * What the full check (check.ts) takes of this module, which it imports
+ * nothing of: bundlers then make it a chunk of its own, rather than move
+ * what charts load at once into a chunk the two share.
+ */
+export const REFUSAL = {
+  origins,
+  refuseUnknown,
+  invalid,
+  noSuch,
+  pathName,
+  chart: CHART_NAMES,
+};
+export type Refusal = typeof REFUSAL;
+
+/** The full check of a chart's options and its marks' (check.ts `checkChart`). */
+export type ChartCheck = (where: string, options: object, refusal: Refusal) => void;
+
+/**
+ * The refusal of the option at `path` (as check.ts `pathText` writes it),
+ * saying `message`.
+ */
+export function invalid(where: string, path: string, message: string) {
+  return new ChartError({
+    code: "invalid-option",
+    path,
+    message: `${where ? `${where} ` : ""}${path}: ${message}`,
+  });
+}
+
+/** A name as a path writes it: `stroke-width`, or `["p 99"]`. */
+export function pathName(name: string): string {
+  return /^[A-Za-z_$][\w$-]*$/.test(name) ? name : `[${JSON.stringify(name)}]`;
+}
+
+/**
+ * Why an option `name` is refused, of options `known` (of `of`'s, at the
+ * top), and what to do: the name likely meant, else `otherwise`.
+ */
+export function noSuch(
+  name: string,
+  known: Iterable<string>,
+  of: Names[1],
+  otherwise: string,
+): string {
+  const what = of === "chart" ? "no such chart option" : "no such option";
+  // The right axis is yRight; a closer name (y) would mislead.
+  if (of === "chart" && name === "y2") return `${what}; did you mean "yRight"?`;
+  // Marks without `where` draw the rows of the data they are given.
+  if (name === "where" && (of === "rows" || of === "table"))
+    return `${what}; pass ${of === "rows" ? "rowView(t, { filter })" : "derive(t).filter(condition).table()"} as the data`;
+  const meant = closest(name, known);
+  // An attribute written in kebab case is answered in it.
+  const spelled = name.includes("-")
+    ? meant?.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
+    : meant;
+  // The name itself, as written (Vue's `on-error`), is no better spelled.
+  return `${what}; ${spelled === undefined || spelled === name ? otherwise : `did you mean "${spelled}"?`}`;
+}

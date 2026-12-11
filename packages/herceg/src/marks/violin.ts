@@ -7,6 +7,8 @@ import { lineDrawing } from "../draw/line.ts";
 import { pointDrawing } from "../draw/point.ts";
 import { rectDrawing } from "../draw/rect.ts";
 import { segmentDrawing } from "../draw/segments.ts";
+import { VIOLIN_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type {
   AreaGeometry,
@@ -773,6 +775,7 @@ export function violin<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: ViolinOptions<S>,
 ): TableMark<Frozen<ViolinSpec>, S> {
+  refuseUnknown("violin", options, VIOLIN_NAMES);
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const spec: ViolinSpec = {
@@ -809,11 +812,15 @@ export function violin<S extends Schema>(
   };
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new ViolinMark(
-    spec,
-    table as unknown as Table,
-    view as RowView | undefined,
-  ) as unknown as TableMark<Frozen<ViolinSpec>, S>;
+  return made(
+    new ViolinMark(
+      spec,
+      table as unknown as Table,
+      view as RowView | undefined,
+    ) as unknown as TableMark<Frozen<ViolinSpec>, S>,
+    "violin",
+    options,
+  );
 }
 
 /** Whether `value` is a finite number above 0. */

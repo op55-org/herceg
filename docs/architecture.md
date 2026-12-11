@@ -160,6 +160,30 @@ formats, field displays, and expression trees; no functions or typed arrays.
   options and specs alike, and marks refuse mixed forms from untyped
   callers. Tables built with `new Table` rather than `table()` have no
   inferred schema, so marks check fields at runtime.
+- **Unknown options are refused**, against lists written from the public
+  functions' parameter types by `scripts/generate-option-keys.mjs`, in two
+  steps. Each function taking options (marks, guides, `createChart`,
+  `update`, static exports) checks their names on entry, synchronously,
+  against one space-separated string per function (`src/options/names.ts`,
+  checked by `src/options/refuse.ts`, which also words every refusal).
+  What options hold is checked by the full check (`src/options/check.ts`,
+  with `keys.ts` and `misfit.ts`): at any depth, by form (a calendar
+  heatmap takes no `x`; a guide of `type: "axis"` takes an axis' options),
+  with records by any name (`scales`) checked by what each holds, and
+  settings given as `undefined` inside options left alone (adapters
+  compare settings without them, and could not take them back). What is
+  not a plain object (tables, built marks, compiled fields, functions) is
+  taken as given. Mark functions keep a copy of their options (`origins`)
+  for the chart they are given to, which checks them with its own. Static
+  exports import the full check; a mounted chart loads it after its first
+  frame, as the interaction controller, and checks then what it took
+  before, reporting a refusal as it reports options refused when it was
+  made (`onError`, in its place, `ready`); from then on `update` checks at
+  every depth at once, keeping the chart on a refusal. The full check
+  imports nothing of the chart's code (it is handed `REFUSAL`), so that it
+  stays a chunk of its own. The adapters' `<Chart>` split their props into
+  chart options and the element's attributes (`src/options/host.ts`) the
+  same way in React, Vue, and Svelte.
 - **Loading specs** (`herceg/spec`, a separate entry so TypeScript
   applications do not bundle it). The validator checks structure,
   enumerations, finite numbers, field references, and column payloads,

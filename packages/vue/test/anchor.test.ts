@@ -288,7 +288,7 @@ describe("<Anchor>", () => {
     const when = new Date(1);
     const x = ref<string | Date>(when.toISOString());
     const chart = await mount(
-      `<Chart ref="chart" :on-error="() => {}">
+      `<Chart ref="chart" @error="() => {}">
         <Line :data="metrics" x="t" y="a" />
         <Anchor :at="{ x, y: 4 }"><i>held</i></Anchor>
       </Chart>`,

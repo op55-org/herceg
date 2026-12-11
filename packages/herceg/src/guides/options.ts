@@ -4,6 +4,8 @@
 // `colorbar` make the plain objects `guides` holds; writing the objects
 // with their `type` is the same.
 
+import { AXIS_NAMES, COLORBAR_NAMES, LEGEND_NAMES } from "../options/names.ts";
+import { refuseUnknown } from "../options/refuse.ts";
 import type {
   AxisGuideSpec,
   AxisLayerSpec,
@@ -139,15 +141,18 @@ export interface Scales {
  * plots: `{ type: "axis", ...options }`.
  */
 export function axis(options: Omit<AxisGuideOptions, "type">): AxisGuideOptions {
+  refuseUnknown("axis", options, AXIS_NAMES);
   return { type: "axis", ...options };
 }
 
 /** A legend of the scales it names, or of all the chart's: `{ type: "legend", ...options }`. */
 export function legend(options: Omit<LegendGuideOptions, "type"> = {}): LegendGuideOptions {
+  refuseUnknown("legend", options, LEGEND_NAMES);
   return { type: "legend", ...options };
 }
 
 /** A colorbar of a continuous color scale: `{ type: "colorbar", ...options }`. */
 export function colorbar(options: Omit<ColorbarOptions, "type"> = {}): ColorbarOptions {
+  refuseUnknown("colorbar", options, COLORBAR_NAMES);
   return { type: "colorbar", ...options };
 }

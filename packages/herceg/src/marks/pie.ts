@@ -20,6 +20,8 @@ import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import type { RowsCoverage } from "../model/lineage-kit.ts";
 import type { Membership } from "../model/memberships.ts";
+import { PIE_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import type {
   ArcGeometry,
   Geometry,
@@ -696,6 +698,7 @@ export function pie<S extends Schema>(
   options: PieOptions<S>,
 ): TableMark<Frozen<PieSpec>, S> {
   refuseColor(options, "pie");
+  refuseUnknown("pie", options, PIE_NAMES);
   const spec: PieSpec = { type: "pie", category: options.category };
   if (options.value !== undefined) spec.value = options.value;
   if (options.innerRadius !== undefined) spec.innerRadius = options.innerRadius;
@@ -706,5 +709,9 @@ export function pie<S extends Schema>(
   if (options.panel !== undefined) spec.panel = options.panel;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new PieMark(spec, table as unknown as Table) as unknown as TableMark<Frozen<PieSpec>, S>;
+  return made(
+    new PieMark(spec, table as unknown as Table) as unknown as TableMark<Frozen<PieSpec>, S>,
+    "pie",
+    options,
+  );
 }

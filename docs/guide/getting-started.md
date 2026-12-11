@@ -127,7 +127,7 @@ methods of their own (see [Notebooks](python/notebooks-and-streamlit.md)).
 | `update(options)` | Changes options ([below](#updating-a-chart)), returning whether the chart took them. |
 | `render()` | Draws now instead of on the next frame. |
 | `destroy()` | Removes the chart and frees its resources. |
-| `ready` | A promise of the first frame (and, where marks' tooltips show `fields` or `content`, of the code that writes them), rejected with what kept it from drawing or that code from loading. |
+| `ready` | A promise of the first frame (and, where marks' tooltips show `fields` or `content`, of the code that writes them), rejected with what kept it from drawing or that code from loading. Destroying the chart rejects it with an `AbortError` (`DOMException`) if still pending, without an "error" event or `onError`. |
 | `loading` | A promise while code loads (compilers a configuration needs before it draws; beside the first frame, what writes tooltip fields and content; after it, interaction, the GPU painter, animation, controls, fonts); `undefined` otherwise. |
 | `on(event, listener)` | Listens to events; returns a function that stops listening ([Events](interaction.md#events)). |
 | `setViewport`, `getViewport` | The view of the axes ([below](#views-and-selections)). |
@@ -210,7 +210,24 @@ a series, code that fails to load, and a frame that fails to draw are
 | `message` | "location: problem; correction" |
 
 Mark functions throw for their own options at once
-(`line(table, { y: "p90" })` with no such field).
+(`line(table, { y: "p90" })` with no such field). Options a function does
+not take are refused rather than ignored, when given as `undefined` too,
+with the name likely meant:
+`line strokeWidht: no such option; did you mean "strokeWidth"?`,
+`axis tiks: no such option; did you mean "ticks"?`, and for the chart's
+own, `y2: no such chart option; did you mean "yRight"?`. Marks that draw
+the rows they are given take no `where`
+(`bar where: no such option; pass rowView(t, { filter }) as the data`).
+Each function refuses the names it does not take at once. What options
+hold (`tooltip.fields[1].lable`, a bar's `labels.overlpGroup`; settings
+given as `undefined` inside them are left alone), and options of two
+forms given together, the chart refuses: static exports
+at once, and a mounted chart once its full check of options loads, right
+after its first frame, reported as options refused when it was made
+(`onError`, in its place, `ready` rejecting); from then on `update`
+refuses them at once, keeping the chart as it was. `loadSpec` refuses a
+spec's unknown properties unless given `unknown: "warn"` or `"ignore"`,
+which leave them out.
 
 | `errorMode` | Behavior |
 | --- | --- |
@@ -244,7 +261,8 @@ Python checks columns, kinds, and series as each mark is added, references
 as the chart is output, and what only the engine knows (rows `hg.derive`
 makes) as it draws. Values of the wrong type are refused at their place
 among nested options (`theme.tokens.palette`, `x.ticks.count`). A keyword a
-function does not take is a `TypeError` naming the likely one. See
+function does not take is a `TypeError` naming the likely one
+(`line tittle: no such option; did you mean 'title'?`). See
 [Python errors](python/output.md#errors).
 
 ## Content security policies

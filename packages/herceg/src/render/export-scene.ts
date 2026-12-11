@@ -7,6 +7,7 @@ import type { Fonts } from "../fonts/registry.ts";
 import type { MeasureText } from "../layout/text.ts";
 import type { ChartModel } from "../model/model.ts";
 import type { OmissionReport } from "../model/omissions.ts";
+import type { ChartCheck } from "../options/refuse.ts";
 import type { Scene } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
 
@@ -20,10 +21,13 @@ export interface ExportsScene {
    * the chart's current state (size, zoom, hidden series), its model, what
    * it measures text with, and the revision drawn, for exports that draw
    * the scene again (with titles). They read its page with
-   * `readPage(chart.root, ...)`.
+   * `readPage(chart.root, ...)`. What the chart took before it loaded
+   * the full check of options is checked first, with `check` where the
+   * export gives it (exports import it).
    */
   [EXPORT_SCENE]<T>(
     use: (scene: Scene, model: ChartModel, measure: MeasureText, revision: number) => T,
+    check?: ChartCheck,
   ): T;
   /** The fonts the chart measures its text with, which an export draws it in. */
   readonly [EXPORT_FONTS]: Fonts | undefined;

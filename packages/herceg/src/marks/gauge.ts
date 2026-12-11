@@ -11,6 +11,8 @@ import { fitText, isEllipsis, oneLineText } from "../layout/text.ts";
 import type { FormatUser, FormatWrite } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry } from "../model/legend.ts";
+import { GAUGE_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import type { ArcGeometry, Geometry, ShapesGeometry, TextGeometry } from "../scene/scene.ts";
 import type { NumberFormatSpec } from "../spec/guides.ts";
 import type { Frozen, GaugeBand, GaugeSpec, MarkTooltipSpec } from "../spec/spec.ts";
@@ -421,6 +423,7 @@ export function gauge<S extends Schema>(
   options: GaugeOptions<S>,
 ): TableMark<Frozen<GaugeSpec>, S> {
   refuseColor(options, "gauge");
+  refuseUnknown("gauge", options, GAUGE_NAMES);
   const spec: GaugeSpec = { type: "gauge", value: options.value };
   if (options.min !== undefined) spec.min = options.min;
   if (options.max !== undefined) spec.max = options.max;
@@ -432,8 +435,9 @@ export function gauge<S extends Schema>(
   if (options.panel !== undefined) spec.panel = options.panel;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new GaugeMark(spec, table as unknown as Table) as unknown as TableMark<
-    Frozen<GaugeSpec>,
-    S
-  >;
+  return made(
+    new GaugeMark(spec, table as unknown as Table) as unknown as TableMark<Frozen<GaugeSpec>, S>,
+    "gauge",
+    options,
+  );
 }

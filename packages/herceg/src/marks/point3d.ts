@@ -16,6 +16,8 @@ import { formatNumber } from "../format/format.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import type { ChartConfig } from "../model/model.ts";
+import { POINT3D_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import {
   checkColorScale,
   checkRamp,
@@ -605,6 +607,7 @@ export function point3d<S extends Schema>(
   table: Table<S>,
   options: Point3DOptions<S>,
 ): TableMark<Frozen<Point3DSpec>, S> {
+  refuseUnknown("point3d", options, POINT3D_NAMES);
   const spec: Point3DSpec = {
     type: "point3d",
     x: options.x,
@@ -630,8 +633,12 @@ export function point3d<S extends Schema>(
   if (options.colorDomain) spec.colorDomain = [options.colorDomain[0], options.colorDomain[1]];
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new Point3DMark(spec, table as unknown as Table) as unknown as TableMark<
-    Frozen<Point3DSpec>,
-    S
-  >;
+  return made(
+    new Point3DMark(spec, table as unknown as Table) as unknown as TableMark<
+      Frozen<Point3DSpec>,
+      S
+    >,
+    "point3d",
+    options,
+  );
 }

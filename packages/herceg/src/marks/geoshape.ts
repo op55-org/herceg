@@ -15,6 +15,8 @@ import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import type { ChartConfig } from "../model/model.ts";
 import { Tally } from "../model/omissions.ts";
+import { GEOSHAPE_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/color.ts";
 import type { PolygonGeometry, ShapeTransform } from "../scene/scene.ts";
 import type { ColorType, Frozen, GeoShapeSpec } from "../spec/spec.ts";
@@ -620,6 +622,7 @@ export function geoshape<S extends Schema>(
   table: Table<S>,
   options: GeoShapeOptions<S> = {},
 ): TableMark<Frozen<GeoShapeSpec>, S> {
+  refuseUnknown("geoshape", options, GEOSHAPE_NAMES);
   const spec: GeoShapeSpec = {
     type: "geoshape",
     ...definedFields(options, [
@@ -644,8 +647,12 @@ export function geoshape<S extends Schema>(
   if (options.colorDomain) spec.colorDomain = [options.colorDomain[0], options.colorDomain[1]];
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new GeoShapeMark(spec, table as unknown as Table) as unknown as TableMark<
-    Frozen<GeoShapeSpec>,
-    S
-  >;
+  return made(
+    new GeoShapeMark(spec, table as unknown as Table) as unknown as TableMark<
+      Frozen<GeoShapeSpec>,
+      S
+    >,
+    "geoshape",
+    options,
+  );
 }

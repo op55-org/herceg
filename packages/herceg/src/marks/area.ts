@@ -5,6 +5,8 @@ import { areaDrawing } from "../draw/area.ts";
 import type { Breaks } from "../lod/m4.ts";
 import type { Polyline } from "../lod/polyline.ts";
 import { asksFeatures, type MarkFeatures } from "../model/features.ts";
+import { AREA_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import type { AreaGeometry, Geometry } from "../scene/scene.ts";
 import type { StackGroup } from "../spec/encoding.ts";
 import { ChartError } from "../spec/errors.ts";
@@ -1428,6 +1430,7 @@ export function area<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: AreaOptions<S>,
 ): TableMark<Frozen<AreaSpec>, S> {
+  refuseUnknown("area", options, AREA_NAMES);
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const { x, y } = options;
@@ -1475,9 +1478,13 @@ export function area<S extends Schema>(
   } as unknown as AreaSpec;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new AreaMark(
-    spec,
-    table as unknown as Table,
-    view as RowView | undefined,
-  ) as unknown as TableMark<Frozen<AreaSpec>, S>;
+  return made(
+    new AreaMark(
+      spec,
+      table as unknown as Table,
+      view as RowView | undefined,
+    ) as unknown as TableMark<Frozen<AreaSpec>, S>,
+    "area",
+    options,
+  );
 }

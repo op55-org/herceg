@@ -41,6 +41,11 @@ for supported marks and the 5,000-target limit.
 
 - **Props are options.** Removing a prop restores its default; unchanged
   options and marks leave the chart alone.
+- **Other props are its element's attributes**: `class`, `style`, `id`,
+  `role`, `tabindex`, `aria-*`, `data-*`, and DOM listeners
+  (`ondblclick`); `hostAttrs` sets any other. A prop that is neither is
+  refused, with the option likely meant (`y2: no such chart option; did
+  you mean "yRight"?`).
 - **Marks read `data`**, so svelte-check checks field names against the
   table's columns. Marks may sit in `{#if}`, `{#each}`, and components of
   your own.

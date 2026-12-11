@@ -12,8 +12,30 @@ import {
 } from "herceg";
 import { tablesOf, viewOf } from "herceg/internal";
 import type { Snippet } from "svelte";
-import type { ClassValue } from "svelte/elements";
+import type { AriaAttributes, ClassValue, DOMAttributes, HTMLAttributes } from "svelte/elements";
 import { heldCustom } from "./marks.js";
+
+/** The element's listeners (`onfocus`), of Svelte's DOM attributes. */
+type Listeners = {
+  [K in keyof DOMAttributes<HTMLDivElement> as K extends `on:${string}`
+    ? never
+    : K extends `on${string}`
+      ? K
+      : never]: DOMAttributes<HTMLDivElement>[K];
+};
+
+/**
+ * Attributes of the chart's element beside its options: `id`, `role`,
+ * `tabindex`, `aria-*` and `data-*`, and listeners of the element's events
+ * but those named as the chart's are (`onclick`, `oncontextmenu`,
+ * `onselect`, `onerror`: the chart's). `class` and `style` are props of
+ * their own, `title` is the chart's title, and `hostAttrs` sets any other.
+ */
+export type HostAttributes = Pick<HTMLAttributes<HTMLDivElement>, "id" | "role" | "tabindex"> &
+  AriaAttributes &
+  Omit<Listeners, "onclick" | "oncontextmenu" | "onselect" | "onerror"> & {
+    [data: `data-${string}`]: unknown;
+  };
 
 /**
  * Chart options as props: one left out, or `undefined`, takes its default.
@@ -22,7 +44,8 @@ import { heldCustom } from "./marks.js";
  * (`bind:selection`), they follow the chart's state as each change commits.
  */
 export interface ChartProps
-  extends Omit<ChartUpdate, "marks" | "renderTooltip" | "onError" | "state"> {
+  extends Omit<ChartUpdate, "marks" | "renderTooltip" | "onError" | "state">,
+    HostAttributes {
   /**
    * The tooltip's content (`{#snippet renderTooltip(inspection)}`), in the
    * chart's own box, which keeps its placement, the crosshair, and the
@@ -37,6 +60,12 @@ export interface ChartProps
   class?: ClassValue | undefined;
   /** Style of the container. Without a `height` prop or style height, the chart is 320 px tall. */
   style?: string | undefined;
+  /**
+   * Attributes of the chart's element that are no props of <Chart>, such
+   * as `lang` or `hidden`. Props that are neither chart options nor
+   * `HostAttributes` are refused, as options the chart does not take.
+   */
+  hostAttrs?: HTMLAttributes<HTMLDivElement> | undefined;
   /** The underlying chart once mounted (`bind:chart`), for imperative calls such as `setViewport` or `toSVG`. */
   chart?: HercegChart | null | undefined;
   /**

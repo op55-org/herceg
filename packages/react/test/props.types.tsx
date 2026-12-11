@@ -84,6 +84,7 @@ import type {
   Heatmap,
   Hexbin,
   Histogram,
+  HostAttributes,
   Line,
   Line3D,
   Pie,
@@ -202,8 +203,20 @@ type LineLabelsProp = Exclude<PropsOf<typeof Line<Mixed>>["labels"], boolean | u
 // @ts-expect-error bars' labels fit their bars, placed by no point
 ({ style: { verticalAlign: "baseline" } }) satisfies BarLabelsProp;
 
-/** <Chart>'s props of its own, which the API audit names (`chart react` in test/contracts/api.json). */
-type Own = "renderTooltip" | "marks" | "children" | "className" | "style" | "ref" | "initial";
+/**
+ * <Chart>'s props of its own, which the API audit names (`chart react` in
+ * test/contracts/api.json), and the attributes of its element.
+ */
+type Own =
+  | "renderTooltip"
+  | "marks"
+  | "children"
+  | "className"
+  | "style"
+  | "ref"
+  | "initial"
+  | "hostAttrs"
+  | keyof HostAttributes;
 type Listeners = {
   [E in Exclude<keyof ChartEvents, "error"> as `on${Capitalize<E>}`]?: ChartListener<E> | undefined;
 } & { onError?: ((error: ChartError) => void) | undefined };

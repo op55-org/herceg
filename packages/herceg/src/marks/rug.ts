@@ -4,6 +4,8 @@ import { segmentDrawing } from "../draw/segments.ts";
 import type { Breaks } from "../lod/m4.ts";
 import { clearDomain } from "../model/clearance.ts";
 import type { Tally } from "../model/omissions.ts";
+import { RUG_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import type { SegmentGeometry } from "../scene/scene.ts";
 import type { Clip, Frozen, RugSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
@@ -437,6 +439,7 @@ export function rug<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: RugOptions<S>,
 ): TableMark<Frozen<RugSpec>, S> {
+  refuseUnknown("rug", options, RUG_NAMES);
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const spec = {
@@ -468,9 +471,13 @@ export function rug<S extends Schema>(
     ]),
   } as RugSpec;
   if (table.name !== undefined) spec.data = table.name;
-  return new RugMark(
-    spec,
-    table as unknown as Table,
-    view as RowView | undefined,
-  ) as unknown as TableMark<Frozen<RugSpec>, S>;
+  return made(
+    new RugMark(
+      spec,
+      table as unknown as Table,
+      view as RowView | undefined,
+    ) as unknown as TableMark<Frozen<RugSpec>, S>,
+    "rug",
+    options,
+  );
 }

@@ -359,14 +359,16 @@ def test_tooltip_fields_are_refused_by_charts_of_computed_tables():
 
 
 def test_options_a_function_does_not_take_are_refused_by_its_name():
-    with pytest.raises(TypeError, match=r"^stripplot: no option 'hue'; did you mean 'series'\?$"):
+    with pytest.raises(
+        TypeError, match=r"^stripplot hue: no such option; did you mean 'series'\?$"
+    ):
         hx.stripplot(TIPS, x="day", y="tip", hue="sex")
     with pytest.raises(
-        TypeError, match=r"^barplot: no option 'col'; did you mean 'facet_column'\?$"
+        TypeError, match=r"^barplot col: no such option; did you mean 'facet_column'\?$"
     ):
         hx.barplot(TIPS, x="day", y="tip", col="sex")
     with pytest.raises(
-        TypeError, match=r"^histplot: no option 'bogus'; see help\(herceg.express.histplot\)"
+        TypeError, match=r"^histplot bogus: no such option; see help\(herceg.express.histplot\)"
     ):
         hx.histplot(TIPS, x="tip", bogus=3)
 
@@ -1981,11 +1983,11 @@ def test_boxenplot_draws_the_boxen_mark_with_seaborns_letter_values():
         hx.boxenplot(PENGUINS, x="species", y="flipper", outlier_proportion=1.5)
     for seaborn, ours in (("k_depth", "depth"), ("outlier_prop", "outlier_proportion")):
         with pytest.raises(
-            TypeError, match=f"boxenplot: no option '{seaborn}'; did you mean '{ours}'"
+            TypeError, match=f"boxenplot {seaborn}: no such option; did you mean '{ours}'"
         ):
             hx.boxenplot(PENGUINS, x="species", y="flipper", **{seaborn: 1})
     for function in (hx.barplot, hx.regplot, hx.ecdfplot):
-        with pytest.raises(TypeError, match="no option 'weights'; did you mean 'weight'"):
+        with pytest.raises(TypeError, match="weights: no such option; did you mean 'weight'"):
             function(PENGUINS, x="flipper", y="mass", weights="mass")
 
 

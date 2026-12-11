@@ -10,6 +10,8 @@ import {
   shiftWithin,
 } from "../layout/placer.ts";
 import { lineCount } from "../layout/text.ts";
+import { TEXT_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import { type Geometry, type LabelItems, NAMELESS, type Rect } from "../scene/scene.ts";
 import type { LabelLayoutSpec, MarkAnchorSpec } from "../spec/encoding.ts";
 import { ChartError } from "../spec/errors.ts";
@@ -926,6 +928,7 @@ export function text<S extends Schema>(
 ): ChartMark<Frozen<TextSpec>> {
   const table = second ? (first as Table<S>) : undefined;
   const options = (second ?? first) as TextDataOptions<S>;
+  refuseUnknown("text", options, TEXT_NAMES);
   // A position's places are coordinates in specs: values and fields tagged.
   const tagged = (place: PlaceOption<string, string>) => {
     const value = position(place);
@@ -960,9 +963,9 @@ export function text<S extends Schema>(
   } as unknown as TextSpec;
   // Text following a mark's series reads that mark's rows.
   const { from } = spec;
-  if (from && !("item" in from)) return new FollowingTextMark(spec);
+  if (from && !("item" in from)) return made(new FollowingTextMark(spec), "text", options);
   const places = from ? itemPlaces(from) : spec.at ? [spec.at.x, spec.at.y] : [spec.x, spec.y];
   if (table?.name !== undefined && readsTable(places as AnnotationPosition[], spec.label))
     spec.data = table.name;
-  return new TextMark(spec, table as unknown as Table | undefined);
+  return made(new TextMark(spec, table as unknown as Table | undefined), "text", options);
 }

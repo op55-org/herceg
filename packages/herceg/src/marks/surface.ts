@@ -21,6 +21,8 @@ import { formatNumber } from "../format/format.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import type { ChartConfig } from "../model/model.ts";
+import { SURFACE_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/color.ts";
 import type { TriangleBatch3D } from "../scene/scene.ts";
 import type { ColorType, Frozen, SurfaceSpec } from "../spec/spec.ts";
@@ -1223,6 +1225,7 @@ export function surface<S extends Schema>(
   table: Table<S>,
   options: SurfaceOptions<S>,
 ): TableMark<Frozen<SurfaceSpec>, S> {
+  refuseUnknown("surface", options, SURFACE_NAMES);
   const spec: SurfaceSpec = {
     type: "surface",
     x: options.x,
@@ -1245,8 +1248,12 @@ export function surface<S extends Schema>(
   if (options.colorDomain) spec.colorDomain = [options.colorDomain[0], options.colorDomain[1]];
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new SurfaceMark(spec, table as unknown as Table) as unknown as TableMark<
-    Frozen<SurfaceSpec>,
-    S
-  >;
+  return made(
+    new SurfaceMark(spec, table as unknown as Table) as unknown as TableMark<
+      Frozen<SurfaceSpec>,
+      S
+    >,
+    "surface",
+    options,
+  );
 }

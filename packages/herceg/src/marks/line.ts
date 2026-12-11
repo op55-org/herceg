@@ -4,6 +4,8 @@ import { lineDrawing } from "../draw/line.ts";
 import type { Breaks } from "../lod/m4.ts";
 import type { Polyline } from "../lod/polyline.ts";
 import { asksFeatures } from "../model/features.ts";
+import { LINE_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import type { Geometry, LineGeometry } from "../scene/scene.ts";
 import type { Clip, Curve, Dash, Dodge, Frozen, LineSpec, SymbolName } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
@@ -419,6 +421,7 @@ export function line<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: LineOptions<S>,
 ): TableMark<Frozen<LineSpec>, S> {
+  refuseUnknown("line", options, LINE_NAMES);
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const spec: LineSpec = {
@@ -455,11 +458,15 @@ export function line<S extends Schema>(
   } as LineSpec;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new LineMark(
-    spec,
-    table as unknown as Table,
-    view as RowView | undefined,
-  ) as unknown as TableMark<Frozen<LineSpec>, S>;
+  return made(
+    new LineMark(
+      spec,
+      table as unknown as Table,
+      view as RowView | undefined,
+    ) as unknown as TableMark<Frozen<LineSpec>, S>,
+    "line",
+    options,
+  );
 }
 
 /** Copies only the options that are set, so specs stay free of undefined. */

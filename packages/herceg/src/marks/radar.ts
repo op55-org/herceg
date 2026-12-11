@@ -15,6 +15,8 @@ import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import { type Omission, Tally } from "../model/omissions.ts";
+import { RADAR_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import { linearTicks, niceDomain } from "../scale/ticks.ts";
 import type {
   Geometry,
@@ -923,6 +925,7 @@ export function radar<S extends Schema>(
   table: Table<S>,
   options: RadarOptions<S>,
 ): TableMark<Frozen<RadarSpec>, S> {
+  refuseUnknown("radar", options, RADAR_NAMES);
   const spec: RadarSpec = { type: "radar" };
   if (options.fields !== undefined) spec.fields = [...options.fields];
   else {
@@ -942,8 +945,9 @@ export function radar<S extends Schema>(
   if (options.panel !== undefined) spec.panel = options.panel;
   if (table.name !== undefined) spec.data = table.name;
   // Field names were checked against S above; marks work on the erased schema.
-  return new RadarMark(spec, table as unknown as Table) as unknown as TableMark<
-    Frozen<RadarSpec>,
-    S
-  >;
+  return made(
+    new RadarMark(spec, table as unknown as Table) as unknown as TableMark<Frozen<RadarSpec>, S>,
+    "radar",
+    options,
+  );
 }

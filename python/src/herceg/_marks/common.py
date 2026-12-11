@@ -243,7 +243,7 @@ def _unknown_option(function: Callable[..., Any], name: str, known: set[str]) ->
             hint = f"did you mean {axis}_axis=hg.AxisOptions(domain=...)?"
         elif method:
             hint = f"set the chart's domain with hg.Chart({axis}=hg.AxisOptions(domain=...))"
-    return f"{location}: no option {name!r}; {hint}"
+    return f"{location} {name}: no such option; {hint}"
 
 
 def _dash(value: Dash | None, mark: str) -> str | list[float] | None:

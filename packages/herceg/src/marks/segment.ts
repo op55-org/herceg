@@ -10,6 +10,8 @@
 import type { RowView } from "../data/row-view.ts";
 import type { CategoryField, NumericField, PositionField, Schema, Table } from "../data/table.ts";
 import { n } from "../draw/markup.ts";
+import { SEGMENT_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import type { RowChannelsSpec } from "../spec/encoding.ts";
 import type { Frozen, SegmentCap, SegmentSpec, SegmentWidthSpec } from "../spec/spec.ts";
 import { namesColor } from "./colored.ts";
@@ -448,6 +450,7 @@ export function segment<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: SegmentOptions<S>,
 ): TableMark<Frozen<SegmentSpec>, S> {
+  refuseUnknown("segment", options, SEGMENT_NAMES);
   const view = isRowView(data) ? data : undefined;
   const table = view ? view.source : (data as Table<S>);
   const spec = {
@@ -455,9 +458,13 @@ export function segment<S extends Schema>(
     ...definedFields(options as Partial<Record<(typeof KEYS)[number], unknown>>, KEYS),
   } as SegmentSpec;
   if (table.name !== undefined) spec.data = table.name;
-  return segmentMark(
-    spec,
-    table as unknown as Table,
-    view as RowView | undefined,
-  ) as unknown as TableMark<Frozen<SegmentSpec>, S>;
+  return made(
+    segmentMark(
+      spec,
+      table as unknown as Table,
+      view as RowView | undefined,
+    ) as unknown as TableMark<Frozen<SegmentSpec>, S>,
+    "segment",
+    options,
+  );
 }

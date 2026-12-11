@@ -377,9 +377,11 @@ describe("refusals", () => {
     [{ finest: 1, count: 6, anchor: 2 }, "anchor", undefined],
     [{ finest: "month", count: 6, fiscal: { start: 7 } }, "fiscal", times],
   ] as const)("replaces count as well as finest for %j", (ticks, setting, marks) => {
-    const message = `drop ${setting}, or replace both count and finest with every`;
-    expect(chart({ ticks }, marks)).toThrow(message);
-    expect(spec({ ticks })).toThrow(message);
+    // Options of two forms: the chart refuses them as it is given them, a spec as it is read.
+    expect(chart({ ticks }, marks)).toThrow(
+      `renderToSVG x.ticks.${setting}: not taken with finest; drop one of them`,
+    );
+    expect(spec({ ticks })).toThrow(`drop ${setting}, or replace both count and finest with every`);
     const corrected =
       setting === "anchor" ? { every: 1, anchor: 2 } : { every: "3 months", fiscal: { start: 7 } };
     expect(chart({ ticks: corrected }, marks)).not.toThrow();
@@ -391,7 +393,9 @@ describe("refusals", () => {
     const message =
       "x.ticks.anchor: anchor starts every's steps, and finest's ticks are its multiples from 0; drop anchor";
     const ticks = { finest: "month", count: 6, anchor: utc(2025) };
-    expect(chart({ ticks }, times)).toThrow(new RegExp(`${message}$`));
+    expect(chart({ ticks }, times)).toThrow(
+      "renderToSVG x.ticks.anchor: not taken with finest; drop one of them",
+    );
     expect(spec({ type: "time", ticks })).toThrow(new RegExp(`${message}$`));
   });
 
@@ -412,21 +416,22 @@ describe("refusals", () => {
 
   contractTest("ticks.finest.refused", () => {
     const cases: [object, string, Marks?][] = [
+      // Options of two forms, which the chart refuses as it is given them.
       [
         { ticks: { every: 2, finest: 1 } },
-        "x.ticks.finest: every chooses the ticks, and finest limits automatic ones; drop one of them",
+        "x.ticks.every: not taken with finest; drop one of them",
       ],
       [
         { ticks: { values: [1, 2], finest: 1 } },
-        "x.ticks.finest: values chooses the ticks, and finest limits automatic ones; drop one of them",
+        "x.ticks.values: not taken with finest; drop one of them",
       ],
       [
         { ticks: { finest: 1, anchor: 0.5 } },
-        "x.ticks.anchor: anchor starts every's steps, and finest's ticks are its multiples from 0; drop anchor, or replace finest with every",
+        "x.ticks.anchor: not taken with finest; drop one of them",
       ],
       [
         { ticks: { finest: "month", fiscal: { start: 7 } } },
-        "x.ticks.fiscal: fiscal years step ticks through months and years; drop fiscal, or replace finest with every",
+        "x.ticks.fiscal: not taken with finest; drop one of them",
         times,
       ],
       [

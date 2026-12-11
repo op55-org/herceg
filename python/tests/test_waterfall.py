@@ -124,7 +124,7 @@ def test_waterfalls_refuse_columns_and_options_they_cannot_draw(call, message):
 
 @pytest.mark.parametrize("option", ["series", "stack", "dodge"])
 def test_waterfalls_refuse_bars_options_naming_what_to_do(option):
-    with pytest.raises(TypeError, match=f"waterfall: no option '{option}'; a waterfall"):
+    with pytest.raises(TypeError, match=f"waterfall {option}: no such option; a waterfall"):
         hg.Chart(ACCOUNTS).waterfall("stage", "amount", **{option: True})
 
 

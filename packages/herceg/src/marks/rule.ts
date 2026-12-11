@@ -14,6 +14,8 @@ import {
 } from "../layout/placer.ts";
 import { lineCount, type MeasureText, textLines } from "../layout/text.ts";
 import type { CompiledFeatures } from "../model/features.ts";
+import { RULE_NAMES } from "../options/names.ts";
+import { made, refuseUnknown } from "../options/refuse.ts";
 import type { Geometry, Rect, RuleGeometry } from "../scene/scene.ts";
 import type { LabelLayoutSpec, RuleLabelSpec, TrackLabelPlaceSpec } from "../spec/encoding.ts";
 import type { Coordinate } from "../spec/place.ts";
@@ -922,6 +924,7 @@ export function rule<S extends Schema>(
   const table = second ? (first as Table<S>) : undefined;
   // Constant rules may drag; the constructor refuses drag over a table.
   const options = (second ?? first) as RuleDataOptions<S> & Pick<RuleOptions, "drag">;
+  refuseUnknown("rule", options, RULE_NAMES);
   const spec = {
     type: "rule",
     ...definedFields(
@@ -957,7 +960,7 @@ export function rule<S extends Schema>(
   } as unknown as RuleSpec;
   if (table?.name !== undefined && readsTable([spec.x, spec.y, ...(spec.span ?? [])], spec.label))
     spec.data = table.name;
-  return new RuleMark(spec, table as unknown as Table | undefined);
+  return made(new RuleMark(spec, table as unknown as Table | undefined), "rule", options);
 }
 
 export type { Label };
