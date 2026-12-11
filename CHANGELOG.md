@@ -23,6 +23,12 @@ release may change.
   (`col(f).bucket(unit, { timeZone, weekStart })`, Python
   `hg.col(f).bucket(unit, time_zone=..., week_start=...)`). `memorySource`
   and the conformance fixtures cover both.
+- Filled stacks' automatic bar value labels and label value parts write
+  percentages through the share formatter, including small nonzero shares
+  and values close to 100%. Explicit label formats keep their precision.
+- Automatic time tick labels write the year when it changes between ticks,
+  including steps of several weeks or days that skip New Year's Day, and
+  the date when finer ticks cross a day or month between boundaries.
 - Marks refuse unknown `axis` values on every surface, naming the mark,
   the value, and the available axes (`"left"` and `"right"`), instead of
   silently drawing on the left.

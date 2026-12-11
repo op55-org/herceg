@@ -945,7 +945,7 @@ describe("labels and annotations", () => {
       ],
     });
     expect(svg).not.toContain("µs");
-    expect(svg).toContain(">0.5<");
+    expect(svg).toContain(">50%<");
   });
 
   it("write a rule's field label through its display", () => {
@@ -1078,7 +1078,7 @@ describe("bar labels", () => {
         }),
       ],
     });
-    expect(svg).toContain(">0.5<");
+    expect(svg).toContain(">50%<");
     expect(svg).not.toContain("1970");
   });
 });

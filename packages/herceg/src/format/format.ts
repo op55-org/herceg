@@ -171,6 +171,8 @@ function alignment(wall: number): number {
  * the way people read time axes. A tick's context, when given, is a coarser
  * field it stands for (a session opening after a break over midnight shows
  * its date).
+ * Between ticks, write any year or date their finer labels would leave
+ * unsaid, even when a step skips the calendar boundary itself.
  */
 export function timeTickLabels(
   ticks: readonly number[],
@@ -179,14 +181,29 @@ export function timeTickLabels(
   locale?: string,
   contexts?: readonly (TickContext | undefined)[],
 ): string[] {
+  let previous: Date | undefined;
   return ticks.map((t, i) => {
+    const wall = toWall(zone, t);
+    const date = new Date(wall);
     // Never print finer than the interval or a moved tick's context.
     const resolution = Math.max(
       RESOLUTION[interval.unit],
-      alignment(toWall(zone, t)),
+      alignment(wall),
       RESOLUTION[contexts?.[i] ?? "millisecond"],
     );
-    return timeFormatter(FORMATS[resolution]!, zone, locale)(t);
+    let format = FORMATS[resolution]!;
+    if (previous) {
+      if (resolution < RESOLUTION.year && date.getUTCFullYear() !== previous.getUTCFullYear())
+        format = wholeFormat(resolution);
+      else if (
+        resolution < RESOLUTION.day &&
+        (date.getUTCMonth() !== previous.getUTCMonth() ||
+          date.getUTCDate() !== previous.getUTCDate())
+      )
+        format = { ...FORMATS[RESOLUTION.day], ...format };
+    }
+    previous = date;
+    return timeFormatter(format, zone, locale)(t);
   });
 }
 
