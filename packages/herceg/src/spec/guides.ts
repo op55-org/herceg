@@ -561,6 +561,13 @@ export interface LegendOptionsSpec {
    * legend shows by default; `[]` for its own `entries` alone.
    */
   include?: readonly LegendInclude[];
+  /**
+   * What the legend leaves out of what it would list: a mark's key by its
+   * channel (`{ mark: "cities", channel: "size" }`), a mark whole, or a
+   * scale by name. A key two marks share stays while a mark not left out
+   * draws it. Not its own `entries`.
+   */
+  exclude?: readonly LegendInclude[];
   /** Entries of your own, after those `include` gives. */
   entries?: readonly LegendEntrySpec[];
   /** Swatches that look like the marks: a dashed line for a dashed line, a symbol for points. */

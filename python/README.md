@@ -84,6 +84,10 @@ visibility is preserved. `max_share` accepts finite `0 < value <= 1`, and is
 refused with `room`, panel scope, panels' and insets' own legends, and inside
 placements.
 
+To leave one key out and keep the rest, name it as `include` does:
+`legend=hg.LegendOptions(exclude=[hg.ScaleRef(mark="cities", channel="size")])`
+drops a map's size key.
+
 ## What it does
 
 - **Charts**: line, area, bar, scatter, heatmap, contour, histogram,

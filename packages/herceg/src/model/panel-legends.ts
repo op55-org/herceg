@@ -20,6 +20,12 @@ type Owned = readonly { mark: string | number; channel: string }[];
 /** The marks owning each legend part (see `partOwners` in guides/legends.ts). */
 export type PartOwners = ReadonlyMap<string, { owners: Owned }>;
 
+/** A layout mark's entry, with the mark drawing its item (a map's layer). */
+export interface OwnedEntry {
+  entry: LegendEntry;
+  owner: string | number;
+}
+
 /** What a panel of subplots draws, as its legends list it. */
 interface PanelTargets {
   /** The keys of its series (or a layout mark's items), by their entries' keys. */
@@ -31,12 +37,12 @@ interface PanelTargets {
   targets: Map<string, readonly string[]>;
   /** The marks drawing each entry's series there. */
   marks: Map<string, (string | number)[]>;
-  /** Every mark drawn there but marks of every panel, which are the chart's legend's alone. */
+  /** Every mark drawn there (a map's layers too) but marks of every panel, which are the chart's legend's alone. */
   drawn: Set<string | number>;
   /** The keys of the legend parts (a map's color ramp) of the layout mark drawn there. */
   parts: Set<string>;
   /** The entries of the layout mark drawn there, under their identities' keys, for swatches. */
-  also: LegendEntry[];
+  also: OwnedEntry[];
   /** The keys of the items of the layout mark drawn there, by their entries' keys; none beside it. */
   items: readonly (readonly [string, readonly string[]])[] | undefined;
 }
@@ -127,6 +133,8 @@ export class PanelLegends {
     labelEntries: (mark: Mark, rows: RowParts | undefined) => { key: string }[],
     /** Each mark's identity: its id, or its place among the chart's marks. */
     places: ReadonlyMap<object, string | number>,
+    /** The marks drawing layout items (a map's layers), by their items' keys. */
+    itemOwners: ReadonlyMap<string, string | number>,
   ) {
     this.#owners = owners;
     this.#partsOf = partsOf;
@@ -139,7 +147,7 @@ export class PanelLegends {
       const marks = new Map<string, (string | number)[]>();
       const drawn = new Set<string | number>();
       const parts = new Set<string>();
-      const also: LegendEntry[] = [];
+      const also: OwnedEntry[] = [];
       // An entry toggles what its series stand for, where they stand for
       // something, in the panel, as the chart's toggle it in the chart:
       // their identity's key, which another spec of the same values keeps.
@@ -164,16 +172,20 @@ export class PanelLegends {
       const item = split.items?.[p];
       let items: [string, string[]][] | undefined;
       if (item && color) {
-        // Its items' keys, and it as an owner, take its id or its place in the chart.
+        // Its items' keys take its id or its place in the chart; the marks
+        // it joins (a map's layers) own their items and parts.
         const id = item.mark.spec.id ?? item.index;
+        const layers = (item.mark as { layers?: readonly ChartMark[] }).layers ?? [item.mark];
         drawn.add(id);
+        for (const layer of layers) drawn.add(places.get(layer) ?? id);
         for (const entry of item.mark.legend(id, color, theme, paint, content.features)) {
           const identity = groups?.get(entry.key) ?? entry.key;
-          add(identity, entry.key, id);
-          also.push({ ...entry, key: identity });
+          const owner = itemOwners.get(entry.key) ?? id;
+          add(identity, entry.key, owner);
+          also.push({ entry: { ...entry, key: identity }, owner });
         }
         for (const part of item.mark.legends?.(theme, locale, paint) ?? []) parts.add(part.key);
-        domains(item.mark, id);
+        for (const layer of layers) domains(layer, places.get(layer) ?? id);
         // Its items, before what is drawn beside it adds its own.
         items = [...members].map(([identity, keys]) => [identity, [...keys]]);
       }
@@ -241,8 +253,8 @@ export class PanelLegends {
   /**
    * What the legend of panel `panel` lists: the entries of what the panel
    * draws, and of `parts` those of the marks drawn there, that `shows`
-   * keeps of the scales their marks own; which the chart's legend then
-   * leaves to it there. A legend of entries of its own (`custom`, the keys
+   * keeps of the shares of them those marks own; which the chart's legend
+   * then leaves to it there. A legend of entries of its own (`custom`, the keys
    * they target) covers those whose every series there it targets: by
    * their key, what they stand for, or their mark whole.
    */
@@ -250,7 +262,7 @@ export class PanelLegends {
     panel: string,
     entries: readonly LegendEntry[],
     parts: readonly LegendPart[],
-    shows: (owned: Owned, key: string) => boolean,
+    shows: (owned: Owned, key: string, scale?: string) => boolean,
     custom?: ReadonlySet<string>,
   ): { entries: LegendEntry[]; parts: LegendPart[] } {
     const own = this.#panels.get(panel)!;
@@ -268,11 +280,12 @@ export class PanelLegends {
               .get(key)!
               .every((series) => custom.has(series) || custom.has(wholeOf(series) ?? series))),
       ),
-      parts: parts.filter(
-        ({ key }) =>
-          own.parts.has(key) ||
-          !!this.#partsOf.get(key)?.owners.some(({ mark }) => own.drawn.has(mark)),
-      ),
+      parts: parts.filter(({ key, scale }) => {
+        const owners = this.#partsOf.get(key)?.owners;
+        if (!owners) return own.parts.has(key);
+        const here = owners.filter(({ mark }) => own.drawn.has(mark));
+        return here.length > 0 && shows(here, key, scale);
+      }),
     };
     const covered = this.#covered.get(panel) ?? new Set<string>();
     for (const { key } of [...listed.entries, ...listed.parts]) covered.add(key);
@@ -320,7 +333,7 @@ export class PanelLegends {
   shown(panel: string): {
     targets: ReadonlyMap<string, readonly string[]>;
     drawn: ReadonlySet<string | number>;
-    also: readonly LegendEntry[];
+    also: readonly OwnedEntry[];
   } {
     const own = this.#panels.get(panel)!;
     return { targets: own.targets, drawn: own.drawn, also: own.also };

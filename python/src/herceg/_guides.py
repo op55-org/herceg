@@ -1186,9 +1186,9 @@ class MarkRef:
 
 
 def include_spec(value: Any, role: str) -> Any:
-    """A legend's ``include`` as the spec takes it: ``hg.ScaleRef`` and
-    ``hg.MarkRef`` (or dicts of their options), in order; ``[]`` for its
-    own entries alone."""
+    """A legend's ``include`` or ``exclude`` as the spec takes it:
+    ``hg.ScaleRef`` and ``hg.MarkRef`` (or dicts of their options), in
+    order; an ``include`` of ``[]`` for its own entries alone."""
     if value is None:
         return None
     if isinstance(value, (str, Mapping)) or not isinstance(value, Sequence):
@@ -1468,6 +1468,7 @@ def legend_layout(builder: Any, role: str) -> dict[str, Any]:
         "order": builder.order,
         "title": located("title", lambda: _title(builder.title, f"{role} title")),
         "include": include_spec(builder.include, f"{role} include"),
+        "exclude": include_spec(builder.exclude, f"{role} exclude"),
         "entries": made,
         "swatches": builder.swatches,
         "room": room_spec(builder.room, f"{role} room"),
@@ -1665,17 +1666,21 @@ class LegendOptions:
     ``hg.Place``; above the plots by default), its entries in ``columns`` or
     ``rows`` (filled by ``order``, ``"row"`` or ``"column"``) under a
     ``title``, what it ``include``s (``hg.ScaleRef`` and ``hg.MarkRef``;
-    everything by default, ``[]`` for nothing), ``entries`` of your own
-    after those, swatches that look like the marks (``swatches="mark"``:
-    of every mark showing an entry's value), and how it looks (``style``,
-    an ``hg.Style`` of its ``legend_label``, ``legend_title``, and
+    everything by default, ``[]`` for nothing) and what it leaves out of
+    that (``exclude``, the same references: ``hg.ScaleRef(mark="cities",
+    channel="size")`` drops a map's size key and keeps the rest; a key
+    another mark also draws stays), ``entries`` of your own after those,
+    swatches that look like the marks (``swatches="mark"``: of every mark
+    showing an entry's value), and how it looks (``style``, an
+    ``hg.Style`` of its ``legend_label``, ``legend_title``, and
     ``tick_label`` roles). Giving one shows the legend, also for a single
-    series. ``action`` is what clicking an entry does: ``"hide"`` (the
-    default) hides and shows what it stands for, ``"select"`` selects
-    those series (Shift adds or removes one; see the chart's ``select``),
-    and ``False`` nothing of the chart's own (``on_click`` still hears of
-    it). ``room`` is the pixels it takes on its side in place of what its
-    entries measure, so that plots line up whether it wraps or not
+    series, unless it gives only ``exclude``. ``action`` is what clicking
+    an entry does: ``"hide"`` (the default) hides and shows what it stands
+    for, ``"select"`` selects those series (Shift adds or removes one; see
+    the chart's ``select``), and ``False`` nothing of the chart's own
+    (``on_click`` still hears of it). ``room`` is the pixels it takes on
+    its side in place of what its entries measure, so that plots line up
+    whether it wraps or not
     (``room=30``), or bounds on what they measure (``room=(40, None)``);
     the 8 px gap and ``place``'s offset come on top. A legend deeper than
     its room is drawn whole, toward the plots. ``max_share`` instead omits
@@ -1693,6 +1698,7 @@ class LegendOptions:
     order: Literal["row", "column"] | None = None
     title: str | LegendTitle | None = None
     include: Sequence[ScaleRef | MarkRef | Mapping[str, Any]] | None = None
+    exclude: Sequence[ScaleRef | MarkRef | Mapping[str, Any]] | None = None
     entries: Sequence[LegendEntry | Mapping[str, Any]] | None = None
     swatches: Literal["mark"] | None = None
     room: Room | None = None
@@ -1720,6 +1726,7 @@ class LegendGuide:
 
     _: KW_ONLY
     include: Sequence[ScaleRef | MarkRef | Mapping[str, Any]] | None = None
+    exclude: Sequence[ScaleRef | MarkRef | Mapping[str, Any]] | None = None
     id: str | None = None
     place: Place | Mapping[str, Any] | None = None
     columns: int | None = None
@@ -1755,10 +1762,11 @@ def legend(**options: Any) -> LegendGuide:
     """A legend for the chart's ``guides``: of what ``include`` names
     (``hg.ScaleRef(mark=..., channel=...)``, ``hg.ScaleRef(scale=...)``,
     ``hg.MarkRef(mark=...)``; ``[]`` for nothing), or of all the chart's, in
-    place of the automatic legend; laid out in ``columns`` or ``rows`` under
-    a ``title``, with ``entries`` of your own after those, and ``swatches="mark"`` for
-    swatches that look like the marks. Legends list one entry per value a
-    chart's series stand for, whichever marks and panels show it. With
+    place of the automatic legend, but what ``exclude`` names; laid out in
+    ``columns`` or ``rows`` under a ``title``, with ``entries`` of your own
+    after those, and ``swatches="mark"`` for swatches that look like the
+    marks. Legends list one entry per value a chart's series stand for,
+    whichever marks and panels show it. With
     ``panel``, it lists what that panel draws (above the panel by default),
     and its entries hide and show it there; ``action`` says what clicking an
     entry does, ``room`` what it takes on its side, and ``max_share`` when
@@ -1905,14 +1913,16 @@ def guide_problem(guide: Any) -> tuple[str, str] | None:
             for v, value in enumerate(values):
                 if not isinstance(value, str):
                     return f"{at}.values[{v}]", f"expected text; received {shown(value)}"
-    include = get(guide, "include")
-    if isinstance(include, Sequence) and not isinstance(include, (str, bytes)):
-        for k, ref in enumerate(include):
+    for name in ("include", "exclude"):
+        refs = get(guide, name)
+        if not isinstance(refs, Sequence) or isinstance(refs, (str, bytes)):
+            continue
+        for k, ref in enumerate(refs):
             if not isinstance(ref, Mapping):
                 continue
             for key in ("mark", "scale", "channel"):
                 if key in ref and not (isinstance(ref[key], str) and ref[key]):
-                    return f"include[{k}].{key}", f"expected a name; received {shown(ref[key])}"
+                    return f"{name}[{k}].{key}", f"expected a name; received {shown(ref[key])}"
     return None
 
 

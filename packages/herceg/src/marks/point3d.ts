@@ -280,9 +280,11 @@ export class Point3DMark implements Layer3D {
     });
   }
 
-  /** Its color ramp, of a number `color`, which guides name: a colorbar shows it once it has values. */
+  /** What guides name of it: its groups (of a series field, or all its points), and its color ramp of a number `color`. */
   get legendScales(): readonly LegendScale[] {
-    return this.#toneField !== undefined ? ["ramp"] : [];
+    const scales: LegendScale[] = ["series"];
+    if (this.#toneField !== undefined) scales.push("ramp");
+    return scales;
   }
 
   /** Its scales' legends, which guides naming the mark show. */

@@ -20,6 +20,7 @@ import { point3d } from "../../src/marks/point3d.ts";
 import { text } from "../../src/marks/text.ts";
 import { treemap } from "../../src/marks/treemap.ts";
 import { guidesOf } from "../../src/scene/scene.ts";
+import { contractTest } from "../helpers/contracts.ts";
 import { modelOf } from "./helpers.ts";
 
 let host: HTMLDivElement;
@@ -199,5 +200,61 @@ describe("legend: false", () => {
         chart.destroy();
       }
     },
+  );
+});
+
+describe("legend exclude", () => {
+  contractTest(
+    "legend.exclude.live",
+    async () => {
+      for (const kind of ["a map", "points"]) {
+        const data = table({ x: [0, 1], y: [1, 2], n: [100, 200], kind: category(["A", "B"]) });
+        const options = { size: "n", series: "kind", id: "m" } as const;
+        const marks =
+          kind === "a map"
+            ? [geopoint(data, { longitude: "x", latitude: "y", ...options })]
+            : [point(data, { x: "x", y: "y", ...options })];
+        const size = { mark: "m", channel: "size" } as const;
+        const chart = await mount({ marks, legend: { exclude: [size] }, animation: false });
+        try {
+          const texts = () =>
+            [...chart.root.querySelectorAll("svg text")].map((t) => t.textContent);
+          const description = chart.root.querySelector(
+            `#${chart.root.getAttribute("aria-describedby")}`,
+          )!;
+          expect(texts()).not.toContain("n");
+          expect([...chart.root.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+            "A",
+            "B",
+          ]);
+          await expect.poll(() => description.textContent, { timeout: 3000 }).toMatch(/^\S/);
+          expect(description.textContent).not.toContain("Size shows");
+          expect(guidesOf(modelOf(chart).scene(estimateText), "key")).toEqual([]);
+          // Its entries still hide and show what they stand for.
+          press(chart, "A");
+          expect(chart.getHiddenKeys()).toHaveLength(1);
+          press(chart, "A");
+          expect(chart.getHiddenKeys()).toEqual([]);
+          // Left out whole, the mark leaves no button, while its entries stay the chart's.
+          const external = chart.getLegend();
+          chart.update({ legend: { exclude: [{ mark: "m" }] } });
+          for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+          chart.render();
+          expect(chart.root.querySelectorAll("button")).toHaveLength(0);
+          expect(chart.getLegend()).toEqual(external);
+          // Listed again, the key comes back.
+          chart.update({ legend: { include: [size] } });
+          for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+          chart.render();
+          expect(texts()).toContain("n");
+          await expect
+            .poll(() => description.textContent, { timeout: 3000 })
+            .toContain("Size shows n");
+        } finally {
+          chart.destroy();
+        }
+      }
+    },
+    "a legend leaves a size key out of the chart's DOM and description, its entries' buttons hiding and showing what they did",
   );
 });

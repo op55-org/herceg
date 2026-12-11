@@ -143,8 +143,9 @@ const _LEGEND_STYLES: Keys = /* @__PURE__ */ keys(
   _TEXT_STYLE,
 );
 export const LEGEND_KEYS: Keys = /* @__PURE__ */ keys(
-  "action columns entries* id include* maxShare order panel place* room* rows show style* swatches title*",
+  "action columns entries* exclude* id include* maxShare order panel place* room* rows show style* swatches title*",
   _LEGEND_ENTRY_SPEC,
+  _SCALE_REF,
   _SCALE_REF,
   _PLACE,
   _ROOM,
@@ -866,8 +867,9 @@ const _CHART_KEYS_GUIDES_COLORBAR: Keys = /* @__PURE__ */ keys(
   _LEGEND_TITLE_SPEC,
 );
 const _LEGEND_GUIDE_SPEC: Keys = /* @__PURE__ */ keys(
-  "action columns entries* id include* maxShare order panel place* room* rows show style* swatches title* type",
+  "action columns entries* exclude* id include* maxShare order panel place* room* rows show style* swatches title* type",
   _LEGEND_ENTRY_SPEC,
+  _SCALE_REF,
   _SCALE_REF,
   _PLACE,
   _ROOM,
@@ -878,11 +880,12 @@ const _CHART_KEYS_GUIDES: Keys = /* @__PURE__ */ tagged(
   "type",
   "axis colorbar legend",
   /* @__PURE__ */ keys(
-    "id place* show style* title* type|action columns entries* include* maxShare order panel room* rows swatches|format* grid* labels* layers* line repeat room scale* tick* ticks*|format labels layers length scale thickness tick ticks",
+    "id place* show style* title* type|action columns entries* exclude* include* maxShare order panel room* rows swatches|format* grid* labels* layers* line repeat room scale* tick* ticks*|format labels layers length scale thickness tick ticks",
     _PLACE,
     _CHART_KEYS_GUIDES_STYLE,
     _CHART_KEYS_GUIDES_TITLE,
     _LEGEND_ENTRY_SPEC,
+    _SCALE_REF,
     _SCALE_REF,
     _ROOM,
     _FORMAT,
@@ -985,8 +988,9 @@ const _INTERACTION_CONFIG: Keys = /* @__PURE__ */ keys(
   _SYNC_SPEC,
 );
 const _LEGEND_OPTIONS_SPEC: Keys = /* @__PURE__ */ keys(
-  "action columns entries* include* maxShare order place* room* rows style* swatches title*",
+  "action columns entries* exclude* include* maxShare order place* room* rows style* swatches title*",
   _LEGEND_ENTRY_SPEC,
+  _SCALE_REF,
   _SCALE_REF,
   _PLACE,
   _ROOM,

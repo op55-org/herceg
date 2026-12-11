@@ -1931,10 +1931,8 @@ function legendOptions(spec: Record<string, unknown>, path: string) {
     rows: count,
     order: oneOf("row", "column"),
     title: legendTitle,
-    include: (v: unknown, at: string) => {
-      if (!Array.isArray(v)) fail(at, "a list of scales or marks, such as { mark, channel }", v);
-      for (const [i, ref] of v.entries()) include(ref, `${at}[${i}]`);
-    },
+    include: references,
+    exclude: references,
     entries: (v: unknown, at: string) => {
       if (!Array.isArray(v)) fail(at, "a list of entries", v);
       const keys = new Set<unknown>();
@@ -2028,6 +2026,12 @@ function guideList(typeOf: (scale: unknown) => unknown): Check {
 }
 
 const include = reference(true);
+
+/** What a legend includes or excludes: scales and marks. */
+const references = (v: unknown, at: string) => {
+  if (!Array.isArray(v)) fail(at, "a list of scales or marks, such as { mark, channel }", v);
+  for (const [i, ref] of v.entries()) include(ref, `${at}[${i}]`);
+};
 
 /** An axis guide: its scale, side, ticks and their layers, and look. */
 function axisGuide(guide: Record<string, unknown>, path: string, type: unknown): void {

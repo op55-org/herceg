@@ -349,12 +349,13 @@
     },
     {
       "id": "references",
-      "text": "Names refer to what the spec declares: a mark's data, a derived table's source, and a table's origin to a table of data (which a mark of a spec of several tables names); a panel to one of panels; a scale to x, y, yRight, or one of scales, of the kind the option needs; a mark to a mark's id; a colorbar to a color scale of the chart's marks; a view's or visibility's axis and panels to the chart's; a buffer to one delivered with the spec.",
+      "text": "Names refer to what the spec declares: a mark's data, a derived table's source, and a table's origin to a table of data (which a mark of a spec of several tables names); a panel to one of panels; a scale to x, y, yRight, or one of scales, of the kind the option needs; a mark to a mark's id, and a legend's include and exclude to a channel the mark draws a key or entries by; a colorbar to a color scale of the chart's marks; a view's or visibility's axis and panels to the chart's; a buffer to one delivered with the spec.",
       "matches": [
         "no table",
         "the spec has (no|several) tables",
         "the name of another table in data",
         "no mark has id",
+        "has no \"[^\"]*\" scale",
         "the chart has no (position )?scale",
         "is not this . axis' scale",
         "or a position scale of the chart's scales",
@@ -410,6 +411,27 @@
           ],
           "viewport": {
             "yRight": [0, 1]
+          }
+        },
+        {
+          "data": {
+            "data": {
+              "columns": {
+                "t": [0, 1],
+                "v": [1, 2]
+              }
+            }
+          },
+          "marks": [
+            {
+              "type": "point",
+              "x": "t",
+              "y": "v",
+              "id": "p"
+            }
+          ],
+          "legend": {
+            "exclude": [{ "mark": "p", "channel": "size" }]
           }
         },
         {

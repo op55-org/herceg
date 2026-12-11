@@ -377,9 +377,12 @@ export class Plot3D implements LayoutMark {
     return this.layers.flatMap((layer, i) => layer.legend(this.#id(i), color, theme, paint));
   }
 
-  /** Every layer's scales, each with a legend of its own. */
+  /** Every layer's scales, each with a legend of its own; layers whose legends are alike share one. */
   legends(theme: Theme, locale: string | undefined, paint: PaintReader): LegendPart[] {
-    return this.layers.flatMap((layer) => legendParts(...layer.scales(theme, locale, paint)));
+    const parts = this.layers.flatMap((layer) =>
+      legendParts(...layer.scales(theme, locale, paint)),
+    );
+    return parts.filter((part, i) => parts.findIndex(({ key }) => key === part.key) === i);
   }
 
   /**

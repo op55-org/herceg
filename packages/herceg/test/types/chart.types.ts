@@ -187,6 +187,19 @@ createChart(element, {
 // @ts-expect-error a room is pixels, or { min, max }
 createChart(element, { legend: { room: "auto" }, marks: [] });
 
+// Legends leave out what include names: a mark's key by its channel, a mark whole, a scale.
+createChart(element, {
+  legend: { exclude: [{ mark: "cities", channel: "size" }, { mark: "floor" }, { scale: "sites" }] },
+  guides: [legend({ exclude: [{ mark: "cities", channel: "symbol" }] })],
+  marks: [],
+});
+// @ts-expect-error the shape channel is "symbol"
+createChart(element, { legend: { exclude: [{ mark: "cities", channel: "shape" }] }, marks: [] });
+// @ts-expect-error a mark's scale or a scale's name, not both
+createChart(element, { legend: { exclude: [{ mark: "cities", scale: "sites" }] }, marks: [] });
+// @ts-expect-error a list of references
+createChart(element, { legend: { exclude: { mark: "cities" } }, marks: [] });
+
 // An axis' domain is its two ends, or the categories in their bands' order.
 createChart(element, { x: { domain: [0, 10] }, y: { domain: ["low", "mid", "high"] }, marks: [] });
 // @ts-expect-error a domain is ends or names, not a mix

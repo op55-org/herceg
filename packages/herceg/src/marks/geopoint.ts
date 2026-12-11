@@ -347,9 +347,16 @@ export class GeoPointMark implements GeoLayer {
     });
   }
 
-  /** Its color ramp, of a number `color`, which guides name: a colorbar shows it once it has values. */
+  /**
+   * What guides name of it: its groups (of a series field, or all its
+   * points), its color ramp of a number `color` (which a colorbar shows
+   * once it has values), and its key of sizes of a `size` field.
+   */
   get legendScales(): readonly LegendScale[] {
-    return this.#toneField !== undefined ? ["ramp"] : [];
+    const scales: LegendScale[] = ["series"];
+    if (this.#toneField !== undefined) scales.push("ramp");
+    if (this.#sizeField !== undefined) scales.push("size");
+    return scales;
   }
 
   /** Its scales' legends, which guides naming the mark show. */

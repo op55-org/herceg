@@ -47,6 +47,19 @@ release may change.
 - Chart `legend: false` (Python `legend=False`) leaves out every automatic
   key (a map's size key too), its room, hit targets, and key description;
   explicit legend and colorbar guides still draw.
+- Legends take `exclude`, named as `include` names keys: `legend: {
+  exclude: [{ mark: "cities", channel: "size" }] }` leaves out a map's
+  size key and keeps the rest (Python
+  `hg.LegendOptions(exclude=[hg.ScaleRef(mark="cities", channel="size")])`,
+  `hg.legend(exclude=...)`; React, Vue, and Svelte `Legend` props). A key
+  two marks share stays while one not left out draws it; a scale left out
+  leaves every mark's share; a listed legend claims from the automatic one
+  only what it shows. Every key a mark draws is now named by its channel:
+  map points' `size`, `series`, and `color` (and map layers whole), as
+  points' `size` and `symbol` were. A mark named whole (`{ mark }`) in
+  `include` now lists its keys too, not its entries alone, and the chart's
+  description describes only the keys its legends show. Map layers with
+  the same key draw it once.
 - Automatic ticks take a floor, `ticks: { finest }`: a step on number axes
   (`1` for whole numbers) or a calendar unit on time axes (`"month"`),
   thinned on it where labels would meet, on axes, tick layers, and

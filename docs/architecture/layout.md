@@ -333,12 +333,20 @@ compilers (`render/compilers.ts`).
 
 ## Legends and visibility
 
-**Legends** (`guides/legends.ts`) show what their `include` names: a scale
-of categories, a mark's scale (`{ mark, channel }`), or a mark whole.
-Listed legends claim what they include, colorbars their ramps, and the
-automatic legend shows the rest. What a mark owns comes of its options, not
-its rows (`Mark.legendScales`), so a reference to a scale a mark does not
-declare is an error naming those it has. A scale of categories with a
+**Legends** (`guides/legends.ts`) show what their `include` names, less
+what their `exclude` names: a scale of categories, a mark's scale (`{ mark,
+channel }`), or a mark whole. Every entry and key part has owners, each a
+mark's share of it with the channel it comes through (series and layout
+items by the marks drawing them, a map's by its layers; parts by
+`partOwners`). A legend's exclusions remove shares, not keys, so a key
+another mark draws stays; then it lists what its includes name of the
+shares left, and deduplicates by key. Listed legends claim what they show
+after exclusions, colorbars their ramps, and the automatic legend shows the
+rest; a panel's legend judges shares of the marks drawn in its panel. What
+a mark owns comes of its options, not its rows (`Mark.legendScales`), so a
+reference to a scale a mark does not declare is an error naming those it
+has. The legends the guide compiler plans describe the parts they show,
+each once; without it the model describes every part. A scale of categories with a
 declared `domain` lists it whole and in order, whatever the marks draw now
 (`CompiledFeatures.listDomains`), so filtering rows keeps the key; its
 entries own the domain's values' identity keys (`domainKeys`), so an entry
