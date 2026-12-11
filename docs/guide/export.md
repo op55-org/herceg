@@ -193,7 +193,7 @@ An SVG is the chart's size by default. Settings are the second argument of
 | `preserveAspectRatio` (`preserve_aspect_ratio`) | `"none"` stretches to any box; or an alignment such as `"xMidYMid meet"`. |
 | `strokeScaling: "fixed"` (`stroke_scaling`) | Keeps lines their width in pixels however it scales (`vector-effect` on each element that strokes). |
 | `size`, `unit` | Lays it out at a size in `"px"`, `"in"`, `"cm"`, `"mm"`, or `"pt"`, and says so in its width and height. |
-| `tooltip: "title"` | Gives each bar, point, line or area observation (stacked and ranged areas too), heatmap cell, pie or donut sector, and funnel stage its tooltip text as a `<title>` (up to 5,000 targets; charts whose other marks have tooltips are refused). |
+| `tooltip: "title"` | Gives each item the tooltip reads a `<title>` on its painted shape, with the text the keyboard's tooltip shows for that item alone ([Native titles](#native-titles)). |
 | `measureText` | TypeScript: measures text with this in place of the Helvetica estimate, such as `measurer(document)` for the page's widths ([Fonts](#fonts)); not with `fonts`. |
 
 ```ts
@@ -212,6 +212,37 @@ const figure = renderToSVG(options, { size: [160, 100], unit: "mm", tooltip: "ti
 svg = chart.to_svg(sizing="fluid", preserve_aspect_ratio="none", stroke_scaling="fixed")
 svg = chart.to_svg(size=(160, 100), unit="mm", tooltip="title")
 ```
+
+### Native titles
+
+`tooltip: "title"` writes an invisible target over each item the tooltip
+reads, with a `<title>` that viewers show under the pointer. Its text is
+what the keyboard's tooltip shows for that item alone: the same heading,
+value or content, fields, formats, locale, and time zone, and no rows of
+other series at the same place; `tooltip: { heading: false }` leaves the
+heading out, and marks with `inspect: false` get no titles. A target
+takes the pointer exactly where its item paints, and what paints over an
+item on screen takes the pointer over its target too.
+
+| Marks | Each title goes on |
+| --- | --- |
+| Bars, points, heatmaps, pies and donuts, funnels | each bar, point, cell, sector, or stage |
+| Lines and areas (stacked and ranged too) | a circle around each observation drawn |
+| Waterfalls | each step's body (`+480 · total 480`); connectors carry none |
+| Candlesticks and OHLC | each candle's strokes and body, or bar and ticks (a hollow candle's inside takes no pointer) |
+| Error bars, rugs, segments | each interval's stem and caps, each tick, each segment with its caps |
+| Histograms binning one field | each bar, or each bin's strip of a step or polygon outline |
+| Box, boxen, and violin plots | each group's box, whiskers, outliers, levels, or violin |
+
+Annotations (rules, regions, text) and dendrograms hold no items a tooltip
+reads: they get no titles and export beside titled marks. A chart with
+another mark the tooltip reads (2D bins, hexbins, contours, treemaps,
+sunbursts, Sankey diagrams, networks, gauges, radars, maps, 3D, custom
+marks) is refused, as is one whose candles merge into pixel columns (more
+candles than the plot is wide) and one needing more than 5,000 targets;
+export it without `tooltip`. A highlighted item's dimmed and selected parts
+are one target unless another item paints between them, where each part
+carries the same title.
 
 Static SVG says how it looks in presentation attributes, without style
 elements or attributes, so it draws alike inlined into a page whose content

@@ -127,6 +127,30 @@ describe("export.items", () => {
     });
 });
 
+describe("export.titles", () => {
+  /** Every titled target in `svg`: a path, circle, or group (its paths, some in viewports cutting them), with its title. */
+  const targets = (svg: string) =>
+    svg.match(
+      /<(path|circle|g)\b[^>]*pointer-events="all"><title>[^<]*<\/title>(?:<path [^>]*\/>|<svg [^>]*>|<\/svg>)*<\/\1>/g,
+    ) ?? [];
+  for (const cell of cellsOf("export.titles"))
+    contractTest(`${cell.row}.export.titles`, () => {
+      const { config } = loadedOf({ marks: [markOf(cell.row)] });
+      const options = { ...config, width: 600, height: 400 };
+      const titled = () => renderToSVG(options, { tooltip: "title", idPrefix: "t" });
+      if (cell.state === "refused") return expectRefused(titled, cell);
+      const svg = titled();
+      const found = targets(svg);
+      // Each title is on a target of its own, and without them the export is as it is untitled.
+      expect(svg.match(/<title>/g)?.length ?? 0).toBe(found.length);
+      if (cell.state === "works") expect(found.length, "titled items").toBeGreaterThan(0);
+      else expect(found).toEqual([]);
+      expect(found.reduce((out, target) => out.replace(target, ""), svg)).toBe(
+        renderToSVG(options, { idPrefix: "t" }),
+      );
+    });
+});
+
 describe("export.pdf", () => {
   for (const cell of cellsOf("export.pdf"))
     contractTest(`${cell.row}.export.pdf`, () => {

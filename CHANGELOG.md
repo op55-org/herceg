@@ -127,6 +127,14 @@ release may change.
   reported as before. Where the keyboard cursor's item is declared and
   Enter neither zooms nor drills, its announcement ends "Press Enter to
   activate.".
+- SVG `tooltip: "title"` (Python `to_svg(tooltip="title")`) titles the
+  items of waterfalls, candlesticks and OHLC bars, error bars, rugs,
+  segments, histograms binning one field (bars, steps, and polygons), and
+  box, boxen, and violin plots, each on the shape it paints, with the
+  text the keyboard's tooltip shows for that item alone. Dendrograms
+  export beside titled marks without titles of their own. The refusal of
+  other marks lists the marks titles go on, and candles merged into pixel
+  columns are refused.
 
 ## 0.1.0
 

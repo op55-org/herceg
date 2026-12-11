@@ -136,9 +136,15 @@ SVG and browser charts. Text measurement is injected: the browser measures
 with a canvas, static rendering with Helvetica metrics (an even 0.6 em per
 glyph for monospace fonts) padded by 10%, or with supplied fonts.
 
-Static SVG titles reuse the same inspections for bars, points, line and
-area observations, heatmap cells, pie sectors, and funnel stages; their
-invisible targets and 5,000-target budget belong to static export. An
+Static SVG titles reuse the keyboard's single-item inspection for every
+mark whose items they cover (`render/titles.ts`); their invisible targets
+and 5,000-target budget belong to static export. Bars, points, cells, line
+and area observations, and layout items keep targets of their own;
+statistical marks drawing an item in several shapes (waterfalls, candles,
+error bars, rugs, segments, histograms, box, boxen, and violin plots) are
+read from picking's drawn records (`render/item-targets.ts`), each
+primitive's item named by `partOf`, its pieces joined into one target per
+item unless paint between them overlaps. An
 SVG's `report: "items"` reads picking's drawn records to list item keys,
 rows and boxes, and names panel/marks it cannot list in `unlisted`, with
 a reason; only listed items spend its item and row-reference budgets.

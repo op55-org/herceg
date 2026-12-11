@@ -53,11 +53,28 @@ the model to a writer.
   image, a document of its own that no page's policy reaches, with
   supplied fonts' faces in a style element there.
 - `tooltip: "title"` reuses `titlesOf` (`render/titles.ts`) over the
-  export's scene: invisible targets carry bars', points', line and area
-  observations', heatmap cells', pie sectors', and funnel stages' live
-  inspection text. More than 5,000 targets, and charts whose other tooltip
-  marks would be left without titles, are refused. The titles code belongs
-  to static export and adds nothing to mounted line charts.
+  export's scene, drawn with the tooltip writers: each target's text is
+  the keyboard cursor's inspection of its item alone (`keyedPoint`'s
+  `inspectAt` with the item as anchor). Bars and points are targeted by
+  the rows their geometry records, line and area observations by circles,
+  heatmap cells by their rectangles, and layout items (pies, funnels) by
+  their outlines. Marks drawing an item in several shapes (waterfalls,
+  candles, error bars, rugs, segments, 1D histograms, box, boxen, and
+  violin plots) go through `itemTargets` (`render/item-targets.ts`): it
+  walks each drawn-mark record's geometry in paint order, names each
+  primitive's item through `partReader().partOf` (rows that error bars,
+  rugs, and violins now record per primitive, as candles and boxes do),
+  and writes each primitive as painted: fills, strokes of their width and
+  caps (`pointer-events="stroke"` where only a stroke paints, so a hollow
+  candle's inside takes no pointer), and a histogram's outline cut into
+  bins by nested `<svg>` viewports along the binned axis. An item's pieces
+  are one target after its last geometry, unless paint of another item
+  between them overlaps them (a highlight's dimmed and selected parts of
+  overlapping series), where each part is a target with the same title.
+  `TITLED` lists the marks titles go on and writes the refusal of others;
+  candles merged into pixel columns, GPU point clouds, and more than 5,000
+  targets are refused too. The titles code belongs to static export and
+  adds nothing to mounted line charts.
 - `report: "items"` lists what the written scene drew (`render/items.ts`),
   read from the drawn-mark records picking reads, never from the SVG:
   shapes' parts through `partReader` (bars, points, histograms' bins),

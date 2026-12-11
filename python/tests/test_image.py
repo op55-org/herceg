@@ -286,13 +286,34 @@ def test_native_titles_in_svg_cover_area_cell_sector_and_stage(mark, options, co
     assert text in [title.text for title in titles]
 
 
+@pytest.mark.contract("svg.titles.waterfall.python")
+def test_native_titles_in_svg_go_on_each_waterfall_step():
+    # Each step's body, titled as the keyboard's tooltip reads that step alone.
+    item = hg.Chart(
+        {"step": ["Revenue", "Cost", "Shipping"], "amount": [480, -210, -40]},
+        width=480,
+        height=240,
+        locale="en-US",
+        time_zone="UTC",
+    ).waterfall(x="step", y="amount")
+    svg = ElementTree.fromstring(item.to_svg(tooltip="title"))
+    ns = {"svg": "http://www.w3.org/2000/svg"}
+    titles = [title.text for title in svg.findall('.//*[@pointer-events="all"]/svg:title', ns)]
+    assert titles == [
+        "Revenue\namount: +480 · total 480",
+        "Cost\namount: -210 · total 270",
+        "Shipping\namount: -40 · total 230",
+    ]
+
+
 def test_native_titles_in_svg_are_refused_where_they_cannot_go():
     with pytest.raises(hg.ChartError) as raised:
         hg.Chart(DATA).point_3d(x="t", y="v", z="t").to_svg(tooltip="title")
     assert (raised.value.code, raised.value.path) == ("unsupported", "tooltip")
     assert str(raised.value).startswith(
-        'to_svg tooltip: "title" goes on bars, points, lines, areas, heatmaps, pies, and funnels, '
-        "and marks[0] (point3d) is none"
+        'to_svg tooltip: "title" goes on bars, points, lines, areas, heatmaps, pies, funnels, '
+        "waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, "
+        "boxen plots, and violins, and marks[0] (point3d) is none"
     )
     with pytest.raises(hg.ChartError, match='to_svg tooltip: expected "title"'):
         chart().to_svg(tooltip="native")  # type: ignore[arg-type]

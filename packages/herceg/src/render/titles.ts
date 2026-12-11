@@ -1,23 +1,27 @@
 // Native tooltips in static SVG: an invisible pointer target (a point's
-// symbol, a bar's or cell's rectangle, a sector's or stage's outline,
-// a circle around an observation of a line or area)
-// with a `<title>` for each item a chart's
-// tooltip inspects, with the text the tooltip shows for that row. The
-// drawing stays as the SVG writer packs it; each geometry's targets follow
-// its markup (a line's after its markers), in the order its items paint,
-// so what paints over an item, later in it or in a later mark, takes the
-// pointer as it does on screen. The scene is drawn here, its bars and
-// points saying which row each item draws (their `rows`), without the DOM;
-// only exports asking for titles load this module.
+// symbol, a bar's or cell's rectangle, a sector's or stage's outline, a
+// circle around an observation of a line or area, and for marks drawing
+// items of several shapes, what each paints: a candle's wick and body, an
+// error bar's stem and caps, a box's box, whiskers, and outliers) with a
+// `<title>` for each item a chart's tooltip inspects, with the text the
+// tooltip shows for that item read alone. The drawing stays as the SVG
+// writer packs it; each geometry's targets follow its markup (a line's
+// after its markers), in the order its items paint, so what paints over an
+// item, later in it or in a later mark, takes the pointer as it does on
+// screen. The scene is drawn here, its geometry saying which row each
+// primitive draws, without the DOM; only exports asking for titles load
+// this module.
 
-import { escapeXml, n, SvgPath } from "../draw/markup.ts";
-import { rectPath, traceSides } from "../draw/rect.ts";
-import { SYMBOLS, symbolPath } from "../draw/symbols.ts";
+import { escapeXml, n } from "../draw/markup.ts";
 import type { MeasureText } from "../layout/text.ts";
+import type { CandlestickMark } from "../marks/candlestick.ts";
+import type { DrawnMark } from "../marks/drawn.ts";
+import { partReader } from "../marks/drawn-parts.ts";
 import type { HeatmapMark } from "../marks/heatmap.ts";
+import type { Mark } from "../marks/mark.ts";
 import { placeAt, rowOf, type Series, visibleRange } from "../marks/series.ts";
 import { tooltipWriters } from "../marks/tooltip-writers.ts";
-import type { Inspection } from "../model/inspect.ts";
+import type { Inspection, Inspector } from "../model/inspect.ts";
 import type { ChartModel } from "../model/model.ts";
 import {
   clipOf,
@@ -30,6 +34,14 @@ import {
 } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { ThemeEnvironment } from "../theme.ts";
+import {
+  barPieces,
+  glyphPieces,
+  itemTargets,
+  type Piece,
+  paintOrder,
+  targetMarkup,
+} from "./item-targets.ts";
 
 /** Targets written with titles by default, at most. */
 const BUDGET = 5000;
@@ -38,11 +50,65 @@ const BUDGET = 5000;
 const TARGET = 5;
 
 /**
- * A target's outline `width` pixels wide, painted invisibly: WebKit's
- * pointer reaches no further than a shape's fill unless it has a stroke,
- * whatever its pointer-events.
+ * The marks native titles go on, by type, as refusals name them: those
+ * read along an axis series by series, layout marks' items, and marks
+ * drawing items of several shapes (`SHAPED`). Others are refused.
  */
-const outline = (width: number) => ` stroke="#000" stroke-opacity="0" stroke-width="${width}"`;
+export const TITLED: ReadonlyMap<string, string> = /* @__PURE__ */ new Map([
+  ["bar", "bars"],
+  ["point", "points"],
+  ["line", "lines"],
+  ["area", "areas"],
+  ["heatmap", "heatmaps"],
+  ["pie", "pies"],
+  ["funnel", "funnels"],
+  ["waterfall", "waterfalls"],
+  ["candlestick", "candlesticks"],
+  ["errorbar", "error bars"],
+  ["rug", "rugs"],
+  ["segment", "segments"],
+  ["histogram", "1D histograms"],
+  ["boxplot", "box plots"],
+  ["boxen", "boxen plots"],
+  ["violin", "violins"],
+]);
+
+/** Marks of no items, which titles leave as they are: annotations, and dendrograms, which no tooltip reads. */
+export const UNTITLED: ReadonlySet<string> = /* @__PURE__ */ new Set([
+  "rule",
+  "region",
+  "text",
+  "dendrogram",
+]);
+
+/** Marks whose targets are the shapes their geometry paints of each item (render/item-targets.ts). */
+const SHAPED: ReadonlySet<string> = /* @__PURE__ */ new Set([
+  "waterfall",
+  "candlestick",
+  "errorbar",
+  "rug",
+  "segment",
+  "histogram",
+  "boxplot",
+  "boxen",
+  "violin",
+]);
+
+/**
+ * Why native titles cannot go on `mark` (the chart's `marks[index]`),
+ * as a refusal's problem; undefined where they can, or where it needs none.
+ */
+export function untitled(mark: Mark, index: number): string | undefined {
+  const { type } = mark.spec;
+  if (UNTITLED.has(type)) return undefined;
+  const nouns = [...TITLED.values()];
+  const list = `${nouns.slice(0, -1).join(", ")}, and ${nouns.at(-1)}`;
+  // A histogram binning both x and y reads its cells.
+  if (type === "histogram" && mark.tooltip === "cell")
+    return `"title" goes on ${list}, and marks[${index}] (histogram) bins along both x and y`;
+  if (TITLED.has(type)) return undefined;
+  return `"title" goes on ${list}, and marks[${index}] (${type}) is none of them`;
+}
 
 /** Markup after a geometry's own: its titled targets (see `SvgContext.titles`). */
 export type SvgTitles = NonNullable<SvgContext["titles"]>;
@@ -93,13 +159,14 @@ export function titlesOf(
     if (!inspector) continue;
     const owners = new Map<string, Owner>();
     for (const { mark, visible, frame } of inspector.marks) {
+      // Marks of shapes of their own are titled from their records, below.
+      if (SHAPED.has(mark.spec.type)) continue;
       const axis = mark.tooltip === "y" ? "y" : "x";
       const lit = mark.table && frame.highlighted?.(mark.table);
       for (const s of visible) owners.set(s.key, { s, axis, domain: frame[axis].domain, lit });
     }
     /** What the tooltip says of position `k` of `s`. */
-    const titleAt = ({ s, axis }: Owner, k: number) =>
-      inspector.inspectAt(axis, placeAt(s, axis, rowOf(s, k)), [s], undefined, s, k);
+    const titleAt = ({ s, axis }: Owner, k: number) => inspectAlone(inspector, s, axis, k);
     // A geometry draws its series (its key's), or a part of it: highlighted
     // rows (its key, then "\u0001" and the part), bars of a look of their
     // own, a line's markers (its key, then "|" and the part).
@@ -143,13 +210,12 @@ export function titlesOf(
     for (const [items, owner] of titled) {
       const positionOf = positions.get(owner)!;
       let out = "";
-      for (const i of itemOrder(items)) {
-        const [element, attributes, inside] = shapeOf(items, i);
-        out += markup(
-          element,
-          attributes,
+      for (const i of items.kind === "point" ? paintOrder(items) : range(items.count)) {
+        const pieces: Piece[] =
+          items.kind === "point" ? glyphPieces(items, i) : barPieces(items, i);
+        out += targetMarkup(
+          pieces,
           titleOf(titleAt(owner, positionOf.get(items.rows![i]!)!), headed),
-          inside,
         );
       }
       after.set(items, (after.get(items) ?? "") + out);
@@ -211,6 +277,47 @@ export function titlesOf(
       }
     }
   }
+  // Marks drawing items of several shapes: each item's, read through the
+  // parts picking reads, titled as the keyboard reads it alone.
+  const reader = partReader({ rowOf, placeAt });
+  const marks = model.config.marks as readonly Mark[];
+  for (const drawn of model.drawnMarks()) {
+    const mark = drawn.layout
+      ? undefined
+      : marks[
+          typeof drawn.mark === "number"
+            ? drawn.mark
+            : marks.findIndex(({ spec }) => spec.id === drawn.mark)
+        ];
+    if (!mark || !SHAPED.has(mark.spec.type)) continue;
+    const inspector = model.inspectorOf(drawn.panel);
+    const entry = inspector?.marks.find((one) => one.mark === mark);
+    if (!inspector || !entry?.visible.length) continue;
+    refuseMerged(mark, marks.indexOf(mark), drawn, entry.visible);
+    // The series the panel reads, as it reads them (a rug's on a log axis
+    // keep only its positive rows), by key.
+    const shown = new Map(entry.visible.map((s) => [s.key, s]));
+    const axis = mark.tooltip === "y" ? "y" : "x";
+    const texts = new Map<string, string | undefined>();
+    for (const { item, geometry, pieces } of itemTargets(mark, drawn, reader)) {
+      const s = shown.get(item.series.key);
+      const k = !s
+        ? -1
+        : s === item.series
+          ? item.position
+          : reader.positionOf(s, rowOf(item.series, item.position));
+      if (k < 0) continue;
+      const id = `${s!.key}\n${k}`;
+      if (!texts.has(id)) {
+        const point = inspectAlone(inspector, s!, axis, k);
+        texts.set(id, point.points.length ? titleOf(point, headed) : undefined);
+      }
+      const text = texts.get(id);
+      if (text === undefined) continue;
+      counted(1);
+      after.set(geometry, (after.get(geometry) ?? "") + targetMarkup(pieces, text));
+    }
+  }
   // Layout items already expose both the outline and the tooltip inspection.
   // Keep their targets with their data geometry, before any decorations over it.
   for (const { key, result } of model.items?.panels ?? []) {
@@ -239,6 +346,36 @@ interface Owner {
   readonly domain: readonly number[];
   readonly lit: Uint8Array | undefined;
 }
+
+/**
+ * What the keyboard reads of position `k` of `s` (`keyedPoint` in
+ * model/keyboard.ts): its point alone, along `axis`, headed by its place.
+ */
+function inspectAlone(inspector: Inspector, s: Series, axis: "x" | "y", k: number) {
+  return inspector.inspectAt(axis, placeAt(s, axis, rowOf(s, k)), [s], undefined, s, k);
+}
+
+/**
+ * Refuses candles of `mark` merged into pixel columns in `drawn`'s panel,
+ * each standing for several rows, whose body is no row's.
+ */
+function refuseMerged(mark: Mark, index: number, drawn: DrawnMark, shown: readonly Series[]): void {
+  if (mark.spec.type !== "candlestick" || !drawn.frame) return;
+  const frame = drawn.frame;
+  const candles = mark as unknown as CandlestickMark;
+  const columns = Math.max(1, Math.ceil(frame.plot.width));
+  const keys = new Set(shown.map((s) => s.key));
+  for (const s of drawn.series)
+    if (keys.has(s.key) && candles.inView(s.whole ?? s, frame, columns) > columns)
+      throw new ChartError({
+        code: "unsupported",
+        path: "tooltip",
+        message: `chart tooltip: marks[${index}] (candlestick) draws more candles${drawn.panel ? ` in panel ${JSON.stringify(drawn.panel)}` : ""} than its plot has pixel columns, so each column stands for several, which a title cannot name; widen the chart, draw fewer candles, or export without tooltip`,
+      });
+}
+
+/** 0, 1, ..., `count` - 1. */
+const range = (count: number) => Array.from({ length: count }, (_, i) => i);
 
 /** What the keys of geometries drawing highlighted rows hold (model/highlight.ts). */
 const LIT = "\u0001on";
@@ -289,56 +426,4 @@ function inside(x: number, y: number, box: Rect): boolean {
     y >= box.y - epsilon &&
     y <= box.y + box.height + epsilon
   );
-}
-
-/**
- * Point or bar `i`'s target as painted: its element, attributes, and
- * shapes inside: the point's symbol with its outline around it, joined round,
- * or the bar's fill (its rounded end too) and the sides its outline strokes.
- */
-function shapeOf(
-  mark: PointGeometry | RectGeometry,
-  i: number,
-): [element: string, attributes: string, inside: string] {
-  if (mark.kind === "point") {
-    const symbol = mark.symbols ? SYMBOLS[mark.symbols[i]!]! : mark.symbol;
-    const r = mark.radii?.[i] ?? mark.radius;
-    const d = symbolPath(symbol, mark.coords[i * 2]!, mark.coords[i * 2 + 1]!, r);
-    // Rings join round (see draw/point.ts), so a corner reaches no farther than half their width.
-    const ring = mark.ring
-      ? `${outline(mark.ring.width)} stroke-linejoin="round"`
-      : ' stroke-width="0"';
-    return ["path", ` d="${d}"${ring}`, ""];
-  }
-  const one = <A extends { subarray(start: number, end: number): A }>(array: A) =>
-    array.subarray(i, i + 1);
-  const { edge, rounded } = mark;
-  const sides = edge?.sides;
-  const bar: RectGeometry = {
-    ...mark,
-    rects: mark.rects.subarray(i * 4, i * 4 + 4),
-    count: 1,
-    rounded: rounded && { ...rounded, ends: one(rounded.ends) },
-  };
-  const fill = rectPath(bar);
-  if (!edge) return ["path", ` d="${fill}" stroke-width="0"`, ""];
-  if (sides === undefined) return ["path", ` d="${fill}"${outline(edge.width)}`, ""];
-  const stroked = new SvgPath();
-  traceSides(stroked, bar, typeof sides === "number" ? sides : one(sides));
-  return [
-    "g",
-    ' stroke-width="0"',
-    `<path d="${fill}"/><path d="${stroked.d}"${outline(edge.width)}/>`,
-  ];
-}
-
-/**
- * The order items paint in: opaque points of several colors color by
- * color (see draw/point.ts), everything else as listed.
- */
-function itemOrder(mark: PointGeometry | RectGeometry): number[] {
-  const order = Array.from({ length: mark.count }, (_, i) => i);
-  if (mark.kind !== "point" || !mark.opaque || mark.ring || !mark.colors) return order;
-  const { index } = mark.colors;
-  return order.sort((a, b) => index[a]! - index[b]! || a - b);
 }

@@ -659,6 +659,22 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
   }
 
   /**
+   * Where bin `bin` of `s` lies along the binned axis (`axis`), in pixels,
+   * low to high: where `partOf` finds it in an outline. Native titles in
+   * SVG cut outlines into bins there (render/item-targets.ts).
+   */
+  binSpan(
+    s: Series,
+    bin: number,
+    frame: Pick<Frame, "x" | "y">,
+  ): { axis: "x" | "y"; low: number; high: number } {
+    const axis = this.#horizontal ? "y" : "x";
+    const { edges } = this.#binsOf(s);
+    const [a, b] = [frame[axis].map(edges[bin]!), frame[axis].map(edges[bin + 1]!)];
+    return { axis, low: Math.min(a, b), high: Math.max(a, b) };
+  }
+
+  /**
    * What the bin keyed `key` groups by (see `partOf`): its interval on the
    * binned field (from the first edge, for a cumulative bin; holding its
    * right edge, the last), its series' value, and, with weights, rows of a

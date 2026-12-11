@@ -13,7 +13,7 @@ import type { SelectionLooks } from "../spec/state.ts";
 import { bandShare } from "./band-slots.ts";
 import { colored } from "./colored.ts";
 import { dodgeGroup } from "./dodge.ts";
-import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
+import { type DrawnMark, drawingRows, type PickQuery, type PickResult } from "./drawn.ts";
 import type { CssColor, FieldCoordinate, ItemKeyed, SeriesName } from "./encoding.ts";
 import { definedFields } from "./line.ts";
 import {
@@ -37,6 +37,7 @@ import {
   NUMERIC,
   type Palette,
   requireField,
+  rowBuffer,
   SeriesSplitter,
   type TableMark,
   valueKind,
@@ -389,10 +390,13 @@ export class ErrorBarMark implements Mark<Frozen<ErrorBarSpec>> {
       const { positions, lows, highs } = columns(s, horizontal);
       // On a panel's own categories, chart bands are read through their places (see placeAt).
       const places = s.places?.[horizontal ? "y" : "x"];
-      // A stem and up to two caps per interval.
+      // A stem and up to two caps per interval, each recording its row.
       const coords = frame.floats(s.key, "segments", (end - start) * 12);
+      const rows = rowBuffer(frame, s.key, "segment-rows", (end - start) * 3);
       let count = 0;
+      let row = 0;
       const push = (a: number, b: number, c: number, d: number) => {
+        rows[count] = row;
         const at = count * 4;
         // Coordinates are written along, across; horizontal bars swap them.
         coords[at] = horizontal ? b : a;
@@ -402,7 +406,7 @@ export class ErrorBarMark implements Mark<Frozen<ErrorBarSpec>> {
         count++;
       };
       for (let k = start; k < end; k++) {
-        const row = rowOf(s, k);
+        row = rowOf(s, k);
         const band = positions[row]!;
         const at = places && band >= 0 ? places.at(band) : band;
         if (this.#categorical && at < 0) continue;
@@ -418,15 +422,20 @@ export class ErrorBarMark implements Mark<Frozen<ErrorBarSpec>> {
           push(p - half, hi, p + half, hi);
         }
       }
-      out.push({
-        kind: "segments",
-        draw: segmentDrawing,
-        key: s.key,
-        stroke: s.color,
-        strokeWidth: this.spec.strokeWidth ?? 1.5,
-        coords,
-        count,
-      });
+      out.push(
+        drawingRows<SegmentGeometry>(
+          {
+            kind: "segments",
+            draw: segmentDrawing,
+            key: s.key,
+            stroke: s.color,
+            strokeWidth: this.spec.strokeWidth ?? 1.5,
+            coords,
+            count,
+          },
+          rows,
+        ),
+      );
     }
     return out;
   }

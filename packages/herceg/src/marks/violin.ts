@@ -7,6 +7,7 @@ import { lineDrawing } from "../draw/line.ts";
 import { pointDrawing } from "../draw/point.ts";
 import { rectDrawing } from "../draw/rect.ts";
 import { segmentDrawing } from "../draw/segments.ts";
+import type { Polyline } from "../lod/polyline.ts";
 import { VIOLIN_NAMES } from "../options/names.ts";
 import { made, refuseUnknown } from "../options/refuse.ts";
 import type { PositionScale } from "../scale/scale.ts";
@@ -28,8 +29,16 @@ import {
   type Stat,
   type Summary,
 } from "./distribution.ts";
+import { drawingRows } from "./drawn.ts";
 import { definedFields } from "./line.ts";
-import { type AxisFormat, checkOption, type Frame, isPixels, type TableMark } from "./mark.ts";
+import {
+  type AxisFormat,
+  checkOption,
+  type Frame,
+  isPixels,
+  rowBuffer,
+  type TableMark,
+} from "./mark.ts";
 import type { Grid } from "./rank-trees.ts";
 import { isRowView } from "./rows.ts";
 import { placeAt, rowOf, type Series } from "./series.ts";
@@ -568,6 +577,18 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
       let segments = 0;
       let boxes = 0;
       let medians = 0;
+      // The row (the group) each line, box, and median draws, and the
+      // points of each polyline's runs: start, end, and row, a run at a time.
+      const lineRows = rowBuffer(frame, s.key, "line-rows", s.length);
+      const boxRows = rowBuffer(frame, s.key, "box-rows", s.length);
+      const medianRows = rowBuffer(frame, s.key, "median-rows", s.length);
+      const runs = new Map<Polyline, number[]>();
+      const ran = (path: Polyline, from: number, row: number) => {
+        if (path.count === from) return;
+        const spans = runs.get(path) ?? [];
+        runs.set(path, spans);
+        spans.push(from, path.count, row);
+      };
       // Points given along the category and across it, as x and y.
       const at = (a: number, c: number) => (horizontal ? [c, a] : [a, c]) as [number, number];
       for (let k = 0; k < s.length; k++) {
@@ -602,11 +623,15 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
             outline.push(lower.coords[i * 2]!, lower.coords[i * 2 + 1]!);
           if (outline.count > first)
             outline.push(outline.coords[first * 2]!, outline.coords[first * 2 + 1]!);
+          // The edges' points come in pairs: the area's runs are its upper edge's.
+          ran(upper, from, row);
+          ran(outline, first, row);
         } else if (shape.min === shape.max) {
           // Values that do not vary: a line across the violin at their value.
           const c = across.map(shape.min);
           if (ok(c)) {
             lines ??= frame.floats(s.key, "lines", s.length * 4);
+            lineRows[segments] = row;
             lines.set(
               [
                 ...at(split ? center : center - half, c),
@@ -629,8 +654,10 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
             if (!ok(c)) continue;
             const w = widthAt(shape, half, across, value, c);
             path.break();
+            const from = path.count;
             path.push(...at(split ? center : center - w, c));
             path.push(...at(split ? center + side * w : center + w, c));
+            ran(path, from, row);
           }
           continue;
         }
@@ -639,86 +666,121 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
           across.map(stat![row]!),
         ) as [number, number, number, number, number];
         if (ok(pl) && ok(ph)) {
+          lineRows[segments] = row;
           lines!.set([...at(inside, pl), ...at(inside, ph)], segments++ * 4);
         }
         if (ok(p1) && ok(p3)) {
           const [c0, c1] = [Math.min(p1, p3), Math.max(p1, p3)];
           const [x, y] = at(inside - box / 2, c0);
+          boxRows[boxes] = row;
           rects!.set(horizontal ? [x, y, c1 - c0, box] : [x, y, box, c1 - c0], boxes++ * 4);
         }
-        if (ok(pm)) dots!.set(at(inside, pm), medians++ * 2);
+        if (ok(pm)) {
+          medianRows[medians] = row;
+          dots!.set(at(inside, pm), medians++ * 2);
+        }
       }
+      // Each point of a polyline records its run's row.
+      const pointRows = (path: Polyline, stage: string) => {
+        const rows = rowBuffer(frame, s.key, stage, path.count).subarray(0, path.count);
+        const spans = runs.get(path) ?? [];
+        for (let i = 0; i < spans.length; i += 3)
+          rows.fill(spans[i + 2]!, spans[i]!, spans[i + 1]!);
+        return rows;
+      };
       out.push(
-        {
-          kind: "area",
-          draw: areaDrawing,
-          key: `${s.key}|violin`,
-          fill: s.color,
-          fillOpacity,
-          upper,
-          lower,
-          baseline: 0,
-          stroke: null,
-          strokeWidth: 0,
-        },
-        {
-          kind: "line",
-          draw: lineDrawing,
-          key: `${s.key}|outline`,
-          stroke: s.color,
-          strokeWidth: STROKE,
-          dash: undefined,
-          path: outline,
-        },
+        drawingRows<AreaGeometry>(
+          {
+            kind: "area",
+            draw: areaDrawing,
+            key: `${s.key}|violin`,
+            fill: s.color,
+            fillOpacity,
+            upper,
+            lower,
+            baseline: 0,
+            stroke: null,
+            strokeWidth: 0,
+          },
+          pointRows(upper, "violin-rows"),
+        ),
+        drawingRows<LineGeometry>(
+          {
+            kind: "line",
+            draw: lineDrawing,
+            key: `${s.key}|outline`,
+            stroke: s.color,
+            strokeWidth: STROKE,
+            dash: undefined,
+            path: outline,
+          },
+          pointRows(outline, "outline-rows"),
+        ),
       );
       if (lines)
-        out.push({
-          kind: "segments",
-          draw: segmentDrawing,
-          key: `${s.key}|lines`,
-          stroke: s.color,
-          strokeWidth: STROKE,
-          coords: lines,
-          count: segments,
-        });
+        out.push(
+          drawingRows<SegmentGeometry>(
+            {
+              kind: "segments",
+              draw: segmentDrawing,
+              key: `${s.key}|lines`,
+              stroke: s.color,
+              strokeWidth: STROKE,
+              coords: lines,
+              count: segments,
+            },
+            lineRows,
+          ),
+        );
       if (rects && dots)
         out.push(
-          {
-            kind: "rect",
-            draw: rectDrawing,
-            key: `${s.key}|box`,
-            fill: s.color,
-            fillOpacity: 1,
-            rects,
-            count: boxes,
-          },
-          {
-            kind: "point",
-            draw: pointDrawing,
-            key: `${s.key}|median`,
-            fill: surface(frame.theme),
-            fillOpacity: 1,
-            opaque: true,
-            radius: medianRadius(box),
-            symbol: "circle",
-            coords: dots,
-            count: medians,
-          },
+          drawingRows<RectGeometry>(
+            {
+              kind: "rect",
+              draw: rectDrawing,
+              key: `${s.key}|box`,
+              fill: s.color,
+              fillOpacity: 1,
+              rects,
+              count: boxes,
+            },
+            boxRows,
+          ),
+          drawingRows<PointGeometry>(
+            {
+              kind: "point",
+              draw: pointDrawing,
+              key: `${s.key}|median`,
+              fill: surface(frame.theme),
+              fillOpacity: 1,
+              opaque: true,
+              radius: medianRadius(box),
+              symbol: "circle",
+              coords: dots,
+              count: medians,
+            },
+            medianRows,
+          ),
         );
       if (quartiles && medianLine)
         for (const [name, path, dash] of [
           ["quartiles", quartiles, [4, 3]],
           ["median-line", medianLine, undefined],
         ] as const)
-          out.push({
-            kind: "line",
-            draw: lineDrawing,
-            key: `${s.key}|${name}`,
-            stroke: s.color,
-            strokeWidth: STROKE,
-            dash,
-            path,
-          });
+          out.push(
+            drawingRows<LineGeometry>(
+              {
+                kind: "line",
+                draw: lineDrawing,
+                key: `${s.key}|${name}`,
+                stroke: s.color,
+                strokeWidth: STROKE,
+                dash,
+                path,
+              },
+              pointRows(path, `${name}-rows`),
+            ),
+          );
     }
     return out;
   }

@@ -1997,12 +1997,18 @@ class Chart:
         ``size`` lays the chart out at another size, a ``(width, height)`` in
         ``unit``: ``"px"`` (CSS pixels, the default), ``"in"``, ``"cm"``,
         ``"mm"``, or ``"pt"``, which the SVG's width and height then say, so
-        documents place it at that size. ``tooltip="title"`` gives each bar,
-        point, line or area observation (stacked and ranged too), heatmap cell,
-        pie or donut sector, and funnel stage its tooltip's text as a ``<title>``,
-        which viewers show under the pointer (charts with other marks the
-        tooltip reads, and more than 5,000 of them, are refused); the
-        chart's title and description stay what assistive technology reads.
+        documents place it at that size. ``tooltip="title"`` gives each item
+        the tooltip reads its text as a ``<title>`` on its own painted shape,
+        which viewers show under the pointer: the text the keyboard's tooltip
+        shows for that item alone. Items are bars, points, line and area
+        observations (stacked and ranged too), heatmap cells, pie or donut
+        sectors, funnel stages, waterfall steps, candles and OHLC bars, error
+        bars, rug ticks, segments, 1D histograms' bins (bars, steps, or
+        polygons), and box, boxen, and violin groups. Charts with other marks
+        the tooltip reads (2D bins, layouts such as treemaps, maps, 3D, and
+        custom marks), candles merged into pixel columns, and more than 5,000
+        targets are refused; the chart's title and description stay what
+        assistive technology reads.
         ``sizing="fluid"`` leaves out the width and height, so CSS or the
         container sizes the SVG and its viewBox scales the chart;
         ``preserve_aspect_ratio`` says how it fits a box of another shape
