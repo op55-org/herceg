@@ -278,7 +278,7 @@ describe("normalized and stream stacks", () => {
     expect(
       positionOf(tinyAfter, tinyAfter.series()[1]!.key, 0)!.points.find((p) => p.label === "b")!
         .text,
-    ).toContain("0.00000000000001% share (1 raw)");
+    ).toContain("<0.001% share (1 raw)");
     const huge = build({
       marks: [
         area(table({ t: [0, 1], a: [1e200, 2e200], b: [3e200, 2e200] }), {

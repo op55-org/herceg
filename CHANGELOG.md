@@ -41,9 +41,11 @@ release may change.
   preserving their bases, picking, inspection and item bounds at any
   value magnitude.
 - Automatic shares in pies, donuts, treemaps, sunbursts, funnels, filled
-  stacks, and contour grid diagnostics add only enough decimals to avoid
-  writing a nonzero share as 0% or any other share as 100%; explicit user
-  formats keep their precision.
+  stacks, and contour grid diagnostics use at most one decimal, adding only
+  enough to distinguish zero and the whole, up to three percent decimals.
+  Tiny nonzero shares read `<0.001%` (negative ones `>-0.001%`); shares just
+  short of the whole read `>99.999%`, and tiny excesses read `100%`. Bounds
+  use the locale's number formatting; explicit user formats keep their precision.
 - Every leaf a treemap or sunburst admits is drawn, however small: gaps
   and padding give way to it, within its parent and off its siblings, so
   it is pickable and listed in item reports. Thin sectors and rings keep

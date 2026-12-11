@@ -150,7 +150,7 @@ describe("pie", () => {
     expect(legendOf(scene).map((entry) => entry.label)).toEqual(["c", "d", "a"]);
     const [, , , , a0, a1] = sector(mark, 0);
     expect(a1! - a0!).toBeCloseTo(Math.PI, 5);
-    expect(model.layoutSummary()).toContain(`c 50%, d 50%, a 0.${"0".repeat(305)}1%.`);
+    expect(model.layoutSummary()).toContain("c 50%, d 50%, a <0.001%.");
   });
 
   it("finds nothing in the gaps between slices", () => {
