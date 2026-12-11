@@ -1046,7 +1046,7 @@ def test_calendar_heatmaps_lay_out_days():
     # Monday, February 26, 2024, past the leap day to Saturday, March 9.
     day = np.arange("2024-02-26", "2024-03-10", dtype="datetime64[D]")
     days = {"day": day.astype("datetime64[ms]"), "commits": np.arange(13.0)}
-    spec, _ = hg.heatmap(days, date="day", color="commits", week_start="sun").to_spec()
+    spec, _ = hg.Chart(days).heatmap(date="day", color="commits", week_start="sun").to_spec()
     assert spec["marks"][0] == {
         "type": "heatmap",
         "color": "commits",
@@ -1054,6 +1054,9 @@ def test_calendar_heatmaps_lay_out_days():
         "weekStart": "sun",
         "data": "data",
     }
+    # The helper's week_start is the chart's, which the calendar follows.
+    spec, _ = hg.heatmap(days, date="day", color="commits", week_start="sun").to_spec()
+    assert spec["weekStart"] == "sun" and "weekStart" not in spec["marks"][0]
     svg = hg.heatmap(days, date="day", color="commits", width=400, height=200).to_svg()
     assert svg.count(CELLS) == 1
     assert all(f">{label}</text>" in svg for label in ("Mon", "Sun"))
@@ -1066,7 +1069,7 @@ def test_calendar_heatmaps_lay_out_days():
     ):
         hg.heatmap(days, "day", color="commits")
     with pytest.raises(ValueError, match="heatmap week_start: applies to calendars of weeks"):
-        hg.heatmap(days, date="day", color="commits", calendar="months", week_start="sun")
+        hg.Chart(days).heatmap(date="day", color="commits", calendar="months", week_start="sun")
     with pytest.raises(
         hg.ChartError,
         match="heatmap date: column 'commits' holds number values; expected time; give datetimes$",
@@ -2960,6 +2963,10 @@ def test_helpers_take_every_keyword_argument_of_their_mark(helper):
     # bars' thickness (width=hg.Pixels(n)) is Chart.bar's.
     if HELPERS[helper] == "bar":
         skipped.add("width")
+    # A heatmap helper's week_start is its chart's, so the calendar's weeks and
+    # the axis's week ticks start on the same day.
+    if HELPERS[helper] == "heatmap":
+        skipped.add("week_start")
     expected = [name for name in method if name not in skipped]
     assert keywords == expected
     for name in keywords:

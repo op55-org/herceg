@@ -61,7 +61,7 @@ import type {
 } from "../../spec/encoding.ts";
 import type { ChartErrorCode } from "../../spec/errors.ts";
 import type { FormatSpec } from "../../spec/guides.ts";
-import type { AreaSpec, BarSpec, LineSpec, TextSpec } from "../../spec/spec.ts";
+import type { AreaSpec, BarSpec, LineSpec, TextSpec, Weekday } from "../../spec/spec.ts";
 import type { SeriesPair } from "../../spec/state.ts";
 import type { PaintReader, Theme } from "../../theme.ts";
 import { bandShare, bandSlot } from "../band-slots.ts";
@@ -617,8 +617,10 @@ function compile(
     }
     const log = positionsLog(config, mark);
     const at = { scope, path, read, scale, where, labeled: drawn !== undefined };
-    if (spec.type === "line") byMark.set(mark, lineFeatures(kit, mark, at, zone, log));
-    else if (spec.type === "area") byMark.set(mark, areaFeatures(kit, mark, at, zone, log));
+    const weekStart = config.weekStart ?? "mon";
+    if (spec.type === "line") byMark.set(mark, lineFeatures(kit, mark, at, zone, weekStart, log));
+    else if (spec.type === "area")
+      byMark.set(mark, areaFeatures(kit, mark, at, zone, weekStart, log));
     else if (spec.type === "bar")
       byMark.set(mark, barFeatures(kit, mark, at, zone, config.locale, fields, shown));
     else if (spec.type === "point") byMark.set(mark, pointFeatures(kit, mark, at, fields));
@@ -1238,6 +1240,7 @@ function lineFeatures(
   mark: Mark,
   { scope, path, read, scale, where, labeled }: At,
   zone: string,
+  weekStart: Weekday,
   log: boolean,
 ): MarkFeatures & { use(theme: Theme, paint: PaintReader): void } {
   const spec = mark.spec as LineSpec;
@@ -1257,7 +1260,7 @@ function lineFeatures(
   const field = positionField(spec[along]);
   const topology =
     spec.continuity || spec.where !== undefined
-      ? new Topology(kit, table, spec, { field, log }, zone, path)
+      ? new Topology(kit, table, spec, { field, log }, zone, weekStart, path)
       : undefined;
   topology?.check(table.kind(field), typeof spec.continuity?.maxGap === "object", path);
   const { symbol, marked, reach } = markerLooks(spec);
@@ -1809,6 +1812,7 @@ function areaFeatures(
   mark: Mark,
   { scope, path, read, scale, where, labeled }: At,
   zone: string,
+  weekStart: Weekday,
   log: boolean,
 ): MarkFeatures & { use(theme: Theme, paint: PaintReader): void } {
   const spec = mark.spec as AreaSpec & { stack?: unknown };
@@ -1853,6 +1857,7 @@ function areaFeatures(
           spec,
           { field, log, series: unioned ? mark.identity!.field : undefined },
           zone,
+          weekStart,
           path,
         )
       : undefined;

@@ -24,13 +24,12 @@ import { areaDrawing } from "../draw/area.ts";
 import { lineDrawing } from "../draw/line.ts";
 import { rectDrawing } from "../draw/rect.ts";
 import { formatNumber } from "../format/format.ts";
-import type { TimeZone } from "../format/zone.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { Tally } from "../model/omissions.ts";
 import { HISTOGRAM_NAMES } from "../options/names.ts";
 import { made, refuseUnknown } from "../options/refuse.ts";
 import type { PositionScale } from "../scale/scale.ts";
-import { chooseInterval, niceTimeDomain, timeTicks } from "../scale/time.ts";
+import { calendarEdges } from "../scale/time.ts";
 import {
   type AreaGeometry,
   type Geometry,
@@ -78,6 +77,8 @@ import {
   type SummaryContext,
   seriesKey,
   type TableMark,
+  type TimeSettings,
+  timeKey,
 } from "./mark.ts";
 import { isRowView, type MarkRows, rowAt, rowCount, rowsOf } from "./rows.ts";
 import type { CountedParts } from "./selected-counts.ts";
@@ -239,7 +240,8 @@ interface Present {
 /** A facet split's counts: each binned axis group's bins and each panel's counts, as of what they were made from. */
 interface PanelCounts {
   revision: string;
-  zone: TimeZone;
+  /** The zone and first day of the week counted in (`timeKey`). */
+  time: string;
   /** Whether rows missing the series field's category were counted as a series of their own. */
   keep: boolean;
   /** The panels' rows, and the binned axis group of each. */
@@ -282,10 +284,11 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
   readonly #shares: BandShares | undefined;
   readonly #split: SeriesSplitter;
   /**
-   * One chart's bins per time zone (calendar bins depend on it), as of the
-   * mark's rows and whether the missing category has a series (`keep`).
+   * One chart's bins per time zone and first day of the week (calendar
+   * bins depend on them, `timeKey`), as of the mark's rows and whether the
+   * missing category has a series (`keep`).
    */
-  readonly #binned = new Map<TimeZone, Binned & { rows: MarkRows; keep: boolean }>();
+  readonly #binned = new Map<string, Binned & { rows: MarkRows; keep: boolean }>();
   /** The series a split histogram lists, as of the mark's rows and `keep` (see `#present`). */
   #seriesPresent: ({ rows: MarkRows; keep: boolean } & Present) | undefined;
   /** Facet splits' counts, by their first panel's rows: charts split rows apart. */
@@ -376,7 +379,7 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
       return { key: id, label: source.label, color: own ?? color, missing };
     });
     if (split) return roster.map((entry) => withoutBins(entry));
-    const { edges, centers, counted, ungrouped } = this.#binsIn(context.zone, keep);
+    const { edges, centers, counted, ungrouped } = this.#binsIn(context, keep);
     return this.#bars(roster, edges, centers, counted, hidden, ungrouped);
   }
 
@@ -393,7 +396,7 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     this.#binnings.clear();
     const groupOf = this.#horizontal ? yGroupOf : xGroupOf;
     const keep = this.#keeps(context);
-    const { bins, counted, ungrouped } = this.#panelCounts(rows, groupOf, context.zone, keep);
+    const { bins, counted, ungrouped } = this.#panelCounts(rows, groupOf, context, keep);
     const { codes } = this.#present(keep);
     return rows.map((_, p) => {
       const { edges, centers } = bins[groupOf[p]!]!;
@@ -783,14 +786,14 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
   readonly summaryBudget = SUMMARY_BUDGET;
   /**
    * Each row's bin and each bin's counts, kept once its selection changes:
-   * of the chart's bins in `zone`, binned now if not yet, as its first frame
-   * bins them.
+   * of the chart's bins in its zone and weeks, binned now if not yet, as
+   * its first frame bins them.
    */
-  selectionIndexes(zone: TimeZone): number {
+  selectionIndexes(time: TimeSettings): number {
     let bins = 0;
     // Of the series one chart last counted, missing category's or not.
-    const keep = this.#binned.get(zone)?.keep ?? false;
-    for (const { counts } of this.#binsIn(zone, keep).counted) bins += counts.length;
+    const keep = this.#binned.get(timeKey(time))?.keep ?? false;
+    for (const { counts } of this.#binsIn(time, keep).counted) bins += counts.length;
     return countedBytes(this.table.length, bins);
   }
 
@@ -1376,16 +1379,17 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
   }
 
   /** One chart's bins, from all of the field's values the mark reads, counted again when they change. */
-  #binsIn(zone: TimeZone, keep: boolean): Binned {
+  #binsIn(time: TimeSettings, keep: boolean): Binned {
     const rows = this.rows();
-    const cached = this.#binned.get(zone);
+    const key = timeKey(time);
+    const cached = this.#binned.get(key);
     if (cached?.rows === rows && cached.keep === keep) return cached;
     const values = rows.table.numbers(this.#field as never);
-    const edges = this.#edges(finiteRange(values, rows.positions), zone);
+    const edges = this.#edges(finiteRange(values, rows.positions), time);
     const counted = this.#countSources(edges, keep);
     const ungrouped = counted[0]?.ungrouped ?? NOTHING.ungrouped;
     const binned = { edges, centers: centersOf(edges), counted, ungrouped };
-    this.#binned.set(zone, { ...binned, rows, keep });
+    this.#binned.set(key, { ...binned, rows, keep });
     this.#collect(binned.counted.map((counted) => ({ counted, edges })));
     return binned;
   }
@@ -1393,22 +1397,24 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
   /**
    * A facet split's bins and counts: each binned axis group's bins from the values of
    * its panels' rows, and each panel's rows counted in its group's bins.
-   * Kept while the mark's rows, the panels' rows, their scale groups, and the zone are
-   * the same, so redrawing and hiding series count nothing again.
+   * Kept while the mark's rows, the panels' rows, their scale groups, the
+   * zone, and the first day of the week are the same, so redrawing and
+   * hiding series count nothing again.
    */
   #panelCounts(
     rows: readonly Uint32Array[],
     groupOf: readonly number[],
-    zone: TimeZone,
+    time: TimeSettings,
     keep: boolean,
   ) {
     const { table, revision } = this.rows();
     const groups = groupOf.join();
     const key = rows[0]!;
     const cached = this.#panels.get(key);
+    const at = timeKey(time);
     if (
       cached?.revision === revision &&
-      cached.zone === zone &&
+      cached.time === at &&
       cached.keep === keep &&
       cached.groups === groups &&
       cached.rows.length === rows.length &&
@@ -1422,7 +1428,7 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
       ranges[g] = finiteRange(values, panel, ranges[g] ?? NO_RANGE);
     });
     const bins = Array.from(ranges, (range) => {
-      const edges = range ? this.#edges(range, zone) : NO_BINS;
+      const edges = range ? this.#edges(range, time) : NO_BINS;
       return { edges, centers: centersOf(edges) };
     });
     // Each series code's place among those a panel counts, -1 until it has
@@ -1437,7 +1443,7 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     );
     const counts: PanelCounts = {
       revision,
-      zone,
+      time: at,
       keep,
       rows,
       groups,
@@ -1606,15 +1612,15 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
 
   /**
    * Bin edges covering the `range` of values (from the start, with an
-   * explicit one): round values, or calendar boundaries in `zone` for
-   * times, about log2(n) + 1 of them (Sturges' rule) unless a count is
-   * given. None for no values.
+   * explicit one): round values, or calendar boundaries in the chart's zone
+   * and weeks for times, about log2(n) + 1 of them (Sturges' rule) unless a
+   * count is given. None for no values.
    */
-  #edges(range: BinRange, zone: TimeZone): Float64Array {
+  #edges(range: BinRange, { zone, weekStart }: TimeSettings): Float64Array {
     if (this.#explicit) return this.#explicit;
     const time = this.table.kind(this.#field as never) === "time";
     const calendar = time
-      ? (min: number, max: number, count: number) => calendarEdges(min, max, count, zone)
+      ? (min: number, max: number, count: number) => calendarEdges(min, max, count, zone, weekStart)
       : undefined;
     return binEdges(this.spec.bins, range, sturges(range.finite), calendar);
   }
@@ -1651,15 +1657,6 @@ function withoutBins({
 /** Sturges' rule for `count` values, at most 50 bins. */
 export function sturges(count: number): number {
   return Math.min(50, Math.ceil(Math.log2(Math.max(1, count))) + 1);
-}
-
-/** Calendar boundaries in `zone`, about `count` bins covering [min, max]. */
-function calendarEdges(min: number, max: number, count: number, zone: TimeZone): number[] {
-  const [lo, hi] = niceTimeDomain(min, max, count, zone);
-  const edges = timeTicks(lo, hi, chooseInterval(hi - lo, count), zone);
-  if (edges[0] !== lo) edges.unshift(lo);
-  if (edges[edges.length - 1] !== hi) edges.push(hi);
-  return edges;
 }
 
 /**

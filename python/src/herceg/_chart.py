@@ -915,6 +915,7 @@ class _SharedButWidth(TypedDict, total=False):
     theme: ThemeName | Theme | dict[str, Any] | None
     locale: str | None
     time_zone: str | None
+    week_start: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] | None
     projection: ProjectionName | Projection | dict[str, Any] | None
     camera: Camera | dict[str, Any] | None
     box_aspect: tuple[float, float, float] | None
@@ -1133,6 +1134,7 @@ class Chart:
         theme: ThemeName | Theme | dict[str, Any] | None = None,
         locale: str | None = None,
         time_zone: str | None = None,
+        week_start: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] | None = None,
         projection: ProjectionName | Projection | dict[str, Any] | None = None,
         z: AxisOptions | dict[str, Any] | None = None,
         camera: Camera | dict[str, Any] | None = None,
@@ -1289,6 +1291,7 @@ class Chart:
             "theme": theme,
             "locale": locale,
             "time_zone": time_zone,
+            "week_start": week_start,
             "projection": projection,
             "z": z,
             "camera": camera,
@@ -4278,7 +4281,8 @@ OPTIONS = (
     *("inspection", "tooltip"),
     *("zoom", "pan", "brush", "select", "clickable", "bindings", "limits", "sync", "animation"),
     *("renderer", "theme"),
-    *("locale", "time_zone", "projection", "z", "camera", "box_aspect", "rotate", "navigator"),
+    *("locale", "time_zone", "week_start", "projection", "z", "camera", "box_aspect"),
+    *("rotate", "navigator"),
     *("drag", "toolbar", "align"),
 )
 
@@ -4452,6 +4456,7 @@ def spec_options(settings: dict[str, Any], table_name: TableName = _any_table) -
             path="tooltip.pin",
         )
     choice_option(settings["renderer"], ("auto", "svg", "canvas"), "Chart renderer")
+    choice_option(settings.get("week_start"), _WEEKDAYS, "Chart week_start")
     if isinstance(settings["theme"], str):
         choice_option(settings["theme"], get_args(ThemeName), "Chart theme")
     _flag(settings.get("rotate"), "Chart rotate")
@@ -4525,6 +4530,7 @@ def spec_options(settings: dict[str, Any], table_name: TableName = _any_table) -
         "theme": located("theme", lambda: theme_spec(settings["theme"])),
         "locale": settings["locale"],
         "timeZone": settings["time_zone"],
+        "weekStart": settings.get("week_start"),
         "projection": located("projection", lambda: _projection(settings.get("projection"))),
         "z": _axis(settings.get("z"), "Chart z"),
         "camera": located("camera", lambda: _camera(settings.get("camera"))),

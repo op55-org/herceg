@@ -1,4 +1,5 @@
 import { fromWall, type TimeZone, toWall, zoneOffset } from "../format/zone.ts";
+import type { Weekday } from "../spec/spec.ts";
 import { LinearScale, type PositionScale } from "./scale.ts";
 import { tickStep } from "./ticks.ts";
 
@@ -10,6 +11,7 @@ export type TimeUnit =
   | "day"
   | "week"
   | "month"
+  | "quarter"
   | "year";
 
 export interface TimeInterval {
@@ -27,8 +29,18 @@ const WEEK = 7 * DAY;
 const MONTH = 30 * DAY;
 const YEAR = 365 * DAY;
 
-/** A Monday, 1970-01-05, which steps of weeks count from. */
-const MONDAY = 4 * DAY;
+/** Days of the week in `getUTCDay` order. */
+export const WEEKDAYS: readonly Weekday[] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+/** The days of the week as messages list them. */
+export const WEEKDAY_NAMES = '"mon", "tue", "wed", "thu", "fri", "sat", or "sun"';
+
+/**
+ * The wall time steps of weeks starting on `weekStart` count from: its
+ * first midnight from 1970-01-01, a Thursday, on (1970-01-05 for "mon").
+ */
+export function weekOrigin(weekStart: Weekday): number {
+  return ((WEEKDAYS.indexOf(weekStart) + 3) % 7) * DAY;
+}
 
 const UNIT_MS: Record<TimeUnit, number> = {
   millisecond: 1,
@@ -38,9 +50,15 @@ const UNIT_MS: Record<TimeUnit, number> = {
   day: DAY,
   week: WEEK,
   month: MONTH,
+  quarter: 3 * MONTH,
   year: YEAR,
 };
 
+// Steps of months here divide the year: floorWall starts them again each
+// January, and addWall steps on from the first, so a step that did not
+// divide the year would drift as a view pans. Steps people choose
+// (`every: "5 months"`, quarters) go through the guide compiler, which
+// starts them again each year.
 const LADDER: [TimeUnit, number][] = [
   ["second", 1],
   ["second", 2],
@@ -104,8 +122,8 @@ export function chooseInterval(span: number, count: number, finest?: TimeUnit): 
   return { unit: "year", step, duration: step * YEAR };
 }
 
-/** Floors a wall time to the start of its interval. */
-function floorWall(wall: number, interval: TimeInterval): number {
+/** Floors a wall time to the start of its interval, weeks starting on `weekStart`. */
+function floorWall(wall: number, interval: TimeInterval, weekStart: Weekday): number {
   const { unit, step } = interval;
   if (unit === "millisecond" || unit === "second" || unit === "minute" || unit === "hour") {
     const size = UNIT_MS[unit] * step;
@@ -124,11 +142,11 @@ function floorWall(wall: number, interval: TimeInterval): number {
     return Date.UTC(year, month, dayOfMonth - ((dayOfMonth - 1) % step));
   }
   if (unit === "week") {
-    // Weeks start on Monday, and steps of them count from one, so they stay
-    // where they are as a view pans.
-    const monday = Date.UTC(year, month, date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+    // Steps of weeks count from one week start, so they stay where they
+    // are as a view pans.
+    const origin = weekOrigin(weekStart);
     const size = step * WEEK;
-    return MONDAY + Math.floor((monday - MONDAY) / size) * size;
+    return origin + Math.floor((wall - origin) / size) * size;
   }
   if (unit === "month") return Date.UTC(year, month - (month % step), 1);
   return Date.UTC(year - (year % step), 0, 1);
@@ -161,19 +179,23 @@ const PARENT_MS: Partial<Record<TimeUnit, number>> = {
   hour: DAY,
 };
 
-/** Ticks at calendar boundaries of `interval` in `zone`, within [start, stop]. */
+/**
+ * Ticks at calendar boundaries of `interval` in `zone`, within [start, stop];
+ * weeks start on `weekStart`.
+ */
 export function timeTicks(
   start: number,
   stop: number,
   interval: TimeInterval,
   zone: TimeZone,
+  weekStart: Weekday = "mon",
 ): number[] {
   const lo = Math.min(start, stop);
   const hi = Math.max(start, stop);
   if (!(Number.isFinite(lo) && Number.isFinite(hi))) return [];
   return SUB_DAY.includes(interval.unit)
     ? subDayTicks(lo, hi, interval, zone)
-    : calendarTicks(lo, hi, interval, zone);
+    : calendarTicks(lo, hi, interval, zone, weekStart);
 }
 
 /** `a` modulo `b`, from 0 up to `b`. */
@@ -226,9 +248,15 @@ function subDayTicks(lo: number, hi: number, interval: TimeInterval, zone: TimeZ
 }
 
 /** Days, weeks, months, and years: step through wall-clock calendar dates. */
-function calendarTicks(lo: number, hi: number, interval: TimeInterval, zone: TimeZone): number[] {
+function calendarTicks(
+  lo: number,
+  hi: number,
+  interval: TimeInterval,
+  zone: TimeZone,
+  weekStart: Weekday,
+): number[] {
   const ticks: number[] = [];
-  const first = floorWall(toWall(zone, lo), interval);
+  const first = floorWall(toWall(zone, lo), interval, weekStart);
   for (let i = 0; i < 10_000; i++) {
     const t = fromWall(zone, addWall(first, interval, i));
     if (t > hi) break;
@@ -268,16 +296,20 @@ export class TimeScale extends LinearScale implements CalendarScale {
   readonly zone: TimeZone;
   /** The finest unit its ticks take (`TicksSpec.finest`). */
   readonly #finest: TimeUnit | undefined;
+  /** The day its weeks start on. */
+  readonly #weekStart: Weekday;
 
   constructor(
     domain: readonly [number, number],
     range: readonly [number, number],
     zone: TimeZone = "local",
     finest?: TimeUnit,
+    weekStart: Weekday = "mon",
   ) {
     super(domain, range);
     this.zone = zone;
     this.#finest = finest;
+    this.#weekStart = weekStart;
   }
 
   interval(count: number): TimeInterval {
@@ -289,14 +321,14 @@ export class TimeScale extends LinearScale implements CalendarScale {
     // One instant (a lone one) ticks itself, between whole milliseconds too,
     // unless a finest unit says which instants are ticks.
     if (a === b && !this.#finest) return [a];
-    return timeTicks(a, b, this.interval(count), this.zone);
+    return timeTicks(a, b, this.interval(count), this.zone, this.#weekStart);
   }
 }
 
 /**
  * Extends a time domain to boundaries of the tick interval for `span`
  * milliseconds (by default the domain's; on an axis with breaks, the time it
- * shows), no finer than `finest`. A domain of a millisecond or less is one
+ * shows), no finer than `finest`, weeks starting on `weekStart`. A domain of a millisecond or less is one
  * instant, padded for what a mark draws there (a lone bar's width): it is
  * kept, since rounding it to whole milliseconds would tick the instants
  * either side.
@@ -308,11 +340,12 @@ export function niceTimeDomain(
   zone: TimeZone,
   span = stop - start,
   finest?: TimeUnit,
+  weekStart: Weekday = "mon",
 ): [number, number] {
   if (!(stop - start > 1)) return [start, stop];
   const interval = chooseInterval(span, count, finest);
-  const lo = fromWall(zone, floorWall(toWall(zone, start), interval));
-  let hiWall = floorWall(toWall(zone, stop), interval);
+  const lo = fromWall(zone, floorWall(toWall(zone, start), interval, weekStart));
+  let hiWall = floorWall(toWall(zone, stop), interval, weekStart);
   if (fromWall(zone, hiWall) < stop) hiWall = addWall(hiWall, interval, 1);
   let hi = fromWall(zone, hiWall);
   // In a repeated hour (DST ending), a wall time names its earlier instant,
@@ -323,9 +356,33 @@ export function niceTimeDomain(
   return [lo, Math.max(hi, stop)];
 }
 
-/** The latest boundary of `interval` in `zone` at or before `t`. */
-export function floorTime(t: number, interval: TimeInterval, zone: TimeZone): number {
-  return fromWall(zone, floorWall(toWall(zone, t), interval));
+/**
+ * Bin edges on calendar boundaries in `zone` (weeks starting on
+ * `weekStart`), about `count` bins covering [min, max]: the domain made nice
+ * to an interval, and every boundary of that interval across it.
+ */
+export function calendarEdges(
+  min: number,
+  max: number,
+  count: number,
+  zone: TimeZone,
+  weekStart: Weekday,
+): number[] {
+  const [lo, hi] = niceTimeDomain(min, max, count, zone, undefined, undefined, weekStart);
+  const edges = timeTicks(lo, hi, chooseInterval(max - min, count), zone, weekStart);
+  if (edges[0] !== lo) edges.unshift(lo);
+  if (edges[edges.length - 1] !== hi) edges.push(hi);
+  return edges;
+}
+
+/** The latest boundary of `interval` in `zone` at or before `t`, weeks starting on `weekStart`. */
+export function floorTime(
+  t: number,
+  interval: TimeInterval,
+  zone: TimeZone,
+  weekStart: Weekday = "mon",
+): number {
+  return fromWall(zone, floorWall(toWall(zone, t), interval, weekStart));
 }
 
 export const TIME_UNIT_MS = UNIT_MS;

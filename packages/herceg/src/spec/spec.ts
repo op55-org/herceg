@@ -263,6 +263,12 @@ export interface ChartSpec extends StateSpec {
   /** "local" (default), "UTC", or an IANA zone for time axes and labels. @default "local" */
   timeZone?: string;
   /**
+   * The day weeks start on, for everything on the chart that counts weeks:
+   * week ticks, lines' `breakBy: "week"`, time bins of weeks, and calendar
+   * heatmaps that set no `weekStart` of their own. @default "mon"
+   */
+  weekStart?: Weekday;
+  /**
    * How maps (`geoshape` and `geopoint` marks) are projected: a projection's
    * name, or one with parameters. Equal Earth by default. @default "equal-earth"
    */

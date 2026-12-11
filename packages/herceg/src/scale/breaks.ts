@@ -19,7 +19,7 @@ import {
 } from "../lod/point-view.ts";
 import type { PointSink } from "../lod/polyline.ts";
 import type { Rect, SegmentGeometry } from "../scene/scene.ts";
-import type { TimeBreakSpec, XAxisSpec } from "../spec/spec.ts";
+import type { TimeBreakSpec, Weekday, XAxisSpec } from "../spec/spec.ts";
 import { parseRules, type Rule } from "./break-rules.ts";
 import { BrokenTimeScale } from "./broken-time.ts";
 import type { PositionScale } from "./scale.ts";
@@ -605,13 +605,17 @@ export class Calendar implements Breaks {
     brokenM4(this, x, y, start, end, xMap, yMap, pixelRatio, out, rows, index);
   }
 
-  /** A time scale over `domain` that leaves the breaks out, its ticks no finer than `finest`. */
+  /**
+   * A time scale over `domain` that leaves the breaks out, its ticks no
+   * finer than `finest`, its weeks starting on `weekStart`.
+   */
   scale(
     domain: readonly [number, number],
     range: readonly [number, number],
     finest?: TimeUnit,
+    weekStart?: Weekday,
   ): PositionScale {
     this.cover(domain[0], domain[1]);
-    return new BrokenTimeScale(domain, range, this, finest);
+    return new BrokenTimeScale(domain, range, this, finest, weekStart);
   }
 }

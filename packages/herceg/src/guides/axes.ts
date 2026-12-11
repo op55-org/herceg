@@ -1778,6 +1778,8 @@ function planLayer(
     throw new Error(
       `${layer.path}: a category axis labels its categories in one layer; drop the ${axis.scale} axis' layers`,
     );
+  const set = [layer, axis.layers[0]!].find((one) => one.ticks !== undefined);
+  const finest = set ? finestOf(set.ticks, context.type, `${set.path}.ticks`) : context.finest;
   const planner = tickPlanner(
     kit,
     layer.ticks,
@@ -1786,11 +1788,10 @@ function planLayer(
     axis.scale,
     { ticks: `${layer.path}.ticks`, format: `${layer.path}.format` },
     layer.labels || {},
+    finest,
   );
   const [from, to] = plan.scale.range as [number, number];
   const count = countOf(layer.ticks);
-  const set = [layer, axis.layers[0]!].find((one) => one.ticks !== undefined);
-  const finest = set ? finestOf(set.ticks, context.type, `${set.path}.ticks`) : context.finest;
   const chosen = chosenTicks(layer.ticks);
   return kit.planAxis(
     { ...context, plan: planner, meets, finest, chosen },

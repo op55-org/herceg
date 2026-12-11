@@ -71,6 +71,7 @@ import type { TooltipWriters } from "../marks/tooltip-fields.ts";
 import { domainExtent, unionExtent } from "../marks/trace.ts";
 import type { TimeBreaks } from "../scale/breaks.ts";
 import { drawingScale, type PositionScale } from "../scale/scale.ts";
+import { WEEKDAY_NAMES, WEEKDAYS } from "../scale/time.ts";
 import type { GridBatch } from "../scene/paint.ts";
 import {
   type AxisGuide,
@@ -1406,6 +1407,7 @@ export class ChartModel {
   #context(): BandContext {
     return {
       zone: this.#config.timeZone ?? "local",
+      weekStart: this.#config.weekStart ?? "mon",
       locale: this.#config.locale,
       theme: this.#theme,
       paint: this.#readings.color,
@@ -2047,7 +2049,7 @@ export class ChartModel {
     const { width, height } = this;
     const chart = { x: 0, y: 0, width, height };
     const context = this.#context();
-    const { zone, locale } = context;
+    const { zone, weekStart, locale } = context;
     // The categories of every mark placing them along an axis. Scale types
     // are found once marks are in their panels: a category scale in one
     // subplot leaves another's alone.
@@ -2169,6 +2171,7 @@ export class ChartModel {
       hidden: isHidden,
       groups: groupsIn,
       zone,
+      weekStart,
       locale,
       instances: (scope, path) => layout?.instances(scope, split, columns, path) ?? [0],
       room: roomOf,
@@ -2200,7 +2203,7 @@ export class ChartModel {
     });
     const xContexts = (xGroups?.axes ?? [xShared()]).map((scale, g) =>
       this.#axisContext(
-        { ...scale, zone, locale, breaks: this.#xBreaks(scale.type, zone) },
+        { ...scale, zone, weekStart, locale, breaks: this.#xBreaks(scale.type, zone) },
         "x",
         xGroups?.first[g] ?? xFirst,
       ),
@@ -2388,7 +2391,8 @@ export class ChartModel {
           // What each group draws on this side, and its axis.
           const drawnOn = groups?.drawn ?? [onSide(marks, right)];
           const unfitted = (groups?.axes ?? [{ type: shared!, spec: config[axis] }]).map(
-            (scale, g) => this.#axisContext({ ...scale, zone, locale }, axis, groups?.first[g]),
+            (scale, g) =>
+              this.#axisContext({ ...scale, zone, weekStart, locale }, axis, groups?.first[g]),
           );
           // Each group is planned over its shortest row with the axis, so what
           // marks draw past their values (points, bar labels) fits in every row;
@@ -4949,6 +4953,14 @@ function validate(config: ChartConfig): [Mark[], LayoutMark[], number[]] {
     const finite = zIndex === undefined || Number.isFinite(zIndex);
     checkOption(finite, "chart", `marks[${i}].zIndex`, "a finite number", zIndex);
   }
+  const { weekStart } = config;
+  checkOption(
+    weekStart === undefined || WEEKDAYS.includes(weekStart),
+    "chart",
+    "weekStart",
+    WEEKDAY_NAMES,
+    weekStart,
+  );
   const marks: Mark[] = [];
   const positions: number[] = [];
   let layouts: LayoutMark[] = [];

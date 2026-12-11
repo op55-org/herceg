@@ -661,7 +661,6 @@ def heatmap(
     y2: str | None = None,
     date: str | None = None,
     calendar: Literal["weeks", "months"] | None = None,
-    week_start: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] | None = None,
     colors: str | Sequence[str] | None = None,
     color_domain: tuple[float, float] | None = None,
     color_midpoint: float | None = None,
@@ -685,7 +684,8 @@ def heatmap(
     **options: Unpack[HelperOptions],
 ) -> Chart:
     """A heatmap of columns of ``data``, or with a 2D array ``color``, of the matrix (see
-    ``Chart.heatmap``); ``colors`` is a scheme name or a list of hex colors."""
+    ``Chart.heatmap``); ``colors`` is a scheme name or a list of hex colors. A calendar's
+    weeks start on the chart's ``week_start``, which its week ticks follow too."""
     chart, tooltip = _rows_chart_of(data, options)
     return chart.heatmap(
         x,
@@ -693,7 +693,6 @@ def heatmap(
         color,
         date=date,
         calendar=calendar,
-        week_start=week_start,
         colors=colors,
         color_domain=color_domain,
         color_midpoint=color_midpoint,

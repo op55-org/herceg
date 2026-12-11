@@ -40,7 +40,7 @@ import type { Series } from "../marks/series.ts";
 import type { TooltipWriters } from "../marks/tooltip-fields.ts";
 import { domainExtent, unionExtent } from "../marks/trace.ts";
 import type { PositionScale } from "../scale/scale.ts";
-import { chooseInterval, timeTicks } from "../scale/time.ts";
+import { chooseInterval, timeTicks, weekOrigin } from "../scale/time.ts";
 import { strokeKey } from "../scene/grid.ts";
 import {
   type AxisGuide,
@@ -51,7 +51,7 @@ import {
 } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { Place, Side } from "../spec/place.ts";
-import type { ScaleScope } from "../spec/spec.ts";
+import type { ScaleScope, Weekday } from "../spec/spec.ts";
 import { dashPattern } from "../style/dash.ts";
 import { cssFont, insets, type TextPaint, textPaint } from "../style/style.ts";
 import { surface, type Theme } from "../theme.ts";
@@ -130,6 +130,7 @@ export const GUIDE_KIT = {
   fromWall,
   chooseInterval,
   timeTicks,
+  weekOrigin,
   planAxis,
   autoTicks,
   labelledOf,
@@ -286,6 +287,7 @@ export interface CompiledScales {
     hidden: (mark: Mark, series: Series) => boolean;
     groups: DomainFit["groups"];
     zone: string;
+    weekStart: Weekday;
     locale: string | undefined;
     instances: (scope: ScaleScope | undefined, path: string) => readonly number[];
     room: (mark: Mark) => MarkRoom | undefined;

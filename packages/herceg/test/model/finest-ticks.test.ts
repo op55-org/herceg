@@ -402,7 +402,8 @@ describe("refusals", () => {
   it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY, "months", true])(
     "suggests only eligible finest forms for the known axis type, given %s",
     (finest) => {
-      const units = '"millisecond", "second", "minute", "hour", "day", "week", "month", "year"';
+      const units =
+        '"millisecond", "second", "minute", "hour", "day", "week", "month", "quarter", "year"';
       const timeCorrection = `; give one of ${units}`;
       const linearCorrection = "; give a positive finite step";
       expect(chart({ ticks: { finest } }, times)).toThrow(timeCorrection);
@@ -490,7 +491,7 @@ describe("refusals", () => {
       'x.ticks.finest: "day" is a unit of time',
     );
     expect(spec({ ticks: { finest: "2 weeks" } })).toThrow(
-      'x.ticks.finest: "2 weeks" is not a step above 0 or a time unit; give a positive finite step, or one of "millisecond", "second", "minute", "hour", "day", "week", "month", "year"',
+      'x.ticks.finest: "2 weeks" is not a step above 0 or a time unit; give a positive finite step, or one of "millisecond", "second", "minute", "hour", "day", "week", "month", "quarter", "year"',
     );
     // Well formed, either form passes where the axis type is not yet known.
     expect(spec({ ticks: { finest: 1, count: 4 } })).not.toThrow();

@@ -10,7 +10,7 @@ import type { GuideKit } from "../model/guides.ts";
 import type { ColorbarScale, LegendText, MeasuredLegend } from "../model/legend.ts";
 import type { ColorbarGuide, GuideItem, RampItem } from "../scene/scene.ts";
 import type { Place } from "../spec/place.ts";
-import type { ScaleRef } from "../spec/spec.ts";
+import type { ScaleRef, Weekday } from "../spec/spec.ts";
 import type { Theme } from "../theme.ts";
 import {
   TICK as AXIS_TICK,
@@ -77,6 +77,7 @@ export function measureColorbar(
   text: LegendText,
   theme: Theme,
   chart: { readonly width: number; readonly height: number },
+  weekStart: Weekday,
 ): MeasuredLegend {
   const { options, place } = plan;
   const { measure } = text;
@@ -139,6 +140,7 @@ export function measureColorbar(
     type,
     spec: undefined,
     zone: time ? field.zone : "UTC",
+    weekStart,
     locale: text.locale,
     finest: finestOf(ticks, type, `${plan.path}.ticks`),
     chosen: chosenTicks(ticks),

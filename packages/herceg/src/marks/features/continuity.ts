@@ -20,7 +20,7 @@ import type { RangeExtremes, RangeIndex } from "../../lod/minmax-index.ts";
 import type { PointSink } from "../../lod/polyline.ts";
 import type { GuideKit } from "../../model/guides.ts";
 import type { CalendarBreak, ContinuitySpec } from "../../spec/encoding.ts";
-import type { Curve } from "../../spec/spec.ts";
+import type { Curve, Weekday } from "../../spec/spec.ts";
 import type { Series } from "../series.ts";
 import type { TraceFrame } from "../trace.ts";
 import { crossingOwner } from "./provenance.ts";
@@ -167,6 +167,7 @@ export class Topology {
   readonly #maxGap: number | undefined;
   readonly #unit: CalendarBreak | undefined;
   readonly #zone: string;
+  readonly #weekStart: Weekday;
   readonly #codes: (() => Int32Array) | undefined;
   readonly #curve: Curve | undefined;
   #flags: Flags | undefined;
@@ -184,12 +185,14 @@ export class Topology {
     spec: { continuity?: ContinuitySpec; where?: Expression; curve?: Curve },
     position: { field: unknown; log: boolean; series?: string | undefined },
     zone: string,
+    weekStart: Weekday,
     path: string,
   ) {
     this.#log = position.log;
     this.#kit = kit;
     this.#table = table;
     this.#zone = zone;
+    this.#weekStart = weekStart;
     this.#curve = spec.curve;
     const { continuity, where } = spec;
     if (where !== undefined) {
@@ -350,7 +353,8 @@ export class Topology {
 
   /**
    * The span of instants [start, end) of the calendar unit `breakBy` names
-   * that holds `t`, in the chart's zone.
+   * that holds `t`, in the chart's zone: weeks from the chart's `weekStart`,
+   * quarters from January.
    */
   #span(t: number): [number, number] {
     const { toWall, fromWall } = this.#kit;
@@ -368,18 +372,19 @@ export class Topology {
         break;
       }
       case "week": {
-        // Weeks from a Monday: 1970-01-01 was a Thursday.
-        const day = Math.floor(wall / DAY);
-        start = (day - ((((day + 3) % 7) + 7) % 7)) * DAY;
+        const origin = this.#kit.weekOrigin(this.#weekStart);
+        start = origin + Math.floor((wall - origin) / (7 * DAY)) * 7 * DAY;
         next = start + 7 * DAY;
         break;
       }
       default: {
         const date = new Date(wall);
         const year = date.getUTCFullYear();
-        const month = this.#unit === "month" ? date.getUTCMonth() : 0;
+        // Months in each span: a month's, a quarter's, or a year's.
+        const months = this.#unit === "month" ? 1 : this.#unit === "quarter" ? 3 : 12;
+        const month = date.getUTCMonth() - (date.getUTCMonth() % months);
         start = Date.UTC(year, month, 1);
-        next = this.#unit === "month" ? Date.UTC(year, month + 1, 1) : Date.UTC(year + 1, 0, 1);
+        next = Date.UTC(year, month + months, 1);
       }
     }
     return [fromWall(zone, start), fromWall(zone, next)];

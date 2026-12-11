@@ -415,7 +415,7 @@ hg.Chart(df).area(x="time", y1="efficiency", y2="limit", curve="step-after",
 | --- | --- | --- |
 | `continuity.defined` | `hg.Continuity(defined=)` | Rows where the expression fails are gaps. |
 | `continuity.maxGap` | `max_gap=` | Neighbors farther apart are not connected: a number in the positions' units, or `{ milliseconds }` (Python: `hg.Duration`, `timedelta`). |
-| `continuity.breakBy` | `break_by=` | A calendar unit (`"minute"` to `"year"`, in the chart's time zone) or a field (`{ field }`; Python `hg.col(name)`) whose change breaks the line. |
+| `continuity.breakBy` | `break_by=` | A calendar unit (`"minute"` to `"year"`, `"quarter"` among them, in the chart's time zone; weeks start on the chart's [`weekStart`](axes-and-legends.md#weeks-and-quarters)) or a field (`{ field }`; Python `hg.col(name)`) whose change breaks the line. |
 | `where` | `where=` | Rows where it fails are gaps; runs end where it changes, interpolated on linear curves and exact on steps. |
 
 A run of one observation draws a dot. Tooltips, the keyboard, and the text
@@ -716,7 +716,7 @@ hg.heatmap(color=grid, x=xs, y=ys)  # a 2D array: row i, column j at y[i], x[j]
 | `xStep`, `yStep` | Each cell that wide around its value (milliseconds for times), never past halfway to a closer neighbor, so missing values leave gaps. |
 | `xBanded`, `yBanded` | One column or row per distinct value, in ascending order. |
 | `x1`/`x2`, `y1`/`y2` | Cells between two edge fields, as `bin(..., { end })` gives them. Rows of one first edge must share a second; cells must not overlap. |
-| `date` | A calendar in the chart's time zone: `calendar: "weeks"` (a column per week along a time axis, a row per weekday from `weekStart`, `"mon"` by default) or `"months"` (a row per month, a column per day). |
+| `date` | A calendar in the chart's time zone: `calendar: "weeks"` (a column per week along a time axis, a row per weekday from the heatmap's `weekStart`, else the chart's, `"mon"` by default; the axis' week ticks follow the chart's) or `"months"` (a row per month, a column per day). |
 
 - **Shared cells.** Rows in one cell combine by `reduce`: `"last"` (default)
   with a value, or `"mean"`, `"sum"`, `"min"`, `"max"`. Clicks and brushes

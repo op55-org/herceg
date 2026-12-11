@@ -252,8 +252,11 @@ export interface MarkStyleSpec {
   marker?: MarkerStyle;
 }
 
-/** A calendar unit lines break at the boundaries of, in the chart's time zone. */
-export type CalendarBreak = "minute" | "hour" | "day" | "week" | "month" | "year";
+/**
+ * A calendar unit lines break at the boundaries of, in the chart's time
+ * zone: weeks start on the chart's `weekStart`, quarters in January.
+ */
+export type CalendarBreak = "minute" | "hour" | "day" | "week" | "month" | "quarter" | "year";
 
 /**
  * Which neighboring observations a line or area connects, decided before

@@ -117,10 +117,10 @@ function keptOf<B extends Budgeted>(
 ): { bytes: number; largest: string } {
   let [bytes, most, largest] = [0, 0, ""];
   if (config.facet) return { bytes, largest };
-  const zone = config.timeZone ?? "local";
+  const time = { zone: config.timeZone ?? "local", weekStart: config.weekStart ?? "mon" };
   for (const reader of readers) {
     if (reader.table !== bound.table) continue;
-    const kept = reader.mark.selectionIndexes?.(zone) ?? 0;
+    const kept = reader.mark.selectionIndexes?.(time) ?? 0;
     bytes += kept;
     if (kept > most) [most, largest] = [kept, reader.name];
   }

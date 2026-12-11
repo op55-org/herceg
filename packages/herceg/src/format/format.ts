@@ -151,6 +151,7 @@ const RESOLUTION: Record<TimeUnit, number> = {
   day: 3,
   week: 3,
   month: 4,
+  quarter: 4,
   year: 5,
 };
 

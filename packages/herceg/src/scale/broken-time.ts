@@ -3,6 +3,7 @@
 
 import { toWall } from "../format/zone.ts";
 import type { Mapping } from "../lod/m4.ts";
+import type { Weekday } from "../spec/spec.ts";
 import type { Calendar } from "./breaks.ts";
 import { LinearScale } from "./scale.ts";
 import {
@@ -46,6 +47,8 @@ export class BrokenTimeScale implements CalendarScale {
   readonly breaks: Calendar;
   /** The finest unit its ticks take (`TicksSpec.finest`). */
   readonly #finest: TimeUnit | undefined;
+  /** The day its weeks start on. */
+  readonly #weekStart: Weekday;
   readonly #origin: number;
   readonly #offset: number;
   readonly #factor: number;
@@ -59,11 +62,13 @@ export class BrokenTimeScale implements CalendarScale {
     range: readonly [number, number],
     breaks: Calendar,
     finest?: TimeUnit,
+    weekStart: Weekday = "mon",
   ) {
     this.domain = domain;
     this.range = range;
     this.breaks = breaks;
     this.#finest = finest;
+    this.#weekStart = weekStart;
     // The linear part, over positions, measured from the domain's start as LinearScale does.
     const shown = new LinearScale([breaks.collapse(domain[0]), breaks.collapse(domain[1])], range);
     this.#origin = shown.origin;
@@ -147,6 +152,7 @@ export class BrokenTimeScale implements CalendarScale {
   #candidates(interval: TimeInterval): Candidates {
     const { breaks } = this;
     const zone = breaks.zone;
+    const weekStart = this.#weekStart;
     const lo = Math.min(this.domain[0], this.domain[1]);
     const hi = Math.max(this.domain[0], this.domain[1]);
     // One instant ticks itself where it is shown, as on a time axis without breaks.
@@ -159,18 +165,25 @@ export class BrokenTimeScale implements CalendarScale {
     const moved = new Map<number, TickContext | undefined>();
     const within = breaks.within(lo, hi);
     const { from, to } = within;
-    const finest = this.#finest && { unit: this.#finest, step: 1, duration: 0 };
+    // A finest quarter is every third month's start (the time scale steps by months).
+    const quarter = this.#finest === "quarter";
+    const finest = this.#finest && {
+      unit: quarter ? "month" : this.#finest,
+      step: quarter ? 3 : 1,
+      duration: 0,
+    };
     const move = (i: number) => {
       if (moved.has(i) || !(to[i]! >= lo && to[i]! <= hi)) return;
       // Moved across a day, it stands for the day (or month, or year) beginning in the break.
       const context = this.#context(from[i]!, to[i]!);
-      if (context || !finest || floorTime(to[i]!, finest, zone) === to[i]) moved.set(i, context);
+      if (context || !finest || floorTime(to[i]!, finest, zone, weekStart) === to[i])
+        moved.set(i, context);
     };
     // Breaks are walked by index from the one before; ticks come in order.
     let cursor = within.start;
     const piece = (a: number, b: number) => {
       if (!(b >= a)) return;
-      for (const t of timeTicks(a, b, interval, zone)) {
+      for (const t of timeTicks(a, b, interval, zone, weekStart)) {
         while (cursor < within.end && to[cursor]! <= t) cursor++;
         if (cursor < within.end && from[cursor]! <= t) move(cursor);
         else regular.push(t);
@@ -184,7 +197,7 @@ export class BrokenTimeScale implements CalendarScale {
       piece(pieceStart, Math.min(from[i]!, hi));
       cursor = i + 1;
       // A tick inside: the latest boundary before the break's end is in it.
-      if (floorTime(to[i]! - 1, interval, zone) >= from[i]!) move(i);
+      if (floorTime(to[i]! - 1, interval, zone, weekStart) >= from[i]!) move(i);
       pieceStart = to[i]!;
     }
     piece(pieceStart, hi);

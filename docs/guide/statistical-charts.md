@@ -54,7 +54,8 @@ horizontal ones (lengths from x = 0), or both for a
 | `outline` | Bars only: edges in each series' color; with `fillOpacity: 0`, outlines only (steps and polygons already draw theirs). |
 
 - **Bins** are shared by every series. Default edges are round numbers or
-  calendar intervals in the chart's time zone. Each bin holds
+  calendar intervals in the chart's time zone, weeks from its
+  [`weekStart`](axes-and-legends.md#weeks-and-quarters). Each bin holds
   `edges[i] <= value < edges[i + 1]`, the last its right edge too, as in
   NumPy. Values outside the edges, or below a fixed `start`, are left out.
 - **Overlay.** Several series overlay translucently by default; dodged bars

@@ -16,7 +16,13 @@ import type { CategoryOrder, Dash, ScaleScope } from "./spec.ts";
 import type { SeriesPair } from "./state.ts";
 import type { AxisStyles, LegendStyles, TextStyle } from "./style.ts";
 
-/** A calendar unit of time, as time axes step through it in their time zone. */
+/**
+ * A calendar unit of time, as time axes step through it in their time zone:
+ * weeks start on the chart's `weekStart`, and quarters in January, April,
+ * July, and October. Automatic ticks step by months, not quarters; ticks
+ * asked to be quarters are written "Q1 2025 · Q2" (a format writes them
+ * otherwise, %q the quarter).
+ */
 export type TimeUnit =
   | "millisecond"
   | "second"
@@ -25,6 +31,7 @@ export type TimeUnit =
   | "day"
   | "week"
   | "month"
+  | "quarter"
   | "year";
 
 /**
@@ -49,9 +56,11 @@ export type TimeInterval =
 /**
  * How fine automatic ticks may go: on a number axis a step, the ticks
  * multiples of it from 0 (1 for whole numbers); on a time axis a calendar
- * unit in the chart's time zone, the ticks on its boundaries ("week":
- * Mondays). Coarser ticks keep to them: steps of 1, 2, 5, 10, ... times
- * the step, and Mondays a few weeks apart, never month starts.
+ * unit in the chart's time zone, the ticks on its boundaries ("week": the
+ * chart's `weekStart`, Mondays by default; "quarter": quarter starts,
+ * written as quarters, or years). Coarser ticks keep to them:
+ * steps of 1, 2, 5, 10, ... times the step, and week starts a few weeks
+ * apart, never month starts.
  * @exclusiveMinimum 0
  */
 export type TickFloor = number | TimeUnit;
@@ -95,7 +104,8 @@ export type TicksSpec =
  * A fiscal year: it starts on the first of month `start` (1 to 12) and is
  * named by the year it ends in ("end", the default) or starts in. Time
  * patterns write it with %Y, %y, and %q (its quarter); month and year
- * ticks step from its start.
+ * ticks step from its start. Ticks of quarters are calendar quarters, so
+ * they take none: fiscal quarters step by "3 months".
  */
 export interface FiscalSpec {
   /** @integer @minimum 1 @maximum 12 */

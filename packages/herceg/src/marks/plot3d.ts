@@ -810,6 +810,7 @@ function planAxis3D(
     type,
     spec,
     zone: config.timeZone ?? "local",
+    weekStart: config.weekStart,
     locale: config.locale,
   };
   let extent: [number, number] | undefined;

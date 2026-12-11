@@ -229,11 +229,11 @@ hg.Chart(ranked, x=hg.AxisOptions(order="rows")).bar(x="brand", y="value")
 | `6`, `{ count: 6 }` | About six round values, fewer where their labels would meet under `overlap: "show"` ([below](#automatic-ticks-and-their-labels)) (default: a count from the axis' length). |
 | `{ finest: 1 }`, `{ count: 6, finest: "month" }` | Automatic ticks, none finer than a step or a calendar unit ([below](#how-fine-automatic-ticks-go)). |
 | `{ every: 10, anchor?: 5 }` | One every 10 on a number axis, from `anchor` (0). |
-| `{ every: "6 hours" }`, `{ every: { unit, step? } }` | Calendar steps in the chart's `timeZone` (`"day"`, `"2 weeks"`, `"month"`; millisecond to year), at the same places whatever the view: weeks from a Monday, months within the year. |
+| `{ every: "6 hours" }`, `{ every: { unit, step? } }` | Calendar steps in the chart's `timeZone` (`"day"`, `"2 weeks"`, `"month"`, `"quarter"`; millisecond to year), at the same places whatever the view: weeks from the chart's [`weekStart`](#weeks-and-quarters), months and quarters within the year. |
 | `{ every: { milliseconds: 21600000 }, anchor? }` | Elapsed time, the same length across daylight saving changes (Python: a `timedelta`). |
 | `{ every: "3 months", fiscal: { start: 7 } }` | Steps of months and years counted from a fiscal year's first month (Python `hg.Fiscal(start=7)`), at local midnight on the first. |
 | `{ values: [15, 95] }` | Exactly these, those inside the domain. |
-| `(context) => values` | JavaScript only: from `{ scale, type, domain, pixels, count, timeZone, locale }`. |
+| `(context) => values` | JavaScript only: from `{ scale, type, domain, pixels, count, timeZone, weekStart, locale }`. |
 
 - Log axes take a count or values ([below](#log-axes)); category axes label
   the categories that fit and take neither. Neither takes `finest`.
@@ -297,20 +297,21 @@ to coarser ticks of the same kind.
 | `finest` | Ticks | Coarser ticks |
 | --- | --- | --- |
 | A step: `1`, `0.25`, `5` | Multiples of it from 0 | 1, 2, 5, 10, 20, ... times it |
-| A unit: `"day"`, `"month"`, ... | Its starts in the chart's `timeZone` | Steps of it, and of larger units: days, weeks, months, quarters, years |
-| `"week"` | Mondays at midnight | Mondays 2, 5, 10, ... weeks apart, never month starts |
+| A unit: `"day"`, `"month"`, ... | Its starts in the chart's `timeZone` | Steps of it, and of larger units: days, weeks, months (1, 3, or 6), years |
+| `"week"` | The chart's [`weekStart`](#weeks-and-quarters) at midnight, Monday by default | The same day 2, 5, 10, ... weeks apart, never month starts |
+| `"quarter"` | Quarter starts, written as [quarters](#weeks-and-quarters) | Every other quarter, then years |
 
 ```ts
 x: { ticks: { finest: 1 } }                  // whole numbers: 1 · 2 · 3 · 4 · 5
-x: { ticks: { count: 6, finest: "month" } }  // months, quarters, years
+x: { ticks: { count: 6, finest: "month" } }  // steps of 1, 3, or 6 months, then years
 // Python: hg.AxisOptions(ticks=hg.Ticks(finest=1)),
 //         hg.Ticks(count=6, finest="month")
 // Spec:   { "x": { "ticks": { "finest": 1 } } }
 ```
 
 - **Units** are `"millisecond"`, `"second"`, `"minute"`, `"hour"`, `"day"`,
-  `"week"`, `"month"`, and `"year"`, on time axes; steps are numbers above
-  0, on number axes.
+  `"week"`, `"month"`, `"quarter"`, and `"year"`, on time axes; steps are
+  numbers above 0, on number axes.
 - **Rounded domains** (`nice`) end on the same ticks: quantities from 0.3
   to 4.3 round to 0–5 by whole numbers, and four month starts to their
   first and last.
@@ -335,6 +336,47 @@ x: { ticks: { count: 6, finest: "month" } }  // months, quarters, years
   of `histplot` and `ecdfplot(normalize="count")` `finest=1` where they
   count rows unweighted.
 
+### Weeks and quarters
+
+Weeks start on the chart's `weekStart`: `"mon"` (the default), `"tue"`,
+`"wed"`, `"thu"`, `"fri"`, `"sat"`, or `"sun"` (Python `week_start`). It
+sets, in the chart's `timeZone`:
+
+- week ticks: `every: "week"` and `"2 weeks"`, `finest: "week"`, and
+  automatic ticks stepping by weeks. Steps of several weeks count from a
+  fixed week, so they stay on the same days as the view pans;
+- where `breakBy: "week"` breaks lines and areas ([Marks](marks.md#line-breaks-and-conditional-bands));
+- bins of weeks in histograms;
+- the weeks of calendar heatmaps (`calendar: "weeks"`). A heatmap's own
+  `weekStart` sets its calendar alone; the axis' week ticks keep the
+  chart's.
+
+Tick and format functions are told it (`context.weekStart`).
+
+Quarters start on the first of January, April, July, and October, and
+are ticked where asked for: `every: "quarter"` and `"2 quarters"`, and
+`finest: "quarter"` (quarter starts where their labels fit, then years).
+`breakBy: "quarter"` breaks lines and areas at them. Automatic ticks step
+by months ("Jan 2025 · Apr · Jul"), whose names Intl writes in every
+locale. Ticks of quarters read "Q1 2025 · Q2 · Q3", each year's first
+quarter and the first label with its year; the "Q" is the same in every
+locale, and the numbers are the locale's. A format pattern writes them
+otherwise, `%q` the quarter's number: `format: { time: "%Y Q%q" }`.
+Quarters do not take `fiscal`; fiscal quarters step by `"3 months"` with
+it ([Formats](#formats)).
+
+```ts
+createChart(element, {
+  timeZone: "UTC",
+  weekStart: "sun",
+  x: { ticks: { every: "week" } },
+  marks: [bar(weekly, { x: "week", y: "orders" })],
+});
+// Python: hg.Chart(weekly, time_zone="UTC", week_start="sun",
+//                  x=hg.AxisOptions(ticks=hg.Ticks(every="week"))).bar(x="week", y="orders")
+// Spec:   { "timeZone": "UTC", "weekStart": "sun", "x": { "ticks": { "every": "week" } }, ... }
+```
+
 ### Time labels
 
 Without a format, each tick of a time axis is written to the finest
@@ -350,6 +392,7 @@ view does:
 | Ticks step by | Labels |
 | --- | --- |
 | Years | 2010 · 2015 · 2020 |
+| Quarters (asked for) | Q3 2024 · Q4 · Q1 2025 · Q2 |
 | Months | Feb 2024 · Mar · Apr · May |
 | Weeks, days | Mar 3, 2024 · Mar 5 · Mar 7 |
 | Hours, minutes | Mar 10, 2024, 09:00 · 10:00 · 11:00 |
@@ -532,7 +575,8 @@ hg.Chart(sales, fields={"revenue": hg.FieldDisplay(format=usd)},
   hg.Format(number=".3~s", suffix=" req/s")  # "1.23k req/s"
   ```
 - Only steps of months or years and `{ time }` patterns take `fiscal`; counts,
-  values, number patterns, and Intl options are refused with it.
+  values, quarters, number patterns, and Intl options are refused with it.
+  Fiscal quarters are steps of `"3 months"` with `fiscal`, as below.
 - A fiscal row under monthly ticks gives one object to both, so ticks and
   labels agree:
 

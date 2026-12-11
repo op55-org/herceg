@@ -21,6 +21,7 @@ import type {
   ScaleSpec,
   TickLayerSpec,
   TicksSpec,
+  Weekday,
   XAxisSpec,
   YAxisSpec,
 } from "../spec/spec.ts";
@@ -37,6 +38,8 @@ export interface TickContext {
   /** How many ticks the axis would choose by itself. */
   readonly count: number;
   readonly timeZone: string;
+  /** The day the chart's weeks start on (its `weekStart`). */
+  readonly weekStart: Weekday;
   readonly locale: string | undefined;
 }
 
@@ -54,6 +57,8 @@ export interface FormatContext {
   readonly scale: string;
   readonly type: "linear" | "log" | "time";
   readonly timeZone: string;
+  /** The day the chart's weeks start on (its `weekStart`). */
+  readonly weekStart: Weekday;
   readonly locale: string | undefined;
   /** For a tick: its place among the layer's ticks, and their values. */
   readonly index?: number | undefined;
