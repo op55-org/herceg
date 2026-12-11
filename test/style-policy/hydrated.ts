@@ -70,6 +70,10 @@ if (typeof document !== "undefined" && document.getElementById("snapshot")) {
       chart = hydrateChart(host, options, snapshot);
       const taken = layout(host);
       await chart.ready;
+      // Taken over at the server's size, the chart then fills its container.
+      const root = host.firstElementChild!;
+      const width = (element: Element) => Math.round(element.getBoundingClientRect().width);
+      while (width(root) !== width(host)) await frame();
       await frame();
       return { taken, drawn: layout(host) };
     },

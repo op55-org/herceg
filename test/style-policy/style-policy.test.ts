@@ -47,9 +47,11 @@ afterAll(async () => {
   await server?.close();
 });
 
+const VIEWPORT = { width: 1000, height: 900 };
+
 /** A page whose every document, frames' too, records the policy's reports from its start. */
 async function open(browser: Browser, path: string): Promise<Page> {
-  const context = await browser.newContext({ viewport: { width: 1000, height: 900 } });
+  const context = await browser.newContext({ viewport: VIEWPORT });
   await context.addInitScript(() => {
     window.violations = [];
     document.addEventListener("securitypolicyviolation", (event) =>
@@ -217,7 +219,8 @@ describe.each(engines)("a strict style policy in %s", (engine) => {
     // Taken over, it is as without the policy: at once, and once drawn.
     expect(strict.hydrated).toEqual(unrestricted.hydrated);
     expect(strict.hydrated.taken).toEqual(unrestricted.served);
-    expect(strict.hydrated.drawn.root).toEqual([SIZE.width, SIZE.height, "relative"]);
+    // The server's height, and the width of the page it fills.
+    expect(strict.hydrated.drawn.root).toEqual([VIEWPORT.width, SIZE.height, "relative"]);
     expect(strict.hydrated.drawn.swatch).toBe("2px");
     expect(strict.tree).toBe(unrestricted.tree);
     expect(strict.png).toBe(unrestricted.png);
