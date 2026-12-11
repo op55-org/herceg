@@ -1086,6 +1086,17 @@ export function cut(rect: Readonly<Rect>, box: Readonly<Rect>): Rect | undefined
   return x0 < x1 && y0 < y1 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : undefined;
 }
 
+/** The bounds of a disk's part inside `shown`; undefined where none of it is. */
+export function glyphBox(x: number, y: number, r: number, shown: Readonly<Rect>): Rect | undefined {
+  // How far the center is from the clip across each axis, and so how far
+  // the disk reaches along the other where it meets the clip.
+  const dx = Math.max(0, shown.x - x, x - shown.x - shown.width);
+  const dy = Math.max(0, shown.y - y, y - shown.y - shown.height);
+  if (!(dx * dx + dy * dy < r * r)) return undefined;
+  const [across, down] = [Math.sqrt(r * r - dy * dy), Math.sqrt(r * r - dx * dx)];
+  return cut({ x: x - across, y: y - down, width: 2 * across, height: 2 * down }, shown);
+}
+
 /** How far a point is from the part of `rect` inside `box`; Infinity where none is. */
 export function distanceToCut(
   rect: Readonly<Rect>,

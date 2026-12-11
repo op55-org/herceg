@@ -4,7 +4,7 @@
 
 import type { FieldKind } from "../data/column.ts";
 import type { CategoryField, GeometryField, NumberField, Schema, Table } from "../data/table.ts";
-import { polygonsDrawing, roomPolygonPath } from "../draw/polygons.ts";
+import { movedPolygonPath, polygonsDrawing, roomPolygonPath } from "../draw/polygons.ts";
 import type { ChartFields } from "../fields/chart.ts";
 import { formatNumber } from "../format/format.ts";
 import type { GeoExtent, PixelShape } from "../geo/project.ts";
@@ -17,13 +17,20 @@ import type { ChartConfig } from "../model/model.ts";
 import { Tally } from "../model/omissions.ts";
 import { GEOSHAPE_NAMES } from "../options/names.ts";
 import { made, refuseUnknown } from "../options/refuse.ts";
-import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/color.ts";
+import {
+  checkColorScale,
+  checkRamp,
+  isClearColor,
+  rampOf,
+  SequentialScale,
+} from "../scale/color.ts";
 import type { PolygonGeometry, ShapeTransform } from "../scene/scene.ts";
 import type { ColorType, Frozen, GeoShapeSpec } from "../spec/spec.ts";
 import { type PaintReader, surface, type Theme } from "../theme.ts";
 import type { ItemKeyed } from "./encoding.ts";
 import { type GeoLayer, joinLayers, type MapFrame } from "./geo.ts";
 import {
+  type ItemPaint,
   type ItemSources,
   insidePolygon,
   type LayoutFrame,
@@ -34,6 +41,7 @@ import {
 } from "./layout-mark.ts";
 import { legendParts } from "./legend-parts.ts";
 import { definedFields } from "./line.ts";
+import { cut } from "./lookups.ts";
 import {
   type ColorRamp,
   checkItemKey,
@@ -50,6 +58,8 @@ import { type MarkRows, positiveExtentAt, rowsOf } from "./rows.ts";
 import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
 
 export interface GeoShapeOptions<S extends Schema> extends ItemKeyed<S> {
+  /** False leaves this layer out of inspection and SVG titles. */
+  inspect?: boolean;
   /** The geometry field; the table's only one by default. */
   geometry?: GeometryField<S>;
   /** Category field naming each region, for tooltips, keyboard reading, and the summary. */
@@ -472,6 +482,7 @@ export class GeoShapeMark implements GeoLayer {
       place ??= new Map(drawn.rows.map((row, position) => [row, position]));
       return place.get(parts[1]) ?? -1;
     };
+    const geometries = selected ? highlighted(geometry, drawn.rows, selected) : [geometry];
     return {
       omissions: () => {
         const tally = new Tally();
@@ -480,7 +491,46 @@ export class GeoShapeMark implements GeoLayer {
         tally.add("non-positive-log", "row", nonPositive, spec.color);
         return tally.list();
       },
-      geometry: selected ? highlighted(geometry, drawn.rows, selected) : [geometry],
+      geometry: geometries,
+      itemBounds(index) {
+        const [x0, y0, x1, y1] = drawn.shapes[index]!.box;
+        const [k, dx, dy] = move ? [move.k, move.x, move.y] : [1, 0, 0];
+        // Borders keep their width in pixels when the region is zoomed.
+        const half = isClearColor(geometry.stroke) ? 0 : geometry.strokeWidth / 2;
+        const box = cut(
+          {
+            x: dx + k * x0! - half,
+            y: dy + k * y0! - half,
+            width: k * (x1! - x0!) + 2 * half,
+            height: k * (y1! - y0!) + 2 * half,
+          },
+          bounds,
+        );
+        return box ? { kind: "shape", box } : undefined;
+      },
+      *paints(): Iterable<ItemPaint> {
+        for (const [g, after] of geometries.entries()) {
+          const indices = selected
+            ? drawn.rows.flatMap((row, i) => (selected[row] === g ? [i] : []))
+            : undefined;
+          for (const [i, shape] of after.shapes.entries()) {
+            const filled =
+              after.fillOpacity > 0 && !isClearColor(after.colors[after.colorIndex[i]!]!);
+            const width =
+              after.strokeOpacity === 0 || isClearColor(after.stroke) ? 0 : after.strokeWidth;
+            if (!filled && !(width > 0)) continue;
+            yield {
+              index: indices?.[i] ?? i,
+              d: movedPolygonPath(shape, move),
+              filled,
+              width,
+              after,
+              evenodd: true,
+              round: true,
+            };
+          }
+        }
+      },
       itemAt(px, py) {
         // Zoomed shapes reach past the room, where they are not drawn.
         if (!(px >= bounds.x && px <= bounds.x + bounds.width)) return undefined;
@@ -630,6 +680,7 @@ export function geoshape<S extends Schema>(
     type: "geoshape",
     ...definedFields(options, [
       "tooltip",
+      "inspect",
       "geometry",
       "labelField",
       "color",

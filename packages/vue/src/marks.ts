@@ -345,12 +345,14 @@ export const Graph = /* @__PURE__ */ markComponent(
 export const GeoShape = /* @__PURE__ */ markComponent(
   "GeoShape",
   ({ data, ...options }: WithData<GeoShapeOptions<Schema>, Schema>) => geoshape(data, options),
+  ["inspect"],
 ) as unknown as <S extends Schema>(props: WithData<GeoShapeOptions<S>, S>) => null;
 
 /** Points of a map at `longitude` and `latitude`, sized and colored as points are. */
 export const GeoPoint = /* @__PURE__ */ markComponent(
   "GeoPoint",
   ({ data, ...options }: WithData<GeoPointOptions<Schema>, Schema>) => geopoint(data, options),
+  ["inspect"],
 ) as unknown as <S extends Schema>(props: WithData<GeoPointOptions<S>, S>) => null;
 
 /**

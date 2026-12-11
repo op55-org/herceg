@@ -14,7 +14,7 @@ between TypeScript, Python, and the adapters, and why.
 - ✗1 refused: asking for it fails with note 1's message, which names an alternative tested to work.
 - ·2 not applicable, for note 2's reason.
 
-Of 2424 cells: 1830 proved to work, 0 supported but not yet proved, 371 refused, and 223 not applicable.
+Of 2424 cells: 1834 proved to work, 0 supported but not yet proved, 369 refused, and 221 not applicable.
 
 [By mark](#by-mark) · [Placement](#placement) · [Selection](#selection) · [Events](#events) · [Legends](#legends) · [Reading](#reading) · [Rendering](#rendering) · [Lifecycle](#lifecycle) · [Export](#export) · [Integration](#integration) · [Express recipes](#express-recipes) · [Interaction in panels](#interaction-in-panels) · [GPU paths](#gpu-paths)
 
@@ -60,8 +60,8 @@ Of 2424 cells: 1830 proved to work, 0 supported but not yet proved, 371 refused,
 | radar | 30 | 0 | 21 | 3 |
 | sankey | 31 | 0 | 17 | 6 |
 | graph (network) | 37 | 0 | 15 | 2 |
-| geoshape | 35 | 0 | 15 | 4 |
-| geopoint | 35 | 0 | 15 | 4 |
+| geoshape | 37 | 0 | 14 | 3 |
+| geopoint | 37 | 0 | 14 | 3 |
 | point3d | 28 | 0 | 21 | 5 |
 | line3d | 27 | 0 | 22 | 5 |
 | surface | 26 | 0 | 21 | 7 |
@@ -599,8 +599,8 @@ Of 2424 cells: 1830 proved to work, 0 supported but not yet proved, 371 refused,
 | radar | ✓ | ✓ | ·94 | ✓ | ✓ |
 | sankey | ✓ | ✓ | ✓ | ✓ | ✓ |
 | graph (network) | ✓ | ✓ | ✓ | ✓ | ✓ |
-| geoshape | ✓ | ✓ | ·94 | ✗97 | ✓ |
-| geopoint | ✓ | ✓ | ·94 | ✗97 | ✓ |
+| geoshape | ✓ | ✓ | ✓ | ✓ | ✓ |
+| geopoint | ✓ | ✓ | ✓ | ✓ | ✓ |
 | point3d | ✓ | ✓ | ·94 | ✗97 | ✓ |
 | line3d | ✓ | ✓ | ·94 | ✗97 | ✓ |
 | surface | ✓ | ✓ | ·94 | ✗97 | ✓ |
@@ -608,7 +608,7 @@ Of 2424 cells: 1830 proved to work, 0 supported but not yet proved, 371 refused,
 - ·94 Not applicable: The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason "unsupported-mark".
 - ·95 Not applicable: It holds no items a tooltip reads: the export writes no title for it.
 - ·96 Not applicable: An annotation explains the data rather than holding it: report "items" lists none of its own, and refuses nothing.
-- ✗97 Refused: `renderToSVG tooltip: "title" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, and radars, and marks[0] (custom) is none of them; export without tooltip, or with that mark in a chart of its own` (for custom). Instead: Export without tooltip: the SVG draws the mark as it is. ([export.test.ts](../packages/herceg/test/browser/contracts/export.test.ts))
+- ✗97 Refused: `renderToSVG tooltip: "title" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, radars, map points, and map shapes, and marks[0] (custom) is none of them; export without tooltip, or with that mark in a chart of its own` (for custom). Instead: Export without tooltip: the SVG draws the mark as it is. ([export.test.ts](../packages/herceg/test/browser/contracts/export.test.ts))
 
 ## Integration
 

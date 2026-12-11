@@ -1746,7 +1746,12 @@ export class ItemViews {
             ({ key, plot }) =>
               !this.#named || (inside(plot, px, py) && !this.#model.coveredAt(key, px, py)),
           );
-    return view && this.#inspection(view, this.itemAt(view.key, view.result, px, py));
+    if (!view) return undefined;
+    const pick = this.transitionItems?.get(view.key);
+    const item = pick
+      ? pick(px, py)
+      : view.result.itemAt(px, py, (layer) => this.#inspectable(view, layer));
+    return this.#inspection(view, item);
   }
 
   /**
@@ -1772,8 +1777,41 @@ export class ItemViews {
    * or after the last for negative ones.
    */
   stepItem(key: string | undefined, step: number, panel?: string): string | undefined {
-    const result = this.#view(panel)?.result;
-    if (!result || result.count === 0) return undefined;
+    const view = this.#view(panel);
+    if (!view || view.result.count === 0) return undefined;
+    const { result } = view;
+    // Joined layers read in contiguous runs. Skip a disabled layer as a
+    // whole, without walking all its rows on each keyboard move.
+    const skips = view.indices
+      ? view.indices.some((_, layer) => !this.#inspectable(view, layer))
+      : !this.#inspectable(view, undefined);
+    if (skips) {
+      const current = key === undefined ? -1 : result.indexOf(key);
+      const ranges: { start: number; end: number; offset: number }[] = [];
+      let count = 0;
+      let at = -1;
+      for (let start = 0; start < result.count; ) {
+        const layer = result.item(start).layer;
+        let low = start + 1;
+        let high = result.count;
+        while (low < high) {
+          const middle = (low + high) >>> 1;
+          if (result.item(middle).layer === layer) low = middle + 1;
+          else high = middle;
+        }
+        if (this.#inspectable(view, layer)) {
+          ranges.push({ start, end: low, offset: count });
+          if (current >= start && current < low) at = count + current - start;
+          count += low - start;
+        }
+        start = low;
+      }
+      if (count === 0) return undefined;
+      const from = at >= 0 ? at : step > 0 ? -1 : count;
+      const position = Math.min(count - 1, Math.max(0, from + step));
+      const range = ranges.find(({ start, end, offset }) => position < offset + end - start)!;
+      return result.item(range.start + position - range.offset).key;
+    }
     const at = key === undefined ? -1 : result.indexOf(key);
     const from = at >= 0 ? at : step > 0 ? -1 : result.count;
     return result.item(Math.min(result.count - 1, Math.max(0, from + step))).key;
@@ -1857,8 +1895,14 @@ export class ItemViews {
     return parts.join(" ") || undefined;
   }
 
+  #inspectable(view: ItemView, layer: number | undefined): boolean {
+    const mark = layer === undefined ? view.index : (view.indices?.[layer] ?? layer);
+    const owner = view.marks[mark];
+    return !owner || !("inspect" in owner.spec) || owner.spec.inspect !== false;
+  }
+
   #inspection(view: ItemView, item: LayoutItem | undefined): ItemInspection | undefined {
-    if (!item) return undefined;
+    if (!item || !this.#inspectable(view, item.layer)) return undefined;
     const { key, label, names, color, text, value, px, py, outline, values, row, coverage } = item;
     // A map's or a 3D box's items name their layer among its layers.
     const mark = item.layer === undefined ? view.index : (view.indices?.[item.layer] ?? item.layer);

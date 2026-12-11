@@ -2291,6 +2291,8 @@ const TITLED = new Set([
   "graph",
   "gauge",
   "radar",
+  "geopoint",
+  "geoshape",
 ]);
 
 const exported: Pick<MarkCase, "name" | "make">[] = [
@@ -2336,7 +2338,7 @@ it("capabilities: every built-in mark exports as static SVG at a document's size
     for (const markup of drawn) expect(svg.includes(markup), name).toBe(true);
     // Native titles go on the items of marks a tooltip reads, and of
     // statistical and layout marks; annotations and dendrograms need none;
-    // maps, 3D marks, and custom marks are refused.
+    // 3D marks and custom marks are refused.
     const titled = () => renderToSVG(options, { tooltip: "title" });
     const { type } = make().spec;
     if (TITLED.has(type)) {
@@ -2345,7 +2347,7 @@ it("capabilities: every built-in mark exports as static SVG at a document's size
       expect(titled(), name).not.toContain("<title>");
     } else {
       expect(titled, name).toThrow(
-        '"title" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, and radars, and marks[0] (',
+        '"title" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, radars, map points, and map shapes, and marks[0] (',
       );
     }
   }

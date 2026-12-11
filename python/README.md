@@ -109,11 +109,11 @@ drops a map's size key.
   Flask, Django, and FastAPI pages. Exports report what each chart left
   out (`to_svg(report=True)`), `chart.omissions()` reports it before
   anything is drawn, and `omission_caption=True` writes it under the
-  plot. `to_svg(tooltip="title")` gives the items of every mark but maps,
-  3D, and custom marks (statistical marks, hexbins, contours, trees,
+  plot. `to_svg(tooltip="title")` gives the items of every mark but
+  3D and custom marks (statistical marks, hexbins, contours, trees,
   Sankey diagrams, networks, gauges, and radars too) native tooltips, up
   to 5,000 targets; `to_svg(report="items")` lists the
-  bars, points, observations, sectors, nodes, cells, bins, and boxes it
+  bars, points, map regions, observations, sectors, nodes, cells, bins, and boxes it
   drew, each with the key, series, rows, and box a click on it carries.
   Its `.unlisted` tuple of `hg.UnlistedMark` names marks it cannot list in
   each panel, with a reason (such as `"crowded-bars"`); empty means complete.

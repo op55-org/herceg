@@ -39,6 +39,7 @@ import { GUIDE_KIT } from "../model/guides.ts";
 import type { InteractionConfig } from "../model/model.ts";
 import { panelInteraction } from "../model/panel-interaction.ts";
 import { closest } from "../options/closest.ts";
+import { MARK_AXES, markAxisProblem } from "../options/mark-axis.ts";
 import { checkBreaks } from "../scale/break-rules.ts";
 import { VERSION } from "../version.ts";
 import { MARK_CHANNELS } from "./channels.ts";
@@ -2452,7 +2453,7 @@ function treeLabels(placement: Record<string, Check>): Check {
 type CommonKey = "type" | "data" | "id";
 
 /** Placement properties of the marks whose specs have them. */
-const side = oneOf("left", "right");
+const side = oneOf(...MARK_AXES);
 const repeat = oneOf("repeat");
 /** What a mark's drawing is cut to. */
 const clip: Check = (v, path) => {
@@ -4065,6 +4066,7 @@ const MARKS: MarkChecks = {
   geoshape: {
     required: [],
     checks: {
+      inspect: boolean,
       itemKey: field,
       tooltip,
       geometry: field,
@@ -4086,6 +4088,7 @@ const MARKS: MarkChecks = {
   geopoint: {
     required: ["longitude", "latitude"],
     checks: {
+      inspect: boolean,
       itemKey: field,
       tooltip,
       longitude: field,
@@ -4496,6 +4499,10 @@ const mark: Check = (v, path) => {
     ...(series && { label: followingLabel }),
   };
   required(spec, path, kind.required, [...Object.keys(checks), "type"]);
+  if (kind.checks.axis) {
+    const problem = markAxisProblem(spec.axis);
+    if (problem) throw delegated(`${path}.axis`, new Error(`${spec.type} axis: ${problem}`));
+  }
   // A vertical rule's labels stand where no track is kept, whatever else their place says.
   if (
     spec.type === "rule" &&

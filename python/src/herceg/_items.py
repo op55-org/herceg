@@ -16,6 +16,7 @@ from ._omissions import OmissionReport, report_of
 DrawnItemKind = Literal[
     "bar",
     "point",
+    "shape",
     "observation",
     "sector",
     "stage",

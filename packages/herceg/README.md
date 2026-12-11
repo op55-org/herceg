@@ -82,7 +82,7 @@ const pdf = renderToPDF(chart); // a mounted chart as it is shown
 ```
 
 Pass `{ tooltip: "title" }` to `renderToSVG` for native tooltips on each
-item of every mark but maps, 3D, and custom marks (statistical marks,
+item of every mark but 3D and custom marks (statistical marks,
 hexbins, contours, trees, Sankey diagrams, networks, gauges, and radars
 too), on the shape it paints, with the keyboard tooltip's text, up to
 5,000 targets. `{ report: "items" }` returns the

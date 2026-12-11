@@ -2010,8 +2010,9 @@ class Chart:
         polygons) and 2D cells, box, boxen, and violin groups, hexagons,
         contour bands and levels, treemap tiles, sunburst sectors (a drilled
         one's middle too), Sankey and network nodes and links (a directed
-        link's arrowhead with it), a gauge's dial, and radar values. Charts
-        with maps, 3D, or custom marks, candles merged into pixel columns,
+        link's arrowhead with it), a gauge's dial, radar values, and map points
+        and regions. Charts
+        with 3D or custom marks, candles merged into pixel columns,
         and more than 5,000 targets are refused; the chart's title and
         description stay what assistive technology reads.
         ``sizing="fluid"`` leaves out the width and height, so CSS or the
@@ -3687,9 +3688,12 @@ class Chart:
             self._place_in_panels(spec)
         elif not layers and (layouts or (spec["type"] in _LAYOUT_MARKS and self._marks)):
             self._beside_layout(spec)
-        if spec.get("axis") not in (None, "left", "right"):
+        if spec.get("axis") is not None and spec["axis"] not in _MARK_AXES:
+            choices = " or ".join(map(shown, _MARK_AXES))
             raise ChartError(
-                f'{method} axis: expected "left" or "right"; received {shown(spec["axis"])}'
+                f"{method} axis: unknown value {shown(spec['axis'])}; use {choices}",
+                path=f"marks[{len(self._marks)}].axis",
+                mark=spec.get("id", len(self._marks)),
             )
         if self._panels:
             panel = spec.get("panel")
@@ -4199,6 +4203,9 @@ _LAYOUT_MARKS = (
 
 #: Layout marks whose charts select rows (maps too), in panels as well.
 _SELECTING_LAYOUT_MARKS = ("pie", "funnel", "treemap", "sunburst", "sankey", "graph")
+
+#: The value axes marks can name.
+_MARK_AXES = ("left", "right")
 
 #: The layers of maps, which share a chart and its projection.
 _MAP_MARKS = ("geoshape", "geopoint")

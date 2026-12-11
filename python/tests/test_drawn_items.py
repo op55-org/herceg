@@ -189,3 +189,64 @@ def test_is_svg_exports_alone():
     with pytest.raises(hg.ChartError) as refused:
         chart.to_svg(report="all")  # type: ignore[call-overload]
     assert str(refused.value) == 'to_svg report: expected True, False, or "items"; received "all"'
+
+
+@pytest.mark.parametrize("kind", ["geopoint", "geoshape"])
+def test_maps_export_native_titles_and_list_each_drawn_row(kind):
+    from xml.etree import ElementTree
+
+    if kind == "geopoint":
+        chart = hg.Chart(
+            {
+                "name": ["Zagreb", "Split", "Rijeka"],
+                "lon": [15.98, 16.44, 14.44],
+                "lat": [45.81, 43.51, 45.33],
+                "customers": [340, 150, 100],
+            },
+            width=480,
+            height=320,
+        ).geopoint(longitude="lon", latitude="lat", size="customers", label_field="name")
+        expected = ["customers\nZagreb: 340", "customers\nSplit: 150", "customers\nRijeka: 100"]
+        item_kind = "point"
+    else:
+        chart = hg.Chart(
+            {
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "type": "Feature",
+                        "properties": {"name": "Region", "v": 5},
+                        "geometry": {
+                            "type": "Polygon",
+                            "coordinates": [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]],
+                        },
+                    },
+                    {"type": "Feature", "properties": {"name": "Absent", "v": 1}, "geometry": None},
+                ],
+            },
+            width=480,
+            height=320,
+        ).geoshape(label_field="name", color="v")
+        expected = ["v\nRegion: 5"]
+        item_kind = "shape"
+    output = chart.to_svg(tooltip="title", report="items")
+    svg = ElementTree.fromstring(output.output)
+    ns = {"svg": "http://www.w3.org/2000/svg"}
+    assert [
+        title.text for title in svg.findall('.//*[@pointer-events="all"]/svg:title', ns)
+    ] == expected
+    assert output.unlisted == ()
+    assert len(output.items) == len(expected)
+    for row, item in enumerate(output.items):
+        assert item.kind == item_kind and item.row == row and item.rows == (row,)
+        assert item.key is not None and item.key.startswith('[0,"row",')
+        assert item.box.width > 0 and item.box.height > 0
+
+
+def test_map_inspection_can_be_disabled_without_losing_listed_items():
+    chart = hg.Chart({"lon": [0], "lat": [0]}, width=300, height=200).geopoint(
+        longitude="lon", latitude="lat", inspect=False
+    )
+    output = chart.to_svg(tooltip="title", report="items")
+    assert "<title>" not in output.output
+    assert len(output.items) == 1

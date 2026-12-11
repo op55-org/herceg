@@ -51,6 +51,7 @@ def geoshape(
     facet: Literal["repeat"] | None = None,
     panel: str | None = None,
     tooltip: Tooltip | None = None,
+    inspect: bool | None = None,
     item_key: str | None = None,
     id: str | None = None,
 ) -> Chart:
@@ -140,6 +141,7 @@ def geoshape(
     return self._add(
         {
             "type": "geoshape",
+            "inspect": inspect,
             "geometry": geometry,
             "labelField": label_field,
             "color": color,
@@ -187,6 +189,7 @@ def geopoint(
     facet: Literal["repeat"] | None = None,
     panel: str | None = None,
     tooltip: Tooltip | None = None,
+    inspect: bool | None = None,
     item_key: str | None = None,
     id: str | None = None,
 ) -> Chart:
@@ -251,6 +254,7 @@ def geopoint(
     return self._add(
         {
             "type": "geopoint",
+            "inspect": inspect,
             "longitude": longitude,
             "latitude": latitude,
             "labelField": label_field,

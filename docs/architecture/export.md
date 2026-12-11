@@ -79,7 +79,9 @@ the model to a writer.
   a network's nodes and links as its `LayoutResult.paints` says they
   paint (its outlines reach past them for the pointer), links as picking
   stacks them; a gauge's dial and bands; a radar's dots, or circles
-  around its values. Marks drawing an item in several shapes (waterfalls,
+  around its values. Maps give each item's paint after its layer's geometry
+  (highlighted parts apart), using full projected paths with even-odd
+  filling for holes; their listed bounds are cut to the plot. Marks drawing an item in several shapes (waterfalls,
   candles, error bars, rugs, segments, 1D histograms, box, boxen, and
   violin plots) go through `itemTargets` (`render/item-targets.ts`): it
   walks each drawn-mark record's geometry in paint order, names each
@@ -93,7 +95,7 @@ the model to a writer.
   between them overlaps them (a highlight's dimmed and selected parts of
   overlapping series), where each part is a target with the same title.
   `TITLED` lists the marks titles go on and writes the refusal of others
-  (maps, 3D marks, and custom marks); candles merged into pixel columns,
+  (3D marks and custom marks); candles merged into pixel columns,
   GPU point clouds, and more than 5,000 targets are refused too. The titles code belongs to static export and
   adds nothing to mounted line charts.
 - `report: true` reads `model.omissions()` of the scene the export draws

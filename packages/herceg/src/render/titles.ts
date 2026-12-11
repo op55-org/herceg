@@ -78,6 +78,8 @@ export const TITLED: ReadonlyMap<string, string> = /* @__PURE__ */ new Map([
   ["graph", "networks"],
   ["gauge", "gauges"],
   ["radar", "radars"],
+  ["geopoint", "map points"],
+  ["geoshape", "map shapes"],
 ]);
 
 /** Marks of no items, which titles leave as they are: annotations, and dendrograms, which no tooltip reads. */
@@ -321,14 +323,15 @@ export function titlesOf(
     const type = marks[index]?.spec.type;
     const { after: last, targets } = layoutTargets(type ?? "", result);
     if (!last) continue;
-    let out = "";
-    for (const { item, pieces } of targets) {
+    for (const { item, pieces, after: geometry = last } of targets) {
       const point = model.inspectItem(item.key, key);
       if (point?.axis !== "item") continue;
       counted(1);
-      out += targetMarkup(pieces, titleOf(point, headed));
+      after.set(
+        geometry,
+        (after.get(geometry) ?? "") + targetMarkup(pieces, titleOf(point, headed)),
+      );
     }
-    after.set(last, (after.get(last) ?? "") + out);
   }
   return { scene, titles: (mark) => after.get(mark) };
 }

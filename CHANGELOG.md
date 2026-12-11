@@ -12,6 +12,10 @@ release may change.
 
 ## Unreleased
 
+- Marks refuse unknown `axis` values on every surface, naming the mark,
+  the value, and the available axes (`"left"` and `"right"`), instead of
+  silently drawing on the left.
+
 - Automatic day ticks restart each month on days 1, 1 + step, and so on,
   keeping the same dates as a view pans, like explicit `every` day steps.
 - Snapshots release the rows held by bound row-selection highlighting
@@ -114,7 +118,9 @@ release may change.
 - SVG `report: "items"` returns other marks' items when a mark cannot be
   listed, naming it per panel in `unlisted` with a reason. Crowded bars,
   pixel-sampled points, GPU clouds, and unsupported mark representations
-  no longer refuse the items report. Python exposes `hg.UnlistedMark`.
+  no longer refuse the items report. Maps list each drawn point or region,
+  with its key, rows, and projected box cut to the plot. Python exposes
+  `hg.UnlistedMark`.
 - Bars' value labels join overlap groups: `labels: { overlapGroup,
   priority, overlap: "hide" }`, Python `hg.BarLabels(overlap_group=...,
   priority=...)`. Labels naming no group keep apart as their panel's group
@@ -162,11 +168,14 @@ release may change.
   segments, histograms (bars, steps, polygons, and 2D cells), box, boxen,
   and violin plots, hexbins, contour bands and levels, treemaps,
   sunbursts (a drilled one's middle too), Sankey diagrams' and networks'
-  nodes and links (a directed link's arrowhead with it), gauges, and
-  radars, each on the shape it paints, with the text the tooltip shows
+  nodes and links (a directed link's arrowhead with it), gauges,
+  radars, and map points and regions, each on the shape it paints, with
+  the text the tooltip shows
   for that item alone (a contour's without the heading that follows the
   pointer). Dendrograms export beside titled marks without
-  titles of their own. Maps, 3D marks, and custom marks are refused, with
+  titles of their own. Map layers take `inspect: false` (Python `inspect=False`)
+  to leave them out of inspection and titles. 3D marks and custom marks
+  are refused, with
   a refusal listing the marks titles go on, and so are candles merged
   into pixel columns.
 

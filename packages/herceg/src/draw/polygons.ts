@@ -23,7 +23,7 @@ export function polygonPath(shape: PolygonShape): string {
 }
 
 /** SVG path data of a shape's rings moved and scaled by `t`, made each time (outlines of items). */
-function movedPolygonPath(shape: PolygonShape, t: ShapeTransform | undefined): string {
+export function movedPolygonPath(shape: PolygonShape, t: ShapeTransform | undefined): string {
   if (!t) return polygonPath(shape);
   let d = "";
   tracePolygon(

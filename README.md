@@ -49,7 +49,7 @@ whose data is large or changes often.
 - **Output.** SVG, PNG, JPEG, WebP, and PDF, server rendering with
   hydration, a portable JSON spec with binary columns, and page fragments
   for server-rendered sites. SVG can carry native tooltip titles on the
-  items of every mark but maps, 3D, and custom marks.
+  items of every mark but 3D and custom marks.
 - **Grids.** A virtualized analytical grid with grouped rows, a totals
   row, column headings, pivots, and remote data, cells colored through the
   same encodings as charts and drawing links, bars, chips, symbols,

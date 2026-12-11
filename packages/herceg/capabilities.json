@@ -4274,7 +4274,7 @@
           "error": {
             "code": "unsupported",
             "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, and radars, and marks[0] (custom) is none of them; export without tooltip, or with that mark in a chart of its own"
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, radars, map points, and map shapes, and marks[0] (custom) is none of them; export without tooltip, or with that mark in a chart of its own"
           },
           "alternative": "Export without tooltip: the SVG draws the mark as it is."
         },
@@ -6229,19 +6229,8 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
-        "export.items": {
-          "state": "na",
-          "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
-        },
-        "export.titles": {
-          "state": "refused",
-          "error": {
-            "code": "unsupported",
-            "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, and radars, and marks[0] (geoshape) is none of them; export without tooltip, or with that mark in a chart of its own"
-          },
-          "alternative": "Export without tooltip: the SVG draws the mark as it is."
-        },
+        "export.items": { "state": "works" },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -6431,19 +6420,8 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
-        "export.items": {
-          "state": "na",
-          "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
-        },
-        "export.titles": {
-          "state": "refused",
-          "error": {
-            "code": "unsupported",
-            "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, and radars, and marks[0] (geopoint) is none of them; export without tooltip, or with that mark in a chart of its own"
-          },
-          "alternative": "Export without tooltip: the SVG draws the mark as it is."
-        },
+        "export.items": { "state": "works" },
+        "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
         "integration.vue": { "state": "works" },
@@ -6693,7 +6671,7 @@
           "error": {
             "code": "unsupported",
             "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, and radars, and marks[0] (point3d) is none of them; export without tooltip, or with that mark in a chart of its own"
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, radars, map points, and map shapes, and marks[0] (point3d) is none of them; export without tooltip, or with that mark in a chart of its own"
           },
           "alternative": "Export without tooltip: the SVG draws the mark as it is."
         },
@@ -6954,7 +6932,7 @@
           "error": {
             "code": "unsupported",
             "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, and radars, and marks[0] (line3d) is none of them; export without tooltip, or with that mark in a chart of its own"
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, radars, map points, and map shapes, and marks[0] (line3d) is none of them; export without tooltip, or with that mark in a chart of its own"
           },
           "alternative": "Export without tooltip: the SVG draws the mark as it is."
         },
@@ -7213,7 +7191,7 @@
           "error": {
             "code": "unsupported",
             "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, and radars, and marks[0] (surface) is none of them; export without tooltip, or with that mark in a chart of its own"
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, radars, map points, and map shapes, and marks[0] (surface) is none of them; export without tooltip, or with that mark in a chart of its own"
           },
           "alternative": "Export without tooltip: the SVG draws the mark as it is."
         },

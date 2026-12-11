@@ -1389,6 +1389,7 @@ def choropleth(
     locations: str | None = None,
     feature_id_key: str = "id",
     panel: str | None = None,
+    inspect: bool | None = None,
     item_key: str | None = None,
     id: str | None = None,
     **options: Unpack[HelperOptions],
@@ -1418,6 +1419,7 @@ def choropleth(
         feature_id_key=feature_id_key,
         panel=panel,
         tooltip=tooltip,
+        inspect=inspect,
         item_key=item_key,
         id=id,
     )
@@ -1445,6 +1447,7 @@ def scatter_geo(
     stroke_width: float | None = None,
     label: str | None = None,
     panel: str | None = None,
+    inspect: bool | None = None,
     item_key: str | None = None,
     id: str | None = None,
     **options: Unpack[HelperOptions],
@@ -1471,6 +1474,7 @@ def scatter_geo(
         label=label,
         panel=panel,
         tooltip=tooltip,
+        inspect=inspect,
         item_key=item_key,
         id=id,
     )
