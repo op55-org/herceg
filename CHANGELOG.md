@@ -12,6 +12,17 @@ release may change.
 
 ## Unreleased
 
+- Remote grid queries group times by calendar buckets and numbers by bins:
+  `group.by` takes `{ field, unit }` (`"year"` to `"minute"`) and
+  `{ field, bin: { step, origin } }` beside field names, and queries take
+  `timeZone` (`"UTC"` unless given) and `weekStart` (`"mon"`). A bucket
+  holds the instants its zone's clock reads in it, keyed by its first; a
+  bin's edges are worked in decimal digits. Headers and exports write
+  labels ("Jan 2025", "[0, 25)") through the field's display; a bucket's
+  selection condition names it with the new expression operator `bucket`
+  (`col(f).bucket(unit, { timeZone, weekStart })`, Python
+  `hg.col(f).bucket(unit, time_zone=..., week_start=...)`). `memorySource`
+  and the conformance fixtures cover both.
 - Marks refuse unknown `axis` values on every surface, naming the mark,
   the value, and the available axes (`"left"` and `"right"`), instead of
   silently drawing on the left.

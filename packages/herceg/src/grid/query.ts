@@ -7,11 +7,20 @@
 // with the grid. Semantics are those of the local grid: filters as
 // `compileExpression` evaluates them, orders as data/order.ts sorts, groups
 // and aggregates as data/groups.ts computes them. Sums without finite
-// contributors are missing; counts of no contributors are zero.
+// contributors are missing; counts of no contributors are zero. Groups of
+// times' calendar buckets and numbers' bins are data/calendar-buckets.ts's
+// and data/fixed-bins.ts's.
 
+import {
+  CALENDAR_UNITS,
+  type CalendarUnit,
+  isCalendarZone,
+  WEEK_DAYS,
+} from "../data/calendar-buckets.ts";
 import { compileExpression, type Expression, type Fields } from "../data/expression.ts";
 import type { SortKey } from "../data/order.ts";
-import type { PositionField, Schema } from "../data/table.ts";
+import type { NumberField, PositionField, Schema, TimeField } from "../data/table.ts";
+import type { Weekday } from "../spec/spec.ts";
 
 /**
  * What a remote source's rows hold: numbers, times (epoch milliseconds), and categories.
@@ -51,18 +60,80 @@ export type GridAggregate<F extends string = string> =
   | { readonly op: "sum" | "mean" | "min" | "max"; readonly field: F; readonly as: string };
 
 /**
- * Groups of the rows by the values of `by`, level by level (by the first
- * field, then within each group by the second, and so on), each with the
- * aggregates of the rows it holds. `sort` orders each level's groups among
- * their siblings, by the keys that level has: aggregates order every level,
- * and a grouping field its own level and those below. Ties, and groups
- * without keys, go by their own grouping value, ascending, missing last.
+ * The calendar units times group by.
  * @experimental
  */
-export interface GridGrouping<F extends string = string> {
-  readonly by: readonly F[];
+export type GridTimeUnit = CalendarUnit;
+
+/**
+ * A time field's calendar buckets: a group holds every time whose reading
+ * on the query's clock (`timeZone`, weeks from `weekStart`) truncates to
+ * the same year, quarter, month, week, day, hour, or minute. Its key is the
+ * first instant at which the clock reads the bucket's first reading or
+ * later, so New York's repeated 01:00 hour is one group and a skipped hour
+ * none.
+ * @experimental
+ */
+export interface GridTimeGroup<T extends string = string> {
+  readonly field: T;
+  readonly unit: GridTimeUnit;
+  readonly bin?: never;
+}
+
+/**
+ * A number field's bins, `step` wide with edges at `origin + i × step`
+ * (`origin` 0 by default), each holding the numbers from its lower edge up
+ * to the next. Its key is the lower edge; missing numbers and infinities
+ * are in one group whose key is missing.
+ * @experimental
+ */
+export interface GridBinGroup<N extends string = string> {
+  readonly field: N;
+  readonly bin: { readonly step: number; readonly origin?: number };
+  readonly unit?: never;
+}
+
+/**
+ * What a level of groups groups by: a field's values (its name), a time
+ * field's calendar buckets, or a number field's bins. Either way the
+ * level's groups are named by the field: their key column, sort key, and
+ * place in a group path.
+ * @experimental
+ */
+export type GridGroupBy<F extends string = string, T extends string = F, N extends string = F> =
+  | F
+  | GridTimeGroup<T>
+  | GridBinGroup<N>;
+
+/**
+ * Groups of the rows by `by`, level by level (by the first, then within
+ * each group by the second, and so on), each with the aggregates of the
+ * rows it holds. `sort` orders each level's groups among their siblings,
+ * by the keys that level has: aggregates order every level, and a grouping
+ * field (its key: a bucket's or bin's start) its own level and those below.
+ * Ties, and groups without keys, go by their own key, ascending, missing
+ * last.
+ * @experimental
+ */
+export interface GridGrouping<
+  F extends string = string,
+  T extends string = F,
+  N extends string = F,
+> {
+  readonly by: readonly GridGroupBy<F, T, N>[];
   readonly aggregate: readonly GridAggregate<F>[];
   readonly sort?: readonly SortKey[];
+}
+
+/**
+ * The clock calendar buckets read: `timeZone` ("UTC", the default, or an
+ * IANA zone such as "America/New_York") and the day weeks start on
+ * ("mon" by default). A query carries it at its top.
+ * @experimental
+ */
+export interface GridCalendar {
+  readonly timeZone?: string;
+  readonly weekStart?: Weekday;
 }
 
 /**
@@ -75,22 +146,39 @@ export interface GridGrouping<F extends string = string> {
  * ascending (or an order the source keeps fixed, without one).
  * @experimental
  */
-export interface GridQuery<F extends string = string> {
+export interface GridQuery<F extends string = string, T extends string = F, N extends string = F>
+  extends GridCalendar {
   readonly version: 1;
   readonly source: string;
   readonly filter?: Expression;
   readonly sort?: readonly SortKey<F>[];
-  readonly group?: GridGrouping<F>;
+  readonly group?: GridGrouping<F, T, N>;
 }
 
 /**
- * A query of a source with this schema, its fields checked by TypeScript.
+ * A query of a source with this schema, its fields checked by TypeScript:
+ * calendar units group its time fields, and bins its number fields.
  * @experimental
  */
-export type GridQueryOf<S extends Schema> = GridQuery<PositionField<S>>;
+export type GridQueryOf<S extends Schema> = GridQuery<
+  PositionField<S>,
+  TimeField<S>,
+  NumberField<S>
+>;
 
-const QUERY_KEYS = new Set(["version", "source", "filter", "sort", "group"]);
+const QUERY_KEYS = new Set([
+  "version",
+  "source",
+  "timeZone",
+  "weekStart",
+  "filter",
+  "sort",
+  "group",
+]);
 const GROUP_KEYS = new Set(["by", "aggregate", "sort"]);
+const TIME_GROUP_KEYS = new Set(["field", "unit"]);
+const BIN_GROUP_KEYS = new Set(["field", "bin"]);
+const BIN_KEYS = new Set(["step", "origin"]);
 const AGGREGATE_KEYS = new Set(["op", "field", "as"]);
 const SORT_KEYS = new Set(["field", "order"]);
 const OPS = new Set<string>(["count", "sum", "mean", "min", "max"]);
@@ -110,6 +198,12 @@ export function validateGridQuery<S extends Schema>(
   if (q.version !== 1) throw new TypeError(`Grid queries are version 1, not ${show(q.version)}`);
   if (q.source !== schema.source)
     throw new Error(`The query is of "${show(q.source)}", not the source "${schema.source}"`);
+  if (q.timeZone !== undefined && !isCalendarZone(q.timeZone))
+    throw new TypeError(
+      `timeZone: expected "UTC" or an IANA time zone, such as "America/New_York"; received ${show(q.timeZone)}${q.timeZone === "local" ? '; a server has no "local" zone, so give the browser\'s by name (Intl.DateTimeFormat().resolvedOptions().timeZone)' : ""}`,
+    );
+  if (q.weekStart !== undefined && !WEEK_DAYS.includes(q.weekStart as Weekday))
+    throw new TypeError(`weekStart: expected ${listed(WEEK_DAYS)}; received ${show(q.weekStart)}`);
   const fields = schemaFields(schema);
   const has = (field: unknown): field is string =>
     typeof field === "string" && Object.hasOwn(schema.fields, field);
@@ -124,20 +218,22 @@ export function validateGridQuery<S extends Schema>(
   if (q.group !== undefined) {
     const g = record(q.group, "A query's group", GROUP_KEYS);
     if (!Array.isArray(g.by) || g.by.length === 0)
-      throw new TypeError("A query's group needs fields to group by");
-    const by: string[] = [];
-    for (const field of g.by as unknown[]) {
-      if (!has(field)) throw new Error(`Unknown grouping field ${show(field)}`);
-      by.push(field);
-    }
-    if (new Set(by).size < by.length) throw new Error("A query groups by a field once");
+      throw new TypeError(
+        `group.by: expected the fields to group by, one at least; received ${show(g.by)}`,
+      );
+    const by = (g.by as unknown[]).map((value, i) => groupByOf(value, `group.by[${i}]`, schema));
+    const named = by.map(groupField);
+    named.forEach((field, i) => {
+      if (named.indexOf(field) < i)
+        throw new Error(`group.by[${i}]: groups by "${field}" again; group by a field once`);
+    });
     if (!Array.isArray(g.aggregate)) throw new TypeError("A query's group needs an aggregate list");
-    const aggregate = aggregatesOf(g.aggregate, schema, by);
+    const aggregate = aggregatesOf(g.aggregate, schema, named);
     const names = new Set(aggregate.map(({ as }) => as));
     const groupSort = sortKeys(
       g.sort,
       "group sort",
-      (field): field is string => by.includes(field as string) || names.has(field as string),
+      (field): field is string => named.includes(field as string) || names.has(field as string),
     );
     group = Object.freeze({
       by: Object.freeze(by),
@@ -148,10 +244,98 @@ export function validateGridQuery<S extends Schema>(
   return Object.freeze({
     version: 1,
     source: schema.source,
+    ...(q.timeZone !== undefined && { timeZone: q.timeZone }),
+    ...(q.weekStart !== undefined && { weekStart: q.weekStart }),
     ...(q.filter !== undefined && { filter: frozen(q.filter as Expression) }),
     ...(sort && { sort }),
     ...(group && { group }),
   }) as GridQueryOf<S>;
+}
+
+/**
+ * A level of a query's grouping (at `at`, such as "group.by[0]"), checked
+ * against a source's schema and frozen: a field's name; a time field with a
+ * calendar unit; or a number field with bins of a positive, finite step
+ * from a finite origin.
+ */
+export function groupByOf(value: unknown, at: string, schema: GridSchema): GridGroupBy {
+  const kinds = schema.fields as Readonly<Record<string, string>>;
+  const known = (field: unknown): field is string =>
+    typeof field === "string" && Object.hasOwn(kinds, field);
+  const unknown = (field: string) =>
+    new Error(
+      `${at}: no field ${show(field)} in "${schema.source}"; group by one of ${listed(Object.keys(kinds))}`,
+    );
+  if (typeof value === "string") {
+    if (!known(value)) throw unknown(value);
+    return value;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    throw new TypeError(
+      `${at}: expected a field's name, {"field", "unit"}, or {"field", "bin"}; received ${show(value)}`,
+    );
+  const g = value as Record<string, unknown>;
+  if ("unit" in g && "bin" in g)
+    throw new TypeError(
+      `${at}: has "unit" and "bin"; give a time field a unit, or a number field a bin`,
+    );
+  if (!("unit" in g || "bin" in g))
+    throw new TypeError(
+      `${at}: has no "unit" or "bin"; give a time field a unit, a number field a bin, or the field's name to group by its values`,
+    );
+  const time = "unit" in g;
+  for (const key of Object.keys(g))
+    if (!(time ? TIME_GROUP_KEYS : BIN_GROUP_KEYS).has(key))
+      throw new TypeError(
+        `${at}: unknown property ${show(key)}; give ${time ? '"field" and "unit"' : '"field" and "bin"'}`,
+      );
+  if (!known(g.field)) throw unknown(g.field as string);
+  const field = g.field;
+  const kind = kinds[field];
+  if (time) {
+    if (kind !== "time")
+      throw new TypeError(
+        `${at}.unit: "${field}" is a ${kind} field; calendar units group time fields${kind === "number" ? ", and bins number fields" : ""}`,
+      );
+    if (!CALENDAR_UNITS.includes(g.unit as CalendarUnit))
+      throw new TypeError(
+        `${at}.unit: expected ${listed(CALENDAR_UNITS)}; received ${show(g.unit)}`,
+      );
+    return Object.freeze({ field, unit: g.unit as CalendarUnit });
+  }
+  if (kind !== "number")
+    throw new TypeError(
+      `${at}.bin: "${field}" is a ${kind} field; bins group number fields${kind === "time" ? ", and calendar units time fields" : ""}`,
+    );
+  const bin = g.bin as Record<string, unknown>;
+  if (typeof bin !== "object" || bin === null || Array.isArray(bin))
+    throw new TypeError(
+      `${at}.bin: expected {"step"} or {"step", "origin"}; received ${show(bin)}`,
+    );
+  for (const key of Object.keys(bin))
+    if (!BIN_KEYS.has(key))
+      throw new TypeError(
+        `${at}.bin: unknown property ${show(key)}; give "step" and, if not 0, "origin"`,
+      );
+  const { step, origin } = bin;
+  if (!(typeof step === "number" && Number.isFinite(step) && step > 0))
+    throw new TypeError(
+      `${at}.bin.step: expected a positive, finite number; received ${show(step)}`,
+    );
+  if (origin !== undefined && !(typeof origin === "number" && Number.isFinite(origin)))
+    throw new TypeError(`${at}.bin.origin: expected a finite number; received ${show(origin)}`);
+  return Object.freeze({
+    field,
+    bin: Object.freeze(origin === undefined ? { step } : { step, origin }),
+  });
+}
+
+/**
+ * The field a level of groups groups by, which names its groups' key column.
+ * @experimental
+ */
+export function groupField(by: GridGroupBy): string {
+  return typeof by === "string" ? by : by.field;
 }
 
 /**
@@ -204,7 +388,7 @@ export function checkJson(expression: Expression): void {
 export function queryFields(query: GridQuery): string[] {
   const fields = new Set<string>(expressionFields(query.filter));
   for (const { field } of query.sort ?? []) fields.add(field);
-  for (const field of query.group?.by ?? []) fields.add(field);
+  for (const by of query.group?.by ?? []) fields.add(groupField(by));
   for (const { field } of query.group?.aggregate ?? []) if (field !== undefined) fields.add(field);
   return [...fields];
 }
@@ -270,4 +454,12 @@ function frozen(expression: Expression): Expression {
 
 function show(value: unknown): string {
   return typeof value === "string" ? `"${value}"` : String(JSON.stringify(value) ?? value);
+}
+
+/** Names as messages list them: "a", "b", or "c". */
+function listed(names: readonly string[]): string {
+  const quoted = names.map((name) => `"${name}"`);
+  return quoted.length < 3
+    ? quoted.join(" or ")
+    : `${quoted.slice(0, -1).join(", ")}, or ${quoted[quoted.length - 1]}`;
 }

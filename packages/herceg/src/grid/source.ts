@@ -13,7 +13,15 @@ import type { Expression, Fields } from "../data/expression.ts";
 import { type GroupKey, groupId } from "../data/groups.ts";
 import type { Schema } from "../data/table.ts";
 import type { LinkRows } from "../fields/links.ts";
-import type { GridAggregate, GridQuery, GridSchema, RowKey } from "./query.ts";
+import { groupLevels, holdsKey, keyCondition } from "./group-keys.ts";
+import type {
+  GridAggregate,
+  GridCalendar,
+  GridGroupBy,
+  GridQuery,
+  GridSchema,
+  RowKey,
+} from "./query.ts";
 
 /**
  * A group's key path as JSON carries it: labels, finite numbers (a time's
@@ -214,19 +222,23 @@ export function decodeGroupPath(path: GroupPath): GroupKey {
 }
 
 /**
- * The condition rows of the group with this key path meet, over its
- * grouping fields: equal values, missing ones as `missing`, infinities
- * past the largest finite number.
+ * The condition rows of the group with this key path meet, over the levels
+ * `by` of a query on `calendar`'s clock (the query itself will do): equal
+ * values, missing ones as `missing`, infinities past the largest finite
+ * number; times whose calendar `bucket` is the key; numbers from a bin's
+ * start up to the next, the missing bin holding missing numbers and
+ * infinities.
  * @experimental
  */
-export function groupCondition(by: readonly string[], key: GroupKey): Expression {
-  const tests: Expression[] = key.map((value, k) => {
-    const field: Expression = ["field", by[k]!];
-    if (value === null) return ["missing", field];
-    if (typeof value === "number" && !Number.isFinite(value))
-      return value > 0 ? [">", field, Number.MAX_VALUE] : ["<", field, -Number.MAX_VALUE];
-    return ["==", field, value];
-  });
+export function groupCondition(
+  by: readonly GridGroupBy[],
+  key: GroupKey,
+  calendar: GridCalendar = {},
+): Expression {
+  if (key.length > by.length)
+    throw new TypeError(`groupCondition: a key of ${key.length} values for ${by.length} levels`);
+  const levels = groupLevels(by.slice(0, key.length), calendar);
+  const tests = key.map((value, k) => keyCondition(levels[k]!, value));
   return tests.length === 1 ? tests[0]! : ["and", ...tests];
 }
 
@@ -266,17 +278,18 @@ export function windowFields(
  * Throws a `GridSourceError` unless a window answers its request: the same
  * address, no more rows than asked, a total when it is the last, each
  * expected field a column of the right kind and length (codes within its
- * dictionary), counts of at least one for groups, and no record (by `key`,
- * a string or safe integer) or group (by its value of `group`) twice.
- * `kinds` are the fields expected and their kinds. Gives each record's
- * place by key, when there is a key field.
+ * dictionary), counts of at least one for groups, groups keyed as their
+ * level keys them (a bucket's or bin's start) and none twice, and no
+ * record (by `key`, a string or safe integer) twice. `kinds` are the
+ * fields expected and their kinds. Gives each record's place by key, when
+ * there is a key field.
  */
 export function checkWindow(
   answer: RowsWindow,
   request: RowsRequest,
   kind: "rows" | "groups",
   kinds: Readonly<Record<string, string>>,
-  { key = null, group }: { key?: string | null; group?: string } = {},
+  { key = null }: { key?: string | null } = {},
 ): Map<RowKey, number> | null {
   const fail = (problem: string) => {
     throw new GridSourceError("invalid-response", `The answer ${problem}`);
@@ -327,9 +340,17 @@ export function checkWindow(
       for (const count of counts)
         if (!(Number.isInteger(count) && count >= 1)) fail(`has a group count of ${count}`);
     }
-    if (group !== undefined) {
+    const { group } = request.query;
+    const depth = request.parent.length;
+    if (group && depth < group.by.length) {
+      const level = groupLevels([group.by[depth]!], request.query)[0]!;
       const ids = new Set<string>();
-      for (let row = 0; row < length; row++) ids.add(groupId([valueAt(answer, group, row)]));
+      for (let row = 0; row < length; row++) {
+        const value = valueAt(answer, level.field, row);
+        if (!holdsKey(level, value))
+          fail(`has a group of "${level.field}" keyed ${value}, which starts none of its groups`);
+        ids.add(groupId([value]));
+      }
       if (ids.size < length) fail("repeats a group");
     }
   }

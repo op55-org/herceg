@@ -12,7 +12,7 @@ import type { Schema } from "../data/table.ts";
 import type { FormatSettings, PlacedColumn } from "./columns.ts";
 import { GridExportError, rawCell, summariesOf, totalsCells } from "./export-read.ts";
 import type { ReadRequest, RowsRead } from "./export-rows.ts";
-import type { GridAggregate, GridQuery, GridSchema } from "./query.ts";
+import { type GridAggregate, type GridQuery, type GridSchema, groupField } from "./query.ts";
 import {
   groupCell,
   groupTexts,
@@ -102,7 +102,7 @@ export function readRemote(read: RemoteRead): RowsRead {
       `${at} rows: a remote grid exports the rows it shows, not its records or selection; give rows: "shown"`,
     );
   if (read.expired) throw snapshotExpired(at);
-  const by = query.group?.by ?? [];
+  const by = (query.group?.by ?? []).map(groupField);
   const label = read.layout[0]?.id;
   const texts =
     by.length > 0 && !raw ? groupTexts(read.layout, query, read.settings, schema, columns) : [];
@@ -197,7 +197,6 @@ export function readRemote(read: RemoteRead): RowsRead {
       }
       checkWindow(data, request, list.leaf ? "rows" : "groups", kinds, {
         key: list.leaf ? schema.key : null,
-        ...(!list.leaf && { group: by[depth]! }),
       });
       if (started !== null) askTotals();
       // One list's answers agree: one total, which no answer holds rows past.

@@ -970,7 +970,8 @@ builds), sort keys, and optional groups with aggregates (`count`, `sum`,
 `validateGridQuery(query, schema)` checks one and refuses unknown
 properties. Its semantics are the local grid's: missing values sort last
 both ways, labels by UTF-16 code units, ties by the source's key; times are
-epoch ms, and queries cannot bin them.
+epoch ms. Groups may be of a field's values, of a time's calendar buckets,
+or of a number's bins (below).
 
 **The source** (`GridSource`) has a `schema` (field kinds and a unique,
 unchanging key field) and answers `rows(request, signal)`: `limit` rows or
@@ -1032,7 +1033,7 @@ const source: GridSource = {
 | Entry | Gives |
 | --- | --- |
 | `herceg/grid/memory` | `memorySource(table, { key: "id", latency: 20 })`: a source over a Herceg table that answers as a server would, for tests, trials, and workers. |
-| `herceg/grid/conformance` | Fixtures a server must answer alike (missing values, string order, times, group sorts, pagination within a snapshot), and `checkGridSource(driver)` to run them. |
+| `herceg/grid/conformance` | Fixtures a server must answer alike (missing values, string order, times and calendar buckets, group sorts and bins, pagination within a snapshot), and `checkGridSource(driver)` to run them. |
 
 **Loading.** Rows not loaded are placeholders ("Loading…", `aria-busy`).
 Failures are announced, with a notice offering to retry (`model.retry()`;
@@ -1060,6 +1061,60 @@ that copy.
 **Groups** are asked for as they expand (`setExpanded(key, true)`); headers
 read row counts and aggregates from the source (a column's `aggregate`
 naming the query's `as`). There is no `expandAll`.
+
+**Calendar buckets and bins.** An entry of `group.by` is a field's name, a
+time field with a calendar `unit` (`"year"`, `"quarter"`, `"month"`,
+`"week"`, `"day"`, `"hour"`, `"minute"`), or a number field with a `bin`
+(`step`, and `origin`, 0 unless given). A group's key is its bucket's or
+bin's start, a number, and the group sorts by it:
+
+```ts
+model.setQuery({
+  timeZone: "America/New_York", // "UTC" unless given
+  weekStart: "sun", // "mon" unless given
+  group: {
+    by: [{ field: "placed", unit: "month" }, { field: "amount", bin: { step: 25 } }],
+    aggregate: [{ op: "sum", field: "amount", as: "sales" }],
+  },
+});
+```
+
+- **Buckets are the zone's clock's.** `timeZone` (an IANA zone or
+  `"UTC"`; a server has no `"local"`) and `weekStart` are the query's, for
+  every unit in it. A bucket holds every instant whose reading on that
+  clock falls in the unit: the night clocks fall back, New York's repeated
+  01:00 hour is one bucket of two hours, and the hour clocks skip has
+  none. Its key is the first instant whose reading is the bucket's first
+  or later (01:00 on a day whose midnight the zone skips). Instants that
+  are missing or past the ends of dates are in the missing group.
+- **Bins** hold `[start, start + step)`, their edges the numbers nearest
+  `origin + i × step` worked in decimal digits, so 0.3 starts a bin 0.1
+  wide. Missing values and both infinities are in the missing bin. A
+  query whose step is too fine for a value it keeps is refused
+  (`"unsupported-query"`).
+- **Labels.** A bucket's header writes its key in the query's zone
+  through the field's display (its `missing` text and mappings, as local
+  grids' group keys do), in the column's `format`, else the display's,
+  else its unit's: "Jan 2025", "Q1 2025", "Week of Jan 6, 2025",
+  "Jan 6, 2025", or "Jan 6, 2025, 13:00", Gregorian whatever the locale,
+  without UTC offsets. A bin's reads `[0, 25)`, its edges in the same
+  formats, by default with as many decimals as they have (in scientific
+  notation past 20). A column of the grouped field writes the same label.
+  Exports write the labels.
+- **Selections.** A bucket's header selects rows by a condition naming the
+  bucket, `["==", ["bucket", ["field", "placed"], "month", zone, weekStart],
+  key]` (`col("placed").bucket("month", { timeZone })` builds the
+  operand), and a bin's by its range; the missing groups' conditions say
+  missing. A new `timeZone` or `weekStart` regroups: groups collapse and
+  a group selected no longer stands for its rows.
+- **Servers.** Compile `bucket` with the same truncation the keys come
+  from: read the time on the zone's clock, truncate it to the unit, and
+  take the first instant reading that or later; `next` is the next
+  bucket's key by the same rule. A source may add `[key, next)` as an
+  index hint only where the bucket is one span (not around a repeated or
+  skipped hour). A parent key that starts no bucket or bin is refused
+  (`"invalid-query"`), as the grid refuses an answer's. The conformance
+  fixtures include the zone transitions above.
 
 **Totals.** `totals: [{ op: "mean", field: "latency", as: "latency" }]`
 (aggregates as the query's groups take them, of number and time fields)
@@ -1369,8 +1424,8 @@ cells.
   menu moves them), sorting or moving columns by their headings, editing,
   pasting, copying ranges of cells, Excel files, custom renderers in
   pivot grids and on the totals row, and a totals row at the top.
-  Remote grids have no pivots and no bins in queries, and export and copy
-  only the rows they show.
+  Remote grids have no pivots, and export and copy only the rows they
+  show.
 - Exports and copies write text and values, not looks, links' targets, or
   what custom renderers draw (a column's `text` is what they know of it).
   An export holds its whole output in its `Blob`. A million rows of 20

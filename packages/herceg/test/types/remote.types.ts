@@ -6,7 +6,7 @@ import { table } from "../../src/data/table.ts";
 import { createRemoteGrid } from "../../src/dom/grid-remote.ts";
 import { exportGrid } from "../../src/grid/export.ts";
 import { memorySource } from "../../src/grid/memory.ts";
-import type { GridAggregate } from "../../src/grid/query.ts";
+import type { GridAggregate, GridGroupBy } from "../../src/grid/query.ts";
 import { createRemoteGridModel, type RemoteGridModel } from "../../src/grid/remote.ts";
 import type { RemoteSelection } from "../../src/grid/remote-selection.ts";
 import type { RemoteTotal, TotalsAnswer, TotalsRequest } from "../../src/grid-remote.ts";
@@ -118,3 +118,41 @@ const only: GridAggregate = { op: "only", field: "id", as: "sole" };
 void first;
 void last;
 void only;
+
+// Calendar units group time fields and bins number fields, in the query's
+// calendar.
+{
+  const grouped = createRemoteGridModel({
+    source,
+    query: {
+      timeZone: "America/New_York",
+      weekStart: "sun",
+      group: {
+        by: ["host", { field: "at", unit: "month" }, { field: "id", bin: { step: 10, origin: 5 } }],
+        aggregate: [{ op: "count", as: "n" }],
+      },
+    },
+    columns: [{ field: "at" }],
+  });
+  grouped.setQuery({
+    // @ts-expect-error a calendar unit of a number field
+    group: { by: [{ field: "id", unit: "day" }], aggregate: [] },
+  });
+  grouped.setQuery({
+    // @ts-expect-error a bin of a time field
+    group: { by: [{ field: "at", bin: { step: 1 } }], aggregate: [] },
+  });
+  grouped.setQuery({
+    // @ts-expect-error a bin of a category field
+    group: { by: [{ field: "host", bin: { step: 1 } }], aggregate: [] },
+  });
+  grouped.setQuery({
+    // @ts-expect-error no such unit
+    group: { by: [{ field: "at", unit: "fortnight" }], aggregate: [] },
+  });
+  // @ts-expect-error weeks start on a day's short name
+  grouped.setQuery({ weekStart: "monday" });
+  // @ts-expect-error a unit or a bin, not both
+  const both: GridGroupBy = { field: "at", unit: "day", bin: { step: 1 } };
+  void both;
+}

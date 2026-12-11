@@ -201,7 +201,7 @@ function offsets(start: number, step: number, count: number): number[] {
 }
 
 /** Decimal places in a number's shortest representation. */
-function decimals(value: number): number {
+export function decimals(value: number): number {
   const [mantissa, exponent] = String(Math.abs(value)).split("e");
   const places = mantissa!.split(".")[1]?.length ?? 0;
   return Math.max(0, places - Number(exponent ?? 0));

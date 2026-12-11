@@ -6,11 +6,11 @@
 // JSON (`GRID_SOURCE_FIXTURES`) for servers written in other languages.
 //
 // Topics: missing values and NaN; string order (UTF-16 code units, no
-// normalization); time zones and bins (epoch milliseconds; local days as
-// data, never derived from a fixed duration); group versus leaf sorts;
-// pagination within one snapshot; and totals of a snapshot's rows.
+// normalization); times (epoch milliseconds) and their calendar buckets on
+// a zone's clock; group versus leaf sorts, and bins of numbers; pagination
+// within one snapshot; and totals of a snapshot's rows.
 
-import type { GridAggregate, GridFieldKind, GridQuery } from "./query.ts";
+import { type GridAggregate, type GridFieldKind, type GridQuery, groupField } from "./query.ts";
 import {
   checkTotals,
   checkWindow,
@@ -361,10 +361,10 @@ const strings: SourceFixture = {
 };
 
 const time: SourceFixture = {
-  name: "time zones and bins",
+  name: "time instants",
   topic: "time",
   description:
-    "Times are epoch milliseconds: they filter, sort, and aggregate as instants, whatever zone a grid shows them in (01:15 EST after 01:30 EDT on the night clocks fall back). Local days are data (`day`, New York days here), never derived from 24-hour bins; queries cannot bin.",
+    "Times are epoch milliseconds: they filter, sort, and aggregate as instants, whatever zone a grid shows them in (01:15 EST after 01:30 EDT on the night clocks fall back). A query's days are its zone's, not 24-hour spans: grouped by the day in New York, the times fall in the same days as the `day` labels give.",
   key: "id",
   columns: {
     id: { kind: "number", values: [1, 2, 3, 4, 5, 6, 7] },
@@ -456,11 +456,332 @@ const time: SourceFixture = {
       },
     },
     {
-      query: { group: { by: ["t"], aggregate: [], bin: { step: 86_400_000 } } as never },
+      query: {
+        timeZone: "America/New_York",
+        group: {
+          by: [{ field: "t", unit: "day" }],
+          aggregate: [
+            { op: "count", as: "n" },
+            { op: "min", field: "t", as: "first" },
+            { op: "max", field: "t", as: "last" },
+          ],
+        },
+      },
       offset: 0,
       limit: 10,
-      expect: { error: ["invalid-query", "unsupported-query"] },
+      expect: {
+        total: 4,
+        rows: [
+          [at("1969-12-31T05:00:00Z"), 2, -1, 0, 2, 2],
+          [
+            at("2026-03-08T05:00:00Z"),
+            1,
+            at("2026-03-08T07:30:00Z"),
+            at("2026-03-08T07:30:00Z"),
+            1,
+            1,
+          ],
+          [
+            at("2026-11-01T04:00:00Z"),
+            3,
+            at("2026-11-01T04:59:59.999Z"),
+            at("2026-11-01T06:15:00Z"),
+            3,
+            3,
+          ],
+          [null, 1, null, null, 1, 1],
+        ],
+      },
     },
+  ],
+};
+
+const COUNT: readonly GridAggregate[] = [{ op: "count", as: "n" }];
+const NEW_YORK = "America/New_York";
+
+const calendar: SourceFixture = {
+  name: "calendar buckets",
+  topic: "time",
+  description:
+    "A time's bucket is the first instant whose reading on the query's zone clock is the bucket's first reading or later (New York's clock here). The repeated 01:00 hour of the night clocks fall back is one bucket of two readings; the skipped 02:00 hour of the spring is none. Weeks start on `weekStart` (Monday unless given), and a zone is UTC unless given. A parent key must start a bucket; a calendar a source cannot read is refused.",
+  key: "id",
+  columns: {
+    id: { kind: "number", values: [1, 2, 3, 4, 5, 6, 7, 8] },
+    t: {
+      kind: "time",
+      values: [
+        at("2026-11-01T05:30:00Z"), // 01:30 EDT
+        at("2026-11-01T06:15:00Z"), // 01:15 EST, the same hour on the clock
+        at("2026-11-01T04:59:59.999Z"), // 00:59:59.999 EDT
+        at("2026-03-08T07:30:00Z"), // 03:30 EDT, after the skipped hour
+        at("2026-03-08T06:59:59.999Z"), // 01:59:59.999 EST, before it
+        null,
+        -1, // 18:59:59.999 EST on 31 December 1969
+        at("2026-01-04T12:00:00Z"), // a Sunday
+      ],
+    },
+  },
+  steps: [
+    {
+      query: {
+        timeZone: NEW_YORK,
+        group: { by: [{ field: "t", unit: "hour" }], aggregate: COUNT },
+      },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 7,
+        rows: [
+          [at("1969-12-31T23:00:00Z"), 1, 1, 1],
+          [at("2026-01-04T12:00:00Z"), 1, 1, 1],
+          [at("2026-03-08T06:00:00Z"), 1, 1, 1],
+          [at("2026-03-08T07:00:00Z"), 1, 1, 1],
+          [at("2026-11-01T04:00:00Z"), 1, 1, 1],
+          [at("2026-11-01T05:00:00Z"), 2, 2, 2],
+          [null, 1, 1, 1],
+        ],
+      },
+    },
+    {
+      query: {
+        timeZone: NEW_YORK,
+        sort: [{ field: "t" }],
+        group: { by: [{ field: "t", unit: "hour" }], aggregate: COUNT },
+      },
+      parent: [at("2026-11-01T05:00:00Z")],
+      offset: 0,
+      limit: 10,
+      fields: ["id"],
+      expect: { total: 2, rows: [[1], [2]] },
+    },
+    {
+      query: {
+        timeZone: NEW_YORK,
+        group: { by: [{ field: "t", unit: "hour" }], aggregate: COUNT },
+      },
+      parent: [at("2026-11-01T05:30:00Z")],
+      offset: 0,
+      limit: 10,
+      expect: { error: ["invalid-query"] },
+    },
+    {
+      query: {
+        filter: ["<=", ["field", "t"], at("2026-01-05T00:00:00Z")],
+        group: { by: [{ field: "t", unit: "week" }], aggregate: COUNT },
+      },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 2,
+        rows: [
+          [at("1969-12-29T00:00:00Z"), 1, 1, 1],
+          [at("2025-12-29T00:00:00Z"), 1, 1, 1],
+        ],
+      },
+    },
+    {
+      query: {
+        weekStart: "sun",
+        filter: ["<=", ["field", "t"], at("2026-01-05T00:00:00Z")],
+        group: { by: [{ field: "t", unit: "week" }], aggregate: COUNT },
+      },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 2,
+        rows: [
+          [at("1969-12-28T00:00:00Z"), 1, 1, 1],
+          [at("2026-01-04T00:00:00Z"), 1, 1, 1],
+        ],
+      },
+    },
+    {
+      query: {
+        group: {
+          by: [{ field: "t", unit: "quarter" }],
+          aggregate: COUNT,
+          sort: [{ field: "t", order: "descending" }],
+        },
+      },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 4,
+        rows: [
+          [at("2026-10-01T00:00:00Z"), 3, 3, 3],
+          [at("2026-01-01T00:00:00Z"), 3, 3, 3],
+          [at("1969-10-01T00:00:00Z"), 1, 1, 1],
+          [null, 1, 1, 1],
+        ],
+      },
+    },
+    {
+      query: {
+        timeZone: NEW_YORK,
+        filter: [
+          "==",
+          ["bucket", ["field", "t"], "month", NEW_YORK, "mon"],
+          at("2026-03-01T05:00:00Z"),
+        ],
+      },
+      offset: 0,
+      limit: 10,
+      fields: ["id"],
+      expect: { total: 2, rows: [[4], [5]] },
+    },
+    ...(
+      [
+        { timeZone: "local" },
+        { timeZone: "Mars/Olympus" },
+        { weekStart: "monday" },
+        { group: { by: [{ field: "t", unit: "fortnight" }], aggregate: [] } },
+        { group: { by: [{ field: "t", bin: { step: 86_400_000 } }], aggregate: [] } },
+        { group: { by: [{ field: "id", unit: "day" }], aggregate: [] } },
+        { group: { by: [{ field: "t", unit: "day", bin: { step: 1 } }], aggregate: [] } },
+      ] as const
+    ).map(
+      (query): FixtureRequest => ({
+        query: query as FixtureRequest["query"],
+        offset: 0,
+        limit: 10,
+        expect: { error: ["invalid-query"] },
+      }),
+    ),
+  ],
+};
+
+const bins: SourceFixture = {
+  name: "number bins",
+  topic: "groups",
+  description:
+    "A bin `step` wide from `origin` (0 unless given) holds [start, start + step), its edges the nearest numbers to origin + i × step worked in decimal digits, so 0.3 starts a bin 0.1 wide and its neighbor below does not. Missing values and both infinities are in the missing bin. Keys sort by number, missing last either way. A step too fine for the values kept is refused.",
+  key: "id",
+  columns: {
+    id: { kind: "number", values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+    v: {
+      kind: "number",
+      values: [
+        -25,
+        0,
+        24.999999999999996,
+        25,
+        null,
+        INF,
+        NEG,
+        0.29999999999999993,
+        0.3,
+        0.30000000000000004,
+      ],
+    },
+  },
+  steps: [
+    {
+      query: { group: { by: [{ field: "v", bin: { step: 25 } }], aggregate: COUNT } },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 4,
+        rows: [
+          [-25, 1, 1, 1],
+          [0, 5, 5, 5],
+          [25, 1, 1, 1],
+          [null, 3, 3, 3],
+        ],
+      },
+    },
+    {
+      query: {
+        sort: [{ field: "id" }],
+        group: { by: [{ field: "v", bin: { step: 25 } }], aggregate: COUNT },
+      },
+      parent: [null],
+      offset: 0,
+      limit: 10,
+      fields: ["id", "v"],
+      expect: {
+        total: 3,
+        rows: [
+          [5, null],
+          [6, INF],
+          [7, NEG],
+        ],
+      },
+    },
+    {
+      query: {
+        sort: [{ field: "id" }],
+        group: { by: [{ field: "v", bin: { step: 25 } }], aggregate: COUNT },
+      },
+      parent: [10],
+      offset: 0,
+      limit: 10,
+      expect: { error: ["invalid-query"] },
+    },
+    {
+      query: {
+        group: {
+          by: [{ field: "v", bin: { step: 25 } }],
+          aggregate: COUNT,
+          sort: [{ field: "v", order: "descending" }],
+        },
+      },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 4,
+        rows: [
+          [25, 1, 1, 1],
+          [0, 5, 5, 5],
+          [-25, 1, 1, 1],
+          [null, 3, 3, 3],
+        ],
+      },
+    },
+    {
+      query: { group: { by: [{ field: "v", bin: { step: 25, origin: 5 } }], aggregate: COUNT } },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 4,
+        rows: [
+          [-45, 1, 1, 1],
+          [-20, 4, 4, 4],
+          [5, 2, 2, 2],
+          [null, 3, 3, 3],
+        ],
+      },
+    },
+    {
+      query: {
+        filter: ["and", [">", ["field", "v"], 0.2], ["<", ["field", "v"], 1]],
+        group: { by: [{ field: "v", bin: { step: 0.1 } }], aggregate: COUNT },
+      },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 2,
+        rows: [
+          [0.2, 1, 1, 1],
+          [0.3, 2, 2, 2],
+        ],
+      },
+    },
+    {
+      query: { group: { by: [{ field: "v", bin: { step: 1e-300 } }], aggregate: COUNT } },
+      offset: 0,
+      limit: 10,
+      expect: { error: ["unsupported-query"] },
+    },
+    ...(
+      [{ step: 0 }, { step: -25 }, { step: 25, origin: "5" }, { step: 25, width: 25 }] as const
+    ).map(
+      (bin): FixtureRequest => ({
+        query: { group: { by: [{ field: "v", bin } as never], aggregate: [] } },
+        offset: 0,
+        limit: 10,
+        expect: { error: ["invalid-query"] },
+      }),
+    ),
   ],
 };
 
@@ -723,7 +1044,9 @@ export const GRID_SOURCE_FIXTURES: readonly SourceFixture[] = [
   missing,
   strings,
   time,
+  calendar,
   groups,
+  bins,
   pagination,
 ];
 
@@ -824,7 +1147,7 @@ async function checkStep(
   if ("error" in step.expect) return `answered; expected ${step.expect.error.join(" or ")}`;
   // What the grid checks of every answer, first.
   const depth = request.parent.length;
-  const by = step.query.group?.by ?? [];
+  const by = (step.query.group?.by ?? []).map(groupField);
   const kind = depth < by.length ? "groups" : "rows";
   const fields = source.schema.fields as Readonly<Record<string, string>>;
   const kinds: Record<string, string> = Object.create(null);
@@ -836,7 +1159,6 @@ async function checkStep(
   try {
     checkWindow(answer, request, kind, kinds, {
       key: kind === "rows" ? source.schema.key : null,
-      ...(kind === "groups" && { group: by[depth]! }),
     });
   } catch (error) {
     return (error as Error).message;
@@ -861,7 +1183,7 @@ async function checkStep(
       ? Object.keys(answer.columns)
       : (step.fields ?? Object.keys(source.schema.fields));
   if (answer.kind === "groups") {
-    const by = step.query.group!.by.slice(0, (step.parent ?? []).length + 1);
+    const by = step.query.group!.by.slice(0, (step.parent ?? []).length + 1).map(groupField);
     const aggregates = step.query.group!.aggregate.map(({ as }) => as);
     for (const name of [...by, ...aggregates]) {
       const column = answer.columns[name];

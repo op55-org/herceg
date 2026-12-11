@@ -33,11 +33,16 @@ export {
 export { exportGrid, GridExportError, type GridExportOptions } from "./grid/export.ts";
 export {
   type GridAggregate,
+  type GridBinGroup,
+  type GridCalendar,
   type GridFieldKind,
+  type GridGroupBy,
   type GridGrouping,
   type GridQuery,
   type GridQueryOf,
   type GridSchema,
+  type GridTimeGroup,
+  type GridTimeUnit,
   queryFields,
   type RowKey,
   validateGridQuery,

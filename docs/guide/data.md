@@ -431,6 +431,11 @@ hg.derive(prices).rolling(20, ma=("close", "mean"))
   them with operators (`&`, `|`, `~`, `is_in`, `is_missing`). Missing
   values compare false except as unequal. Calculated fields are categories
   when they give text, numbers otherwise.
+- **Calendar buckets**: `col("placed").bucket("month", { timeZone,
+  weekStart })` (Python `.bucket("month", time_zone=, week_start=)`) is
+  the start of the bucket holding each time on the zone's clock (`"UTC"`
+  and `"mon"` unless given), as remote grids group times; it is missing
+  for a missing time.
 - **Bins** take what histograms take (`BinSpec`): about a count of round
   bins (10 by default), `{ step, start }`, or edges. `bin` replaces the
   field (or adds `as`) with each value's bin start and, with `end`, adds

@@ -967,6 +967,52 @@ describe("exportGrid of a remote grid", () => {
     );
   });
 
+  it("writes calendar buckets and bins by their labels, and their rows as their fields' own", async () => {
+    const day = 86_400_000;
+    const data = table({
+      id: [1, 2, 3, 4],
+      placed: time([0, 20, 40, Number.NaN].map((d) => Date.UTC(2025, 0, 1) + d * day)),
+      amount: [10, 20, 30, 40],
+      price: [1, 2, 3, 4],
+    });
+    const model = createRemoteGridModel({
+      source: memorySource(data, { key: "id" }),
+      query: {
+        group: {
+          by: [
+            { field: "placed", unit: "month" },
+            { field: "amount", bin: { step: 25 } },
+          ],
+          aggregate: [{ op: "sum", field: "price", as: "sales" }],
+        },
+      },
+      columns: [{ field: "placed" }, { field: "amount" }, { field: "price", aggregate: "sales" }],
+      locale: "en-US",
+      timeZone: "UTC",
+    } as never);
+    model.setViewport(600, 300);
+    await settle();
+    model.setExpanded([Date.UTC(2025, 0, 1)], true);
+    await settle();
+    model.setExpanded([Date.UTC(2025, 0, 1), 0], true);
+    await settle();
+    // A grouped field's column writes its group's label, as a local grid's does.
+    const rows = await lines(await exportGrid(model));
+    expect(rows).toEqual([
+      ["placed", "amount", "price"],
+      ["Jan 2025 (2)", "", "3"],
+      ["[0, 25) (2)", "[0, 25)", "3"],
+      ["Jan 1, 2025, 00:00:00", "10", "1"],
+      ["Jan 21, 2025, 00:00:00", "20", "2"],
+      ["Feb 2025 (1)", "", "3"],
+      ["(missing) (1)", "", "4"],
+    ]);
+    const shown = Array.from({ length: model.rowCount }, (_, row) =>
+      model.columnLayout.map((_, column) => model.textAt(row, column)),
+    );
+    expect(rows.slice(1)).toEqual(shown);
+  });
+
   it("starts a snapshot of its own for a grid still waiting for its first rows, and releases it", async () => {
     const { model, released } = remote(10);
     const rows = await lines(await exportGrid(model, { headers: false }));

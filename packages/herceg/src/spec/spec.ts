@@ -6,6 +6,7 @@
 // column names of a table; constant colors use `stroke` / `fill`. Large
 // columns can travel as binary buffers next to the JSON (see `BinaryColumnSpec`).
 
+import type { Weekday } from "../data/calendar-buckets.ts";
 import type { Expression } from "../data/expression.ts";
 import type {
   AreaLabelsSpec,
@@ -910,8 +911,7 @@ export interface XAxisSpec extends ChartAxisSpec {
       };
 }
 
-/** A day of the week, by its first three letters in English. */
-export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+export type { Weekday };
 
 /**
  * Time a time axis leaves out, in the chart's `timeZone`. Each break is one

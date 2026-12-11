@@ -46,12 +46,10 @@ import { type CellBinding, drawsSymbols } from "./cells.ts";
 import {
   aggregateWriter,
   type ColumnContent,
-  checkKeys,
   columnId,
   describeColumns,
   type FormatSettings,
   type GridColumn,
-  keyFormatter,
   type PlacedColumn,
 } from "./columns.ts";
 import {
@@ -61,6 +59,8 @@ import {
   type ReadRequest,
   type RowsRead,
 } from "./export-rows.ts";
+import { groupingId, groupLevels } from "./group-keys.ts";
+import { keyWriter } from "./group-labels.ts";
 import {
   type CellLook,
   compileEncodings,
@@ -80,6 +80,7 @@ import {
   type GridQuery,
   type GridQueryOf,
   type GridSchema,
+  groupField,
   type RowKey,
   schemaFields,
   validateGridQuery,
@@ -466,7 +467,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     const fields = schemaFields(this.schema);
     const contents = describeColumns(fields, columns, settings);
     // Group rows write keys of grouping fields no column shows too.
-    checkKeys(fields, this.#revision.query.group?.by ?? [], settings);
+    checkGroupKeys(this.#revision.query, settings, this.schema);
     // Totals given again are asked again only where what they ask changed.
     let totals = this.#totals;
     if (presentation.totals !== this.presentation.totals) {
@@ -839,7 +840,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
           ? definition.aggregate
           : undefined;
       const key =
-        aggregate ?? ((group.by as readonly string[]).includes(field) ? field : undefined);
+        aggregate ?? (group.by.some((by) => groupField(by) === field) ? field : undefined);
       groupSort = cycled(group.sort ?? [], key, order, additive);
     }
     return Object.freeze({
@@ -1157,6 +1158,12 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     return groupFields(this.#revision);
   }
 
+  /** The grouping now, as a selection's scope and expanded groups hold while it does. */
+  #grouping(): string {
+    const { query } = this.#revision;
+    return groupingId(query.group?.by ?? [], query);
+  }
+
   // Requests
 
   #validate(input: GridQueryInput<S>): GridQuery {
@@ -1164,7 +1171,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
       { ...input, version: input.version ?? 1, source: input.source ?? this.schema.source },
       this.schema,
     );
-    checkKeys(schemaFields(this.schema), query.group?.by ?? [], this.settings);
+    checkGroupKeys(query, this.settings, this.schema);
     // Columns' looks of group rows read the query's aggregates.
     if (this.#looks) this.#groupLooks(this.#looks, query);
     if (this.#totals) this.#checkTotals(this.#totals, query);
@@ -1360,7 +1367,8 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
    */
   #groupLooks(looks: RemoteLooks, query: GridQuery) {
     const group = query.group;
-    if (group) this.#aggregateLooks(looks, this.#aggregateTable(group.by, group.aggregate));
+    if (group)
+      this.#aggregateLooks(looks, this.#aggregateTable(group.by.map(groupField), group.aggregate));
   }
 
   /** Compiles the columns' looks of group rows or the totals row against what those rows read, throwing where refused. */
@@ -1426,7 +1434,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     const group = this.#revision.query.group!;
     const of = totals
       ? this.#aggregateTable([], totals, fields)
-      : this.#aggregateTable(group.by, group.aggregate, fields);
+      : this.#aggregateTable(group.by.map(groupField), group.aggregate, fields);
     looks.columns.forEach((column, i) => {
       const look = compileEncodings(
         column.aggregateEncode,
@@ -1458,7 +1466,9 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     if (this.#deferred?.timer) clearTimeout(this.#deferred.timer);
     this.#deferred = null;
     this.#wantedFirst = -1;
-    const regrouped = JSON.stringify(old.query.group?.by) !== JSON.stringify(query.group?.by);
+    // Another calendar is another grouping: its buckets are others.
+    const regrouped =
+      groupingId(old.query.group?.by ?? [], old.query) !== groupingId(query.group?.by ?? [], query);
     if (regrouped) this.#expanded.clear();
     // As many rows as the last query showed, until the source says; none of another grouping's.
     const shown = regrouped ? 0 : (old.root.total ?? count(old.root, this.blockSize));
@@ -1533,7 +1543,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     for (const field of this.#looks?.fields ?? []) fields.add(field);
     for (const asked of this.#asked.values()) for (const field of asked) fields.add(field);
     if (this.schema.key !== null) fields.add(this.schema.key);
-    for (const field of query.group?.by ?? []) fields.add(field);
+    for (const by of query.group?.by ?? []) fields.add(groupField(by));
     for (const field of expressionFields(query.filter)) fields.add(field);
     const selection = this.selectionStore.get(this.channel);
     if (selection?.kind === "matching")
@@ -1777,7 +1787,6 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
       const kinds = this.#kinds(list);
       const keys = checkWindow(data, request, list.leaf ? "rows" : "groups", kinds, {
         key: list.leaf ? this.schema.key : null,
-        ...(!list.leaf && { group: this.#by()[list.depth]! }),
       });
       if (data.total !== null && list.total !== null && data.total !== list.total)
         throw new GridSourceError("invalid-response", "The answer changed its list's total");
@@ -2065,7 +2074,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     if (
       scope?.selection === selection &&
       scope.filter === JSON.stringify(this.#revision.query.filter ?? null) &&
-      scope.by === JSON.stringify(this.#by())
+      scope.by === this.#grouping()
     ) {
       const within = scope.path;
       if (within === null || isPrefix(within, path)) return selected < seen ? "some" : "all";
@@ -2081,8 +2090,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
   }
 
   #selectMatching(path: GroupKey | null) {
-    const filter = this.#revision.query.filter;
-    this.#publish(matchingSelection(filter, path ? this.#by() : [], path), path);
+    this.#publish(matchingSelection(this.#revision.query, path), path);
   }
 
   /** Selected and loaded record counts within a group. */
@@ -2145,7 +2153,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
       this.#pending = {
         path,
         filter: JSON.stringify(this.#revision.query.filter ?? null),
-        by: JSON.stringify(this.#by()),
+        by: this.#grouping(),
         version,
       };
     else if (scope && selection.kind === "matching")
@@ -2228,6 +2236,13 @@ export function totalsOf(
   };
 }
 
+/** Refuses displays that cannot write the keys of `query`'s groups, as group rows will. */
+function checkGroupKeys(query: GridQuery, settings: FormatSettings, schema: GridSchema): void {
+  const kinds = schema.fields as Record<string, "number" | "time" | "category">;
+  for (const level of groupLevels(query.group?.by ?? [], query))
+    keyWriter(level, kinds[level.field]!, settings);
+}
+
 /**
  * The fields of a list's windows and their kinds: of rows, `fields`; of
  * groups at `depth`, their grouping fields down to it and the query's
@@ -2248,7 +2263,7 @@ export function windowKinds(
     return of;
   }
   const group = query.group!;
-  for (const field of group.by.slice(0, depth + 1)) of[field] = kinds[field]!;
+  for (const by of group.by.slice(0, depth + 1)) of[groupField(by)] = kinds[groupField(by)]!;
   for (const aggregate of group.aggregate) of[aggregate.as] = aggregateKind(aggregate, kinds);
   return of;
 }
@@ -2266,12 +2281,16 @@ export function groupTexts(
   columns = layout,
 ): ((data: RowsWindow, row: number, parent: GroupKey) => string)[] {
   const group = query.group!;
-  const by = group.by;
+  const levels = groupLevels(group.by, query);
+  const by = levels.map(({ field }) => field);
   const fields = schema.fields as Record<string, "number" | "time" | "category">;
-  const formats = by.map(
-    (field) =>
-      layout.find((column) => column.field === field)?.content.key ??
-      keyFormatter(fields[field]!, settings, field),
+  const formats = levels.map((level) =>
+    keyWriter(
+      level,
+      fields[level.field]!,
+      settings,
+      layout.find((column) => column.field === level.field)?.content,
+    ),
   );
   const count = numberFormatter({ maximumFractionDigits: 0 }, settings.locale);
   const value = (
@@ -2286,9 +2305,14 @@ export function groupTexts(
       return (data, row, parent) =>
         `${value(data, row, parent, parent.length)} (${count((data as RowsWindow & { kind: "groups" }).rowCounts[row]!)})`;
     const k = column.field === null ? -1 : by.indexOf(column.field);
+    // A column of the grouped field writes its key as it writes the field.
+    const level = levels[k];
+    const own =
+      level?.kind === "values"
+        ? column.content.key
+        : level && keyWriter(level, fields[level.field]!, settings, column.content);
     if (k >= 0)
-      return (data, row, parent) =>
-        k <= parent.length ? value(data, row, parent, k, column.content.key) : "";
+      return (data, row, parent) => (k <= parent.length ? value(data, row, parent, k, own) : "");
     const aggregate = group.aggregate.find(({ as }) => as === column.content.aggregate);
     if (!aggregate) return () => "";
     const { op, field } = aggregate;

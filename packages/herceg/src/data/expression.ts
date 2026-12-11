@@ -4,6 +4,14 @@
 // (data/expr.ts). `compileExpression` checks one against a table's fields
 // and turns it into a function of a row.
 
+import {
+  CALENDAR_UNITS,
+  type CalendarUnit,
+  calendarBuckets,
+  isCalendarZone,
+  WEEK_DAYS,
+  type Weekday,
+} from "./calendar-buckets.ts";
 import type { FieldKind, NumericArray } from "./column.ts";
 
 /** What expressions read: a table, or a transform's intermediate result. */
@@ -47,7 +55,8 @@ export type Operator =
   | "ceil"
   | "in"
   | "missing"
-  | "if";
+  | "if"
+  | "bucket";
 
 /** What an expression evaluates to. Missing numbers are NaN; missing strings null. */
 export type ValueType = "number" | "string" | "boolean";
@@ -167,8 +176,35 @@ function compile(e: Expression, table: Fields): Compiled {
     const b = otherwise ? otherwise.at : () => missing;
     return { type, at: (row) => (test(row) ? a(row) : b(row)) };
   }
+  if (op === "bucket") return bucket(args, table);
   throw new TypeError(`expression: no operator "${op}"`);
 }
+
+/**
+ * ["bucket", time, unit, timeZone, weekStart]: the key of the calendar
+ * bucket holding a time (data/calendar-buckets.ts), NaN for a missing time
+ * or one whose bucket is past the ends of dates.
+ */
+function bucket(args: readonly Expression[], table: Fields): Compiled {
+  const [time, unit, zone, weekStart] = arity("bucket", args, 4);
+  const at = typed(time!, "number", "bucket", table).at as (row: number) => number;
+  if (!CALENDAR_UNITS.includes(unit as CalendarUnit))
+    throw new TypeError(
+      `"bucket": expected a unit, ${quoted(CALENDAR_UNITS)}; received ${JSON.stringify(unit)}`,
+    );
+  if (!isCalendarZone(zone))
+    throw new TypeError(
+      `"bucket": expected "UTC" or an IANA time zone, such as "America/New_York"; received ${JSON.stringify(zone)}`,
+    );
+  if (!WEEK_DAYS.includes(weekStart as Weekday))
+    throw new TypeError(
+      `"bucket": expected a week start, ${quoted(WEEK_DAYS)}; received ${JSON.stringify(weekStart)}`,
+    );
+  const buckets = calendarBuckets(unit as CalendarUnit, zone, weekStart as Weekday);
+  return { type: "number", at: (row) => buckets.key(at(row)) };
+}
+
+const quoted = (names: readonly string[]) => names.map((name) => `"${name}"`).join(", ");
 
 function field(args: readonly Expression[], table: Fields): Compiled {
   const name = args[0];

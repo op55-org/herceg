@@ -13,6 +13,8 @@ export interface Revision {
    */
   readonly token: { readonly revision: number };
   readonly query: GridQuery;
+  /** The fields its levels of groups group by, which name their key columns. */
+  readonly by: readonly string[];
   snapshot: string | null;
   /** The first request is in flight: the others wait for the snapshot it starts. */
   starting: boolean;

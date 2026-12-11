@@ -140,7 +140,11 @@ describe("grid source conformance", () => {
     const shifted = wrapped((window) => ({ ...window, offset: window.offset + 1 }));
     const shiftedReport = await checkGridSource(shifted);
     expect(shiftedReport.failures.every(({ problem }) => /another place/.test(problem))).toBe(true);
-    expect(shiftedReport.failures.length).toBe(shiftedReport.checked - 1);
+    // Every step it answers fails; those it refuses pass.
+    const refusals = GRID_SOURCE_FIXTURES.flatMap(({ steps }) => steps).filter(
+      (step) => "expect" in step && "error" in step.expect,
+    ).length;
+    expect(shiftedReport.failures.length).toBe(shiftedReport.checked - refusals);
     const truncated = wrapped((window) => ({
       ...window,
       columns: Object.fromEntries(

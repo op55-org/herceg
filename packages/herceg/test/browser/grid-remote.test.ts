@@ -5,7 +5,7 @@
 import axe from "axe-core";
 import { afterEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
-import { category } from "../../src/data/column.ts";
+import { category, time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { createRemoteGrid, type RemoteGrid } from "../../src/dom/grid-remote.ts";
 import { memorySource } from "../../src/grid/memory.ts";
@@ -503,6 +503,91 @@ describe("remote grids in the browser", () => {
     scrollerOf(grid).focus();
     await userEvent.keyboard("{Enter}");
     expect(said(grid)).toMatch(/^web \(10\) expanded$/);
+  });
+
+  it("group by the month of a time: headers, a sort by bucket, and a bucket selected and expanded by keyboard", async () => {
+    const day = 86_400_000;
+    const memory = memorySource(
+      table({
+        id: [1, 2, 3, 4, 5, 6],
+        placed: time([0, 20, 40, 60, 80, 100].map((d) => Date.UTC(2025, 0, 1) + d * day)),
+        region: category(["N", "S", "N", "S", "N", "S"]),
+        amount: [10, 20, 30, 40, 50, 60],
+      }),
+      { key: "id" },
+    );
+    const store = remoteSelectionStore(memory.schema);
+    const host = document.createElement("div");
+    host.style.cssText = "width:600px;height:300px";
+    document.body.append(host);
+    const model = createRemoteGridModel({
+      source: memory,
+      columns: [{ field: "placed" }, { field: "region" }, { field: "amount", aggregate: "sales" }],
+      query: {
+        group: {
+          by: [{ field: "placed", unit: "month" }],
+          aggregate: [{ op: "sum", field: "amount", as: "sales" }],
+        },
+      },
+      selectionStore: store,
+      locale: "en-US",
+      timeZone: "UTC",
+    } as never) as unknown as RemoteGridModel;
+    const grid = createRemoteGrid(host, { model, ariaLabel: "Orders" }) as unknown as RemoteGrid;
+    grids.push(grid);
+    models.push(model);
+    await until(() => rows(grid)[0]?.text === "Jan 2025 (2)");
+    expect(rows(grid).map(({ text }) => text)).toEqual([
+      "Jan 2025 (2)",
+      "Feb 2025 (1)",
+      "Mar 2025 (2)",
+      "Apr 2025 (1)",
+    ]);
+    const sums = () =>
+      [...grid.root.querySelectorAll('.hg-body [role=row] [aria-colindex="3"]')].map(
+        (cell) => cell.textContent,
+      );
+    expect(sums()).toEqual(["30", "30", "90", "60"]);
+    // The header sorts groups by their start: ascending, then descending.
+    const placed = [...grid.root.querySelectorAll<HTMLElement>("[role=columnheader]")].find(
+      (cell) => cell.firstChild?.textContent === "placed",
+    )!;
+    await userEvent.click(placed);
+    await userEvent.click(placed);
+    await until(() => rows(grid)[0]?.text === "Apr 2025 (1)");
+    expect(placed.getAttribute("aria-sort")).toBe("descending");
+    expect(rows(grid).map(({ text }) => text)).toEqual([
+      "Apr 2025 (1)",
+      "Mar 2025 (2)",
+      "Feb 2025 (1)",
+      "Jan 2025 (2)",
+    ]);
+    // March, selected by the condition naming its bucket, then expanded.
+    scrollerOf(grid).focus();
+    await userEvent.keyboard("{ArrowDown}{ArrowDown} ");
+    expect(model.focus).toMatchObject({ rowIndex: 1 });
+    expect(store.get("grid-rows")).toMatchObject({
+      kind: "matching",
+      where: ["==", ["bucket", ["field", "placed"], "month", "UTC", "mon"], Date.UTC(2025, 2, 1)],
+    });
+    await userEvent.keyboard("{Enter}");
+    expect(said(grid)).toBe("Mar 2025 (2) expanded");
+    await until(() => model.rowCount === 6 && model.row(2).kind === "row");
+    grid.render();
+    const shown = rows(grid);
+    expect(shown.slice(2, 4).map(({ text }) => text)).toEqual([
+      "Mar 22, 2025, 00:00:00",
+      "Mar 2, 2025, 00:00:00",
+    ]);
+    // The group's checkbox says it is selected, and its rows are.
+    const row = (index: number) =>
+      grid.root.querySelector<HTMLElement>(`.hg-body [aria-rowindex="${index + 2}"]`)!;
+    expect(row(1).querySelector(".hg-check")!.getAttribute("aria-checked")).toBe("true");
+    expect([row(2), row(3)].map((leaf) => leaf.getAttribute("aria-selected"))).toEqual([
+      "true",
+      "true",
+    ]);
+    expect(row(4).querySelector(".hg-check")!.getAttribute("aria-checked")).toBe("false");
   });
 
   it("offer no retry for a query the source refuses", async () => {

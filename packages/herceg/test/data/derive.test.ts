@@ -179,6 +179,58 @@ describe("expressions", () => {
     expect(evaluate(["<", ["field", "v"], -1e308], t)).toEqual([false, false, true]);
   });
 
+  it("name the calendar bucket holding a time on a zone's clock", () => {
+    const t = table({
+      placed: time([
+        Date.parse("2025-01-31T23:00Z"),
+        Date.parse("2025-02-01T03:00Z"), // 22:00 on 31 January in New York
+        Number.NaN,
+        Date.parse("2025-11-02T06:30Z"), // 01:30 EST, the second 01:30
+      ]),
+    }) as unknown as Table;
+    const month = col("placed").bucket("month", { timeZone: "America/New_York" });
+    expect(month.toJSON()).toEqual([
+      "bucket",
+      ["field", "placed"],
+      "month",
+      "America/New_York",
+      "mon",
+    ]);
+    expect(evaluate(month.toJSON(), t)).toEqual([
+      Date.parse("2025-01-01T05:00Z"),
+      Date.parse("2025-01-01T05:00Z"),
+      Number.NaN,
+      Date.parse("2025-11-01T04:00Z"),
+    ]);
+    expect(evaluate(col("placed").bucket("month").toJSON(), t).slice(0, 2)).toEqual([
+      Date.parse("2025-01-01T00:00Z"),
+      Date.parse("2025-02-01T00:00Z"),
+    ]);
+    // The repeated hour is one bucket, keyed at 01:00 EDT.
+    const hour = col("placed").bucket("hour", { timeZone: "America/New_York" });
+    expect(evaluate(hour.eq(Date.parse("2025-11-02T05:00Z")).toJSON(), t)).toEqual([
+      false,
+      false,
+      false,
+      true,
+    ]);
+    expect(evaluate(hour.isMissing().toJSON(), t)).toEqual([false, false, true, false]);
+    const bad = (unit: unknown, zone: unknown, weekStart: unknown) => () =>
+      compileExpression(["bucket", ["field", "placed"], unit, zone, weekStart] as never, t);
+    expect(bad("days", "UTC", "mon")).toThrow(
+      /"bucket": expected a unit, "year", .*"minute"; received "days"/,
+    );
+    for (const zone of ["local", "+05:00", "Mars/Olympus", 3])
+      expect(bad("day", zone, "mon")).toThrow(/"bucket": expected "UTC" or an IANA time zone/);
+    expect(bad("week", "UTC", "monday")).toThrow(/"bucket": expected a week start, "sun", /);
+    expect(() => compileExpression(["bucket", ["field", "placed"], "day"] as never, t)).toThrow(
+      /"bucket": expected 4 operands; received 2/,
+    );
+    expect(() =>
+      compileExpression(["bucket", "2025-01-01", "day", "UTC", "mon"] as never, t),
+    ).toThrow(/"bucket": expected number operands; received string/);
+  });
+
   it("names what is wrong", () => {
     const t = readings as unknown as Table;
     expect(() => compileExpression(["field", "wind"], t)).toThrow(
