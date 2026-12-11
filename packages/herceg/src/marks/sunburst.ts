@@ -11,7 +11,8 @@ import {
 import { labelsDrawing, textDrawing } from "../draw/labels.ts";
 import { INNER_CUT, OUTER_CUT, type RingGeometry, ringDrawing } from "../draw/rings.ts";
 import type { ItemText } from "../fields/chart.ts";
-import { formatNumber, numberFormatter } from "../format/format.ts";
+import { formatNumber } from "../format/format.ts";
+import { shareFormatter } from "../format/share.ts";
 import { layoutPartition } from "../layout/partition.ts";
 import { labelFor, oneLineText, textItem } from "../layout/text.ts";
 import type { CompiledFeatures } from "../model/features.ts";
@@ -545,7 +546,7 @@ export class SunburstMark implements LayoutMark {
         ),
       );
 
-    const percent = numberFormatter({ style: "percent", maximumFractionDigits: 1 }, locale);
+    const percent = shareFormatter(locale);
     const total = shown[0]!;
     const rootKey = root > 0 ? data.keyOf(frame.id, view, 0) : undefined;
     // The middle's parent is the root's own, in the whole tree, read as drawn.

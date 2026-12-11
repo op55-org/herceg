@@ -33,6 +33,24 @@ function close(actual: readonly number[], expected: readonly number[]) {
 const wide = () => table({ t: [0, 1, 2], a: [2, 4, 0], b: [6, 4, 0] });
 
 describe("normalized and stream stacks", () => {
+  for (const mark of [bar, area]) {
+    it(`${mark.name} writes automatic fill shares precisely at both ends, keeping explicit formats`, () => {
+      const data = table({ t: [0], a: [99_996], b: [4] });
+      const marks = [mark(data, { x: "t", y: ["a", "b"], stack: "fill" })];
+      const automatic = build({ marks }).model;
+      expect(
+        positionOf(automatic, automatic.series()[0]!.key, 0)!.points.map((p) => p.text),
+      ).toEqual(["99.996% share (99,996 raw)", "0.004% share (4 raw)"]);
+      const explicit = build({
+        marks,
+        y: { tooltipFormat: { style: "percent", maximumFractionDigits: 1 } },
+      }).model;
+      expect(positionOf(explicit, explicit.series()[0]!.key, 0)!.points.map((p) => p.text)).toEqual(
+        ["100% share (99,996 raw)", "0% share (4 raw)"],
+      );
+    });
+  }
+
   for (const horizontal of [false, true]) {
     it(`normalizes field areas along ${horizontal ? "y" : "x"}, keeping raw readings`, () => {
       const data = wide();

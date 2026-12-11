@@ -39,6 +39,9 @@ hg.pie(sales, "region", "revenue", inner_radius=0.6)
   them off).
 - The legend toggles slices; the rest fill the circle. Tooltips report a
   slice's value and share of the slices shown.
+- Automatic shares use at most one decimal, adding only enough decimals
+  to keep a nonzero share from reading as 0% and a share other than the whole
+  from reading as 100% (for example, 0.03% and 99.996%).
 - Pies animate value changes (`animation: { values: true }`), as do
   sunbursts (see [drilling](#drilling-into-trees)).
 
@@ -82,6 +85,9 @@ hg.sunburst(org, node="team", parent="parent_team", value="cost")
 - Names go inside shapes with room for at least three characters. Tooltips
   report a node's path, value, and share; the arrow keys visit nodes depth
   first. Items keep their keys (a node's path or name) as the tree changes.
+- Automatic shares use at most one decimal, adding only enough decimals
+  to keep a nonzero share from reading as 0% and a share other than the whole
+  from reading as 100%.
 
 ### Shapes, paint, and names
 
@@ -251,6 +257,9 @@ hg.funnel(signups, "stage", "users", color="stage")
   leaves them out).
 - Tooltips report a stage's value and its share of the first and previous
   stages.
+- Automatic shares use at most one decimal, adding only enough decimals
+  to keep a nonzero share from reading as 0% and a share other than the whole
+  from reading as 100% (30 of 100,000 reads as 0.03%).
 - **Colors.** Without `color`, every stage takes the palette's first color
   and there is no legend. `color`, the `category` field again, colors each
   stage as pie slices are colored: through the chart's `scales.color`, the

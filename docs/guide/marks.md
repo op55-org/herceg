@@ -365,6 +365,9 @@ points, lines' level of detail keeps fewer.
   series' own takes less.
 - **Readings.** Tooltips and the keyboard read each series' own rows; fill
   shows the share and the raw value. Bar labels show shares for fill.
+  Automatic shares use at most one decimal, adding only enough decimals
+  to keep a nonzero share from reading as 0% and a share other than the whole
+  from reading as 100%; explicit formats keep their requested precision.
 - **Visibility.** Hiding a legend layer restacks the visible ones. Zoom
   changes the view, not the totals or baselines. Facets and subplots stack
   on their own.

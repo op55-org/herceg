@@ -1,5 +1,6 @@
 import type { NumericArray } from "../data/column.ts";
-import { type Formatter, formatNumber } from "../format/format.ts";
+import type { Formatter } from "../format/format.ts";
+import { shareFormatter } from "../format/share.ts";
 import type { DrawnScene, InspectedMark } from "../model/inspect.ts";
 import type { AreaStack, StackOrder } from "../spec/spec.ts";
 import type { AxisFormat, Mark } from "./mark.ts";
@@ -197,7 +198,7 @@ export function offsetLayers(
 export function stackInspection(this: Mark, scene: DrawnScene, entry: InspectedMark): void {
   const axis = this.tooltip === "y" ? "x" : "y";
   const { locale } = scene.frame;
-  const percent = (value: number) => formatNumber(value, locale, true);
+  const percent = shareFormatter(locale);
   const write: Formatter & { readonly own?: boolean } = offAxis(this.bound, axis)
     ? (entry.formats?.[axis] ?? scene.formatValue)
     : axis === "x"

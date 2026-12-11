@@ -23,6 +23,18 @@ function build(config: ChartConfig, width = 600, height = 400) {
 const marks = <K extends string>(scene: Scene, kind: K) =>
   scene.panels[0]!.marks.filter((m) => m.kind === kind);
 
+for (const mark of [treemap, sunburst]) {
+  it(`${mark.name} distinguishes tiny and nearly whole shares in tooltips and summaries`, () => {
+    const data = table({ name: ["Large", "Small"], value: [99_996, 4] });
+    const config = { marks: [mark(data, { path: ["name"], value: "value" })] };
+    const { model } = build(config);
+    expect(
+      [1, 2].map((step) => model.inspectItem(model.stepItem(undefined, step)!)!.points[0]!.text),
+    ).toEqual(["99,996 (99.996%)", "4 (0.004%)"]);
+    expect(model.layoutSummary()).toContain("Largest: Large 99.996%, Small 0.004%.");
+  });
+}
+
 describe("treemap", () => {
   const chart = () =>
     build({ marks: [treemap(sales, { path: ["region", "country"], value: "revenue" })] });
