@@ -8,6 +8,7 @@ marks.
 - [Shapes and data](#shapes-and-data)
 - [Regions and points](#regions-and-points)
 - [Projections](#projections)
+- [Street maps](#street-maps)
 - [Zooming, panning, and lassos](#zooming-panning-and-lassos)
 - [Readings and performance](#readings-and-performance)
 
@@ -125,6 +126,61 @@ fit? }` (Python `hg.Projection(type, central_meridian=, parallels=, fit=)`).
 
 Edges are divided until they are drawn within a quarter pixel of their
 projected curves, at any zoom.
+
+## Street maps
+
+The chart's `basemap` names a street map to go under its maps: raster XYZ
+tiles from a tile server, with the credit their licence asks for. The
+maps are then drawn in Web Mercator, the tiles' projection: leave
+`projection` out or make it `"mercator"` (another is refused).
+
+```ts
+createChart(element, {
+  basemap: {
+    tiles: "https://tiles.example.com/{z}/{x}/{y}{r}.png",
+    attribution: { text: "© Example contributors", url: "https://tiles.example.com/copyright" },
+    maxZoom: 19,
+  },
+  marks: [geopoint(shops, { longitude: "lon", latitude: "lat", labelField: "shop" })],
+});
+```
+
+| Setting | Means |
+| --- | --- |
+| `tiles` | The tiles' address: `https://` or `http://`, or a path on the page's own server (`/tiles/{z}/{x}/{y}.png`), with `{z}`, `{x}`, and `{y}` in its path or query. `{s}` (a subdomain, from `subdomains`) may start the host; `{r}` becomes `@2x` on high-density screens for servers with such tiles. |
+| `darkTiles` | The same for dark themes (`tiles` unless given). |
+| `attribution` | Required: `{ text, url? }`, the credit shown with the tiles. |
+| `tileSize` | 256 (default) or 512 pixels. |
+| `minZoom`, `maxZoom` | The tile levels the server has, 0 and 22 unless given (at most 30). |
+| `subdomains` | Names for `{s}`, such as `["a", "b", "c"]`; required with `{s}`. |
+| `referrerPolicy` | The referrer policy of tile requests (the browser's unless given). Some tile servers ask for one: [OpenStreetMap's tile policy](https://operations.osmfoundation.org/policies/tiles/), for instance, needs a referrer. |
+| `crossOrigin` | `"anonymous"` (default), `"use-credentials"`, or `null` for tile servers that do not allow cross-origin reads. |
+
+Addresses are checked by their form: `http://` or `https://` followed by a
+non-empty host part without `@`, or a path starting with exactly one `/`.
+Spaces, control characters, and backslashes are refused, as are `#`
+fragments in tile addresses (credit links may have them). Hosts, ports,
+and `.` or `..` path segments are left to the browser's URL parser;
+internationalized `xn--` hosts are accepted. Only `{z}`, `{x}`, `{y}`,
+`{s}`, and `{r}` placeholders are accepted, with matching braces and all
+of `{z}`, `{x}`, and `{y}` present. `{s}` may occur only once, as the host's
+whole first label, and requires `subdomains`; without `{s}`, leave
+`subdomains` out. Each subdomain is one ASCII label of letters, digits,
+and inner hyphens, including `xn--` labels. Invalid settings are refused
+at their path (`basemap.tiles`), and messages never repeat the address.
+A chart without `geoshape` or `geopoint` marks refuses a
+`basemap`, and a street map given to the projection
+(`projection: { type: "mercator", tiles }`) is refused with a pointer to
+`basemap`. In a spec the option is the same object, in JSON.
+
+**Exports.** Static exports (`renderToSVG`, `renderToImage`, `renderToPDF`,
+`chart.toSVG()` and `toPNG()`, specs' and Python's) draw the chart without
+its tiles and fetch nothing. Their reports say so once per chart, whatever
+its panels or rows: `omittedLayers: ["basemap"]` beside the marks'
+omissions (Python `report.omitted_layers == ("basemap",)`); charts without
+a base map report no `omittedLayers`. The description adds "Base map
+omitted.", and with `omissionCaption: true` the caption under the plot
+says it too. Mounted charts draw no tiles yet either.
 
 ## Zooming, panning, and lassos
 

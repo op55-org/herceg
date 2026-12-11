@@ -275,6 +275,14 @@ export interface ChartSpec extends StateSpec {
    */
   projection?: ProjectionName | ProjectionSpec;
   /**
+   * A street map under the chart's maps: raster tiles from one XYZ tile
+   * service, in every panel drawing `geoshape` or `geopoint` marks. Maps
+   * with one are drawn in Web Mercator, the tiles' projection; another
+   * projection is refused. Static exports (SVG, images, PDF) leave the
+   * tiles out and report it (`OmissionReport.omittedLayers`).
+   */
+  basemap?: BasemapSpec;
+  /**
    * The vertical axis of 3D charts (`point3d`, `line3d`, and `surface` marks), whose
    * `x` and `y` are the floor's. Only for 3D charts.
    */
@@ -453,6 +461,79 @@ export interface ProjectionSpec {
    */
   fit?: "data" | "world" | readonly [LonLat, LonLat];
 }
+
+/**
+ * A street map's raster tiles, from one XYZ tile service (the layout of
+ * OpenStreetMap's and most tile servers): images of 256 (or 512) pixels a
+ * side, at zoom levels where level z cuts the Web Mercator world into 2^z
+ * by 2^z tiles, numbered from the west and the north.
+ */
+export interface BasemapSpec {
+  /**
+   * The address of a tile: an absolute http(s) URL, or a path on the page's
+   * own origin starting with one "/", holding `{z}`, `{x}`, and `{y}` (the
+   * level, column, and row), and optionally `{s}` (a subdomain, as the
+   * whole leftmost label of the host) and `{r}` (`@2x` on high-density
+   * screens, else nothing).
+   */
+  tiles: string;
+  /** Tiles drawn under dark themes, in place of `tiles`, in the same form. */
+  darkTiles?: string;
+  /**
+   * The credit the tiles' licence asks for, shown over the map as plain
+   * text, with a link to `url` where given.
+   */
+  attribution: BasemapAttribution;
+  /** Pixels a side of a tile image at `{r}`'s ordinary density. @default 256 */
+  tileSize?: 256 | 512;
+  /**
+   * The lowest level the service has tiles of: a view further out draws
+   * them smaller. @integer @minimum 0 @maximum 30 @default 0
+   */
+  minZoom?: number;
+  /**
+   * The highest level the service has tiles of: a view further in draws
+   * them larger. @integer @minimum 0 @maximum 30 @default 22
+   */
+  maxZoom?: number;
+  /**
+   * The subdomains `{s}` takes, each a single DNS label: needed when the
+   * templates have `{s}`, refused otherwise.
+   * @minItems 1
+   */
+  subdomains?: readonly string[];
+  /**
+   * The referrer policy tiles are requested with (some services, such as
+   * OpenStreetMap's, ask for a referrer); the browser's default when unset.
+   */
+  referrerPolicy?: BasemapReferrerPolicy;
+  /**
+   * How tiles are requested across origins: "anonymous" (the default, CORS
+   * without credentials), "use-credentials", or null (no CORS request,
+   * which leaves a Canvas chart's live canvas unreadable to scripts).
+   * @default "anonymous"
+   */
+  crossOrigin?: "anonymous" | "use-credentials" | null;
+}
+
+/** The credit a street map's tiles carry: its text, and the address it links to. */
+export interface BasemapAttribution {
+  /** Plain text, such as "© OpenStreetMap contributors". */
+  text: string;
+  /** An absolute http(s) URL, or a path on the page's own origin starting with one "/". */
+  url?: string;
+}
+
+/** A referrer policy, as HTML's `referrerpolicy` attribute takes it. */
+export type BasemapReferrerPolicy =
+  | "no-referrer"
+  | "no-referrer-when-downgrade"
+  | "origin"
+  | "origin-when-cross-origin"
+  | "same-origin"
+  | "strict-origin"
+  | "strict-origin-when-cross-origin"
+  | "unsafe-url";
 
 /**
  * A longitude and a latitude in degrees: longitudes within a turn and a

@@ -920,6 +920,105 @@
       },
       "additionalProperties": false
     },
+    "BasemapAttribution": {
+      "description": "The credit a street map's tiles carry: its text, and the address it links to.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "title": "Text",
+          "description": "Plain text, such as \"© OpenStreetMap contributors\".",
+          "type": "string"
+        },
+        "url": {
+          "title": "Url",
+          "description": "An absolute http(s) URL, or a path on the page's own origin starting with one \"/\".",
+          "type": "string"
+        }
+      },
+      "required": ["text"],
+      "additionalProperties": false
+    },
+    "BasemapReferrerPolicy": {
+      "description": "A referrer policy, as HTML's `referrerpolicy` attribute takes it.",
+      "type": "string",
+      "enum": [
+        "no-referrer",
+        "no-referrer-when-downgrade",
+        "origin",
+        "origin-when-cross-origin",
+        "same-origin",
+        "strict-origin",
+        "strict-origin-when-cross-origin",
+        "unsafe-url"
+      ]
+    },
+    "BasemapSpec": {
+      "description": "A street map's raster tiles, from one XYZ tile service (the layout of OpenStreetMap's and most tile servers): images of 256 (or 512) pixels a side, at zoom levels where level z cuts the Web Mercator world into 2^z by 2^z tiles, numbered from the west and the north.",
+      "type": "object",
+      "properties": {
+        "tiles": {
+          "title": "Tiles",
+          "description": "The address of a tile: an absolute http(s) URL, or a path on the page's own origin starting with one \"/\", holding `{z}`, `{x}`, and `{y}` (the level, column, and row), and optionally `{s}` (a subdomain, as the whole leftmost label of the host) and `{r}` (`@2x` on high-density screens, else nothing).",
+          "type": "string"
+        },
+        "darkTiles": {
+          "title": "Dark tiles",
+          "description": "Tiles drawn under dark themes, in place of `tiles`, in the same form.",
+          "type": "string"
+        },
+        "attribution": {
+          "title": "Attribution",
+          "description": "The credit the tiles' licence asks for, shown over the map as plain text, with a link to `url` where given.",
+          "$ref": "#/$defs/BasemapAttribution"
+        },
+        "tileSize": {
+          "title": "Tile size",
+          "description": "Pixels a side of a tile image at `{r}`'s ordinary density.",
+          "type": "number",
+          "enum": [256, 512],
+          "default": 256
+        },
+        "minZoom": {
+          "title": "Min zoom",
+          "description": "The lowest level the service has tiles of: a view further out draws them smaller.",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 30
+        },
+        "maxZoom": {
+          "title": "Max zoom",
+          "description": "The highest level the service has tiles of: a view further in draws them larger.",
+          "type": "integer",
+          "default": 22,
+          "minimum": 0,
+          "maximum": 30
+        },
+        "subdomains": {
+          "title": "Subdomains",
+          "description": "The subdomains `{s}` takes, each a single DNS label: needed when the templates have `{s}`, refused otherwise.",
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1
+        },
+        "referrerPolicy": {
+          "title": "Referrer policy",
+          "description": "The referrer policy tiles are requested with (some services, such as OpenStreetMap's, ask for a referrer); the browser's default when unset.",
+          "$ref": "#/$defs/BasemapReferrerPolicy"
+        },
+        "crossOrigin": {
+          "title": "Cross origin",
+          "description": "How tiles are requested across origins: \"anonymous\" (the default, CORS without credentials), \"use-credentials\", or null (no CORS request, which leaves a Canvas chart's live canvas unreadable to scripts).",
+          "anyOf": [
+            { "type": "string", "enum": ["anonymous", "use-credentials"] },
+            { "type": "null" }
+          ],
+          "default": "anonymous"
+        }
+      },
+      "required": ["tiles", "attribution"],
+      "additionalProperties": false
+    },
     "BinSpec": {
       "description": "Bins along one axis, as histograms and the `bin` transform take them: about how many round bins (a count), a width and where bins start (`{ step, start }`, by default at a multiple of the step; values below an explicit start are in no bin), or the bins' edges (2 to 1,001, finite and increasing, used exactly as given). A bin holds values from its left edge up to its right one; the last holds its right edge too.",
       "anyOf": [
@@ -2624,6 +2723,11 @@
           "description": "How maps (`geoshape` and `geopoint` marks) are projected: a projection's name, or one with parameters. Equal Earth by default.",
           "anyOf": [{ "$ref": "#/$defs/ProjectionName" }, { "$ref": "#/$defs/ProjectionSpec" }],
           "default": "equal-earth"
+        },
+        "basemap": {
+          "title": "Basemap",
+          "description": "A street map under the chart's maps: raster tiles from one XYZ tile service, in every panel drawing `geoshape` or `geopoint` marks. Maps with one are drawn in Web Mercator, the tiles' projection; another projection is refused. Static exports (SVG, images, PDF) leave the tiles out and report it (`OmissionReport.omittedLayers`).",
+          "$ref": "#/$defs/BasemapSpec"
         },
         "z": {
           "title": "Z",

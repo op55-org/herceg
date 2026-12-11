@@ -311,6 +311,73 @@ describe("architecture", () => {
         expect(file.slice(SRC.length + 1), "a grid entry loads it").not.toMatch(/^(marks|draw)\//);
   });
 
+  // Static exports leave a chart's street map out (`basemap`) and fetch
+  // nothing: what they load, however indirectly and also on demand, is
+  // the geo code that checks the option and projects the marks, and no
+  // module that reaches the network or loads images. The PNG encoder's
+  // image is its own SVG, from a blob.
+  it("static exports load no tile code and reach no network", () => {
+    const seen = new Set<string>();
+    const visit = (file: string) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      const source = readFileSync(file, "utf8").replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, "");
+      for (const [, path] of source.matchAll(
+        /^(?:import|export) (?!type )[^;]*?from "(\.[^"]+)"/gm,
+      ))
+        visit(resolve(dirname(file), path!));
+      for (const [, path] of source.matchAll(/\bimport\(\s*"(\.[^"]+)"\s*\)/g))
+        visit(resolve(dirname(file), path!));
+    };
+    const entries = [
+      "render/static.ts",
+      "render/omissions.ts",
+      "render/snapshot.ts",
+      "pdf.ts",
+      "image.ts",
+      "spec/load.ts",
+      "marks/geopoint.ts",
+      "marks/geoshape.ts",
+    ];
+    for (const entry of entries) visit(join(SRC, entry));
+    // Python's exports, in its embedded engine and in notebooks.
+    visit(join(SRC, "../../../python/js/static.ts"));
+    expect(seen.has(join(SRC, "geo/basemap.ts")), "the option's check is reached").toBe(true);
+    const geo = [...seen].filter((file) => file.startsWith(join(SRC, "geo/")));
+    for (const file of geo)
+      expect(
+        ["basemap.ts", "clip.ts", "project.ts", "projection.ts", "shape-index.ts", "shapes.ts"],
+        `a static export loads ${file}`,
+      ).toContain(file.slice(join(SRC, "geo/").length));
+    const reaching =
+      /\bfetch\(|XMLHttpRequest|new Image\b|createElement\(\s*"img"|createElementNS\([^)]*"image"|WebSocket|EventSource|sendBeacon/;
+    for (const file of seen) {
+      const source = readFileSync(file, "utf8").replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, "");
+      const found = source.match(reaching)?.[0];
+      if (file === join(SRC, "image/raster.ts")) expect(found).toBe('createElement("img"');
+      else expect(found, `${file} reaches the network or loads images`).toBeUndefined();
+    }
+  });
+
+  // The tile planner and the option's check are pure: no page, no clock, no I/O.
+  it("geo/tiles.ts and geo/basemap.ts import only each other, closest names, and types", () => {
+    for (const [file, allowed] of [
+      ["geo/tiles.ts", ["./basemap.ts"]],
+      ["geo/basemap.ts", ["../options/closest.ts"]],
+    ] as const) {
+      const source = readFileSync(join(SRC, file), "utf8").replace(
+        /\/\/.*$|\/\*[\s\S]*?\*\//gm,
+        "",
+      );
+      const imports = [...source.matchAll(/^import (?!type )[^;]*?from "([^"]+)"/gm)].map(
+        ([, path]) => path!,
+      );
+      expect(imports, file).toEqual(allowed);
+      expect(DOM.test(source), `${file} uses a DOM global`).toBe(false);
+      expect(/\b(performance|Date\.now|setTimeout|fetch|Image)\b/.test(source), file).toBe(false);
+    }
+  });
+
   // `herceg/pivot` is data: charts read its tables, and grids load it only to show one.
   it("herceg/pivot imports only the data layer", () => {
     const seen = new Set<string>();

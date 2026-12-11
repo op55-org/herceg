@@ -35,7 +35,12 @@ import { renderSvg } from "./render/svg.ts";
 import { ChartError } from "./spec/errors.ts";
 import { EXPORT_LIMITS, type LengthUnit, planFor } from "./spec/export.ts";
 
-export type { MarkOmissions, Omission, OmissionReport } from "./model/omissions.ts";
+export type {
+  MarkOmissions,
+  Omission,
+  OmissionReport,
+  OmittedLayer,
+} from "./model/omissions.ts";
 export type { ReportedOutput } from "./render/export-scene.ts";
 export type { ExportFormat, LengthUnit } from "./spec/export.ts";
 

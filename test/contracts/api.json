@@ -206,7 +206,8 @@
         "$schema": "An editor's JSON Schema, which specs written by hand name; to_spec() writes none.",
         "version": "Written by to_spec(); a chart made in Python does not need it.",
         "generator": "Written by to_spec() (herceg, its version, and python); a chart made in Python does not need it.",
-        "marks": "Python adds marks with the chart's methods (chart.line(...))."
+        "marks": "Python adds marks with the chart's methods (chart.line(...)).",
+        "basemap": "Not a keyword yet: a spec naming one draws and exports as TypeScript's, and Python's reports list the base an export leaves out (OmissionReport.omitted_layers)."
       },
       "spread": {
         "interaction": {
@@ -249,6 +250,7 @@
       },
       "without": {
         "marks": "A widget's marks stay as made; their data changes through append() and replace().",
+        "basemap": "Not a keyword of Chart yet (see chart python).",
         "facet": "A widget's facets stay as made: a new facet field is a new chart.",
         "panels": "A widget's panels stay as made: new panels are a new chart.",
         "rowSelection": "A widget changes its row selection through its row_selection property.",

@@ -29,7 +29,12 @@ import type { MaybeReported, Reported, StaticOptions, Unreported } from "./rende
 import { drawInState } from "./render/static-state.ts";
 import type { Scene } from "./scene/scene.ts";
 
-export type { MarkOmissions, Omission, OmissionReport } from "./model/omissions.ts";
+export type {
+  MarkOmissions,
+  Omission,
+  OmissionReport,
+  OmittedLayer,
+} from "./model/omissions.ts";
 export type { ReportedOutput } from "./render/export-scene.ts";
 export type { PdfPageOptions } from "./render/pdf-paper.ts";
 

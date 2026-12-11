@@ -10,6 +10,7 @@ import type { NumericArray } from "../data/column.ts";
 import type { ReadonlyTable, Table } from "../data/table.ts";
 import type { ArcPath, inSector, sectorInfo, traceSector } from "../draw/arc.ts";
 import type { SymbolName } from "../draw/symbols.ts";
+import type { MapBase } from "../geo/tiles.ts";
 import type { MeasureText } from "../layout/text.ts";
 import type { Mapping } from "../lod/m4.ts";
 import type { Polyline } from "../lod/polyline.ts";
@@ -1544,6 +1545,12 @@ export interface Panel {
   keep?: readonly Rect[] | undefined;
   /** In a panel a layout mark draws, its items as drawn there. */
   items?: PanelItems | undefined;
+  /**
+   * In a map's panel with a street map, the map as drawn (`MapBase`): what
+   * a mounted chart plans the tiles under the panel's marks from. Exports
+   * draw no tiles.
+   */
+  basemap?: MapBase | undefined;
 }
 
 /**

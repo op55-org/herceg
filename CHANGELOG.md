@@ -12,6 +12,22 @@ release may change.
 
 ## Unreleased
 
+- Maps take a street map: the chart option and spec property `basemap`
+  (`{ tiles, attribution, darkTiles?, tileSize?, minZoom?, maxZoom?,
+  subdomains?, referrerPolicy?, crossOrigin? }`) names raster XYZ tiles
+  and their credit, checked before anything is drawn (addresses are
+  `http(s)` with a non-empty host part without `@`, or paths starting with
+  exactly one `/`, without spaces, control characters, backslashes, or
+  fragments in tile addresses; messages leave addresses out). Hosts,
+  ports, and dot segments are left to the browser, including `xn--` hosts.
+  Maps under one are drawn in Web Mercator; any
+  other projection, a chart without maps, and tile settings given to the
+  projection are refused. Static exports draw no tiles and fetch nothing;
+  their reports list `omittedLayers: ["basemap"]` once per chart (Python
+  `OmissionReport.omitted_layers`), the description says "Base map
+  omitted.", and so does the caption under `omissionCaption`. Mounted
+  charts draw no tiles yet.
+
 - Time axes preserve years below 100 and historic zone offsets, including
   changes within a quarter hour, and keep calendar ticks finite near
   JavaScript's date limits. Calendar heatmaps and line continuity keep early

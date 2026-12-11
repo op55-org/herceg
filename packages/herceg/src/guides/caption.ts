@@ -13,15 +13,17 @@ const MOST_LINES = 3;
 const MOST_SHARE = 0.25;
 
 /**
- * The caption saying `sentences` (what each of `marks` left out) in
- * `width` pixels: wrapped at spaces, a word wider than that shortened
- * (`wrapText`), or where that takes more than three lines or a quarter of
- * the chart's `height`, counted in short. None without sentences.
+ * The caption saying `sentences` (what each of `marks` left out, then the
+ * sentences `layers` of parts left out whole) in `width` pixels: wrapped
+ * at spaces, a word wider than that shortened (`wrapText`), or where that
+ * takes more than three lines or a quarter of the chart's `height`, the
+ * marks' counted in short. None without sentences.
  */
 export function layCaption(
   kit: GuideKit,
   sentences: readonly string[],
   marks: readonly MarkOmissions[],
+  layers: readonly string[],
   width: number,
   height: number,
   theme: Theme,
@@ -36,7 +38,7 @@ export function layCaption(
   const [, right, , left] = paint.background ? paint.padding : [0, 0, 0, 0];
   const wrap = (text: string) => kit.wrapText(text, width - left - right, measure, paint.css);
   let lines = wrap(sentences.join(" "));
-  if (!fits(lines)) lines = wrap(shortly(marks));
+  if (!fits(lines)) lines = wrap([shortly(marks), ...layers].filter(Boolean).join(" "));
   return {
     height: lines.length * lineHeight,
     items: (x, y): GuideItem[] =>
@@ -53,6 +55,7 @@ export function layCaption(
 
 /**
  * What `marks` left out, counted by unit: "Not drawn: 4 rows, 1 flow."
+ * (empty where they left out nothing).
  * (Its plurals are written here: a value imported from the omissions
  * module would split it into a chunk of its own, shared with the core.)
  */
@@ -61,5 +64,5 @@ function shortly(marks: readonly MarkOmissions[]): string {
   for (const { omissions } of marks)
     for (const { unit, count } of omissions) units.set(unit, (units.get(unit) ?? 0) + count);
   const counts = [...units].map(([unit, count]) => `${count} ${unit}${count === 1 ? "" : "s"}`);
-  return `Not drawn: ${counts.join(", ")}.`;
+  return counts.length > 0 ? `Not drawn: ${counts.join(", ")}.` : "";
 }

@@ -50,20 +50,35 @@ export function checkOptions(
   const found = misfit(options, keys);
   if (!found) return;
   const { path } = found;
+  // Tiles go under maps from the chart's own option, not its projection.
+  const tiled =
+    keys === CHART_KEYS && path.length === 2 && path[0] === "projection" && TILED.has(path[1]!);
   path[0] = written?.get(String(path[0])) ?? path[0]!;
   throw refusal.invalid(
     where,
     pathText(path, refusal),
-    found.with === undefined
-      ? refusal.noSuch(
-          String(path.at(-1)),
-          found.keys.options?.keys() ?? [],
-          undefined,
-          "remove it",
-        )
-      : `not taken with ${found.with}; drop one of them`,
+    tiled
+      ? // As geo/basemap.ts `IN_BASEMAP` says it (this module imports none of the chart's).
+        "no such option; a street map goes in the chart's basemap: { tiles, attribution }"
+      : found.with === undefined
+        ? refusal.noSuch(
+            String(path.at(-1)),
+            found.keys.options?.keys() ?? [],
+            undefined,
+            "remove it",
+          )
+        : `not taken with ${found.with}; drop one of them`,
   );
 }
+
+/** Settings of a street map, which a projection takes none of (geo/basemap.ts `NOT_PROJECTION`). */
+const TILED: ReadonlySet<string | number> = /* @__PURE__ */ new Set([
+  "tiles",
+  "darkTiles",
+  "attribution",
+  "subdomains",
+  "basemap",
+]);
 
 /**
  * A path as messages and errors give it: `tooltip.fields[1].label`,

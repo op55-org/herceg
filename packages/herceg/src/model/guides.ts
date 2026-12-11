@@ -243,13 +243,15 @@ export interface CompiledGuides {
   readonly rowsOrder: (mark: Mark, list: BandList, path?: string) => BandList | undefined;
   /**
    * With `omissionCaption`, lays out the caption saying `sentences` (what
-   * `marks` left out) within `width`, in a chart `height` tall: wrapped,
-   * or counted in short where that takes too much room.
+   * `marks` left out, then the sentences `layers` of the parts of the
+   * chart left out whole) within `width`, in a chart `height` tall:
+   * wrapped, or counted in short where that takes too much room.
    */
   readonly caption?:
     | ((
         sentences: readonly string[],
         marks: readonly MarkOmissions[],
+        layers: readonly string[],
         width: number,
         height: number,
         theme: Theme,

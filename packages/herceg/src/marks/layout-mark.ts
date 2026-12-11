@@ -9,6 +9,7 @@ import type { Expression } from "../data/expression.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { Table } from "../data/table.ts";
 import type { ChartFields } from "../fields/chart.ts";
+import type { MapBase } from "../geo/tiles.ts";
 import type { MeasureText } from "../layout/text.ts";
 import type { CompiledFeatures } from "../model/features.ts";
 import type { InspectedCoverage } from "../model/inspect.ts";
@@ -417,6 +418,11 @@ export interface LayoutResult {
         view(viewport: Viewport | undefined): PlaneView;
       }
     | undefined;
+  /**
+   * A map's street map as the panel shows it (`MapBase`): what a mounted
+   * chart plans its tiles from (geo/tiles.ts). Exports draw none.
+   */
+  basemap?: MapBase | undefined;
   /** A tree's drill root, the path to it, and its breadcrumbs, in charts that drill or are drilled. */
   drill?: Drill | undefined;
   /** For a network: what moving its nodes needs. */
@@ -691,9 +697,9 @@ export function hiddenWhole(
  * that showing it again draws it as it was. Its summary says it is hidden.
  */
 export function drawnHidden(
-  laid: Pick<LayoutResult, "plane" | "drill" | "moves" | "pending"> = {},
+  laid: Pick<LayoutResult, "plane" | "basemap" | "drill" | "moves" | "pending"> = {},
 ): LayoutResult {
-  const { plane, drill, moves, pending } = laid;
+  const { plane, basemap, drill, moves, pending } = laid;
   return {
     geometry: [],
     itemAt: () => undefined,
@@ -706,6 +712,8 @@ export function drawnHidden(
     // What a mark hidden whole would leave out is not counted: hiding it is a choice.
     omissions: () => [],
     plane,
+    // A map of hidden layers still has its streets.
+    basemap,
     drill,
     moves,
     pending,

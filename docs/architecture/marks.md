@@ -1007,6 +1007,23 @@ leaves the grid cell; shapes are culled by their plane boxes before
 projecting. Lassos select regions by a plane anchor per geometry
 (`planeAnchor`), the same at any zoom.
 
+**Street maps** (`basemap`, `geo/basemap.ts`). The option is checked by
+one portable function, for specs in `spec/validate.ts` and for code options
+where the map's layers join (`joinLayers`), so a mounted chart refuses a
+wrong one before the full check of options loads; charts without maps
+never load it. A map under one is drawn in Mercator, and each map panel
+carries its frame in the scene (`Panel.basemap`, a `MapBase`: the settled
+tile source and the transform its marks are drawn with, `{ k, x0, y0 }`,
+and the central meridian). `planTiles` (`geo/tiles.ts`) is a pure function
+of a frame, the rectangles to cover, and the pixel ratio: it picks the tile
+level from the plane's scale (stepping down until the tiles fit a limit,
+counted before any is listed), repeats columns around the world, and
+places each tile on device-pixel edges, nearest the rectangles' middle
+first. Exports draw no tiles: the model lists the base among its omitted
+layers (`omittedLayers()`), which the report, the description, and the
+caption read, and no module a static export loads reaches the network
+(an architecture test).
+
 ## 3D charts
 
 `point3d`, `line3d`, and `surface` layers join (as map layers do) into a

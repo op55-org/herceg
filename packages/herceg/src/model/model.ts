@@ -168,7 +168,9 @@ import {
 } from "./legend.ts";
 import type { Navigator, XPlan } from "./navigator.ts";
 import {
+  LAYER_SENTENCES,
   type MarkOmissions,
+  type OmittedLayer,
   omissionSentences,
   readingOf,
   readRows,
@@ -421,6 +423,8 @@ interface CaptionRead {
   at: number;
   sentences: string[];
   marks: MarkOmissions[];
+  /** The sentences of `omittedLayers`, which end `sentences`. */
+  layers: string[];
 }
 
 /** A panel of the last scene and what inspects it. */
@@ -1959,6 +1963,7 @@ export class ChartModel {
       const laid = lay(
         read.sentences,
         read.marks,
+        read.layers,
         caption.at[2],
         this.height,
         this.#theme,
@@ -1999,6 +2004,7 @@ export class ChartModel {
       at: 0,
       sentences: this.omissionText(),
       marks: this.omissions(),
+      layers: this.omittedLayers().map((layer) => LAYER_SENTENCES[layer]),
     };
     // Only live charts read the page's clock (static output may have none).
     if (this.captionHold > 0) this.#captionRead = { ...read, at: performance.now() };
@@ -2014,7 +2020,7 @@ export class ChartModel {
     const { marks } = this.#config;
     const indexOf = (mark: string | number) =>
       typeof mark === "number" ? mark : marks.findIndex(({ spec }) => spec.id === mark);
-    return omissionSentences(
+    const sentences = omissionSentences(
       this.omissions(),
       (mark) => {
         if (typeof mark === "string") return mark;
@@ -2024,6 +2030,18 @@ export class ChartModel {
       },
       (mark, field) => this.fieldLabel(field, indexOf(mark)),
     );
+    for (const layer of this.omittedLayers()) sentences.push(LAYER_SENTENCES[layer]);
+    return sentences;
+  }
+
+  /**
+   * What the chart's scenes draw none of, besides what its marks leave
+   * out: its street map (`basemap`), whose tiles it does not draw. Exports'
+   * reports list them (`OmissionReport.omittedLayers`), and the caption and
+   * the text alternative say so after the marks' omissions.
+   */
+  omittedLayers(): OmittedLayer[] {
+    return this.#config.basemap ? ["basemap"] : [];
   }
 
   /**
@@ -4961,6 +4979,17 @@ function validate(config: ChartConfig): [Mark[], LayoutMark[], number[]] {
     WEEKDAY_NAMES,
     weekStart,
   );
+  // A street map goes under maps; a chart of other marks has none.
+  if (
+    config.basemap !== undefined &&
+    !config.marks.some(({ spec }) => spec.type === "geoshape" || spec.type === "geopoint")
+  )
+    throw new ChartError({
+      code: "invalid-option",
+      path: "basemap",
+      message:
+        "chart basemap: a street map goes under maps, and the chart has none; add geoshape or geopoint marks, or remove basemap",
+    });
   const marks: Mark[] = [];
   const positions: number[] = [];
   let layouts: LayoutMark[] = [];

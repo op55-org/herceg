@@ -1,7 +1,7 @@
 """What a chart left out, as exports report it (``to_svg(report=True)``): the
 engine's ``OmissionReport``, each mark's omissions by reason, read of the scene
-the output draws. Reasons are stable codes; new ones may be added, so a reader
-should show one it does not know as it is."""
+the output draws, and the layers it drew none of. Reasons are stable codes;
+new ones may be added, so a reader should show one it does not know as it is."""
 
 from __future__ import annotations
 
@@ -24,6 +24,10 @@ OmissionReason = Literal[
 #: What an omission counts: rows; observations (one value column of a row that
 #: draws others); Sankey flows and pie slices (summed from rows); radar spokes.
 OmissionUnit = Literal["row", "observation", "flow", "slice", "spoke"]
+
+#: What an export draws none of, besides what marks leave out: a chart's street
+#: map (its spec's ``basemap``), whose tiles no static export draws.
+OmittedLayer = Literal["basemap"]
 
 
 @dataclass(frozen=True)
@@ -56,12 +60,14 @@ class MarkOmissions:
 @dataclass(frozen=True)
 class OmissionReport:
     """What each of a chart's marks left out, in the order of its marks, with
-    an empty list for a mark that left nothing out. ``revision`` is the chart
-    revision drawn: 0 for a chart exported from Python. Counts of different
-    units or marks do not add up to anything."""
+    an empty list for a mark that left nothing out, and ``omitted_layers``,
+    what the export drew none of (``"basemap"``: the street map's tiles).
+    ``revision`` is the chart revision drawn: 0 for a chart exported from
+    Python. Counts of different units or marks do not add up to anything."""
 
     revision: int
     marks: tuple[MarkOmissions, ...]
+    omitted_layers: tuple[OmittedLayer, ...] = ()
 
 
 _T = TypeVar("_T")
@@ -99,4 +105,5 @@ def report_of(report: dict[str, Any]) -> OmissionReport:
             )
             for mark in report["marks"]
         ),
+        omitted_layers=tuple(report.get("omittedLayers", ())),
     )

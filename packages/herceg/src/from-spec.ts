@@ -20,7 +20,12 @@ import { type LoadedSpec, type LoadOptions, loadSpec, type SpecBuffer } from "./
 import type { ChartSpec } from "./spec/spec.ts";
 
 export type { Fonts } from "./fonts/registry.ts";
-export type { MarkOmissions, Omission, OmissionReport } from "./model/omissions.ts";
+export type {
+  MarkOmissions,
+  Omission,
+  OmissionReport,
+  OmittedLayer,
+} from "./model/omissions.ts";
 export type { PdfExportOptions, PdfPageOptions } from "./pdf.ts";
 export type { ReportedOutput } from "./render/export-scene.ts";
 export type {

@@ -28,7 +28,7 @@ export const CANDLESTICK_NAMES: Names = [
   "rows",
 ];
 export const CHART_NAMES: Names = [
-  " align animation boxAspect camera description drillRoot errorMode facet fields fonts guides height inspection interaction legend locale marks navigator omissionCaption onError padding panels projection renderTooltip renderer rowSelection scales selection theme timeZone title tooltip viewport visibility weekStart width x y yRight z ",
+  " align animation basemap boxAspect camera description drillRoot errorMode facet fields fonts guides height inspection interaction legend locale marks navigator omissionCaption onError padding panels projection renderTooltip renderer rowSelection scales selection theme timeZone title tooltip viewport visibility weekStart width x y yRight z ",
   "chart",
 ];
 export const COLORBAR_NAMES: Names = [

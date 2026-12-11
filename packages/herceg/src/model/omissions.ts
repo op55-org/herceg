@@ -99,7 +99,24 @@ export type OmissionReport = Readonly<{
   /** The chart's revision drawn (`chart.revision`); 0 for static options. */
   revision: number;
   marks: readonly MarkOmissions[];
+  /**
+   * What an export left out of the chart whole, besides its marks' data,
+   * each once however many panels show it; absent where it left out none.
+   */
+  omittedLayers?: readonly OmittedLayer[];
 }>;
+
+/**
+ * A part of a chart an export draws none of: "basemap", the street map
+ * under its maps (`basemap`), whose tiles static output leaves out. New
+ * ones may be added, so readers should show one they do not know as it is.
+ */
+export type OmittedLayer = "basemap";
+
+/** What the caption and the text alternative say of an omitted layer. */
+export const LAYER_SENTENCES: Readonly<Record<OmittedLayer, string>> = {
+  basemap: "Base map omitted.",
+};
 
 /** The order reasons are tested in, and listed in. */
 const REASONS: readonly OmissionReason[] = [
