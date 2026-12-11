@@ -102,62 +102,66 @@ export function renderToSnapshot(options: ChartConfig, env: SnapshotOptions): Ch
   const model = new ChartModel({ ...options, locale, timeZone }, NO_PAGE, staticCompilers());
   model.setSize(width, height, 1);
   // What the bound stores hold now is drawn as a mounted chart draws it.
-  options.rowSelection?.highlight(model);
-  const measure = fonts ? pageMeasure(fonts) : estimateText;
-  const scene = drawInState(model, options, () => model.scene(measure, false, NO_PAGE));
-  const document = new ShimDocument();
-  const encodeRaster: SvgContext["encodeRaster"] = (raster) =>
-    pngDataUrl(raster.columns, raster.rows, raster.pixels);
-  const layer = new SvgLayer(document as unknown as Document, idPrefix);
-  layer.render(scene, { marks: true, encodeRaster, unkerned: fonts !== undefined });
-  const legend = new Legend(document as unknown as Document, () => false);
-  const legends = guidesOf(scene, "legend");
-  legend.update(legends, scene.theme);
-  const root = document.createElement("div");
-  root.setAttribute("data-herceg", idPrefix);
-  const kerning = fonts ? ";font-kerning:none;font-variant-ligatures:none" : "";
-  // As a mounted chart's root (dom/chart.ts): text drawn as measured, whatever the page's spacing and case.
-  root.setAttribute(
-    "style",
-    `position:relative;overflow:hidden;outline-offset:2px;letter-spacing:normal;word-spacing:normal;text-transform:none;width:${scene.width}px;height:${scene.height}px${kerning}`,
-  );
-  root.setAttribute("tabindex", "0");
-  root.setAttribute("role", "figure");
-  root.setAttribute("aria-label", titleText(options.title) ?? "Chart");
-  root.setAttribute("aria-describedby", `${idPrefix}-description`);
-  const description = document.createElement("div");
-  description.setAttribute("id", `${idPrefix}-description`);
-  description.setAttribute("hidden", "");
-  description.textContent = chartDescription(model);
-  const live = document.createElement("div");
-  live.setAttribute("aria-live", "polite");
-  live.setAttribute("aria-atomic", "true");
-  live.setAttribute("style", HIDDEN_TEXT);
-  root.append(
-    layer.svg as unknown as ShimElement,
-    legend.element as unknown as ShimElement,
-    description,
-    live,
-  );
-  return {
-    version: SNAPSHOT_VERSION,
-    release: VERSION,
-    html: root.outerHTML,
-    width: scene.width,
-    height: scene.height,
-    idPrefix,
-    locale,
-    timeZone,
-    measure: fonts ? fontsFingerprint(fonts) : "estimate",
-    state: stateOf(
-      scene,
+  const release = options.rowSelection?.highlight(model);
+  try {
+    const measure = fonts ? pageMeasure(fonts) : estimateText;
+    const scene = drawInState(model, options, () => model.scene(measure, false, NO_PAGE));
+    const document = new ShimDocument();
+    const encodeRaster: SvgContext["encodeRaster"] = (raster) =>
+      pngDataUrl(raster.columns, raster.rows, raster.pixels);
+    const layer = new SvgLayer(document as unknown as Document, idPrefix);
+    layer.render(scene, { marks: true, encodeRaster, unkerned: fonts !== undefined });
+    const legend = new Legend(document as unknown as Document, () => false);
+    const legends = guidesOf(scene, "legend");
+    legend.update(legends, scene.theme);
+    const root = document.createElement("div");
+    root.setAttribute("data-herceg", idPrefix);
+    const kerning = fonts ? ";font-kerning:none;font-variant-ligatures:none" : "";
+    // As a mounted chart's root (dom/chart.ts): text drawn as measured, whatever the page's spacing and case.
+    root.setAttribute(
+      "style",
+      `position:relative;overflow:hidden;outline-offset:2px;letter-spacing:normal;word-spacing:normal;text-transform:none;width:${scene.width}px;height:${scene.height}px${kerning}`,
+    );
+    root.setAttribute("tabindex", "0");
+    root.setAttribute("role", "figure");
+    root.setAttribute("aria-label", titleText(options.title) ?? "Chart");
+    root.setAttribute("aria-describedby", `${idPrefix}-description`);
+    const description = document.createElement("div");
+    description.setAttribute("id", `${idPrefix}-description`);
+    description.setAttribute("hidden", "");
+    description.textContent = chartDescription(model);
+    const live = document.createElement("div");
+    live.setAttribute("aria-live", "polite");
+    live.setAttribute("aria-atomic", "true");
+    live.setAttribute("style", HIDDEN_TEXT);
+    root.append(
+      layer.svg as unknown as ShimElement,
+      legend.element as unknown as ShimElement,
+      description,
+      live,
+    );
+    return {
+      version: SNAPSHOT_VERSION,
+      release: VERSION,
+      html: root.outerHTML,
+      width: scene.width,
+      height: scene.height,
       idPrefix,
-      legends,
-      { theme: scene.theme, encodeRaster },
-      fonts !== undefined,
-    ),
-    omissions: reportOf(model),
-  };
+      locale,
+      timeZone,
+      measure: fonts ? fontsFingerprint(fonts) : "estimate",
+      state: stateOf(
+        scene,
+        idPrefix,
+        legends,
+        { theme: scene.theme, encodeRaster },
+        fonts !== undefined,
+      ),
+      omissions: reportOf(model),
+    };
+  } finally {
+    release?.();
+  }
 }
 
 /** What the layer and the legend drew, in their order: see `SnapshotState`. */
