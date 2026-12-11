@@ -10,6 +10,7 @@ import { missingValue } from "../fields/display.ts";
 import { numberFormatter } from "../format/format.ts";
 import type { GridCellRead, TotalsSource } from "./base.ts";
 import type { FormatSettings, PlacedColumn } from "./columns.ts";
+import { aggregateDigits, cellDigits } from "./digits.ts";
 import { groupLevels } from "./group-keys.ts";
 import { keyWriter } from "./group-labels.ts";
 import { remoteAggregateWriter } from "./named-aggregates.ts";
@@ -21,30 +22,39 @@ import {
   type GridSchema,
   groupField,
 } from "./query.ts";
-import { type RowsWindow, valueAt } from "./source.ts";
+import { type RowsWindow, valueAt, type WindowRows } from "./source.ts";
 
 /**
  * What writes and reads the totals `totals` as the source answered them
- * (`fields`), for a remote grid's totals row and its exports.
+ * (`fields`), for a remote grid's totals row and its exports: totals with
+ * digits as `aggregateDigits` writes them.
  */
 export function totalsOf(
   totals: readonly GridAggregate[],
-  fields: Fields | null | undefined,
+  fields: WindowRows | null | undefined,
   schema: GridSchema,
   settings: FormatSettings,
 ): Pick<TotalsSource, "writer" | "read"> {
   return {
     writer: (column) => {
       const aggregate = totals.find((one) => aggregateAs(one) === column.content.aggregate);
-      return aggregate ? remoteAggregateWriter(column, aggregate, schema, settings) : null;
+      if (!aggregate) return null;
+      const write = remoteAggregateWriter(column, aggregate, schema, settings);
+      let exact: ((digits: string, value: number) => string) | undefined;
+      return (value, digits) => {
+        if (digits == null || typeof value !== "number") return write(value);
+        exact ??= aggregateDigits(column, aggregate, schema, settings);
+        return exact(digits, value);
+      };
     },
     read: ({ content }) => {
       const name = content.aggregate!;
       const value = windowValue(fields!, name, 0) as number | null;
       const kind = fields!.kind(name) as "number" | "time";
+      const digits = fields!.digits(name)?.[0];
       return missingValue(kind, value)
         ? { state: "missing", value: null, kind }
-        : { state: "value", value, kind };
+        : { state: "value", value, kind, digits };
     },
   };
 }
@@ -124,8 +134,35 @@ export function groupTexts(
     if (!aggregate) return () => "";
     const format = remoteAggregateWriter(column, aggregate, schema, settings);
     const as = aggregateAs(aggregate);
-    return (data, row) => format((data.columns[as] as Float64Array)[row]!);
+    let exact: ((digits: string, value: number) => string) | undefined;
+    return (data, row) => {
+      const value = (data.columns[as] as Float64Array)[row]!;
+      const digits = data.digits?.[as]?.[row];
+      if (digits == null) return format(value);
+      exact ??= aggregateDigits(column, aggregate, schema, settings);
+      return exact(digits, value);
+    };
   });
+}
+
+/**
+ * The text of a record's cell in `column` (not linked) of a window: its
+ * digits where the window has them, written as the column writes values,
+ * else its value's text.
+ */
+export function leafText(
+  column: PlacedColumn,
+  data: RowsWindow,
+  fields: Fields,
+  row: number,
+  settings: FormatSettings,
+): string {
+  const digits = column.field !== null ? data.digits?.[column.field]?.[row] : null;
+  if (digits == null) return column.content.text(fields, row);
+  return cellDigits(column.content, settings)(
+    digits,
+    (data.columns[column.field!] as Float64Array)[row]!,
+  );
 }
 
 /**
@@ -141,7 +178,11 @@ export function groupCell(
   by: readonly string[],
   schema: GridSchema,
   label: boolean,
-): { value: number | string | null | undefined; kind: GridCellRead["kind"] } {
+): {
+  value: number | string | null | undefined;
+  kind: GridCellRead["kind"];
+  digits?: string | null | undefined;
+} {
   const depth = parent.length;
   const k = label ? depth : column.field === null ? -1 : by.indexOf(column.field);
   if (k >= 0 && k <= depth)
@@ -153,7 +194,7 @@ export function groupCell(
   const kind = name !== undefined && fields.has(name) ? fields.kind(name) : null;
   return kind === null || kind === "geometry"
     ? { value: undefined, kind: null }
-    : { value: windowValue(fields, name!, row), kind };
+    : { value: windowValue(fields, name!, row), kind, digits: data.digits?.[name!]?.[row] };
 }
 
 /** Row `row`'s value of `field` in a window: a label, a number, or a time; null where missing. */

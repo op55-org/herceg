@@ -36,8 +36,10 @@ export {
   symbolCell,
 } from "./grid/cells.ts";
 export { exportGrid, GridExportError, type GridExportOptions } from "./grid/export.ts";
+export type { GridMessages } from "./grid/messages.ts";
 export { validateGridQuery } from "./grid/pivot-query.ts";
 export type {
+  PivotDigits,
   PivotNumber,
   PivotRequest,
   PivotRow,
@@ -94,6 +96,7 @@ export {
   selectMatching,
 } from "./grid/remote-selection.ts";
 export {
+  type ColumnDigits,
   decodeGroupPath,
   encodeGroupPath,
   type GridSource,

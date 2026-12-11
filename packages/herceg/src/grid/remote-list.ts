@@ -52,6 +52,8 @@ function _list(
     total,
     frontier: 0,
     provisional,
+    estimate: null,
+    least: 0,
     blocks: new Map(),
     children: [],
     heads: new Float64Array(0),
@@ -208,7 +210,8 @@ export function findGroup(
 /** Rows a list shows itself: its total, or as far as it is read and a block more. */
 export function count(list: List, size = 0): number {
   if (list.total !== null) return list.total;
-  return Math.max(list.provisional, list.frontier + size);
+  // An estimate stands in for the last query's length, never for rows read or located.
+  return Math.max(list.estimate ?? list.provisional, list.least, list.frontier + size);
 }
 
 /** Row `ordinal` of `list`'s ref: its id is the list's (a JSON array) and the ordinal after it. */

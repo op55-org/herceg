@@ -559,3 +559,23 @@ model.update({ totalsLabel: undefined });
 model.update({ totalsLabel: { column: null } });
 // @ts-expect-error a label targets column ids, not column positions
 model.update({ totalsLabel: { column: [0] } });
+
+// Messages: the words a grid writes, given by the application (one type for
+// every grid model), each optional; update gives them anew or, undefined,
+// restores English.
+{
+  const worded = createGridModel({
+    data: rowView(requests),
+    columns: [{ field: "host" }],
+    messages: {
+      total: "Summe",
+      sorted: (keys) => `Sortiert nach ${keys.map(({ column }) => column).join(", ")}`,
+    },
+  });
+  worded.update({ messages: { total: "Gesamt" } });
+  worded.update({ messages: undefined });
+  // @ts-expect-error a template is a function of its parts
+  worded.update({ messages: { sorted: "Sortiert" } });
+  // @ts-expect-error a word the grids do not write
+  worded.update({ messages: { totals: "Summe" } });
+}

@@ -18,13 +18,19 @@ import { createRemoteGridModel, type RemoteGridModel } from "../../src/grid/remo
 import { createRemotePivotModel, type RemotePivotModel } from "../../src/grid/remote-pivot.ts";
 import type { RemoteSelection } from "../../src/grid/remote-selection.ts";
 import type { RowsRequest } from "../../src/grid/source.ts";
-import type {
-  GridPivotQuery,
-  PivotRequest,
-  PivotWindow,
-  RemoteTotal,
-  TotalsAnswer,
-  TotalsRequest,
+import {
+  type ColumnDigits,
+  type GridMessages,
+  type GridPivotQuery,
+  GridSourceError,
+  type PivotDigits,
+  type PivotRequest,
+  type PivotRow,
+  type PivotWindow,
+  type RemoteTotal,
+  type RowsWindow,
+  type TotalsAnswer,
+  type TotalsRequest,
 } from "../../src/grid-remote.ts";
 
 const requests = table({
@@ -334,4 +340,72 @@ void only;
   // @ts-expect-error JSON of either kind is not known to be of records
   const unknownRows: RowsRequest["query"] = validateGridQuery(parsed, source.schema);
   void unknownRows;
+}
+
+// A source's exact digits beside its doubles, an estimate beside a total
+// not known, and a window it refuses on its own, typed through the public
+// entry.
+{
+  const rows = async (request: RowsRequest): Promise<RowsWindow> => ({
+    kind: "rows",
+    revision: request.revision,
+    snapshot: "s1",
+    parent: request.parent,
+    offset: request.offset,
+    length: 2,
+    total: null,
+    estimate: 300_000,
+    columns: { id: Float64Array.of(9007199254740992, Number.NaN) },
+    digits: { id: ["9007199254740993", null] },
+  });
+  // @ts-expect-error digits are text, as the source writes them
+  const doubles: ColumnDigits = { id: [9007199254740992] };
+  const row: PivotRow = {
+    key: ["a"],
+    cells: [[1], null],
+    cellDigits: [["1.10"], null],
+    rowTotals: [1],
+    rowTotalsDigits: ["1.10"],
+  };
+  const grand: PivotDigits = ["12345678901234567890.12345678901234567891", null];
+  const refused = new GridSourceError("window-refused", "Rows past 10,000 are not served");
+  // @ts-expect-error no such code
+  const unknown = new GridSourceError("too-far", "Rows past 10,000 are not served");
+  expectTypeOf(model.status.estimate).toEqualTypeOf<number | null>();
+  expectTypeOf(model.status.refused).toEqualTypeOf<Error | null>();
+  void rows;
+  void doubles;
+  void row;
+  void grand;
+  void refused;
+  void unknown;
+}
+
+// Messages: the words remote grids write, each optional, templates
+// functions of their parts; given anew or restored to English by update.
+{
+  const german: GridMessages = {
+    loading: "Wird geladen …",
+    tryAgain: "Erneut versuchen",
+    estimate: ({ count, of }) =>
+      `Etwa ${count.toLocaleString("de-DE")} ${of === "rows" ? "Zeilen" : "Gruppen"}`,
+  };
+  const worded = createRemoteGridModel({ source, columns: [{ field: "host" }], messages: german });
+  expectTypeOf(worded.messages).toEqualTypeOf<GridMessages>();
+  worded.update({ messages: { refresh: "Aktualisieren" } });
+  worded.update({ messages: undefined });
+  createRemotePivotModel({
+    source,
+    query: { pivot: { by: ["host"], across: "at", aggregate: [] } },
+    messages: german,
+  });
+  // @ts-expect-error a word the grids do not write
+  const typo: GridMessages = { tryagain: "Erneut versuchen" };
+  // @ts-expect-error a template is a function of its parts
+  const fixed: GridMessages = { estimate: "Etwa 300.000 Zeilen" };
+  // @ts-expect-error parts are the template's own
+  const misread: GridMessages = { estimate: ({ total }: { total: number }) => `${total}` };
+  void typo;
+  void fixed;
+  void misread;
 }

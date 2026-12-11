@@ -63,10 +63,11 @@ import {
   blockLimits,
   DROPPED,
   evicted,
-  FAILED,
   JUMP,
-  LOADING,
   MOUNTED,
+  placeholderState,
+  placeholderText,
+  refusedReturning,
   rowsInView,
   Settling,
   sourceError,
@@ -88,7 +89,7 @@ import {
   sortTarget,
 } from "./remote-pivot-columns.ts";
 import type { PivotPreparation, RemotePivotRead } from "./remote-pivot-export.ts";
-import { later } from "./remote-requests.ts";
+import { digitsBytes, later } from "./remote-requests.ts";
 import {
   matchingSelection,
   type RemoteSelection,
@@ -96,7 +97,7 @@ import {
   type RemoteSelectionStore,
   remoteSelectionStore,
 } from "./remote-selection.ts";
-import type { Scope } from "./remote-types.ts";
+import type { Refusable, Scope } from "./remote-types.ts";
 import { type GridSource, GridSourceError } from "./source.ts";
 
 /** @experimental */
@@ -148,7 +149,8 @@ export type RemotePivotRow =
       readonly kind: "placeholder";
       readonly ref: GridRef;
       readonly version: number;
-      readonly state: "loading" | "failed";
+      /** Loading, failed (asked again on `retry`), or refused by the source on its own ("window-refused"). */
+      readonly state: "loading" | "failed" | "refused";
       readonly level: number;
       readonly setIndex: number;
       readonly setSize: number;
@@ -187,10 +189,10 @@ interface Revision {
 }
 
 /** `blockSize` rows from `index × blockSize`, which one request asks for. */
-interface Block {
+interface Block extends Refusable {
   readonly revision: Revision;
   readonly index: number;
-  state: "loading" | "loaded" | "failed" | "aborted";
+  state: "loading" | "loaded" | "failed" | "refused" | "aborted";
   controller: AbortController | null;
   page: PivotPage | null;
   version: number;
@@ -245,6 +247,8 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
   #wantedFocus = -2;
   #wantedDown = true;
   #working = new Set<number>();
+  /** The blocks of the rows the DOM grid renders, as the last plan saw them: refused ones are asked again as they come back. */
+  #rendered = new Set<number>();
   readonly #settling: Settling;
   #scope: Scope | null = null;
   /** The scope the selection being published is to have. */
@@ -264,7 +268,7 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
     },
     look: () => undefined,
   };
-  readonly #totalsRow = totalsRow(this, this.#totalsSource, () => this.settings.totalsLabel);
+  readonly #totalsRow = totalsRow(this, this.#totalsSource, () => this.settings);
   readonly #stop: () => void;
 
   constructor(options: RemotePivotModelOptions<S>) {
@@ -347,7 +351,17 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
   /** Asks again for the blocks that failed; after a snapshot expired, or a first answer failed, refreshes. */
   retry(): void {
     const revision = this.#revision;
-    if (revision.expired !== null || (revision.snapshot === null && !revision.starting)) {
+    const states = new Set([...revision.blocks.values()].map((block) => block.state));
+    // Without a snapshot, a failure leaves nothing to read on from: read the
+    // query again. A window refused on its own stays refused while in view,
+    // so beside one the failed windows are asked again in place.
+    if (
+      revision.expired !== null ||
+      (revision.snapshot === null &&
+        !revision.starting &&
+        states.has("failed") &&
+        !states.has("refused"))
+    ) {
       this.refresh();
       return;
     }
@@ -362,8 +376,10 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
     let failed = 0;
     let blocks = 0;
     let bytes = 0;
+    let refused: Block | null = null;
     for (const block of revision.blocks.values()) {
       if (block.state === "failed") failed++;
+      if (block.state === "refused" && !(refused && refused.used > block.used)) refused = block;
       if (block.state === "loaded") {
         blocks++;
         bytes += block.bytes;
@@ -373,10 +389,14 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
     const { meta } = revision;
     return {
       loading: this.#loading,
-      starting: revision.snapshot === null && !error,
+      // Not while the windows asked for were refused, nothing else in flight.
+      starting: revision.snapshot === null && !error && (revision.starting || !refused),
       failed,
       error,
+      refused: refused?.refusal ?? null,
       total: meta?.total ?? null,
+      // A pivot's windows say how many rows it has: it has no estimate.
+      estimate: null,
       blocks,
       bytes,
       totals: this.#writers.totals.row ? this.#totalsState() : null,
@@ -404,13 +424,16 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
     const meta = this.#revision.meta;
     if (!meta?.truncated) return null;
     const { totals, noun } = this.#writers;
-    const count = (n: number) => n.toLocaleString(this.locale);
-    const kept = count(meta.across.length);
+    const words = this.messages;
+    const write = (n: number) => n.toLocaleString(this.locale);
+    const parts = { shown: meta.across.length, count: meta.acrossCount, unit: noun.one };
     const shown =
-      meta.acrossCount === null
-        ? `Showing the first ${kept} ${noun.one} keys.`
-        : `Showing ${kept} of ${count(meta.acrossCount)} ${noun.one} keys.`;
-    return totals.columns ? `${shown} Totals include all ${noun.all}.` : shown;
+      words.showingKeys?.(parts) ??
+      (parts.count === null
+        ? `Showing the first ${write(parts.shown)} ${noun.one} keys.`
+        : `Showing ${write(parts.shown)} of ${write(parts.count)} ${noun.one} keys.`);
+    if (!totals.columns) return shown;
+    return `${shown} ${words.totalsIncludeAll?.(noun.one) ?? `Totals include all ${noun.all}.`}`;
   }
 
   // Columns
@@ -426,16 +449,16 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
   }
 
   /**
-   * Changes how the grid writes its cells: `fields` and `totalsLabel` (see
-   * `BaseGridModel.update`). A pivot's cells have no looks, and its totals
-   * are its query's.
+   * Changes how the grid writes its cells: `fields`, `totalsLabel`, and
+   * `messages` (see `BaseGridModel.update`). A pivot's cells have no looks,
+   * and its totals are its query's.
    */
-  override update(options: Pick<GridPresentation<S>, "fields" | "totalsLabel">): void {
+  override update(options: Pick<GridPresentation<S>, "fields" | "totalsLabel" | "messages">): void {
     if (typeof options === "object" && options !== null) {
       for (const key of ["scales", "encode"])
         if (key in options)
           throw new Error(
-            `${SURFACE} update.${key}: a remote pivot's cells have no looks; use fields or totalsLabel`,
+            `${SURFACE} update.${key}: a remote pivot's cells have no looks; use fields, totalsLabel, or messages`,
           );
       if ("totals" in options)
         throw new Error(
@@ -462,12 +485,13 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
   row(rowIndex: number): RemotePivotRow {
     const { block, row, ref } = this.#at(rowIndex);
     const setSize = this.#revision.meta?.total ?? -1;
+    const state = placeholderState(block, this.#revision.expired !== null);
     if (block?.state !== "loaded")
       return {
         kind: "placeholder",
         ref,
-        version: this.#failed(block) ? -1 : 0,
-        state: this.#failed(block) ? "failed" : "loading",
+        version: state === "loading" ? 0 : state === "failed" ? -1 : -2,
+        state,
         level: 1,
         setIndex: rowIndex,
         setSize,
@@ -498,12 +522,12 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
     const column = this.#column(columnIndex);
     const { block, row } = this.#at(rowIndex);
     if (block?.state !== "loaded") {
-      const failed = this.#failed(block);
+      const state = placeholderState(block, this.#revision.expired !== null);
       return {
-        state: failed ? "failed" : "loading",
+        state,
         value: undefined,
         kind: null,
-        text: columnIndex > 0 ? "" : failed ? FAILED : LOADING,
+        text: columnIndex > 0 ? "" : placeholderText(state, this.messages),
         look: undefined,
         link: undefined,
       };
@@ -511,11 +535,8 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
     const { writers, targets } = this.#generated!;
     const target = targets.get(column.id)!;
     const keys = this.#revision.meta!.across.length;
-    return {
-      ...pivotCell(writers, target, keys, block.page!, row),
-      look: undefined,
-      link: undefined,
-    };
+    const { state, value, kind, text } = pivotCell(writers, target, keys, block.page!, row);
+    return { state, value, kind, text, look: undefined, link: undefined };
   }
 
   /** The totals row, where the query asks for `totals.row`: each key's totals, and every row's. */
@@ -628,7 +649,9 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
 
   /** Copy writes the focused cell: a selected row stands for its records, which the pivot does not show. */
   [COPY_ROWS](): CopiedRows {
-    return this.selectionStore.get(this.channel) ? PIVOT_ROWS : null;
+    return this.selectionStore.get(this.channel)
+      ? (this.messages.copyPivotRows ?? PIVOT_ROWS)
+      : null;
   }
 
   // Sorting
@@ -746,11 +769,14 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
   protected applySelect(rowIndex: number, mode: SelectMode): void {
     const { block, row } = this.#at(rowIndex);
     if (block?.state !== "loaded") {
-      this.#say("Rows still loading cannot be selected");
+      this.#say(this.messages.selectLoading ?? "Rows still loading cannot be selected");
       return;
     }
     if (mode === "range" || mode === "addRange") {
-      this.#say("A pivot's rows select their records one row at a time; select a row by itself");
+      this.#say(
+        this.messages.selectPivotRow ??
+          "A pivot's rows select their records one row at a time; select a row by itself",
+      );
       return;
     }
     if (mode === "toggle" && this.selectedAlone(rowIndex)) {
@@ -885,11 +911,6 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
       row: rowIndex - index * this.blockSize,
       ref: this.refAt(rowIndex),
     };
-  }
-
-  /** Whether a row not loaded failed: its block, or rows not asked for of an expired snapshot. */
-  #failed(block: Block | undefined): boolean {
-    return block ? block.state === "failed" : this.#revision.expired !== null;
   }
 
   /** The totals as the source answered them, for the columns as generated from that answer. */
@@ -1042,9 +1063,12 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
     this.#wantedFocus = focus;
     this.#wantedDown = down;
     // The cache keeps those, and the blocks of rows the DOM grid mounts around the view.
-    const working = new Set(wanted);
-    add(working, first - MOUNTED, last + MOUNTED);
-    this.#working = working;
+    const rendered = new Set<number>();
+    add(rendered, first - MOUNTED, last + MOUNTED);
+    this.#rendered = rendered;
+    this.#working = new Set([...wanted, ...rendered]);
+    // Windows the source refused on their own, back in view after leaving it, are asked again.
+    const returned = refusedReturning(revision.blocks, (index) => rendered.has(index));
     const evicted = this.#evict();
     try {
       if (this.#settling.waits(far, first, focus !== previousFocus)) return;
@@ -1058,7 +1082,7 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
         if (revision.snapshot === null) break;
       }
     } finally {
-      if (evicted) this.#changed();
+      if (evicted || returned) this.#changed();
     }
   }
 
@@ -1075,6 +1099,8 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
       version: 0,
       used: ++this.#ticks,
       bytes: 0,
+      refusal: null,
+      away: false,
     };
     revision.blocks.set(index, block);
     this.#loading++;
@@ -1165,10 +1191,18 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
     const { revision } = block;
     this.#loading--;
     block.controller = null;
-    block.state = "failed";
     const failure = sourceError(error);
-    if (failure.code === "snapshot-expired") revision.expired ??= failure;
-    else this.#error = failure;
+    if (failure.code === "window-refused") {
+      // That window alone: its rows show as not loaded, and the rest reads on.
+      block.state = "refused";
+      block.refusal = failure;
+      block.away = !this.#rendered.has(block.index);
+      block.used = ++this.#ticks;
+    } else {
+      block.state = "failed";
+      if (failure.code === "snapshot-expired") revision.expired ??= failure;
+      else this.#error = failure;
+    }
     if (revision.snapshot === null) revision.starting = false;
     this.#evict();
     this.#changed();
@@ -1347,9 +1381,13 @@ function sameColumns(a: PivotWriters, b: PivotWriters): boolean {
   );
 }
 
-/** Bytes a block keeps: its arrays, and its keys at two bytes a character. */
+/** Bytes a block keeps: its arrays, its digits, and its keys at two bytes a character. */
 function bytesOf(page: PivotPage): number {
-  let bytes = page.cells.byteLength + page.present.byteLength + (page.rowTotals?.byteLength ?? 0);
+  let bytes =
+    page.cells.byteLength +
+    page.present.byteLength +
+    (page.rowTotals?.byteLength ?? 0) +
+    digitsBytes({ cells: page.digits ?? [], totals: page.rowTotalsDigits ?? [] });
   for (const key of page.keys) {
     bytes += 16;
     for (const value of key) bytes += typeof value === "string" ? 2 * value.length + 16 : 8;

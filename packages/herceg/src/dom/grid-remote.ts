@@ -33,7 +33,7 @@ const GROUP_INSTRUCTIONS =
   " Rows are grouped. Enter on a group expands or collapses it, and Space selects the rows matching it. On a row's first cell, Right Arrow expands a group, Left Arrow collapses it, and Left Arrow on a collapsed group or a group's row goes to the group holding it.";
 
 const CSS = `.herceg-grid [data-state] [aria-colindex]{color:var(--hg-muted)}
-.herceg-grid [data-state=failed] [aria-colindex="1"]{font-style:italic}
+.herceg-grid [data-state=failed] [aria-colindex="1"],.herceg-grid [data-state=refused] [aria-colindex="1"]{font-style:italic}
 .herceg-grid .hg-status{position:absolute;left:0;right:0;bottom:0;z-index:3;display:flex;gap:8px;align-items:center;padding:4px 8px;background:var(--hg-surface);border-top:1px solid var(--hg-rule)}
 .herceg-grid .hg-status[hidden]{display:none}
 .herceg-grid .hg-status button{font:inherit}`;
@@ -55,6 +55,7 @@ export function createRemoteGrid<S extends Schema>(
 
 /** What a kind of remote grid says: its maker in messages, its keyboard instructions, and a note of its own. */
 export interface LoadingWords {
+  readonly kind: "remote" | "remote pivot";
   readonly maker: string;
   instructions(grouped: boolean): string;
   /** Why it refuses custom renderers, where it does. */
@@ -64,12 +65,14 @@ export interface LoadingWords {
 }
 
 const RECORDS: LoadingWords = {
+  kind: "remote",
   maker: "createRemoteGrid",
   instructions: (grouped) => (grouped ? INSTRUCTIONS + GROUP_INSTRUCTIONS : INSTRUCTIONS),
 };
 
 /** What loading adds to the DOM grid: busy and failed rows, the notice, and announcements. */
 export class LoadingRows implements GridExtras {
+  readonly kind: "remote" | "remote pivot";
   readonly maker: string;
   readonly refuseCells: string | undefined;
   readonly css = CSS;
@@ -85,6 +88,8 @@ export class LoadingRows implements GridExtras {
     message: 0,
     note: null,
   };
+  /** Refusals of windows announced: each once, though an older one may show again. */
+  readonly #refusals = new WeakSet<Error>();
   #scroller: HTMLElement | null = null;
   /** The height the notice was last given under the rows, in CSS pixels. */
   #room = 0;
@@ -94,6 +99,7 @@ export class LoadingRows implements GridExtras {
   constructor(document: Document, model: RemoteGridModel | RemotePivotModel, words: LoadingWords) {
     this.#model = model;
     this.#words = words;
+    this.kind = words.kind;
     this.maker = words.maker;
     this.refuseCells = words.refuseCells;
     const notice = document.createElement("div");
@@ -102,7 +108,6 @@ export class LoadingRows implements GridExtras {
     this.#text = document.createTextNode("");
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = "Try again";
     const click = () => {
       // The button hides as rows load: the focus goes back to the grid, in
       // view (the grid shows its focused cell when it gets the focus), moved
@@ -139,6 +144,18 @@ export class LoadingRows implements GridExtras {
     return this.#words.instructions(grouped);
   }
 
+  /** The list's estimated length while the source knows it only roughly: "About 300,000 rows." */
+  summary(): string | null {
+    const model = this.#model;
+    const count = model.status.estimate;
+    if (count === null) return null;
+    const of = model.grouped ? "groups" : "rows";
+    return (
+      model.messages.estimate?.({ count, of }) ??
+      `About ${count.toLocaleString(model.locale)} ${of}.`
+    );
+  }
+
   destroy(): void {
     this.#listening.abort();
   }
@@ -168,8 +185,20 @@ export class LoadingRows implements GridExtras {
     const note = this.#words.note?.() ?? null;
     this.#show(status, note, scroller);
     const said = this.#said;
-    if (status.error && status.error !== said.error)
-      say(`${totalsAlone(status) ? "Totals" : "Rows"} could not load: ${status.error.message}`);
+    const words = model.messages;
+    if (status.error && status.error !== said.error) {
+      const reason = status.error.message;
+      say(
+        totalsAlone(status)
+          ? (words.totalsCouldNotLoad?.(reason) ?? `Totals could not load: ${reason}`)
+          : (words.rowsCouldNotLoad?.(reason) ?? `Rows could not load: ${reason}`),
+      );
+    }
+    // A window the source refused on its own is announced in its words alone.
+    if (status.refused && !this.#refusals.has(status.refused)) {
+      this.#refusals.add(status.refused);
+      say(status.refused.message);
+    }
     const message = model.message;
     if (message && message.count !== said.message) say(message.text);
     if (note && note !== said.note) say(note);
@@ -179,29 +208,38 @@ export class LoadingRows implements GridExtras {
   /**
    * Shows the notice while blocks failed, under the grid's rows rather than
    * over them, with a button to try again (to refresh, past an expired
-   * snapshot); none for refusals trying again cannot change. A note of the
-   * grid's own shows in it too, while the grid has one.
+   * snapshot); none for refusals trying again cannot change. A window the
+   * source refused on its own shows its words alone, before any failure's;
+   * it is asked again as its rows come back into view, not by the button.
+   * A note of the grid's own shows in it too, while the grid has one.
    */
   #show(status: RemoteGridStatus, note: string | null, scroller: HTMLElement) {
-    const { error, failed } = status;
+    const { error, failed, refused } = status;
     const failing = error !== null || failed > 0;
-    this.#notice.hidden = !failing && note === null;
+    this.#notice.hidden = !failing && refused === null && note === null;
     if (this.#note.data !== (note ?? "")) this.#note.data = note ?? "";
     const code = (error as { code?: string } | null)?.code;
     const final =
       code === "invalid-query" || code === "unsupported-query" || code === "schema-changed";
-    const text = !failing
+    const words = this.#model.messages;
+    // Each sentence is followed by a space: the button, or another sentence, comes next.
+    const failure = !failing
       ? ""
       : code === "snapshot-expired"
-        ? "The rows changed where they live. "
+        ? `${words.rowsChanged ?? "The rows changed where they live."} `
         : final
-          ? `The source refused the query: ${error!.message}`
-          : totalsAlone(status)
-            ? "The totals could not load. "
-            : "Some rows could not load. ";
+          ? (words.queryRefused?.(error!.message) ??
+            `The source refused the query: ${error!.message}`)
+          : `${
+              totalsAlone(status)
+                ? (words.totalsFailed ?? "The totals could not load.")
+                : (words.someRowsFailed ?? "Some rows could not load.")
+            } `;
+    const text = refused ? `${refused.message}${failure && ` ${failure}`}` : failure;
     if (this.#text.data !== text) this.#text.data = text;
     this.#button.hidden = !failing || final;
-    const label = code === "snapshot-expired" ? "Refresh" : "Try again";
+    const label =
+      code === "snapshot-expired" ? (words.refresh ?? "Refresh") : (words.tryAgain ?? "Try again");
     if (this.#button.textContent !== label) this.#button.textContent = label;
     this.#reserve(scroller);
   }

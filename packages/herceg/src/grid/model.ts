@@ -152,6 +152,7 @@ export type {
   GridScale,
   GridScales,
 } from "./looks.ts";
+export type { GridMessages } from "./messages.ts";
 export {
   type SparklineCellSpec,
   type SparklineKey,
@@ -880,7 +881,8 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
 
   [COPY_ROWS](columns: readonly PlacedColumn[], limit: number): CopiedRows {
     // A pivot refuses any selection, without finding its rows.
-    if (this.#pivot) return this.#store.get(this.channel) ? PIVOT_ROWS : null;
+    if (this.#pivot)
+      return this.#store.get(this.channel) ? (this.messages.copyPivotRows ?? PIVOT_ROWS) : null;
     const positions = this.#selectedOf(limit);
     if (!positions) return null;
     const table = this.#table;
@@ -1476,7 +1478,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
         return own && lookOf(totals!.table as Table, 0, own);
       },
     };
-    return totalsRow(this, this.#totalsSource, () => this.settings.totalsLabel);
+    return totalsRow(this, this.#totalsSource, () => this.settings);
   }
 
   #isOpen(id: string): boolean {

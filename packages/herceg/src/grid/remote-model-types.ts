@@ -120,7 +120,8 @@ export type RemoteGridRow =
       readonly kind: "placeholder";
       readonly ref: GridRef;
       readonly version: number;
-      readonly state: "loading" | "failed";
+      /** Loading, failed (asked again on `retry`), or refused by the source on its own ("window-refused"). */
+      readonly state: "loading" | "failed" | "refused";
       readonly level: number;
       readonly setIndex: number;
       readonly setSize: number;
@@ -144,8 +145,20 @@ export interface RemoteGridStatus {
    * `retry` or a new query.
    */
   readonly error: Error | null;
+  /**
+   * The source's latest refusal of a window on its own ("window-refused")
+   * among the rows held, whose message says why; null without one. Its rows
+   * are asked for again as they come back into view, not on `retry`.
+   */
+  readonly refused: Error | null;
   /** Rows of the query (groups of its first level), or null while the source has not said. */
   readonly total: number | null;
+  /**
+   * About how many, while `total` is null and the source's latest answer
+   * estimates it (`RowsWindow.estimate`); null otherwise. The grid is as
+   * long as the estimate, or as what it has read and a block more.
+   */
+  readonly estimate: number | null;
   /** Blocks held, and their bytes. */
   readonly blocks: number;
   readonly bytes: number;

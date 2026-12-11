@@ -240,8 +240,12 @@ interface Row {
  * (dom/grid-remote.ts).
  */
 export interface GridExtras {
-  /** The keyboard instructions, in place of the plain grid's. */
+  /** What kind of grid it is, as `messages.instructions` is told ("grid" by default). */
+  readonly kind?: "pivot" | "remote" | "remote pivot";
+  /** The keyboard instructions in English, in place of the plain grid's. */
   instructions?(grouped: boolean): string;
+  /** A sentence before the instructions in the grid's description (a remote list's estimated length); null for none. */
+  summary?(): string | null;
   /** The rows there are for assistive technology, null when unknown; the model's row count by default. */
   rowCount?(): number | null;
   /** Marks a mounted row as it is drawn. */
@@ -776,10 +780,14 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     const grouped = this.model.grouped;
     setAttribute(scroller, "role", grid ? (grouped ? "treegrid" : "grid") : "group");
     const extras = this.#extras;
+    const copy = this.#copy !== null;
+    const summary = extras.summary?.();
     const instructions =
-      (extras.instructions?.(grouped) ??
-        (grouped ? INSTRUCTIONS + GROUP_INSTRUCTIONS : INSTRUCTIONS)) +
-      (this.#copy ? COPY_INSTRUCTIONS : "");
+      (summary ? `${summary} ` : "") +
+      (this.model.messages.instructions?.({ kind: extras.kind ?? "grid", grouped, copy }) ??
+        (extras.instructions?.(grouped) ??
+          (grouped ? INSTRUCTIONS + GROUP_INSTRUCTIONS : INSTRUCTIONS)) +
+          (copy ? COPY_INSTRUCTIONS : ""));
     if (this.#description.textContent !== instructions)
       this.#description.textContent = instructions;
     // Rows and row groups belong in a grid. Their elements stay laid out, so
@@ -1210,7 +1218,6 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
         const check = document.createElement("span");
         check.className = "hg-check";
         check.setAttribute("role", "checkbox");
-        check.setAttribute("aria-label", "Select");
         if (toggles) element.append(toggle);
         element.append(check);
         controls = { element, check };
@@ -1221,6 +1228,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
         "aria-checked",
         selected === "all" ? "true" : selected === "some" ? "mixed" : "false",
       );
+      setAttribute(controls.check, "aria-label", this.model.messages.select ?? "Select");
       if (!shown) cell.element.insertBefore(controls.element, cell.text);
     } else if (shown) {
       cell.controls!.element.remove();
@@ -1791,8 +1799,12 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     const name = this.model.textAt(rowIndex, 0);
     return (changed) => {
       const expanded = this.model.isExpanded(group.key);
+      const { groupExpanded, groupCollapsed } = this.model.messages;
       if (!changed || expanded !== group.expanded)
-        this.#say(`${name} ${expanded ? "expanded" : "collapsed"}`);
+        this.#say(
+          (expanded ? groupExpanded : groupCollapsed)?.(name) ??
+            `${name} ${expanded ? "expanded" : "collapsed"}`,
+        );
     };
   }
 
@@ -1809,24 +1821,29 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       const column = model.columns.find((column) => column.field === field);
       return column ? model.columnTitle(column.id ?? field) : field;
     };
-    const keys = model.sort;
+    const keys = model.sort.map(({ field, order = "ascending" }) => ({
+      column: title(field),
+      order,
+    }));
     this.#say(
-      keys.length === 0
-        ? "Not sorted"
-        : `Sorted by ${keys.map(({ field, order }) => `${title(field)}, ${order ?? "ascending"}`).join(", then ")}`,
+      model.messages.sorted?.(keys) ??
+        (keys.length === 0
+          ? "Not sorted"
+          : `Sorted by ${keys.map(({ column, order }) => `${column}, ${order}`).join(", then ")}`),
     );
   }
 
   #announceSelection() {
     const count = this.model.selectedCount;
     this.#say(
-      count === null
-        ? "Matching rows selected"
-        : count === 0
-          ? "No rows selected"
-          : count === 1
-            ? "1 row selected"
-            : `${count} rows selected`,
+      this.model.messages.selected?.(count) ??
+        (count === null
+          ? "Matching rows selected"
+          : count === 0
+            ? "No rows selected"
+            : count === 1
+              ? "1 row selected"
+              : `${count} rows selected`),
     );
   }
 

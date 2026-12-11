@@ -71,10 +71,7 @@ export function readLocal(
   let header = 0;
   return {
     total: length,
-    totals:
-      totals && state.totals
-        ? totalsCells(state.totals, columns, raw, state.settings.totalsLabel)
-        : null,
+    totals: totals && state.totals ? totalsCells(state.totals, columns, raw, state.settings) : null,
     next(cells, plain) {
       if (row >= length) return false;
       if (grouped) {

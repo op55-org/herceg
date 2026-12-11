@@ -15,7 +15,12 @@ import {
 } from "../../src/grid/conformance.ts";
 import { type MemorySource, memorySource } from "../../src/grid/memory.ts";
 import type { PivotWindow } from "../../src/grid/pivot-source.ts";
-import type { GridSchema } from "../../src/grid/query.ts";
+import {
+  aggregateAs,
+  aggregateKind,
+  type GridAggregate,
+  type GridSchema,
+} from "../../src/grid/query.ts";
 import type { GridSource, RowsRequest, RowsWindow } from "../../src/grid/source.ts";
 
 function number(value: FixtureValue): number {
@@ -405,6 +410,105 @@ describe("grid source conformance", () => {
         /where the snapshot had/.test(problem),
       ),
     ).toBe(true);
+  });
+
+  it("takes a source's exact digits, and catches digits that break a rule", async () => {
+    /** The digits of `value` a source would give: none for missing, a decimal past the doubles for infinities. */
+    const exact = (value: number): string | null =>
+      Number.isNaN(value)
+        ? null
+        : Number.isFinite(value)
+          ? value.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 })
+          : `${value < 0 ? "-" : ""}1${"0".repeat(400)}`;
+    /** Digits of each number column `numbers` says of, spoiled at the first value by `spoil`. */
+    const digitsOf = (
+      columns: Readonly<Record<string, unknown>>,
+      numbers: (name: string) => boolean,
+      spoil?: (digits: (string | null)[], values: Float64Array) => void,
+    ) => {
+      const digits: Record<string, (string | null)[]> = {};
+      for (const [name, column] of Object.entries(columns)) {
+        if (!(column instanceof Float64Array) || !numbers(name)) continue;
+        digits[name] = Array.from(column, exact);
+        if (column.length > 0) spoil?.(digits[name], column);
+      }
+      return digits;
+    };
+    // The reference source, its rows, groups' aggregates, and totals carrying digits.
+    const giving = (spoil?: (digits: (string | null)[], values: Float64Array) => void) => ({
+      ...memory,
+      async install(fixture: Parameters<ConformanceDriver["install"]>[0]) {
+        const source = (await memory.install(fixture)) as MemorySource;
+        const { fields } = source.schema;
+        const counted = (aggregates: readonly GridAggregate[]) => {
+          const numbers = new Set(
+            aggregates
+              .filter((aggregate) => aggregateKind(aggregate, source.schema) === "number")
+              .map(aggregateAs),
+          );
+          return (name: string) => numbers.has(name);
+        };
+        const wrapper: GridSource = {
+          schema: source.schema,
+          rows: async (request, signal) => {
+            const window = await source.rows(request, signal);
+            const numbers =
+              window.kind === "rows"
+                ? (name: string) => fields[name] === "number"
+                : counted(request.query.group?.aggregate ?? []);
+            return { ...window, digits: digitsOf(window.columns, numbers, spoil) };
+          },
+          totals: async (request, signal) => {
+            const answer = await source.totals(request, signal);
+            const numbers = counted(request.aggregate);
+            return { ...answer, digits: digitsOf(answer.columns, numbers, spoil) };
+          },
+        };
+        tables.set(wrapper, tables.get(source)!);
+        return wrapper;
+      },
+      remove: () => {},
+    });
+    const passing = await checkGridSource(giving());
+    expect(passing.failures).toEqual([]);
+    expect(passing.checked).toBeGreaterThan(0);
+    // Each rule broken: digits for some values only, no plain decimal, digits
+    // where the value is missing (or none where it is not), and digits whose
+    // nearest double is another.
+    const broken: [string, (digits: (string | null)[], values: Float64Array) => void, RegExp][] = [
+      ["some", (digits) => digits.pop(), /digits of "\w+" for \d+ values/],
+      [
+        "exponent",
+        (digits, values) => {
+          const at = values.findIndex((value) => Number.isFinite(value));
+          if (at >= 0) digits[at] = values[at]!.toExponential();
+        },
+        /no plain decimal/,
+      ],
+      [
+        "missing",
+        (digits, values) => {
+          digits[0] = Number.isNaN(values[0]!) ? "0" : null;
+        },
+        /where the value is missing|though the column has digits/,
+      ],
+      [
+        "another",
+        (digits, values) => {
+          const at = values.findIndex((value) => Number.isFinite(value));
+          if (at >= 0) digits[at] = exact(values[at]! + 1);
+        },
+        /whose nearest double it is not/,
+      ],
+    ];
+    for (const [rule, spoil, problem] of broken) {
+      const report = await checkGridSource(giving(spoil));
+      expect(report.failures.length, rule).toBeGreaterThan(0);
+      expect(
+        report.failures.some((failure) => problem.test(failure.problem)),
+        rule,
+      ).toBe(true);
+    }
   });
 
   it("checks totals where a source answers them, and skips them where it does not", async () => {

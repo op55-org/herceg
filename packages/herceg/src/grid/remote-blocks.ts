@@ -3,6 +3,7 @@
 // limits as options, the wait for a jump's scrolling to settle, the blocks
 // a view wants, and how a source's failure reads.
 
+import type { GridMessages } from "./messages.ts";
 import { GridSourceError } from "./source.ts";
 
 /** What a request dropped before it asked the source fails with; its handlers find it no longer wanted. */
@@ -11,9 +12,51 @@ export const DROPPED = new Error("Dropped before it was asked");
 export const JUMP = 2;
 /** Rows the DOM grid mounts past the view on each side. */
 export const MOUNTED = 10;
-/** The first cell's text of a row loading, and of one that failed. */
-export const LOADING = "Loading…";
-export const FAILED = "Couldn't load rows";
+
+/** What a row not loaded shows: its block's state, or failed where rows of an expired snapshot will not load. */
+export function placeholderState(
+  block: { readonly state: string } | undefined,
+  expired: boolean,
+): "loading" | "failed" | "refused" {
+  if (!block) return expired ? "failed" : "loading";
+  return block.state === "failed" || block.state === "refused" ? block.state : "loading";
+}
+
+/** The first cell's text of a row loading, of one that failed, and of one the source refused on its own. */
+export function placeholderText(
+  state: "loading" | "failed" | "refused",
+  words: GridMessages,
+): string {
+  return state === "loading"
+    ? (words.loading ?? "Loading…")
+    : state === "failed"
+      ? (words.rowsFailed ?? "Couldn't load rows")
+      : (words.notLoaded ?? "Not loaded");
+}
+
+/**
+ * Refused blocks (`Refusable`) whose rows the grid renders again after
+ * they left (`rendered(index)` says which it renders) are dropped, so the
+ * plan asks for them again; the others not rendered are marked away. A
+ * refusal is not asked again while it stays in view: a source refuses a
+ * window by how far it lies from what it has read, and serves it once the
+ * rows before it are read. Whether any was dropped.
+ */
+export function refusedReturning<B extends { state: string; refusal: unknown; away: boolean }>(
+  blocks: Map<number, B>,
+  rendered: (index: number) => boolean,
+): boolean {
+  let dropped = false;
+  for (const [index, block] of blocks) {
+    if (block.state !== "refused") continue;
+    if (!rendered(index)) block.away = true;
+    else if (block.away) {
+      blocks.delete(index);
+      dropped = true;
+    }
+  }
+  return dropped;
+}
 
 /** How a remote grid loads blocks, as its options give it. */
 export interface BlockOptions {

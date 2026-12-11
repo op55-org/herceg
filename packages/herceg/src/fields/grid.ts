@@ -45,6 +45,8 @@ export interface ColumnDisplay {
   /** The field's bounds, where its display gives them. */
   readonly min: number | undefined;
   readonly max: number | undefined;
+  /** The format its values are written in, where one is given (`DisplayedField.written`). */
+  readonly written: FormatSpec | undefined;
   /**
    * Row `row`'s link of `table`, its text written as cells write values
    * (see `DisplayedField.link`), which text cells draw; undefined where the
@@ -80,12 +82,16 @@ export function columnDisplay<S extends Schema>(
     locale,
     timeZone,
     defaultFormat = FULL_TIME,
-  }: Pick<DisplaySettings, "locale" | "timeZone" | "defaultFormat">,
+    messages,
+  }: Pick<DisplaySettings, "locale" | "timeZone" | "defaultFormat"> & {
+    /** The grid's words for a missing key and several values, where the field gives none. */
+    readonly messages?: { readonly missing?: string; readonly several?: string } | undefined;
+  },
 ): ColumnDisplay {
   const of = { field, kind, table, reads } as { field: string; kind: DisplayedKind };
   const settings = { locale, timeZone, format, defaultFormat };
-  const shown = fields.displayOf(of, { ...settings, missing: "" });
-  const key = fields.displayOf(of, { ...settings, missing: "(missing)" }).text;
+  const shown = fields.displayOf(of, { ...settings, missing: "", several: messages?.several });
+  const key = fields.displayOf(of, { ...settings, missing: messages?.missing ?? "(missing)" }).text;
   const { text } = shown;
   // Each dictionary's entries shown so far, as written, by code: codes keep
   // their entries while the dictionary only grows at its end.
@@ -100,6 +106,7 @@ export function columnDisplay<S extends Schema>(
     color: shown.color as ColumnDisplay["color"],
     min: shown.min,
     max: shown.max,
+    written: shown.written,
     link: hasLink(shown) ? (shown.link as ColumnDisplay["link"]) : undefined,
     reads: shown.linkFields.filter((name) => name !== field),
     text: (table, position) => {

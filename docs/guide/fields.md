@@ -665,8 +665,8 @@ compiled.displayOf({ table: requests, field: "latency" }).text(66_000); // "1m 6
   merged. `settings` gives the `locale`, the `timeZone` times are written
   in ("local" by default), a surface's own `format`, which replaces the
   field's while its mappings and missing text still apply, and the
-  surface's own `missing` text, for fields whose displays give none ("–"
-  by default).
+  surface's own `missing` text and `several` text, for fields whose
+  displays give none ("–" and "Several values" by default).
 - A display's `text(value)` writes a value, `several` is its text of
   several values, and `color(value)` gives its
   display color (undefined for none); `link(table, row)` gives a row's

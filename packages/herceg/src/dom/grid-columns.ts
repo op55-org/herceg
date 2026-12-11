@@ -232,13 +232,18 @@ export class ColumnControls<S extends Schema> {
     const { model } = this.#host;
     if (model.columnIndex(id) < 0) return;
     // The menu offering it may be older than the grid's width.
+    const column = this.#titleOf(id);
+    const words = model.messages;
     if (side && !model.canPin(id)) {
-      this.#host.say(`The grid is too narrow to pin ${this.#titleOf(id)}`);
+      this.#host.say(words.tooNarrowToPin?.(column) ?? `The grid is too narrow to pin ${column}`);
       return;
     }
     model.pinColumn(id, side);
     model.focusCell(-1, id);
-    this.#host.say(`${this.#titleOf(id)} ${side ? `pinned to the ${side}` : "unpinned"}`);
+    this.#host.say(
+      words.columnPinned?.({ column, side }) ??
+        `${column} ${side ? `pinned to the ${side}` : "unpinned"}`,
+    );
   }
 
   /** Shows or hides a column; the last one shown stays. */
@@ -246,7 +251,11 @@ export class ColumnControls<S extends Schema> {
     const { model } = this.#host;
     if (!this.#has(id) || (!visible && model.columnLayout.length <= 1)) return;
     model.setColumnVisible(id, visible);
-    this.#host.say(`${this.#titleOf(id)} ${visible ? "shown" : "hidden"}`);
+    const column = this.#titleOf(id);
+    this.#host.say(
+      model.messages.columnShown?.({ column, shown: visible }) ??
+        `${column} ${visible ? "shown" : "hidden"}`,
+    );
   }
 
   /** The shown columns of the region `id` is pinned to (or of the unpinned ones), in order. */
@@ -273,14 +282,24 @@ export class ColumnControls<S extends Schema> {
 
   #sayPlace(id: string) {
     const { model } = this.#host;
-    const place = `column ${model.columnIndex(id) + 1} of ${model.columnLayout.length}`;
-    this.#host.say(`${this.#titleOf(id)}, ${place}`);
+    const column = this.#titleOf(id);
+    const index = model.columnIndex(id) + 1;
+    const count = model.columnLayout.length;
+    this.#host.say(
+      model.messages.columnPlace?.({ column, index, count }) ??
+        `${column}, column ${index} of ${count}`,
+    );
   }
 
   #sayWidth(id: string) {
     const { model } = this.#host;
-    const column = model.columnLayout[model.columnIndex(id)];
-    if (column) this.#host.say(`${column.title}, ${Math.round(column.width)} pixels wide`);
+    const placed = model.columnLayout[model.columnIndex(id)];
+    if (!placed) return;
+    const column = placed.title;
+    const width = Math.round(placed.width);
+    this.#host.say(
+      model.messages.columnWidth?.({ column, width }) ?? `${column}, ${width} pixels wide`,
+    );
   }
 
   // The menu
@@ -300,7 +319,7 @@ export class ColumnControls<S extends Schema> {
     if (!header) return;
     const menu = new ColumnMenu(
       root.ownerDocument,
-      `${this.#titleOf(id)} column`,
+      this.#menuLabel(id),
       this.#menuGroups(id),
       (refocus) => {
         if (this.#menu?.menu === menu) this.#menu = null;
@@ -327,10 +346,17 @@ export class ColumnControls<S extends Schema> {
     return { columns: model.columns, layout: model.columnLayout, width: model.viewportWidth };
   }
 
-  /** Writes the open menu's items for the layout as it is now. */
+  /** The accessible name of the menu of the column `id`. */
+  #menuLabel(id: string): string {
+    const column = this.#titleOf(id);
+    return this.#host.model.messages.columnMenu?.(column) ?? `${column} column`;
+  }
+
+  /** Writes the open menu's items, and its name, for the layout as it is now. */
   #refreshMenu() {
     const open = this.#menu;
     if (!open) return;
+    open.menu.element.setAttribute("aria-label", this.#menuLabel(open.id));
     open.seen = this.#seen();
     open.menu.update(this.#menuGroups(open.id));
   }
@@ -348,32 +374,34 @@ export class ColumnControls<S extends Schema> {
       command();
       this.#host.render(true);
     };
+    const words = model.messages;
+    const keyed = (keys: string) => ({ keys, shortcut: words.shortcut?.(keys.split("+")) });
     const actions: MenuItem[] = [
       {
         key: "move-left",
-        label: "Move left",
-        keys: "Shift+ArrowLeft",
+        label: words.moveLeft ?? "Move left",
+        ...keyed("Shift+ArrowLeft"),
         disabled: at <= 0,
         run: act(() => this.#moveBy(id, -1)),
       },
       {
         key: "move-right",
-        label: "Move right",
-        keys: "Shift+ArrowRight",
+        label: words.moveRight ?? "Move right",
+        ...keyed("Shift+ArrowRight"),
         disabled: at === region.length - 1,
         run: act(() => this.#moveBy(id, 1)),
       },
       {
         key: "narrower",
-        label: "Narrower",
-        keys: "Alt+ArrowLeft",
+        label: words.narrower ?? "Narrower",
+        ...keyed("Alt+ArrowLeft"),
         disabled: width <= MIN_COLUMN_WIDTH,
         run: act(() => this.#resizeBy(id, -RESIZE_STEP)),
       },
       {
         key: "wider",
-        label: "Wider",
-        keys: "Alt+ArrowRight",
+        label: words.wider ?? "Wider",
+        ...keyed("Alt+ArrowRight"),
         run: act(() => this.#resizeBy(id, RESIZE_STEP)),
       },
     ];
@@ -381,16 +409,20 @@ export class ColumnControls<S extends Schema> {
       if (column.pin !== side)
         actions.push({
           key: `pin-${side}`,
-          label: `Pin to the ${side}`,
+          label: (side === "left" ? words.pinLeft : words.pinRight) ?? `Pin to the ${side}`,
           // A pin the grid is too narrow to hold would not keep the column in view.
           disabled: !model.canPin(id),
           run: act(() => this.#pin(id, side)),
         });
     if (column.pin)
-      actions.push({ key: "unpin", label: "Unpin", run: act(() => this.#pin(id, null)) });
+      actions.push({
+        key: "unpin",
+        label: words.unpin ?? "Unpin",
+        run: act(() => this.#pin(id, null)),
+      });
     actions.push({
       key: "hide",
-      label: "Hide column",
+      label: words.hideColumn ?? "Hide column",
       disabled: shown <= 1,
       run: act(() => this.#setVisible(id, false)),
     });
@@ -412,7 +444,7 @@ export class ColumnControls<S extends Schema> {
         },
       }),
     );
-    return [{ items: actions }, { title: "Columns", items: choices }];
+    return [{ items: actions }, { title: words.columns ?? "Columns", items: choices }];
   }
 
   #onContextMenu = (event: MouseEvent) => {

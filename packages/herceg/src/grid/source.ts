@@ -17,11 +17,13 @@ import { groupLevels, holdsKey, keyCondition } from "./group-keys.ts";
 import type { PivotRequest, PivotWindow } from "./pivot-source.ts";
 import {
   aggregateAs,
+  aggregateKind,
   type GridAggregate,
   type GridCalendar,
   type GridGroupBy,
   type GridRecordQuery,
   type GridSchema,
+  groupField,
   type RowKey,
 } from "./query.ts";
 
@@ -79,6 +81,17 @@ export type WindowColumn =
   | Float64Array
   | { readonly codes: Int32Array; readonly dictionary: readonly string[] };
 
+/**
+ * Exact decimal digits of number columns, by field (or aggregate's `as`),
+ * beside their doubles: a value's digits as a plain decimal (an optional
+ * `-`, digits, and optionally `.` and digits), null where the value is
+ * missing. A column has digits for every value or none, and each value is
+ * its digits' nearest double. The grid writes the digits and compares the
+ * doubles.
+ * @experimental
+ */
+export type ColumnDigits = Readonly<Record<string, readonly (string | null)[]>>;
+
 interface WindowBase extends RowAddress {
   readonly revision: number;
   readonly snapshot: string;
@@ -89,7 +102,14 @@ interface WindowBase extends RowAddress {
    * has no rows); within a snapshot the total never changes.
    */
   readonly total: number | null;
+  /**
+   * About how many rows (or groups) the parent has, beside a null `total`:
+   * a whole number, 0 or more, which may differ from window to window.
+   */
+  readonly estimate?: number | undefined;
   readonly columns: Readonly<Record<string, WindowColumn>>;
+  /** Exact digits of number columns; not of a groups window's grouping fields. */
+  readonly digits?: ColumnDigits | undefined;
 }
 
 /**
@@ -150,6 +170,8 @@ export interface TotalsAnswer {
   readonly revision: number;
   readonly snapshot: string;
   readonly columns: Readonly<Record<string, Float64Array>>;
+  /** Exact digits of number aggregates, as windows carry them. */
+  readonly digits?: ColumnDigits | undefined;
 }
 
 /**
@@ -173,13 +195,21 @@ export interface GridSource<S extends Schema = Schema> {
   release?(snapshot: string): void;
 }
 
-/** @experimental */
+/**
+ * Why a source refused: the query (`invalid-query`, `unsupported-query`,
+ * `schema-changed`), its snapshot, for now (`unavailable`), or one window
+ * of an answerable query (`window-refused`, whose message the grid shows
+ * as it is, and which it asks for again once its rows have left the view
+ * and come back, or the query changes).
+ * @experimental
+ */
 export type GridSourceErrorCode =
   | "invalid-query"
   | "unsupported-query"
   | "schema-changed"
   | "snapshot-expired"
   | "unavailable"
+  | "window-refused"
   | "invalid-response";
 
 /**
@@ -249,13 +279,22 @@ export function groupCondition(
   return tests.length === 1 ? tests[0]! : ["and", ...tests];
 }
 
-/** A window's columns as expressions, cell readers, and links read them. */
-export type WindowRows = Fields & LinkRows;
+/**
+ * A window's columns as expressions, cell readers, and links read them,
+ * and a number column's exact digits where it has them.
+ */
+export type WindowRows = Fields &
+  LinkRows & { digits(name: string): readonly (string | null)[] | undefined };
 
-/** A window's columns as expressions, cell readers, and links read them, by the schema's kinds. */
+/**
+ * A window's columns as expressions, cell readers, and links read them, by
+ * the schema's kinds. Links read a number's digits where it has them, so
+ * that a URL holds the number the source has.
+ */
 export function windowFields(
   kinds: Readonly<Record<string, string>>,
   columns: Readonly<Record<string, WindowColumn>>,
+  digits?: ColumnDigits,
 ): WindowRows {
   const names = Object.keys(columns);
   const column = (name: string) => {
@@ -263,13 +302,18 @@ export function windowFields(
     if (!values) throw new Error(`The answer has no field "${name}"`);
     return values;
   };
+  const exact = (name: string) =>
+    digits && Object.hasOwn(digits, name) ? digits[name] : undefined;
   return {
     fields: () => names,
     has: (name) => Object.hasOwn(columns, name),
     kind: (name) => (kinds[name] ?? "number") as "number" | "time" | "category",
     numbers: (name) => column(name) as Float64Array,
     categories: (name) => column(name) as { codes: Int32Array; dictionary: readonly string[] },
+    digits: exact,
     value(name, row) {
+      const given = exact(name);
+      if (given) return given[row] ?? null;
       const values = column(name);
       if (values instanceof Float64Array) {
         const value = values[row]!;
@@ -324,6 +368,12 @@ export function checkWindow(
   if (total === null && length < request.limit) fail("is the last but has no total");
   if (!past && total !== null && length < request.limit && total !== request.offset + length)
     fail("is the last but its total says more");
+  const { estimate } = answer;
+  if (estimate !== undefined) {
+    if (total !== null)
+      fail(`has an estimate beside its total; an estimate stands in for a total not known`);
+    if (!(Number.isSafeInteger(estimate) && estimate >= 0)) fail(`has an estimate of ${estimate}`);
+  }
   let columns = answer.columns;
   for (const [field, fieldKind] of Object.entries(kinds)) {
     const column = answer.columns?.[field];
@@ -347,7 +397,21 @@ export function checkWindow(
       if (finite !== column) columns = { ...columns, [field]: finite };
     }
   }
-  const checked = columns === answer.columns ? answer : ({ ...answer, columns } as RowsWindow);
+  // Digits of number fields, not of the keys groups are found by (paths carry doubles).
+  const keyed =
+    kind === "groups"
+      ? (request.query.group?.by.slice(0, request.parent.length + 1).map(groupField) ?? [])
+      : [];
+  const digits = checkedDigits(answer.digits, columns, request.offset, fail, (field) =>
+    kinds[field] === "number" && !keyed.includes(field)
+      ? true
+      : Object.hasOwn(kinds, field) &&
+        `of "${field}", which ${keyed.includes(field) ? "keys the groups" : `is a ${kinds[field]} field`}; digits are of number fields`,
+  );
+  const checked =
+    columns === answer.columns && digits === answer.digits
+      ? answer
+      : ({ ...answer, columns, digits } as RowsWindow);
   if (answer.kind === "groups") {
     for (const counts of [answer.rowCounts, answer.childCounts]) {
       if (!(counts instanceof Float64Array) || counts.length !== length) fail("lacks group counts");
@@ -393,7 +457,7 @@ export function checkWindow(
 export function checkTotals(
   answer: TotalsAnswer,
   request: TotalsRequest,
-  { infinities = true }: { infinities?: boolean | undefined } = {},
+  schema: Pick<GridSchema, "fields" | "aggregates" | "infinities">,
 ): TotalsAnswer {
   const fail = (problem: string) => {
     throw new GridSourceError("invalid-response", `The totals answer ${problem}`);
@@ -402,14 +466,88 @@ export function checkTotals(
   if (answer.revision !== request.revision) fail("answers another query");
   if (answer.snapshot !== request.snapshot) fail("comes from another snapshot");
   let columns = answer.columns;
+  const kinds: Record<string, string> = Object.create(null);
   for (const aggregate of request.aggregate) {
     const as = aggregateAs(aggregate);
     const column = answer.columns?.[as];
     if (!(column instanceof Float64Array && column.length === 1)) fail(`lacks "${as}"`);
-    const finite = infinities ? column! : finiteColumn(column!);
+    const finite = schema.infinities !== false ? column! : finiteColumn(column!);
     if (finite !== column) columns = { ...columns, [as]: finite };
+    kinds[as] = aggregateKind(aggregate, schema as GridSchema);
   }
-  return columns === answer.columns ? answer : { ...answer, columns };
+  const digits = checkedDigits(answer.digits, columns, 0, fail, (as) =>
+    kinds[as] === "number"
+      ? true
+      : Object.hasOwn(kinds, as) && `of "${as}", a time; digits are of number aggregates`,
+  );
+  return columns === answer.columns && digits === answer.digits
+    ? answer
+    : { ...answer, columns, digits };
+}
+
+const DECIMAL = /^-?\d+(?:\.\d+)?$/;
+
+/**
+ * What is wrong with `digits` as the exact digits of `value`, or null
+ * where nothing is: they are a plain decimal whose nearest double is the
+ * value, or null where it is missing. Says it as what the answer has and
+ * why, for a message to put where they are between.
+ */
+export function digitsProblem(digits: unknown, value: number): [what: string, why: string] | null {
+  if (Number.isNaN(value))
+    return digits === null
+      ? null
+      : [`digits ${JSON.stringify(digits)}`, ", where the value is missing"];
+  if (typeof digits !== "string")
+    return digits == null
+      ? [`no digits for ${value}`, ", though the column has digits"]
+      : ["digits that are no string", ""];
+  if (!DECIMAL.test(digits))
+    return [
+      `digits "${digits}"`,
+      ', which are no plain decimal (an optional "-", digits, and optionally "." and digits)',
+    ];
+  return Number(digits) === value
+    ? null
+    : [`digits "${digits}" for ${value}`, ", whose nearest double it is not"];
+}
+
+/**
+ * An answer's digits as the grid reads them, checked against its columns
+ * as it reads them (`columns`, after infinities): only of fields `allowed`
+ * says `true` of (those it says `false` of were not asked for, and are
+ * dropped). Throws through `fail` otherwise, naming the column and row
+ * (rows counted from `first`).
+ */
+function checkedDigits(
+  digits: ColumnDigits | undefined,
+  columns: Readonly<Record<string, WindowColumn>>,
+  first: number,
+  fail: (problem: string) => never,
+  allowed: (field: string) => boolean | string,
+): ColumnDigits | undefined {
+  if (digits === undefined) return digits;
+  if (typeof digits !== "object" || digits === null || Array.isArray(digits))
+    fail("has digits that are not an object of columns");
+  let kept: Record<string, readonly (string | null)[]> | undefined;
+  for (const field of Object.keys(digits)) {
+    const fit = allowed(field);
+    if (typeof fit === "string") fail(`has digits ${fit}`);
+    if (fit === false) continue;
+    const column = digits[field] as unknown;
+    const values = columns[field] as Float64Array;
+    if (!Array.isArray(column) || column.length !== values.length)
+      fail(
+        `has ${Array.isArray(column) ? column.length : "no"} digits of "${field}" for ${values.length} values`,
+      );
+    for (let row = 0; row < values.length; row++) {
+      const problem = digitsProblem((column as unknown[])[row], values[row]!);
+      if (problem) fail(`has ${problem[0]} in "${field}" at row ${first + row}${problem[1]}`);
+    }
+    kept ??= Object.create(null) as Record<string, readonly (string | null)[]>;
+    kept[field] = column as readonly (string | null)[];
+  }
+  return kept;
 }
 
 /** A column with values that are not finite read as missing: itself where it has none, else a copy. */

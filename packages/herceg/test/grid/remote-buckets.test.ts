@@ -429,6 +429,38 @@ describe("remote grids grouped by buckets", () => {
     });
     await settle();
     expect(m.textAt(0, 0)).toBe("Dec 31, 2024, 19:00 (1)");
+    // A week in the grid's words, around its first day.
+    const weeks = grid({
+      query: { group: { by: [{ field: "placed", unit: "week" }], aggregate: SUMS } } as never,
+      messages: { week: (start: string) => `Woche ab ${start}` },
+    });
+    await settle();
+    expect(header(weeks, 2)).toEqual(["Woche ab Dec 30, 2024 (1)", "Woche ab Jan 20, 2025 (1)"]);
+    // A week the field's display maps is written as the mapping says.
+    const mapped = grid({
+      query: { group: { by: [{ field: "placed", unit: "week" }], aggregate: SUMS } } as never,
+      fields: compileFields({
+        placed: { mappings: [{ value: Date.UTC(2024, 11, 30), text: "Holiday week" }] },
+      }),
+      messages: { week: (start: string) => `Woche ab ${start}` },
+    });
+    await settle();
+    expect(header(mapped, 2)).toEqual(["Holiday week (1)", "Woche ab Jan 20, 2025 (1)"]);
+    // Even where the mapping's text is the start's own; a mapping of color alone writes none.
+    const same = grid({
+      query: { group: { by: [{ field: "placed", unit: "week" }], aggregate: SUMS } } as never,
+      fields: compileFields({
+        placed: {
+          mappings: [
+            { value: Date.UTC(2024, 11, 30), text: "Dec 30, 2024" },
+            { value: Date.UTC(2025, 0, 20), color: "#c00" },
+          ],
+        },
+      }),
+      messages: { week: (start: string) => `Woche ab ${start}` },
+    });
+    await settle();
+    expect(header(same, 2)).toEqual(["Dec 30, 2024 (1)", "Woche ab Jan 20, 2025 (1)"]);
   });
 
   it("write bins as [lo, hi) and missing keys as the field's display says", async () => {

@@ -9,6 +9,8 @@ export interface MenuItem {
   readonly label: string;
   /** Keys doing the same on the column's header, as `aria-keyshortcuts` names them. */
   readonly keys?: string;
+  /** The keys as the item shows them, where the grid's messages write them; arrows for arrow keys otherwise. */
+  readonly shortcut?: string | undefined;
   readonly disabled?: boolean;
   /** Whether a check item is checked; actions have none. Check items keep the menu open. */
   readonly checked?: boolean;
@@ -153,10 +155,12 @@ export class ColumnMenu {
       const keys = document.createElement("span");
       keys.className = "hg-keys";
       keys.setAttribute("aria-hidden", "true");
-      keys.textContent = item.keys
-        .split("+")
-        .map((key) => KEY_NAMES[key] ?? key)
-        .join("+");
+      keys.textContent =
+        item.shortcut ??
+        item.keys
+          .split("+")
+          .map((key) => KEY_NAMES[key] ?? key)
+          .join("+");
       element.append(keys);
     }
     return element;
