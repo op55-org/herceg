@@ -18,6 +18,7 @@ import {
   timeTickLabels,
   wholeFirst,
 } from "../format/format.ts";
+import { shareFormatter } from "../format/share.ts";
 import { fromWall, toWall } from "../format/zone.ts";
 import { aligned } from "../layout/place.ts";
 import {
@@ -122,6 +123,7 @@ export const GUIDE_KIT = {
   textPaint,
   formatNumber,
   numberFormatter,
+  shareFormatter,
   numberTickLabels,
   timeFormatter,
   timeTickLabels,

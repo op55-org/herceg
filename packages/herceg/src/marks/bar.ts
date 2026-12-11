@@ -5,6 +5,7 @@ import { labelHalo } from "../draw/label-halo.ts";
 import { labelsDrawing, textDrawing } from "../draw/labels.ts";
 import { ALL_SIDES, BOTTOM, LEFT, RIGHT, rectDrawing, sideMask, TOP } from "../draw/rect.ts";
 import { type Formatter, lazyFormat, numberFormatter } from "../format/format.ts";
+import { shareFormatter } from "../format/share.ts";
 import { drawnLabels, turnOf } from "../layout/drawn-labels.ts";
 import {
   centeredLines,
@@ -1734,7 +1735,9 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
           ? features?.of(this)?.format?.(options.format!, locale, "bar labels.format")
           : options.format &&
             numberFormatter(options.format as Intl.NumberFormatOptions, locale)) ??
-        ((value: number) => (Math.abs(value) >= 1 || value === 0 ? whole(value) : small(value)));
+        (this.#fill && options.field === undefined
+          ? shareFormatter(locale)
+          : (value: number) => (Math.abs(value) >= 1 || value === 0 ? whole(value) : small(value)));
       cached = { locale, features, format };
       this.#formatter = cached;
     }

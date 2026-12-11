@@ -364,7 +364,10 @@ points, lines' level of detail keeps fewer.
   rows left out included: where memory matters, a table of the stacked
   series' own takes less.
 - **Readings.** Tooltips and the keyboard read each series' own rows; fill
-  shows the share and the raw value. Bar labels show shares for fill.
+  shows the share and the raw value. Automatic bar value labels show
+  shares for fill; an area's label value is the share at its labeled edge
+  (the cumulative share on a stack). Value parts in label `content` follow
+  the same rule; `{ field }` still reads the source field.
   Automatic shares use at most one decimal, adding only enough to distinguish
   zero and the whole, up to three percent decimals. Tiny nonzero shares read
   `<0.001%` (negative ones `>-0.001%`); shares just short of the whole read

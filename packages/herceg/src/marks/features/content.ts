@@ -12,6 +12,7 @@ import type { MeasureText } from "../../layout/text.ts";
 import type { FeatureKit } from "../../model/features.ts";
 import type { LabelContent, LabelPart, PartStyle } from "../../spec/encoding.ts";
 import type { FormatSpec } from "../../spec/guides.ts";
+import type { AreaSpec } from "../../spec/spec.ts";
 import type { TextPaint } from "../../style/style.ts";
 import type { Frame, Mark } from "../mark.ts";
 import { type PartText, partText } from "./part-text.ts";
@@ -87,6 +88,9 @@ export function writeContent(
   valued?: Mark,
   display?: ShownField,
 ): ContentWriter {
+  const stack = (valued?.spec as AreaSpec | undefined)?.stack;
+  const shares = stack === "fill" || (typeof stack === "object" && stack.offset === "fill");
+  const percent = shares ? kit.shareFormatter(locale) : undefined;
   const format = (spec: FormatSpec | undefined, at: string, time: boolean): Formatter => {
     // Intl options write a date for times, in the chart's zone, else a number; other forms as they say.
     if (spec) return formatWriter(kit, spec, time, zone, locale, `${at}.format`);
@@ -140,8 +144,11 @@ export function writeContent(
         let write = writes.get(key);
         if (!write) {
           const own = part.format && format(part.format, at, !!time);
-          const fallback = format(undefined, at, !!time);
-          const shown = display ?? (valued && fields?.valueDisplay(valued, field));
+          const fallback = percent ?? format(undefined, at, !!time);
+          // Normalized values have different units from their source field.
+          const shown = shares
+            ? undefined
+            : (display ?? (valued && fields?.valueDisplay(valued, field)));
           write =
             (shown?.kind === (time ? "time" : "number")
               ? shown.writer(own, fallback, "")
