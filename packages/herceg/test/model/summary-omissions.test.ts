@@ -13,6 +13,9 @@ import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
+import { checkOmissionParity } from "../helpers/omission-parity.ts";
+
+checkOmissionParity();
 
 const size = { width: 400, height: 300 };
 

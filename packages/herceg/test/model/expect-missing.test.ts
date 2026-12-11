@@ -38,7 +38,10 @@ import { renderToSVG } from "../../src/render/static.ts";
 import type { FieldDisplaysSpec } from "../../src/spec/fields.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
+import { checkOmissionParity } from "../helpers/omission-parity.ts";
 import { drawnCases, fullSpec } from "../helpers/surfaces.ts";
+
+checkOmissionParity();
 
 const EXPECT = [{ match: "v", expectMissing: true }];
 

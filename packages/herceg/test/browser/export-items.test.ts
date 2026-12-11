@@ -21,7 +21,10 @@ import { treemap } from "../../src/marks/treemap.ts";
 import type { DrawnItem } from "../../src/render/items.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { contractTest } from "../helpers/contracts.ts";
+import { checkOmissionParity } from "../helpers/omission-parity.ts";
 import { frame, heard, host, mount, pointer } from "./interaction/helpers.ts";
+
+checkOmissionParity();
 
 const WIDTH = 420;
 const HEIGHT = 260;

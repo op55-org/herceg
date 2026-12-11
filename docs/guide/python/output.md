@@ -107,6 +107,10 @@ hg.save([latency, throughput], "report.pdf", page_size="A4")  # a list needs a .
   `.reports` an `hg.OmissionReport` per chart (per page in PDF) of what its
   marks left out ([What charts leave out](../data.md#what-charts-leave-out)).
   `hg.Chart(..., omission_caption=True)` writes the same under the plot.
+  `chart.omissions()` returns the same `hg.OmissionReport` without
+  drawing an export, as `to_svg(report=True)` reports it at any size: the
+  engine lays the chart out at its size with estimated text, as an export
+  does, needing no fonts.
 
 ```python
 exported = chart.to_svg(report=True)

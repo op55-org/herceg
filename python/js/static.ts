@@ -1,7 +1,8 @@
 // Static rendering inside an embedded JavaScript engine (no DOM): the Python
 // package calls `hercegStatic.svg(specJson, base64Buffers, ...)`, and `pdf`, which
-// returns the document as base64.
+// returns the document as base64, and `omissions`, which writes no output.
 
+import { omissions } from "herceg";
 import { type FontSource, type Fonts, prepareFonts } from "herceg/fonts";
 import { chartError } from "herceg/internal";
 import type { PdfExportOptions } from "herceg/pdf";
@@ -178,6 +179,16 @@ function exported(run: () => string): Exported {
           ...(prepared && { fonts: prepared }),
         }),
       );
+    });
+  },
+  /**
+   * What the spec's marks leave out (`omissions`), as JSON: the report an
+   * export returns with `report`, without drawing the export.
+   */
+  omissions(spec: string, buffers: string[]): Exported {
+    return exported(() => {
+      const { config } = loadSpec(JSON.parse(spec) as ChartSpec, buffers.map(decodeBase64));
+      return JSON.stringify(omissions(config));
     });
   },
   pdf(spec: string, buffers: string[] | string[][], options = "{}"): Exported {

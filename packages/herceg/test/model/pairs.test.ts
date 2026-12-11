@@ -24,7 +24,10 @@ import { staticCompilers } from "../../src/render/compilers.ts";
 import type { AreaGeometry, RectGeometry, Scene } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSelection } from "../../src/spec/state.ts";
+import { checkOmissionParity } from "../helpers/omission-parity.ts";
 import { withPicker } from "../helpers/picker.ts";
+
+checkOmissionParity();
 
 function build(config: ChartConfig, width = 480, height = 300) {
   const model = new ChartModel(

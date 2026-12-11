@@ -75,6 +75,18 @@ the model to a writer.
   candles merged into pixel columns, GPU point clouds, and more than 5,000
   targets are refused too. The titles code belongs to static export and
   adds nothing to mounted line charts.
+- `report: true` reads `model.omissions()` of the scene the export draws
+  (`reportOf`, `render/export-scene.ts`). `omissions(options)`
+  (`render/omissions.ts`) builds the same model and scene as static
+  export (`drawStatic`, without the omission caption, which only takes
+  room), at the options' size or 640 by 320 with estimated text, and
+  returns that report without writing SVG. Counts never depend on the
+  size (each mark counts while it reads its rows, and layouts place every
+  admitted item), so it equals the SVG's at every size. The omission
+  tests compare every report they read with it and with SVG at four sizes
+  (`test/helpers/omission-parity.ts`, and Python's `omission_parity`
+  fixture). Python's `Chart.omissions()` calls it through the embedded
+  engine (`hercegStatic.omissions`).
 - `report: "items"` lists what the written scene drew (`render/items.ts`),
   read from the drawn-mark records picking reads, never from the SVG:
   shapes' parts through `partReader` (bars, points, histograms' bins),

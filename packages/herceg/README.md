@@ -88,12 +88,15 @@ funnels, with the keyboard tooltip's text, up to 5,000 targets. `{ report: "item
 SVG, omission reports, listed items with their click keys, rows and boxes,
 and `unlisted`: marks it cannot list in each panel, with a reason such as
 `"crowded-bars"`. An empty `unlisted` means the account is complete.
+`omissions(options)` returns what the marks leave out before a chart
+mounts or exports, the report SVG export gives at any size, without
+writing the SVG.
 
 ## Entry points
 
 | Import | Gives |
 | --- | --- |
-| `herceg` | Tables, marks, `createChart`, `renderToSVG`, server snapshots and hydration, and the text measurers charts use (`measurer`, `estimateText`) |
+| `herceg` | Tables, marks, `createChart`, `renderToSVG`, `omissions`, server snapshots and hydration, and the text measurers charts use (`measurer`, `estimateText`) |
 | `herceg/layout` | Subplot layouts: columns, rows, grids, panels, insets; alignment groups of separate charts |
 | `herceg/fields` | Field displays for application code: `displayOf`, `compileFields` (one compilation charts and grids share), `fieldsOf`; charts and grids take `fields` without it |
 | `herceg/spec` | Charts from portable JSON specs: `loadSpec`, `validateSpec`, `chartFromSpec`, `specToSVG`, `specToPDF` |

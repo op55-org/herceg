@@ -29,7 +29,10 @@ import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG, type StaticOptions } from "../../src/render/static.ts";
 import type { ArcGeometry, PointGeometry, RectGeometry, Scene } from "../../src/scene/scene.ts";
 import { positionOf } from "../helpers/keyboard.ts";
+import { checkOmissionParity } from "../helpers/omission-parity.ts";
 import { panelSeries } from "../helpers/scales.ts";
+
+checkOmissionParity();
 
 const size = { width: 480, height: 300 };
 const desc = (svg: string) => svg.match(/<desc[^>]*>([\s\S]*?)<\/desc>/)?.[1] ?? "";

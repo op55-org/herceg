@@ -13,6 +13,9 @@ import { renderToSVG } from "../../src/render/static.ts";
 import type { ArcGeometry, RectGeometry } from "../../src/scene/scene.ts";
 
 import { arcPathArea } from "../helpers/arc-area.ts";
+import { checkOmissionParity } from "../helpers/omission-parity.ts";
+
+checkOmissionParity();
 
 const size = { width: 640, height: 360 };
 const leaves = (count: number, groups = count) =>

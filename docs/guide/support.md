@@ -109,8 +109,8 @@ the generated [capability matrix](../capabilities.md).
   line of parts, and `heading`, parts heading a tooltip of one point, are
   taken wherever fields are. [Tooltips](interaction.md#tooltips)
 - **Omissions counted.** Marks with ✓ count the rows and observations they
-  could not draw, which `getOmissions()`, exports' reports, the
-  description, and the omission caption say; the others report
+  could not draw, which `getOmissions()`, exports' reports,
+  `omissions(options)`, the description, and the omission caption say; the others report
   `unreported: true` instead, an empty list that promises nothing; rules,
   regions, and text of constants leave nothing out. Histograms do not count
   values outside bins given, nor maps what lies out of view. Bars drawn in columns

@@ -16,6 +16,9 @@ import pytest
 import herceg as hg
 from herceg._events import decode_selection, encode_selection
 
+# Every report is checked against `chart.omissions()` and other sizes (conftest.py).
+pytestmark = pytest.mark.usefixtures("omission_parity")
+
 SCHEMA = json.loads(
     (Path(__file__).parents[2] / "packages" / "herceg" / "spec.schema.json").read_text()
 )

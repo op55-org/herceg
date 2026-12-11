@@ -33,8 +33,11 @@ import {
 } from "../../src/scene/scene.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
 import { readKeys } from "../helpers/keyboard.ts";
+import { checkOmissionParity } from "../helpers/omission-parity.ts";
 import { pickKit } from "../helpers/picker.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
+
+checkOmissionParity();
 
 /** Black to white: a value's gray says where it lies along the ramp. */
 const GRAYS = ["#000000", "#ffffff"];

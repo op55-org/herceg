@@ -24,7 +24,10 @@ import { guidesOf } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ScaleScope } from "../../src/spec/spec.ts";
 import { positionOf, stopsOf } from "../helpers/keyboard.ts";
+import { checkOmissionParity } from "../helpers/omission-parity.ts";
 import { panelSeries } from "../helpers/scales.ts";
+
+checkOmissionParity();
 
 function build(config: ChartConfig, width = 600, height = 400) {
   const model = new ChartModel(

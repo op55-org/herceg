@@ -15,6 +15,7 @@ import { renderToPDF } from "../../src/pdf.ts";
 import { measurePdfText } from "../../src/render/pdf-fonts.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { contractTest } from "../helpers/contracts.ts";
+import { checkOmissionParity } from "../helpers/omission-parity.ts";
 import { expectDrawn, textBoxesIn } from "./drawn.ts";
 import {
   build,
@@ -25,6 +26,8 @@ import {
   markOf,
   type Region,
 } from "./matrix.ts";
+
+checkOmissionParity();
 
 // Each run's PDFs and their pages drawn at 288 dpi, about 240 MB, removed after it.
 const directory = mkdtempSync(join(tmpdir(), "herceg-contracts-"));

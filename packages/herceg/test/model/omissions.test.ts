@@ -23,6 +23,9 @@ import { renderToPDF } from "../../src/pdf.ts";
 import { renderToSVG, type StaticOptions } from "../../src/render/static.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
 import type { RasterGeometry } from "../../src/scene/scene.ts";
+import { checkOmissionParity } from "../helpers/omission-parity.ts";
+
+checkOmissionParity();
 
 const size = { width: 480, height: 300 };
 const desc = (svg: string) => svg.match(/<desc[^>]*>([\s\S]*?)<\/desc>/)?.[1] ?? "";

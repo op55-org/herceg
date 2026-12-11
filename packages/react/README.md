@@ -80,6 +80,10 @@ for supported marks and the 5,000-target limit.
   your app's context.
 - **Errors** show in the chart's place, or with `errorMode="throw"` are
   thrown in render for an error boundary.
+- **Omissions before mounting**: `omissions(options)` from `herceg` reports
+  what a chart's marks leave out from the same options built with
+  herceg's mark functions (`bar(table, { ... })`), before `<Chart>`
+  mounts; the handle's `getOmissions` reads what it drew.
 - **Server rendering**: `initial={hydration(snapshot)}` adopts markup from
   `renderToSnapshot` without drawing again.
 - Mark elements cannot sit inside components of your own; pass reusable

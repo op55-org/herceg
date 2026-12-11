@@ -28,9 +28,12 @@ import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { LinearScale } from "../../src/scale/scale.ts";
 import type { RectGeometry, Scene } from "../../src/scene/scene.ts";
+import { checkOmissionParity } from "../helpers/omission-parity.ts";
 import { pickKit, withPicker } from "../helpers/picker.ts";
 import { xScale } from "../helpers/scales.ts";
 import { setViewport } from "../helpers/views.ts";
+
+checkOmissionParity();
 
 const ids = Array.from({ length: 400 }, (_, i) => 1001 + i);
 const fields = ["a", "b", "c"] as const;

@@ -300,6 +300,7 @@ export type {
   UnlistedMark,
   UnlistedMarkReason,
 } from "./render/items.ts";
+export { omissions } from "./render/omissions.ts";
 export {
   type ChartSnapshot,
   renderToSnapshot,

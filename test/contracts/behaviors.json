@@ -177,6 +177,8 @@
     "export.image.layout": "herceg-unit",
     "export.image.python": "python",
     "export.image.under": "herceg-unit",
+    "export.report.before-drawing": "herceg-unit",
+    "export.report.before-drawing.python": "python",
     "export.svg.items": "herceg-unit",
     "export.svg.items.budget": "herceg-unit",
     "export.svg.items.clicks": "herceg-browser",
