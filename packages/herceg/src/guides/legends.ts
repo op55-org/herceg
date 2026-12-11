@@ -332,6 +332,7 @@ function seriesChannel(mark: MarkSeries["mark"]): object | undefined {
 /** The legends of `planned`, measured as the model asks (see `CompiledGuides.legends`). */
 export function compiledLegends(kit: GuideKit, planned: Planned) {
   const { legends: plans, colorbars, layouts, places } = planned;
+  const automatic = plans.some((plan) => plan.automatic);
   return (
     content: LegendContent,
     text: LegendText,
@@ -342,6 +343,15 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
   ): PlacedLegend[] => {
     const owners = ownersOf(marks, places, content.features);
     const paint = text.paint ?? same;
+    // With the automatic legend off, the guides drawn describe their keys,
+    // each key once however many guides show it.
+    const described = new Set<string>();
+    const describe = (parts: readonly LegendPart[]) =>
+      automatic
+        ? []
+        : parts
+            .filter((part) => !described.has(part.key) && !!described.add(part.key))
+            .map((part) => part.describe(text.locale));
     const partsOf = partOwners(
       kit,
       marks,
@@ -683,7 +693,17 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
       if (!part) return [];
       barred.add(part.key);
       const measured = measureColorbar(kit, plan, part.colorbar!, text, theme, chart);
-      return [{ index: plan.index, legend: { key: plan.key, place: plan.place, measured } }];
+      return [
+        {
+          index: plan.index,
+          legend: {
+            key: plan.key,
+            place: plan.place,
+            measured,
+            notes: describe([part]),
+          },
+        },
+      ];
     });
     // What the chart's listed legends show, which the automatic one leaves
     // to them; a panel's legend covers what it lists in its panel only (see
@@ -790,6 +810,7 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
               shown,
             );
         const notes = notesOf(plan, measured);
+        if (measured) notes.unshift(...describe(parts));
         return {
           index: plan.index,
           legend: {

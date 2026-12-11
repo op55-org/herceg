@@ -3829,10 +3829,11 @@ export class ChartModel {
     this.#entries = entries;
     // Parts that start rows of their own (keys) follow the others (ramps),
     // in the legend and in the chart's description alike.
-    this.#legendParts = [
+    const legendParts = [
       ...parts.filter((part) => !part.breaks),
       ...parts.filter((part) => part.breaks),
     ];
+    this.#legendParts = config.legend === false ? [] : legendParts;
     const theme = this.#theme;
     const styles = this.#styles;
     const lineHeight = theme.style.text.lineHeight;
@@ -3873,7 +3874,7 @@ export class ChartModel {
     const legend = config.legend;
     const content: LegendContent = {
       entries,
-      parts: this.#legendParts,
+      parts: legendParts,
       hidden: this.hidden,
       also: this.#also,
       color: this.#itemColor,
@@ -3920,12 +3921,15 @@ export class ChartModel {
       {
         key: "legend",
         place,
-        measured: measureLegends(
-          // Without an explicit setting, one series needs no legend.
-          (legend ?? entries.length > 1) ? content : { ...content, entries: [] },
-          text,
-          flow(place),
-        ),
+        measured:
+          legend === false
+            ? undefined
+            : measureLegends(
+                // Without an explicit setting, one series needs no legend.
+                (legend ?? entries.length > 1) ? content : { ...content, entries: [] },
+                text,
+                flow(place),
+              ),
       },
     ];
 
@@ -4126,7 +4130,8 @@ export class ChartModel {
     const { locale, marks } = this.#config;
     const mark = this.#layouts[0]!;
     const items = this.items!;
-    const parts = mark.legends?.(theme, locale, this.#readings.color) ?? [];
+    const legends = this.#config.legend !== false || !!this.#compiled?.legends;
+    const parts = legends ? (mark.legends?.(theme, locale, this.#readings.color) ?? []) : [];
     const header = this.#furniture(
       this.#listItems(this.#itemEntries(mark, items.layoutId, theme), this.#lister()),
       parts,

@@ -807,8 +807,14 @@ hg.Chart(prices, x=sessions, time_zone="America/New_York").candlestick("time", "
 ## Legends
 
 A legend is shown by default for two or more series; `true` or an object
-shows it for one, `false` hides it. Entries toggle what they stand for,
-or with `action`, select it.
+shows it for one. Chart `legend: false` (Python `legend=False`) hides every
+automatic legend: series and layout-item entries, color ramps, categorical
+and field-display color keys, size and symbol keys, and annotation entries.
+These automatic keys take no room, create no hit targets, and add no
+explanation to the text alternative. Explicit guides of type `legend` or
+`colorbar`, including panel guides, still draw. External controls through `getLegend()`,
+colors, and visibility state remain available. Entries toggle what they
+stand for, or with `action`, select it.
 
 ```ts
 createChart(element, {

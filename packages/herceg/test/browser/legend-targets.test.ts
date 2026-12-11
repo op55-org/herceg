@@ -1,6 +1,7 @@
 // Legend entries of a chart's own that target marks whole: marks of
 // series, marks drawing their own layout, and marks of no series (a
 // dendrogram), and the swatches annotations' entries draw.
+import "./interactive.ts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { category } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
@@ -9,10 +10,12 @@ import { legend } from "../../src/guides/options.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { dendrogram } from "../../src/marks/dendrogram.ts";
+import { geopoint } from "../../src/marks/geopoint.ts";
 import { graph } from "../../src/marks/graph.ts";
 import { line } from "../../src/marks/line.ts";
 import type { Mark } from "../../src/marks/mark.ts";
 import { pie } from "../../src/marks/pie.ts";
+import { point } from "../../src/marks/point.ts";
 import { point3d } from "../../src/marks/point3d.ts";
 import { text } from "../../src/marks/text.ts";
 import { treemap } from "../../src/marks/treemap.ts";
@@ -130,4 +133,71 @@ describe("an annotation's entry", () => {
     expect(legendGuide!.entries.find(({ label }) => label === "Note")?.color).toBe("#9467bd");
     chart.destroy();
   });
+});
+
+describe("legend: false", () => {
+  it.each(["map", "points"])(
+    "removes %s keys, DOM and hit targets, keeping external controls",
+    async (kind) => {
+      const data = table({ x: [0, 1], y: [1, 2], n: [100, 200], kind: category(["A", "B"]) });
+      const marks =
+        kind === "map"
+          ? [geopoint(data, { longitude: "x", latitude: "y", size: "n", series: "kind" })]
+          : [point(data, { x: "x", y: "y", size: "n", series: "kind" })];
+      const chart = await mount({ marks, legend: false, animation: false });
+      try {
+        const external = chart.getLegend();
+        expect(external).toHaveLength(2);
+        expect(chart.root.querySelectorAll("button")).toHaveLength(0);
+        expect(modelOf(chart).legendSummaries()).toEqual([]);
+        chart.update({ legend: true });
+        for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+        chart.render();
+        const button = chart.root.querySelector("button")!;
+        const rect = button.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        const clicks: (string | undefined)[] = [];
+        chart.on("click", ({ target }) => clicks.push(target?.kind));
+        chart.update({ legend: false });
+        chart.render();
+        const group = chart.root.querySelector<HTMLElement>('[aria-label="Legend"]')!;
+        expect(group.hidden).toBe(true);
+        expect(group.childElementCount).toBe(0);
+        expect(chart.root.querySelectorAll("button")).toHaveLength(0);
+        const scene = modelOf(chart).scene(estimateText);
+        for (const key of ["legend", "key", "ramp"] as const)
+          expect(guidesOf(scene, key)).toEqual([]);
+        const description = chart.root.querySelector(
+          `#${chart.root.getAttribute("aria-describedby")}`,
+        )!;
+        await expect
+          .poll(() => description.textContent, { timeout: 3000 })
+          .not.toContain("Size shows");
+        expect(
+          [...chart.root.querySelectorAll("svg text")].map((t) => t.textContent),
+        ).not.toContain("n");
+        // A click at an old button's position no longer reports a legend entry.
+        document.elementFromPoint(x, y)!.dispatchEvent(
+          new MouseEvent("click", {
+            bubbles: true,
+            clientX: x,
+            clientY: y,
+          }),
+        );
+        expect(clicks).toEqual([]);
+        expect(chart.getLegend()).toEqual(external);
+        expect(chart.getHiddenKeys()).toEqual([]);
+        chart.setVisibility([external[0]!.key], false);
+        chart.render();
+        expect(chart.getHiddenKeys()).toContain(external[0]!.key);
+        expect(chart.getLegend().map(({ color }) => color)).toEqual(
+          external.map(({ color }) => color),
+        );
+        expect(chart.root.querySelectorAll("button")).toHaveLength(0);
+      } finally {
+        chart.destroy();
+      }
+    },
+  );
 });
