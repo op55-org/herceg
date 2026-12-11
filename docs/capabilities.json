@@ -7965,6 +7965,8 @@
         "integration.web": { "state": "works", "proofs": ["geoshape.integration.web"] },
         "events.click": { "state": "works", "proofs": ["geoshape.events.click"] },
         "selection.items": { "state": "works", "proofs": ["geoshape.selection.items"] },
+        "export.titles": { "state": "works", "proofs": ["geoshape.export.titles"] },
+        "export.items": { "state": "works", "proofs": ["geoshape.export.items"] },
         "placement.facet-in-cell": {
           "state": "refused",
           "error": {
@@ -8147,7 +8149,6 @@
           },
           "proofs": ["geoshape.events.item-move"]
         },
-        "export.titles": { "state": "works", "proofs": ["geoshape.export.titles"] },
         "events.drill": {
           "state": "na",
           "reason": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
@@ -8162,8 +8163,7 @@
           "state": "na",
           "reason": "A map's items name no series: with interaction.select \"series\", a click on one selects nothing.",
           "proofs": ["geoshape.selection.series"]
-        },
-        "export.items": { "state": "works", "proofs": ["geoshape.export.items"] }
+        }
       }
     },
     "geopoint": {
@@ -8225,6 +8225,8 @@
         "integration.web": { "state": "works", "proofs": ["geopoint.integration.web"] },
         "events.click": { "state": "works", "proofs": ["geopoint.events.click"] },
         "selection.items": { "state": "works", "proofs": ["geopoint.selection.items"] },
+        "export.titles": { "state": "works", "proofs": ["geopoint.export.titles"] },
+        "export.items": { "state": "works", "proofs": ["geopoint.export.items"] },
         "placement.facet-in-cell": {
           "state": "refused",
           "error": {
@@ -8407,7 +8409,6 @@
           },
           "proofs": ["geopoint.events.item-move"]
         },
-        "export.titles": { "state": "works", "proofs": ["geopoint.export.titles"] },
         "events.drill": {
           "state": "na",
           "reason": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
@@ -8422,8 +8423,7 @@
           "state": "na",
           "reason": "A map's items name no series: with interaction.select \"series\", a click on one selects nothing.",
           "proofs": ["geopoint.selection.series"]
-        },
-        "export.items": { "state": "works", "proofs": ["geopoint.export.items"] }
+        }
       }
     },
     "point3d": {
