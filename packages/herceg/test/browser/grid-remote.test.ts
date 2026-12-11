@@ -8,6 +8,7 @@ import { userEvent } from "vitest/browser";
 import { category, time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { createRemoteGrid, type RemoteGrid } from "../../src/dom/grid-remote.ts";
+import { FULL_TIME } from "../../src/format/format.ts";
 import { memorySource } from "../../src/grid/memory.ts";
 import { createRemoteGridModel, type RemoteGridModel } from "../../src/grid/remote.ts";
 import { remoteSelectionStore } from "../../src/grid/remote-selection.ts";
@@ -639,9 +640,11 @@ describe("remote grids in the browser", () => {
     await until(() => model.rowCount === 6 && model.row(2).kind === "row");
     grid.render();
     const shown = rows(grid);
+    // Full timestamps as this engine's Intl writes them ("Mar 22, 2025, 00:00:00", or "at" in WebKit).
+    const full = new Intl.DateTimeFormat("en-US", { ...FULL_TIME, timeZone: "UTC" });
     expect(shown.slice(2, 4).map(({ text }) => text)).toEqual([
-      "Mar 22, 2025, 00:00:00",
-      "Mar 2, 2025, 00:00:00",
+      full.format(Date.UTC(2025, 2, 22)),
+      full.format(Date.UTC(2025, 2, 2)),
     ]);
     // The group's checkbox says it is selected, and its rows are.
     const row = (index: number) =>
