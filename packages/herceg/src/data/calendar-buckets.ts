@@ -130,12 +130,7 @@ function offsetsOf(zone: string): (t: number) => number {
     zoneSpans.set(zone, spans);
   }
   const { from, to, offset } = spans;
-  // Within a day of the first date, a zone behind UTC reads a date Date
-  // cannot hold; offsets hold for centuries there, so read two days in.
-  const read = (second: number) => {
-    const offset = intlOffset(zone, second);
-    return Number.isNaN(offset) ? intlOffset(zone, second + 2 * DAY) : offset;
-  };
+  const read = (second: number) => intlOffset(zone, second);
   return (t) => {
     // The last span starting at or before t.
     let lo = 0;

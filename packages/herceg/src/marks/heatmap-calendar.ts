@@ -2,6 +2,7 @@
 // week and weekday, or by month and day of the month.
 
 import type { NumericArray } from "../data/column.ts";
+import { utcDate } from "../data/utc-date.ts";
 import { fromWall, type TimeZone, toWall } from "../format/zone.ts";
 import type { Weekday } from "../spec/spec.ts";
 import { AxisCells, distinct, latticeEdges, latticeOf } from "./heatmap-cells.ts";
@@ -69,12 +70,10 @@ export function placeCalendar(
     const keys: string[] = [];
     const labels: string[] = [];
     for (let m = first; m <= last; m++) {
-      // setUTCFullYear, unlike Date.UTC, keeps years 0 to 99 as they are.
-      const start = new Date(0);
       const year = Math.floor(m / 12);
-      start.setUTCFullYear(year, m - year * 12, 1);
+      const start = utcDate(year, m - year * 12, 1);
       keys.push(`month:${m}`);
-      labels.push(format({ year: "numeric", month: "short" }, start.getTime()));
+      labels.push(format({ year: "numeric", month: "short" }, start));
     }
     const dayKeys = Array.from({ length: 31 }, (_, d) => `day:${d + 1}`);
     const dayLabels = Array.from({ length: 31 }, (_, d) =>
