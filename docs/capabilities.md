@@ -212,7 +212,7 @@ Of 2381 cells: 1798 proved to work, 0 supported but not yet proved, 365 refused,
 
 ## Events
 
-- **Click event**: A click on an item reports it as the click event's target: its mark's index and id, and its key, the same at the next click; where the mark reads a table, with the rows it stands for (those a click on it selects, else its own row). (emits; events `click`) Proved in [events.test.ts](../packages/herceg/test/browser/contracts/events.test.ts).
+- **Click event**: A click on an item reports it as the click event's target: its mark's index and id, and its key, the same at the next click; where the mark reads a table, with the rows it stands for (those a click on it selects, else its own row). With interaction.clickable naming the mark, the clicks are the same, and the pointer cursor shows over the item while a click listener listens. (emits; events `click`) Proved in [events.test.ts](../packages/herceg/test/browser/contracts/events.test.ts).
 - **Pin**: With tooltip.pin "click", a click on an item the tooltip reads pins the tooltip there: one pin event, at the item, or at its value along the inspection's axis; a second click there lets it go, reported too. (emits; events `pin`; options `tooltip.pin`) Proved in [events.test.ts](../packages/herceg/test/browser/contracts/events.test.ts).
 - **Drill**: With interaction.zoom, a click on a group drills into it: one drill event naming the group's key and path, which getDrillRoot then reads; Backspace goes back out to the whole tree, reported too. (emits; events `drill`; options `interaction.zoom`) Proved in [events.test.ts](../packages/herceg/test/browser/contracts/events.test.ts).
 - **Item move**: A network's node (interaction.drag) or a rule of a value (drag) moves by a drag: itemMove reports its key and where it is dropped (a node's place, which it keeps; a rule's value along its axis, after previews as it moves). (emits; events `itemMove`; options `interaction.drag`, `marks[].drag`) Proved in [events.test.ts](../packages/herceg/test/browser/contracts/events.test.ts).
@@ -715,6 +715,7 @@ Each recipe is all the marks it draws, proved together in Python.
 | sync-cursor |  | ✓ | ✓ |  |
 | sync-viewport | ✓ (also reentrant, immediate) | ✓ (also y) | ✓ | ✓ |
 | sync-selection |  | ✓ |  |  |
+| clickable | ✓ | ✓ | ✓ | ✓ |
 | row-selection |  | ✓ (also right-y) | ✓ | ✓ |
 | legend-toggle |  | ✓ | ✓ |  |
 | navigator | ✓ (also marks-refused) | ✓ (also panel) | ✓ (also panel) |  |

@@ -378,7 +378,7 @@
     },
     "events.click": {
       "title": "Click event",
-      "works": "A click on an item reports it as the click event's target: its mark's index and id, and its key, the same at the next click; where the mark reads a table, with the rows it stands for (those a click on it selects, else its own row).",
+      "works": "A click on an item reports it as the click event's target: its mark's index and id, and its key, the same at the next click; where the mark reads a table, with the rows it stands for (those a click on it selects, else its own row). With interaction.clickable naming the mark, the clicks are the same, and the pointer cursor shows over the item while a click listener listens.",
       "na": null,
       "suite": "herceg-browser",
       "direction": "emits",
@@ -9789,6 +9789,10 @@
       "interaction.sync-selection.subplots",
       "interaction.sync-viewport.chart.reentrant",
       "interaction.sync-viewport.chart.immediate",
+      "interaction.clickable.chart",
+      "interaction.clickable.subplots",
+      "interaction.clickable.facets",
+      "interaction.clickable.insets",
       "interaction.row-selection.subplots",
       "interaction.row-selection.facets",
       "interaction.row-selection.insets",
@@ -11523,6 +11527,10 @@
       "interaction.tooltip.subplots.engine"
     ],
     "../packages/herceg/test/browser/interaction/selections.test.ts": [
+      "interaction.clickable.chart.engine",
+      "interaction.clickable.facets.engine",
+      "interaction.clickable.insets.engine",
+      "interaction.clickable.subplots.engine",
       "interaction.legend-toggle.facets.engine",
       "interaction.legend-toggle.subplots.engine",
       "interaction.row-selection.facets.engine",
