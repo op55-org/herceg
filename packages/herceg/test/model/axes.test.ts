@@ -194,7 +194,9 @@ describe("right y axis", () => {
     };
     expect(loadSpec(spec).config.yRight).toEqual({ title: "b" });
     const bad = { ...spec, marks: [{ type: "line", x: "x", y: "b", axis: "middle" }] };
-    expect(() => loadSpec(bad as never)).toThrow(/marks\[0\]\.axis: expected "left" or "right"/);
+    expect(() => loadSpec(bad as never)).toThrow(
+      /line axis: unknown value "middle"; use "left" or "right"/,
+    );
   });
 
   it("snap nearest-y within one axis", () => {

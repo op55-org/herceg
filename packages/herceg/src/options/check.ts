@@ -5,6 +5,7 @@
 // once into a chunk the two share.
 
 import { CHART_KEYS, MARK_KEYS } from "./keys.ts";
+import { markAxisProblem } from "./mark-axis.ts";
 import { type Keys, misfit } from "./misfit.ts";
 import type { Refusal } from "./refuse.ts";
 
@@ -21,6 +22,11 @@ export function checkChart(where: string, options: object, refusal: Refusal): vo
   const { marks } = options as { marks?: unknown };
   if (!Array.isArray(marks)) return;
   for (const mark of marks) {
+    const spec = mark?.spec as { type: string; axis?: unknown } | undefined;
+    if (spec) {
+      const problem = markAxisProblem(spec.axis);
+      if (problem) throw refusal.invalid(spec.type, "axis", problem);
+    }
     const origin = refusal.origins.get(mark);
     if (!origin) continue;
     checkOptions(origin[0], origin[1], MARK_KEYS[origin[0]]!, refusal, origin[2]);

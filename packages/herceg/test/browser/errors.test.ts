@@ -13,6 +13,7 @@ import { panels } from "../../src/model/panels.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { ChartError, errorInfo } from "../../src/spec/errors.ts";
+import { contractTest } from "../helpers/contracts.ts";
 
 let host: HTMLDivElement;
 
@@ -29,6 +30,32 @@ const alert = () => host.querySelector<HTMLElement>('[role="alert"]');
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 describe("charts that cannot draw", () => {
+  contractTest("mark.axis.unknown.browser", async () => {
+    const errors: ChartError[] = [];
+    const marks = [line(data(), { x: "t", y: "v", axis: "right2" } as never)];
+    const message = 'line axis: unknown value "right2"; use "left" or "right"';
+    const chart = createChart(host, { marks, onError: (error) => errors.push(error) });
+    await expect(chart.ready).rejects.toMatchObject({
+      code: "invalid-option",
+      phase: "validate",
+      path: "axis",
+      message,
+    });
+    expect(errors.map(({ message }) => message)).toEqual([message]);
+    expect(alert()!.textContent).toContain(message);
+    chart.destroy();
+    const valid = createChart(host, {
+      marks: [line(data(), { x: "t", y: "v" })],
+      onError: (error) => errors.push(error),
+    });
+    await valid.ready;
+    const before = valid.toSVG();
+    expect(valid.update({ marks })).toBe(false);
+    expect(valid.toSVG()).toBe(before);
+    expect(errors.map(({ message }) => message)).toEqual([message, message]);
+    valid.destroy();
+  });
+
   it("reject ready with AbortError when destroyed before the first frame with no check pending", async () => {
     const primed = createChart(host, { marks: [] });
     await primed.ready;

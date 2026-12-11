@@ -12,6 +12,10 @@ release may change.
 
 ## Unreleased
 
+- Marks refuse unknown `axis` values on every surface, naming the mark,
+  the value, and the available axes (`"left"` and `"right"`), instead of
+  silently drawing on the left.
+
 - Automatic day ticks restart each month on days 1, 1 + step, and so on,
   keeping the same dates as a view pans, like explicit `every` day steps.
 - Snapshots release the rows held by bound row-selection highlighting

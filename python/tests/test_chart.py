@@ -496,7 +496,7 @@ def test_marks_go_on_the_right_axis():
     with pytest.raises(ValueError, match="errorbar x1: bars from y, x, x_error take no x1"):
         hg.Chart(DATA).errorbar(y="host", x="p50", x_error="p99", x1="p50")
     with pytest.raises(
-        ValueError, match='line axis: expected "left" or "right"; received "middle"'
+        ValueError, match='line axis: unknown value "middle"; use "left" or "right"'
     ):
         hg.Chart(DATA).line(x="t", y="p50", axis="middle")  # type: ignore[arg-type]
 
