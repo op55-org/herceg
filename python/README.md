@@ -108,9 +108,10 @@ drops a map's size key.
   JPEG, WebP, and PDF; live widgets (anywidget); Streamlit; fragments for
   Flask, Django, and FastAPI pages. Exports report what each chart left
   out (`to_svg(report=True)`), and `omission_caption=True` writes it under
-  the plot. `to_svg(tooltip="title")` gives bars, points, line and area
-  observations, heatmap cells, pie and donut sectors, and funnel stages
-  native tooltips, up to 5,000 targets; `to_svg(report="items")` lists the
+  the plot. `to_svg(tooltip="title")` gives the items of Cartesian and
+  statistical marks (waterfalls, candles, error bars, rugs, segments,
+  histograms, box, boxen, and violin plots too), pies, and funnels native
+  tooltips, up to 5,000 targets; `to_svg(report="items")` lists the
   bars, points, observations, sectors, nodes, cells, bins, and boxes it
   drew, each with the key, series, rows, and box a click on it carries.
   Its `.unlisted` tuple of `hg.UnlistedMark` names marks it cannot list in

@@ -2262,6 +2262,26 @@ describe("capabilities: dendrogram", () => {
 });
 
 /** Every built-in mark, as exports take them: the cases above, and a dendrogram. */
+/** Marks whose items native titles go on, the histogram binning one field only. */
+const TITLED = new Set([
+  "bar",
+  "point",
+  "line",
+  "area",
+  "heatmap",
+  "pie",
+  "funnel",
+  "waterfall",
+  "candlestick",
+  "errorbar",
+  "rug",
+  "segment",
+  "histogram",
+  "boxplot",
+  "boxen",
+  "violin",
+]);
+
 const exported: Pick<MarkCase, "name" | "make">[] = [
   ...cartesian,
   ...layouts,
@@ -2303,17 +2323,18 @@ it("capabilities: every built-in mark exports as static SVG at a document's size
       .filter((markup) => markup !== "");
     expect(drawn.length, name).toBeGreaterThan(0);
     for (const markup of drawn) expect(svg.includes(markup), name).toBe(true);
-    // Native titles go on the marks that hold rows a tooltip reads; the
-    // annotations need none; other marks are refused.
+    // Native titles go on the items of marks a tooltip reads, and of
+    // statistical marks drawing items of several shapes; annotations and
+    // dendrograms need none; other marks (2D bins among them) are refused.
     const titled = () => renderToSVG(options, { tooltip: "title" });
     const { type } = make().spec;
-    if (["bar", "point", "line", "area", "heatmap", "pie", "funnel"].includes(type)) {
+    if (TITLED.has(type) && name !== "histogram 2d") {
       expect(titled(), name).toContain("<title>");
-    } else if (type === "rule" || type === "region" || type === "text") {
+    } else if (["rule", "region", "text", "dendrogram"].includes(type)) {
       expect(titled(), name).not.toContain("<title>");
     } else {
       expect(titled, name).toThrow(
-        '"title" goes on bars, points, lines, areas, heatmaps, pies, and funnels',
+        '"title" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (',
       );
     }
   }

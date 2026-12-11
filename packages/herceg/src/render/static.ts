@@ -8,6 +8,7 @@ import { checkFonts } from "../fonts/prepared.ts";
 import type { Fonts } from "../fonts/registry.ts";
 import { type RasterSource, sizedRoot } from "../image/raster.ts";
 import { estimateText, forgetShapes, type MeasureText } from "../layout/text.ts";
+import type { Mark } from "../marks/mark.ts";
 import { describeChart } from "../model/describe.ts";
 import { type ChartConfig, ChartModel, STATIC_RASTER_RATIO } from "../model/model.ts";
 import type { OmissionReport } from "../model/omissions.ts";
@@ -41,7 +42,7 @@ import { type DrawnItem, drawnItems, type ItemAccount, type UnlistedMark } from 
 import { pngDataUrl } from "./png.ts";
 import { drawInState } from "./static-state.ts";
 import { checkSizing, renderSvg, type SvgSizing } from "./svg.ts";
-import { type SvgTitles, titlesOf } from "./titles.ts";
+import { type SvgTitles, titlesOf, untitled } from "./titles.ts";
 
 /** A chart's options for output without a page: SVG, images, and PDF. */
 export interface StaticOptions extends ChartConfig {
@@ -199,9 +200,10 @@ export function drawStatic(
 
 /**
  * The chart's scene again with native tooltips: refused for marks that
- * cannot carry them (bars, points, lines, areas, heatmaps, pies, and
- * funnels can; annotations need none), past the budget, and for point
- * clouds whose geometry remains on the GPU.
+ * cannot carry them (`TITLED` in render/titles.ts says which can;
+ * annotations and dendrograms need none), past the budget, for point
+ * clouds whose geometry remains on the GPU, and for candles merged into
+ * pixel columns.
  */
 export function titledScene(
   where: string,
@@ -210,14 +212,15 @@ export function titledScene(
   page: ThemeEnvironment,
 ): { scene: Scene; titles: SvgTitles } {
   // Marks are checked first, every one of the chart's in every panel.
-  model.config.marks.forEach(({ spec: { type } }, index) => {
-    if (TITLED.has(type) || ANNOTATIONS.has(type)) return;
-    refuseSetting(
-      where,
-      "tooltip",
-      `"title" goes on bars, points, lines, areas, heatmaps, pies, and funnels, and marks[${index}] (${type}) is none of them; export without tooltip, or with that mark in a chart of its own`,
-      "unsupported",
-    );
+  (model.config.marks as readonly Mark[]).forEach((mark, index) => {
+    const problem = untitled(mark, index);
+    if (problem)
+      refuseSetting(
+        where,
+        "tooltip",
+        `${problem}; export without tooltip, or with that mark in a chart of its own`,
+        "unsupported",
+      );
   });
   try {
     return titlesOf(model, measure, { page });
@@ -230,19 +233,6 @@ export function titledScene(
     });
   }
 }
-
-/** Types of marks whose items native titles go on. */
-const TITLED: ReadonlySet<string> = /* @__PURE__ */ new Set([
-  "bar",
-  "point",
-  "line",
-  "area",
-  "heatmap",
-  "pie",
-  "funnel",
-]);
-/** Annotations, which explain the data rather than hold it: they need no titles. */
-const ANNOTATIONS: ReadonlySet<string> = /* @__PURE__ */ new Set(["rule", "region", "text"]);
 
 /**
  * A color of an export's settings as the chart reads its own: on its page

@@ -42,6 +42,7 @@
         "export.svg",
         "export.png",
         "export.items",
+        "export.titles",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -143,6 +144,7 @@
         "export.svg",
         "export.png",
         "export.items",
+        "export.titles",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -244,6 +246,7 @@
         "export.svg",
         "export.png",
         "export.items",
+        "export.titles",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -345,6 +348,7 @@
         "export.svg",
         "export.png",
         "export.items",
+        "export.titles",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -446,6 +450,7 @@
         "export.svg",
         "export.png",
         "export.items",
+        "export.titles",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -547,6 +552,7 @@
         "export.svg",
         "export.png",
         "export.items",
+        "export.titles",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -649,6 +655,7 @@
         "export.svg",
         "export.png",
         "export.items",
+        "export.titles",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -735,6 +742,7 @@
         "export.svg",
         "export.png",
         "export.items",
+        "export.titles",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -949,6 +957,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.titles": {
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (histogram) bins along both x and y; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export without tooltip: the SVG draws the mark as it is.",
+            "proofs": ["histogram-2d.export.svg"]
+          }
         }
       },
       "na": {
@@ -1074,6 +1093,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.titles": {
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (hexbin) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export without tooltip: the SVG draws the mark as it is.",
+            "proofs": ["hexbin.export.svg"]
+          }
         }
       },
       "na": {
@@ -1120,6 +1150,7 @@
         "export.svg",
         "export.png",
         "export.items",
+        "export.titles",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -1292,7 +1323,8 @@
         "events.click",
         "events.pin",
         "selection.items",
-        "selection.series"
+        "selection.series",
+        "export.titles"
       ],
       "refused": {
         "placement.facet-in-cell": {
@@ -1443,7 +1475,8 @@
         "events.click",
         "events.pin",
         "selection.items",
-        "selection.series"
+        "selection.series",
+        "export.titles"
       ],
       "refused": {
         "placement.facet-in-cell": {
@@ -1599,7 +1632,8 @@
         "events.click",
         "events.pin",
         "selection.items",
-        "selection.series"
+        "selection.series",
+        "export.titles"
       ],
       "refused": {
         "placement.facet-in-cell": {
@@ -1736,7 +1770,8 @@
         "events.click",
         "events.pin",
         "selection.items",
-        "selection.series"
+        "selection.series",
+        "export.titles"
       ],
       "refused": {
         "placement.facet-in-cell": {
@@ -1836,7 +1871,8 @@
         "events.click",
         "events.pin",
         "selection.items",
-        "selection.series"
+        "selection.series",
+        "export.titles"
       ],
       "refused": {
         "placement.facet-in-cell": {
@@ -1925,7 +1961,8 @@
         "events.click",
         "events.pin",
         "selection.items",
-        "selection.series"
+        "selection.series",
+        "export.titles"
       ],
       "refused": {
         "placement.facet-in-cell": {
@@ -2016,7 +2053,8 @@
         "events.click",
         "events.pin",
         "selection.items",
-        "selection.series"
+        "selection.series",
+        "export.titles"
       ],
       "refused": {
         "placement.facet-in-cell": {
@@ -2090,6 +2128,7 @@
         "export.svg",
         "export.png",
         "export.items",
+        "export.titles",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -2181,6 +2220,7 @@
         "export.svg",
         "export.png",
         "export.items",
+        "export.titles",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -2367,6 +2407,17 @@
           "alternative": {
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
+          }
+        },
+        "export.titles": {
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (contour) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export without tooltip: the SVG draws the mark as it is.",
+            "proofs": ["contour.export.svg"]
           }
         }
       },
@@ -2559,7 +2610,8 @@
         "events.pin": "A dendrogram's merges are not rows of its table: the tooltip reads nothing of them, so a click on one pins nothing.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
         "selection.series": "A dendrogram's merges belong to no series: with interaction.select \"series\", a click on one selects nothing.",
-        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\".",
+        "export.titles": "It holds no items a tooltip reads: the export writes no title for it."
       }
     },
     "rule": {
@@ -2643,7 +2695,8 @@
         "events.pin": "An annotation is read through its label and the chart's description, not by the tooltip: a click on it pins nothing.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
         "selection.series": "An annotation's items belong to no series: with interaction.select \"series\", a click on one selects nothing.",
-        "export.items": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
+        "export.items": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing.",
+        "export.titles": "It holds no items a tooltip reads: the export writes no title for it."
       }
     },
     "rule-table": {
@@ -2807,7 +2860,8 @@
         "events.pin": "An annotation is read through its label and the chart's description, not by the tooltip: a click on it pins nothing.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
         "selection.series": "An annotation's items belong to no series: with interaction.select \"series\", a click on one selects nothing.",
-        "export.items": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
+        "export.items": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing.",
+        "export.titles": "It holds no items a tooltip reads: the export writes no title for it."
       }
     },
     "region": {
@@ -2901,7 +2955,8 @@
         "events.pin": "An annotation is read through its label and the chart's description, not by the tooltip: a click on it pins nothing.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
         "selection.series": "An annotation's items belong to no series: with interaction.select \"series\", a click on one selects nothing.",
-        "export.items": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
+        "export.items": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing.",
+        "export.titles": "It holds no items a tooltip reads: the export writes no title for it."
       }
     },
     "region-table": {
@@ -3065,7 +3120,8 @@
         "events.pin": "An annotation is read through its label and the chart's description, not by the tooltip: a click on it pins nothing.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
         "selection.series": "An annotation's items belong to no series: with interaction.select \"series\", a click on one selects nothing.",
-        "export.items": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
+        "export.items": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing.",
+        "export.titles": "It holds no items a tooltip reads: the export writes no title for it."
       }
     },
     "text": {
@@ -3159,7 +3215,8 @@
         "events.pin": "An annotation is read through its label and the chart's description, not by the tooltip: a click on it pins nothing.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
         "selection.series": "An annotation's items belong to no series: with interaction.select \"series\", a click on one selects nothing.",
-        "export.items": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
+        "export.items": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing.",
+        "export.titles": "It holds no items a tooltip reads: the export writes no title for it."
       }
     },
     "text-table": {
@@ -3323,7 +3380,8 @@
         "events.pin": "An annotation is read through its label and the chart's description, not by the tooltip: a click on it pins nothing.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
         "selection.series": "An annotation's items belong to no series: with interaction.select \"series\", a click on one selects nothing.",
-        "export.items": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing."
+        "export.items": "An annotation explains the data rather than holding it: report \"items\" lists none of its own, and refuses nothing.",
+        "export.titles": "It holds no items a tooltip reads: the export writes no title for it."
       }
     },
     "segment": {
@@ -3385,7 +3443,8 @@
         "events.click",
         "events.pin",
         "selection.items",
-        "selection.series"
+        "selection.series",
+        "export.titles"
       ],
       "refused": {
         "placement.facet-in-cell": {
@@ -3512,6 +3571,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.titles": {
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (custom) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export without tooltip: the SVG draws the mark as it is.",
+            "proofs": ["custom.export.svg"]
+          }
         }
       },
       "na": {
@@ -3557,6 +3627,7 @@
         "export.svg",
         "export.png",
         "export.items",
+        "export.titles",
         "lifecycle.hydration",
         "reading.fields",
         "lifecycle.value-animation",
@@ -3998,6 +4069,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.titles": {
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (treemap) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export without tooltip: the SVG draws the mark as it is.",
+            "proofs": ["treemap.export.svg"]
+          }
         }
       },
       "na": {
@@ -4228,6 +4310,17 @@
           "alternative": {
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
+          }
+        },
+        "export.titles": {
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (sunburst) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export without tooltip: the SVG draws the mark as it is.",
+            "proofs": ["sunburst.export.svg"]
           }
         }
       },
@@ -4485,6 +4578,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.titles": {
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (gauge) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export without tooltip: the SVG draws the mark as it is.",
+            "proofs": ["gauge.export.svg"]
+          }
         }
       },
       "na": {
@@ -4531,6 +4635,7 @@
         "export.svg",
         "export.png",
         "export.items",
+        "export.titles",
         "lifecycle.hydration",
         "reading.fields",
         "integration.react",
@@ -5011,6 +5116,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.titles": {
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (radar) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export without tooltip: the SVG draws the mark as it is.",
+            "proofs": ["radar.export.svg"]
+          }
         }
       },
       "na": {
@@ -5249,6 +5365,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.titles": {
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (sankey) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export without tooltip: the SVG draws the mark as it is.",
+            "proofs": ["sankey.export.svg"]
+          }
         }
       },
       "na": {
@@ -5474,6 +5601,17 @@
             "text": "Hover a node or a link: the tooltip names it.",
             "proofs": ["graph.reading.nearest"]
           }
+        },
+        "export.titles": {
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (graph) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export without tooltip: the SVG draws the mark as it is.",
+            "proofs": ["graph.export.svg"]
+          }
         }
       },
       "na": {
@@ -5682,6 +5820,17 @@
           "alternative": {
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
+          }
+        },
+        "export.titles": {
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (geoshape) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export without tooltip: the SVG draws the mark as it is.",
+            "proofs": ["geoshape.export.svg"]
           }
         }
       },
@@ -5893,6 +6042,17 @@
           "alternative": {
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
+          }
+        },
+        "export.titles": {
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (geopoint) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export without tooltip: the SVG draws the mark as it is.",
+            "proofs": ["geopoint.export.svg"]
           }
         }
       },
@@ -6163,6 +6323,17 @@
           "alternative": {
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
+          }
+        },
+        "export.titles": {
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (point3d) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export without tooltip: the SVG draws the mark as it is.",
+            "proofs": ["point3d.export.svg"]
           }
         }
       },
@@ -6445,6 +6616,17 @@
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
           }
+        },
+        "export.titles": {
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (line3d) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export without tooltip: the SVG draws the mark as it is.",
+            "proofs": ["line3d.export.svg"]
+          }
         }
       },
       "na": {
@@ -6713,6 +6895,17 @@
           "alternative": {
             "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
             "proofs": ["graph.events.item-move", "rule.events.item-move"]
+          }
+        },
+        "export.titles": {
+          "error": {
+            "code": "unsupported",
+            "path": "tooltip",
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, 1D histograms, box plots, boxen plots, and violins, and marks[0] (surface) is none of them; export without tooltip, or with that mark in a chart of its own"
+          },
+          "alternative": {
+            "text": "Export without tooltip: the SVG draws the mark as it is.",
+            "proofs": ["surface.export.svg"]
           }
         }
       },

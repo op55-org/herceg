@@ -10,7 +10,7 @@ import type { SegmentGeometry } from "../scene/scene.ts";
 import type { Clip, Frozen, RugSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import { colored } from "./colored.ts";
-import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
+import { type DrawnMark, drawingRows, type PickQuery, type PickResult } from "./drawn.ts";
 import type { CssColor, ItemKeyed, SeriesName } from "./encoding.ts";
 import { definedFields } from "./line.ts";
 import {
@@ -30,6 +30,7 @@ import {
   NUMERIC,
   type Palette,
   requireField,
+  rowBuffer,
   type SeriesSource,
   SeriesSplitter,
   type SummaryContext,
@@ -246,27 +247,36 @@ export class RugMark implements Mark<Frozen<RugSpec>> {
       this.#positive.set(whole, (this.#positive.get(whole) ?? true) && scale.type === "log");
       if (frame.hidden.has(s.key)) continue;
       const coords = frame.floats(s.key, "rug", s.length * 4);
+      // The row each tick draws.
+      const rows = rowBuffer(frame, s.key, "rug-rows", s.length);
       let count = 0;
       for (let k = 0; k < s.length; k++) {
-        const value = s.values[rowOf(s, k)]!;
+        const row = rowOf(s, k);
+        const value = s.values[row]!;
         if (scale.breaks?.hides(value)) continue;
         const at = scale.map(value);
         if (!Number.isFinite(at) || at < start || at > stop) continue;
+        rows[count] = row;
         const offset = count++ * 4;
         coords[offset] = horizontal ? edge : at;
         coords[offset + 1] = horizontal ? at : edge;
         coords[offset + 2] = horizontal ? end : at;
         coords[offset + 3] = horizontal ? at : end;
       }
-      out.push({
-        kind: "segments",
-        key: s.key,
-        draw: segmentDrawing,
-        coords,
-        count,
-        stroke: s.color,
-        strokeWidth: this.spec.strokeWidth ?? 1,
-      });
+      out.push(
+        drawingRows<SegmentGeometry>(
+          {
+            kind: "segments",
+            key: s.key,
+            draw: segmentDrawing,
+            coords,
+            count,
+            stroke: s.color,
+            strokeWidth: this.spec.strokeWidth ?? 1,
+          },
+          rows,
+        ),
+      );
     }
     return out;
   }

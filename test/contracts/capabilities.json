@@ -80,7 +80,7 @@
     {
       "id": "export",
       "title": "Export",
-      "capabilities": ["export.svg", "export.png", "export.items", "export.pdf"]
+      "capabilities": ["export.svg", "export.png", "export.items", "export.titles", "export.pdf"]
     },
     {
       "id": "integration",
@@ -256,6 +256,12 @@
       "title": "Items",
       "works": "renderToSVG with report: \"items\" lists the mark's items the SVG draws, each keyed (its mark's index, its panel, a kind, and an item key), standing for ascending positions of rows of its table, and boxed inside the chart; click parity is proved apart (export.svg.items.clicks). The unlisted array is empty when all drawn items can be listed.",
       "na": "Annotations explain the data rather than hold it and have no listed items or unlisted entry. Other unsupported marks are named in unlisted with their panel, mark index, optional markId, type, and reason; the SVG and other marks' items are returned.",
+      "suite": "herceg-unit"
+    },
+    "export.titles": {
+      "title": "Titles",
+      "works": "renderToSVG with tooltip: \"title\" writes an invisible target titled with the tooltip's text on each of the mark's items it draws, at least one, and the SVG without them is the export without titles; each title says what the keyboard's tooltip says of its item alone (svg.titles.* prove each mark's text and targets).",
+      "na": "Annotations explain the data rather than hold it, and a dendrogram's tooltip reads nothing: the export writes no title for them and is the export without titles.",
       "suite": "herceg-unit"
     },
     "selection.brush-x": {
