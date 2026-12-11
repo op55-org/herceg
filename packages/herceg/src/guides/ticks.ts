@@ -343,7 +343,16 @@ function quarterLabels(
     const quarter = `Q${number(Math.floor(month / 3) + 1)}`;
     return year || month === 0 ? `${quarter} ${number(date.getUTCFullYear())}` : quarter;
   };
-  const labels = shown(ticks.map((t) => label(t)));
+  const labels = shown(
+    ticks.map((t, i) =>
+      label(
+        t,
+        i > 0 &&
+          new Date(kit.toWall(zone, t)).getUTCFullYear() !==
+            new Date(kit.toWall(zone, ticks[i - 1]!)).getUTCFullYear(),
+      ),
+    ),
+  );
   const first = labels.findIndex((written) => written !== "");
   if (!whole || first < 0) return { labels };
   const out = labels.slice();

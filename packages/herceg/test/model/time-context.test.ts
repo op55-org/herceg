@@ -13,6 +13,7 @@ import { type AxisContext, labelsMeet, planAxis } from "../../src/model/axis.ts"
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
+import { timeBreaks } from "../../src/scale/breaks.ts";
 import { type TimeInterval, TimeScale } from "../../src/scale/time.ts";
 import type { AxisGuide, Scene } from "../../src/scene/scene.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
@@ -99,6 +100,127 @@ describe("Novi's cases", () => {
       expect(x.ticks.map(({ label }) => label)).toEqual(["Jan 2026"]);
       expect(y.ticks.map(({ label }) => label)).toEqual(["Jan 2026"]);
     }
+  });
+});
+
+describe("calendar changes between ticks", () => {
+  const DAY = 86_400_000;
+  const write = (ticks: number[], unit: TimeInterval["unit"], zone = "UTC", locale = "en-US") =>
+    timeTickLabels(ticks, { unit, step: 1, duration: DAY }, zone, locale);
+
+  it("says the new year in Novi's multiweek bars at both widths", () => {
+    const weeks = Array.from({ length: 105 }, (_, i) => utc(2024) + i * 7 * DAY);
+    const rows = table({
+      week: new Float64Array(weeks),
+      orders: new Float64Array(weeks.map((_, i) => 20 + (i % 30))),
+    });
+    for (const width of [640, 300]) {
+      const config: ChartConfig = {
+        timeZone: "UTC",
+        locale: "en-US",
+        weekStart: "mon",
+        x: { type: "time", ticks: { finest: "week" } },
+        marks: [bar(rows, { x: "week", y: "orders" })],
+      };
+      const labels = xLabels(renderToSVG({ ...config, width, height: 300 }));
+      expect(labels).toEqual(
+        width === 640
+          ? ["Jan 22, 2024", "Jun 10", "Oct 28", "Mar 17, 2025", "Aug 4", "Dec 22"]
+          : ["Aug 19, 2024", "Aug 4, 2025"],
+      );
+      // The eagerly available core and the lazy guide compiler share the rule.
+      expect(labelsOf(sceneOf(config, width))).toEqual(labels);
+      expect(labelsOf(sceneOf({ ...config, guides: [axis({ scale: "x" })] }, width))).toEqual(
+        labels,
+      );
+    }
+    const core = planAxis(context("UTC", { finest: "week" }), [utc(2024), utc(2026)], [0, 640], 6);
+    expect(core.labels).toContain("Mar 17, 2025");
+  });
+
+  it("writes a new year on several-day and several-month steps, keeping boundary labels", () => {
+    expect(write([utc(2024, 11, 29), utc(2025, 0, 3), utc(2025, 0, 8)], "day")).toEqual([
+      "Dec 29",
+      "Jan 3, 2025",
+      "Jan 8",
+    ]);
+    expect(write([utc(2024, 10), utc(2025, 1), utc(2025, 4)], "month")).toEqual([
+      "Nov",
+      "Feb 2025",
+      "May",
+    ]);
+    expect(write([utc(2024, 11), utc(2025), utc(2025, 1)], "month")).toEqual([
+      "Dec",
+      "2025",
+      "Feb",
+    ]);
+    expect(write([utc(2024, 11, 31), utc(2025), utc(2025, 0, 2)], "day")).toEqual([
+      "Dec 31",
+      "2025",
+      "Jan 2",
+    ]);
+  });
+
+  it("compares neighboring ticks in their zone and writes their locale", () => {
+    // UTC's new year is still December in New York at the second tick.
+    const ticks = [utc(2024, 11, 18, 2), utc(2025, 0, 1, 2), utc(2025, 0, 15, 2)];
+    expect(write(ticks, "week", "America/New_York", "de-DE")).toEqual([
+      "17. Dez.",
+      "31. Dez.",
+      "14. Jan. 2025",
+    ]);
+    const rows = table({ t: time(ticks), v: [1, 2, 3] });
+    const scene = sceneOf(
+      {
+        timeZone: "America/New_York",
+        locale: "de-DE",
+        marks: [line(rows, { x: "t", y: "v" })],
+        guides: [axis({ scale: "x", ticks: { values: ticks } })],
+      },
+      900,
+    );
+    expect(labelsOf(scene)).toEqual(["17. Dez. 2024", "31. Dez.", "14. Jan. 2025"]);
+  });
+
+  it("writes dates when finer ticks skip a midnight, including a new month or year", () => {
+    expect(write([utc(2024, 2, 30, 22), utc(2024, 2, 31, 4), utc(2024, 3, 1, 10)], "hour")).toEqual(
+      ["22:00", "Mar 31, 04:00", "Apr 1, 10:00"],
+    );
+    expect(write([utc(2024, 11, 31, 22), utc(2025, 0, 1, 4)], "hour")).toEqual([
+      "22:00",
+      "Jan 1, 2025, 04:00",
+    ]);
+    expect(write([utc(2024, 2, 30), utc(2024, 2, 31), utc(2024, 3, 1)], "day")).toEqual([
+      "Mar 30",
+      "Mar 31",
+      "Apr",
+    ]);
+  });
+
+  it("keeps labels within a year or day as they were", () => {
+    expect(write([utc(2024, 2, 4), utc(2024, 5, 10), utc(2024, 9, 28)], "week")).toEqual([
+      "Mar 4",
+      "Jun 10",
+      "Oct 28",
+    ]);
+    expect(write([utc(2024, 2, 10, 9), utc(2024, 2, 10, 15)], "hour")).toEqual(["09:00", "15:00"]);
+  });
+
+  it("writes the year on quarter steps that skip January", () => {
+    const ticks = [utc(2024, 9), utc(2025, 3), utc(2025, 6)];
+    const rows = table({ t: time(ticks), v: [1, 2, 3] });
+    expect(
+      labelsOf(
+        sceneOf(
+          {
+            marks: [line(rows, { x: "t", y: "v" })],
+            x: { breaks: timeBreaks([{ dates: ["2025-01-01"] }]) },
+            guides: [axis({ scale: "x", ticks: { every: "quarter" } })],
+          },
+          900,
+        ),
+      ),
+    ).toEqual(["Q4 2024", "Q2 2025", "Q3"]);
   });
 });
 
