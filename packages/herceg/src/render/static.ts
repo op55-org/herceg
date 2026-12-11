@@ -67,10 +67,11 @@ export interface SvgSettings extends SvgSizing {
   /**
    * "title": each item the tooltip reads (a bar, point, line or area
    * observation, cell, bin, hexagon, contour band or level, sector, tile,
-   * stage, Sankey or network node and link, gauge value, radar value, and
+   * stage, Sankey or network node and link, gauge value, radar value, map
+   * point or region, and
    * statistical marks' items) carries its tooltip's text as a `<title>`
    * on what it paints, which viewers show under the pointer. Charts with
-   * maps, 3D marks, or custom marks are refused, as are more than 5,000
+   * 3D marks or custom marks are refused, as are more than 5,000
    * items; the chart's title, description, and data summary stay what
    * assistive technology reads.
    */

@@ -274,7 +274,15 @@ export class GeoMap implements LayoutMark {
         return { ...across(t), zoom: t.k / fitted.k };
       },
     };
-    if (results.length === 1) return { ...results[0]!, plane };
+    const itemAt: LayoutResult["itemAt"] = (px, py, accept) => {
+      for (let l = results.length - 1; l >= 0; l--) {
+        if (accept && !accept(l)) continue;
+        const item = results[l]!.itemAt(px, py);
+        if (item) return results.length === 1 ? item : { ...item, layer: l };
+      }
+      return undefined;
+    };
+    if (results.length === 1) return { ...results[0]!, plane, itemAt };
     // Item positions: each layer's start, then the end of the last.
     const starts = [0];
     for (const result of results) starts.push(starts[starts.length - 1]! + result.count);
@@ -285,13 +293,7 @@ export class GeoMap implements LayoutMark {
     };
     return {
       geometry: results.flatMap((result) => result.geometry),
-      itemAt(px, py) {
-        for (let l = results.length - 1; l >= 0; l--) {
-          const item = results[l]!.itemAt(px, py);
-          if (item) return { ...item, layer: l };
-        }
-        return undefined;
-      },
+      itemAt,
       count: starts[results.length]!,
       item(index): LayoutItem {
         const l = layerOf(index);
@@ -303,6 +305,15 @@ export class GeoMap implements LayoutMark {
           if (at >= 0) return starts[l]! + at;
         }
         return -1;
+      },
+      itemBounds(index) {
+        const l = layerOf(index);
+        return results[l]!.itemBounds?.(index - starts[l]!);
+      },
+      *paints() {
+        for (const [l, result] of results.entries())
+          for (const paint of result.paints?.() ?? [])
+            yield { ...paint, index: starts[l]! + paint.index };
       },
       omissions: (layer = 0) => results[layer]?.omissions?.(),
       summary: () =>

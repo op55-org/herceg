@@ -3191,6 +3191,8 @@ export type ColorType = "linear" | "log";
  * with the chart's `projection`.
  */
 export interface GeoShapeSpec extends RowTooltip, RowItems {
+  /** False leaves this layer out of inspection and SVG titles. */
+  inspect?: boolean;
   type: "geoshape";
   data?: string;
   id?: string;
@@ -3257,6 +3259,8 @@ export type PointSizeSpec =
 export type GeoPointSpec = GeoPointStyleSpec & PointSizeSpec;
 
 interface GeoPointStyleSpec extends RowTooltip, RowItems {
+  /** False leaves this layer out of inspection and SVG titles. */
+  inspect?: boolean;
   type: "geopoint";
   data?: string;
   id?: string;

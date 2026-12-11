@@ -123,7 +123,7 @@ selects exactly these rows" without a browser. Each `DrawnItem` has:
 | --- | --- |
 | `mark`, `markId` | The mark's index in `marks`, and its `id` where it has one. |
 | `panel` | The panel it is drawn in (`""` in a chart of one panel). |
-| `kind` | `"bar"` (a bar or waterfall step), `"point"`, `"observation"` (a line's or area's), `"sector"` (a pie's or donut's), `"stage"` (a funnel's), `"node"` (a treemap's, sunburst's, Sankey diagram's, or network's), `"link"` (a Sankey flow or a network's link), `"cell"` (a heatmap's), `"bin"` (a histogram's, or a 2D histogram's cell), `"hexagon"`, or `"box"` (a box plot's group). |
+| `kind` | `"bar"` (a bar or waterfall step), `"point"` (a Cartesian or map point), `"shape"` (a map region), `"observation"` (a line's or area's), `"sector"` (a pie's or donut's), `"stage"` (a funnel's), `"node"` (a treemap's, sunburst's, Sankey diagram's, or network's), `"link"` (a Sankey flow or a network's link), `"cell"` (a heatmap's), `"bin"` (a histogram's, or a 2D histogram's cell), `"hexagon"`, or `"box"` (a box plot's group). |
 | `key` | Its item key, as a click's `target.item` carries it; null for marks with `pick: false`. |
 | `seriesKey`, `series` | Its series' key, as `target.series` carries it, and that key's `SeriesReference` for marks with an `id`. Layout marks' items (sectors, stages, nodes, links) have no series. |
 | `row` | The row it draws, where it draws one. |
@@ -149,7 +149,8 @@ first = written.items[0]  # hg.DrawnItem: .key, .series_key, .series, .rows (a t
 Items are listed by panel, then by mark, then as each mark draws them;
 a facet's panels list their own, each with its panel's rows. A bar or
 point a highlight paints twice, and a line's markers, are listed once;
-what the view clips or the legend hides is not listed. Annotations
+what the view clips or the legend hides is not listed. Maps list each drawn
+point or region with its rows and projected bounds cut to the plot. Annotations
 (rules, regions, text) draw no items. `renderToSVG(chart, { report:
 "items" })` lists what a mounted chart draws now, the same items a click
 on each reports. `referenceOf(kind, key, marks)`, exported from `herceg`,
@@ -166,7 +167,7 @@ Entries are ordered by panel, then mark, with these reason codes:
 | `"pixel-sampled"` | Points with `sampling: "pixel"`, which share pixels. |
 | `"gpu-points"` | A point cloud whose geometry remains on the GPU. |
 | `"unsupported-element"` | A histogram drawn as steps (`element: "step"`) or a frequency polygon (`element: "poly"`), rather than bars. |
-| `"unsupported-mark"` | Other marks whose item representation is not supported: candlesticks, error bars, rugs, segments, violins, boxen plots, contours, radars, gauges, dendrograms, maps, 3D marks, and custom marks. |
+| `"unsupported-mark"` | Other marks whose item representation is not supported: candlesticks, error bars, rugs, segments, violins, boxen plots, contours, radars, gauges, dendrograms, 3D marks, and custom marks. |
 
 A partly crowded bar mark is left unlisted whole in that panel, including
 its separated bars. It can still be listed in another panel where all its
@@ -244,6 +245,12 @@ highlighted Sankey link (below).
 | Networks | each link's stroke, a directed link's arrowhead and bow with it, and each node's circle and ring over the links |
 | Gauges | the value item on its dial: the track, the value's arc, and the bands |
 | Radars | each value's dot, or without dots, a circle around each value |
+| Map points and shapes | each point's visible fill and ring, or each region's visible fill and border, with holes and multipolygons as drawn; an unfilled item's target is its outline alone |
+
+Map items that paint nothing get no title and spend no title budget.
+Their item reports retain geometry intersecting the plot, as for Cartesian
+points and bars. Map item bounds include visible outlines before clipping,
+including an outline whose fill is entirely outside the plot.
 
 Annotations (rules, regions, text) and dendrograms hold no items a tooltip
 reads: they get no titles and export beside titled marks. A treemap's or
@@ -255,7 +262,7 @@ its dial; the live chart reads its item anywhere on its disc, its
 value's text and middle too. Live, links and nodes of Sankey diagrams
 and networks, and radar values, answer a few pixels past what they
 paint, which is easier to point at; a target takes the pointer only
-where its item paints. A chart with a map, a 3D mark, or a custom mark
+where its item paints. A chart with a 3D mark or a custom mark
 is refused, as is one whose candles merge into pixel columns (more
 candles than the plot is wide) and one needing more than 5,000 targets;
 export it without `tooltip`. A highlighted item's dimmed and selected

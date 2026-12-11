@@ -4065,6 +4065,7 @@ const MARKS: MarkChecks = {
   geoshape: {
     required: [],
     checks: {
+      inspect: boolean,
       itemKey: field,
       tooltip,
       geometry: field,
@@ -4086,6 +4087,7 @@ const MARKS: MarkChecks = {
   geopoint: {
     required: ["longitude", "latitude"],
     checks: {
+      inspect: boolean,
       itemKey: field,
       tooltip,
       longitude: field,

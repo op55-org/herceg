@@ -2,6 +2,7 @@
 // item paints, its outline included, corners and all, and nowhere else, and
 // says what the live tooltip says of that item.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { fromGeoJSON } from "../../src/data/geojson.ts";
 import { RowSet } from "../../src/data/row-set.ts";
 import { selectionStore, selectRows } from "../../src/data/selection.ts";
 import { table } from "../../src/data/table.ts";
@@ -16,6 +17,8 @@ import { contour } from "../../src/marks/contour.ts";
 import { errorbar } from "../../src/marks/errorbar.ts";
 import { funnel } from "../../src/marks/funnel.ts";
 import { gauge } from "../../src/marks/gauge.ts";
+import { geopoint } from "../../src/marks/geopoint.ts";
+import { geoshape } from "../../src/marks/geoshape.ts";
 import { graph } from "../../src/marks/graph.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { hexbin } from "../../src/marks/hexbin.ts";
@@ -148,6 +151,186 @@ function reach(
 }
 
 describe("titles in static SVG, in a page", () => {
+  it("a map point's target ends at its drawn symbol", () => {
+    const rows = table({ lon: [0], lat: [0], name: ["Here"] });
+    const { model, titleAt } = titledSvg([
+      geopoint(rows, {
+        longitude: "lon",
+        latitude: "lat",
+        labelField: "name",
+        radius: 10,
+        strokeWidth: 0,
+      }),
+    ]);
+    const item = model.items!.panels[0]!.result.item(0);
+    const title = `${item.measure}\n${item.label}: ${item.text}`;
+    expect(titleAt(item.px + 9, item.py)).toBe(title);
+    expect(titleAt(item.px + 11, item.py)).toBeUndefined();
+  });
+
+  it.each(["geopoint", "geoshape"] as const)(
+    "a %s target takes the pointer only on its visible fill and stroke",
+    (kind) => {
+      const points = table({ lon: [0], lat: [0] });
+      const regions = fromGeoJSON({
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            properties: {},
+            geometry: {
+              type: "Polygon",
+              coordinates: [
+                [
+                  [0, 0],
+                  [10, 0],
+                  [10, 10],
+                  [0, 10],
+                  [0, 0],
+                ],
+              ],
+            },
+          },
+        ],
+      } as never);
+      for (const clear of ["none", "transparent", "rgba(20, 40, 60, 0)", "#12345600"]) {
+        for (const filled of [false, true]) {
+          const paint = {
+            fill: filled ? "#123456" : clear,
+            stroke: filled ? clear : "#123456",
+            strokeWidth: 4,
+          };
+          const mark =
+            kind === "geopoint"
+              ? geopoint(points, { longitude: "lon", latitude: "lat", radius: 10, ...paint })
+              : geoshape(regions, paint);
+          const { model, titleAt } = titledSvg([mark], { projection: "equirectangular" });
+          const { result } = model.items!.panels[0]!;
+          const item = result.item(0);
+          const [edge, cy] =
+            kind === "geopoint"
+              ? [item.px + 10, item.py]
+              : [result.plane!.x.map(0), result.plane!.y.map((5 * Math.PI) / 180)];
+          if (filled) {
+            expect(titleAt(item.px, item.py)).toBeDefined();
+            expect(titleAt(edge + (kind === "geopoint" ? 1 : -1), cy)).toBeUndefined();
+          } else {
+            expect(titleAt(item.px, item.py)).toBeUndefined();
+            expect(titleAt(edge, cy)).toBeDefined();
+            expect(titleAt(edge + (kind === "geopoint" ? 3 : -3), cy)).toBeUndefined();
+          }
+        }
+      }
+    },
+  );
+
+  it.each(["geopoint", "geoshape"] as const)(
+    "titles a %s outline when its fill is entirely outside the plot",
+    (kind) => {
+      const regions = fromGeoJSON({
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            properties: {},
+            geometry: {
+              type: "Polygon",
+              coordinates: [
+                [
+                  [0, 0],
+                  [10, 0],
+                  [10, 10],
+                  [0, 10],
+                  [0, 0],
+                ],
+              ],
+            },
+          },
+        ],
+      } as never);
+      const paint = { fill: "none", stroke: "#123456", strokeWidth: 2 };
+      const mark =
+        kind === "geopoint"
+          ? geopoint(table({ lon: [0], lat: [0] }), {
+              longitude: "lon",
+              latitude: "lat",
+              radius: 10,
+              ...paint,
+            })
+          : geoshape(regions, paint);
+      const radians = Math.PI / 180;
+      const { model, titleAt } = titledSvg([mark], { projection: "equirectangular" }, (model) => {
+        model.scene(estimateText);
+        model.items!.setView(
+          {
+            x: [10.5 * radians, (10.5 + 284) * radians],
+            y: [-154 * radians, 30 * radians],
+          },
+          undefined,
+        );
+      });
+      const { plot } = model.items!.panels[0]!;
+      const cy = plot.y + (kind === "geopoint" ? 30 : 25);
+      expect(titleAt(plot.x + 0.2, cy)).toBeDefined();
+      expect(titleAt(plot.x + 1.5, cy)).toBeUndefined();
+      expect(titleAt(plot.x - 1, cy)).toBeUndefined();
+    },
+  );
+
+  it("map targets follow multipolygons with holes, through zoom and overlapping layers", () => {
+    const ring = (x: number, y: number, size: number) => [
+      [x, y],
+      [x + size, y],
+      [x + size, y + size],
+      [x, y + size],
+      [x, y],
+    ];
+    const rows = fromGeoJSON({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          properties: { name: "Islands", v: 5 },
+          geometry: {
+            type: "MultiPolygon",
+            coordinates: [[ring(0, 0, 10), ring(3, 3, 4)], [ring(15, 0, 5)]],
+          },
+        },
+      ],
+    } as never);
+    for (const viewport of [undefined, { x: [0.01, 0.31] as const, y: [0.01, 0.15] as const }]) {
+      const { model, titleAt } = titledSvg(
+        [geoshape(rows, { labelField: "name", color: "v", strokeWidth: 0 })],
+        { projection: "equirectangular" },
+        (model) => {
+          if (viewport) {
+            model.scene(estimateText);
+            model.items!.setView(viewport, undefined);
+          }
+        },
+      );
+      const result = model.items!.panels[0]!.result;
+      const px = (longitude: number) => result.plane!.x.map((longitude * Math.PI) / 180);
+      const py = (latitude: number) => result.plane!.y.map((latitude * Math.PI) / 180);
+      expect(titleAt(px(2), py(5))).toBe("v\nIslands: 5");
+      expect(titleAt(px(3) - 1, py(5))).toBe("v\nIslands: 5");
+      expect(titleAt(px(3) + 1, py(5))).toBeUndefined();
+      expect(titleAt(px(5), py(5))).toBeUndefined();
+      expect(titleAt(px(12), py(2))).toBeUndefined();
+      expect(titleAt(px(17), py(2))).toBe("v\nIslands: 5");
+    }
+    const point = table({ lon: [2], lat: [5], name: ["City"] });
+    const { model, titleAt } = titledSvg(
+      [
+        geoshape(rows, { labelField: "name", color: "v" }),
+        geopoint(point, { longitude: "lon", latitude: "lat", labelField: "name", radius: 10 }),
+      ],
+      { projection: "equirectangular" },
+    );
+    const city = model.items!.panels[0]!.result.item(1);
+    expect(titleAt(city.px, city.py)).toContain("City:");
+  });
+
   const rows = table({
     x: [1, 2],
     y: [1, 2],

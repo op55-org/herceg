@@ -20,6 +20,7 @@ import {
   checkColorScale,
   checkRamp,
   fraction,
+  isClearColor,
   isOpaqueColor,
   rampOf,
   SequentialScale,
@@ -32,6 +33,7 @@ import { pointColor } from "./colored.ts";
 import type { CssColor, ItemKeyed } from "./encoding.ts";
 import { type GeoLayer, joinLayers, type MapFrame } from "./geo.ts";
 import {
+  type ItemPaint,
   type ItemSources,
   insidePolygon,
   type LayoutFrame,
@@ -44,6 +46,7 @@ import {
 } from "./layout-mark.ts";
 import { legendParts } from "./legend-parts.ts";
 import { definedFields } from "./line.ts";
+import { glyphBox } from "./lookups.ts";
 import {
   type ColorRamp,
   checkItemKey,
@@ -85,6 +88,8 @@ export type GeoPointSize<S extends Schema> =
 export type GeoPointOptions<S extends Schema> = GeoPointStyle<S> & GeoPointSize<S>;
 
 interface GeoPointStyle<S extends Schema> extends ItemKeyed<S> {
+  /** False leaves this layer out of inspection and SVG titles. */
+  inspect?: boolean;
   /** Number field: each point's longitude, in degrees east. */
   longitude: NumberField<S>;
   /** Number field: each point's latitude, in degrees north. */
@@ -601,7 +606,7 @@ export class GeoPointMark implements GeoLayer {
     };
     // Reading order (by row) to drawing order.
     const drawOrder = new Map(rows.map((row, i) => [row, i]));
-    const result = this.#result(geometry, drawn, drawOrder, frame, ringWidth / 2);
+    const result = this.#result(geometry, drawn, drawOrder, frame, ringWidth / 2, parts);
     return { ...result, omissions: () => lost.tally.list() };
   }
 
@@ -662,9 +667,12 @@ export class GeoPointMark implements GeoLayer {
     drawOrder: Map<number, number>,
     frame: MapFrame,
     ring: number,
+    parts: readonly (readonly number[])[] | undefined,
   ): LayoutResult {
     const { spec, table } = this;
     const { id, bounds, locale } = frame;
+    const edge = geometry[0]?.ring;
+    const visibleRing = edge && (edge.opacity ?? 1) > 0 && !isClearColor(edge.color) ? ring : 0;
     const names =
       spec.labelField === undefined ? undefined : table.categories(spec.labelField as never);
     const lon = table.numbers(spec.longitude as never);
@@ -729,6 +737,39 @@ export class GeoPointMark implements GeoLayer {
     };
     return {
       geometry,
+      itemBounds(index) {
+        const point = drawOrder.get(drawn.reading[index]!)!;
+        const [x, y] = [drawn.coords[point * 2]!, drawn.coords[point * 2 + 1]!];
+        const r = drawn.radii[point]! + visibleRing;
+        const box = glyphBox(x, y, r, bounds);
+        return box ? { kind: "point", box } : undefined;
+      },
+      *paints(): Iterable<ItemPaint> {
+        // Each highlighted part keeps its drawing order, after its own geometry.
+        for (const [g, after] of geometry.entries())
+          for (let i = 0; i < after.count; i++) {
+            const row = drawn.rows[parts?.[g]?.[i] ?? i]!;
+            const fill = after.colors?.palette[after.colors.index[i]!] ?? after.fill;
+            const filled = after.fillOpacity > 0 && !isClearColor(fill);
+            const width =
+              after.ring && (after.ring.opacity ?? 1) > 0 && !isClearColor(after.ring.color)
+                ? after.ring.width
+                : 0;
+            if (!filled && !(width > 0)) continue;
+            yield {
+              index: this.indexOf(JSON.stringify([id, row])),
+              d: symbolPath(
+                "circle",
+                after.coords[i * 2]!,
+                after.coords[i * 2 + 1]!,
+                after.radii?.[i] ?? after.radius,
+              ),
+              filled,
+              width,
+              after,
+            };
+          }
+      },
       itemAt(px, py) {
         // Points at the room's edge reach past it, where they are not drawn.
         if (!(px >= bounds.x && px <= bounds.x + bounds.width)) return undefined;
@@ -890,6 +931,7 @@ export function geopoint<S extends Schema>(
     latitude: options.latitude,
     ...definedFields(options, [
       "tooltip",
+      "inspect",
       "labelField",
       "series",
       "radius",

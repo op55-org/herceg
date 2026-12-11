@@ -2010,8 +2010,9 @@ class Chart:
         polygons) and 2D cells, box, boxen, and violin groups, hexagons,
         contour bands and levels, treemap tiles, sunburst sectors (a drilled
         one's middle too), Sankey and network nodes and links (a directed
-        link's arrowhead with it), a gauge's dial, and radar values. Charts
-        with maps, 3D, or custom marks, candles merged into pixel columns,
+        link's arrowhead with it), a gauge's dial, radar values, and map points
+        and regions. Charts
+        with 3D or custom marks, candles merged into pixel columns,
         and more than 5,000 targets are refused; the chart's title and
         description stay what assistive technology reads.
         ``sizing="fluid"`` leaves out the width and height, so CSS or the

@@ -19,7 +19,7 @@ import {
 import { partReader } from "../marks/drawn-parts.ts";
 import type { HeatmapMark } from "../marks/heatmap.ts";
 import type { Histogram2DMark } from "../marks/histogram2d.ts";
-import { clipBox, cut, lookups } from "../marks/lookups.ts";
+import { clipBox, cut, glyphBox, lookups } from "../marks/lookups.ts";
 import { type Frame, type Mark, referenceOf } from "../marks/mark.ts";
 import { placeAt, rowOf, type Series, visibleRange } from "../marks/series.ts";
 import { type ItemResolver, itemResolver } from "../model/items.ts";
@@ -34,6 +34,7 @@ import type { SeriesReference } from "../spec/state.ts";
 export type DrawnItemKind =
   | "bar"
   | "point"
+  | "shape"
   | "observation"
   | "sector"
   | "stage"
@@ -128,6 +129,8 @@ const KINDS: Readonly<Record<string, DrawnItemKind>> = {
   histogram: "bin",
   hexbin: "hexagon",
   boxplot: "box",
+  geopoint: "point",
+  geoshape: "shape",
 };
 
 /** Annotations, which explain the data rather than hold it: they draw no items. */
@@ -194,7 +197,8 @@ export function drawnItems(
         continue;
       }
       const kind = KINDS[mark.spec.type]!;
-      const add = (part: ItemPart, box: Box) => list.add(order, mark, drawn, kind, part, box);
+      const add = (part: ItemPart, box: Box) =>
+        list.add(order, index, mark, drawn, kind, part, box);
       const { frame, layout } = drawn;
       if (layout) {
         const published = layout.items?.();
@@ -204,14 +208,20 @@ export function drawnItems(
         // Nodes and links, which publish no geometry, by their bounds.
         else
           for (let i = 0; i < layout.count; i++) {
+            const item = layout.item(i);
+            if (layers && indices![item.layer ?? 0] !== index) continue;
             const bounds = layout.itemBounds?.(i);
             if (bounds)
               list.add(
                 order,
+                index,
                 mark,
                 drawn,
                 bounds.kind,
-                { kind: "group", key: layout.item(i).key },
+                (mark.spec.type === "geopoint" || mark.spec.type === "geoshape") &&
+                  item.row !== undefined
+                  ? { kind: "row", table: mark.table!, position: item.row }
+                  : { kind: "group", key: item.key },
                 bounds.box,
               );
           }
@@ -272,6 +282,7 @@ function unlistedReason(mark: Mark, drawn: DrawnMark): UnlistedMarkReason | unde
 /** An item listed, its rows not yet read. */
 interface Listed {
   readonly order: number;
+  readonly index: number;
   readonly mark: Mark;
   readonly drawn: DrawnMark;
   readonly kind: DrawnItemKind;
@@ -326,6 +337,7 @@ class ItemList {
    */
   add(
     order: number,
+    index: number,
     mark: Mark,
     drawn: DrawnMark,
     kind: DrawnItemKind,
@@ -337,10 +349,15 @@ class ItemList {
     const point = part.kind === "group" ? part.point : undefined;
     const series = row ? row.series?.series : point?.series;
     const key = row
-      ? this.#resolver.keyOfRow(drawn.mark, { table: row.table, position: row.position, series })
+      ? this.#resolver.keyOfRow(mark.spec.id ?? index, {
+          table: row.table,
+          position: row.position,
+          series,
+        })
       : (part as { key: string }).key;
     this.#listed.push({
       order,
+      index,
       mark,
       drawn,
       kind,
@@ -365,8 +382,8 @@ class ItemList {
         `"items" lists at most ${budget} rows of items, and this chart's items stand for more; draw fewer rows, or export without report: "items"`,
       );
     // An aggregate's rows are its point's, read a series at a time.
-    const seriesOf = ({ drawn, mark, point }: Listed) =>
-      `${drawn.panel}\n${this.#marks.indexOf(mark)}\n${point!.series.key}`;
+    const seriesOf = ({ drawn, index, point }: Listed) =>
+      `${drawn.panel}\n${index}\n${point!.series.key}`;
     const points = new Map<string, { item: Listed; positions: number[] }>();
     for (const item of this.#listed) {
       if (!item.point) continue;
@@ -396,7 +413,7 @@ class ItemList {
     counted = 0;
     const listed = this.#listed.sort((a, b) => a.order - b.order);
     return listed.map((item) => {
-      const { mark, drawn, kind, key, row, point, series: s, box } = item;
+      const { index, mark, drawn, kind, key, row, point, series: s, box } = item;
       const at = `${drawn.panel}\n${key}`;
       let rows = ofKeys.get(at);
       if (!rows) {
@@ -423,7 +440,7 @@ class ItemList {
       const { id } = mark.spec;
       const series = s && referenceOf("series", s.key, this.#marks);
       return {
-        mark: this.#marks.indexOf(mark),
+        mark: index,
         ...(id !== undefined && { markId: id }),
         panel: drawn.panel,
         kind,
@@ -471,7 +488,7 @@ function shapesOf(
         geometry.kind === "rect"
           ? cut(rectAt(geometry as RectGeometry, i), shown)
           : part.kind === "row"
-            ? glyphBox(geometry as PointGeometry, i, mark, frame, part.position, s, shown)
+            ? pointBox(geometry as PointGeometry, i, mark, frame, part.position, s, shown)
             : undefined;
       if (!box) continue;
       done.add(at);
@@ -566,7 +583,7 @@ function rectAt({ rects }: RectGeometry, i: number): Rect {
  * shows; undefined where it shows none. A glyph whose center the clip cuts
  * away is still clicked where it shows.
  */
-function glyphBox(
+function pointBox(
   { coords, radius, radii }: PointGeometry,
   i: number,
   mark: Mark,
@@ -577,13 +594,7 @@ function glyphBox(
 ): Box | undefined {
   const [x, y] = s ? placed(mark, frame, s, row) : [coords[i * 2]!, coords[i * 2 + 1]!];
   const r = (s && mark.reach?.(row, s)) ?? radii?.[i] ?? radius;
-  // How far the center is from the clip across each axis, and so how far
-  // the disk reaches along the other where it meets the clip.
-  const dx = Math.max(0, shown.x - x, x - shown.x - shown.width);
-  const dy = Math.max(0, shown.y - y, y - shown.y - shown.height);
-  if (!(dx * dx + dy * dy < r * r)) return undefined;
-  const [across, down] = [Math.sqrt(r * r - dy * dy), Math.sqrt(r * r - dx * dx)];
-  return cut({ x: x - across, y: y - down, width: 2 * across, height: 2 * down }, shown);
+  return glyphBox(x, y, r, shown);
 }
 
 /**

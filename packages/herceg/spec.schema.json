@@ -3935,6 +3935,11 @@
       "description": "Points of a map at `longitude` and `latitude` (number fields, degrees), sized, colored, and split into series as `point` marks are: a radius of 4 pixels, or sizes from 2 to 16 pixels, by default.",
       "type": "object",
       "properties": {
+        "inspect": {
+          "title": "Inspect",
+          "description": "False leaves this layer out of inspection and SVG titles.",
+          "type": "boolean"
+        },
         "type": { "title": "Type", "const": "geopoint" },
         "data": { "title": "Data", "type": "string" },
         "id": { "title": "Id", "type": "string" },
@@ -4041,6 +4046,11 @@
       "description": "Regions of a map: each row's shape from a geometry field, filled by `color` (a number field on a continuous scale, or a category field with a color per value) or with `fill`. Maps project every geo mark of a chart with the chart's `projection`.",
       "type": "object",
       "properties": {
+        "inspect": {
+          "title": "Inspect",
+          "description": "False leaves this layer out of inspection and SVG titles.",
+          "type": "boolean"
+        },
         "type": { "title": "Type", "const": "geoshape" },
         "data": { "title": "Data", "type": "string" },
         "id": { "title": "Id", "type": "string" },

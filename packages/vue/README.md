@@ -25,7 +25,7 @@ const metrics = table({ time: time(timestamps), p50, p99 });
 ```
 
 Pass the chart handle to `renderToSVG(chart, { tooltip: "title" })` from
-`herceg` for native SVG tooltip titles. See [Export](https://github.com/op55-org/herceg/blob/main/docs/guide/export.md)
+`herceg` for native SVG tooltip titles, including maps. See [Export](https://github.com/op55-org/herceg/blob/main/docs/guide/export.md)
 for supported marks and the 5,000-target limit.
 
 ## Entry points

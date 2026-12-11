@@ -432,11 +432,11 @@ export const GAUGE_KEYS: Keys = /* @__PURE__ */ keys(
   _MARK_TOOLTIP,
 );
 export const GEOPOINT_KEYS: Keys = /* @__PURE__ */ keys(
-  "color colorDomain colorMidpoint colorType colors facet fill fillOpacity id itemKey label labelField latitude longitude panel series stroke strokeWidth tooltip*|radius|radiusRange size",
+  "color colorDomain colorMidpoint colorType colors facet fill fillOpacity id inspect itemKey label labelField latitude longitude panel series stroke strokeWidth tooltip*|radius|radiusRange size",
   _MARK_TOOLTIP,
 );
 export const GEOSHAPE_KEYS: Keys = /* @__PURE__ */ keys(
-  "color colorDomain colorMidpoint colorType colors facet fill fillOpacity geometry id itemKey label labelField panel stroke strokeWidth tooltip*",
+  "color colorDomain colorMidpoint colorType colors facet fill fillOpacity geometry id inspect itemKey label labelField panel stroke strokeWidth tooltip*",
   _MARK_TOOLTIP,
 );
 const _GRAPH_LAYOUT_CIRCULAR: Keys = /* @__PURE__ */ keys("sort type");

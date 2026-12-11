@@ -56,11 +56,11 @@ export const FUNNEL_NAMES: Names = [
 ];
 export const GAUGE_NAMES: Names = [" bands format id label max min panel tooltip value ", "table"];
 export const GEOPOINT_NAMES: Names = [
-  " color colorDomain colorMidpoint colorType colors facet fill fillOpacity id itemKey label labelField latitude longitude panel radius radiusRange series size stroke strokeWidth tooltip ",
+  " color colorDomain colorMidpoint colorType colors facet fill fillOpacity id inspect itemKey label labelField latitude longitude panel radius radiusRange series size stroke strokeWidth tooltip ",
   "table",
 ];
 export const GEOSHAPE_NAMES: Names = [
-  " color colorDomain colorMidpoint colorType colors facet fill fillOpacity geometry id itemKey label labelField panel stroke strokeWidth tooltip ",
+  " color colorDomain colorMidpoint colorType colors facet fill fillOpacity geometry id inspect itemKey label labelField panel stroke strokeWidth tooltip ",
   "table",
 ];
 export const GRAPH_NAMES: Names = [

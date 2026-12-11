@@ -10,7 +10,7 @@
 import { ArcPath, traceArcs } from "../draw/arc.ts";
 import { symbolPath } from "../draw/symbols.ts";
 import type { LayoutItem, LayoutResult } from "../marks/layout-mark.ts";
-import { colorChannels } from "../scale/color.ts";
+import { isClearColor } from "../scale/color.ts";
 import type { ArcGeometry, Geometry, PointGeometry } from "../scene/scene.ts";
 import { glyphPieces, OBSERVATION, outline, type Piece } from "./item-targets.ts";
 
@@ -18,6 +18,7 @@ import { glyphPieces, OBSERVATION, outline, type Piece } from "./item-targets.ts
 export interface LayoutTarget {
   readonly item: LayoutItem;
   readonly pieces: readonly Piece[];
+  readonly after?: Geometry;
 }
 
 /**
@@ -52,6 +53,10 @@ export function layoutTargets(
     }
     case "graph":
       return { after: last("point"), targets: painted(result) };
+    case "map":
+    case "geopoint":
+    case "geoshape":
+      return { after: geometry.at(-1), targets: painted(result) };
     case "gauge":
       return { after: last("arc"), targets: dial(result) };
     case "radar": {
@@ -81,24 +86,25 @@ function* published(result: LayoutResult): Iterable<LayoutTarget> {
 function* outlined(result: LayoutResult, order: readonly number[]): Iterable<LayoutTarget> {
   for (const i of order) {
     const item = result.item(i);
-    if (!item.unpainted && !clear(item.color))
+    if (!item.unpainted && !isClearColor(item.color))
       yield { item, pieces: [{ d: item.outline, stroke: "" }] };
   }
 }
 
-/** Whether a fill paints nothing: none, transparent, or a color of no alpha. */
-const clear = (fill: string) =>
-  /^\s*(none|transparent)\s*$/i.test(fill) || colorChannels(fill)?.[3] === 0;
-
-/** A network's nodes and links as they paint, those the room shows none of left out. */
+/** Networks' nodes and links, and maps' points and regions, as they paint within the room. */
 function* painted(result: LayoutResult): Iterable<LayoutTarget> {
-  for (const { index, d, filled, width } of result.paints?.() ?? []) {
+  for (const { index, d, filled, width, after, evenodd, round } of result.paints?.() ?? []) {
     if (result.itemBounds && !result.itemBounds(index)) continue;
     // A link's segments meet butt to butt, and its bow encloses nothing.
-    const stroke = width > 0 ? outline(width) : "";
+    const stroke = width > 0 ? outline(width) + (round ? ' stroke-linejoin="round"' : "") : "";
     yield {
       item: result.item(index),
-      pieces: [filled ? { d, stroke } : { d, stroke, hollow: true }],
+      ...(after && { after }),
+      pieces: [
+        filled
+          ? { d, stroke, ...(evenodd && { evenodd }) }
+          : { d, stroke, hollow: true, ...(evenodd && { evenodd }) },
+      ],
     };
   }
 }

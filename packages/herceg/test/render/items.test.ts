@@ -229,6 +229,31 @@ describe("an SVG export's items", () => {
     expect(items[0]!.series).toBeUndefined();
   });
 
+  it("keeps each drawn owner's keys when the same point mark is used twice", () => {
+    const rows = table({ x: [0, 1], y: [1, 2] });
+    const p = point(rows, { x: "x", y: "y" });
+    const { items } = renderToSVG({ ...size, marks: [p, p] }, { report: "items" });
+    expect(
+      items.map(({ mark, key, seriesKey, row, rows }) => [
+        mark,
+        JSON.parse(key!),
+        seriesKey,
+        row,
+        rows,
+      ]),
+    ).toEqual(
+      [0, 1].flatMap((mark) =>
+        [0, 1].map((row) => [
+          mark,
+          [mark, "row", expect.any(Number), rows.generation, rows.identity(row)],
+          JSON.stringify([mark, "y"]),
+          row,
+          [row],
+        ]),
+      ),
+    );
+  });
+
   it("names the pair a wide mark's series split by a field draws", () => {
     const sales = table({
       month: ["a", "a", "b"],
@@ -659,22 +684,24 @@ describe("an SVG export's items", () => {
       ],
     ]) {
       const written = renderToSVG({ marks, ...size }, { report: "items" });
-      expect(written.items).toEqual([]);
+      expect(written.items).toHaveLength(marks[0]!.spec.type === "geopoint" ? 4 : 0);
       expect(written.unlisted).toEqual(
-        marks.map((mark, index) => ({
-          panel: "",
-          mark: index,
-          markId: mark.spec.id,
-          type: mark.spec.type,
-          reason: "unsupported-mark",
-        })),
+        marks[0]!.spec.type === "geopoint"
+          ? []
+          : marks.map((mark, index) => ({
+              panel: "",
+              mark: index,
+              markId: mark.spec.id,
+              type: mark.spec.type,
+              reason: "unsupported-mark",
+            })),
       );
       const hidden = renderToSVG(
         { marks, visibility: { hidden: ['{"mark":"a"}'] }, ...size },
         { report: "items" },
       );
-      expect(hidden.items).toEqual([]);
-      expect(hidden.unlisted).toEqual([written.unlisted[1]]);
+      expect(hidden.items).toHaveLength(marks[0]!.spec.type === "geopoint" ? 2 : 0);
+      expect(hidden.unlisted).toEqual(written.unlisted.length ? [written.unlisted[1]] : []);
     }
   });
 

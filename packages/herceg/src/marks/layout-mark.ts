@@ -252,6 +252,12 @@ export interface ItemPaint {
   readonly d: string;
   readonly filled: boolean;
   readonly width: number;
+  /** The geometry this paint follows, for layered or highlighted maps. */
+  readonly after?: Geometry;
+  /** Inner rings are holes, as the map draws them. */
+  readonly evenodd?: true;
+  /** Borders meet with round joins, as map regions do. */
+  readonly round?: true;
 }
 
 /**
@@ -323,8 +329,8 @@ export interface LayoutResult {
    * own: what hands them out copies them.
    */
   items?(): readonly ItemInfo[];
-  /** The item under a pixel. */
-  itemAt(px: number, py: number): LayoutItem | undefined;
+  /** The item under a pixel, among the layers `accept` takes when given. */
+  itemAt(px: number, py: number, accept?: (layer: number) => boolean): LayoutItem | undefined;
   /**
    * How many items the keyboard visits. Items are made when asked for, so
    * charts of many items do not build them all.
@@ -336,14 +342,14 @@ export interface LayoutResult {
   indexOf(key: string): number;
   /**
    * For marks whose items publish no geometry (`items`): what the item at
-   * a place in reading order is, a node or a link, and the box it is drawn
+   * a place in reading order is (a node, link, map point, or region), and the box it is drawn
    * in, as far as the room shows it; undefined where it shows none. SVG
    * exports' items read it (render/items.ts).
    */
-  itemBounds?(index: number): { kind: "node" | "link"; box: Rect } | undefined;
+  itemBounds?(index: number): { kind: "node" | "link" | "point" | "shape"; box: Rect } | undefined;
   /**
-   * For marks whose outlines reach past what their items paint (a
-   * network's, wider to be easy to point at): what each item paints, in
+   * For marks whose outlines differ from what their items paint (a
+   * network's wider pointer reach, a map's clipped outline): what each item paints, in
    * the order picking stacks them, the later over the earlier. SVG titles
    * take the pointer there (render/titles.ts).
    */

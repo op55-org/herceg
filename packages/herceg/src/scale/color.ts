@@ -139,6 +139,14 @@ export function isOpaqueColor(color: string): boolean {
   return /^[a-z]+$/.test(c) && c !== "transparent" && c !== "currentcolor";
 }
 
+/** Whether a CSS paint is certainly clear: none, transparent, or a color of zero alpha. */
+export function isClearColor(color: string): boolean {
+  return (
+    /^\s*(none|transparent|#(?:[\da-f]{3}0|[\da-f]{6}00))\s*$/i.test(color) ||
+    colorChannels(color)?.[3] === 0
+  );
+}
+
 /**
  * Whether a color is light: black text on it contrasts more than white
  * (WCAG relative luminance above 0.179). Reads hex, `rgb()`, and `hsl()`

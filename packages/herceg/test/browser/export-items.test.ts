@@ -3,6 +3,7 @@
 // reference, its row and rows, and its box.
 import "./interactive.ts";
 import { describe, expect, it } from "vitest";
+import { fromGeoJSON } from "../../src/data/geojson.ts";
 import { table } from "../../src/data/table.ts";
 import type { Chart, ChartOptions } from "../../src/dom/chart.ts";
 import type { ItemTarget } from "../../src/dom/events.ts";
@@ -10,6 +11,8 @@ import { measurer } from "../../src/dom/measurers.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
+import { geopoint } from "../../src/marks/geopoint.ts";
+import { geoshape } from "../../src/marks/geoshape.ts";
 import { graph } from "../../src/marks/graph.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { hexbin } from "../../src/marks/hexbin.ts";
@@ -22,7 +25,7 @@ import type { DrawnItem } from "../../src/render/items.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { checkOmissionParity } from "../helpers/omission-parity.ts";
-import { frame, heard, host, mount, pointer } from "./interaction/helpers.ts";
+import { frame, heard, host, key, mount, pointer } from "./interaction/helpers.ts";
 
 checkOmissionParity();
 
@@ -86,6 +89,116 @@ async function clickEach(options: ChartOptions, clipped = false) {
 }
 
 describe("an SVG export's items", () => {
+  it.each(["geopoint", "geoshape"] as const)(
+    "skips disabled %s layers during keyboard and overlapping hover inspection, keeping their click targets",
+    async (kind) => {
+      const rows = table({ lon: [0, 10], lat: [0, 0] });
+      const regions = fromGeoJSON({
+        type: "FeatureCollection",
+        features: [0, 10].map((x) => ({
+          type: "Feature" as const,
+          properties: {},
+          geometry: {
+            type: "Polygon" as const,
+            coordinates: [
+              [
+                [x - 2, -2],
+                [x + 2, -2],
+                [x + 2, 2],
+                [x - 2, 2],
+                [x - 2, -2],
+              ],
+            ],
+          },
+        })),
+      });
+      const layer = (inspect: boolean) =>
+        kind === "geopoint"
+          ? geopoint(rows, { longitude: "lon", latitude: "lat", inspect })
+          : geoshape(regions, { inspect });
+      const chart = await mount(
+        { marks: [layer(false), layer(true), layer(false)] },
+        host(WIDTH, HEIGHT),
+      );
+      const { items } = renderToSVG(chart, { report: "items" });
+      expect(items.map(({ mark }) => mark)).toEqual([0, 0, 1, 1, 2, 2]);
+      const hovers = heard(chart, "hover");
+      const reading = () => hovers.at(-1)?.inspection?.points[0];
+      chart.root.focus();
+      for (const [name, row] of [
+        ["ArrowRight", 0],
+        ["ArrowRight", 1],
+        ["ArrowRight", 1],
+        ["Home", 0],
+        ["ArrowDown", 1],
+        ["ArrowUp", 0],
+        ["End", 1],
+        ["ArrowLeft", 0],
+      ] as const) {
+        key(chart, name);
+        expect(reading()).toMatchObject({ mark: 1, row });
+      }
+      key(chart, "Escape");
+      const box = items[2]!.box;
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      pointer(chart, "pointermove", x, y);
+      await expect.poll(reading).toMatchObject({ mark: 1, row: 0 });
+      const clicked = await clickAt(chart, x, y);
+      expect(clicked).toMatchObject({ mark: 2, item: items[4]!.key, row: 0 });
+      expect([...clicked.rows!().positions]).toEqual(items[4]!.rows);
+    },
+  );
+
+  it("map layers list the keys and rows a live click carries", async () => {
+    const regions = fromGeoJSON({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          properties: { name: "Land" },
+          geometry: {
+            type: "Polygon",
+            coordinates: [
+              [
+                [0, 0],
+                [5, 0],
+                [5, 5],
+                [0, 5],
+                [0, 0],
+              ],
+            ],
+          },
+        },
+      ],
+    } as never);
+    const cities = table({ lon: [10, 15], lat: [0, 5], name: ["A", "B"] });
+    const chart = await mount(
+      {
+        marks: [
+          geoshape(regions, { labelField: "name", id: "land" }),
+          geopoint(cities, { longitude: "lon", latitude: "lat", itemKey: "name", id: "cities" }),
+        ],
+      },
+      host(WIDTH, HEIGHT),
+    );
+    const { items, unlisted } = renderToSVG(chart, { report: "items" });
+    expect(unlisted).toEqual([]);
+    expect(items).toHaveLength(3);
+    for (const item of items) {
+      const { box } = item;
+      const target = await clickAt(chart, box.x + box.width / 2, box.y + box.height / 2);
+      expect(target).toMatchObject({
+        item: item.key,
+        mark: item.mark,
+        markId: item.markId,
+        row: item.row,
+        panel: item.panel,
+      });
+      expect([...target.rows!().positions]).toEqual(item.rows);
+    }
+    chart.destroy();
+  });
+
   contractTest(
     "export.svg.items.clicks",
     async () => {
