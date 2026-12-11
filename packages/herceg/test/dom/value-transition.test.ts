@@ -22,6 +22,7 @@ import {
   type Tween,
   ValueAnimation,
 } from "../../src/dom/value-transition.ts";
+import { OUTER_CUT, type RingGeometry } from "../../src/draw/rings.ts";
 import { guideCompiler } from "../../src/guides/compile.ts";
 import { axis } from "../../src/guides/options.ts";
 import { estimateText, shapeOf } from "../../src/layout/text.ts";
@@ -58,6 +59,7 @@ import {
   type ArcGeometry,
   type AreaGeometry,
   type AxisGuide,
+  type CanvasOptions,
   CLOUD_POINTS,
   type Geometry,
   type LabelsGeometry,
@@ -74,6 +76,8 @@ import {
   type TextGeometry,
 } from "../../src/scene/scene.ts";
 import { ChartError } from "../../src/spec/errors.ts";
+import { LIGHT } from "../../src/theme.ts";
+import { arcPathArea } from "../helpers/arc-area.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { gridAt } from "../helpers/grid.ts";
 import { tickMarksOf } from "../helpers/guides.ts";
@@ -1348,6 +1352,84 @@ describe("sunbursts changing values and drill roots", () => {
     expect(radii(frameAt(tween!, 0))).toEqual(before);
   });
 
+  it.each([0, 20, 20.5])(
+    "keeps a drilled center's steady Canvas drawing at both transition endpoints with radial gap %s",
+    (radial) => {
+      const data = table({ top: ["a", "a", "b"], leaf: ["x", "y", "z"], size: [1, 2, 3] });
+      const model = chart({
+        marks: [
+          sunburst(data, {
+            id: "tree",
+            path: ["top", "leaf"],
+            value: "size",
+            levels: 10,
+            gap: { radial },
+          }),
+        ],
+        legend: false,
+      });
+      model.scene(estimateText);
+      model.items!.setDrillRoot(["a"]);
+      const before = model.scene(estimateText);
+      const { tween } = change(model, () => data.setColumn("size", [2, 1, 3]));
+      const geometry = (scene: Scene, ratio: number) =>
+        scene.panels[0]!.marks.filter((g): g is RingGeometry => g.kind === "arc")
+          .flatMap((g) =>
+            Array.from({ length: g.count }, (_, i) => {
+              const drawn: Parameters<CanvasPath["arc"]>[] = [];
+              const context = {
+                getTransform: () => ({ a: ratio, b: 0 }),
+                beginPath() {},
+                closePath() {},
+                moveTo() {},
+                lineTo() {},
+                arc: (...args: Parameters<CanvasPath["arc"]>) => drawn.push(args),
+                fill() {},
+              } as unknown as CanvasRenderingContext2D;
+              const arc = g.arcs.subarray(i * 6, i * 6 + 6);
+              const cut = g.cuts[i]!;
+              const single = {
+                ...g,
+                count: 1,
+                arcs: arc,
+                colorIndex: g.colorIndex.subarray(i, i + 1),
+                cuts: Uint8Array.of(cut),
+              };
+              (g.draw.canvas as Exclude<typeof g.draw.canvas, false>)(context, single, {
+                plot: scene.panels[0]!.plot,
+                pixelRatio: ratio,
+                clouds: {},
+                theme: LIGHT,
+              } as CanvasOptions);
+              return {
+                fill: g.colors[g.colorIndex[i]!]!,
+                opacity: g.fillOpacity,
+                arc: Array.from(arc),
+                draw: g.draw,
+                gap: g.gap,
+                ringGap: g.ringGap,
+                cut,
+                drawn,
+              };
+            }),
+          )
+          .sort((a, b) => a.arc[2]! - b.arc[2]! || a.arc[4]! - b.arc[4]!);
+      for (const ratio of [1, 1.5, 2]) {
+        const steady = geometry(before, ratio);
+        const center = steady[0]!;
+        expect(center.arc[2]).toBe(0);
+        expect(center.cut).toBe(OUTER_CUT);
+        expect(center.ringGap).toBe(radial);
+        // One outer circle, with no inner arc (hole), shifted by its own gap's rounding.
+        expect(center.drawn).toHaveLength(1);
+        const shift = (Math.round(radial * ratio) / ratio - radial) / 2;
+        expect(center.drawn[0]![2]).toBeCloseTo(center.arc[3]! - shift, 5);
+        expect(geometry(frameAt(tween!, 0), ratio)).toEqual(steady);
+        expect(geometry(frameAt(tween!, 200), ratio)).toEqual(geometry(tween!.scene, ratio));
+      }
+    },
+  );
+
   it("fade the drilled node in and out of a middle left empty", () => {
     const data = table(rows([10, 20, 30, 15, 25, 40]));
     const model = chart({
@@ -1428,7 +1510,7 @@ describe("sunbursts changing values and drill roots", () => {
     expect(frame.panels[0]!.items!.list!().some(({ key }) => key === c.key)).toBe(false);
   });
 
-  it("list no sector thinner than the gap between rings", () => {
+  it("give up the radial gap for a thinner sector while it grows, listing and picking it", () => {
     const data = table(rows([10, 20, 30, 15, 25, 40]));
     const model = chart({
       marks: [
@@ -1443,9 +1525,55 @@ describe("sunbursts changing values and drill roots", () => {
       frameAt(tween!, elapsed).panels[0]!.items!.list!().some(
         ({ names }) => names.join() === "a,a4",
       );
-    // Growing out of "a", it is listed once it shows between the gaps.
-    expect(listed(5)).toBe(false);
+    // Growing out of "a", the sector keeps its place before a gap fits.
+    expect(listed(5)).toBe(true);
     expect(listed(200)).toBe(true);
+    const frame = frameAt(tween!, 0.01);
+    const record = recordOf(frame);
+    const leaf = sectorsOf(record).find(({ info }) => info?.().names.join() === "a,a4")!;
+    const radius = record.hole + ((leaf.inner + leaf.outer) / 2 - 1) * record.ring;
+    const angle = -Math.PI / 2 + (leaf.start + leaf.end) * Math.PI;
+    const hit = sectorAt(
+      record,
+      sectorsOf(record),
+      record,
+      record.cx + radius * Math.cos(angle),
+      record.cy + radius * Math.sin(angle),
+    );
+    expect(hit?.key).toBe(leaf.key);
+    const growing = drawSectors(record, [leaf], record).find((g) => g.kind === "arc")!;
+    const svg = growing.draw.svg(growing, { theme: frame.theme, encodeRaster: undefined });
+    const path = / d="([^"]*)"/.exec(svg)![1]!;
+    expect(arcPathArea(path)).toBeGreaterThan(1e-8);
+  });
+
+  it("exports a positive SVG area for an early growing ring", () => {
+    const data = table({ top: ["a"], leaf: ["old"], size: [1] });
+    const model = chart({
+      marks: [
+        sunburst(data, {
+          id: "tree",
+          path: ["top", "leaf"],
+          value: "size",
+          gap: { radial: 20, angular: 0 },
+        }),
+      ],
+      legend: false,
+    });
+    const { tween } = change(model, () => data.setColumn("leaf", ["new"]));
+    const frame = frameAt(tween!, 0.01);
+    const record = recordOf(frame);
+    const leaf = sectorsOf(record).find(({ info }) => info?.().names.join() === "a,new")!;
+    const ring = drawSectors(record, [leaf], record).find(
+      (g): g is ArcGeometry => g.kind === "arc",
+    )!;
+    const svg = ring.draw.svg(ring, { theme: frame.theme, encodeRaster: undefined });
+    const path = / d="([^"]*)"/.exec(svg)![1]!;
+    const thickness = ring.arcs[3]! - ring.arcs[2]!;
+    expect(thickness).toBeGreaterThan(0);
+    expect(thickness).toBeLessThan(0.1);
+    expect(arcPathArea(path)).toBeGreaterThan(1e-8);
+    expect(arcPathArea(path)).toBeCloseTo(Math.PI * (ring.arcs[3]! ** 2 - ring.arcs[2]! ** 2), 5);
   });
 
   it("refuse transitions drawing more sectors than the budget, before making them", () => {

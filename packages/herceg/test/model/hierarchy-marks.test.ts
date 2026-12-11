@@ -96,7 +96,7 @@ describe("treemap", () => {
 
 describe("tree navigation", () => {
   it("visits only nodes that are drawn, and copes with deep and wide trees", () => {
-    // In a 40 x 40 chart, header strips leave the children no room.
+    // In a 40 x 40 chart, header strips give way to the children.
     const { model } = build(
       { marks: [treemap(sales, { path: ["region", "country"] })], legend: false },
       40,
@@ -110,7 +110,7 @@ describe("tree navigation", () => {
     )
       visited.push(key);
     for (const key of visited) expect(model.inspectItem(key)?.axis).toBe("item");
-    expect(visited.length).toBeLessThan(7);
+    expect(visited).toHaveLength(7);
     // A long chain and a wide fan-out read without overflowing the stack.
     const n = 20_000;
     const ids = Array.from({ length: n }, (_, i) => `n${i}`);

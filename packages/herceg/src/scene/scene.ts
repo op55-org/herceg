@@ -945,13 +945,14 @@ export interface SunburstShape {
 /**
  * The engine code value transitions draw, list, and pick a sunburst's
  * frames with, which their chunk does not import (dom/value-transition.ts):
- * how rings and labels draw, the cuts of a whole sector, and arcs' paths,
+ * how rings and labels draw, the cuts of a whole sector and center disc, and arcs' paths,
  * hit tests, and item geometry.
  */
 export interface SunburstKit {
   readonly rings: Drawing<ArcGeometry>;
   readonly labels: Drawing<LabelsGeometry>;
   readonly whole: number;
+  readonly outer: number;
   readonly ArcPath: typeof ArcPath;
   readonly traceSector: typeof traceSector;
   readonly inSector: typeof inSector;
@@ -972,6 +973,7 @@ export interface SunburstSectors extends SunburstShape {
   readonly crumbs: readonly Geometry[];
   readonly id: string;
   readonly gap: number;
+  /** Requested radial gap, resolved against each moving sector's thickness. */
   readonly ringGap: number;
   readonly kit: SunburstKit;
 }

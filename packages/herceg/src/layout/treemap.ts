@@ -72,14 +72,20 @@ export function layoutTreemap(
     const node = tree.order[at]!;
     if (tree.childStart[node + 1] === tree.childStart[node] || !(values[node]! > 0)) continue;
     if (tree.depth[node]! >= levels) continue;
-    const top = node === 0 ? 0 : layout.top;
+    let top = node === 0 ? 0 : layout.top;
+    let outer = layout.outer;
+    // Padding must leave room for children; otherwise they use the parent's box.
+    if (!(out[node * 4 + 2]! > 2 * outer && out[node * 4 + 3]! > 2 * outer + top)) {
+      outer = 0;
+      top = 0;
+    }
     // Children are placed in the content box widened by half the gap, then
     // each shrinks by half the gap: siblings end up a gap apart, and the
     // outer ones flush with the content box.
-    const x0 = out[node * 4]! + layout.outer - half;
-    const y0 = out[node * 4 + 1]! + layout.outer + top - half;
-    const x1 = out[node * 4]! + out[node * 4 + 2]! - layout.outer + half;
-    const y1 = out[node * 4 + 1]! + out[node * 4 + 3]! - layout.outer + half;
+    const x0 = out[node * 4]! + outer - half;
+    const y0 = out[node * 4 + 1]! + outer + top - half;
+    const x1 = out[node * 4]! + out[node * 4 + 2]! - outer + half;
+    const y1 = out[node * 4 + 1]! + out[node * 4 + 3]! - outer + half;
     if (!(x1 > x0 && y1 > y0)) continue;
     const children = byValue
       ? childrenByValue(tree, values, node, scratch)
@@ -109,11 +115,15 @@ export function layoutTreemap(
     // where no padding comes between.
     const inherited = cuts
       ? cuts[node]! &
-        ((layout.outer === 0 ? CUT_RIGHT | CUT_BOTTOM | CUT_LEFT : 0) |
-          (layout.outer === 0 && top === 0 ? CUT_TOP : 0))
+        ((outer === 0 ? CUT_RIGHT | CUT_BOTTOM | CUT_LEFT : 0) |
+          (outer === 0 && top === 0 ? CUT_TOP : 0))
       : 0;
     for (const child of children) {
       const i = child * 4;
+      if (!(values[child]! > 0)) {
+        out.fill(0, i, i + 4);
+        continue;
+      }
       if (cuts) {
         const [x, y, w, h] = [out[i]!, out[i + 1]!, out[i + 2]!, out[i + 3]!];
         const inside =
@@ -135,7 +145,21 @@ export function layoutTreemap(
         out[i + 2] = width;
         out[i + 3] = height;
       } else {
-        out.fill(0, i, i + 4);
+        // Map the ungapped tile into the actual content box. All tiles use
+        // the same map, so they stay disjoint and proportional; ordinary
+        // inset boxes already fit inside their mapped tiles.
+        const sx = (out[node * 4 + 2]! - 2 * outer) / (x1 - x0);
+        const sy = (out[node * 4 + 3]! - 2 * outer - top) / (y1 - y0);
+        const left = out[node * 4]! + outer;
+        const topEdge = out[node * 4 + 1]! + outer + top;
+        const w = Math.min(out[i + 2]! * sx, out[node * 4 + 2]! - 2 * outer);
+        const h = Math.min(out[i + 3]! * sy, out[node * 4 + 3]! - 2 * outer - top);
+        out[i] = Math.max(left, Math.min(left + (out[i]! - x0) * sx, x1 - half - w));
+        out[i + 1] = Math.max(topEdge, Math.min(topEdge + (out[i + 1]! - y0) * sy, y1 - half - h));
+        out[i + 2] = w;
+        out[i + 3] = h;
+        // The canvas must not put the gap back through its pixel rounding.
+        if (cuts) cuts[child] = 0;
       }
     }
   }
@@ -179,13 +203,13 @@ function squarify(
       max = Math.max(max, value);
       worst = ratio;
     }
-    // Rows run along the longer side of what is left.
+    // Rows run along the longer side; accumulated subtraction must not push the last past its parent.
     if (dx < dy) {
-      const y = remaining ? y0 + (dy * sum) / remaining : y1;
+      const y = remaining ? Math.min(y1, y0 + (dy * sum) / remaining) : y1;
       place(nodes, i0, i1, values, sum, x0, y0, x1, y, true, out, middles);
       y0 = y;
     } else {
-      const x = remaining ? x0 + (dx * sum) / remaining : x1;
+      const x = remaining ? Math.min(x1, x0 + (dx * sum) / remaining) : x1;
       place(nodes, i0, i1, values, sum, x0, y0, x, y1, false, out, middles);
       x0 = x;
     }

@@ -286,7 +286,11 @@ values](fields.md#expected-missing-values)) are not counted either. A mark drawn
 log y in one) counts in each what that one leaves out, and those entries
 name the subplot as `panel`. Each observation counts once, at the first test it
 fails, in this order: its place (a category, a position), its value, the
-scale (log axes, time breaks), then reduction or layout.
+scale (log axes, time breaks), then reductions that replace rows or
+overflow their totals, or Sankey flows that close a cycle. Drawing size
+never drops rows: a point outside the plot, a tiny layout item, and a
+label that does not fit are not omissions. Layout gaps and padding give
+way when they would erase an item.
 
 | Reason | What was left out | Unit |
 | --- | --- | --- |

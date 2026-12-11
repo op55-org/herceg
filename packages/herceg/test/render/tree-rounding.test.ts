@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { category } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
-import { ringDrawing } from "../../src/draw/rings.ts";
+import { INNER_CUT, OUTER_CUT, type RingGeometry, ringDrawing } from "../../src/draw/rings.ts";
 import { SPLIT_LEFT, SPLIT_RIGHT, type TileGeometry, tileDrawing } from "../../src/draw/tiles.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { treemap } from "../../src/marks/treemap.ts";
@@ -84,6 +84,28 @@ function tiles(gap: number, data = sales): RectGeometry {
 }
 
 describe("treemap tiles on a canvas", () => {
+  it("keeps a subpixel tile in Canvas and SVG when rounding would erase it", () => {
+    const tile: TileGeometry = {
+      kind: "rect",
+      draw: tileDrawing,
+      key: "tiny",
+      count: 1,
+      rects: Float32Array.of(10, 20, 0.01, 5),
+      fill: "red",
+      fillOpacity: 1,
+      cuts: Uint8Array.of(0),
+      middles: new Float64Array(4),
+      nodes: Uint32Array.of(0),
+      gap: 8,
+    };
+    const { context, rects } = recorder(1);
+    (tileDrawing.canvas as Exclude<typeof tileDrawing.canvas, false>)(context, tile, options);
+    expect(rects).toEqual([[10, 20, 10 + tile.rects[2]!, 25]]);
+    const svg = tileDrawing.svg(tile, { theme: LIGHT, encodeRaster: undefined });
+    expect(svg).toContain(`h${tile.rects[2]}`);
+    expect(svg).not.toContain("h0v");
+  });
+
   for (const ratio of [1, 1.5, 2]) {
     it(`meet on device pixels with gaps of whole device pixels at a pixel ratio of ${ratio}`, () => {
       const leaves = tiles(1);
@@ -156,6 +178,25 @@ describe("treemap tiles on a canvas", () => {
 });
 
 describe("sunburst rings on a canvas", () => {
+  it("keeps a thin ring when rounding its gap to device pixels would erase it", () => {
+    const ring: RingGeometry = {
+      kind: "arc",
+      draw: ringDrawing,
+      key: "thin",
+      count: 1,
+      arcs: Float32Array.of(20, 20, 10.25, 10.5, 0, Math.PI),
+      colors: ["red"],
+      colorIndex: Uint32Array.of(0),
+      fillOpacity: 1,
+      gap: 0,
+      ringGap: 0.5,
+      cuts: Uint8Array.of(INNER_CUT | OUTER_CUT),
+    };
+    const { context, radii } = recorder(1);
+    (ringDrawing.canvas as Exclude<typeof ringDrawing.canvas, false>)(context, ring, options);
+    expect(radii).toEqual([10.5, 10.25]);
+  });
+
   it("draws gaps between rings as whole device pixels", () => {
     // One sector from 10.5 to 20.5 with a 1 px gap on each side: cut at 10 and 21.
     const ring = {

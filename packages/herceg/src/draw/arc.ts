@@ -27,6 +27,11 @@ export class ArcPath extends SvgPath implements ArcSink {
   #startX = Number.NaN;
   #startY = Number.NaN;
 
+  /** Starts a sector with its outer arc, choosing precision for the whole sector. */
+  outerArc(cx: number, cy: number, inner: number, outer: number, a0: number, a1: number): void {
+    this.#arc(cx, cy, outer, a0, a1, false, outer - inner);
+  }
+
   override moveTo(x: number, y: number): void {
     super.moveTo(x, y);
     this.#x = this.#startX = x;
@@ -60,20 +65,44 @@ export class ArcPath extends SvgPath implements ArcSink {
     this.#y = this.#startY;
   }
   arc(cx: number, cy: number, r: number, a0: number, a1: number, counterclockwise = false): void {
+    this.#arc(cx, cy, r, a0, a1, counterclockwise);
+  }
+  #arc(
+    cx: number,
+    cy: number,
+    r: number,
+    a0: number,
+    a1: number,
+    counterclockwise: boolean,
+    thickness?: number,
+  ): void {
     const x = cx + r * Math.cos(a0);
     const y = cy + r * Math.sin(a0);
-    if (Number.isNaN(this.#x)) this.moveTo(x, y);
-    else if (Math.abs(x - this.#x) > 0.05 || Math.abs(y - this.#y) > 0.05) this.lineTo(x, y);
     const sweep = arcSweep(a0, a1, counterclockwise);
     // One A command cannot draw a whole circle; arcs over a half turn take two.
     const parts = sweep > Math.PI ? 2 : 1;
     const step = (counterclockwise ? -sweep : sweep) / parts;
+    const ex = sweep > 0 ? cx + r * Math.cos(a0 + step * parts) : x;
+    const ey = sweep > 0 ? cy + r * Math.sin(a0 + step * parts) : y;
+    if (thickness !== undefined) {
+      // This is 2r sin(span / 2); a whole circle has two diameter chords.
+      const chord = sweep === TAU ? 2 * r : Math.hypot(ex - x, ey - y);
+      // Radii >= 0.1 apart stay distinct at tenths; corners move at most 0.05√2 each.
+      // At 0.15 (> 0.1√2) both stay distinct, so area cannot collapse or reverse.
+      this.number = thickness < 0.15 || chord < 0.15 ? String : n;
+      this.moveTo(x, y);
+    } else if (Number.isNaN(this.#x)) this.moveTo(x, y);
+    else if (
+      Math.abs(x - this.#x) > (this.number === n ? 0.05 : 0) ||
+      Math.abs(y - this.#y) > (this.number === n ? 0.05 : 0)
+    )
+      this.lineTo(x, y);
     for (let i = 1; sweep > 0 && i <= parts; i++) {
-      const ex = cx + r * Math.cos(a0 + step * i);
-      const ey = cy + r * Math.sin(a0 + step * i);
-      this.d += `A${n(r)} ${n(r)} 0 0 ${counterclockwise ? 0 : 1} ${n(ex)} ${n(ey)}`;
-      this.#x = ex;
-      this.#y = ey;
+      const px = i === parts ? ex : cx + r * Math.cos(a0 + step * i);
+      const py = i === parts ? ey : cy + r * Math.sin(a0 + step * i);
+      this.d += `A${this.number(r)} ${this.number(r)} 0 0 ${counterclockwise ? 0 : 1} ${this.number(px)} ${this.number(py)}`;
+      this.#x = px;
+      this.#y = py;
     }
   }
 }
@@ -113,8 +142,11 @@ export function traceSector(
   if (!(sweep > 0 && r1 > r0)) return;
   if (sweep >= TAU - 1e-9) {
     // A whole ring: the outer circle one way round, the hole the other.
-    sink.moveTo(cx + r1, cy);
-    sink.arc(cx, cy, r1, 0, TAU, false);
+    if (sink instanceof ArcPath) sink.outerArc(cx, cy, r0, r1, 0, TAU);
+    else {
+      sink.moveTo(cx + r1, cy);
+      sink.arc(cx, cy, r1, 0, TAU, false);
+    }
     if (!open) sink.closePath();
     if (r0 > 0) {
       sink.moveTo(cx + r0, cy);
@@ -127,10 +159,13 @@ export function traceSector(
   const inner = Math.max(r0, sidesMeet(half, sweep));
   if (!(inner < r1)) return;
   const d1 = Math.asin(half / r1);
-  sink.moveTo(cx + r1 * Math.cos(a0 + d1), cy + r1 * Math.sin(a0 + d1));
-  sink.arc(cx, cy, r1, a0 + d1, a1 - d1, false);
+  const d0 = inner > 0 ? Math.min(sweep / 2, Math.asin(Math.min(1, half / inner))) : 0;
+  if (sink instanceof ArcPath) sink.outerArc(cx, cy, inner, r1, a0 + d1, a1 - d1);
+  else {
+    sink.moveTo(cx + r1 * Math.cos(a0 + d1), cy + r1 * Math.sin(a0 + d1));
+    sink.arc(cx, cy, r1, a0 + d1, a1 - d1, false);
+  }
   if (inner > 0) {
-    const d0 = Math.min(sweep / 2, Math.asin(Math.min(1, half / inner)));
     sink.arc(cx, cy, inner, a1 - d0, a0 + d0, true);
   } else {
     sink.lineTo(cx, cy);

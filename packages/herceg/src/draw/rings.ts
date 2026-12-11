@@ -29,9 +29,16 @@ export const ringDrawing: Drawing<ArcGeometry> = {
     const arcs = mark.arcs.slice();
     const rims = mark.rims?.slice();
     for (let i = 0; i < mark.count; i++) {
-      if (cuts[i]! & INNER_CUT) arcs[i * 6 + 2]! += shift;
-      if (cuts[i]! & OUTER_CUT) arcs[i * 6 + 3]! -= shift;
-      if (rims) rims[i]! -= shift;
+      const inner = arcs[i * 6 + 2]!;
+      const outer = arcs[i * 6 + 3]!;
+      const r0 = inner + (cuts[i]! & INNER_CUT ? shift : 0);
+      const r1 = outer - (cuts[i]! & OUTER_CUT ? shift : 0);
+      // Pixel rounding of a gap must not erase a thin ring either.
+      if (r1 > r0) {
+        arcs[i * 6 + 2] = r0;
+        arcs[i * 6 + 3] = r1;
+        if (rims) rims[i]! -= shift;
+      }
     }
     const gap = deviceGap(mark.gap, ratio) / ratio;
     (arcDrawing.canvas as Exclude<Drawing<ArcGeometry>["canvas"], false>)(

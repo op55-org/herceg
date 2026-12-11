@@ -2,7 +2,7 @@
 
 import type { SvgElement } from "../scene/scene.ts";
 
-/** Rounds to 0.1 px: invisible at any pixel ratio and keeps paths short. */
+/** Rounds ordinary coordinates to 0.1 px to keep paths short. */
 export function n(value: number): string {
   const tenths = Math.round(value * 10);
   const size = Math.abs(tenths);
@@ -54,17 +54,18 @@ export type PathSink = Pick<
 /** Builds SVG path data from the calls that trace a path on a canvas. */
 export class SvgPath implements PathSink {
   d = "";
+  protected number = n;
   moveTo(x: number, y: number): void {
-    this.d += `M${n(x)} ${n(y)}`;
+    this.d += `M${this.number(x)} ${this.number(y)}`;
   }
   lineTo(x: number, y: number): void {
-    this.d += `L${n(x)} ${n(y)}`;
+    this.d += `L${this.number(x)} ${this.number(y)}`;
   }
   bezierCurveTo(ax: number, ay: number, bx: number, by: number, x: number, y: number): void {
-    this.d += `C${n(ax)} ${n(ay)} ${n(bx)} ${n(by)} ${n(x)} ${n(y)}`;
+    this.d += `C${this.number(ax)} ${this.number(ay)} ${this.number(bx)} ${this.number(by)} ${this.number(x)} ${this.number(y)}`;
   }
   rect(x: number, y: number, width: number, height: number): void {
-    this.d += `M${n(x)} ${n(y)}h${n(width)}v${n(height)}h${n(-width)}Z`;
+    this.d += `M${this.number(x)} ${this.number(y)}h${this.number(width)}v${this.number(height)}h${this.number(-width)}Z`;
   }
   closePath(): void {
     this.d += "Z";

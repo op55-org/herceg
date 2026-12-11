@@ -145,6 +145,7 @@ const KIT: SunburstKit = {
   rings: ringDrawing,
   labels: labelsDrawing,
   whole: INNER_CUT | OUTER_CUT,
+  outer: OUTER_CUT,
   ArcPath,
   traceSector,
   inSector,
@@ -317,12 +318,13 @@ export class SunburstMark implements LayoutMark {
     const levels = Math.min(tree.height, this.spec.levels ?? tree.height);
     const rings = this.spec.levels ?? tree.height;
     const ring = rings > 0 ? (r - hole) / rings : 0;
+    const ringGap = ring > radial ? radial : 0;
     const cx = bounds.x + bounds.width / 2;
     const cy = bounds.y + bounds.height / 2;
     const radii = (node: number) => {
       const r0 = hole + ring * (tree.depth[node]! - 1);
       // Rings are a gap apart too.
-      return [r0 + radial / 2, r0 + ring - radial / 2] as const;
+      return [r0 + ringGap / 2, r0 + ring - ringGap / 2] as const;
     };
     const angles = (node: number) =>
       [START + spans[node * 2]! * TAU, START + spans[node * 2 + 1]! * TAU] as const;
@@ -461,7 +463,7 @@ export class SunburstMark implements LayoutMark {
         const [r0, r1] = radii(node);
         const [a0, a1] = angles(node);
         const opacity = opacities[node]!;
-        const whole = INNER_CUT | OUTER_CUT;
+        const whole = ringGap > 0 ? INNER_CUT | OUTER_CUT : 0;
         if (!counts) {
           add(depth, fill, opacity, false, [cx, cy, r0, r1, a0, a1], whole, r1);
           continue;
@@ -513,7 +515,7 @@ export class SunburstMark implements LayoutMark {
         // The parts keep their node's sides, its gap resolved at its rim.
         rims: counts && Float32Array.from(batch.rims),
         cuts: Uint8Array.from(batch.cuts),
-        ringGap: radial,
+        ringGap: batch.order[0] === 0 ? radial : ringGap,
       } as RingGeometry);
     }
 

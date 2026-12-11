@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hierarchy, subtreeValues } from "../../src/data/hierarchy.ts";
+import { type Hierarchy, hierarchy, subtreeValues } from "../../src/data/hierarchy.ts";
 import { table } from "../../src/data/table.ts";
 import { layoutPartition } from "../../src/layout/partition.ts";
 import {
@@ -8,6 +8,7 @@ import {
   CUT_RIGHT,
   CUT_TOP,
   layoutTreemap,
+  type TreemapLayout,
 } from "../../src/layout/treemap.ts";
 
 function tree(groups: string[], items: string[], weights: number[]) {
@@ -18,6 +19,43 @@ function tree(groups: string[], items: string[], weights: number[]) {
 
 const box = (out: Float64Array, node: number) => Array.from(out.subarray(node * 4, node * 4 + 4));
 const area = (out: Float64Array, node: number) => out[node * 4 + 2]! * out[node * 4 + 3]!;
+
+/** Positive nodes stay in the plot and their parent's content, disjoint from siblings. */
+function contained(t: Hierarchy, out: Float64Array, layout: TreemapLayout) {
+  const tolerance = 1e-8;
+  const [bx, by, bw, bh] = box(out, 0) as [number, number, number, number];
+  for (let node = 1; node < t.size; node++) {
+    const [x, y, w, h] = box(out, node) as [number, number, number, number];
+    const parent = t.parent[node]!;
+    let [px, py, pw, ph] = box(out, parent) as [number, number, number, number];
+    const top = parent === 0 ? 0 : layout.top;
+    if (pw > 2 * layout.outer && ph > 2 * layout.outer + top) {
+      px += layout.outer;
+      py += layout.outer + top;
+      pw -= 2 * layout.outer;
+      ph -= 2 * layout.outer + top;
+    }
+    expect(w, `node ${node} width`).toBeGreaterThan(0);
+    expect(h, `node ${node} height`).toBeGreaterThan(0);
+    expect(x).toBeGreaterThanOrEqual(px - tolerance);
+    expect(y).toBeGreaterThanOrEqual(py - tolerance);
+    expect(x + w, `node ${node} inside parent ${parent}`).toBeLessThanOrEqual(px + pw + tolerance);
+    expect(y + h).toBeLessThanOrEqual(py + ph + tolerance);
+    // A positive intersection with the plot clip, rather than just positive dimensions.
+    expect(Math.min(x + w, bx + bw) - Math.max(x, bx)).toBeGreaterThan(0);
+    expect(Math.min(y + h, by + bh) - Math.max(y, by)).toBeGreaterThan(0);
+    for (let at = t.childStart[parent]!; at < t.childStart[parent + 1]!; at++) {
+      const other = t.children[at]!;
+      if (other <= node) continue;
+      const [sx, sy, sw, sh] = box(out, other) as [number, number, number, number];
+      const overlapX = Math.min(x + w, sx + sw) - Math.max(x, sx);
+      const overlapY = Math.min(y + h, sy + sh) - Math.max(y, sy);
+      expect(Math.min(overlapX, overlapY), `siblings ${node}, ${other}`).toBeLessThanOrEqual(
+        tolerance,
+      );
+    }
+  }
+}
 
 describe("layoutTreemap", () => {
   const { tree: t, values } = tree(
@@ -72,18 +110,120 @@ describe("layoutTreemap", () => {
     }
   });
 
-  it("gives empty rectangles to nodes without a value and to rooms too small", () => {
+  it("gives empty rectangles only to nodes without a value", () => {
     const zero = tree(["a", "a"], ["x", "y"], [0, 5]);
     const out = new Float64Array(zero.tree.size * 4);
     layoutTreemap(zero.tree, zero.values, bounds, { inner: 0, outer: 0, top: 0 }, out);
     const x = zero.tree.nodeOfRow[0]!;
     expect(box(out, x)).toEqual([0, 0, 0, 0]);
-    // Two children 1.5 px wide less a 4 px gap have no room.
-    const pair = tree(["a", "a"], ["x", "y"], [1, 1]);
-    const small = { x: 0, y: 0, width: 3, height: 3 };
-    layoutTreemap(pair.tree, pair.values, small, { inner: 4, outer: 0, top: 0 }, out);
-    expect(box(out, pair.tree.nodeOfRow[0]!)).toEqual([0, 0, 0, 0]);
-    expect(box(out, pair.tree.nodeOfRow[1]!)).toEqual([0, 0, 0, 0]);
+  });
+
+  it.each(["squarify", "slice-dice"] as const)(
+    "%s keeps proportional boxes too small for their gap",
+    (tile) => {
+      const leaves = table({ name: ["tiny", "small", "large"], w: [1, 2, 1000] });
+      const t = hierarchy(leaves, { path: ["name"] });
+      const values = subtreeValues(t, leaves.numbers("w"));
+      const out = new Float64Array(t.size * 4);
+      const cuts = new Uint8Array(t.size);
+      const bounds = { x: 10, y: 20, width: 100, height: 60 };
+      layoutTreemap(t, values, bounds, { inner: 8, outer: 0, top: 0, tile }, out, cuts);
+      for (const row of [0, 1]) {
+        const node = t.nodeOfRow[row]!;
+        expect(area(out, node)).toBeGreaterThan(0);
+        expect(area(out, node) / (100 * 60)).toBeCloseTo(values[node]! / values[0]!, 12);
+        expect(cuts[node]).toBe(0);
+      }
+      expect(area(out, t.nodeOfRow[1]!) / area(out, t.nodeOfRow[0]!)).toBeCloseTo(2, 10);
+      contained(t, out, { inner: 8, outer: 0, top: 0, tile });
+    },
+  );
+
+  it.each(["squarify", "slice-dice"] as const)("%s contains the review's tiny leaves", (tile) => {
+    const data = table({ name: ["tiny", "large"], w: [1, 10000] });
+    const flat = hierarchy(data, { path: ["name"] });
+    const nested = tree(
+      ["a", "a", "b", "b", "large"],
+      ["tiny", "rest", "tiny", "rest", "c"],
+      [1, 99, 1, 99, 100000],
+    );
+    for (const [t, values, layout] of [
+      [flat, subtreeValues(flat, data.numbers("w")), { inner: 8, outer: 0, top: 0, tile }],
+      [nested.tree, nested.values, { inner: 8, outer: 4, top: 20, byValue: false, tile }],
+    ] as const) {
+      const out = new Float64Array(t.size * 4);
+      layoutTreemap(t, values, { x: 0, y: 0, width: 100, height: 60 }, layout, out);
+      contained(t, out, layout);
+    }
+  });
+
+  it("contains randomized tiny and huge siblings with both tilings and padding", () => {
+    let seed = 51;
+    const random = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 2 ** 32;
+    };
+    for (let sample = 0; sample < 40; sample++) {
+      const n = 12 + Math.floor(random() * 24);
+      const data = table({
+        group: Array.from({ length: n }, () => `g${Math.floor(random() * 5)}`),
+        branch: Array.from({ length: n }, () => `b${Math.floor(random() * 3)}`),
+        leaf: Array.from({ length: n }, (_, i) => `n${i}`),
+        w: Array.from({ length: n }, () => 10 ** (random() * 8 - 4)),
+      });
+      const t = hierarchy(data, { path: ["group", "branch", "leaf"] });
+      const values = subtreeValues(t, data.numbers("w"));
+      const bounds = { x: -13, y: 7, width: 60 + random() * 100, height: 40 + random() * 80 };
+      for (const tile of ["squarify", "slice-dice"] as const) {
+        const layout = {
+          tile,
+          inner: [0, 2, 8, 40][sample % 4]!,
+          outer: [0, 4, 30][sample % 3]!,
+          top: [0, 20, 100][sample % 3]!,
+          byValue: sample % 2 === 0,
+        };
+        const out = new Float64Array(t.size * 4);
+        layoutTreemap(
+          t,
+          values,
+          bounds,
+          layout,
+          out,
+          new Uint8Array(t.size),
+          new Float64Array(t.size * 4),
+        );
+        contained(t, out, layout);
+      }
+    }
+  });
+
+  it.each([
+    { outer: 4, top: 0 },
+    { outer: 0, top: 1000 },
+    { outer: 4, top: 20 },
+  ])("gives tiny parents' padding to their children: %o", (padding) => {
+    const { tree: t, values } = tree(["tiny", "tiny", "large"], ["x", "y", "z"], [1, 2, 1000]);
+    const out = new Float64Array(t.size * 4);
+    layoutTreemap(t, values, bounds, { inner: 2, ...padding, levels: 2 }, out);
+    for (const node of t.nodeOfRow) expect(area(out, node)).toBeGreaterThan(0);
+    const parent = t.parent[t.nodeOfRow[0]!]!;
+    const [, , w, h] = box(out, parent);
+    expect(w! <= 2 * padding.outer || h! <= 2 * padding.outer + padding.top).toBe(true);
+  });
+
+  it("keeps the existing boxes for leaves with room for their gap", () => {
+    const leaves = table({ name: ["a", "b"], w: [1, 3] });
+    const t = hierarchy(leaves, { path: ["name"] });
+    const out = new Float64Array(t.size * 4);
+    layoutTreemap(
+      t,
+      subtreeValues(t, leaves.numbers("w")),
+      { x: 0, y: 0, width: 100, height: 60 },
+      { inner: 2, outer: 0, top: 0, tile: "slice-dice", byValue: false },
+      out,
+    );
+    expect(box(out, t.nodeOfRow[0]!)).toEqual([0, 0, 23.5, 60]);
+    expect(box(out, t.nodeOfRow[1]!)).toEqual([25.5, 0, 74.5, 60]);
   });
 });
 

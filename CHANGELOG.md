@@ -12,6 +12,10 @@ release may change.
 
 ## Unreleased
 
+- Every leaf a treemap or sunburst admits is drawn, however small: gaps
+  and padding give way to it, within its parent and off its siblings, so
+  it is pickable and listed in item reports. Thin sectors and rings keep
+  their area in SVG, and a drilled center keeps its size in transitions.
 - Every TypeScript function that takes options (marks, `axis`, `legend`,
   `colorbar`, `createChart`, `update`, `renderToSVG` and the other static
   exports, with their settings) refuses options it does not take, when
