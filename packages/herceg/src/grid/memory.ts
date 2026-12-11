@@ -4,19 +4,25 @@
 // for tests and benchmarks (with latency), and for serving a table from a
 // worker. Each snapshot is a view of the table (and its groups) as the
 // query asks; a change to the table expires every snapshot, since views
-// follow their table, rather than copying the table to keep them.
+// follow their table, rather than copying the table to keep them. Groups
+// of calendar buckets and bins group a table of the same rows, borrowing
+// the fields the query reads, with each level's keys in a column of its
+// own.
 
-import type { Expression } from "../data/expression.ts";
+import { type ColumnInput, encodedCategory, time } from "../data/column.ts";
+import { compileExpression, type Expression } from "../data/expression.ts";
 import { type GroupKey, groupId, groupRows, type RowGroups } from "../data/groups.ts";
 import { rowComparator, type SortKey } from "../data/order.ts";
 import { type RowView, rowView } from "../data/row-view.ts";
-import type { Schema, Table } from "../data/table.ts";
+import { type Schema, type Table, table as tableOf } from "../data/table.ts";
 import { rowTotals } from "../data/totals.ts";
+import { type GroupLevel, groupLevels, holdsKey, keyOf } from "./group-keys.ts";
 import {
   aggregatesOf,
   type GridAggregate,
   type GridQuery,
   type GridSchema,
+  queryFields,
   validateGridQuery,
 } from "./query.ts";
 import {
@@ -64,6 +70,9 @@ interface Snapshot {
   readonly query: string;
   readonly view: RowView;
   readonly groups: RowGroups | null;
+  /** The query's levels of groups, and the names of their key columns in the groups' tables. */
+  readonly levels: readonly GroupLevel[];
+  readonly names: readonly string[];
   /** Each parent's groups in order, by the parent's id. */
   readonly siblings: Map<string, Int32Array>;
 }
@@ -211,10 +220,17 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
     } catch (error) {
       throw new GridSourceError("invalid-query", (error as Error).message);
     }
-    const { groups, view } = snapshot;
-    const depths = groups?.by.length ?? 0;
+    const { groups, view, levels, names } = snapshot;
+    const depths = levels.length;
     if (parent.length > depths)
       throw new GridSourceError("invalid-query", "The parent is deeper than the query's groups");
+    parent.forEach((value, k) => {
+      if (!holdsKey(levels[k]!, value))
+        throw new GridSourceError(
+          "invalid-query",
+          `The parent's key ${value} starts none of the groups of "${levels[k]!.field}"`,
+        );
+    });
     const base = {
       revision: request.revision,
       snapshot: snapshot.id,
@@ -254,16 +270,18 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
     const depth = parent.length;
     const siblings = this.#siblings(snapshot, parent);
     const shown = siblings.subarray(Math.min(offset, siblings.length), offset + limit);
-    const by = groups.by as readonly string[];
-    const level = groups.tableOf(by[depth]!) as unknown as Table;
-    const fields = [...by.slice(0, depth + 1), ...groups.aggregates.map(({ name }) => name)];
-    const last = by.length - 1;
+    const level = groups.tableOf(names[depth]!) as unknown as Table;
+    const aggregates = groups.aggregates.map(({ name }) => name);
+    const fields = [...names.slice(0, depth + 1), ...aggregates];
+    // Key columns go by their fields' names, as the query names its groups.
+    const as = [...levels.slice(0, depth + 1).map(({ field }) => field), ...aggregates];
+    const last = names.length - 1;
     return {
       kind: "groups",
       ...base,
       length: shown.length,
       total: siblings.length,
-      columns: gather(level, fields, shown),
+      columns: gather(level, fields, shown, as),
       rowCounts: Float64Array.from(shown, (group) => groups.size(group, depth)),
       childCounts: Float64Array.from(shown, (group) =>
         depth < last ? groups.childrenOf(group, depth).length : groups.size(group, depth),
@@ -285,14 +303,24 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
     const table = this.table as unknown as Table;
     if (key !== null && (table.kind(key) === "category" || !table.isSorted(key)))
       sort.push({ field: key });
-    const view = rowView(table, {
+    const group = checked.group;
+    const levels = group ? groupLevels(group.by, checked) : [];
+    const keyed = levels.some(({ kind }) => kind !== "values")
+      ? keyedTable(
+          table,
+          Object.keys(this.schema.fields),
+          new Set([...queryFields(checked), ...(key === null ? [] : [key])]),
+          checked,
+          levels,
+        )
+      : { table, names: levels.map(({ field }) => field) };
+    const view = rowView(keyed.table, {
       ...(checked.filter !== undefined && { filter: checked.filter as Expression }),
       ...(sort.length > 0 && { sort }),
     });
-    const group = checked.group;
     const groups = group
       ? (groupRows(view, {
-          by: group.by,
+          by: keyed.names,
           ops: opsOf(group.aggregate),
         } as never) as unknown as RowGroups)
       : null;
@@ -301,6 +329,8 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
       query: JSON.stringify(query),
       view,
       groups,
+      levels,
+      names: keyed.names,
       siblings: new Map(),
     };
     this.#snapshots.set(snapshot.id, snapshot);
@@ -328,19 +358,25 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
     const id = groupId(parent);
     const cached = snapshot.siblings.get(id);
     if (cached) return cached;
+    const { levels, names } = snapshot;
     const groups = snapshot.groups!;
     const depth = parent.length;
-    const by = groups.by as readonly string[];
     let list: Int32Array;
     if (depth === 0) list = Int32Array.from({ length: groups.countAt(0) }, (_, group) => group);
     else {
       const group = groups.indexOf(parent);
       list = group < 0 ? new Int32Array(0) : groups.childrenOf(group, depth - 1).slice();
     }
-    const table = groups.tableOf(by[depth]!) as unknown as Table;
+    const table = groups.tableOf(names[depth]!) as unknown as Table;
     const query = JSON.parse(snapshot.query) as GridQuery;
-    const keys = (query.group?.sort ?? []).filter(({ field }) => table.has(field));
-    list.sort(rowComparator(table, [...keys, { field: by[depth]! }]));
+    // A grouping field's key goes by its key column's name.
+    const keys = (query.group?.sort ?? [])
+      .map((key) => {
+        const k = levels.findIndex(({ field }) => field === key.field);
+        return k < 0 ? key : { ...key, field: names[k]! };
+      })
+      .filter(({ field }) => table.has(field));
+    list.sort(rowComparator(table, [...keys, { field: names[depth]! }]));
     snapshot.siblings.set(id, list);
     return list;
   }
@@ -374,6 +410,59 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
   #expire() {
     for (const snapshot of [...this.#snapshots.values()]) this.#forget(snapshot);
   }
+}
+
+/**
+ * The rows of `table` with each bucketed or binned level's keys in a column
+ * of its own (named apart from the table's fields and the aggregates),
+ * beside the source's fields, borrowed: the same rows at the same
+ * positions, which a view, its groups, and totals asked later are of.
+ * Number and time fields are borrowed whole, as totals may ask of any;
+ * categories only where the query reads them (`read`, with the key), as a
+ * table copies a category's dictionary. Keys are computed for the rows the
+ * filter keeps, so a row it drops cannot refuse the query; a finite number
+ * kept whose bin has no two finite edges does.
+ */
+function keyedTable(
+  table: Table,
+  fields: readonly string[],
+  read: ReadonlySet<string>,
+  query: GridQuery,
+  levels: readonly GroupLevel[],
+): { table: Table; names: string[] } {
+  // Without a prototype: a field may be named "__proto__".
+  const columns: Record<string, ColumnInput> = Object.create(null);
+  for (const field of fields) {
+    const kind = table.kind(field);
+    if (kind === "category") {
+      if (!read.has(field)) continue;
+      const { codes, dictionary } = table.categories(field);
+      columns[field] = encodedCategory(codes, dictionary);
+    } else columns[field] = kind === "time" ? time(table.numbers(field)) : table.numbers(field);
+  }
+  const taken = new Set<string>([...table.fields(), ...query.group!.aggregate.map(({ as }) => as)]);
+  const kept = query.filter === undefined ? null : compileExpression(query.filter, table).at;
+  const names = levels.map((level) => {
+    if (level.kind === "values") return level.field;
+    let name = `\u0000${level.field}`;
+    while (taken.has(name)) name += "\u0000";
+    taken.add(name);
+    const values = table.numbers(level.field);
+    const keys = new Float64Array(table.length).fill(Number.NaN);
+    for (let row = 0; row < keys.length; row++) {
+      if (kept && kept(row) !== true) continue;
+      const value = values[row]!;
+      keys[row] = keyOf(level, value);
+      if (level.kind === "bin" && Number.isNaN(keys[row]!) && Number.isFinite(value))
+        throw new GridSourceError(
+          "unsupported-query",
+          `"${level.field}" holds ${value}, whose bin ${level.step} wide has no two edges numbers can hold; give a wider step`,
+        );
+    }
+    columns[name] = level.kind === "bucket" ? time(keys) : keys;
+    return name;
+  });
+  return { table: tableOf(columns) as unknown as Table, names };
 }
 
 /** A query's aggregates as groups' and totals' `ops`. */
@@ -424,14 +513,19 @@ function abortError(): Error {
   return new DOMException("The request was aborted", "AbortError");
 }
 
-/** Columns of `fields` at the table's rows `rows`, categories with dictionaries of the labels they use. */
+/**
+ * Columns of `fields` at the table's rows `rows`, named as `as` names them
+ * (as the fields, by default), categories with dictionaries of the labels
+ * they use.
+ */
 function gather(
   table: Table,
   fields: readonly string[],
   rows: Uint32Array | Int32Array,
+  as: readonly string[] = fields,
 ): Record<string, WindowColumn> {
   const columns: Record<string, WindowColumn> = Object.create(null);
-  for (const field of fields) {
+  for (const [k, field] of fields.entries()) {
     if (table.kind(field) === "category") {
       const { codes, dictionary } = table.categories(field);
       const local = new Map<number, number>();
@@ -450,10 +544,10 @@ function gather(
         }
         out[i] = at;
       });
-      columns[field] = { codes: out, dictionary: labels };
+      columns[as[k]!] = { codes: out, dictionary: labels };
     } else {
       const values = table.numbers(field);
-      columns[field] = Float64Array.from(rows, (row) => values[row]!);
+      columns[as[k]!] = Float64Array.from(rows, (row) => values[row]!);
     }
   }
   return columns;

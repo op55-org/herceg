@@ -11,6 +11,8 @@ import datetime as _dt
 import functools
 import inspect
 import math
+import re
+import zoneinfo
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass
 from typing import Any, TypedDict, TypeVar, overload
@@ -44,6 +46,8 @@ AGGREGATES = (
     *("stdev", "variance", "distinct", "first", "last"),
 )
 ROLLING = ("count", "sum", "mean", "min", "max", "stdev")
+CALENDAR_UNITS = ("year", "quarter", "month", "week", "day", "hour", "minute")
+WEEK_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 # Operations whose result is a value of the field: on a time field, a time,
 # and on a category (those of _ANY_KIND) a category.
 _KEEPS_KIND = {"mean", "median", "min", "max", "q1", "q3", "first", "last", "only"}
@@ -225,6 +229,58 @@ class Expr:
     def is_missing(self) -> Expr:
         """True where the value is missing (NaN, or a missing category)."""
         return Expr(["missing", self._json])
+
+    def bucket(self, unit: str, *, time_zone: str = "UTC", week_start: str = "mon") -> Expr:
+        """The key of the calendar bucket holding a time: the first instant at
+        which the zone's clock reads the unit's first reading or later, as
+        grids group times; missing for a missing time.
+        ``hg.col("placed").bucket("month", time_zone="America/New_York")``."""
+        problem = _bucket_problem(unit, time_zone, week_start)
+        if problem:
+            path, message = problem
+            raise ChartError(f"bucket {path}: {message}", path=path)
+        return Expr(["bucket", self._json, unit, time_zone, week_start])
+
+
+def _bucket_problem(unit: Any, time_zone: Any, week_start: Any) -> tuple[str, str] | None:
+    """What is wrong with a bucket's unit, zone, or week start, by its
+    parameter's name; None when nothing is."""
+    if unit not in CALENDAR_UNITS:
+        return "unit", f"expected {listed(CALENDAR_UNITS)}; received {shown(unit)}"
+    if not _calendar_zone(time_zone):
+        hint = (
+            '; a server has no "local" zone, so give this one\'s by name'
+            if time_zone == "local"
+            else ""
+        )
+        return "time_zone", (
+            'expected "UTC" or an IANA time zone, such as "America/New_York"; '
+            f"received {shown(time_zone)}{hint}"
+        )
+    if week_start not in WEEK_DAYS:
+        return "week_start", f"expected {listed(WEEK_DAYS)}; received {shown(week_start)}"
+    return None
+
+
+def _calendar_zone(zone: Any) -> bool:
+    """Whether `zone` is "UTC" or an IANA zone's name, as the browser reads
+    them: not "local" or a fixed offset. Where Python has no time zone
+    database to look the name up in, the browser checks it."""
+    if zone == "UTC":
+        return True
+    if (
+        zone == "local"
+        or not isinstance(zone, str)
+        or not re.fullmatch(r"[A-Za-z][\w+-]*(?:/[\w+-]+)*", zone)
+    ):
+        return False
+    try:
+        zoneinfo.ZoneInfo(zone)
+    except zoneinfo.ZoneInfoNotFoundError:
+        return not zoneinfo.available_timezones()
+    except ValueError:
+        return False
+    return True
 
 
 def col(name: str) -> Expr:
@@ -477,6 +533,13 @@ def _type(json: Any, kinds: _Kinds) -> str:
             raise TypeError(f'"if" branches give {then} and {otherwise}; give both one type')
         kind = then if then != "missing" else otherwise
         return "number" if kind == "missing" else kind
+    if op == "bucket":
+        arity(4)
+        typed(args[0], "number")
+        problem = _bucket_problem(*args[1:])
+        if problem:
+            raise TypeError(f'"bucket" {problem[0]}: {problem[1]}')
+        return "number"
     raise TypeError(f"unknown expression operator {shown(op)}")
 
 

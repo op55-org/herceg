@@ -3,6 +3,7 @@
 // it). Apart from the compiler, so a chart that only builds expressions
 // carries no code that evaluates them.
 
+import type { CalendarUnit, Weekday } from "./calendar-buckets.ts";
 import type { Expression, Operator } from "./expression.ts";
 
 /**
@@ -139,6 +140,21 @@ export class Expr<K extends ExprKind = ExprKind> {
   /** True when the value is missing: NaN, or a missing category. */
   isMissing(): Expr<"boolean"> {
     return this.#apply("missing");
+  }
+  /**
+   * The key of the calendar bucket holding a time: the first instant at
+   * which the zone's clock reads the `unit`'s first reading or later, as
+   * grids group times. Missing for a missing time.
+   *
+   * ```ts
+   * col("placed").bucket("month", { timeZone: "America/New_York" })
+   * ```
+   */
+  bucket(
+    unit: CalendarUnit,
+    options: { timeZone?: string; weekStart?: Weekday } = {},
+  ): Expr<"number"> {
+    return this.#apply("bucket", unit, options.timeZone ?? "UTC", options.weekStart ?? "mon");
   }
 }
 

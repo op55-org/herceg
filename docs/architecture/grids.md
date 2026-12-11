@@ -402,8 +402,15 @@ states reach the DOM grid through a small hook (`GridExtras`, from
 source's schema. It reuses `Expression`, the groups' aggregate operations,
 field kinds, and `data/order.ts`'s sort order, with ties by the source's
 key so pages of one snapshot fit together. Its grouping has the same
-semantics as `groupRows`. It is separate from the chart spec. Queries have
-no bins, since a fixed step cannot be a local calendar day.
+semantics as `groupRows`. It is separate from the chart spec. A grouping
+level may derive its key: a time's calendar bucket on the query's zone
+clock (`data/calendar-buckets.ts`, the expression language's `bucket`
+operator, so a bucket's selection condition is exact where the bucket is
+not one span) or a number's bin (`data/fixed-bins.ts`, edges worked in
+decimal digits). `grid/group-keys.ts` turns levels into keys, key checks,
+and conditions; `grid/group-labels.ts` writes their headers through the
+field display. The grouping's identity includes the calendar, so a new
+zone or week start regroups.
 
 **The protocol** (`grid/source.ts`). A request names `offset`, `limit`, a
 parent's key path, the fields wanted, the query revision, the schema
@@ -471,7 +478,11 @@ rows' compile against each window.
 
 **The reference source** (`grid/memory.ts`) runs queries with the local
 grid's row views and groups, a snapshot being a view of the table that
-expires when the table changes. The conformance fixtures
+expires when the table changes. A derived level groups a private table of
+the same row positions: the source's number and time fields and the
+categories the query reads, borrowed (a category's dictionary is copied),
+and one `Float64Array` of keys per derived level, filled only for rows the
+filter keeps. The conformance fixtures
 (`grid/conformance.ts`) are worked out by hand from these semantics and
 checked against it.
 

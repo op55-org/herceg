@@ -3,7 +3,7 @@
 
 import { type GroupKey, groupId } from "../data/groups.ts";
 import type { GridRef } from "./base.ts";
-import type { GridAggregate, GridQuery } from "./query.ts";
+import { type GridAggregate, type GridQuery, groupField } from "./query.ts";
 import type { Block, List, RemoteRef, Revision } from "./remote-types.ts";
 import { type RowsWindow, valueAt } from "./source.ts";
 
@@ -18,6 +18,7 @@ export function start(
     number,
     token: Object.freeze({ revision: number }),
     query,
+    by: (query.group?.by ?? []).map(groupField),
     snapshot: null,
     starting: false,
     expired: null,
@@ -253,7 +254,7 @@ export function isPrefix(prefix: GroupKey, path: GroupKey): boolean {
 }
 
 export function groupFields(revision: Revision): readonly string[] {
-  return revision.query.group?.by ?? [];
+  return revision.by;
 }
 
 /** The record's key, or null for a source without keys. */

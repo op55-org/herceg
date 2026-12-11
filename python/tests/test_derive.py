@@ -1,10 +1,12 @@
 import datetime as dt
 import json
+import zoneinfo
 
 import numpy as np
 import pytest
 
 import herceg as hg
+from herceg._derive import Expr
 
 READINGS = {
     "site": ["n", "s", "n", "s"],
@@ -39,6 +41,50 @@ def test_expressions_build_portable_json():
         bool(hg.col("temp") > 1)
     with pytest.raises(ValueError, match="expression: expected finite numbers; received nan"):
         _ = hg.col("temp") > float("nan")
+
+
+def test_buckets_name_a_calendar_unit_on_a_zone_clock(monkeypatch):
+    month = hg.col("placed").bucket("month", time_zone="America/New_York")
+    assert month.to_json() == ["bucket", ["field", "placed"], "month", "America/New_York", "mon"]
+    assert (hg.col("placed").bucket("week", week_start="sun") == 0).to_json() == [
+        "==",
+        ["bucket", ["field", "placed"], "week", "UTC", "sun"],
+        0,
+    ]
+    with pytest.raises(hg.ChartError, match=r'bucket unit: expected "year", .*; received "days"'):
+        hg.col("placed").bucket("days")
+    for zone in ("local", "Mars/Olympus", "+05:00", "", 5):
+        with pytest.raises(hg.ChartError, match=r'bucket time_zone: expected "UTC" or an IANA'):
+            hg.col("placed").bucket("day", time_zone=zone)
+    assert hg.col("placed").bucket("day", time_zone="Etc/GMT+5").to_json()[3] == "Etc/GMT+5"
+    with pytest.raises(
+        hg.ChartError, match=r'bucket week_start: expected "mon", .*; received "monday"'
+    ):
+        hg.col("placed").bucket("week", week_start="monday")
+    orders = {"placed": np.array(["2025-01-05", "2025-02-07"], dtype="datetime64[ms]")}
+    derived = hg.derive(orders).calculate("month", hg.col("placed").bucket("month"))
+    assert derived.columns["month"] == "number"
+    assert derived.steps[-1] == {"calculate": month.to_json()[:3] + ["UTC", "mon"], "as": "month"}
+    # Without a time zone database, names are left to the browser, but not "local".
+    with monkeypatch.context() as patched:
+
+        def unknown(name):
+            raise zoneinfo.ZoneInfoNotFoundError(name)
+
+        patched.setattr(zoneinfo, "ZoneInfo", unknown)
+        patched.setattr(zoneinfo, "available_timezones", set)
+        assert (
+            hg.col("placed").bucket("day", time_zone="Asia/Kolkata").to_json()[3] == "Asia/Kolkata"
+        )
+        with pytest.raises(hg.ChartError, match=r"bucket time_zone: .*no \"local\" zone"):
+            hg.col("placed").bucket("day", time_zone="local")
+        local = Expr(["bucket", ["field", "placed"], "day", "local", "mon"])
+        with pytest.raises(hg.ChartError, match=r'"bucket" time_zone'):
+            hg.derive(orders).calculate("day", local)
+    # A bucket's literals are checked however the expression was built.
+    raw = Expr(["bucket", ["field", "placed"], "month", "+05:00", "mon"])
+    with pytest.raises(hg.ChartError, match=r'calculate value: "bucket" time_zone: expected "UTC"'):
+        hg.derive(orders).calculate("month", raw)
 
 
 def test_derivations_check_columns_and_track_kinds():

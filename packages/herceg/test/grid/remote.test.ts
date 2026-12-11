@@ -154,7 +154,7 @@ describe("grid queries", () => {
     bad((q) => (q.sort = [{ field: "ms", order: "up" }]), /"ascending" or "descending"/);
     bad((q) => (q.sort = [{ field: "ms", direction: "up" }]), /unknown property "direction"/);
     bad((q) => (q.group.by = []), /fields to group by/);
-    bad((q) => (q.group.by = ["host", "host"]), /groups by a field once/);
+    bad((q) => (q.group.by = ["host", "host"]), /group by a field once/);
     bad((q) => (q.group.aggregate = [{ op: "median", field: "ms", as: "m" }]), /Unknown aggregate/);
     bad((q) => (q.group.aggregate = [{ op: "sum", as: "s" }]), /"sum" needs a field/);
     bad((q) => (q.group.aggregate = [{ op: "max", field: "host", as: "m" }]), /number or time/);

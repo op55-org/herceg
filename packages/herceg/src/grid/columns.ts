@@ -275,6 +275,8 @@ export interface ColumnContent {
   format(value: string | number | null): string;
   /** An aggregate of the field's values in its units (a mean, a sum) as text: in its format, without mappings. */
   readonly amount: (value: number) => string;
+  /** The column's own `format`, where it gives one: group labels of buckets and bins prefer it to theirs. */
+  readonly formatGiven?: FormatSpec | undefined;
   /** A group's key as text: a missing one by its field's missing text, else "(missing)". */
   readonly key: (value: string | number | null) => string;
   /** The text of an aggregate holding several values (`only`): its display's `several`, "Several values" by default. */
@@ -422,6 +424,7 @@ export function describeColumn(
     format,
     amount: format,
     key: (value) => (value === null ? "(missing)" : format(value)),
+    formatGiven: column.format,
     several: SEVERAL,
     aggregate: column.aggregate,
     headings: headingsOf(column.heading, `${at}.heading`),
@@ -691,15 +694,16 @@ export function keyFormatter(
   table?: Table,
   format?: FormatSpec,
   at?: string,
+  defaultFormat?: FormatSpec,
 ): (value: string | number | null) => string {
-  const write = valueFormatter(kind, settings, format, at, field);
+  const write = valueFormatter(kind, settings, format ?? defaultFormat, at, field);
   if (settings.fields)
     return columnDisplay(
       settings.fields,
       { field, format },
       kind,
       settings.source ?? table,
-      settings,
+      defaultFormat ? { ...settings, defaultFormat } : settings,
     ).key;
   return (value) => (value === null ? "(missing)" : write(value));
 }

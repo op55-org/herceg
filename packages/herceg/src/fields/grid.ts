@@ -76,10 +76,14 @@ export function columnDisplay<S extends Schema>(
   { field, title, format, reads }: GridColumnSettings,
   kind: DisplayedKind,
   table: Table<S> | string | undefined,
-  { locale, timeZone }: Pick<DisplaySettings, "locale" | "timeZone">,
+  {
+    locale,
+    timeZone,
+    defaultFormat = FULL_TIME,
+  }: Pick<DisplaySettings, "locale" | "timeZone" | "defaultFormat">,
 ): ColumnDisplay {
   const of = { field, kind, table, reads } as { field: string; kind: DisplayedKind };
-  const settings = { locale, timeZone, format, defaultFormat: FULL_TIME };
+  const settings = { locale, timeZone, format, defaultFormat };
   const shown = fields.displayOf(of, { ...settings, missing: "" });
   const key = fields.displayOf(of, { ...settings, missing: "(missing)" }).text;
   const { text } = shown;

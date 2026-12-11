@@ -7,7 +7,7 @@
 import { Expr } from "../data/expr.ts";
 import { compileExpression, type Expression } from "../data/expression.ts";
 import type { GroupKey } from "../data/groups.ts";
-import { checkJson, type GridSchema, type RowKey, schemaFields } from "./query.ts";
+import { checkJson, type GridQuery, type GridSchema, type RowKey, schemaFields } from "./query.ts";
 import { keyOf } from "./remote-list.ts";
 import type { Block, RemoteSelection } from "./remote-types.ts";
 import { groupCondition } from "./source.ts";
@@ -223,15 +223,11 @@ export function selectionMeets(selection: RemoteSelection, block: Block, row: nu
   return block.test.at(row);
 }
 
-/** The query's filter, constrained to a group when one is supplied. */
-export function matchingSelection(
-  filter: Expression | undefined,
-  by: readonly string[],
-  path: GroupKey | null,
-): RemoteSelection {
+/** The query's filter, constrained to one of its groups when a path is given. */
+export function matchingSelection(query: GridQuery, path: GroupKey | null): RemoteSelection {
   const tests: Expression[] = [];
-  if (filter !== undefined) tests.push(filter);
-  if (path) tests.push(groupCondition(by, path));
+  if (query.filter !== undefined) tests.push(query.filter);
+  if (path) tests.push(groupCondition(query.group!.by, path, query));
   const where: Expression =
     tests.length === 0 ? true : tests.length === 1 ? tests[0]! : ["and", ...tests];
   return { kind: "matching", where, include: [], except: [] };
