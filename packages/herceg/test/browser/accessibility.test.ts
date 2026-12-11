@@ -741,7 +741,8 @@ describe("the keyboard", () => {
     // No cell under c: Down goes to the nearest cell in the next row down.
     expect(await step(chart, "ArrowDown")).toBe("b. bottom: 9");
     expect(await step(chart, "ArrowUp")).toBe("a. top: 1");
-    expect(await step(chart, "End")).toBe("c. top: 3");
+    // Home and End go to the first and last cells in reading order, row by row.
+    expect(await step(chart, "End")).toBe("b. bottom: 9");
     expect(await step(chart, "Home")).toBe("a. top: 1");
   });
 
