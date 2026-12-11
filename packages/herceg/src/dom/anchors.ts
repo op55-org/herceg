@@ -18,6 +18,7 @@
 // Options the chart cannot place keep their anchor hidden, and are told of
 // once.
 
+import { isItemPart } from "../marks/mark.ts";
 import type { DrawnPanel } from "../model/model.ts";
 import type { Rect, Scene } from "../scene/scene.ts";
 import { ChartError, type ChartErrorCode } from "../spec/errors.ts";
@@ -628,7 +629,8 @@ export class Anchors {
       !(typeof item === "string"
         ? itemKey(item)
         : typeof (item as ItemReference)?.mark === "string" &&
-          Array.isArray((item as ItemReference).item))
+          Array.isArray((item as ItemReference).item) &&
+          (item as ItemReference).item.every(isItemPart))
     )
       throw expected("at.item", "an item key from an event, or a reference ({ mark, item })", item);
     if (item === undefined)

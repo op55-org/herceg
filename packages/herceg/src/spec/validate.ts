@@ -28,6 +28,7 @@ import { errorBarForm } from "../marks/errorbar.ts";
 import { heatmapFormError } from "../marks/heatmap-input.ts";
 import { hexbinFormError } from "../marks/hexbin-input.ts";
 import { histogramFormError, perAxisBins } from "../marks/histogram-input.ts";
+import { ITEM_PART, isItemPart } from "../marks/mark.ts";
 import { pointSizeForm } from "../marks/point.ts";
 import { REGION_ROOM, regionFormError } from "../marks/region.ts";
 import { ruleFormError, VERTICAL_ROOM } from "../marks/rule.ts";
@@ -151,7 +152,7 @@ import {
   type WrappedFacetSpec,
   type XAxisSpec,
 } from "./spec.ts";
-import type { Look, SeriesPair } from "./state.ts";
+import type { Look, MissingCategory, SeriesPair } from "./state.ts";
 
 type Check = (value: unknown, path: string) => void;
 
@@ -616,6 +617,18 @@ const seriesPair: Check = (v, path) => {
   } satisfies ChecksOf<SeriesPair>);
 };
 
+/**
+ * A part of an item's name after its mark's (`ItemPart`): a field's
+ * missing category is `{ missing }` alone.
+ */
+const itemPart: Check = (v, path) => {
+  if (isRecord(v))
+    checkProperties(v, path, ["missing"], {
+      missing: string,
+    } satisfies ChecksOf<MissingCategory>);
+  else if (!isItemPart(v)) fail(path, ITEM_PART, v);
+};
+
 /** A list of keys, or of references to a mark's items or series (`ItemReference`, `SeriesReference`). */
 function keysOr(reference: "item" | "series"): Check {
   return (v, path) => {
@@ -637,6 +650,7 @@ function keysOr(reference: "item" | "series"): Check {
             : (parts: unknown, where: string) => {
                 if (!Array.isArray(parts))
                   fail(where, "the parts of the item's name after its mark's", parts);
+                for (const [k, part] of parts.entries()) itemPart(part, `${where}[${k}]`);
               },
       });
     }

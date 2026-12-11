@@ -22,6 +22,8 @@ import {
 import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EXPORT_SCENE, type ExportsScene } from "../../herceg/src/render/export-scene.ts";
+import { clickItem, missingEnds } from "../../herceg/test/browser/helpers.ts";
+import { contractTest } from "../../herceg/test/helpers/contracts.ts";
 import Annotations from "./Annotations.svelte";
 import Bands from "./Bands.svelte";
 import Bound from "./Bound.svelte";
@@ -31,6 +33,7 @@ import Displays from "./Displays.svelte";
 import Encodings from "./Encodings.svelte";
 import Faulty from "./Faulty.svelte";
 import Fields from "./Fields.svelte";
+import Flows from "./Flows.svelte";
 import Formats from "./Formats.svelte";
 import Gauges from "./Gauges.svelte";
 import Hosted from "./Hosted.svelte";
@@ -1058,4 +1061,31 @@ describe("bound state", () => {
     expect(chart.selection).toEqual({ kind: "brush", x: [0, 1], y: null, lasso: null });
     expect(events.map(({ cause }) => cause)).toEqual(["api", "options"]);
   });
+
+  contractTest(
+    "sankey.missing-category.reference.svelte",
+    async () => {
+      const props = $state({
+        ...missingEnds(),
+        chart: null as HercegChart | null,
+        selection: null as ChartSelection | null,
+      });
+      render(Flows, props);
+      const chart = props.chart!;
+      for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+      const key = '["flows",{"missing":"from"}]';
+      clickItem(chart, key);
+      flushSync();
+      expect(props.selection).toEqual({ kind: "items", items: [key] });
+      expect(chart.referenceOf("item", key)).toEqual({
+        mark: "flows",
+        item: [{ missing: "from" }],
+      });
+      // The target's missing node, given back by its reference.
+      props.selection = { kind: "items", items: [{ mark: "flows", item: [{ missing: "to" }] }] };
+      flushSync();
+      expect(chart.selection).toEqual({ kind: "items", items: ['["flows",{"missing":"to"}]'] });
+    },
+    "a click on a Sankey's missing node, and its reference given back",
+  );
 });

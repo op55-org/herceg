@@ -63,6 +63,10 @@ def live(widget: ChartWidget, state: ChartState) -> None:
     widget.selection = hg.BrushSelection(y=("a", "b"), lasso=((0.0, 1.0), (1.0, 1.0), (1.0, 0.0)))
     widget.selection = hg.SeriesSelection(series=("auth",))
     widget.select(hg.ItemSelection(items=(hg.ItemReference("dots", ("row", 1)),)), expected="b:1")
+    widget.selection = hg.ItemSelection(
+        (hg.ItemReference("flows", (hg.MissingCategory(field="from"), "South")),)
+    )
+    hg.MissingCategory(field=None)  # type: ignore[arg-type]
     widget.selection = ("a", "c")
     widget.set_viewport("x")  # type: ignore[arg-type]
     widget.get_viewport().x  # type: ignore[union-attr]  # noqa: B018

@@ -10,9 +10,11 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import jsonschema
+import numpy as np
 import pytest
 
 import herceg as hg
+from herceg._events import decode_selection, encode_selection
 
 SCHEMA = json.loads(
     (Path(__file__).parents[2] / "packages" / "herceg" / "spec.schema.json").read_text()
@@ -188,6 +190,75 @@ def test_every_mark_family_draws_the_missing_category_by_its_text(make):
     assert all(
         o.reason != "missing-category" for m in rendered.reports[0].marks for o in m.omissions
     )
+
+
+FLOWS = {"from": ["Email", None, "Search"], "to": ["North", "South", None], "count": [4, 6, 2]}
+ENDS = [
+    hg.FieldDisplay(match="from", include_missing_category=True, missing="(empty)"),
+    hg.FieldDisplay(match="to", include_missing_category=True, missing="(empty)"),
+]
+
+
+@pytest.mark.contract("sankey.missing-category.reference.python")
+def test_a_sankey_names_each_columns_missing_category_as_a_node_of_its_own():
+    source = hg.MissingCategory(field="from")
+    link = hg.ItemReference("flows", (source, "South"))
+    live = hg.Chart(FLOWS, fields=ENDS, select="items", selection=hg.ItemSelection((link,)))
+    spec, _ = live.sankey("from", "to", "count", id="flows").to_spec()
+    assert spec["selection"] == {
+        "kind": "items",
+        "items": [{"mark": "flows", "item": [{"missing": "from"}, "South"]}],
+    }
+    jsonschema.validate(spec, SCHEMA)
+    chart = hg.Chart(FLOWS, fields=ENDS).sankey("from", "to", "count", id="flows")
+    rendered = chart.to_svg(report="items")
+    assert [(item.kind, item.key, item.rows) for item in rendered.items] == [
+        ("node", '["flows","Email"]', (0,)),
+        ("node", '["flows",{"missing":"from"}]', (1,)),
+        ("node", '["flows","Search"]', (2,)),
+        ("node", '["flows","North"]', (0,)),
+        ("node", '["flows","South"]', (1,)),
+        ("node", '["flows",{"missing":"to"}]', (2,)),
+        ("link", '["flows","Email","North"]', (0,)),
+        ("link", '["flows",{"missing":"from"},"South"]', (1,)),
+        ("link", '["flows","Search",{"missing":"to"}]', (2,)),
+    ]
+    assert rendered.reports[0].marks[0].omissions == ()
+    assert "the largest flow is (empty) → South, 6." in rendered.output
+    # Keys read back as the references that name them, the browser's too.
+    assert chart.reference_of("item", rendered.items[7].key) == link
+    assert decode_selection(
+        {"kind": "items", "items": [{"mark": "flows", "item": [{"missing": "to"}]}]}
+    ) == hg.ItemSelection((hg.ItemReference("flows", (hg.MissingCategory("to"),)),))
+    widget = live.widget()
+    assert widget.selection == hg.ItemSelection((link,))
+    assert widget.reference_of("item", '["flows",{"missing":"to"}]') == hg.ItemReference(
+        "flows", (hg.MissingCategory("to"),)
+    )
+    # Only a name, a number, None, an interval, or a column's missing
+    # category is a part: a key of others reads as no reference, and a
+    # reference holding one is refused.
+    for key in ('["flows",{"missing":"from","x":1}]', '["flows",[0,1,2]]', '["flows",true]'):
+        assert chart.reference_of("item", key) is None, key
+    for part in ({"missing": "from"}, hg.MissingCategory(3), (0, 1, 2), float("nan"), True):  # type: ignore[arg-type]
+        with pytest.raises(
+            hg.ChartError,
+            match=re.escape(
+                "ItemSelection items[0].item[0]: expected a name, a number, None, a bin's "
+                "(from, to), or hg.MissingCategory(field=column); received "
+            ),
+        ):
+            encode_selection(hg.ItemSelection((hg.ItemReference("flows", (part,)),)))
+    # NumPy's numbers, alone or as a bin's ends, are numbers.
+    numbers = hg.ItemReference("bins", (np.int64(3), (np.int64(0), np.float64(10.5))))
+    assert encode_selection(hg.ItemSelection((numbers,))) == {
+        "kind": "items",
+        "items": [{"mark": "bins", "item": [3, [0, 10.5]]}],
+    }
+    with pytest.raises(ValueError, match="an item's part is a name"):
+        decode_selection(
+            {"kind": "items", "items": [{"mark": "flows", "item": [{"missing": "from", "x": 1}]}]}
+        )
 
 
 def test_map_points_give_rows_missing_their_series_a_series_and_a_legend_entry():

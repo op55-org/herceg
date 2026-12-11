@@ -43,6 +43,8 @@ import {
 } from "vue";
 import { prepareFonts } from "../../herceg/src/fonts.ts";
 import { EXPORT_SCENE, type ExportsScene } from "../../herceg/src/render/export-scene.ts";
+import { clickItem, missingEnds } from "../../herceg/test/browser/helpers.ts";
+import { contractTest } from "../../herceg/test/helpers/contracts.ts";
 import {
   Area,
   Bar,
@@ -69,6 +71,7 @@ import {
   Radar,
   Region,
   Rule,
+  Sankey,
   Segment,
   Sunburst,
   Surface,
@@ -130,6 +133,7 @@ const components = {
   Surface,
   Region,
   Rule,
+  Sankey,
   Segment,
   Text,
 };
@@ -1728,4 +1732,34 @@ describe("v-model state", () => {
     expect(chart().selection).toEqual(selection.value);
     expect(events.map(({ cause }) => cause)).toEqual(["api", "options"]);
   });
+
+  contractTest(
+    "sankey.missing-category.reference.vue",
+    async () => {
+      const { view, chart } = chartRef();
+      const selection = shallowRef<ChartSelection | null>(null);
+      mount(
+        `<Chart ref="view" v-model:selection="selection" :fields="fields"
+          :interaction="{ select: 'items' }">
+          <Sankey :data="flows" id="flows" source="from" target="to" value="count" />
+        </Chart>`,
+        () => ({ ...missingEnds(), view, selection }),
+      );
+      await nextTick();
+      for (let loading = chart().loading; loading; loading = chart().loading) await loading;
+      const key = '["flows",{"missing":"from"}]';
+      clickItem(chart(), key);
+      await nextTick();
+      expect(selection.value).toEqual({ kind: "items", items: [key] });
+      expect(chart().referenceOf("item", key)).toEqual({
+        mark: "flows",
+        item: [{ missing: "from" }],
+      });
+      // The target's missing node, given back by its reference.
+      selection.value = { kind: "items", items: [{ mark: "flows", item: [{ missing: "to" }] }] };
+      await nextTick();
+      expect(chart().selection).toEqual({ kind: "items", items: ['["flows",{"missing":"to"}]'] });
+    },
+    "a click on a Sankey's missing node, and its reference given back",
+  );
 });
