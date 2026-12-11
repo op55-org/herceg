@@ -28,14 +28,15 @@ import { errorBarForm } from "../marks/errorbar.ts";
 import { heatmapFormError } from "../marks/heatmap-input.ts";
 import { hexbinFormError } from "../marks/hexbin-input.ts";
 import { histogramFormError, perAxisBins } from "../marks/histogram-input.ts";
-import { ITEM_PART, isItemPart } from "../marks/mark.ts";
 import { pointSizeForm } from "../marks/point.ts";
 import { REGION_ROOM, regionFormError } from "../marks/region.ts";
 import { ruleFormError, VERTICAL_ROOM } from "../marks/rule.ts";
 import { treeFormError } from "../marks/tree-input.ts";
 import type { AxisType } from "../model/axis.ts";
 import { Bindings } from "../model/bindings.ts";
+import { tableProblem } from "../model/clickable.ts";
 import { GUIDE_KIT } from "../model/guides.ts";
+import type { InteractionConfig } from "../model/model.ts";
 import { panelInteraction } from "../model/panel-interaction.ts";
 import { closest } from "../options/closest.ts";
 import { checkBreaks } from "../scale/break-rules.ts";
@@ -77,6 +78,7 @@ import type {
   Thresholds,
   ValueMapping,
 } from "./fields.ts";
+import { ITEM_PART, isItemPart } from "./item-part.ts";
 import type { ItemAnchor, ItemCoordinate, ItemRef } from "./place.ts";
 import {
   type AlignSpec,
@@ -91,6 +93,7 @@ import {
   type CategoryColumnSpec,
   type ChartAxisSpec,
   type ChartSpec,
+  type ClickableRule,
   type ColorbarSpec,
   type ColumnsSpec,
   type CursorShowSpec,
@@ -629,6 +632,19 @@ const itemPart: Check = (v, path) => {
   else if (!isItemPart(v)) fail(path, ITEM_PART, v);
 };
 
+/** A series reference's name (`SeriesReference.series`): null for the series of rows missing its category; a pair, its two parts. */
+const seriesReferenced: Check = (name, path) => {
+  if (isRecord(name)) seriesPair(name, path);
+  else if (name !== null && typeof name !== "string")
+    fail(path, "a string, null, or a pair { field, value }", name);
+};
+
+/** An item reference's name (`ItemReference.item`): the parts of its key after its mark's. */
+const itemReferenced: Check = (parts, path) => {
+  if (!Array.isArray(parts)) fail(path, "the parts of the item's name after its mark's", parts);
+  for (const [k, part] of parts.entries()) itemPart(part, `${path}[${k}]`);
+};
+
 /** A list of keys, or of references to a mark's items or series (`ItemReference`, `SeriesReference`). */
 function keysOr(reference: "item" | "series"): Check {
   return (v, path) => {
@@ -639,23 +655,32 @@ function keysOr(reference: "item" | "series"): Check {
       object(entry, at);
       checkProperties(entry as Record<string, unknown>, at, ["mark", reference], {
         mark: string,
-        [reference]:
-          reference === "series"
-            ? // Null names the series of rows missing its category; a pair, its two parts.
-              (name: unknown, where: string) => {
-                if (isRecord(name)) seriesPair(name, where);
-                else if (name !== null && typeof name !== "string")
-                  fail(where, "a string, null, or a pair { field, value }", name);
-              }
-            : (parts: unknown, where: string) => {
-                if (!Array.isArray(parts))
-                  fail(where, "the parts of the item's name after its mark's", parts);
-                for (const [k, part] of parts.entries()) itemPart(part, `${where}[${k}]`);
-              },
+        [reference]: reference === "series" ? seriesReferenced : itemReferenced,
       });
     }
   };
 }
+
+/**
+ * `interaction.clickable`: true, false, or rules, each by its shape; the
+ * marks they name are checked with the marks (see `checkChart`).
+ */
+const clickable: Check = (v, path) => {
+  if (typeof v === "boolean") return;
+  if (!Array.isArray(v))
+    fail(path, "true, false, or a list of rules { mark, item, series, where }", v);
+  for (const [i, rule] of v.entries()) {
+    const at = `${path}[${i}]`;
+    object(rule, at);
+    checkProperties(rule as Record<string, unknown>, at, ["mark"], {
+      mark: string,
+      item: itemReferenced,
+      series: seriesReferenced,
+      where: expression,
+      table: oneOf("nodes", "links"),
+    } satisfies ChecksOf<ClickableRule>);
+  }
+};
 
 /** The chart's selection (`ChartSelection`), or null for none. */
 const selection: Check = (v, path) => {
@@ -4991,6 +5016,7 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
         properties(i as Record<string, unknown>, path, {
           ...interactionChecks,
           toolbar: boolean,
+          clickable,
           select: (v, at) => {
             if (v !== false) oneOf("items", "series")(v, at);
           },
@@ -5190,11 +5216,26 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
         "a panel with a graph mark, whose nodes dragging moves",
         true,
       );
+  // Clickable rules name marks by id; a network's `where` says which of its
+  // tables it reads, and other marks have one.
+  const rules = (chart.interaction as InteractionSpec | undefined)?.clickable;
+  for (const [i, rule] of (Array.isArray(rules) ? rules : []).entries()) {
+    const path = `interaction.clickable[${i}]`;
+    const mark = (chart.marks as Record<string, unknown>[]).find(({ id }) => id === rule.mark);
+    if (!mark)
+      throw refusal(
+        `${path}.mark`,
+        `no mark has id ${JSON.stringify(rule.mark)}; give the id of one of the marks`,
+        "unknown-reference",
+      );
+    const problem = tableProblem(rule, mark.type === "graph", mark.nodes !== undefined);
+    if (problem) throw refusal(`${path}.table`, problem);
+  }
   // Gestures bound twice, keys the keyboard cursor takes, and brushes that
   // zoom where they select rows, as charts refuse them.
   const rows = [chart.rowSelection ?? []].flat() as RowSelectionSpec[];
   const brushesRows = rows.some(({ events }) => !events || events.includes("brush"));
-  const bind = (settings: InteractionSpec | undefined, path: string) => {
+  const bind = (settings: InteractionConfig | undefined, path: string) => {
     try {
       if (settings) new Bindings(settings, brushesRows, path);
     } catch (error) {

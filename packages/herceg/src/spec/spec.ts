@@ -54,7 +54,7 @@ import type {
   RowCoordinate,
   Side,
 } from "./place.ts";
-import type { Look, SelectionLooks, StateSpec } from "./state.ts";
+import type { ItemPart, Look, SelectionLooks, SeriesPair, StateSpec } from "./state.ts";
 import type {
   AxisStyles,
   Halo,
@@ -369,8 +369,11 @@ export interface PanelSpec {
   interaction?: PanelInteractionSpec;
 }
 
-/** A panel's own `interaction`: the chart's settings but `sync`, `select`, and `toolbar`. */
-export type PanelInteractionSpec = Omit<InteractionSpec, "sync" | "select" | "toolbar">;
+/** A panel's own `interaction`: the chart's settings but `sync`, `select`, `toolbar`, and `clickable`. */
+export type PanelInteractionSpec = Omit<
+  InteractionSpec,
+  "sync" | "select" | "toolbar" | "clickable"
+>;
 
 export interface WrappedFacetSpec extends FacetLayoutSpec {
   field: Field;
@@ -1065,6 +1068,17 @@ export interface InteractionSpec {
    */
   select?: "items" | "series" | false;
   /**
+   * The items a `click` listener of the application's acts on, which the
+   * pointer cursor shows and the keyboard announces ("Press Enter to
+   * activate."): `true` for every item picked, or rules, of which an item
+   * matches one; nothing by default (`false`). It declares, and changes
+   * nothing a click does: the chart's own actions (`select`, `tooltip.pin`,
+   * drilling, row selections) still act where it says nothing, and
+   * listeners hear every click as before. It shows only while a `click`
+   * listener listens. @default false
+   */
+  clickable?: boolean | readonly ClickableRule[];
+  /**
    * Gestures bound to actions, matched in order before the presets'
    * bindings: the first whose gesture matches the input, and whose action
    * applies where it happens, takes it. A gesture may be bound once.
@@ -1091,6 +1105,41 @@ export interface InteractionSpec {
    * reset); `false` shows none. Their keys and gestures stay. @default true
    */
   toolbar?: boolean;
+}
+
+/**
+ * Items of one mark a click of the application's acts on
+ * (`interaction.clickable`): every item `mark` draws, or those of them that
+ * meet each condition given. Conditions read what the input picked, never
+ * what other items there are.
+ */
+export interface ClickableRule {
+  /** The mark's `id`. */
+  mark: string;
+  /**
+   * One item, by the parts of its key after the mark's, as an item
+   * reference names it (`{ mark, item }`): `["Coca-Cola"]`, a bin's
+   * `[[0, 10]]`, a Sankey node of rows missing their source `[{ missing: "from" }]`.
+   */
+  item?: readonly ItemPart[];
+  /**
+   * Items of one series, as a series reference names it (`{ mark, series }`):
+   * a value field, a series field's value (null for rows missing it), or a pair.
+   */
+  series?: string | null | SeriesPair;
+  /**
+   * Items whose row it holds for: the item's own row, or the one row an
+   * item summing rows stands for (a slice, a tree's node, a Sankey or
+   * network node or link of one row). An item of no one row (a bin, a box,
+   * a cell of several rows) does not match.
+   */
+  where?: Expression;
+  /**
+   * For a network: the table `where` reads, and the items it tests, its
+   * nodes table's nodes ("nodes") or its links ("links"); networks need it
+   * with `where`, and other marks take none.
+   */
+  table?: "nodes" | "links";
 }
 
 /** A brush with its settings (`interaction.brush`). */

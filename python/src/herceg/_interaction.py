@@ -1,17 +1,19 @@
 """How a chart answers the pointer, the wheel, touch, and keys (``bindings=``),
-how far its views may go (``limits=``), and what it shares with other charts
-(``sync=``): Python's builders of the spec's ``interaction`` options."""
+how far its views may go (``limits=``), what it shares with other charts
+(``sync=``), and the items its click callbacks act on (``clickable=``):
+Python's builders of the spec's ``interaction`` options."""
 
 from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, fields
-from typing import Any, Literal, get_args
+from typing import Any, Literal, TypeVar, get_args
 
 from ._data import listlike
-from ._errors import Role, hinted, is_number, listed, shown
-from ._events import _milliseconds
+from ._derive import Expr, _fields_of, _Kinds, _type
+from ._errors import ChartError, Role, hinted, is_number, listed, shown
+from ._events import _UNSET, SeriesPair, _encode_part, _milliseconds
 
 Modifier = Literal["shift", "ctrl", "alt", "meta"]
 Axes = Literal["x", "y", "xy"]
@@ -123,6 +125,192 @@ def select_spec(value: Any, role: Role) -> str | None:
     if value is None or value is False:
         return None
     return _choice(value, ("items", "series"), role)
+
+
+@dataclass(frozen=True)
+class Clickable:
+    """Items of one mark a click callback (``widget.on_click``) acts on
+    (``clickable=``), which the pointer shows over and the keyboard says
+    Enter activates: every item the mark whose ``id`` is ``mark`` draws, or
+    those that meet each condition given. ``item`` is one item, by the
+    parts of its key after the mark's (as ``hg.ItemReference`` names it:
+    ``("North",)``, ``(hg.MissingCategory(field="from"),)``); ``series``
+    the items of one series (as ``hg.SeriesReference`` names it: a column,
+    a value, ``hg.SeriesPair``, or None for the series of rows missing the
+    value); ``where`` a condition on the item's row (``hg.col("open") ==
+    1``): its own, or the one row an item summing rows stands for (a slice
+    of one row). A bin, a box, or a cell of several rows has no row, and
+    meets no ``where``. A network's ``where`` reads its nodes or its links:
+    ``table`` says which, "nodes" or "links"; other marks take no table."""
+
+    mark: str
+    _: KW_ONLY
+    item: Sequence[Any] | None = None
+    series: str | SeriesPair | None = _UNSET
+    where: Expr | None = None
+    table: Literal["nodes", "links"] | None = None
+
+    def _spec(self, role: Role) -> dict[str, Any]:
+        if not isinstance(self.mark, str):
+            raise role.field("mark").error(
+                f"expected the id of one of the chart's marks; received {shown(self.mark)}"
+            )
+        spec: dict[str, Any] = {"mark": self.mark}
+        if self.item is not None:
+            at = role.field("item")
+            if not listlike(self.item):
+                raise at.error(
+                    f"expected the parts of the item's key after the mark's; received "
+                    f"{shown(self.item)}"
+                )
+            spec["item"] = [_part(part, at.index(i)) for i, part in enumerate(self.item)]
+        if self.series is not _UNSET:
+            series = self.series
+            if isinstance(series, SeriesPair):
+                if not isinstance(series.field, str) or not (
+                    series.value is None or isinstance(series.value, str)
+                ):
+                    raise role.field("series").error(
+                        "expected hg.SeriesPair(column, value), a value a string or None; "
+                        f"received {shown(series)}"
+                    )
+                spec["series"] = {"field": series.field, "value": series.value}
+            elif series is None or isinstance(series, str):
+                spec["series"] = series
+            else:
+                raise role.field("series").error(
+                    "expected a string, None, or an hg.SeriesPair; received " + shown(series)
+                )
+        if self.where is not None:
+            if not isinstance(self.where, Expr):
+                raise role.field("where").error(
+                    "expected a condition such as hg.col('open') == 1; received "
+                    + shown(self.where)
+                )
+            spec["where"] = self.where.to_json()
+        if self.table is not None:
+            _choice(self.table, ("nodes", "links"), role.field("table"))
+            spec["table"] = self.table
+        return spec
+
+
+def _part(part: Any, role: Role) -> Any:
+    """An item's part as the spec writes it (see `_encode_part`), refused at ``role``."""
+    try:
+        return _encode_part(part, "")
+    except ChartError as error:
+        raise role.error(str(error).removeprefix(": ")) from None
+
+
+def clickable_spec(value: Any, role: Role) -> bool | list[dict[str, Any]] | None:
+    """``clickable=`` as the spec takes it: True for every item, a list of
+    ``hg.Clickable`` rules, or None (or False) for none. Which marks the
+    rules name the chart checks once it has its marks."""
+    if value is None or value is False:
+        return None
+    if value is True:
+        return True
+    if not listlike(value):
+        raise role.error(
+            f"expected True, False, or a list of hg.Clickable; received {shown(value)}"
+        )
+    rules = []
+    for i, rule in enumerate(value):
+        at = role.index(i)
+        if not isinstance(rule, Clickable):
+            raise at.error(f"expected an hg.Clickable; received {shown(rule)}")
+        rules.append(rule._spec(at))
+    return rules or None
+
+
+_K = TypeVar("_K")
+
+
+def clickable_reads(
+    clickable: Any,
+    marks: Sequence[tuple[Mapping[str, Any], _K | None, _K | None]],
+    name: str = "Chart clickable",
+) -> list[tuple[_K, Any, Role]]:
+    """What the rules of ``clickable=`` read: for each ``where``, its table
+    (a mark's data, or a network's nodes), the condition as the spec writes
+    it, and where it is. ``marks`` are the chart's, each its options with the keys of its
+    data and of a network's nodes table. Refuses a rule naming no mark of
+    the chart, and a ``table`` its mark does not read."""
+    if not listlike(clickable):
+        return []
+    reads: list[tuple[_K, Any, Role]] = []
+    for i, rule in enumerate(clickable):
+        if not isinstance(rule, Clickable):
+            continue
+        role = Role(name, "clickable").index(i)
+        found = next(
+            ((data, nodes) for spec, data, nodes in marks if spec.get("id") == rule.mark), None
+        )
+        if found is None:
+            ids = any(spec.get("id") is not None for spec, _, _ in marks)
+            raise role.field("mark").error(
+                f"no mark has id {shown(rule.mark)}; "
+                + (
+                    "give the id of one of the chart's marks"
+                    if ids
+                    else "the chart's marks have no ids: give a mark an id, or clickable=True"
+                ),
+                code="unknown-reference",
+            )
+        data, nodes = found
+        spec = next(spec for spec, _, _ in marks if spec.get("id") == rule.mark)
+        problem = _table_problem(rule, spec.get("type") == "graph", nodes is not None)
+        if problem:
+            raise role.field("table").error(problem)
+        if rule.where is None:
+            continue
+        table = nodes if rule.table == "nodes" else data
+        if table is None:
+            raise role.field("where").error(
+                f"mark {shown(rule.mark)} draws no data's rows; drop where"
+            )
+        reads.append((table, rule.where.to_json(), role.field("where")))
+    return reads
+
+
+def check_where(where: Any, columns: Any, role: Role) -> None:
+    """Refuses a rule's ``where`` (as the spec writes it) reading columns
+    ``columns`` (a table's, as charts check fields) has not, or giving no
+    condition, as the browser's compiler would."""
+    names = getattr(columns, "names", None)
+    if names is None or not hasattr(columns, "column"):
+        return
+    missing = sorted(_fields_of(where) - set(names))
+    if missing:
+        raise role.error(
+            f"no column {missing[0]!r}; the data has {', '.join(map(repr, names))}",
+            code="unknown-field",
+        )
+    try:
+        kind = _type(where, _Kinds(list(names), {}, lambda name: columns.column(name).kind))
+    except (KeyError, TypeError) as error:
+        raise role.error(str(error.args[0])) from None
+    if kind != "boolean":
+        raise role.error(f"expected a true or false condition; received a {kind} expression")
+
+
+def _table_problem(rule: Clickable, network: bool, nodes: bool) -> str | None:
+    """What is wrong with a rule's ``table`` beside its ``where``, for a
+    mark that is a network (with a nodes table or not) or not; as the
+    engine says it."""
+    if not network:
+        return (
+            None
+            if rule.table is None
+            else "only a network's rules say which table where reads; drop table"
+        )
+    if rule.where is None:
+        return None if rule.table is None else "says what where reads; give where, or drop table"
+    if rule.table is None:
+        return 'a network\'s where reads its nodes or its links; give table="nodes" or "links"'
+    if rule.table == "nodes" and not nodes:
+        return 'the network has no nodes table; give the mark nodes, or read "links"'
+    return None
 
 
 def panel_interaction_spec(

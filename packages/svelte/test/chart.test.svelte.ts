@@ -131,6 +131,39 @@ describe("<Chart>", () => {
       expect(props.chart!.toSVG()).not.toBe(before);
     });
   }
+  it("shows the pointer over clickable items while onclick listens, as handlers and options change", async () => {
+    const props = lines({ options: { interaction: { clickable: true } } });
+    const chart = () => props.chart;
+    /** The cursor over the line's observation at t = 2, the pointer resting there. */
+    const cursor = async () => {
+      flushSync();
+      const rect = chart().root.getBoundingClientRect();
+      chart().root.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          clientX: rect.left + chart().toPixel(2, { axis: "x" })!,
+          clientY: rect.top + chart().toPixel(3, { axis: "y" })!,
+        }),
+      );
+      for (let loading = chart().loading; loading; loading = chart().loading) await loading;
+      await frame();
+      await frame();
+      return chart().root.style.cursor;
+    };
+    expect(await cursor()).toBe("");
+    props.options = { interaction: { clickable: true }, onclick: () => {} };
+    expect(await cursor()).toBe("pointer");
+    // Another handler: still listened to.
+    props.options = { interaction: { clickable: true }, onclick: () => {} };
+    expect(await cursor()).toBe("pointer");
+    props.options = { interaction: { clickable: true } };
+    expect(await cursor()).toBe("");
+    props.options = { interaction: { clickable: () => false }, onclick: () => {} };
+    expect(await cursor()).toBe("");
+    props.options = { interaction: { clickable: true }, onclick: () => {} };
+    expect(await cursor()).toBe("pointer");
+  });
+
   it("draws what onhover changes in the chart's data in the frame of the move", async () => {
     const data = table({ t: [0, 1, 2, 3], a: [1, 3, 2, 4], b: [4, 3, 2, 1] });
     let changed: number | undefined;

@@ -1,10 +1,16 @@
 // Compile-time tests: checked by `npm run typecheck`, never executed.
+import { col } from "../../src/data/expr.ts";
 import type { Expression } from "../../src/data/expression.ts";
 import { table } from "../../src/data/table.ts";
 import { anchor } from "../../src/dom/anchors.ts";
 import { createChart } from "../../src/dom/chart.ts";
 import { axis, colorbar, legend } from "../../src/guides/options.ts";
-import type { ViewportEvent } from "../../src/index.ts";
+import type {
+  ClickablePredicate,
+  ClickableRuleConfig,
+  InteractionConfig,
+  ViewportEvent,
+} from "../../src/index.ts";
 import { inset } from "../../src/layout.ts";
 import { custom } from "../../src/marks/custom.ts";
 import { line } from "../../src/marks/line.ts";
@@ -199,3 +205,20 @@ createChart(element, {
   // @ts-expect-error titles fill rows of their own
   title: { text: "Latency", style: { verticalAlign: "baseline" } },
 });
+
+// The items a click listener acts on: true, rules, or in live options a function of the item.
+createChart(element, {
+  marks: [],
+  interaction: { clickable: [{ mark: "m", where: col("x").eq(1) }] },
+});
+chart.update({ interaction: { clickable: (target) => target.markId === "m" && target.row !== 0 } });
+// @ts-expect-error a rule names its mark
+chart.update({ interaction: { clickable: [{ series: "a" }] } });
+// The entry names the live forms, for configuration kept apart from the chart.
+const openOrders: ClickableRuleConfig = { mark: "orders", where: col("status").eq("open") };
+const canOpen: ClickablePredicate = (target) => target.markId === "orders";
+const live: InteractionConfig = { select: "items", clickable: [openOrders] };
+chart.update({ interaction: { ...live, clickable: canOpen } });
+declare const portable: ChartSpec;
+// @ts-expect-error specs take true or rules, not functions
+const _clickableSpec: ChartSpec = { ...portable, interaction: { clickable: () => true } };

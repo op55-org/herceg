@@ -1,11 +1,10 @@
 // Events a chart emits to the application.
 
-import type { Table } from "../data/table.ts";
 import type { SelectionCondition } from "../model/conditions.ts";
 import type { ItemChanges } from "../model/item-views.ts";
+import type { Box, ItemTarget } from "../model/items.ts";
 import type { PanelVisibility } from "../model/legend.ts";
 import type { ChangeCause, Inspection, ViewReport } from "../model/model.ts";
-import type { Provenance } from "../model/provenance.ts";
 import type { RowSelectionChange } from "../model/row-selection.ts";
 import type { ChartError } from "../spec/errors.ts";
 import type {
@@ -22,6 +21,7 @@ import type { ScaleInstance, SelectionOwner } from "./handle.ts";
 import { report } from "./scheduler.ts";
 
 export type { SelectionCondition } from "../model/conditions.ts";
+export type { Box, ItemTarget } from "../model/items.ts";
 export type { PanelVisibility } from "../model/legend.ts";
 export type { ChangeCause, PanelViewport, ScaleView } from "../model/model.ts";
 export type { Provenance, ProvenanceGroup, SourceCondition } from "../model/provenance.ts";
@@ -79,50 +79,6 @@ export interface Pointer {
     readonly y?: string | null;
     readonly yRight?: string | null;
   };
-}
-
-/** A box in CSS pixels from the chart root's top left corner. */
-export interface Box {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-/** A mark's item under the pointer or keyboard cursor: a bar, a point, a line's observation, a cell, a slice. */
-export interface ItemTarget {
-  readonly kind: "item";
-  /** The mark's index in the chart's `marks`, and its `id`. */
-  readonly mark: number;
-  readonly markId: string | undefined;
-  /** The item's key: the same for the same item in every frame, as long as its name lasts. */
-  readonly item: string;
-  /** Its series' key, as the legend and visibility name it; undefined for items of no series. */
-  readonly series: string | undefined;
-  /**
-   * Its row's position in the mark's table, read when asked from the row
-   * the input picked (so rows a listener drops never make it name another
-   * row); undefined for items of no one row, or once the row is gone.
-   */
-  readonly row: number | undefined;
-  /** The panel it is drawn in ("" in a chart of one panel). */
-  readonly panel: string;
-  /** Where it is drawn: its box; a line's observation or a layout item, its point. */
-  readonly box: Box;
-  /**
-   * What it stands for in its data (see `Provenance`), as the input found
-   * it: on clicks, Enter, and secondary presses; never on hover.
-   */
-  readonly provenance?: Provenance | undefined;
-  /**
-   * The rows of its table it stands for, taken as the input found them and
-   * read when called: its row; every row sharing its `itemKey` value, or
-   * its bar's position in its series; an aggregate's or a layout item's
-   * rows; each within its panel and its mark's view. Rows dropped since
-   * are left out, and after a reset there are none. On clicks, Enter, and
-   * secondary presses of items of a table; never on hover.
-   */
-  readonly rows?: () => { readonly table: Table; readonly positions: Uint32Array };
 }
 
 /** A tick label of an axis. */

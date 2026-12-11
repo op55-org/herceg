@@ -18,10 +18,10 @@
 // Options the chart cannot place keep their anchor hidden, and are told of
 // once.
 
-import { isItemPart } from "../marks/mark.ts";
 import type { DrawnPanel } from "../model/model.ts";
 import type { Rect, Scene } from "../scene/scene.ts";
 import { ChartError, type ChartErrorCode } from "../spec/errors.ts";
+import { isItemPart } from "../spec/item-part.ts";
 import type { FrameCoordinate, Side } from "../spec/place.ts";
 import type { ItemReference } from "../spec/state.ts";
 import { AnchorItems } from "./anchor-items.ts";

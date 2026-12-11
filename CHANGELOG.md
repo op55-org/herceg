@@ -102,6 +102,14 @@ release may change.
   Python's references refuse an item part that is not a name, a number,
   null, an interval, or that part. Where `source` and `target` are one
   field, it has one missing node, as before.
+- `interaction.clickable` (Python `clickable=`, `hg.Clickable`) declares
+  the items a `click` listener acts on, and the pointer cursor shows over
+  them while one listens: `true` for every item, or rules
+  `{ mark, item?, series?, where? }` (a network's with `table: "nodes"` or
+  `"links"`); in JavaScript also a function of the picked item. Clicks are
+  reported as before. Where the keyboard cursor's item is declared and
+  Enter neither zooms nor drills, its announcement ends "Press Enter to
+  activate.".
 
 ## 0.1.0
 

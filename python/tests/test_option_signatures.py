@@ -17,6 +17,7 @@ POSITIONAL = {
     "Binding": ("gesture", "action"),
     "Brush": ("shape",),
     "Channels": ("channels",),
+    "Clickable": ("mark",),
     "DataPosition": ("value",),
     "Fraction": ("value",),
     "ItemAnchor": ("mark", "item"),
@@ -51,7 +52,7 @@ def _option_classes() -> dict[str, type]:
 
 def test_option_classes_take_keywords_after_their_positional_fields():
     classes = _option_classes()
-    assert len(classes) == 94
+    assert len(classes) == 95
     positional = {}
     for name, kind in classes.items():
         parameters = inspect.signature(kind).parameters.values()

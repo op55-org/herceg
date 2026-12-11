@@ -1712,6 +1712,66 @@ describe("<Chart>", () => {
   });
 });
 
+describe("<Chart> with clickable items", () => {
+  it("shows the pointer over them while onClick listens, as handlers and options change", async () => {
+    let chart: HercegChart | null = null;
+    const draw = (
+      onClick: ChartProps["onClick"],
+      clickable: NonNullable<ChartProps["interaction"]>["clickable"] = true,
+    ) =>
+      root.render(
+        <Chart
+          ref={(value) => {
+            chart = value;
+          }}
+          interaction={{ clickable }}
+          onClick={onClick}
+        >
+          <Line data={metrics} x="t" y="a" />
+        </Chart>,
+      );
+    /** The cursor over the line's observation at t = 2, the pointer resting there. */
+    const cursor = async () => {
+      const rect = chart!.root.getBoundingClientRect();
+      chart!.root.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          clientX: rect.left + chart!.toPixel(2, { axis: "x" })!,
+          clientY: rect.top + chart!.toPixel(3, { axis: "y" })!,
+        }),
+      );
+      for (let loading = chart!.loading; loading; loading = chart!.loading) await loading;
+      await frame();
+      await frame();
+      return chart!.root.style.cursor;
+    };
+    act(() => draw(undefined));
+    await act(() => chart!.loading);
+    expect(await cursor()).toBe("");
+    act(() => draw(() => {}));
+    expect(await cursor()).toBe("pointer");
+    // Another handler: still listened to.
+    act(() => draw(() => {}));
+    expect(await cursor()).toBe("pointer");
+    act(() => draw(undefined));
+    expect(await cursor()).toBe("");
+    act(() =>
+      draw(
+        () => {},
+        () => false,
+      ),
+    );
+    expect(await cursor()).toBe("");
+    act(() =>
+      draw(
+        () => {},
+        (target) => target.markId === undefined,
+      ),
+    );
+    expect(await cursor()).toBe("pointer");
+  });
+});
+
 describe("<Chart> that cannot draw", () => {
   const alert = () => host.querySelector<HTMLElement>('[role="alert"]');
   const sites = table({ t: [0, 1, 2], v: [1, 2, 3], kind: ["a", "a", "a"], g: ["p", "p", "p"] });

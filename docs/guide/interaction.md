@@ -786,6 +786,74 @@ values playing at their end first, and a resting pointer keeps changed
 values from moving ([Animation](#animation)), so the cursor reads what is
 drawn. Touches and drags show none.
 
+**Items a click listener acts on.** A `click` listener's own action (an
+order that opens, a row that links somewhere) is the application's, so
+the chart cannot tell where it applies. `interaction.clickable` says
+where: while a `click` listener is on, the pointer cursor shows over the
+items it declares as well. It changes nothing else: every click is
+reported as before, and a declaration never hides the cursor where one
+of the chart's own actions applies.
+
+- `true` declares every item picking finds.
+- A list of rules, `{ mark, item?, series?, where? }`, declares the
+  items of `mark` (its `id`) that the rule's other keys all match: the
+  item `item` names and the items of the series `series` names, as
+  [selection references](#selections) name them (`item: ["Coca-Cola"]`,
+  `series: "Europe"`), and the items whose row passes `where`.
+  An item matches when one rule matches. `where` reads the item's own
+  row, or the one row it stands for (a pie's slice, a treemap's leaf);
+  items of no single row (a histogram's bin, a stack's total) match no
+  `where`. A network's rules say which table `where` reads, its nodes
+  or its links (`table: "nodes"` or `"links"`), and declare only those
+  items, where one table holds both too.
+- In JavaScript, a function of the picked item (the `target` a `click`
+  reports) returns whether it is declared. It is called on pointer moves
+  and must not throw; a function that throws declares nothing, and its
+  error goes where the chart's scheduler reports errors. It is not
+  portable: specs and Python take `true` and rules.
+
+```ts
+const chart = createChart(element, {
+  marks: [point(orders, { id: "orders", x: "day", y: "total" })],
+  interaction: { clickable: [{ mark: "orders", where: col("status").eq("open") }] },
+});
+chart.on("click", ({ target }) => {
+  if (target?.kind === "item" && target.markId === "orders" && target.row !== undefined)
+    openOrder(orders.value("id", target.row));
+});
+// A function reads the application's own state; update with a new one when that changes.
+chart.update({ interaction: { clickable: (target) => target.markId === "orders" && canOpen() } });
+```
+
+```python
+chart = hg.Chart(orders, clickable=[hg.Clickable("orders", where=hg.col("status") == "open")])
+chart = chart.point(x="day", y="total", id="orders")
+widget = chart.widget()
+widget.on_click(lambda click: click.target and click.target.mark_id == "orders" and open_order(click.target.row))
+```
+
+The declaration is read again when a listener comes or goes, when the
+options change, and when the data or the drawing changes, so the cursor
+over a resting pointer follows them. A chart refuses a rule whose `mark`
+no mark has, an item key part or series of the wrong shape, and a
+network's `where` without its `table` (`interaction.clickable[0].table: a
+network's where reads its nodes or its links; give table "nodes" or
+"links"`). Rules with `where` load the expression compiler when a chart
+on the page first has one, and match nothing until it has loaded; a
+`where` naming no column or giving no condition is then reported as the
+chart's errors are (`onError`, `"error"`) and declares nothing, and from
+then on the chart's options refuse it at once. Python sends the columns
+rules read, and refuses a `where` naming no column or giving no condition
+when the chart is made; a widget's `update(clickable=...)` refuses one
+too, and one reading a column the chart did not send (through a derived
+table's source too).
+
+The keyboard matches the pointer: where the focused item is declared and
+Enter does none of the chart's own actions (zooming to a brush, drilling),
+its announcement ends "Press Enter to activate.", and Enter reports the
+same `click`, with `cause: "keyboard"`. A tap reports one click, and shows
+no cursor.
+
 **Controls' buttons.** Trees that drill, maps, networks, and 3D charts show
 a toolbar of buttons (drill out, zoom, pan, turn, reset) while the pointer
 or focus is in the chart. `interaction: { toolbar: false }` shows none;

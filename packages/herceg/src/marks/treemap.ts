@@ -11,12 +11,13 @@ import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
+import type { InteractionConfig } from "../model/model.ts";
 import { TREEMAP_NAMES } from "../options/names.ts";
 import { made, refuseUnknown } from "../options/refuse.ts";
 import { contrastingText, overColor } from "../scale/color.ts";
 import type { Geometry, LabelsGeometry, TextGeometry, TextItem } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
-import type { Frozen, InteractionSpec, TreemapSpec } from "../spec/spec.ts";
+import type { Frozen, TreemapSpec } from "../spec/spec.ts";
 import type { TextStyle } from "../spec/style.ts";
 import { surface } from "../theme.ts";
 import type { LabelPartOf } from "./encoding.ts";
@@ -199,7 +200,7 @@ export class TreemapMark implements LayoutMark {
     return this.#data.hides(hidden, id);
   }
 
-  controls(interaction: InteractionSpec | undefined): LayoutControls | undefined {
+  controls(interaction: InteractionConfig | undefined): LayoutControls | undefined {
     return drillControls(interaction);
   }
 

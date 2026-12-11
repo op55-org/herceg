@@ -28,10 +28,11 @@ from ._chart import (
     table_name,
 )
 from ._data import UNTYPED, Column, Table
-from ._derive import OrderedTable
+from ._derive import OrderedTable, _fields_of
 from ._errors import ChartError, UnknownOption, key_path, located, shown
 from ._events import _milliseconds
 from ._guides import guides_spec
+from ._interaction import check_where, clickable_reads
 from ._marks.networks import remaining_moves
 from ._rows import bound_tables
 from .express._common import Call, call_of, panel_plots, remake
@@ -81,6 +82,9 @@ class LiveChart:
         # The columns each table sends under other field displays, as the
         # chart says: what `update(fields=...)` checks against what was sent.
         self._sent_fields = chart._sent_fields
+        # Where the columns of each table come from: what `update(clickable=...)`
+        # checks rules' columns against.
+        self._trace = chart._tracing(self._tables)
         self._ordered = {
             name: spec for name, spec in chart._ordered_specs().items() if name in self._tables
         }
@@ -395,6 +399,8 @@ class LiveChart:
         options = self._spec_options(settings)
         if "fields" in changes:
             self._check_links(settings)
+        if "clickable" in changes:
+            self._check_clickable(settings)
         changed = self._changed_options(options)
         self._settings, self._options = settings, options
         self.overrides.update(changes)
@@ -417,6 +423,25 @@ class LiveChart:
                     "did not send; give the chart these fields when it is made",
                     path="fields",
                 )
+
+    def _check_clickable(self, settings: dict[str, Any]) -> None:
+        """Refuses rules naming marks this chart has not, and conditions the
+        chart would refuse or reading columns it did not send: its tables in
+        the browser hold only those, as their rows were sent, and derived
+        tables compute theirs from them."""
+        marks = [(spec, spec.get("data"), spec.get("nodes")) for spec in self._marks]
+        rules = settings.get("clickable")
+        for name, where, role in clickable_reads(rules, marks, "widget.update clickable"):
+            source, fields, columns = self._trace(name, _fields_of(where))
+            missing = sorted(fields - set(self._tables.get(source, ())))
+            if missing:
+                raise ChartError(
+                    f"widget.update clickable: where reads column {missing[0]!r}, which the "
+                    "chart did not send; give the chart this clickable when it is made",
+                    code="unknown-field",
+                    path=role.path,
+                )
+            check_where(where, columns, role)
 
     def update_rule(self, id: Any, x: Any, y: Any) -> Message:
         """Moves the rule of id `id` to `x` or `y`, along the axis it stands
@@ -511,6 +536,7 @@ class LiveChart:
         # Field displays' Match(table=) names the data drawn now.
         self._name_of = other._name_of
         self._sent_fields = other._sent_fields
+        self._trace = other._trace
         if not tables and not changed:
             return None
         return {"type": "tables", "tables": tables, "options": changed}, buffers

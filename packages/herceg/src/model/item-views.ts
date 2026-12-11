@@ -637,6 +637,15 @@ export class ItemViews {
   }
 
   /**
+   * The one row of `table` the item keyed `key` drawn in `panel` stands for
+   * (`LayoutResult.soleRow`), read as `rowsAt` reads its rows.
+   */
+  soleRowAt(key: string, table: Table, panel: string): number | undefined {
+    const result = this.#view(panel)?.result;
+    return result?.soleRow?.(key, table) ?? this.#leaving(key, panel)?.soleRow?.(key, table);
+  }
+
+  /**
    * While a drill plays, the layout before it in `panel` of the mark of the
    * item keyed `key`, whose sectors leaving its frames still draw (and the
    * pointer picks). A scene laid out meanwhile (a resize) makes it the
@@ -1855,10 +1864,7 @@ export class ItemViews {
     // An item summing rows (a slice, a tree's node, a link) has fields where it is one row.
     const one =
       row ??
-      (owner?.spec.tooltip && owner.table
-        ? (view.result.soleRow?.(key, owner.table) ??
-          this.#leaving(key, view.key)?.soleRow?.(key, owner.table))
-        : undefined);
+      (owner?.spec.tooltip && owner.table ? this.soleRowAt(key, owner.table, view.key) : undefined);
     const written = this.writer?.(owner, one, { label, value, text }, names);
     return {
       axis: "item",

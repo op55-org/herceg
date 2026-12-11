@@ -14,12 +14,13 @@ import type { LayoutMark } from "../marks/layout-mark.ts";
 import type { BandContext, ChartBands, Mark } from "../marks/mark.ts";
 import type { HeaderGuide, Rect } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
-import type { InteractionSpec, LayoutSpec, ScaleScope } from "../spec/spec.ts";
+import type { LayoutSpec, ScaleScope } from "../spec/spec.ts";
 import type { TextPaint } from "../style/style.ts";
 import type { AxisType } from "./axis.ts";
 import { Cells } from "./cells.ts";
 import type { MarkSeries } from "./inspect.ts";
 import { HiddenKeys, type PanelVisibility } from "./legend.ts";
+import type { InteractionConfig } from "./model.ts";
 import { panelInteraction } from "./panel-interaction.ts";
 import {
   type AnnotatedPanel,
@@ -259,7 +260,7 @@ export class Panels implements PanelLayout {
    * over the chart's, `chart` (see `panelInteraction`); the chart's for a
    * panel without its own.
    */
-  interactionOf(chart: InteractionSpec | undefined, key: string): InteractionSpec | undefined {
+  interactionOf(chart: InteractionConfig | undefined, key: string): InteractionConfig | undefined {
     return panelInteraction(chart, this.list.find(({ id }) => id === key)?.interaction);
   }
 

@@ -1552,6 +1552,47 @@ describe("<Chart>", () => {
   });
 });
 
+describe("<Chart> with clickable items", () => {
+  it("shows the pointer over them while @click listens, as handlers and options change", async () => {
+    const { view, chart } = chartRef();
+    const handler = shallowRef<((event: unknown) => void) | undefined>();
+    const interaction = shallowRef<{ clickable: boolean | (() => boolean) }>({ clickable: true });
+    mount(
+      `<Chart ref="view" :interaction="interaction" @click="handler"><Line :data="metrics" x="t" y="a" /></Chart>`,
+      () => ({ metrics, view, handler, interaction }),
+    );
+    /** The cursor over the line's observation at t = 2, the pointer resting there. */
+    const cursor = async () => {
+      await nextTick();
+      const rect = chart().root.getBoundingClientRect();
+      chart().root.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          clientX: rect.left + chart().toPixel(2, { axis: "x" })!,
+          clientY: rect.top + chart().toPixel(3, { axis: "y" })!,
+        }),
+      );
+      for (let loading = chart().loading; loading; loading = chart().loading) await loading;
+      await frame();
+      await frame();
+      return chart().root.style.cursor;
+    };
+    expect(await cursor()).toBe("");
+    handler.value = () => {};
+    expect(await cursor()).toBe("pointer");
+    // Another handler: still listened to.
+    handler.value = () => {};
+    expect(await cursor()).toBe("pointer");
+    handler.value = undefined;
+    expect(await cursor()).toBe("");
+    handler.value = () => {};
+    interaction.value = { clickable: () => false };
+    expect(await cursor()).toBe("");
+    interaction.value = { clickable: true };
+    expect(await cursor()).toBe("pointer");
+  });
+});
+
 describe("<Chart> that cannot draw", () => {
   const alert = () => host.querySelector<HTMLElement>('[role="alert"]');
 

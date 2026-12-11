@@ -84,7 +84,7 @@ hg.line(latency, x="time", y=["api", "web"], title="Request latency",
 | Up, Down | The series drawn next above or below at the cursor's place (left or right for series along y); past the last, the next panel |
 | `i` | Read every series at the cursor's place, as the tooltip lists them |
 | Shift + arrows | Select a range along the axis the keys step along |
-| Enter | Zoom to the selected range where zoom is on; drill into a tree node; otherwise a `click` on the cursor's point (cause `"keyboard"`), which selects it where [`select`](interaction.md#selections) is on |
+| Enter | Zoom to the selected range where zoom is on; drill into a tree node; otherwise a `click` on the cursor's point (cause `"keyboard"`), which selects it where [`select`](interaction.md#selections) is on and reaches a `click` listener as the pointer's click on it does |
 | Escape | Clear the selection; end a drag |
 | Backspace | Drill out of a tree |
 | `+`, `-`, `0` | Zoom in, out, and reset |
@@ -107,7 +107,11 @@ hg.line(latency, x="time", y=["api", "web"], title="Request latency",
   and place again ("auth, 1 of 12"), so the key is heard. `i` reads every
   series the tooltip lists ("12 series at 10:00: ..."), again when pressed
   again. What Enter selects is announced as a click's selection is
-  ([Selections](#selections)).
+  ([Selections](#selections)). Where a `click` listener is on and
+  [`interaction.clickable`](interaction.md#what-a-click-does) declares the
+  cursor's item, and Enter neither zooms nor drills there, its
+  announcement ends "Press Enter to activate."; the chart gives the item
+  no button role, as it stays a point of the chart.
 - **What names a point** is its mark's tooltip. A mark's
   `tooltip.content` line is read in place of its series' name and value,
   and where the cursor reads one point, its mark's `tooltip.heading` is
