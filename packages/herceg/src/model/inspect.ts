@@ -190,8 +190,9 @@ export interface MarkSeries {
  * A mark a panel inspects: its series there, its index in the chart's
  * marks, and the frame it was drawn with where that is not its axis' (a
  * mark of every panel, by the chart's visibility in a panel with its own;
- * a mark placing rows in a frame or on a scale of the chart's own), with
- * how its values are written where they differ from its axes'.
+ * a mark placing rows in a frame or on a scale of the chart's own, or a
+ * mark with bounded span ends), with how its values are written where
+ * they differ from its axes'.
  */
 export interface InspectedMark extends MarkSeries {
   index: number;

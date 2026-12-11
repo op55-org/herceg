@@ -1,6 +1,39 @@
 import type { Breaks, Mapping } from "../lod/m4.ts";
 import { linearTicks, niceDomain, tickStep } from "./ticks.ts";
 
+/** Room for offscreen end strokes and rounded corners, in CSS pixels. */
+export const POSITION_OVERSCAN = 1024;
+
+const drawingScales = new WeakMap<PositionScale, PositionScale>();
+
+/**
+ * A span mark's scale: bound extrapolated pixels before Float32 geometry
+ * can lose the other end of a rectangle. Axes and line/point marks keep
+ * their original scales; domains, inversion and in-domain pixels stay exact.
+ */
+export function drawingScale(scale: PositionScale): PositionScale {
+  if (scale.type === "band") return scale;
+  const cached = drawingScales.get(scale);
+  if (cached) return cached;
+  const bounds = [
+    Math.min(...scale.range) - POSITION_OVERSCAN,
+    Math.max(...scale.range) + POSITION_OVERSCAN,
+  ] as const;
+  const mapping = { ...scale.mapping(), bounds };
+  const bounded: PositionScale = {
+    type: scale.type,
+    domain: scale.domain,
+    range: scale.range,
+    ...(scale.breaks && { breaks: scale.breaks }),
+    map: (value) => Math.max(bounds[0], Math.min(bounds[1], scale.map(value))),
+    invert: (pixel) => scale.invert(pixel),
+    ticks: (count) => scale.ticks(count),
+    mapping: () => mapping,
+  };
+  drawingScales.set(scale, bounded);
+  return bounded;
+}
+
 export type ScaleType = "linear" | "log" | "time" | "band";
 
 /**

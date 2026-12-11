@@ -12,6 +12,10 @@ release may change.
 
 ## Unreleased
 
+- Clamp the value axis of bars, error bars, candles, waterfalls and
+  histograms, plus regions and rules, to 1,024 CSS pixels beyond the plot,
+  preserving their bases, picking, inspection and item bounds at any
+  value magnitude.
 - Automatic shares in pies, donuts, treemaps, sunbursts, funnels, filled
   stacks, and contour grid diagnostics add only enough decimals to avoid
   writing a nonzero share as 0% or any other share as 100%; explicit user
