@@ -12,6 +12,10 @@ release may change.
 
 ## Unreleased
 
+- Rows with empty value text read by their name alone in SVG tooltips and
+  announcements, including map regions without color and values a formatter
+  writes as empty text. Live tooltips leave out the empty value column.
+
 - Maps take a street map: the chart option and spec property `basemap`
   (`{ tiles, attribution, darkTiles?, tileSize?, minZoom?, maxZoom?,
   subdomains?, referrerPolicy?, crossOrigin? }`) names raster XYZ tiles

@@ -1,3 +1,4 @@
+import { namedValue } from "../format/named-value.ts";
 import type { ContentRun } from "../marks/tooltip-fields.ts";
 import type { InspectedPoint, Inspection } from "../model/model.ts";
 import type { Theme } from "../theme.ts";
@@ -124,7 +125,7 @@ export class Tooltip {
       write(label!, content ?? point.label);
       label!.style.fontWeight = i === own ? "600" : "";
       write(value!, point.text);
-      value!.hidden = content !== undefined;
+      value!.hidden = content !== undefined || point.text === "";
     });
     element.style.display = "block";
     // Right of the pointer, flipped when it would overflow the chart.
@@ -156,7 +157,7 @@ export function describeInspection(inspection: Inspection): string {
     runsText(ownHeading(inspection)),
     ...inspection.points.map(
       (point) =>
-        `${runsText(point.content) ?? `${point.label}: ${point.text}`}${fieldsSpoken(point)}`,
+        `${runsText(point.content) ?? namedValue(point.label, point.text)}${fieldsSpoken(point)}`,
     ),
   ]
     .filter(Boolean)
@@ -173,5 +174,7 @@ export function runsText(runs: readonly ContentRun[] | undefined): string | unde
 
 /** A point's tooltip fields, as announcements read them after its value. */
 export function fieldsSpoken({ fields = [] }: InspectedPoint): string {
-  return fields.map((field) => `, ${field.label}: ${field.link?.text ?? field.text}`).join("");
+  return fields
+    .map((field) => `, ${namedValue(field.label, field.link?.text ?? field.text)}`)
+    .join("");
 }
