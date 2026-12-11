@@ -12,6 +12,9 @@ import { renderToSVG } from "../../src/render/static.ts";
 import { guidesOf, type Scene } from "../../src/scene/scene.ts";
 import { contractTest } from "../helpers/contracts.ts";
 
+// Allow ResizeObserver and its scheduled frame more than the default 1 s on loaded CI.
+const resizePoll = { timeout: 5000 };
+
 const mounted: Chart[] = [];
 afterEach(() => {
   for (const chart of mounted.splice(0)) {
@@ -110,7 +113,7 @@ describe("a mounted legend's share", () => {
       expect(document.activeElement).toBe(buttons(chart)[0]);
       host.style.width = "240px";
       host.style.height = "160px";
-      await expect.poll(() => buttons(chart).length).toBe(another ? 2 : 0);
+      await expect.poll(() => buttons(chart).length, resizePoll).toBe(another ? 2 : 0);
       expect(document.activeElement).toBe(chart.root);
     },
   );
@@ -138,7 +141,7 @@ describe("a mounted legend's share", () => {
     ] as const) {
       host.style.width = `${width}px`;
       host.style.height = `${height}px`;
-      await expect.poll(() => buttons(chart).length).toBe(count);
+      await expect.poll(() => buttons(chart).length, resizePoll).toBe(count);
       expect(buttons(chart)).toContain(kept);
       expect(document.activeElement).toBe(kept);
     }
@@ -179,6 +182,7 @@ describe("a mounted legend's share", () => {
           host.style.height = `${height}px`;
           await expect
             .poll(() => buttons(chart).length, {
+              ...resizePoll,
               message: `${side} guide=${asGuide} ${width}x${height}`,
             })
             .toBe(count);
@@ -196,7 +200,7 @@ describe("a mounted legend's share", () => {
         // An external control can show a series while its built-in legend is absent.
         host.style.width = "240px";
         host.style.height = "160px";
-        await expect.poll(() => buttons(chart).length).toBe(0);
+        await expect.poll(() => buttons(chart).length, resizePoll).toBe(0);
         chart.setVisibility(hidden, true);
         chart.render();
         expect(chart.getHiddenKeys()).toEqual([]);
