@@ -3,13 +3,19 @@ static export returns the output with one ``hg.OmissionReport`` per chart,
 read from the scene the output draws; ``omission_caption`` writes the same
 facts under the plot; radar ``reduce`` combines a spoke's repeated rows."""
 
+import math
 import re
 
+import numpy as np
 import pytest
 
 import herceg as hg
+import herceg.express as hx
 
 pytest.importorskip("py_mini_racer")
+
+# Every report is checked against `chart.omissions()` and other sizes (conftest.py).
+pytestmark = pytest.mark.usefixtures("omission_parity")
 
 # The row without a category is the largest and the last: a bar chart that
 # counted it would say so.
@@ -47,6 +53,32 @@ def test_every_export_reports_what_the_marks_left_out():
     for exported in (bars().to_png(report=True), bars().to_image(format="jpeg", report=True)):
         assert isinstance(exported.output, bytes)
         assert exported.reports == svg.reports
+
+
+@pytest.mark.contract("export.report.before-drawing.python")
+def test_a_chart_reports_what_its_marks_leave_out_before_it_is_drawn():
+    report = bars().omissions()
+    assert report == hg.OmissionReport(
+        revision=0,
+        marks=(
+            hg.MarkOmissions(
+                mark=0, omissions=(hg.Omission("missing-category", "row", 1, "region"),)
+            ),
+        ),
+    )
+    assert bars().to_svg(report=True).reports == (report,)
+
+
+def test_binary_columns_and_express_charts_report_before_they_are_drawn():
+    data = {"t": np.arange(6.0), "v": np.array([1.0, math.nan, 3.0, math.inf, 5.0, 6.0])}
+    chart = hg.Chart(data).line(x="t", y="v")
+    assert chart.to_spec()[1], "numeric columns travel as binary buffers"
+    assert left_out(chart.omissions()) == [("missing-value", "row", 2, "v")]
+    # Express makes the same Chart: a line of estimates over a band.
+    express = hx.lineplot(data, x="t", y="v")
+    report = express.omissions()
+    assert [mark.mark for mark in report.marks] == [0, 1]
+    assert express.to_svg(report=True).reports == (report,)
 
 
 def test_the_description_counts_what_the_bars_drew():

@@ -23,6 +23,9 @@ import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import { LIGHT } from "../../src/theme.ts";
 import { legendOf } from "../helpers/guides.ts";
+import { checkOmissionParity } from "../helpers/omission-parity.ts";
+
+checkOmissionParity();
 
 // Coal and gas feed electricity, homes, and industry; electricity loses some.
 // The last four rows are left out: a negative value, a missing target, a

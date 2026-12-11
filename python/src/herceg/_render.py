@@ -25,7 +25,7 @@ from ._data import listlike
 from ._errors import ChartError, Hint, check_hints, is_number, shown, unknown_option
 from ._export import ExportPlan, plan_export
 from ._items import SvgItemOutput, item_output_of
-from ._omissions import ReportedOutput, report_of
+from ._omissions import OmissionReport, ReportedOutput, report_of
 
 if TYPE_CHECKING:
     from ._chart import Chart
@@ -253,6 +253,14 @@ def svg(
         return item_output_of(reported)
     return ReportedOutput(
         reported["output"], tuple(report_of(item) for item in reported["reports"])
+    )
+
+
+def omissions(spec: dict[str, Any], buffers: list[bytes]) -> OmissionReport:
+    """What the chart's marks leave out (see ``Chart.omissions``), read by
+    herceg's DOM-free engine in an embedded V8 without writing an export."""
+    return report_of(
+        json.loads(_call("hercegStatic.omissions", json.dumps(spec), _encoded(buffers)))
     )
 
 

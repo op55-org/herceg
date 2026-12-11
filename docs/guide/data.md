@@ -248,7 +248,9 @@ it reads its rows, and the chart says so from those same counts:
   and last value are of what the marks drew;
 - `omissionCaption: true` writes the same sentences under the plot;
 - exports return them with `report: true` (see
-  [Export](export.md#exporting-a-chart)).
+  [Export](export.md#exporting-a-chart));
+- `omissions(options)` returns them from a chart's options alone, before
+  it mounts or exports (below).
 
 ```ts
 const chart = createChart(element, {
@@ -270,6 +272,37 @@ The report has an entry per mark, in the order of `marks`, named by the
 mark's `id` or else its index, with an empty list for a mark that left
 nothing out. `revision` is the chart's revision drawn (0 from static
 options). Counts of different units or marks do not add up to anything.
+
+**Before drawing**, `omissions(options)` from `herceg` returns the report
+of a chart's options without mounting or exporting the chart: what
+`renderToSVG(options, { report: true })` returns at any size the chart
+can be drawn at, with `revision` 0. It takes the options a chart mounts or
+exports with, a loaded spec's too (`loadSpec(spec).config`), and the
+state static export draws (`visibility`, `viewport`, `drillRoot`,
+`rowSelection`). Use it to write notices beside a chart before its first
+frame, from any adapter; once a chart has drawn, `getOmissions()` reads
+its own revision.
+
+```ts
+import { omissions } from "herceg";
+
+omissions({ marks: [bar(sales, { x: "region", y: "sales" })] });
+// { revision: 0, marks: [{ mark: 0, omissions: [
+//   { reason: "missing-category", unit: "row", count: 1, field: "region" }] }] }
+```
+
+```python
+chart.omissions()  # hg.OmissionReport, as chart.to_svg(report=True).reports[0]
+```
+
+It costs an export's layout without writing the export: it builds the
+chart's scene once, or twice with state options (`visibility`,
+`viewport`, `drillRoot`) as an export does, with its text estimated,
+needing no page and no fonts, at the options' `width` and `height`, else
+640 by 320. No count depends on that size, but a chart whose subplots do
+not fit it is refused as its export would be; give the size it will be
+drawn at. `fonts`, a brush's `selection`, and `omissionCaption` change
+nothing counted and are ignored.
 
 **What counts.** A mark's rows after the choices that decide what is
 shown: filters, a row view's query, a line's or area's `where` and

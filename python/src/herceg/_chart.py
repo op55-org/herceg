@@ -178,7 +178,7 @@ from ._marks.common import (
 from ._marks.maps import _JoinedShapes
 from ._marks.networks import remaining_moves
 from ._marks.tooltips import Tooltip
-from ._omissions import ReportedOutput
+from ._omissions import OmissionReport, ReportedOutput
 from ._rows import RowSelection, SelectionBinding
 from ._rows import bindings as bindings_of
 from ._series import series_of
@@ -2040,6 +2040,18 @@ class Chart:
             stroke_scaling=stroke_scaling,
             report=report,
         )
+
+    def omissions(self) -> OmissionReport:
+        """What the chart's marks leave out (``hg.OmissionReport``), before it is
+        drawn: the report ``to_svg(report=True)`` returns at any size the chart
+        can be drawn at, revision 0, with an entry per mark in order.
+
+        Requires the ``export`` extra. Herceg's engine builds the chart's scene
+        as an export does, at the chart's size (640 by 320 when it has none)
+        with its text estimated, and writes no output, so it needs no fonts.
+        In JavaScript, ``omissions(options)`` reports the same before a chart mounts.
+        """
+        return _render.omissions(*self.to_spec())
 
     @_output_settings
     def to_snapshot(

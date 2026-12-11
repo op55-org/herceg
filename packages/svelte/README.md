@@ -74,6 +74,10 @@ for supported marks and the 5,000-target limit.
   it slid), and hidden out of view, with your component's contexts.
 - **Errors** show in the chart's place, or with `errorMode="throw"` are
   thrown to the nearest `<svelte:boundary>`.
+- **Omissions before mounting**: `omissions(options)` from `herceg` reports
+  what a chart's marks leave out from the same options built with
+  herceg's mark functions (`bar(table, { ... })`), before `<Chart>`
+  mounts; the handle's `getOmissions` reads what it drew.
 - **Server rendering**: `initial={hydration(snapshot)}` adopts markup from
   `renderToSnapshot` without drawing again.
 - **Grids** take a model the application owns; data and scrolling bypass

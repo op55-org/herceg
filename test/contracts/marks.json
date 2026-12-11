@@ -6935,6 +6935,7 @@
       "Chart.to_snapshot": "the chart's output: its spec, files, pages, and live views",
       "Chart.to_spec": "the chart's output: its spec, files, pages, and live views",
       "Chart.to_svg": "the chart's output: its spec, files, pages, and live views",
+      "Chart.omissions": "what the chart's marks leave out, its exports' report, read before drawing",
       "Chart.widget": "the chart's output: its spec, files, pages, and live views",
       "Chart.reference_of": "reads a key from an event as a reference to a mark's id"
     },

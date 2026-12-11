@@ -15,7 +15,10 @@ import { heatmap } from "../../src/marks/heatmap.ts";
 import { heatmapUpdates } from "../../src/marks/heatmap-updates.ts";
 import { facet } from "../../src/model/facet.ts";
 import { renderToSVG } from "../../src/render/static.ts";
+import { checkOmissionParity } from "../helpers/omission-parity.ts";
 import { accessibilityTree } from "./helpers.ts";
+
+checkOmissionParity();
 
 const charts: Chart[] = [];
 const mount = (options: ChartOptions) => {

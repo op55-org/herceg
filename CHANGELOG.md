@@ -12,6 +12,11 @@ release may change.
 
 ## Unreleased
 
+- `omissions(options)` (`herceg`) and Python's `Chart.omissions()` return
+  what a chart's marks leave out from its options alone, before it mounts
+  or exports: the report `renderToSVG(options, { report: true })` returns
+  at any size, with revision 0. It lays the chart out as an export does,
+  and writes nothing.
 - Clamp the value axis of bars, error bars, candles, waterfalls and
   histograms, plus regions and rules, to 1,024 CSS pixels beyond the plot,
   preserving their bases, picking, inspection and item bounds at any

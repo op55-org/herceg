@@ -30,6 +30,9 @@ import type { ChartSpec } from "../../src/spec/spec.ts";
 import { VERSION } from "../../src/version.ts";
 import { loadPayloadSpec } from "../../src/web/load.ts";
 import { decodePayload, readInline } from "../../src/web/payload.ts";
+import { checkOmissionParity } from "../helpers/omission-parity.ts";
+
+checkOmissionParity();
 
 const CORPUS = join(import.meta.dirname, "../../../../test/compat/v0.1.0");
 // biome-ignore lint/suspicious/noExplicitAny: the corpus' JSON, whose shapes its files' about describe.

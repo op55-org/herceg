@@ -176,6 +176,8 @@ export function checkMounted(
  * The scene of static `options` laid out at `width` by `height` CSS
  * pixels, its images at `rasterRatio` pixels per CSS pixel, and its model:
  * text measured with `fonts` (whose coverage is checked) or `measure`.
+ * `release` lets go of what the bound stores' highlighting holds for the
+ * model (rows of tables reached through lineage), once it is written.
  */
 export function drawStatic(
   options: ChartConfig,
@@ -184,18 +186,23 @@ export function drawStatic(
   fonts: Fonts | undefined,
   measure: MeasureText = estimateText,
   rasterRatio = STATIC_RASTER_RATIO,
-): { scene: Scene; model: ChartModel; measure: MeasureText } {
+): { scene: Scene; model: ChartModel; measure: MeasureText; release: () => void } {
   const model = new ChartModel({ ...options, fonts }, NO_PAGE, staticCompilers());
   model.setSize(width, height, 1, rasterRatio);
   // What the bound stores hold now is drawn as a mounted chart draws it.
-  options.rowSelection?.highlight(model);
-  if (fonts) measure = fonts.measure;
-  // A measurer given to an export measures that export afresh.
-  else if (measure !== estimateText) forgetShapes(measure);
-  const scene = drawInState(model, options, () => model.scene(measure, false, NO_PAGE));
-  // What the fonts do not cover is refused, as PDF export refuses it.
-  if (fonts) checkCoverage(scene, fonts.measure);
-  return { scene, model, measure };
+  const release = options.rowSelection?.highlight(model) ?? (() => {});
+  try {
+    if (fonts) measure = fonts.measure;
+    // A measurer given to an export measures that export afresh.
+    else if (measure !== estimateText) forgetShapes(measure);
+    const scene = drawInState(model, options, () => model.scene(measure, false, NO_PAGE));
+    // What the fonts do not cover is refused, as PDF export refuses it.
+    if (fonts) checkCoverage(scene, fonts.measure);
+    return { scene, model, measure, release };
+  } catch (error) {
+    release();
+    throw error;
+  }
 }
 
 /**
@@ -371,7 +378,7 @@ export function staticRaster(
     { ...settings, format: settings.format ?? "png" },
     ownSize(where, options, settings.size),
   );
-  const { scene, model } = drawStatic(
+  const { scene, model, release } = drawStatic(
     options,
     plan.width,
     plan.height,
@@ -381,14 +388,18 @@ export function staticRaster(
     // planner bounded, rather than a fixed ratio of the layout's.
     plan.dpi / 96,
   );
-  const svg = renderSvg(scene, {
-    idPrefix: `herceg-image-${++renders}`,
-    unkerned: fonts !== undefined,
-    encodeRaster: (mark) => pngDataUrl(mark.columns, mark.rows, mark.pixels),
-    description: describeChart(model),
-  });
-  const under = underOf(where, scene, plan, NO_PAGE);
-  return { where, svg, plan, under, report: settings.report ? reportOf(model) : undefined };
+  try {
+    const svg = renderSvg(scene, {
+      idPrefix: `herceg-image-${++renders}`,
+      unkerned: fonts !== undefined,
+      encodeRaster: (mark) => pngDataUrl(mark.columns, mark.rows, mark.pixels),
+      description: describeChart(model),
+    });
+    const under = underOf(where, scene, plan, NO_PAGE);
+    return { where, svg, plan, under, report: settings.report ? reportOf(model) : undefined };
+  } finally {
+    release();
+  }
 }
 
 /**
@@ -525,8 +536,19 @@ export function svgFor(
     { format: "svg", size, unit, tooltip, dpi, quality },
     ownSize(where, options, size),
   );
-  const { scene, model, measure } = drawStatic(options, plan.width, plan.height, used, measureText);
-  const svg = write(scene, model, measure, NO_PAGE, used !== undefined);
+  const { scene, model, measure, release } = drawStatic(
+    options,
+    plan.width,
+    plan.height,
+    used,
+    measureText,
+  );
+  let svg: string;
+  try {
+    svg = write(scene, model, measure, NO_PAGE, used !== undefined);
+  } finally {
+    release();
+  }
   const output =
     size && unit && unit !== "px" ? sizedRoot(svg, `${size[0]}${unit}`, `${size[1]}${unit}`) : svg;
   return outputOf(output, report, account);

@@ -34,7 +34,10 @@ import { loadSpec } from "../../src/spec/load.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { readKeys } from "../helpers/keyboard.ts";
+import { checkOmissionParity } from "../helpers/omission-parity.ts";
 import { panelSeries } from "../helpers/scales.ts";
+
+checkOmissionParity();
 
 const KEEP = [{ match: "g", includeMissingCategory: true, missing: "(none)" }];
 const SHOWN = [{ match: "g", missing: "(none)" }];

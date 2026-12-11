@@ -51,6 +51,7 @@ reported_svg: hg.ReportedOutput[str] = export_chart.to_svg(report=True)
 reported_pages: tuple[hg.OmissionReport, ...] = hg.to_pdf(export_chart, report=True).reports
 reported_png: bytes = export_chart.to_png(report=True).output
 plain_svg: str = export_chart.to_svg(report=True)  # type: ignore[assignment]
+before_drawing: hg.OmissionReport = export_chart.omissions()
 hg.Chart(data, omission_caption=True).radar("t", "v", reduce="mean")
 hg.Chart(data).radar("t", "v", reduce="median")  # type: ignore[arg-type]
 

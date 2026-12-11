@@ -108,6 +108,9 @@ settings object typed as `SvgSettings`, `ImageSettings`, or
 either; type it as `Omit<SvgSettings, "report">` for the output alone.
 `report` other than true or false (or for SVG, "items") is refused.
 `omissionCaption: true` draws the same counts into the output.
+`omissions(options)` (Python's `chart.omissions()`) returns the report
+without writing an export, equal to the SVG's at any size: see [before
+drawing](data.md#what-charts-leave-out).
 
 ### What an SVG export drew
 

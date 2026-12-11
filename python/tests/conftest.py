@@ -32,3 +32,35 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
                     f"{item.nodeid}: contract {contract!r} is proved by {owner}"
                 )
             item.user_properties.append(("contract", contract))
+
+
+@pytest.fixture
+def omission_parity(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Compares each report ``to_svg(report=True)`` returns at the chart's size
+    with ``chart.omissions()`` and with those of SVGs at other sizes: what marks
+    leave out depends on neither drawing nor the size drawn at. A size the
+    chart refuses (its subplots do not fit) is passed over."""
+    import herceg as hg
+
+    to_svg = hg.Chart.to_svg
+
+    def compared(chart: hg.Chart, *args: object, **settings: object) -> object:
+        result = to_svg(chart, *args, **settings)  # type: ignore[call-overload]
+        if settings.get("report") is not True or settings.get("size") is not None:
+            return result
+        (report,) = result.reports
+        assert chart.omissions() == report
+        drawn = 0
+        for size in ((60, 40), (160, 120), (2000, 1200)):
+            try:
+                other = to_svg(chart, size=size, report=True)
+            except hg.ChartError as error:
+                if error.code == "layout-failed":
+                    continue
+                raise
+            assert other.reports == (report,), f"SVG at {size}"
+            drawn += 1
+        assert drawn >= 2
+        return result
+
+    monkeypatch.setattr(hg.Chart, "to_svg", compared)

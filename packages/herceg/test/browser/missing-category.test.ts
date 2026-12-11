@@ -4,6 +4,9 @@ import { table } from "../../src/data/table.ts";
 import { createChart } from "../../src/dom/chart.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { facet } from "../../src/model/facet.ts";
+import { checkOmissionParity } from "../helpers/omission-parity.ts";
+
+checkOmissionParity();
 
 it("renders and addresses the literal [null] facet beside the missing facet", async () => {
   const host = document.createElement("div");

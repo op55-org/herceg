@@ -17,7 +17,10 @@ import { loadSpec } from "../../src/spec/load.ts";
 import type { ScaleScope } from "../../src/spec/spec.ts";
 import { rampsOf } from "../helpers/guides.ts";
 import { cellOf, positionOf, stopsOf } from "../helpers/keyboard.ts";
+import { checkOmissionParity } from "../helpers/omission-parity.ts";
 import { panelSeries } from "../helpers/scales.ts";
+
+checkOmissionParity();
 
 function build(config: ChartConfig, width = 600, height = 400) {
   const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });

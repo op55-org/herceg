@@ -107,8 +107,9 @@ drops a map's size key.
 - **Output**: notebooks (Jupyter, JupyterLab, VS Code), HTML, SVG, PNG,
   JPEG, WebP, and PDF; live widgets (anywidget); Streamlit; fragments for
   Flask, Django, and FastAPI pages. Exports report what each chart left
-  out (`to_svg(report=True)`), and `omission_caption=True` writes it under
-  the plot. `to_svg(tooltip="title")` gives the items of Cartesian and
+  out (`to_svg(report=True)`), `chart.omissions()` reports it before
+  anything is drawn, and `omission_caption=True` writes it under the
+  plot. `to_svg(tooltip="title")` gives the items of Cartesian and
   statistical marks (waterfalls, candles, error bars, rugs, segments,
   histograms, box, boxen, and violin plots too), pies, and funnels native
   tooltips, up to 5,000 targets; `to_svg(report="items")` lists the

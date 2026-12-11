@@ -37,6 +37,9 @@ import { drawStatic } from "../../src/render/static.ts";
 import type { RectGeometry } from "../../src/scene/scene.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import { contractTest } from "../helpers/contracts.ts";
+import { checkOmissionParity } from "../helpers/omission-parity.ts";
+
+checkOmissionParity();
 
 const size = { width: 300, height: 200 };
 

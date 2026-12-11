@@ -10,6 +10,9 @@ import { point3d } from "../../src/marks/point3d.ts";
 import { facet } from "../../src/model/facet.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { renderToSVG, type StaticOptions } from "../../src/render/static.ts";
+import { checkOmissionParity } from "../helpers/omission-parity.ts";
+
+checkOmissionParity();
 
 const size = { width: 300, height: 200 };
 
