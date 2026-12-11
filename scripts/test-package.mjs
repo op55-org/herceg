@@ -46,7 +46,14 @@ const publicAPIs = {
 };
 // What the adapters and Python's bundles share with the engine: in
 // herceg/internal, and in no public entry.
-const internalAPIs = ["chartError", "normalizeLayout", "tablesOf", "viewOf"];
+const internalAPIs = [
+  "chartError",
+  "chartProps",
+  "normalizeLayout",
+  "spelledAs",
+  "tablesOf",
+  "viewOf",
+];
 const withdrawn = {
   herceg: [...internalAPIs, "geometryBytes"],
   "herceg/spec": [...internalAPIs, "visibilityState", "restoreVisibility"],
