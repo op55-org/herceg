@@ -8,6 +8,7 @@
 // changes through its host.
 
 import type { Table } from "../data/table.ts";
+import { namedValue } from "../format/named-value.ts";
 import type { MeasureText } from "../layout/text.ts";
 import type { DrawnRow } from "../marks/drawn.ts";
 import type { AxisFormat, Mark, MarkKey } from "../marks/mark.ts";
@@ -4303,7 +4304,13 @@ export class Interaction {
       // after its point's heading, which a box of several points does not show.
       const content = runsText(point.content);
       const heading = (inspection ?? own)!.points.length > 1 ? "" : headingSaid(own!);
-      text = `${heading}${content === undefined ? `${named ? `${point.label}${rank}: ` : ""}${point.text}` : `${content}${rank}`}${where}${fieldsSpoken(point)}`;
+      const row =
+        content === undefined
+          ? named || point.text === ""
+            ? namedValue(`${point.label}${rank}`, point.text)
+            : point.text
+          : `${content}${rank}`;
+      text = `${heading}${row}${where}${fieldsSpoken(point)}`;
     }
     // Arriving in a panel, the cursor names it and the annotations it alone draws.
     if (model.namesPanels && from?.panel !== panel)

@@ -353,6 +353,11 @@ chart.point(x="time", y="value", data=annotations, pick=False, inspect=False)
 
 ## Tooltips
 
+An item or tooltip field whose value text is empty shows its name alone,
+including map regions without a color value and values a formatter writes
+as `""`. Announcements and SVG titles follow the same rule: `Croatia`,
+instead of `Croatia: `. Nonempty values keep their formatting.
+
 The tooltip shows what is at the pointer or keyboard cursor: a heading,
 the position (the x value, or y, or what an item's values measure) unless
 the chart or a mark says otherwise ([Headings](#headings)), then a row per

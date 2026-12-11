@@ -114,6 +114,7 @@ export function ownContent(
       const anchor = !!link && linked;
       const value = document.createElement(anchor ? "a" : "span");
       value.textContent = link?.text ?? text;
+      value.hidden = value.textContent === "";
       value.style.cssText = "font-weight:600;margin-left:12px;color:inherit";
       if (anchor) {
         // Its URL is http, https, mailto, or relative (fields/links.ts); it

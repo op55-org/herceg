@@ -1,3 +1,5 @@
+from xml.etree import ElementTree
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -329,6 +331,14 @@ def test_maps_render_to_svg_and_pdf():
     assert chart.to_pdf().startswith(b"%PDF-1.4")
     scatter = hg.scatter_geo({"lon": [0.0, 10.0], "lat": [0.0, 5.0]}, "lon", "lat")
     assert scatter.to_svg().count("<circle") == 2
+
+
+def test_region_titles_without_color_read_the_name_alone():
+    pytest.importorskip("py_mini_racer")
+    chart = hg.Chart(collection(), width=400, height=240).geoshape(label_field="name")
+    svg = ElementTree.fromstring(chart.to_svg(tooltip="title"))
+    titles = svg.findall('.//*[@pointer-events="all"]/{http://www.w3.org/2000/svg}title')
+    assert [title.text for title in titles] == ["Region\nAda", "Region\nBel"]
 
 
 def test_joins_read_only_the_columns_marks_use_and_refuse_derived_rows():

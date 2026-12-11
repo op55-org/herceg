@@ -13,6 +13,7 @@
 // this module.
 
 import { escapeXml, n } from "../draw/markup.ts";
+import { namedValue } from "../format/named-value.ts";
 import type { MeasureText } from "../layout/text.ts";
 import type { CandlestickMark } from "../marks/candlestick.ts";
 import type { DrawnMark } from "../marks/drawn.ts";
@@ -408,8 +409,8 @@ function titleOf(inspection: Inspection, headed: boolean, placed = true): string
     ...(headed && (heading || placed) ? [heading ? textOf(heading) : inspection.label] : []),
     ...points.map(({ label, text, content, fields = [] }) =>
       [
-        content ? textOf(content) : `${label}: ${text}`,
-        ...fields.map((field) => `${field.label}: ${field.link?.text ?? field.text}`),
+        content ? textOf(content) : namedValue(label, text),
+        ...fields.map((field) => namedValue(field.label, field.link?.text ?? field.text)),
       ].join(", "),
     ),
   ].join("\n");
