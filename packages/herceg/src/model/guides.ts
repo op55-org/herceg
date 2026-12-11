@@ -335,7 +335,7 @@ export interface PlacedLegend {
   place: Place;
   measured: MeasuredLegend | undefined;
   maxShare?: number | undefined;
-  /** Sentences for the chart's description of what it draws that is not a button (entries that explain). */
+  /** Sentences for the chart's description of what it draws that is not a button: its keys, and entries that explain. */
   notes?: readonly string[] | undefined;
 }
 

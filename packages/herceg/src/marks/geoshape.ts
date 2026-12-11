@@ -236,9 +236,12 @@ export class GeoShapeMark implements GeoLayer {
     });
   }
 
-  /** Its color ramp, of a number `color`, which guides name: a colorbar shows it once it has values. */
+  /**
+   * What guides name of it: its regions' categories of a category `color`,
+   * or its color ramp of a number one, which a colorbar shows once it has values.
+   */
   get legendScales(): readonly LegendScale[] {
-    return this.#colorKind === "number" ? ["ramp"] : [];
+    return this.#colorKind === "number" ? ["ramp"] : this.identity ? ["series"] : [];
   }
 
   /** Its color ramp's legend, which guides naming the layer show. */

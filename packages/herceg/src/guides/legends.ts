@@ -62,6 +62,8 @@ interface Plan {
   options: LegendOptionsSpec;
   /** What it lists of the chart's scales and marks; undefined for all a legend shows by default. */
   sources: readonly LegendInclude[] | undefined;
+  /** What it leaves out of those: marks' shares of keys and entries, marks whole, scales. */
+  excluded: readonly LegendInclude[];
   automatic: boolean;
   /** Where `guides` lists it; -1 for the automatic legend. */
   index: number;
@@ -79,7 +81,7 @@ interface Plan {
 interface Planned {
   legends: Plan[];
   colorbars: ColorbarPlan[];
-  /** Layout marks with ids (maps, pies), whose color ramps guides may name. */
+  /** Layout marks with ids (maps' layers, pies), which guides may name. */
   layouts: ReadonlyMap<string, LayoutMark>;
   /** Every layout mark, named or not. */
   drawsOwn: readonly LayoutMark[];
@@ -116,21 +118,25 @@ export function plannedLegends(kit: GuideKit, config: ChartConfig): Planned | un
     place: placeOf(guide),
     options: guide,
     sources: guide.include,
+    excluded: guide.exclude ?? [],
     index: i,
     automatic: false,
     explicit: true,
     path: `chart guides[${i}]`,
     panel: guide.panel,
   }));
+  // A legend given only what to leave out shows as the default one does, less that.
+  const subtracts = Object.keys(options).length === 1 && options.exclude !== undefined;
   if (legend !== false)
     plans.unshift({
       key: "legend",
       place: options.place ?? { side: "top" },
       options,
       sources: options.include,
+      excluded: options.exclude ?? [],
       index: -1,
       automatic: true,
-      explicit: legend !== undefined,
+      explicit: legend !== undefined && !subtracts,
       forced: legend === true,
       path: "chart legend",
     });
@@ -332,7 +338,6 @@ function seriesChannel(mark: MarkSeries["mark"]): object | undefined {
 /** The legends of `planned`, measured as the model asks (see `CompiledGuides.legends`). */
 export function compiledLegends(kit: GuideKit, planned: Planned) {
   const { legends: plans, colorbars, layouts, places } = planned;
-  const automatic = plans.some((plan) => plan.automatic);
   return (
     content: LegendContent,
     text: LegendText,
@@ -341,17 +346,37 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
     theme: Theme,
     chart: { readonly width: number; readonly height: number },
   ): PlacedLegend[] => {
-    const owners = ownersOf(marks, places, content.features);
     const paint = text.paint ?? same;
-    // With the automatic legend off, the guides drawn describe their keys,
-    // each key once however many guides show it.
+    // Layout marks' items, each with its mark (a map's layer, by its own
+    // id or place), under what they stand for: what an entry of them
+    // stands for is that mark's, as a series' is. Only legends naming
+    // marks, or leaving anything out, tell them apart, so only those read them.
+    const naming = plans.some(
+      (plan) => plan.excluded.length > 0 || !!plan.sources?.some((ref) => ref.mark !== undefined),
+    );
+    const groups = content.hidden.groups;
+    const itemKeys = new Map<LayoutMark, string[]>();
+    const items = (naming ? planned.drawsOwn : []).flatMap((mark) => {
+      const owner = places.get(mark)!;
+      const entries = mark.legend(owner, content.color!, theme, paint, content.features);
+      itemKeys.set(
+        mark,
+        entries.map((entry) => entry.key),
+      );
+      return entries.map((entry) => ({
+        owner,
+        raw: entry.key,
+        entry: { ...entry, key: groups?.get(entry.key) ?? entry.key },
+      }));
+    });
+    const owners = ownersOf(marks, planned.drawsOwn, items, places, content.features);
+    // The legends drawn describe the keys they show, each once however
+    // many show it (the chart's description then has nothing else of them).
     const described = new Set<string>();
     const describe = (parts: readonly LegendPart[]) =>
-      automatic
-        ? []
-        : parts
-            .filter((part) => !described.has(part.key) && !!described.add(part.key))
-            .map((part) => part.describe(text.locale));
+      parts
+        .filter((part) => !described.has(part.key) && !!described.add(part.key))
+        .map((part) => part.describe(text.locale));
     const partsOf = partOwners(
       kit,
       marks,
@@ -420,26 +445,104 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
         entries.push(entry);
       }
     });
+    // Layout marks whose category color is their series field (a map's points by it).
+    for (const mark of planned.drawsOwn) {
+      const field = mark.identity?.field;
+      if (field !== undefined && (mark.spec as { color?: unknown }).color === field)
+        split.add(places.get(mark)!);
+    }
     const allParts = [...content.parts];
     for (const [key, { part }] of partsOf)
       if (!allParts.some((shown) => shown.key === key)) allParts.push(part);
-    // Whether a scale a mark owns is one `ref` names: a mark's "color" is
-    // its series' where its color splits them.
-    const names = (ref: ChannelRef, mark: string | number, channel: string) =>
+    // Whether `ref` names a mark's share (`owner`) of an entry or part: the
+    // mark whole, or its scale of the channel (a mark's "color" is its
+    // series' where its color splits them).
+    const names = (ref: LegendInclude, { mark, channel }: Owned[number]) =>
       ref.mark === mark &&
-      (ref.channel === channel ||
+      (ref.channel === undefined ||
+        ref.channel === channel ||
         (ref.channel === "color" && channel === "series" && split.has(mark)));
     // Whether `ref` names an entry or a part (`key`, of a scale `scale`)
     // that marks own (`owned`): a scale by name its values and the keys of
-    // its outputs, a mark whole its entries.
+    // its outputs, a mark its share.
     const refers = (ref: LegendInclude, owned: Owned, key: string, scale?: string) =>
       ref.scale !== undefined
         ? scale === ref.scale || key.startsWith(`{"scale":${JSON.stringify(ref.scale)},`)
-        : ref.channel === undefined
-          ? owned.some(({ mark, channel }) => mark === ref.mark && channel === "series")
-          : owned.some(({ mark, channel }) => names(ref, mark, channel));
+        : owned.some((owner) => names(ref, owner));
     const ownedBy = (key: string): Owned =>
       (owners.get(key) ?? [""]).map((mark) => ({ mark, channel: "series" }));
+    // What a legend's exclusions leave of marks' shares of an entry or a
+    // part: none of a scale they name, else the shares of marks they do not
+    // name, so that what another mark draws stays.
+    const kept = ({ excluded }: Plan, owned: Owned, key: string, scale?: string): Owned =>
+      excluded.length === 0
+        ? owned
+        : excluded.some((ref) => ref.scale !== undefined && refers(ref, owned, key, scale))
+          ? []
+          : owned.filter((owner) => !excluded.some((ref) => names(ref, owner)));
+    // What a legend lists of what marks own by its own settings: what it
+    // includes, or by default what marks listed in legends own, less what
+    // it excludes.
+    const lists = (plan: Plan, owned: Owned, key: string, scale?: string) => {
+      const left = kept(plan, owned, key, scale);
+      return (
+        left.length > 0 &&
+        (plan.sources
+          ? plan.sources.some((ref) => refers(ref, left, key, scale))
+          : left.some(({ mark }) => !unlisted.has(mark)))
+      );
+    };
+    // Whether a legend's exclusions leave a mark's entries their look.
+    const looks = ({ excluded }: Plan, mark: string | number) =>
+      !excluded.some((ref) => names(ref, { mark, channel: "series" }));
+    // Each entry as the marks drawing it list it, in the chart's order,
+    // marks listed in legends first (the chart's entry is the first's).
+    let drawers: { owner: string | number; entry: LegendEntry }[] | undefined;
+    const drawersOf = () => {
+      if (drawers) return drawers;
+      const found: { owner: string | number; entry: LegendEntry }[] = [];
+      const add = (owner: string | number, entry: LegendEntry) => found.push({ owner, entry });
+      const series = new Map<object, MarkSeries>(marks.map((drawn) => [drawn.mark, drawn]));
+      for (const listed of [true, false])
+        for (const [mark, owner] of places) {
+          if (unlisted.has(owner) === listed) continue;
+          const drawn = series.get(mark);
+          if (!drawn) for (const item of items) if (item.owner === owner) add(owner, item.entry);
+          if (!drawn || drawn.mark.labelEntries) continue;
+          for (const s of drawn.series) {
+            const entry = kit.entryOf(drawn.mark, s, theme, paint);
+            if (entry) add(owner, entry);
+          }
+        }
+      drawers = found;
+      return found;
+    };
+    // Entries as a legend leaves them: one several marks draw (of those
+    // `here`, a panel's) looks as the first of them it leaves does, and a
+    // declared domain's value nothing draws takes the glyph of its scale's
+    // first surviving entry in drawing order, before domain sorting.
+    const restyled = (plan: Plan, entries: LegendEntry[], here?: ReadonlySet<string | number>) => {
+      if (plan.excluded.length === 0) return entries;
+      const keys = new Set(entries.map(({ key }) => key));
+      const byKey = new Map<string, LegendEntry>();
+      const byScale = new Map<string, LegendEntry>();
+      for (const { owner, entry } of drawersOf()) {
+        if (!keys.has(entry.key) || (here && !here.has(owner)) || !looks(plan, owner)) continue;
+        if (!byKey.has(entry.key)) byKey.set(entry.key, entry);
+        if (!entry.key.startsWith('{"scale":')) continue;
+        const scale = entry.key.slice(0, entry.key.indexOf('"value":'));
+        if (!byScale.has(scale)) byScale.set(scale, entry);
+      }
+      return entries.map((entry) => {
+        const look = byKey.get(entry.key);
+        if (look) return { ...look, key: entry.key, label: entry.label };
+        if (!entry.key.startsWith('{"scale":')) return entry;
+        const scale = entry.key.slice(0, entry.key.indexOf('"value":'));
+        const donor = byScale.get(scale);
+        const { glyph: _, ...rest } = entry;
+        return donor?.glyph ? { ...rest, glyph: donor.glyph } : rest;
+      });
+    };
     // Panels' legends list what their panels draw, and the chart's what they
     // do not; where panels show or hide series of their own, the chart's
     // entries say so (see model/panel-legends.ts, loaded with subplots).
@@ -470,6 +573,7 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
             listedMarks,
             labelEntries,
             places,
+            new Map(items.map(({ raw, owner }) => [raw, owner])),
           )
         : undefined;
     for (const plan of plans) if (plan.panel !== undefined) inPanels!.check(plan.panel, plan.path);
@@ -482,6 +586,7 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
         places,
         planned.drawsOwn,
         (mark) =>
+          itemKeys.get(mark) ??
           mark
             .legend(places.get(mark)!, content.color!, theme, paint, content.features)
             .map(({ key }) => key),
@@ -509,10 +614,11 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
         path: path.slice(path.indexOf(" ") + 1),
         message: `${path}${message}`,
       });
-    // A reference names a mark and a scale its options give it (see
-    // `Mark.legendScales`), whatever its rows hold now: one naming no such
-    // scale is a mistake, not an empty legend; one whose scale shows
-    // nothing yet shows nothing until it does.
+    // A reference names a mark whole, or a mark and a scale its options
+    // give it (see `Mark.legendScales`), whatever its rows hold now: one
+    // naming no such scale is a mistake, not an empty legend; one whose
+    // scale shows nothing yet shows nothing until it does. Layout marks
+    // (a map's layers) are named so too.
     const resolve = (ref: LegendInclude, path: string): void => {
       if (ref.scale !== undefined) {
         if (planned.scales.has(ref.scale)) return;
@@ -524,17 +630,13 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
         );
       }
       const layout = layouts.get(ref.mark);
-      if (layout) {
-        // A map's color ramp, which colorbars and legends may name.
-        if (ref.channel === "color" && layout.legendScales?.includes("ramp")) return;
-        throw refused(
-          path,
-          `: mark "${ref.mark}" draws its own layout, whose items the automatic legend shows; drop the reference${layout.legendScales?.includes("ramp") ? ', or name its color ramp, as channel: "color"' : ""}`,
-        );
-      }
-      const { mark } = find(ref.mark, `${path}.mark`);
+      const mark = layout ?? find(ref.mark, `${path}.mark`).mark;
       if (ref.channel === undefined) {
-        if (mark.labelEntries && !(mark.spec as { label?: unknown }).label)
+        if (
+          !layout &&
+          (mark as MarkSeries["mark"]).labelEntries &&
+          !(mark.spec as { label?: unknown }).label
+        )
           throw refused(
             `${path}.mark`,
             `: mark "${ref.mark}" is an annotation without a label, which names no entry; give it a label`,
@@ -677,11 +779,17 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
           `${plan.path}.scale.channel`,
           `: a colorbar shows a color scale; give channel: "color"`,
         );
-      if (ref) resolve(ref, `${plan.path}.scale`);
-      if (ref && !layouts.has(ref.mark) && !find(ref.mark, "").mark.legendScales?.includes("ramp"))
+      // A mark's color ramp, whatever else of it guides may name.
+      const layout = ref && layouts.get(ref.mark);
+      if (
+        ref &&
+        !(layout ?? find(ref.mark, `${plan.path}.scale.mark`).mark).legendScales?.includes("ramp")
+      )
         throw refused(
           `${plan.path}.scale`,
-          `: mark "${ref.mark}" has no color scale a colorbar shows; color it by a number field, or name another mark`,
+          layout
+            ? `: mark "${ref.mark}" draws its own layout, whose items the automatic legend shows; drop the reference`
+            : `: mark "${ref.mark}" has no color scale a colorbar shows; color it by a number field, or name another mark`,
         );
       // A ramp of no values yet is drawn once it has some: of a mark of
       // series, or a layout mark (a map), named or not.
@@ -705,45 +813,53 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
         },
       ];
     });
-    // What the chart's listed legends show, which the automatic one leaves
-    // to them; a panel's legend covers what it lists in its panel only (see
-    // the automatic legend's below).
-    const claimed: LegendInclude[] = [];
-    const all = plans.some((plan) => !plan.automatic && !plan.sources && plan.panel === undefined);
-    for (const plan of plans)
-      plan.sources?.forEach((ref, k) => {
+    for (const plan of plans) {
+      for (const [k, ref] of (plan.sources ?? []).entries())
         resolve(ref, `${plan.path}.include[${k}]`);
-        if (plan.panel === undefined) claimed.push(ref);
-      });
+      for (const [k, ref] of plan.excluded.entries()) resolve(ref, `${plan.path}.exclude[${k}]`);
+    }
+    // The chart's listed legends, which claim what they show from the
+    // automatic one; a panel's legend covers what it lists in its panel
+    // only (see the automatic legend's below).
+    const claiming = plans.filter((plan) => !plan.automatic && plan.panel === undefined);
     // What each legend lists: entries (of what its panel draws, for a
     // panel's) and parts that the marks it shows own, then its own entries.
     const listed = plans.map((plan) => {
       // What a legend shows of what marks own (an entry, a part marks share):
-      // what it includes, or by default what no listed legend claims.
+      // what it lists, the automatic legend by default what no listed legend
+      // shows.
       const shows = (owned: Owned, key: string, scale?: string) =>
-        plan.sources
-          ? plan.sources.some((ref) => refers(ref, owned, key, scale))
-          : owned.some(({ mark }) => !unlisted.has(mark)) &&
-            (!plan.automatic || (!all && !claimed.some((ref) => refers(ref, owned, key, scale))));
-      const parts = allParts.filter((part) => {
-        const shared = partsOf.get(part.key);
-        return !barred.has(part.key) && (!shared || shows(shared.owners, part.key, part.scale));
-      });
+        lists(plan, owned, key, scale) &&
+        (!plan.automatic ||
+          !!plan.sources ||
+          !claiming.some((other) => lists(other, owned, key, scale)));
+      const unbarred = allParts.filter((part) => !barred.has(part.key));
       const own = plan.options.entries;
       if (plan.panel !== undefined) {
-        const shown = inPanels!.listed(plan.panel, entries, parts, shows);
+        // Shares of what marks drawn in its panel own.
+        const shown = inPanels!.listed(plan.panel, entries, unbarred, shows);
         // Its own entries cover, beside what it lists, what they toggle all of in its panel.
         const targeted = own?.flatMap((spec, k) =>
           targetsOf(spec, `${plan.path}.entries[${k}]`, plan.panel),
         );
         if (targeted?.length)
           inPanels!.listed(plan.panel, entries, [], () => true, new Set(targeted));
-        return { plan, ...shown };
+        return {
+          plan,
+          entries: restyled(plan, shown.entries, inPanels!.shown(plan.panel).drawn),
+          parts: shown.parts,
+        };
       }
       return {
         plan,
-        entries: entries.filter(({ key }) => shows(ownedBy(key), key)),
-        parts,
+        entries: restyled(
+          plan,
+          entries.filter(({ key }) => shows(ownedBy(key), key)),
+        ),
+        parts: unbarred.filter((part) => {
+          const shared = partsOf.get(part.key);
+          return !shared || shows(shared.owners, part.key, part.scale);
+        }),
       };
     });
     const sampled = entries.some((entry) => entry.sample);
@@ -777,13 +893,15 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
         });
         const { options } = plan;
         // An automatic legend without layout settings, or annotations' looks, is
-        // the default legend's; a room sets only how much its side takes.
+        // the default legend's; a room sets only how much its side takes, and
+        // exclusions what it lists.
         const plain =
           plan.automatic &&
           !shown &&
           !sampled &&
           !Object.keys(options).some(
-            (k) => k !== "place" && k !== "style" && k !== "room" && k !== "maxShare",
+            (k) =>
+              k !== "place" && k !== "style" && k !== "room" && k !== "maxShare" && k !== "exclude",
           );
         const measured = plain
           ? kit.measureLegends({ ...content, entries, parts, hidden }, text, flow(plan.place))
@@ -794,12 +912,18 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
                 entries,
                 parts,
                 hidden,
-                also: shown?.also ?? content.also,
+                // Swatches look as the marks drawn (in its panel) do, but those it leaves out.
+                also:
+                  (shown?.also ?? (naming ? items : undefined))
+                    ?.filter(({ owner }) => looks(plan, owner))
+                    .map(({ entry }) => entry) ?? content.also,
               },
               text,
               flow(plan.place),
-              // Swatches look as the marks drawn in its panel do.
-              shown ? marks.filter(({ mark }) => shown.drawn.has(places.get(mark)!)) : marks,
+              marks.filter(({ mark }) => {
+                const place = places.get(mark)!;
+                return (!shown || shown.drawn.has(place)) && looks(plan, place);
+              }),
               theme,
               {
                 targets: targetsOf,
@@ -889,27 +1013,29 @@ function colorbarPart(
 }
 
 /**
- * The marks (by id, or their index) each entry's series belong to, and the
- * entries of the declared domains they read (`domains`), drawn or not.
+ * The marks (by id, or their index) each entry's series or layout items
+ * (`items`, of `layouts`) belong to, and the entries of the declared
+ * domains they read, drawn or not.
  */
 function ownersOf(
   marks: readonly MarkSeries[],
+  layouts: readonly LayoutMark[],
+  items: readonly { owner: string | number; entry: LegendEntry }[],
   places: ReadonlyMap<object, string | number>,
   features: LegendContent["features"],
 ): Map<string, (string | number)[]> {
   const owners = new Map<string, (string | number)[]>();
-  marks.forEach(({ mark, series }) => {
-    const id = places.get(mark)!;
-    // Series are listed under their identity's entry.
-    for (const key of [
-      ...series.map((s) => s.entry ?? s.key),
-      ...(features?.domainKeys(mark) ?? []),
-    ]) {
-      const list = owners.get(key) ?? [];
-      if (!list.includes(id)) list.push(id);
-      owners.set(key, list);
-    }
-  });
+  const own = (key: string, id: string | number) => {
+    const list = owners.get(key) ?? [];
+    if (!list.includes(id)) list.push(id);
+    owners.set(key, list);
+  };
+  // Series are listed under their identity's entry.
+  for (const { mark, series } of marks)
+    for (const s of series) own(s.entry ?? s.key, places.get(mark)!);
+  for (const { entry, owner } of items) own(entry.key, owner);
+  for (const mark of [...marks.map(({ mark }) => mark), ...layouts])
+    for (const key of features?.domainKeys(mark) ?? []) own(key, places.get(mark)!);
   return owners;
 }
 

@@ -183,7 +183,8 @@ export class GeoMap implements LayoutMark {
 
   /**
    * Every layer's scales, each with a legend of its own: fields of the same
-   * name in different layers may measure different things.
+   * name in different layers may measure different things. Layers whose
+   * legends are alike (one field, values, and looks) share one.
    */
   legends(
     theme: Theme,
@@ -191,9 +192,10 @@ export class GeoMap implements LayoutMark {
     paint: PaintReader,
     fields?: ChartFields,
   ): LegendPart[] {
-    return this.layers.flatMap((layer) =>
+    const parts = this.layers.flatMap((layer) =>
       legendParts(...layer.scales(theme, locale, paint, fields)),
     );
+    return parts.filter((part, i) => parts.findIndex(({ key }) => key === part.key) === i);
   }
 
   /**

@@ -80,7 +80,7 @@ export const HISTOGRAM_NAMES: Names = [
   "rows",
 ];
 export const LEGEND_NAMES: Names = [
-  " action columns entries id include maxShare order panel place room rows show style swatches title ",
+  " action columns entries exclude id include maxShare order panel place room rows show style swatches title ",
 ];
 export const LINE3D_NAMES: Names = [
   " id itemKey label panel series stroke strokeWidth tooltip x y z ",

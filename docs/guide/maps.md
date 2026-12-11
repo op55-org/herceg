@@ -83,6 +83,27 @@ first so smaller points stay on top. Points missing an encoded value, or
 beyond the projection's latitudes, are left out and counted ([what charts
 leave out](data.md#what-charts-leave-out)), as are regions without a shape.
 
+Legends name each layer's keys by its `id` and channel, as they do other
+marks' ([Legends](axes-and-legends.md#legends)): a layer's `size` key, its
+`color` ramp or categories, or the layer whole. Layers with the same key
+share one. To leave the size key out and keep the rest:
+
+```ts
+createChart(element, {
+  legend: { exclude: [{ mark: "cities", channel: "size" }] },
+  marks: [
+    geoshape(countries, { color: "gdp", id: "countries" }),
+    geopoint(cities, { longitude: "lon", latitude: "lat", size: "population", id: "cities" }),
+  ],
+});
+```
+
+```python
+hg.Chart(countries, legend=hg.LegendOptions(exclude=[hg.ScaleRef(mark="cities", channel="size")])) \
+    .geoshape(color="gdp", id="countries") \
+    .geopoint("lon", "lat", data=cities, size="population", id="cities")
+```
+
 ## Projections
 
 The chart's `projection` is a name or `{ type, centralMeridian?, parallels?,

@@ -194,7 +194,9 @@ export interface ChartSpec extends StateSpec {
   /**
    * The series legend: shown when the chart has several series unless
    * `false`; `true` or an object shows it also for one, with an object
-   * saying where it goes (above the plots by default) and how it looks.
+   * saying where it goes (above the plots by default) and how it looks
+   * (an object of `exclude` alone leaves out what it names and shows the
+   * rest as the default does).
    */
   legend?: boolean | LegendSpec;
   /**

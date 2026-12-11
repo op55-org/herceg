@@ -3862,7 +3862,8 @@ export class ChartModel {
       ...parts.filter((part) => !part.breaks),
       ...parts.filter((part) => part.breaks),
     ];
-    this.#legendParts = config.legend === false ? [] : legendParts;
+    // Legends the guide compiler plans describe what they show themselves.
+    this.#legendParts = config.legend === false || this.#compiled?.legends ? [] : legendParts;
     const theme = this.#theme;
     const styles = this.#styles;
     const lineHeight = theme.style.text.lineHeight;

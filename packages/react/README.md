@@ -108,6 +108,9 @@ Series visibility stays intact. See [legend options](https://github.com/op55-org
 for the measured share and refusals with `room`, panel scope, panels' and
 insets' own legends, and inside placements.
 
+To leave one key out and keep the rest, name it as `include` does:
+`legend={{ exclude: [{ mark: "cities", channel: "size" }] }}` on `Chart`, or `exclude={[...]}` on the `Legend` guide.
+
 ## Documentation
 
 - [React, Vue, and Svelte](https://github.com/op55-org/herceg/blob/main/docs/guide/frameworks.md): the full guide

@@ -816,6 +816,24 @@ explanation to the text alternative. Explicit guides of type `legend` or
 colors, and visibility state remain available. Entries toggle what they
 stand for, or with `action`, select it.
 
+To leave out one key and keep the rest, name it in `exclude`, as `include`
+names it: a mark's key by its channel, a mark whole, or a scale. The
+legend then draws, measures, and describes what it would have without it,
+and keys and entries added later still appear. A legend given only
+`exclude` shows as the default one does, a single series' entry included
+only where that one would show it.
+
+```ts
+createChart(element, {
+  legend: { exclude: [{ mark: "cities", channel: "size" }] },
+  marks: [geopoint(cities, { id: "cities", longitude: "lon", latitude: "lat", size: "customers" })],
+});
+```
+
+```python
+hg.Chart(df, legend=hg.LegendOptions(exclude=[hg.ScaleRef(mark="cities", channel="size")]))
+```
+
 ```ts
 createChart(element, {
   legend: { place: { side: "bottom", align: "center" }, columns: 3, swatches: "mark" },
@@ -833,7 +851,8 @@ hg.Chart(df, legend=hg.LegendOptions(place=hg.Place(side="bottom", align="center
 | `columns`, `rows` | Entries in a grid of that many columns or rows. |
 | `order` | `"row"` (default with `columns`) or `"column"` (default with `rows`). |
 | `title` | Text, or `{ text, style }`. |
-| `include` | What it lists: `{ mark, channel }` (`"series"`, `"color"`, `"size"`, `"symbol"`), `{ scale }` (a scale of categories), `{ mark }` (a mark whole); `[]` for `entries` alone. Every scale by default. |
+| `include` | What it lists: `{ mark, channel }` (`"series"`, `"color"`, `"size"`, `"symbol"`), `{ scale }` (a scale of categories), `{ mark }` (a mark whole: its entries and every key it draws); `[]` for `entries` alone. Every scale by default. |
+| `exclude` | What it leaves out of that, named as `include` names it (Python `hg.ScaleRef` and `hg.MarkRef`). A key or entry two marks share stays while a mark not left out draws it; a scale left out leaves every mark's share. Not its own `entries`. |
 | `entries` | Entries of your own: `{ key, label, swatch? \| sample?: { mark }, targets? }`. A `swatch` is a `line`, `rect`, `symbol`, or `composite`; `targets` (`{ mark }`, `{ mark, field, values }`, `{ scale, values }`, a scale's pairs as `{ field, value }`) are what it hides, `null` among values the rows missing one ([Missing categories](fields.md#missing-categories)); entries without targets explain. |
 | `swatches` | `"mark"`: swatches that look like the marks (dash, width, markers, fill, symbol). |
 | `room` | The pixels it takes on its side in place of what its entries measure (above or below the plots its height, beside them its width), so plots line up whether a legend wraps or not (`room: 30`), or bounds on what they measure (`{ min: 40 }`; Python `room=(40, None)`), as an [axis'](#axes) `room`. The gap and `place.offset` come on top. Refused inside a plot. |
@@ -858,6 +877,19 @@ hg.Chart(df, legend=hg.LegendOptions(place=hg.Place(side="bottom", align="center
   rows take list a declared domain the same way.
 - A mark's `legend: false` leaves it out of legends and colorbars that name
   no mark; those naming it show it.
+- Every key a mark draws is named by its channel: a point's `size` and
+  `symbol` (of a number field or an encoded one), a map point's `size`, a
+  ramp's or a color key's `color` (a heatmap's, a map's, a field display's
+  colors), and a mark's entries by `series` (or `color`, where its color
+  splits them). A reference names a channel the mark's options give it,
+  whatever its rows hold now: one with no rows shows nothing until it has
+  some, and a channel the mark does not draw is refused, as is an id no
+  mark has.
+- A listed legend claims from the automatic one only what it shows, after
+  its exclusions; the automatic legend shows the rest. A panel's legend
+  judges a key by the marks drawn in its panel, and what it leaves out the
+  chart's legend shows, unless that leaves it out too. Colorbars draw
+  whatever legends leave out.
 - Rules, regions, and text with `legend: true` are listed by their labels
   and hidden by their entries.
 - Color scales show a ramp, sizes a key of round values, and category
