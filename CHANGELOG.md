@@ -12,6 +12,10 @@ release may change.
 
 ## Unreleased
 
+- Automatic day ticks restart each month on days 1, 1 + step, and so on,
+  keeping the same dates as a view pans, like explicit `every` day steps.
+- Snapshots release the rows held by bound row-selection highlighting
+  once taken, including when rendering fails.
 - `weekStart` (Python `week_start`), beside `timeZone`, sets the day weeks
   start on (`"mon"` by default, to `"sun"`): week ticks (`every: "week"`,
   `"2 weeks"`, `finest: "week"`, automatic), `breakBy: "week"`, bins of

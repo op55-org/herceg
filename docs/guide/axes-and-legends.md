@@ -315,6 +315,9 @@ x: { ticks: { count: 6, finest: "month" } }  // steps of 1, 3, or 6 months, then
 - **Rounded domains** (`nice`) end on the same ticks: quantities from 0.3
   to 4.3 round to 0–5 by whole numbers, and four month starts to their
   first and last.
+- **Day steps** restart each month on days 1, 1 + step, 1 + 2 × step,
+  and so on, as `every: "N days"` does. The last step to the next month's
+  first can be shorter, keeping ticks on the same dates as a view pans.
 - **Few or no ticks.** A domain or view between two multiples or two
   boundaries has no ticks, and one narrower than the step has one at
   most, never a fraction.

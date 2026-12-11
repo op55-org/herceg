@@ -152,21 +152,25 @@ function floorWall(wall: number, interval: TimeInterval, weekStart: Weekday): nu
   return Date.UTC(year - (year % step), 0, 1);
 }
 
-function addWall(wall: number, interval: TimeInterval, times: number): number {
+function addWall(wall: number, interval: TimeInterval): number {
   const { unit, step } = interval;
   const date = new Date(wall);
   switch (unit) {
     case "day":
-    case "week": {
-      const days = (unit === "week" ? 7 : 1) * step * times;
-      return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + days);
-    }
+      // Day steps start again each month, as floorWall and explicit
+      // `every: "N days"` do: a short final step reaches the next first.
+      return Math.min(
+        wall + step * DAY,
+        Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1),
+      );
+    case "week":
+      return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 7 * step);
     case "month":
-      return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + step * times, 1);
+      return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + step, 1);
     case "year":
-      return Date.UTC(date.getUTCFullYear() + step * times, 0, 1);
+      return Date.UTC(date.getUTCFullYear() + step, 0, 1);
     default:
-      return wall + UNIT_MS[unit] * step * times;
+      return wall + UNIT_MS[unit] * step;
   }
 }
 
@@ -257,8 +261,8 @@ function calendarTicks(
 ): number[] {
   const ticks: number[] = [];
   const first = floorWall(toWall(zone, lo), interval, weekStart);
-  for (let i = 0; i < 10_000; i++) {
-    const t = fromWall(zone, addWall(first, interval, i));
+  for (let wall = first, i = 0; i < 10_000; wall = addWall(wall, interval), i++) {
+    const t = fromWall(zone, wall);
     if (t > hi) break;
     if (t >= lo && !(t <= (ticks[ticks.length - 1] ?? -Infinity))) ticks.push(t);
   }
@@ -346,7 +350,7 @@ export function niceTimeDomain(
   const interval = chooseInterval(span, count, finest);
   const lo = fromWall(zone, floorWall(toWall(zone, start), interval, weekStart));
   let hiWall = floorWall(toWall(zone, stop), interval, weekStart);
-  if (fromWall(zone, hiWall) < stop) hiWall = addWall(hiWall, interval, 1);
+  if (fromWall(zone, hiWall) < stop) hiWall = addWall(hiWall, interval);
   let hi = fromWall(zone, hiWall);
   // In a repeated hour (DST ending), a wall time names its earlier instant,
   // so a wall boundary may still fall before `stop`. Intervals shorter than
