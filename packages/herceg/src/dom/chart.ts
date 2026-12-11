@@ -19,7 +19,7 @@ import { fallingBack, type MeasureText, shapeOf } from "../layout/text.ts";
 import { Polyline } from "../lod/polyline.ts";
 import { monotonePolyline } from "../marks/curve.ts";
 import { tablesOf, viewOf } from "../marks/layout-mark.ts";
-import { keepsKey, type Mark, referenceOf } from "../marks/mark.ts";
+import { isPair, keepsKey, type Mark, referenceOf, seriesKey } from "../marks/mark.ts";
 import { placeAt, rowOf, xAt } from "../marks/series.ts";
 import type { DrillRoot } from "../marks/tree-data.ts";
 import { planAxis } from "../model/axis.ts";
@@ -257,6 +257,9 @@ export const KIT: InteractionKit = {
   tickLabelGap,
   keys: NAVIGATION_KEYS,
   dragThreshold: DRAG_THRESHOLD,
+  ChartError,
+  seriesKey,
+  isPair,
 };
 
 /** Input the chart keeps for its controller until it is attached. */
@@ -1159,7 +1162,13 @@ export class MountedChart implements Chart, ExportsScene {
     const off = this.#events.on(type, listener);
     // What input is on can be read from the first input listened to.
     this.#controller?.needPicking();
-    return off;
+    if (type !== "click") return off;
+    // The pointer cursor shows where click listeners act (`interaction.clickable`).
+    this.#controller?.listened();
+    return () => {
+      off();
+      this.#controller?.listened();
+    };
   }
 
   showCursor(position: CursorPosition, options: CursorOptions = {}): void {

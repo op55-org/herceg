@@ -1,6 +1,7 @@
 import "./interactive.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { category } from "../../src/data/column.ts";
+import { col } from "../../src/data/expr.ts";
 import { type RowView, rowView } from "../../src/data/row-view.ts";
 import { type Schema, type Table, table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
@@ -1433,6 +1434,37 @@ describe("keyed transitions", () => {
       { field: "top", value: "b" },
       { field: "leaf", value: "b1" },
     ]);
+  });
+
+  it("show the pointer over a leaf a click listener declares on its way out", async () => {
+    const chart = await burst({
+      interaction: { zoom: true, clickable: [{ mark: "tree", where: col("size").eq(15) }] },
+    });
+    chart.on("click", () => {});
+    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+    await controlTime();
+    chart.setDrillRoot(["a"]);
+    tick(16);
+    tick(100);
+    expect(modelOf(chart).items!.transitionItems).toBeDefined();
+    // b1 (size 15) leaves with b: the drilled tree has it no more, the frame drawn does.
+    const b1 = chart
+      .getItems({ mark: "tree" })!
+      .items.find(({ names }) => names.join() === "b,b1")!;
+    const { cx, cy, innerRadius, outerRadius, startAngle, endAngle } = b1.sector!;
+    const [middle, along] = [(startAngle + endAngle) / 2, (innerRadius + outerRadius) / 2];
+    const rect = chart.root.getBoundingClientRect();
+    chart.root.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        pointerId: MOUSE,
+        pointerType: "mouse",
+        clientX: rect.left + cx + along * Math.sin(middle),
+        clientY: rect.top + cy - along * Math.cos(middle),
+      }),
+    );
+    tick(16);
+    expect(chart.root.style.cursor).toBe("pointer");
   });
 
   it("drill gradually the first time, with no frame drawn since its code loaded", async () => {

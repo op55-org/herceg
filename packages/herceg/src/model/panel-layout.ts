@@ -39,7 +39,7 @@ import type { AxisType } from "./axis.ts";
 import type { AxesState, CompiledAxes } from "./guides.ts";
 import type { MarkSeries } from "./inspect.ts";
 import { GAP } from "./legend.ts";
-import type { ScaleInstance } from "./model.ts";
+import type { InteractionConfig, ScaleInstance } from "./model.ts";
 import type { Navigator } from "./navigator.ts";
 import {
   instanceType,
@@ -362,7 +362,8 @@ export function trackSizes(
 }
 
 /** The chart options a layout checks; the x axis as panels read it, breaks aside. */
-export type LayoutOptions = Pick<ChartSpec, "interaction" | "inspection" | "tooltip"> & {
+export type LayoutOptions = Pick<ChartSpec, "inspection" | "tooltip"> & {
+  interaction?: InteractionConfig | undefined;
   x?: (ChartAxisOptions & Pick<XAxisSpec, "seams">) | undefined;
   y?: ChartAxisOptions | undefined;
   yRight?: ChartAxisOptions | undefined;

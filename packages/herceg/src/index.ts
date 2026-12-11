@@ -267,10 +267,13 @@ export { lineage } from "./model/lineage-kit.ts";
 export type {
   AxisInspection,
   ChartConfig,
+  ClickablePredicate,
+  ClickableRuleConfig,
   InspectedCoverage,
   InspectedPoint,
   InspectedTotal,
   Inspection,
+  InteractionConfig,
   ItemInspection,
   Viewport,
   XAxisConfig,

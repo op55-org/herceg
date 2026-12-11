@@ -133,12 +133,16 @@ from ._interaction import (
     SNAPS,
     Binding,
     Brush,
+    Clickable,
     Snap,
     Sync,
     ViewLimits,
     bindings_spec,
     brush_shape,
     brush_spec,
+    check_where,
+    clickable_reads,
+    clickable_spec,
     limits_spec,
     panel_interaction_spec,
     preset_spec,
@@ -902,6 +906,7 @@ class _SharedButWidth(TypedDict, total=False):
     pan: bool | Literal["x", "y", "xy"] | None
     brush: Literal["x", "y", "xy", "lasso"] | Brush | None
     select: Literal["items", "series"] | None
+    clickable: bool | Sequence[Clickable] | None
     bindings: Sequence[Binding] | None
     limits: Mapping[str, ViewLimits] | None
     sync: str | Sync | None
@@ -1119,6 +1124,7 @@ class Chart:
         pan: bool | Literal["x", "y", "xy"] | None = None,
         brush: Literal["x", "y", "xy", "lasso"] | Brush | None = None,
         select: Literal["items", "series"] | None = None,
+        clickable: bool | Sequence[Clickable] | None = None,
         bindings: Sequence[Binding] | None = None,
         limits: Mapping[str, ViewLimits] | None = None,
         sync: str | Sync | None = None,
@@ -1274,6 +1280,7 @@ class Chart:
             "pan": pan,
             "brush": brush,
             "select": select,
+            "clickable": clickable,
             "bindings": bindings,
             "limits": limits,
             "sync": sync,
@@ -1760,10 +1767,26 @@ class Chart:
                         path=f"{at}.order",
                     )
 
+    def _clickable_marks(self) -> list[tuple[dict[str, Any], int | None, int | None]]:
+        """The chart's marks as ``clickable=``'s rules name them (see `clickable_reads`)."""
+        return [
+            (spec, table, self._node_tables.get(index))
+            for index, (spec, table) in enumerate(self._marks)
+        ]
+
+    def _check_clickable(self, settings: Mapping[str, Any] | None = None) -> None:
+        """Refuses ``clickable=`` rules (of ``settings``, the chart's by
+        default) naming marks the chart has not, or whose ``where`` reads
+        columns its data has not or gives no condition."""
+        clickable = (settings or self._settings).get("clickable")
+        for table, where, role in clickable_reads(clickable, self._clickable_marks()):
+            check_where(where, self._tables[table][1], role)
+
     def _check_spec(self) -> None:
         """What the browser checks of the whole chart once every mark is added,
         before a spec of it is made or a live chart shows it."""
         self._check_scale_references()
+        self._check_clickable()
         if self._panels:
             loose = next((m for m, _ in self._marks if m.get("panel") is None), None)
             if loose is not None:
@@ -2588,6 +2611,10 @@ class Chart:
                 source = self._source_table(str(following["mark"]))
                 if source is not None:
                     used.setdefault(source, set()).update(_label_fields(spec))
+        # Rows clickable rules test, in the browser.
+        clickable = (settings or self._settings).get("clickable")
+        for table, where, _ in clickable_reads(clickable, self._clickable_marks()):
+            used.setdefault(table, set()).update(_fields_of(where))
         # Axes' titles name columns by their labels: those of the marks' tables.
         for name in self._titled_fields():
             for table, fields in used.items():
@@ -2791,6 +2818,48 @@ class Chart:
             name: {field: self._tables[table][1].column(field) for field in sorted(fields)}
             for name, (table, fields) in self._sent_fields(settings).items()
         }
+
+    def _tracing(
+        self, sent: Mapping[str, Mapping[str, Column]]
+    ) -> Callable[[str, set[str]], tuple[str, set[str], _SchemaColumns]]:
+        """For a table's spec name and columns of it: the table sent that they
+        come from (through derived tables' sources), its columns they need,
+        and the named table's schema. Keeps only metadata of the chart as it
+        is now, so later mutations do not change it or retain old data."""
+        dependencies = {}
+        for table, source in self._derived.items():
+            data, columns = self._tables[table]
+            needs = set(data.source_columns())
+            # Every step's inputs are needed regardless of which outputs a
+            # rule reads; the other dependencies are columns passed unchanged.
+            passes = set(data.source_columns(columns.names)) - needs
+            dependencies[table_name(table)] = (table_name(source), needs, passes)
+
+        def source_of(name: str, fields: set[str]) -> tuple[str, set[str]]:
+            while name in dependencies:
+                name, needs, passes = dependencies[name]
+                fields = needs | (fields & passes)
+            return name, fields
+
+        available = {name: set(columns) for name, columns in sent.items()}
+        schemas = {}
+        for table, (_, columns) in enumerate(self._tables):
+            name = table_name(table)
+            kinds = {}
+            for field in columns.names:
+                source_name, needs = source_of(name, {field})
+                # Unsent columns need no kind: rules reading them are refused
+                # before type checking. Do not convert unused source columns.
+                if needs <= available.get(source_name, set()):
+                    kinds[field] = columns.column(field).kind
+            schemas[name] = _SchemaColumns(columns.names, kinds)
+
+        def trace(name: str, fields: set[str]) -> tuple[str, set[str], _SchemaColumns]:
+            schema = schemas[name]
+            source, needs = source_of(name, fields & set(schema.names))
+            return source, needs, schema
+
+        return trace
 
     def _sent_fields(
         self, settings: Mapping[str, Any] | None = None
@@ -4187,7 +4256,7 @@ OPTIONS = (
     "padding",
     *("scales", "guides"),
     *("inspection", "tooltip"),
-    *("zoom", "pan", "brush", "select", "bindings", "limits", "sync", "animation"),
+    *("zoom", "pan", "brush", "select", "clickable", "bindings", "limits", "sync", "animation"),
     *("renderer", "theme"),
     *("locale", "time_zone", "projection", "z", "camera", "box_aspect", "rotate", "navigator"),
     *("drag", "toolbar", "align"),
@@ -4375,6 +4444,7 @@ def spec_options(settings: dict[str, Any], table_name: TableName = _any_table) -
             "zoom": preset_spec(settings["zoom"], _CHART.field("zoom")) or None,
             "brush": brush_spec(settings["brush"], _CHART.field("brush")),
             "select": select_spec(settings.get("select"), _CHART.field("select")),
+            "clickable": clickable_spec(settings.get("clickable"), _CHART.field("clickable")),
             "bindings": bindings_spec(settings.get("bindings"), _CHART.field("bindings")),
             "limits": limits_spec(settings.get("limits"), _CHART.field("limits")),
             "sync": sync_spec(settings["sync"], _CHART.field("sync")),
@@ -4537,6 +4607,17 @@ class _DerivedColumns:
     def column(self, name: str) -> Column:
         if name not in self._kinds:
             raise KeyError(name)
+        return Column(self._kinds[name], np.empty(0))
+
+
+class _SchemaColumns:
+    """A live chart's column names and usable kinds, without source data."""
+
+    def __init__(self, names: tuple[str, ...], kinds: dict[str, str]) -> None:
+        self.names = names
+        self._kinds = kinds
+
+    def column(self, name: str) -> Column:
         return Column(self._kinds[name], np.empty(0))
 
 

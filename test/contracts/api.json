@@ -1767,6 +1767,16 @@
         "offset": "Python's hg.ItemAnchor takes its offset as (right, down) pixels, where the spec writes `{ x, y }`."
       }
     },
+    "settings ClickableRule hg.Clickable": {
+      "untyped": {
+        "item": "Python's hg.Clickable takes an item's parts as hg.ItemReference does: a tuple of names, numbers (NumPy's too), None, a bin's (from, to), and hg.MissingCategory(field=column) for the spec's `{ missing }`."
+      }
+    },
+    "settings ClickableRuleConfig hg.Clickable": {
+      "untyped": {
+        "item": "As settings ClickableRule hg.Clickable: Python's item parts are a tuple, hg.MissingCategory(field=column) for `{ missing }`."
+      }
+    },
     "settings ItemReference hg.ItemReference": {
       "untyped": {
         "item": "Python's hg.ItemReference takes its parts as a tuple of names, numbers (NumPy's too), None, a bin's (from, to), and hg.MissingCategory(field=column) for the spec's `{ missing }`."

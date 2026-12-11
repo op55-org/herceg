@@ -28,10 +28,10 @@ import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import type { RowsCoverage } from "../model/lineage-kit.ts";
 import type { Membership } from "../model/memberships.ts";
+import type { InteractionConfig } from "../model/model.ts";
 import { type Omission, Tally } from "../model/omissions.ts";
 import type { Rect, TextGeometry } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
-import type { InteractionSpec } from "../spec/spec.ts";
 import {
   heldText,
   type LayoutControls,
@@ -166,7 +166,7 @@ const DRILL: LayoutControls = {
 
 /** A tree's controls: drilling, when `interaction.zoom` is on. */
 export function drillControls(
-  interaction: InteractionSpec | undefined,
+  interaction: InteractionConfig | undefined,
 ): LayoutControls | undefined {
   return interaction?.zoom ? DRILL : undefined;
 }

@@ -14,6 +14,7 @@ import { labelFor } from "../layout/text.ts";
 import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry } from "../model/legend.ts";
+import type { InteractionConfig } from "../model/model.ts";
 import { GRAPH_NAMES } from "../options/names.ts";
 import { made, refuseUnknown } from "../options/refuse.ts";
 import { isLightColor } from "../scale/color.ts";
@@ -29,7 +30,7 @@ import type {
   ShapesGeometry,
   TextGeometry,
 } from "../scene/scene.ts";
-import type { Frozen, GraphLayout, GraphSpec, InteractionSpec } from "../spec/spec.ts";
+import type { Frozen, GraphLayout, GraphSpec } from "../spec/spec.ts";
 import type { Halo } from "../spec/style.ts";
 import { surface } from "../theme.ts";
 import {
@@ -41,6 +42,7 @@ import {
   type LayoutMark,
   type LayoutResult,
   memberKeys,
+  SoleRows,
 } from "./layout-mark.ts";
 import {
   CATEGORY,
@@ -459,7 +461,7 @@ export class GraphMark implements LayoutMark {
         : undefined;
   }
 
-  controls(interaction: InteractionSpec | undefined): LayoutControls {
+  controls(interaction: InteractionConfig | undefined): LayoutControls {
     const { zoom, pan, brush, drag, bindings } = interaction ?? {};
     // Without interaction, the chart still draws the frames a layout takes.
     if (!zoom && !pan && !brush && !drag && !bindings?.length) return { kind: "layout", hint: "" };
@@ -1272,6 +1274,8 @@ export class GraphMark implements LayoutMark {
       const link = s < 0 || t < 0 ? undefined : network.linkOf.get(this.#pair(network, s, t));
       return link === undefined ? -1 : link;
     };
+    // Each node's and link's one row, worked out once, when first asked.
+    let soles: { nodes: SoleRows; links: SoleRows } | undefined;
     const keyParts = (key: string): unknown[] | undefined => {
       let parts: unknown;
       try {
@@ -1558,6 +1562,21 @@ export class GraphMark implements LayoutMark {
           if (network.linkOfRow[row] === link) out.push(row);
         return out;
       },
+      // A node's one row of the nodes table, a link's of the links table.
+      soleRow: (key, table) => {
+        const parts = keyParts(key);
+        if (!parts || parts.length < 2) return undefined;
+        if (parts.length === 2) {
+          const node = network.nodeOf.get(parts[1] as string);
+          if (node === undefined || table !== this.nodes) return undefined;
+          soles ??= this.#solesOf(network, rows);
+          return soles.nodes.of(node);
+        }
+        const link = linkOfKey(parts);
+        if (link < 0 || table !== this.table) return undefined;
+        soles ??= this.#solesOf(network, rows);
+        return soles.links.of(link);
+      },
       // As `rowsOf` finds them, reading none.
       holdsRows: (key, table) => {
         const parts = keyParts(key);
@@ -1592,6 +1611,31 @@ export class GraphMark implements LayoutMark {
       moves,
       pending: places.pending,
     };
+  }
+
+  /**
+   * The one row each node stands for, of the nodes table (none for a node
+   * only links name, several for a name given twice), and each link, of
+   * the links table's `rows` (in a facet panel, its own).
+   */
+  #solesOf(network: Network, rows: Uint32Array | undefined): { nodes: SoleRows; links: SoleRows } {
+    const nodes = new SoleRows(network.names.length);
+    const links = new SoleRows(network.source.length);
+    if (this.nodes) {
+      const { codes, dictionary } = this.nodes.categories(this.spec.node!);
+      const nodeOfCode = Int32Array.from(dictionary, (name) => network.nodeOf.get(name) ?? -1);
+      for (let row = 0; row < codes.length; row++) {
+        const node = codes[row]! < 0 ? -1 : nodeOfCode[codes[row]!]!;
+        if (node >= 0) nodes.add(node, row);
+      }
+    }
+    const { linkOfRow } = network;
+    const add = (row: number) => {
+      if (linkOfRow[row]! >= 0) links.add(linkOfRow[row]!, row);
+    };
+    if (rows) for (const row of rows) add(row);
+    else for (let row = 0; row < linkOfRow.length; row++) add(row);
+    return { nodes, links };
   }
 
   /** The rows of the nodes table naming node `node`. */

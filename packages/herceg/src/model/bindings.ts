@@ -9,12 +9,12 @@ import type {
   BrushOptions,
   BrushSpec,
   DragGesture,
-  InteractionSpec,
   KeyGesture,
   Modifier,
   WheelGesture,
   ZoomSpec,
 } from "../spec/spec.ts";
+import type { InteractionConfig } from "./model.ts";
 
 /** A brush's shape, as `interaction.brush` gives it alone or with its settings. */
 export function shapeOf(brush: BrushSpec | BrushOptions | undefined): BrushSpec | undefined {
@@ -95,7 +95,7 @@ export class Bindings {
    * select rows (`brushesRows`), and for limits that run backwards,
    * naming them under `path` (a subplot's `panels[0].interaction`).
    */
-  constructor(interaction: InteractionSpec = {}, brushesRows = false, path = "interaction") {
+  constructor(interaction: InteractionConfig = {}, brushesRows = false, path = "interaction") {
     this.list = compile(interaction, brushesRows, path);
   }
 
@@ -131,7 +131,7 @@ export class Bindings {
  * numbers (or null), or that run backwards; edges' fractions below zero.
  * Specs are checked as they load; charts made in code, here.
  */
-function checkLimits({ limits }: InteractionSpec, path: string): void {
+function checkLimits({ limits }: InteractionConfig, path: string): void {
   for (const name of ["x", "y", "yRight"] as const) {
     const { extent, edge } = limits?.[name] ?? {};
     const at = `${path}.limits.${name}`;
@@ -156,7 +156,7 @@ function checkLimits({ limits }: InteractionSpec, path: string): void {
   }
 }
 
-function compile(interaction: InteractionSpec, brushesRows: boolean, path: string): Binding[] {
+function compile(interaction: InteractionConfig, brushesRows: boolean, path: string): Binding[] {
   checkLimits(interaction, path);
   const { pan, zoom, brush, rotate = true, drag } = interaction;
   const list: Binding[] = [];

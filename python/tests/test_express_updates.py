@@ -1,6 +1,8 @@
 """herceg.express charts made again from new data: ``hx.recompute`` and live widgets."""
 
 import dataclasses
+import gc
+import weakref
 
 import numpy as np
 import pytest
@@ -225,6 +227,25 @@ class Browser:
             for data, _ in self.sent
             if data["method"] == "update" and "_chart" in data["state"]
         ]
+
+
+def test_replacing_an_express_widgets_rows_releases_the_old_converted_arrays():
+    chart = hx.stripplot(
+        {"day": np.repeat("thu", 100_000), "tip": np.arange(100_000.0)}, x="day", y="tip"
+    )
+    widget = chart.widget()
+    trace = widget._live._trace
+    converted = weakref.ref(chart._tables[chart._default][1].column("tip").values)
+    assert converted() is not None
+    del chart
+
+    widget.replace({"day": ["thu"], "tip": [1.0]})
+    gc.collect()
+
+    assert converted() is None
+    # Even a retained rule-check snapshot holds no column data.
+    source, fields, schema = trace("data", {"tip"})
+    assert (source, fields, schema.column("tip").kind) == ("data", {"tip"}, "number")
 
 
 def test_appending_to_an_express_widget_computes_its_statistics_again():

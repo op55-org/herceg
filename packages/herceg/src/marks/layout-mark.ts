@@ -17,11 +17,11 @@ import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import type { RowsCoverage } from "../model/lineage-kit.ts";
 import type { Membership } from "../model/memberships.ts";
-import type { ChartConfig } from "../model/model.ts";
+import type { ChartConfig, InteractionConfig } from "../model/model.ts";
 import { type Omission, Tally } from "../model/omissions.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { Geometry, Rect } from "../scene/scene.ts";
-import type { CameraSpec, InteractionSpec } from "../spec/spec.ts";
+import type { CameraSpec } from "../spec/spec.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import type { Camera } from "../three/camera.ts";
 import type { MovedNodes, NodeMoves } from "./graph.ts";
@@ -517,7 +517,7 @@ export interface LayoutMark extends ChartMark {
    * subplot's own over it) to navigate it by pointer and keyboard (see
    * dom/controls.ts); none when the settings turn nothing on.
    */
-  controls?(interaction: InteractionSpec | undefined): LayoutControls | undefined;
+  controls?(interaction: InteractionConfig | undefined): LayoutControls | undefined;
   /**
    * 3D charts, whose camera the pointer and keyboard turn: the camera `spec`
    * describes, its settings left out taken from `base` (by default the

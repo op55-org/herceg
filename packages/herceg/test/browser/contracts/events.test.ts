@@ -1,5 +1,7 @@
 // Proofs of the matrix's events (test/contracts/), one per row: a click on
-// the row's mark reports its item as the click's target; with tooltip.pin
+// the row's mark reports its item as the click's target, as it does where
+// `interaction.clickable` declares the mark, whose item then shows the
+// pointer cursor while a click listener listens; with tooltip.pin
 // the click pins the tooltip there; with interaction.zoom a click on a
 // tree's group drills into it; a network's node, or a rule of a value,
 // moves by a drag. Where a row does none of it, its proof observes that.
@@ -14,7 +16,7 @@ import { cellsOf, fixtureOf, isConstant, markOf, neighbor } from "../../contract
 import { contractTest } from "../../helpers/contracts.ts";
 import { MOUSE } from "../helpers.ts";
 import { expectChartRefused, mount, mountLoaded, plotsOf } from "./mount.ts";
-import { click, drag, itemAt, itemClicked, type Pair, pixel, placeOf } from "./pointer.ts";
+import { click, drag, itemAt, itemClicked, type Pair, pixel, placeOf, press } from "./pointer.ts";
 
 /** Records a chart's events of a type from now on. */
 function heard<K extends keyof ChartEvents>(chart: Chart, type: K): ChartEvents[K][] {
@@ -43,7 +45,10 @@ describe("events.click", () => {
   for (const cell of cellsOf("events.click"))
     contractTest(`${cell.row}.events.click`, async () => {
       if (cell.state !== "works") throw new Error(`events.click is never ${cell.state}`);
-      const { chart, tables } = await mountLoaded({ marks: [markOf(cell.row, { id: "m" })] });
+      const { chart, tables } = await mountLoaded(
+        { marks: [markOf(cell.row, { id: "m" })] },
+        { interaction: { clickable: [{ mark: "m" }] } },
+      );
       const found = itemClicked(chart, cell.row);
       expect(found, "a click picks the mark's item").toBeDefined();
       const { at, target } = found!;
@@ -54,6 +59,11 @@ describe("events.click", () => {
       click(chart, at);
       expect(clicks).toHaveLength(1);
       expect(clicks[0]).toMatchObject({ cause: "pointer", target: { item: target.item } });
+      // Declared, with a click listener: the pointer cursor shows over it.
+      press(chart, "pointermove", at);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      expect(chart.root.style.cursor, "the pointer cursor over the item").toBe("pointer");
       // With the rows it stands for: as a click selects them, the fixture's;
       // else an item of one row its row, and an aggregate's, none.
       const { rows, row } = clicks[0]!.target as ItemTarget;

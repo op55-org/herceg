@@ -27,9 +27,10 @@ import { zoomedTransform } from "../geo/shapes.ts";
 import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
+import type { InteractionConfig } from "../model/model.ts";
 import { LinearScale } from "../scale/scale.ts";
 import type { Rect } from "../scene/scene.ts";
-import type { InteractionSpec, ProjectionName, ProjectionSpec } from "../spec/spec.ts";
+import type { ProjectionName, ProjectionSpec } from "../spec/spec.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import {
   drawnHidden,
@@ -163,7 +164,7 @@ export class GeoMap implements LayoutMark {
   readonly interactions = ["plane", "lasso"] as const;
   readonly selects = true;
 
-  controls(interaction: InteractionSpec | undefined): LayoutControls | undefined {
+  controls(interaction: InteractionConfig | undefined): LayoutControls | undefined {
     const { zoom, pan, brush, bindings } = interaction ?? {};
     return zoom ? PAN_ZOOM : pan ? PAN : brush || bindings?.length ? LASSO : undefined;
   }

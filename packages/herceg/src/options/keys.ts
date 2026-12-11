@@ -949,6 +949,12 @@ const _CHART_KEYS_INTERACTION_BINDINGS: Keys = /* @__PURE__ */ keys(
   _CHART_KEYS_INTERACTION_BINDINGS_GESTURE,
 );
 const _BRUSH_OPTIONS: Keys = /* @__PURE__ */ keys("clear edit shape");
+const _MISSING_CATEGORY: Keys = /* @__PURE__ */ keys("missing");
+const _CHART_KEYS_INTERACTION_CLICKABLE: Keys = /* @__PURE__ */ keys(
+  "item* mark series* table where",
+  _MISSING_CATEGORY,
+  _SERIES_PAIR,
+);
 const _CHART_KEYS_INTERACTION_LIMITS_X_EDGE: Keys = /* @__PURE__ */ keys("hysteresis threshold");
 const _SCALE_LIMITS_SPEC: Keys = /* @__PURE__ */ keys(
   "edge* extent",
@@ -970,10 +976,11 @@ const _SYNC_SPEC: Keys = /* @__PURE__ */ keys(
   _SELECTION_SYNC_SPEC,
   _SELECTION_SYNC_SPEC,
 );
-const _INTERACTION_SPEC: Keys = /* @__PURE__ */ keys(
-  "bindings* brush* drag limits* pan rotate select sync* toolbar zoom",
+const _INTERACTION_CONFIG: Keys = /* @__PURE__ */ keys(
+  "bindings* brush* clickable* drag limits* pan rotate select sync* toolbar zoom",
   _CHART_KEYS_INTERACTION_BINDINGS,
   _BRUSH_OPTIONS,
+  _CHART_KEYS_INTERACTION_CLICKABLE,
   _VIEW_LIMITS_SPEC,
   _SYNC_SPEC,
 );
@@ -1032,7 +1039,6 @@ const _CHART_KEYS_SCALES_EACH: Keys = /* @__PURE__ */ tagged(
   _CHART_KEYS_SCALES_EACH_LINEAR_TIME,
 );
 const _CHART_KEYS_SCALES: Keys = /* @__PURE__ */ record(_CHART_KEYS_SCALES_EACH);
-const _MISSING_CATEGORY: Keys = /* @__PURE__ */ keys("missing");
 const _ITEM_REFERENCE: Keys = /* @__PURE__ */ keys("item* mark", _MISSING_CATEGORY);
 const _SERIES_REFERENCE: Keys = /* @__PURE__ */ keys("mark series*", _SERIES_PAIR);
 const _BRUSH_SELECTION: Keys = /* @__PURE__ */ keys("kind lasso panel x y");
@@ -1156,7 +1162,7 @@ export const CHART_KEYS: Keys = /* @__PURE__ */ keys(
   _CHART_KEYS_FIELDS,
   _CHART_KEYS_GUIDES,
   _CHART_KEYS_INSPECTION,
-  _INTERACTION_SPEC,
+  _INTERACTION_CONFIG,
   _LEGEND_OPTIONS_SPEC,
   _INSETS,
   _PROJECTION_SPEC,

@@ -33,6 +33,7 @@ import {
 import { stackTracks, type TrackRequest } from "../layout/tracks.ts";
 import { Polyline } from "../lod/polyline.ts";
 import type { DrawnMark } from "../marks/drawn.ts";
+import type { Condition } from "../marks/encoding.ts";
 import { hiddenRows, markKey } from "../marks/hidden.ts";
 import {
   isLayoutMark,
@@ -90,6 +91,7 @@ import type {
   AxisSpec,
   CameraSpec,
   ChartSpec,
+  ClickableRule,
   InteractionSpec,
   ScaleLimitsSpec,
   ScaleScope,
@@ -149,6 +151,7 @@ import {
   type TableName,
 } from "./identity.ts";
 import type { ItemPanel, ItemViews } from "./item-views.ts";
+import type { ItemTarget } from "./items.ts";
 import {
   EDGE,
   entryOf,
@@ -210,6 +213,7 @@ export type ChartConfig = Omit<
   | "navigator"
   | "rowSelection"
   | "align"
+  | "interaction"
 > & {
   /**
    * Marks along axes, or one layout mark (a pie) that has the chart to
@@ -238,6 +242,8 @@ export type ChartConfig = Omit<
   align?: AlignGroup | undefined;
   /** Channels of selection stores the chart writes rows to and highlights (see `rowSelection`). */
   rowSelection?: RowSelection | undefined;
+  /** How the chart answers the pointer, the wheel, touch, and keys (see `InteractionSpec`). */
+  interaction?: InteractionConfig | undefined;
   /**
    * Fonts from `prepareFonts` (herceg/fonts) to measure text with: in a browser,
    * where they cover it, registered with the document to draw it; in SVG
@@ -248,6 +254,29 @@ export type ChartConfig = Omit<
 
 /** The x axis' options: its `breaks` are built with `timeBreaks`. */
 export type XAxisConfig = XAxisOptions & { breaks?: TimeBreaks | undefined };
+
+/**
+ * The chart's `interaction` as code gives it: the spec's settings, with
+ * `clickable` rules whose `where` may be built with `col`, or a function.
+ */
+export type InteractionConfig = Omit<InteractionSpec, "clickable"> & {
+  /**
+   * The items a `click` listener acts on (see `InteractionSpec.clickable`):
+   * `true`, rules, or (in code alone) a function of the item picked that
+   * says whether a click on it acts, which a mounted chart calls as the
+   * pointer moves onto an item, and as the keyboard cursor arrives at one.
+   * It must answer at once, from what it closes over; give the chart a new
+   * function (`update({ interaction })`) where what it answers changes.
+   * Static exports, which draw no pointer, leave it out. @default false
+   */
+  clickable?: boolean | readonly ClickableRuleConfig[] | ClickablePredicate;
+};
+
+/** A clickable rule as code gives it: its `where` built with `col`, or as the spec writes it. */
+export type ClickableRuleConfig = Omit<ClickableRule, "where"> & { where?: Condition };
+
+/** Whether a click on the item picked acts (`interaction.clickable`, in code). */
+export type ClickablePredicate = (target: ItemTarget) => boolean;
 
 import {
   type AxisInspection,
@@ -1300,7 +1329,7 @@ export class ChartModel {
    * (`PanelSpec.interaction`) over the chart's, one by one, but its limits
    * per scale; the chart's for other panels and without a key.
    */
-  interactionOf(key: string | undefined): InteractionSpec | undefined {
+  interactionOf(key: string | undefined): InteractionConfig | undefined {
     const { interaction, panels } = this.#config;
     return key === undefined || !panels ? interaction : panels.interactionOf(interaction, key);
   }

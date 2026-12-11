@@ -215,6 +215,9 @@ then does it load what reads what input is on, and, for `contextMenu`, keep
 the browser's menu off its plots. In Vue these three are props
 (`@hover`, `@click`, and `@context-menu` pass `onHover`, `onClick`, and
 `onContextMenu`), so event modifiers such as `.once` do not apply to them.
+The `interaction` prop's `clickable` says which items a click handler acts
+on, so the pointer cursor shows over them while the handler is given
+([What a click does](interaction.md#what-a-click-does)).
 The handle is
 herceg's `Chart`, for `setViewport`, `select`, `toPixel`, `setVisibility`,
 `toSVG`, `toPNG`, `renderToPDF(chart)`, `renderToImage(chart)`, and the

@@ -740,10 +740,18 @@ where a mark has `drag`.
   the crosshair cursor (whose presses click nothing); a row selection's click (`RowLink.clicks`, which
   asks a layout whether an item holds rows, `LayoutResult.holdsRows`,
   rather than reading them); a drill or the middle's drill out; `select`'s
-  item or series; the pin `#pinOf` would make. It decides once per move,
+  item or series; the pin `#pinOf` would make; an item a `click`
+  listener's `interaction.clickable` declares (`#declared`, which only
+  adds: the compiled rules or function of `model/clickable.ts`, which
+  reads `where` on the item's row, or a layout item's sole row,
+  `LayoutResult.soleRow`; the expression compiler `where` needs loads
+  only for such rules, `#loadCompiler`, and what model/clickable.ts reads
+  of the chart's own code comes in the kit, as a lazy module importing it
+  would split it out of the chart's chunk). It decides once per move,
   scene, and drill frame: `#on` keeps the scene, `transitionItems`, the
   pointer, and the target the hover read picked, so one pick serves both,
-  and is dropped when clicks stop acting. The root's cursor is written
+  and is dropped when clicks stop acting, and its decision when the
+  options or the click listeners change (`listened`). The root's cursor is written
   only when the chart's choice changes; a draggable rule's resize cursor
   wins, touches and drags show none, and a frame after a drag shows it
   again. Picking loads at the first move of such a chart; charts whose

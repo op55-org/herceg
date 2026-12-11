@@ -1,7 +1,9 @@
 // Row selections and legend toggles in panels: a brush writes the rows its
 // panel draws inside it, read on the scales they are drawn with (a right
 // axis too), and a legend hides series where it says: a panel's legend in
-// its panel, the chart's in every panel.
+// its panel, the chart's in every panel. The pointer shows over the items
+// a click listener acts on (`interaction.clickable`) in whichever panel
+// draws them.
 import "../interactive.ts";
 import { describe, expect, it } from "vitest";
 import { compileExpression } from "../../../src/data/expression.ts";
@@ -18,7 +20,7 @@ import { rowSelection } from "../../../src/model/row-selection.ts";
 import { contractTest } from "../../helpers/contracts.ts";
 import { brushOf } from "../../helpers/selections.ts";
 import { modelOf } from "../helpers.ts";
-import { drag, heard, mount, placements, rows, within } from "./helpers.ts";
+import { drag, frame, heard, mount, placements, pointer, rows, within } from "./helpers.ts";
 
 /** The rows of `source` a store's channel holds. */
 function selectedRows(store: SelectionStore, channel: string, source: { length: number }) {
@@ -217,4 +219,36 @@ describe("selections along a right axis alone", () => {
       expect.objectContaining({ code: "invalid-option", path: "y" }),
     );
   });
+});
+
+describe("clickable items in each placement", () => {
+  for (const placement of placements())
+    contractTest(
+      `interaction.clickable.${placement.name}.engine`,
+      async () => {
+        const chart = await mount(placement.options({ clickable: true }));
+        const clicks = heard(chart, "click");
+        const hovers = heard(chart, "hover");
+        // The observation the pointer reads at x = 4 in the target panel.
+        const x = chart.toPixel(4, { panel: placement.target, axis: "x" })!;
+        pointer(chart, "pointermove", x, within(chart, placement.target)[1]);
+        await frame();
+        const [point] = hovers.at(-1)!.inspection!.points;
+        const settled = async (at: [number, number]) => {
+          pointer(chart, "pointermove", ...at);
+          await frame();
+          await frame();
+          return chart.root.style.cursor;
+        };
+        expect(await settled([point!.px, point!.py])).toBe("pointer");
+        // Off the data in the same panel, none.
+        expect(await settled(within(chart, placement.target, 0.02, 0.02))).toBe("");
+        // A click on it reports the item of that panel.
+        pointer(chart, "pointerdown", point!.px, point!.py);
+        pointer(chart, "pointerup", point!.px, point!.py);
+        await frame();
+        expect(clicks.at(-1)?.target).toMatchObject({ kind: "item", panel: placement.target });
+      },
+      `the pointer shows over items a click listener acts on, in the ${placement.name}' panels`,
+    );
 });

@@ -14,6 +14,14 @@ import type { AxisFormat, Mark, MarkKey } from "../marks/mark.ts";
 import type { Series, xAt } from "../marks/series.ts";
 import type { AxisPlan } from "../model/axis.ts";
 import { type Binding, Bindings, shapeOf } from "../model/bindings.ts";
+import {
+  type Clickable,
+  type ClickableKit,
+  type Compile,
+  clickableOf,
+  type RowOf,
+  readsRows,
+} from "../model/clickable.ts";
 import type { AxisInspection } from "../model/inspect.ts";
 import type { ItemResolver } from "../model/items.ts";
 import {
@@ -74,7 +82,7 @@ import type {
 import type { CursorPosition } from "./handle.ts";
 import type { LegendClick } from "./legend.ts";
 import { pressed, pressFocus } from "./press-focus.ts";
-import { frameCount } from "./scheduler.ts";
+import { frameCount, report } from "./scheduler.ts";
 import type { svgElement } from "./svg-layer.ts";
 import {
   describeInspection,
@@ -103,6 +111,18 @@ let importPicking = (): Promise<PickModule> => import("../model/pick.ts");
 
 export const loadPicking = (): Promise<PickModule> =>
   importPicking().then((module) => (picking = module));
+
+/**
+ * The expression compiler, once a chart on the page has loaded it for a
+ * rule of `interaction.clickable` reading rows (`where`): charts after that
+ * take it at once.
+ */
+let compile: Compile | undefined;
+
+/** For this package's tests: charts made after this load the expression compiler again, as a page's first does. */
+export function forgetCompiler(): void {
+  compile = undefined;
+}
 
 /** Pickers by the kit they read with (see `pickerOf`). */
 const pickers = new WeakMap<PickKit, Picker>();
@@ -140,7 +160,7 @@ const FRAME = Symbol.for("herceg.inputFrame");
  * Code the controller shares with the chart, handed to it so that loading
  * the controller moves none of it out of the chart's bundle.
  */
-export interface InteractionKit extends PickKit {
+export interface InteractionKit extends PickKit, ClickableKit {
   svgElement: typeof svgElement;
   earliest: typeof earliest;
   xAt: typeof xAt;
@@ -380,10 +400,11 @@ function inverter(
 }
 
 /**
- * The bindings of a chart's options, compiled, and those of subplots with
- * settings of their own, by id; throws for those it refuses.
+ * The bindings of a chart's options, compiled, those of subplots with
+ * settings of their own, by id, and the items a click listener acts on
+ * (`interaction.clickable`); throws for those it refuses.
  */
-function bindingsOf(options: ChartOptions): Compiled {
+function bindingsOf(options: ChartOptions, kit: ClickableKit): Compiled {
   const { interaction, rowSelection, panels, tooltip, inspection } = options;
   if (typeof tooltip === "object" && tooltip.pin && inspection === false)
     throw new Error("tooltip.pin: pins what the pointer inspects; drop inspection: false");
@@ -399,10 +420,18 @@ function bindingsOf(options: ChartOptions): Compiled {
           `panels[${i}].interaction`,
         ),
       );
-  return [new Bindings(interaction, brushesRows), own];
+  return [
+    new Bindings(interaction, brushesRows),
+    own,
+    clickableOf(interaction?.clickable, options.marks, kit, compile),
+  ];
 }
 
-type Compiled = [chart: Bindings, own: ReadonlyMap<string, Bindings>];
+type Compiled = [
+  chart: Bindings,
+  own: ReadonlyMap<string, Bindings>,
+  clickable: Clickable | undefined,
+];
 
 /** The scales a brush of `shape` has ranges on: a rectangle's and a lasso's, both. */
 const shapeScales = (shape: BrushSpec): readonly ("x" | "y")[] =>
@@ -432,6 +461,8 @@ export class Interaction {
   #bindings: Bindings;
   /** Those subplots with settings of their own bind, by id (see `#bindingsIn`). */
   #own: ReadonlyMap<string, Bindings> = new Map();
+  /** The items the application's click listeners act on (`interaction.clickable`), compiled. */
+  #clickable: Clickable | undefined;
   readonly #tooltip: Tooltip;
   /** Tooltips of other panels showing the cursor (`sync.panels.tooltip`), made as needed. */
   readonly #tips: Tooltip[] = [];
@@ -476,6 +507,8 @@ export class Interaction {
    */
   #picking: { module: PickModule; picker: Picker } | null | undefined;
   #pickingLoad: Promise<void> | undefined;
+  /** The expression compiler loading, for `interaction.clickable`'s `where` (see `#loadCompiler`). */
+  #compilerLoad: Promise<void> | undefined;
   /** Names items in events, for the configuration it was made of. */
   #resolver: { marks: readonly unknown[]; resolver: ItemResolver } | undefined;
   /**
@@ -578,6 +611,8 @@ export class Interaction {
   readonly #points = new WeakMap<ItemTarget, { series: Series; position: number }>();
   /** Where in its series a picked row, or the keyboard cursor's, is drawn, which pins find it at. */
   readonly #drawnAt = new WeakMap<ItemTarget, DrawnRow | undefined>();
+  /** The one row a picked item stands for, of a table asked of, which clickable rules read. */
+  readonly #rowOf = new WeakMap<ItemTarget, RowOf>();
   /** Whether the chart has marks with `drag`, which presses pick first and the pointer's cursor shows. */
   #draggable = false;
   /** The resize cursor over a rule the pointer can drag, or none. */
@@ -592,7 +627,8 @@ export class Interaction {
    * move replaces, with the element it is over); and once the cursor asks,
    * whether a click there acts. One pick serves both.
    */
-  #on: [Scene | undefined, unknown, object, Target | undefined, boolean?] | null = null;
+  #on: [Scene | undefined, unknown, object, Target | undefined, (boolean | undefined)?] | null =
+    null;
   /** Handlers by event type, which play held input too. */
   readonly #handlers = new Map<string, (event: never) => void>();
   readonly #cleanup: (() => void)[] = [];
@@ -602,7 +638,7 @@ export class Interaction {
     this.#host = host;
     this.#kit = kit;
     // Bindings it refuses throw before anything is installed.
-    const compiled = bindingsOf(host.options());
+    const compiled = bindingsOf(host.options(), kit);
     [this.#bindings] = compiled;
     const { svgElement } = kit;
     const document = host.root.ownerDocument;
@@ -663,9 +699,10 @@ export class Interaction {
   }
 
   /**
-   * Whether the chart's own clicks act on what they are on: select it
+   * Whether clicks act on what they are on: the chart's own select it
    * (`interaction.select`), pin it (`tooltip.pin`), select its rows
-   * (a row selection's clicks), or drill a tree.
+   * (a row selection's clicks), or drill a tree; or the application's
+   * click listeners act on items `interaction.clickable` declares.
    */
   #clicksAct(): boolean {
     const host = this.#host;
@@ -673,8 +710,71 @@ export class Interaction {
       !!host.options().interaction?.select ||
       this.#pinsByClick() ||
       !!host.rows()?.takesClicks ||
-      !!host.model.drills
+      !!host.model.drills ||
+      this.#declares()
     );
+  }
+
+  /** Whether `interaction.clickable` declares items while a click listener listens. */
+  #declares(): boolean {
+    return !!this.#clickable && this.#host.events.has("click");
+  }
+
+  /**
+   * Whether `target` is an item a click listener acts on, as
+   * `interaction.clickable` declares (see `#declares`). A function given
+   * as it that throws is reported, as a listener that throws is, and
+   * declares nothing.
+   */
+  #declared(target: Target | undefined): boolean {
+    if (target?.kind !== "item" || !this.#declares()) return false;
+    try {
+      return this.#clickable!(target, this.#rowOf.get(target) ?? (() => undefined));
+    } catch (error) {
+      report(error);
+      return false;
+    }
+  }
+
+  /**
+   * Loads the expression compiler for rules of `interaction.clickable`
+   * reading rows, which hold for no row until it has: then compiles them
+   * again. A `where` it refuses (a field the table has not) is reported as
+   * options refused once a frame shows them are, and declares nothing; the
+   * chart's options refuse it at once from then on.
+   */
+  #loadCompiler(): void {
+    if (this.#compilerLoad) return;
+    const host = this.#host;
+    this.#compilerLoad = import("../data/expression.ts").then(
+      ({ compileExpression }) => {
+        this.#compilerLoad = undefined;
+        compile = compileExpression;
+        if (this.#disposed) return;
+        const { interaction, marks } = host.options();
+        try {
+          this.#clickable = clickableOf(interaction?.clickable, marks, this.#kit, compile);
+        } catch (error) {
+          host.report(error, "compile");
+          return;
+        }
+        this.listened();
+      },
+      (error: unknown) => {
+        this.#compilerLoad = undefined;
+        host.report(error, "load");
+      },
+    );
+  }
+
+  /**
+   * A click listener came or went: where clicks act (`interaction.clickable`)
+   * is decided again, under a pointer at rest too.
+   */
+  listened(): void {
+    if (!this.#clickable) return;
+    if (this.#on) this.#on[4] = undefined;
+    if (this.#pointer) this.#host.schedule();
   }
 
   /**
@@ -770,7 +870,8 @@ export class Interaction {
       !!rows ||
       select === "items" ||
       (select === "series" && target.series !== undefined) ||
-      (this.#pinsByClick() && !!this.#pinOf(target, () => shown))
+      (this.#pinsByClick() && !!this.#pinOf(target, () => shown)) ||
+      this.#declared(target)
     );
   }
 
@@ -860,14 +961,14 @@ export class Interaction {
 
   /** Pending while the crosshair labels, the tooltip's content, or picking load. */
   get loading(): Promise<unknown>[] {
-    return [this.#crosshairLoading, this.#content, this.#pickingLoad].filter(
+    return [this.#crosshairLoading, this.#content, this.#pickingLoad, this.#compilerLoad].filter(
       (loading) => loading !== undefined,
     );
   }
 
   /** Throws for bindings of `options` it would refuse, as `configure` does, changing nothing. */
   check(options: ChartOptions): void {
-    bindingsOf(options);
+    bindingsOf(options, this.#kit);
   }
 
   /**
@@ -1435,11 +1536,17 @@ export class Interaction {
    * changing anything, for bindings it refuses (a gesture bound twice, a key
    * the cursor takes).
    */
-  configure([bindings, own]: Compiled = bindingsOf(this.#host.options())): void {
+  configure(
+    [bindings, own, clickable]: Compiled = bindingsOf(this.#host.options(), this.#kit),
+  ): void {
     const host = this.#host;
     const options = host.options();
     this.#bindings = bindings;
     this.#own = own;
+    // Where clicks act is decided again, by what the options declare now.
+    this.#clickable = clickable;
+    if (this.#on) this.#on[4] = undefined;
+    if (!compile && readsRows(options.interaction?.clickable)) this.#loadCompiler();
     // A drag or a pinch its panel's settings no longer bind ends.
     const bound = (panel: DrawnPanel, action: Binding["action"]) =>
       this.#bindingsIn(panel).list.some(
@@ -1772,7 +1879,13 @@ export class Interaction {
       drawn.panel,
       item.box,
     );
-    if (part.kind === "group" && part.point) this.#points.set(target, part.point);
+    if (part.kind === "group") {
+      if (part.point) this.#points.set(target, part.point);
+      // An item summing rows stands for one where its layout says so (a slice
+      // of one row); while a drill plays, a sector going, as its layout said.
+      const { items } = this.#host.model;
+      this.#rowOf.set(target, (table) => items?.soleRowAt(part.key, table, drawn.panel));
+    }
     return target;
   }
 
@@ -1807,6 +1920,7 @@ export class Interaction {
       box,
     };
     this.#drawnAt.set(target, row?.series);
+    if (row) this.#rowOf.set(target, (of) => (of === table ? row.position : undefined));
     return target;
   }
 
@@ -3354,6 +3468,36 @@ export class Interaction {
   }
 
   /**
+   * What Enter zooms to, rather than click what the keyboard cursor is on:
+   * the chart's brush and the panel it is in, where it zooms (see `#zooms`).
+   */
+  #enterZooms(): { selection: BrushSelection; at: DrawnPanel } | undefined {
+    const host = this.#host;
+    const selection = host.selection();
+    const owner = host.owner();
+    const at = owner?.plane
+      ? undefined
+      : host.model.panels().find(({ key }) => owner?.panels.includes(key));
+    return selection?.kind === "brush" && at && this.#zooms(selection, at)
+      ? { selection, at }
+      : undefined;
+  }
+
+  /**
+   * What an announcement of the keyboard cursor's arrival ends with where
+   * Enter would click an item a click listener acts on
+   * (`interaction.clickable`): that it may, the chart's own actions aside;
+   * nothing where Enter zooms to the brush or drills instead.
+   */
+  #activation(): string {
+    if (!this.#declares() || this.#enterZooms()) return "";
+    const target = this.#keyboardTarget();
+    return this.#declared(target) && !this.#drills(target, Number.NaN, Number.NaN)
+      ? " Press Enter to activate."
+      : "";
+  }
+
+  /**
    * Whether Enter zooms to a selection (made with the keyboard or received
    * from a synced chart): when the chart zooms along every axis it has a
    * range on, and it can be zoomed to.
@@ -3942,16 +4086,14 @@ export class Interaction {
     if (typeof off === "string") return this.#itemKey(event, off, lands);
     if (off && lands) {
       event.preventDefault();
-      this.#arrive(handed, true);
+      if (this.#arrive(handed, true)) live.textContent += this.#activation();
       return;
     }
     // Enter and Escape act on the selection, whichever panel the cursor is in.
     if (event.key === "Enter") {
       this.#run = null;
-      const selection = host.selection();
-      const owner = host.owner();
-      const at = owner?.plane ? undefined : panels.find(({ key }) => owner?.panels.includes(key));
-      if (selection?.kind !== "brush" || !at || !this.#zooms(selection, at)) {
+      const zoom = this.#enterZooms();
+      if (!zoom) {
         // Else Enter on the keyboard cursor clicks what it is on, as the pointer
         // would, and selects it where the chart asks.
         if (
@@ -3976,8 +4118,8 @@ export class Interaction {
       // A select listener may have taken the panel away, or given it other
       // scales: zoom only where the selection still is.
       host.current();
-      const still = this.#find(at);
-      if (still) this.#zoomTo(selection, still);
+      const still = this.#find(zoom.at);
+      if (still) this.#zoomTo(zoom.selection, still);
       return;
     }
     if (event.key === "Escape") {
@@ -4114,6 +4256,8 @@ export class Interaction {
     } else {
       this.#brushAnchor = null;
     }
+    // Whether Enter activates what it arrived at, once a range it selected is there.
+    live.textContent += this.#activation();
   }
 
   /**
@@ -4405,7 +4549,8 @@ export class Interaction {
     host.finishFrame();
     const inspection = this.#inspection();
     host.live.textContent = to
-      ? items.said(inspection && describeInspection(inspection), panel, from?.panel !== panel)
+      ? items.said(inspection && describeInspection(inspection), panel, from?.panel !== panel) +
+        this.#activation()
       : "";
   }
 
