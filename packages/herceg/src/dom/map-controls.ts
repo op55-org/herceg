@@ -254,7 +254,9 @@ export class Controls implements ChartControls {
     for (const [state, { label, plot }] of states) {
       const toolbar = this.#toolbar(state, label);
       toolbar.style(scene.theme);
-      if (state !== "") toolbar.place(plot, scene.width, scene.height);
+      // The chart's own toolbar (state "") is in its corner.
+      const room = state === "" ? { x: 0, y: 0, width: scene.width, height: scene.height } : plot;
+      toolbar.place(room, scene.width, scene.height, scene.reserved);
     }
     this.#showToolbars();
     // The lasso selected stays on the plane as it pans and zooms; one being

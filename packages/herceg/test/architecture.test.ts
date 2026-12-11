@@ -315,8 +315,11 @@ describe("architecture", () => {
   // nothing: what they load, however indirectly and also on demand, is
   // the geo code that checks the option and projects the marks, and no
   // module that reaches the network or loads images. The PNG encoder's
-  // image is its own SVG, from a blob.
+  // image is its own SVG, from a blob. The tile layer is loaded by the
+  // geo family's one loader (`MapBase.underlay`), which only a mounted chart
+  // calls.
   it("static exports load no tile code and reach no network", () => {
+    const TILES = join(SRC, "dom/tile-layer.ts");
     const seen = new Set<string>();
     const visit = (file: string) => {
       if (seen.has(file)) return;
@@ -326,8 +329,14 @@ describe("architecture", () => {
         /^(?:import|export) (?!type )[^;]*?from "(\.[^"]+)"/gm,
       ))
         visit(resolve(dirname(file), path!));
-      for (const [, path] of source.matchAll(/\bimport\(\s*"(\.[^"]+)"\s*\)/g))
-        visit(resolve(dirname(file), path!));
+      for (const [, path] of source.matchAll(/\bimport\(\s*"(\.[^"]+)"\s*\)/g)) {
+        const target = resolve(dirname(file), path!);
+        if (target === TILES) expect(file, "loads the tile layer").toBe(join(SRC, "marks/geo.ts"));
+        else visit(target);
+      }
+      expect(/\bbasemap\b[!?]*\.underlay\b/.test(source), `${file} loads the tile layer`).toBe(
+        false,
+      );
     };
     const entries = [
       "render/static.ts",
@@ -343,10 +352,28 @@ describe("architecture", () => {
     // Python's exports, in its embedded engine and in notebooks.
     visit(join(SRC, "../../../python/js/static.ts"));
     expect(seen.has(join(SRC, "geo/basemap.ts")), "the option's check is reached").toBe(true);
+    expect(seen.has(join(SRC, "marks/geo.ts")), "the geo family is reached").toBe(true);
+    expect(seen.has(TILES)).toBe(false);
+    // Only the mounted chart calls the loader, and only the geo family has it.
+    for (const file of files(SRC)) {
+      const source = readFileSync(file, "utf8").replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, "");
+      if (/\bbasemap\b[!?]*\.underlay\b/.test(source))
+        expect(file, "calls the tile loader").toBe(join(SRC, "dom/chart.ts"));
+      if (/\bimport\(\s*"[^"]*tile-layer\.ts"\s*\)/.test(source))
+        expect(file, "imports the tile layer").toBe(join(SRC, "marks/geo.ts"));
+    }
     const geo = [...seen].filter((file) => file.startsWith(join(SRC, "geo/")));
     for (const file of geo)
       expect(
-        ["basemap.ts", "clip.ts", "project.ts", "projection.ts", "shape-index.ts", "shapes.ts"],
+        [
+          "basemap.ts",
+          "clip.ts",
+          "project.ts",
+          "projection.ts",
+          "shape-index.ts",
+          "shapes.ts",
+          "underlay.ts",
+        ],
         `a static export loads ${file}`,
       ).toContain(file.slice(join(SRC, "geo/").length));
     const reaching =
@@ -360,9 +387,9 @@ describe("architecture", () => {
   });
 
   // The tile planner and the option's check are pure: no page, no clock, no I/O.
-  it("geo/tiles.ts and geo/basemap.ts import only each other, closest names, and types", () => {
+  it("geo/tiles.ts imports only types, and geo/basemap.ts closest names", () => {
     for (const [file, allowed] of [
-      ["geo/tiles.ts", ["./basemap.ts"]],
+      ["geo/tiles.ts", []],
       ["geo/basemap.ts", ["../options/closest.ts"]],
     ] as const) {
       const source = readFileSync(join(SRC, file), "utf8").replace(

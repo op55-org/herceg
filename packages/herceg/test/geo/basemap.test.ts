@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { basemapProblem, fill, tileSource } from "../../src/geo/basemap.ts";
+import { basemapProblem, tileSource } from "../../src/geo/basemap.ts";
 import type { BasemapSpec } from "../../src/spec/spec.ts";
 
 const credit = { text: "© Example cartographers" };
@@ -309,12 +309,5 @@ describe("a basemap's source", () => {
     expect(Object.isFrozen(source) && Object.isFrozen(source.subdomains)).toBe(true);
     // No CORS request is a choice of its own, not the default.
     expect(tileSource({ ...spec, crossOrigin: null }).crossOrigin).toBeNull();
-  });
-
-  it("fills templates' placeholders, every occurrence", () => {
-    expect(fill("https://{s}.t.example/{z}/{x}/{y}{r}.png?z={z}", 3, 5, 6, "b", "@2x")).toBe(
-      "https://b.t.example/3/5/6@2x.png?z=3",
-    );
-    expect(fill("/t/{z}/{x}/{y}{r}.png", 0, 0, 0, "", "")).toBe("/t/0/0/0.png");
   });
 });

@@ -10,7 +10,7 @@ import type { RowLink } from "../fields/links.ts";
 import type { ContentRun } from "../marks/tooltip-fields.ts";
 import type { Inspection } from "../model/model.ts";
 import type { Theme } from "../theme.ts";
-import type { RenderTooltip, Tooltip, TooltipHeading } from "./tooltip.ts";
+import type { RenderTooltip, Tooltip, TooltipBounds, TooltipHeading } from "./tooltip.ts";
 
 /**
  * Makes the chart's tooltip, `tooltip`, show the fields of the rows its
@@ -32,17 +32,10 @@ export function ownContent(
   const { element } = tooltip;
   const document = element.ownerDocument;
   let shown: unknown[] = [];
-  let at: [{ x: number; y: number }, { width: number; height: number }] | undefined;
-  /** As the built-in tooltip is placed: right of the pointer, flipped when it would overflow the chart. */
+  let at: [{ x: number; y: number }, TooltipBounds] | undefined;
+  /** As the built-in tooltip is placed. */
   const place = () => {
-    if (!at || element.style.display === "none") return;
-    const [pointer, bounds] = at;
-    const width = element.offsetWidth;
-    const height = element.offsetHeight;
-    let x = pointer.x + 14;
-    if (x + width > bounds.width) x = Math.max(0, pointer.x - 14 - width);
-    const y = Math.min(Math.max(0, pointer.y - height / 2), Math.max(0, bounds.height - height));
-    element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    if (at && element.style.display !== "none") tooltip.place(...at);
   };
   const resized = new ResizeObserver(place);
   resized.observe(element);

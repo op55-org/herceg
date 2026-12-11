@@ -19,6 +19,7 @@ from typing import (
     Literal,
     ParamSpec,
     Protocol,
+    Required,
     TypedDict,
     TypeVar,
     cast,
@@ -664,6 +665,142 @@ class Projection:
         return {key: value for key, value in spec.items() if value is not None}
 
 
+class BasemapAttribution(TypedDict, total=False):
+    """The credit a street map's tiles carry: ``text``, shown over the map
+    as plain text, and the ``url`` it links to (an http(s) address, or a
+    path on the page's own origin)."""
+
+    text: Required[str]
+    url: str
+
+
+ReferrerPolicy = Literal[
+    "no-referrer",
+    "no-referrer-when-downgrade",
+    "origin",
+    "origin-when-cross-origin",
+    "same-origin",
+    "strict-origin",
+    "strict-origin-when-cross-origin",
+    "unsafe-url",
+]
+REFERRER_POLICIES: tuple[str, ...] = get_args(ReferrerPolicy)
+
+
+@refuses
+@dataclass
+class Basemap:
+    """A street map under the chart's maps (the chart's ``basemap``): XYZ
+    tiles in Web Mercator, which live charts (notebooks, HTML, widgets)
+    load in the browser, and static output (SVG, PNG, PDF) leaves out,
+    reporting it (``omitted_layers``).
+
+    ``tiles`` is the address of a tile, an http(s) URL or a path on the
+    page's own origin, with ``{z}``, ``{x}``, and ``{y}``, and optionally
+    ``{s}`` (one of ``subdomains``, as the host's first label) and ``{r}``
+    (``@2x`` on high-density screens). ``dark_tiles`` are drawn under dark
+    themes instead. ``attribution`` is the credit the tiles' licence asks
+    for, ``{"text": ..., "url": ...}``, shown over the map. ``tile_size``
+    is 256 or 512 pixels; ``min_zoom`` and ``max_zoom`` the levels the
+    service has. ``referrer_policy`` is the referrer tiles are requested
+    with (the browser's default when left out); some services, such as
+    OpenStreetMap's, ask for one.
+
+    ``cross_origin`` is how tiles are requested across origins:
+    ``"anonymous"`` (the default: CORS without credentials, which the
+    service must allow), ``"use-credentials"``, or ``False``, no CORS
+    request at all, for services that send no CORS headers; it leaves a
+    Canvas chart's live canvas unreadable to the page's scripts. It is
+    ``False`` and not ``None`` because ``None``, as everywhere in Herceg's
+    Python API, leaves the option out, which means ``"anonymous"``.
+    """
+
+    _: KW_ONLY
+    tiles: str
+    attribution: BasemapAttribution
+    dark_tiles: str | None = None
+    tile_size: Literal[256, 512] | None = None
+    min_zoom: int | None = None
+    max_zoom: int | None = None
+    subdomains: Sequence[str] | None = None
+    referrer_policy: ReferrerPolicy | None = None
+    cross_origin: Literal["anonymous", "use-credentials", False] | None = None
+
+    def _spec(self) -> dict[str, Any]:
+        for name in ("tiles", "dark_tiles"):
+            value = getattr(self, name)
+            if value is not None and not isinstance(value, str):
+                raise ChartError(
+                    f"Basemap {name}: expected a tile address such as "
+                    '"https://tiles.example/{z}/{x}/{y}.png"; '
+                    f"received {type(value).__name__}"
+                )
+        attribution = self.attribution
+        if not isinstance(attribution, Mapping) or not isinstance(attribution.get("text"), str):
+            raise ChartError(
+                'Basemap attribution: expected {"text": ..., "url": ...} with the credit\'s '
+                f"text; received {shown(attribution)}"
+            )
+        unknown = [key for key in attribution if key not in ("text", "url")]
+        if unknown:
+            raise ChartError(
+                f"Basemap attribution: unknown key {shown(unknown[0])}; name text or url"
+            )
+        if "url" in attribution and not isinstance(attribution["url"], str):
+            raise ChartError(
+                "Basemap attribution url: expected an address; "
+                f"received {shown(attribution['url'])}"
+            )
+        if self.tile_size is not None and self.tile_size not in (256, 512):
+            raise ChartError(
+                f"Basemap tile_size: expected 256 or 512; received {shown(self.tile_size)}"
+            )
+        for name in ("min_zoom", "max_zoom"):
+            value = getattr(self, name)
+            if value is not None and not (
+                isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 30
+            ):
+                raise ChartError(
+                    f"Basemap {name}: expected a whole level from 0 to 30; received {shown(value)}"
+                )
+        subdomains = None
+        if self.subdomains is not None:
+            if (
+                isinstance(self.subdomains, str)
+                or not listlike(self.subdomains)
+                or not all(isinstance(one, str) for one in self.subdomains)
+            ):
+                raise ChartError(
+                    'Basemap subdomains: expected a list of host labels, such as ["a", "b"]; '
+                    f"received {shown(self.subdomains)}"
+                )
+            subdomains = list(self.subdomains)
+        if self.referrer_policy is not None and self.referrer_policy not in REFERRER_POLICIES:
+            raise ChartError(
+                f"Basemap referrer_policy: expected {listed(REFERRER_POLICIES)}; "
+                f"received {shown(self.referrer_policy)}"
+            )
+        if self.cross_origin not in (None, "anonymous", "use-credentials", False):
+            raise ChartError(
+                'Basemap cross_origin: expected "anonymous", "use-credentials", or False (no '
+                f"CORS request); received {shown(self.cross_origin)}"
+            )
+        spec = {
+            "tiles": self.tiles,
+            "darkTiles": self.dark_tiles,
+            "attribution": dict(attribution),
+            "tileSize": self.tile_size,
+            "minZoom": self.min_zoom,
+            "maxZoom": self.max_zoom,
+            "subdomains": subdomains,
+            "referrerPolicy": self.referrer_policy,
+        }
+        out: dict[str, Any] = {key: value for key, value in spec.items() if value is not None}
+        if self.cross_origin is not None:
+            out["crossOrigin"] = None if self.cross_origin is False else self.cross_origin
+        return out
+
+
 @refuses
 @dataclass
 class InspectionOptions:
@@ -917,6 +1054,7 @@ class _SharedButWidth(TypedDict, total=False):
     time_zone: str | None
     week_start: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] | None
     projection: ProjectionName | Projection | dict[str, Any] | None
+    basemap: Basemap | dict[str, Any] | None
     camera: Camera | dict[str, Any] | None
     box_aspect: tuple[float, float, float] | None
     rotate: bool | None
@@ -1136,6 +1274,7 @@ class Chart:
         time_zone: str | None = None,
         week_start: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] | None = None,
         projection: ProjectionName | Projection | dict[str, Any] | None = None,
+        basemap: Basemap | dict[str, Any] | None = None,
         z: AxisOptions | dict[str, Any] | None = None,
         camera: Camera | dict[str, Any] | None = None,
         box_aspect: tuple[float, float, float] | None = None,
@@ -1293,6 +1432,7 @@ class Chart:
             "time_zone": time_zone,
             "week_start": week_start,
             "projection": projection,
+            "basemap": basemap,
             "z": z,
             "camera": camera,
             "box_aspect": box_aspect,
@@ -1819,9 +1959,8 @@ class Chart:
                 f"{maps[0]['type']} facet: every layer of the map repeats, so none splits into "
                 'facet panels; drop facet="repeat" from one'
             )
-        if self._settings.get("projection") is not None and not any(
-            mark["type"] in _MAP_MARKS for mark, _ in self._marks
-        ):
+        has_maps = any(mark["type"] in _MAP_MARKS for mark, _ in self._marks)
+        if self._settings.get("projection") is not None and not has_maps:
             raise ChartError(
                 "Chart projection: projects geoshape and geopoint marks, and the chart has "
                 "none; drop projection"
@@ -4288,7 +4427,7 @@ OPTIONS = (
     *("inspection", "tooltip"),
     *("zoom", "pan", "brush", "select", "clickable", "bindings", "limits", "sync", "animation"),
     *("renderer", "theme"),
-    *("locale", "time_zone", "week_start", "projection", "z", "camera", "box_aspect"),
+    *("locale", "time_zone", "week_start", "projection", "basemap", "z", "camera", "box_aspect"),
     *("rotate", "navigator"),
     *("drag", "toolbar", "align"),
 )
@@ -4313,7 +4452,20 @@ def check_layout_options(
     interaction options, as the browser does: in a chart of their own or facet
     panels, each kind its own; among ``subplots`` subplots, what panels with
     axes take beside them, or what they take when no panel has axes. Panels
-    without axes have no scales to share."""
+    without axes have no scales to share. A street map goes under maps, in
+    the Web Mercator its tiles are drawn in."""
+    if settings.get("basemap") is not None:
+        if not any(mark["type"] in _MAP_MARKS for mark in layouts):
+            raise ChartError(
+                "Chart basemap: a street map goes under maps, and the chart has none; add "
+                "geoshape or geopoint marks, or drop basemap"
+            )
+        projection = _projection(settings.get("projection"))
+        if projection is not None and projection["type"] != "mercator":
+            raise ChartError(
+                "Chart projection: a basemap's tiles are drawn in Web Mercator; set "
+                'projection to "mercator" (or leave it out), or drop basemap'
+            )
     if settings.get("drag") and not any(mark["type"] == "graph" for mark in layouts):
         raise ChartError(
             "Chart drag: moves a network's nodes, and the chart has no graph; drop drag"
@@ -4539,6 +4691,7 @@ def spec_options(settings: dict[str, Any], table_name: TableName = _any_table) -
         "timeZone": settings["time_zone"],
         "weekStart": settings.get("week_start"),
         "projection": located("projection", lambda: _projection(settings.get("projection"))),
+        "basemap": located("basemap", lambda: _basemap(settings.get("basemap"))),
         "z": _axis(settings.get("z"), "Chart z"),
         "camera": located("camera", lambda: _camera(settings.get("camera"))),
         "boxAspect": _box_aspect(settings.get("box_aspect")),
@@ -5001,6 +5154,20 @@ def scope_of(settings: Mapping[str, Any], axis: str, *, subplots: bool) -> Any:
         return axis_scope(settings, "x") or ("chart" if navigated else own)
     y = axis_scope(settings, "y") or own
     return y if axis == "y" else axis_scope(settings, "y_right") or y
+
+
+def _basemap(basemap: Any) -> Any:
+    """A street map's spec from an hg.Basemap or a dict of its fields."""
+    if basemap is None:
+        return None
+    if isinstance(basemap, Mapping):
+        basemap = _built(basemap, Basemap, "Chart basemap")
+    if not isinstance(basemap, Basemap):
+        raise ChartError(
+            "Chart basemap: expected an hg.Basemap or a dict of its fields; "
+            f"received {shown(basemap)}"
+        )
+    return basemap._spec()
 
 
 def _projection(projection: Any) -> Any:

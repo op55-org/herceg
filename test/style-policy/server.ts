@@ -148,18 +148,24 @@ const CONTROL = `<!doctype html>
 
 export interface StylePolicyServer {
   origin: string;
+  /** The paths of the scripts the pages asked for, in order. */
+  scripts: string[];
+  /** The bundles' files, by path, to find a chunk by what it holds. */
+  files: ReadonlyMap<string, string>;
   close(): Promise<void>;
 }
 
 /**
  * Serves the pages under the policy: `/control`, `/frame` (an empty page
  * for iframes), and a page per entry at `/<name>` with its `bodies` markup,
- * with the bundles, their chunks, and the test fonts. `?policy=none`
- * serves a page without it.
+ * with the bundles, their chunks, and the test fonts. A page named in
+ * `policies` has that policy instead. `?policy=none` serves a page
+ * without one.
  */
 export async function serve(
   entries: Record<string, string>,
   bodies: Record<string, string> = {},
+  policies: Record<string, string> = {},
 ): Promise<StylePolicyServer> {
   const files = await bundle(entries);
   const fonts = new URL("../../packages/herceg/test/fixtures/pdf-fonts/", import.meta.url);
@@ -170,6 +176,7 @@ export async function serve(
     ["/frame", page()],
   ]);
   for (const name of Object.keys(entries)) pages.set(`/${name}`, page(name, bodies[name]));
+  const scripts: string[] = [];
   const server: Server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
     const path = url.pathname;
@@ -179,7 +186,9 @@ export async function serve(
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
         // ?policy=none: the same page without it, to compare with.
-        ...(url.searchParams.get("policy") !== "none" && { "content-security-policy": POLICY }),
+        ...(url.searchParams.get("policy") !== "none" && {
+          "content-security-policy": policies[path.slice(1)] ?? POLICY,
+        }),
       });
       response.end(html);
       return;
@@ -189,13 +198,20 @@ export async function serve(
       response.writeHead(404).end();
       return;
     }
+    if (file.type === "text/javascript") scripts.push(path);
     response.writeHead(200, { "content-type": file.type, "cache-control": "no-store" });
     response.end(file.body);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address() as { port: number };
+  const texts = new Map<string, string>();
+  for (const [path, file] of files)
+    if (file.type === "text/javascript")
+      texts.set(path, new TextDecoder().decode(file.body as Uint8Array));
   return {
     origin: `http://127.0.0.1:${address.port}`,
+    scripts,
+    files: texts,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 }

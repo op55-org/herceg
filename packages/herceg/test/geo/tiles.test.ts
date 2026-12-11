@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type TileSource, tileSource } from "../../src/geo/basemap.ts";
-import { type MapBase, planTiles, TILE_LIMIT, tileLevel } from "../../src/geo/tiles.ts";
+import { fill, type MapBase, planTiles, TILE_LIMIT, tileLevel } from "../../src/geo/tiles.ts";
 import type { BasemapSpec } from "../../src/spec/spec.ts";
 
 const TAU = 2 * Math.PI;
@@ -12,7 +12,11 @@ const base = (
   extra: Partial<Omit<MapBase, "k">> & { at?: readonly [number, number] } = {},
 ): MapBase => {
   const [x0, y0] = extra.at ?? [0, 0];
-  return { source: source(), center: 0, x0, y0, ...extra, k: world / TAU };
+  return { source: source(), underlay: never, center: 0, x0, y0, ...extra, k: world / TAU };
+};
+/** Planning loads nothing. */
+const never = () => {
+  throw new Error("the planner loads no tiles");
 };
 const box = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 /** The tile of a plan drawn over pixel (px, py). */
@@ -241,6 +245,30 @@ describe("tile plans", () => {
     expect([plan.density, plan.tiles[0]!.url]).toEqual(["", "/dark/1/0/0.png"]);
   });
 
+  it("count repeated worlds as placements sharing images, before placing either", () => {
+    const map = base(40, { at: [20, 20], source: source({ minZoom: 3, maxZoom: 3 }) });
+    const cuts = [box(-15, 0, 60, 40), box(30, 0, 75, 40)];
+    const plan = planTiles(map, cuts, { limit: 512, imageLimit: 64 });
+    expect(plan.limited).toBe(false);
+    expect(plan.tiles.length).toBe(192);
+    expect(new Set(plan.tiles.map(({ url }) => url)).size).toBe(64);
+    expect(planTiles(map, cuts, { limit: 512, imageLimit: 63 })).toMatchObject({
+      tiles: [],
+      limited: true,
+    });
+    expect(planTiles(map, cuts, { limit: 128, imageLimit: 64 })).toMatchObject({
+      tiles: [],
+      limited: true,
+    });
+    // A forced level needs 400 distinct two-pixel tiles: no placements
+    // are made for a view over the image ceiling, even below 512 placements.
+    const tiny = base(512, { source: source({ minZoom: 8, maxZoom: 8 }) });
+    expect(planTiles(tiny, [box(0, 0, 40, 40)], { limit: 512, imageLimit: 128 })).toMatchObject({
+      tiles: [],
+      limited: true,
+    });
+  });
+
   it("take a level a caller chooses, placing none where it needs more than the limit", () => {
     const map = base(1024, { at: [512, 512] });
     expect(planTiles(map, [box(0, 0, 1024, 1024)], { z: 1 }).tiles).toHaveLength(4);
@@ -335,4 +363,11 @@ describe("tile plans", () => {
     // An empty rectangle shows nothing.
     expect(planTiles(base(512), [box(0, 0, 0, 100)])).toMatchObject({ tiles: [], limited: false });
   });
+});
+
+it("fills templates' placeholders, every occurrence", () => {
+  expect(fill("https://{s}.t.example/{z}/{x}/{y}{r}.png?z={z}", 3, 5, 6, "b", "@2x")).toBe(
+    "https://b.t.example/3/5/6@2x.png?z=3",
+  );
+  expect(fill("/t/{z}/{x}/{y}{r}.png", 0, 0, 0, "", "")).toBe("/t/0/0/0.png");
 });

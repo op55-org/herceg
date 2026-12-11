@@ -2002,9 +2002,9 @@ export class ChartModel {
   #readCaption(): CaptionRead {
     const read = {
       at: 0,
-      sentences: this.omissionText(),
+      sentences: this.omissionText(true),
       marks: this.omissions(),
-      layers: this.omittedLayers().map((layer) => LAYER_SENTENCES[layer]),
+      layers: this.#layerText(true),
     };
     // Only live charts read the page's clock (static output may have none).
     if (this.captionHold > 0) this.#captionRead = { ...read, at: performance.now() };
@@ -2014,9 +2014,11 @@ export class ChartModel {
   /**
    * Sentences saying what the marks left out in the last scene (see
    * `omissions`), one per mark that left anything out, each naming its
-   * mark where several did: what the text alternative and the caption say.
+   * mark where several did, then what of its layers the chart's output
+   * leaves out (or for the `caption`'s, of a mounted chart, nothing):
+   * what the text alternative and the caption say.
    */
-  omissionText(): string[] {
+  omissionText(caption = false): string[] {
     const { marks } = this.#config;
     const indexOf = (mark: string | number) =>
       typeof mark === "number" ? mark : marks.findIndex(({ spec }) => spec.id === mark);
@@ -2030,8 +2032,25 @@ export class ChartModel {
       },
       (mark, field) => this.fieldLabel(field, indexOf(mark)),
     );
-    for (const layer of this.omittedLayers()) sentences.push(LAYER_SENTENCES[layer]);
+    sentences.push(...this.#layerText(caption));
     return sentences;
+  }
+
+  /**
+   * What a mounted chart says of the layers it draws itself (`omittedLayers`)
+   * in place of their omission: a sentence by layer that does not draw
+   * ("Base map did not load."), in its description only, so that a failure
+   * does not move the plot to make room in the caption. Undefined in static
+   * output, and in a mounted chart's exports (`[EXPORT_SCENE]` sets it
+   * aside), which leave the layers out and say so.
+   */
+  liveLayers: Partial<Record<OmittedLayer, string>> | undefined;
+
+  /** What the description (or the `caption`) says of the chart's layers. */
+  #layerText(caption: boolean): string[] {
+    const live = this.liveLayers;
+    if (!live) return this.omittedLayers().map((layer) => LAYER_SENTENCES[layer]);
+    return caption ? [] : Object.values(live);
   }
 
   /**

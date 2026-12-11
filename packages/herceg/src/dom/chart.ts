@@ -61,6 +61,7 @@ import {
   type Scene,
   tickLabelGap,
 } from "../scene/scene.ts";
+import type { MountedUnderlay } from "../scene/underlay.ts";
 import { ChartError, type ChartErrorPhase, chartError } from "../spec/errors.ts";
 import type { CameraSpec } from "../spec/spec.ts";
 import type {
@@ -393,6 +394,9 @@ export class MountedChart implements Chart, ExportsScene {
   #held: Event[] | null = [];
   #canvas: HTMLCanvasElement | null = null;
   #onCanvas = false;
+  /** What draws under map marks, and whether incoming tiles need a canvas repaint. */
+  #underlay: MountedUnderlay | undefined;
+  #repaint = false;
   /** GPU painter for large point series once loaded; null when unavailable. */
   #clouds: CloudPainter | null | undefined;
   /** The parts `#clouds` was loaded with beyond 2D points (bits 2 and 4 of `cloudsIn`). */
@@ -648,6 +652,8 @@ export class MountedChart implements Chart, ExportsScene {
     this.#model.report = (error) => this.#report(chartError(error, "compile"), true);
     // The caption reads what marks left out as the description does (see `#describe`).
     this.#model.captionHold = 1000;
+    // It draws its layers (a street map's tiles), saying only what does not draw.
+    this.#model.liveLayers = {};
     this.#state = new ChartState({
       model: this.#model,
       events: this.#events,
@@ -1830,13 +1836,17 @@ export class MountedChart implements Chart, ExportsScene {
       throw error;
     }
     if (drawn) this.#succeed();
-    // An export's caption reads what its marks left out now, as its report does.
+    // An export's caption reads what its marks left out now, as its report
+    // does, and says it leaves its layers out (a street map's tiles).
+    const live = this.#model.liveLayers;
     this.#model.captionHold = 0;
+    this.#model.liveLayers = undefined;
     try {
       const measure = this.#measure();
       return use(this.#sceneOf(measure, false), this.#model, measure, this.#revision);
     } finally {
       this.#model.captionHold = 1000;
+      this.#model.liveLayers = live;
       // Listeners hear of the frame once the export is made (or failed):
       // what they change then is drawn on the next frame, as after any other.
       if (drawn) this.#finishFrame(true);
@@ -1857,6 +1867,7 @@ export class MountedChart implements Chart, ExportsScene {
     for (const stop of this.#sources.values()) stop();
     this.#sources.clear();
     this.#clouds?.release(this);
+    this.#underlay?.dispose();
     this.#controller?.dispose();
     this.#legend.dispose();
     this.#held = null;
@@ -2001,6 +2012,9 @@ export class MountedChart implements Chart, ExportsScene {
       }
     }
     const drawn = this.#dirty;
+    // Tiles that came in are painted with the scene on screen (SVG places them itself).
+    if (!drawn && this.#repaint && this.#onCanvas && this.#scene) this.#paint(this.#scene, false);
+    this.#repaint = false;
     if (drawn) {
       this.#dirty = this.#panelsChanged = this.#shapeChanged = false;
       this.#draw();
@@ -2137,6 +2151,21 @@ export class MountedChart implements Chart, ExportsScene {
       keys ? panels.filter(({ key }) => keys.includes(key)) : panels,
       scene.theme,
       this.#selection?.kind === "brush" ? this.#selection : null,
+    );
+  }
+
+  /**
+   * Paints `scene` on the canvas. Until the painter has loaded, clouds are
+   * left out (`defer`) rather than drawn slowly on the CPU; `loading`
+   * settles once they are on screen.
+   */
+  #paint(scene: Scene, defer: boolean): void {
+    paintCanvas(
+      this.#canvas!,
+      scene,
+      { painter: this.#clouds ?? undefined, owner: this, defer },
+      !this.#fonts,
+      this.#underlay,
     );
   }
 
@@ -2295,7 +2324,7 @@ export class MountedChart implements Chart, ExportsScene {
     this.#scheduled.visible = visible;
     // A chart scrolled away shows the view asked for when it returns.
     if (!visible) this.#settle();
-    if (visible && (this.#dirty || this.#pageChanged || this.#alignAsked))
+    if (visible && (this.#dirty || this.#pageChanged || this.#alignAsked || this.#repaint))
       schedule(this.#scheduled);
   }
 
@@ -2659,6 +2688,22 @@ export class MountedChart implements Chart, ExportsScene {
     this.#scene = scene;
     // What the scene read of the page may change with it.
     if (!this.#unwatchPage) this.#followPage();
+    this.#underlay ??= scene.panels
+      .find((panel) => panel.basemap)
+      ?.basemap?.underlay({
+        root: this.root,
+        repaint: () => {
+          this.#repaint = true;
+          schedule(this.#scheduled);
+        },
+        invalidate: () => this.#invalidate(false),
+        report: (error) => this.#report(error, true),
+        onFacesLoaded: (changed) => onFacesLoaded(this.root.ownerDocument, changed),
+        note: (layers) => {
+          this.#model.liveLayers = layers;
+        },
+      });
+    this.#underlay?.update(scene);
     const clouds = cloudsIn(scene);
     // The parts the scene needs that the painter was not loaded with. A
     // null painter means WebGL is unavailable; it is not loaded again.
@@ -2678,6 +2723,7 @@ export class MountedChart implements Chart, ExportsScene {
       (renderer === "canvas" ||
         (renderer === "auto" &&
           (this.#onCanvas ? scene.vertices >= SVG_BELOW : scene.vertices > CANVAS_ABOVE)));
+    this.#underlay?.frame(scene, this.#onCanvas);
     if (this.#onCanvas) {
       if (!this.#canvas) {
         this.#canvas = this.root.ownerDocument.createElement("canvas");
@@ -2688,14 +2734,7 @@ export class MountedChart implements Chart, ExportsScene {
       }
       this.#canvas.style.width = `${width}px`;
       this.#canvas.style.height = `${height}px`;
-      // Until the painter has loaded, clouds are left out rather than drawn
-      // slowly on the CPU; `loading` settles once they are on screen.
-      paintCanvas(
-        this.#canvas,
-        scene,
-        { painter: this.#clouds ?? undefined, owner: this, defer: deferred },
-        !this.#fonts,
-      );
+      this.#paint(scene, deferred);
     } else if (this.#canvas) {
       // Release the backing store when marks move back to SVG.
       this.#canvas.width = 0;
@@ -2705,7 +2744,11 @@ export class MountedChart implements Chart, ExportsScene {
     }
     // Uploads this chart no longer draws are released.
     this.#clouds?.endFrame(this);
-    this.#svg.render(scene, { marks: !this.#onCanvas, unkerned: this.#fonts !== undefined });
+    this.#svg.render(scene, {
+      marks: !this.#onCanvas,
+      unkerned: this.#fonts !== undefined,
+      underlay: this.#underlay,
+    });
     this.#legend.update(guidesOf(scene, "legend"), scene.theme);
     this.#model.items?.drawControls(scene);
     this.#drawTime = this.#scheduled.cold ? 0 : performance.now() - started;
@@ -3117,6 +3160,7 @@ export class MountedChart implements Chart, ExportsScene {
       config.navigator?.describe(model),
       config.rowSelection?.describe(model),
       model.items?.summaryKey,
+      model.liveLayers,
     ]);
     if (this.#described?.config === config && this.#described.key === key) return;
     // Summaries scan the data, so streaming charts refresh them at most once

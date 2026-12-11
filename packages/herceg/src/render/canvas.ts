@@ -15,6 +15,7 @@ import {
   type Rect,
   type Scene,
 } from "../scene/scene.ts";
+import type { Underlay } from "../scene/underlay.ts";
 
 /**
  * Paints the scene. The canvas backing store is sized to the scene times
@@ -26,6 +27,7 @@ export function paintCanvas(
   scene: Scene,
   clouds: CloudOptions = {},
   kerning = true,
+  underlay?: Pick<Underlay, "paint">,
 ): void {
   const ratio = scene.pixelRatio;
   const width = Math.round(scene.width * ratio);
@@ -83,6 +85,8 @@ export function paintCanvas(
     const { plot, visible, keep, cover, frame } = panel;
     if (cover && background) fill([cover], background);
     if (frame?.fill) fill(visible ?? [plot], frame.fill);
+    // A street map's tiles, over the plot's background (dom/underlay.ts).
+    underlay?.paint(context, panel);
     eachPainted(panel, grid(panel), (mark) => {
       const paint = mark.draw.canvas;
       if (!paint) return;

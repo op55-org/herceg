@@ -280,10 +280,16 @@ function checkTemplate(template: unknown, path: string): boolean {
   for (const name of ["z", "x", "y"])
     if (!tokens.has(name))
       throw new Refused(path, `lacks {${name}}; tile addresses hold {z}, {x}, and {y}`);
-  // A tile's numbers in place of the placeholders make an address of the
-  // form, whatever `{r}` becomes.
-  for (const density of ["", "@2x"] as const)
-    checkAddress(fill(template, 0, 0, 0, "a", density), path, false);
+  // A tile's numbers in place of the placeholders (as geo/tiles.ts fills
+  // them) make an address of the form, whatever `{r}` becomes.
+  for (const density of ["", "@2x"])
+    checkAddress(
+      template.replace(/\{([zxysr])\}/g, (_, name: string) =>
+        name === "s" ? "a" : name === "r" ? density : "0",
+      ),
+      path,
+      false,
+    );
   return tokens.has("s");
 }
 
@@ -305,31 +311,6 @@ function checkAddress(
     (!fragment && address.includes("#"))
   )
     throw new Refused(path, ADDRESS);
-}
-
-/**
- * `template` with a tile's numbers, a subdomain, and `{r}`'s density
- * suffix ("" or "@2x") in place of its placeholders, every occurrence.
- */
-export function fill(
-  template: string,
-  z: number,
-  x: number,
-  y: number,
-  subdomain: string,
-  density: "" | "@2x",
-): string {
-  return template.replace(/\{([zxysr])\}/g, (_, name: string) =>
-    name === "z"
-      ? String(z)
-      : name === "x"
-        ? String(x)
-        : name === "y"
-          ? String(y)
-          : name === "s"
-            ? subdomain
-            : density,
-  );
 }
 
 /**

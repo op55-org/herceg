@@ -421,3 +421,118 @@ def test_live_joined_maps_share_tables_and_take_single_rows():
         match="widget.replace data: the rows are joined to the features of several geoshape marks",
     ):
         LiveChart(two).replace(values, data=values)
+
+
+OSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+CREDIT: hg.BasemapAttribution = {
+    "text": "© OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/copyright",
+}
+
+
+@pytest.mark.contract("basemap.python")
+def test_street_maps_go_under_maps_and_false_asks_for_tiles_without_cors():
+    places = {"lon": [15.97], "lat": [45.81]}
+
+    def basemap(value):
+        spec, _ = hg.Chart(places, basemap=value).geopoint("lon", "lat").to_spec()
+        return spec["basemap"]
+
+    every = hg.Basemap(
+        tiles="https://{s}.tiles.example/{z}/{x}/{y}@2x.png",
+        attribution=CREDIT,
+        dark_tiles="https://{s}.tiles.example/dark/{z}/{x}/{y}@2x.png",
+        tile_size=512,
+        min_zoom=2,
+        max_zoom=17,
+        subdomains=["a", "b"],
+        referrer_policy="no-referrer",
+        cross_origin=False,
+    )
+    assert basemap(every) == {
+        "tiles": "https://{s}.tiles.example/{z}/{x}/{y}@2x.png",
+        "attribution": CREDIT,
+        "darkTiles": "https://{s}.tiles.example/dark/{z}/{x}/{y}@2x.png",
+        "tileSize": 512,
+        "minZoom": 2,
+        "maxZoom": 17,
+        "subdomains": ["a", "b"],
+        "referrerPolicy": "no-referrer",
+        # False is JSON's null: tiles asked for without CORS, which canvas exports cannot read.
+        "crossOrigin": None,
+    }
+    # None leaves an option to the chart: anonymous CORS requests.
+    assert basemap(hg.Basemap(tiles=OSM, attribution={"text": "© OSM"})) == {
+        "tiles": OSM,
+        "attribution": {"text": "© OSM"},
+    }
+    assert basemap({"tiles": OSM, "attribution": CREDIT, "cross_origin": "use-credentials"}) == {
+        "tiles": OSM,
+        "attribution": CREDIT,
+        "crossOrigin": "use-credentials",
+    }
+
+
+def test_street_maps_are_refused_where_tiles_cannot_go():
+    places = {"lon": [15.97], "lat": [45.81]}
+    osm = hg.Basemap(tiles=OSM, attribution=CREDIT)
+    with pytest.raises(
+        ValueError,
+        match="Chart basemap: a street map goes under maps, and the chart has none; add geoshape "
+        "or geopoint marks, or drop basemap",
+    ):
+        hg.Chart(places, basemap=osm).point("lon", "lat").to_spec()
+    with pytest.raises(
+        ValueError,
+        match="Chart projection: a basemap's tiles are drawn in Web Mercator; set projection to "
+        '"mercator"',
+    ):
+        hg.Chart(places, basemap=osm, projection="equal-earth").geopoint("lon", "lat").to_spec()
+    assert hg.Chart(places, basemap=osm, projection="mercator").geopoint("lon", "lat").to_spec()
+    with pytest.raises(
+        hg.ChartError,
+        match=r'Basemap cross_origin: expected "anonymous", "use-credentials", or False \(no CORS '
+        r"request\); received True",
+    ):
+        hg.Chart(places, basemap=hg.Basemap(tiles=OSM, attribution=CREDIT, cross_origin=True))  # type: ignore[arg-type]
+    with pytest.raises(hg.ChartError, match='Basemap referrer_policy: expected "no-referrer"'):
+        hg.Chart(places, basemap=hg.Basemap(tiles=OSM, attribution=CREDIT, referrer_policy="never"))  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        hg.Basemap(OSM, CREDIT)  # type: ignore[misc]
+    with pytest.raises(hg.ChartError, match='Chart basemap: unknown key "crossorigin"') as refused:
+        hg.Chart(places, basemap={"tiles": OSM, "attribution": CREDIT, "crossorigin": None})
+    assert refused.value.path == "basemap"
+    with pytest.raises(hg.ChartError, match='Chart basemap: needs "attribution"'):
+        hg.Chart(places, basemap={"tiles": OSM})
+    # The engine checks the address, and says where in Python's spelling.
+    with pytest.raises(hg.ChartError, match=r"Chart basemap\.dark_tiles: lacks \{y\}") as refused:
+        hg.Chart(
+            places,
+            basemap=hg.Basemap(
+                tiles=OSM, attribution=CREDIT, dark_tiles="https://tiles.example/{z}/{x}.png"
+            ),
+        ).geopoint("lon", "lat").to_svg()
+    assert refused.value.path == "basemap.dark_tiles"
+
+
+@pytest.mark.contract("basemap.export.python")
+def test_static_output_leaves_the_street_map_out_and_live_charts_change_it():
+    places = {"lon": [15.97, 16.0], "lat": [45.81, 45.8]}
+    chart = hg.Chart(places, basemap=hg.Basemap(tiles=OSM, attribution=CREDIT))
+    svg = chart.geopoint("lon", "lat").to_svg(report=True)
+    assert "<image" not in svg.output and "openstreetmap" not in svg.output
+    assert "Base map omitted." in svg.output
+    (report,) = svg.reports
+    assert report.omitted_layers == ("basemap",)
+    live = LiveChart(hg.Chart(places).geopoint("lon", "lat"))
+    message, _ = live.update({"basemap": hg.Basemap(tiles=OSM, attribution=CREDIT)})
+    assert message == {
+        "type": "options",
+        "options": {"basemap": {"tiles": OSM, "attribution": CREDIT}},
+    }
+    message, _ = live.update({"basemap": None})
+    assert message == {"type": "options", "options": {"basemap": None}}
+    with pytest.raises(ValueError, match="Chart projection: a basemap's tiles"):
+        LiveChart(hg.Chart(places, projection="equal-earth").geopoint("lon", "lat")).update(
+            {"basemap": {"tiles": OSM, "attribution": CREDIT}}
+        )
