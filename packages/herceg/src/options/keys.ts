@@ -797,6 +797,11 @@ export const WATERFALL_KEYS: Keys = /* @__PURE__ */ keys(
   _LOOK,
 );
 const _ANIMATION_SPEC: Keys = /* @__PURE__ */ keys("duration easing values");
+const _BASEMAP_ATTRIBUTION: Keys = /* @__PURE__ */ keys("text url");
+const _BASEMAP_SPEC: Keys = /* @__PURE__ */ keys(
+  "attribution* crossOrigin darkTiles maxZoom minZoom referrerPolicy subdomains tileSize tiles",
+  _BASEMAP_ATTRIBUTION,
+);
 const _CAMERA_SPEC: Keys = /* @__PURE__ */ keys("azimuth elevation perspective zoom");
 const _CHART_KEYS_DRILL_ROOT: Keys = /* @__PURE__ */ keys("panels");
 const _CHART_KEYS_FIELDS_EACH_LINK_TEXT: Keys = /* @__PURE__ */ keys("|field|value");
@@ -1159,8 +1164,9 @@ const _CHART_KEYS_Z: Keys = /* @__PURE__ */ keys(
   _FORMAT,
 );
 export const CHART_KEYS: Keys = /* @__PURE__ */ keys(
-  "align animation* boxAspect camera* description drillRoot* errorMode facet fields* fonts guides* height inspection* interaction* legend* locale marks navigator omissionCaption onError padding* panels projection* renderTooltip renderer rowSelection scales* selection* theme* timeZone title* tooltip* viewport* visibility* weekStart width x* y* yRight* z*",
+  "align animation* basemap* boxAspect camera* description drillRoot* errorMode facet fields* fonts guides* height inspection* interaction* legend* locale marks navigator omissionCaption onError padding* panels projection* renderTooltip renderer rowSelection scales* selection* theme* timeZone title* tooltip* viewport* visibility* weekStart width x* y* yRight* z*",
   _ANIMATION_SPEC,
+  _BASEMAP_SPEC,
   _CAMERA_SPEC,
   _CHART_KEYS_DRILL_ROOT,
   _CHART_KEYS_FIELDS,

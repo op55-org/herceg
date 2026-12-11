@@ -19,6 +19,7 @@ import {
 } from "../fields/check.ts";
 import { intlWrites, NUMBER_OPTIONS, TIME_OPTIONS } from "../format/intl-options.ts";
 import { formatWriter, formOf } from "../format/patterns.ts";
+import { basemapProblem, MERCATOR_ONLY, NOT_PROJECTION } from "../geo/basemap.ts";
 import { calendarInterval, checkFinest, FISCAL_QUARTERS, finestConflict } from "../guides/ticks.ts";
 import { areaFormError } from "../marks/area.ts";
 import { boxPlotFormError } from "../marks/boxplot-input.ts";
@@ -128,6 +129,7 @@ import {
   type PanelSpec,
   type PanelTitleSpec,
   type PlotStyle,
+  type ProjectionName,
   type ProjectionSpec,
   type RowSelectionSpec,
   type ScaleLimitsSpec,
@@ -4602,9 +4604,16 @@ export function findUnknown(spec: unknown): UnknownProperty[] {
 
 /** An unknown property's path and, when a known one is close, the name it likely meant. */
 export function describeUnknown({ path, known }: UnknownProperty): string {
+  if (tiledProjection(path)) return `${path} (a street map goes in basemap)`;
   const name = path.slice(path.lastIndexOf(".") + 1);
   const meant = closest(name, known);
   return meant === undefined ? path : `${path} (did you mean "${meant}"?)`;
+}
+
+/** Whether `path` is a street map's setting given to the projection, which takes none. */
+function tiledProjection(path: string): boolean {
+  const [holder, key] = path.split(".");
+  return holder === "projection" && key !== undefined && NOT_PROJECTION.includes(key);
 }
 
 /** The error refusing a spec's unknown properties, at the first one's path. */
@@ -4622,14 +4631,17 @@ export function unknownError(unknown: readonly UnknownProperty[]): string {
   const name = first!.path.slice(first!.path.lastIndexOf(".") + 1);
   const meant = closest(name, first!.known);
   const fix =
-    meant !== undefined
-      ? `did you mean "${meant}"?`
-      : // Marks without color choose theirs: by series, by category, or one of their own.
-        name === "color" && first!.known.includes("type")
-        ? first!.known.includes("series")
-          ? "the mark colors by series; give series, the field naming them"
-          : "the mark chooses its colors itself; remove it (fill or stroke, where it takes them, set one)"
-        : 'remove it, or load with { unknown: "warn" } or "ignore"';
+    // Tiles go under maps from the chart's own option, not its projection.
+    tiledProjection(first!.path)
+      ? "a street map goes in the chart's basemap: { tiles, attribution }"
+      : meant !== undefined
+        ? `did you mean "${meant}"?`
+        : // Marks without color choose theirs: by series, by category, or one of their own.
+          name === "color" && first!.known.includes("type")
+          ? first!.known.includes("series")
+            ? "the mark colors by series; give series, the field naming them"
+            : "the mark chooses its colors itself; remove it (fill or stroke, where it takes them, set one)"
+          : 'remove it, or load with { unknown: "warn" } or "ignore"';
   const more = rest.length > 0 ? ` (also unknown: ${rest.map(describeUnknown).join(", ")})` : "";
   return `${first!.path}: not a property of herceg's spec format; ${fix}${more}`;
 }
@@ -5156,6 +5168,12 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
       timeZone: string,
       weekStart: oneOf(...WEEKDAYS),
       projection,
+      basemap: (v, path) => {
+        const problem = basemapProblem(v, path, (at, key, known) =>
+          unknownPaths?.push({ path: inSpec(at)!, known: [...known], key }),
+        );
+        if (problem) throw refusal(problem.path, problem.problem);
+      },
       z: (v, path) => {
         if (isRecord(v) && v.style !== undefined)
           fail(`${path}.style`, "no style on a 3D chart's axes, which take the theme's", v.style);
@@ -5267,18 +5285,29 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
         panelInteraction(chart.interaction as InteractionSpec, panel.interaction),
       `panels[${i}].interaction`,
     );
-  // A projection places maps' marks; a chart of other marks has nothing to project.
-  if (
-    chart.projection !== undefined &&
-    !(chart.marks as Record<string, unknown>[]).some(
-      ({ type }) => type === "geoshape" || type === "geopoint",
-    )
-  )
+  // A projection places maps' marks, and a street map goes under them; a
+  // chart of other marks has nothing to project.
+  const mapped = (chart.marks as Record<string, unknown>[]).some(
+    ({ type }) => type === "geoshape" || type === "geopoint",
+  );
+  if (chart.projection !== undefined && !mapped)
     fail(
       "projection",
       "a spec with geoshape or geopoint marks: a projection needs geoshape or geopoint marks",
       chart.projection,
     );
+  if (chart.basemap !== undefined) {
+    if (!mapped)
+      throw refusal(
+        "basemap",
+        "a street map goes under maps, and the spec has none; add geoshape or geopoint marks, or remove basemap",
+      );
+    // Tiles are Web Mercator's: a map under them is drawn in it.
+    const projected = chart.projection as ProjectionName | ProjectionSpec | undefined;
+    const type = typeof projected === "string" ? projected : projected?.type;
+    if (type !== undefined && type !== "mercator")
+      throw refusal("projection", MERCATOR_ONLY, "unsupported");
+  }
   // A 3D chart's options mean nothing to other charts, which an older
   // reader might draw without them.
   const threeD = (chart.marks as Record<string, unknown>[]).some(

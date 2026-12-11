@@ -272,6 +272,10 @@ The report has an entry per mark, in the order of `marks`, named by the
 mark's `id` or else its index, with an empty list for a mark that left
 nothing out. `revision` is the chart's revision drawn (0 from static
 options). Counts of different units or marks do not add up to anything.
+An export's and `omissions(options)`' report also lists what it drew none
+of besides: `omittedLayers: ["basemap"]` for a chart with a [street
+map](maps.md#street-maps), whose tiles no static export draws (Python
+`omitted_layers`); the key is absent otherwise, and from `getOmissions()`.
 
 **Before drawing**, `omissions(options)` from `herceg` returns the report
 of a chart's options without mounting or exporting the chart: what

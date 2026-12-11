@@ -82,6 +82,7 @@ const optionProps = {
   timeZone: String,
   weekStart: String as Option<"weekStart">,
   projection: [String, Object] as Option<"projection">,
+  basemap: Object as Option<"basemap">,
   z: Object as Option<"z">,
   camera: Object as Option<"camera">,
   boxAspect: Array as unknown as Option<"boxAspect">,

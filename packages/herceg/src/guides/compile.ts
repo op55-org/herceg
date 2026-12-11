@@ -373,8 +373,8 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
     },
     legends: legends && compiledLegends(kit, legends),
     caption: config.omissionCaption
-      ? (sentences, marks, width, height, theme, measure) =>
-          layCaption(kit, sentences, marks, width, height, theme, measure)
+      ? (sentences, marks, layers, width, height, theme, measure) =>
+          layCaption(kit, sentences, marks, layers, width, height, theme, measure)
       : undefined,
     scales: ownScales(kit, read, context, scalePath),
     config: read,

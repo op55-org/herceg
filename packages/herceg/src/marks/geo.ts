@@ -13,6 +13,14 @@
 import type { Table } from "../data/table.ts";
 import type { ChartFields } from "../fields/chart.ts";
 import {
+  basemapProblem,
+  IN_BASEMAP,
+  MERCATOR_ONLY,
+  NOT_PROJECTION,
+  type TileSource,
+  tileSource,
+} from "../geo/basemap.ts";
+import {
   degreeBox,
   emptyExtent,
   fitTransform,
@@ -24,13 +32,15 @@ import {
   worldBox,
 } from "../geo/project.ts";
 import { zoomedTransform } from "../geo/shapes.ts";
+import type { MapBase } from "../geo/tiles.ts";
 import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import type { InteractionConfig } from "../model/model.ts";
 import { LinearScale } from "../scale/scale.ts";
 import type { Rect } from "../scene/scene.ts";
-import type { ProjectionName, ProjectionSpec } from "../spec/spec.ts";
+import { ChartError } from "../spec/errors.ts";
+import type { ChartSpec, ProjectionSpec } from "../spec/spec.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import {
   drawnHidden,
@@ -96,15 +106,19 @@ export function isGeoLayer(mark: LayoutMark): mark is GeoLayer {
   return (mark as Partial<GeoLayer>).geo === true;
 }
 
+/** The chart's options a map is drawn with. */
+export type MapOptions = Pick<ChartSpec, "projection" | "basemap">;
+
 /**
- * The map a chart's layout marks draw with the chart's projection, when
- * they are all layers of maps: the chart's marks at `indices` (all of them
- * by default), in the subplot `panel` names, if any; throws for any other
- * mark among them or for repeated ids.
+ * The map a chart's layout marks draw with the chart's projection and
+ * street map, when they are all layers of maps: the chart's marks at
+ * `indices` (all of them by default), in the subplot `panel` names, if
+ * any; throws for any other mark among them, for repeated ids, and for a
+ * street map that is not one or whose tiles the projection cannot draw.
  */
 export function joinLayers(
   marks: readonly LayoutMark[],
-  projection: ProjectionName | ProjectionSpec | undefined,
+  { projection, basemap }: MapOptions = {},
   indices: readonly number[] = marks.map((_, i) => i),
   panel?: string,
 ): GeoMap {
@@ -119,7 +133,42 @@ export function joinLayers(
     if (ids.has(spec.id)) throw new Error(`id: "${spec.id}" names two marks`);
     ids.add(spec.id);
   }
-  return new GeoMap(marks as GeoLayer[], projectionSpec(projection), indices, panel);
+  // Tiles misplaced under the projection are refused at once, as the full
+  // check of options would once it loads.
+  const misplaced =
+    typeof projection === "object" && NOT_PROJECTION.find((key) => Object.hasOwn(projection, key));
+  if (misplaced)
+    throw new ChartError({
+      code: "invalid-option",
+      path: `projection.${misplaced}`,
+      message: `chart projection.${misplaced}: ${IN_BASEMAP}`,
+    });
+  let source: TileSource | undefined;
+  if (basemap !== undefined) {
+    const problem = basemapProblem(basemap);
+    if (problem)
+      throw new ChartError({
+        code: "invalid-option",
+        path: problem.path,
+        message: `chart ${problem.path}: ${problem.problem}`,
+      });
+    // Tiles are Web Mercator's: a map under them is drawn in it.
+    const type = typeof projection === "string" ? projection : projection?.type;
+    if (type !== undefined && type !== "mercator")
+      throw new ChartError({
+        code: "unsupported",
+        path: "projection",
+        message: `chart projection: ${MERCATOR_ONLY}`,
+      });
+    source = tileSource(basemap);
+  }
+  return new GeoMap(
+    marks as GeoLayer[],
+    projectionSpec(projection ?? (source ? "mercator" : undefined)),
+    indices,
+    panel,
+    source,
+  );
 }
 
 /** The layers of one map, drawn as one layout mark. */
@@ -136,15 +185,19 @@ export class GeoMap implements LayoutMark {
   /** Each layer's index among the chart's marks. */
   readonly indices: readonly number[];
   readonly projection: ProjectionSpec;
+  /** The street map under it, which only a mounted chart draws. */
+  readonly basemap: TileSource | undefined;
 
   constructor(
     layers: readonly GeoLayer[],
     projection: ProjectionSpec,
     indices: readonly number[],
     panel?: string,
+    basemap?: TileSource,
   ) {
     this.layers = layers;
     this.projection = projection;
+    this.basemap = basemap;
     this.indices = indices;
     this.spec = panel === undefined ? { type: "map" } : { type: "map", panel };
     this.otherTables = layers.flatMap((layer) => [
@@ -243,6 +296,15 @@ export class GeoMap implements LayoutMark {
     // as do maps in panels, which so share what they project.
     const projected =
       transform === fitted && !frame.inPanel ? undefined : zoomedTransform(transform, bounds);
+    // The street map under it, placed by the transform the layers draw with.
+    const source = this.basemap;
+    const basemap: MapBase | undefined = source && {
+      source,
+      k: transform.k,
+      x0: transform.x0,
+      y0: transform.y0,
+      center: plan.clipper.center,
+    };
     // A layer hidden whole draws nothing; the map stays fitted to every layer.
     const hidden = this.layers.map((layer, i) => hiddenWhole(layer, this.#id(i), frame));
     const results = this.layers.map((layer, i) =>
@@ -282,7 +344,7 @@ export class GeoMap implements LayoutMark {
       }
       return undefined;
     };
-    if (results.length === 1) return { ...results[0]!, plane, itemAt };
+    if (results.length === 1) return { ...results[0]!, plane, itemAt, basemap };
     // Item positions: each layer's start, then the end of the last.
     const starts = [0];
     for (const result of results) starts.push(starts[starts.length - 1]! + result.count);
@@ -337,6 +399,7 @@ export class GeoMap implements LayoutMark {
         return rows;
       },
       plane,
+      basemap,
     };
   }
 }

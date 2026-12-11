@@ -369,9 +369,9 @@ export type LayoutOptions = Pick<ChartSpec, "inspection" | "tooltip"> & {
   yRight?: ChartAxisOptions | undefined;
 };
 
-/** The chart options a layout checks, and those its layout marks are drawn with (a map's projection). */
+/** The chart options a layout checks, and those its layout marks are drawn with (a map's projection and street map). */
 export type LayoutConfig = LayoutOptions &
-  Pick<ChartSpec, "projection"> & {
+  Pick<ChartSpec, "projection" | "basemap"> & {
     readonly marks: readonly ChartMark[];
     /** The chart's subplots, which facets refuse. */
     readonly panels?: object | undefined;

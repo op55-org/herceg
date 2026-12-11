@@ -232,6 +232,7 @@ from ._omissions import (
     OmissionReason,
     OmissionReport,
     OmissionUnit,
+    OmittedLayer,
     ReportedOutput,
 )
 from ._pdf import save, to_pdf
@@ -386,6 +387,7 @@ __all__ = [
     "OmissionReason",
     "OmissionReport",
     "OmissionUnit",
+    "OmittedLayer",
     "OrbitAction",
     "OrderedTable",
     "ordered_table",

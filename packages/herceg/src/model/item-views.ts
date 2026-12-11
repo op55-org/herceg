@@ -1076,6 +1076,7 @@ export class ItemViews {
       settle(state, result);
     // A mark hidden whole draws no items: what follows them draws nothing either.
     const list = mark.publishes ? () => result.items?.() ?? [] : undefined;
+    const basemap = result.basemap && { basemap: result.basemap };
     if (decorations.length === 0)
       return {
         key: panel.key,
@@ -1084,6 +1085,7 @@ export class ItemViews {
         axes: [],
         marks: result.geometry,
         items: { mark: id, list },
+        ...basemap,
       };
     // Its decorations, after it in the same frame, and again over each frame a transition draws.
     const { width, height } = model;
@@ -1148,6 +1150,7 @@ export class ItemViews {
         },
       },
       ...(keep && { keep: [keep] }),
+      ...basemap,
     };
   }
 

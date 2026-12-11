@@ -145,6 +145,32 @@ def test_map_points_trees_and_summaries_count_what_they_leave_out():
     ]
 
 
+def test_a_spec_with_a_street_map_reports_the_base_it_leaves_out():
+    from herceg import _render
+
+    spec, buffers = hg.Chart({"lat": [45.81], "lon": [15.97]}).geopoint("lon", "lat").to_spec()
+    tiled = {
+        **spec,
+        "basemap": {
+            "tiles": "https://tiles.example/{z}/{x}/{y}.png",
+            "attribution": {"text": "© Example"},
+        },
+    }
+    svg = _render.svg(tiled, buffers, report=True)
+    assert isinstance(svg, hg.ReportedOutput)
+    assert "<image" not in svg.output and "tiles.example" not in svg.output
+    (report,) = svg.reports
+    assert report.omitted_layers == ("basemap",)
+    assert report.marks == (hg.MarkOmissions(mark=0, omissions=()),)
+    assert _render.omissions(tiled, buffers) == report
+    assert _render.svg(tiled, buffers, report="items").reports == (report,)
+    document = _render.pdf([tiled, spec], [buffers, buffers], report=True)
+    assert isinstance(document, hg.ReportedOutput)
+    assert [page.omitted_layers for page in document.reports] == [("basemap",), ()]
+    # Charts without one report as before.
+    assert _render.omissions(spec, buffers).omitted_layers == ()
+
+
 def test_report_is_true_false_or_svg_items():
     with pytest.raises(
         hg.ChartError, match=r'to_svg report: expected "items", True, or False; received 1'

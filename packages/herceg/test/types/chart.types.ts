@@ -6,14 +6,18 @@ import { anchor } from "../../src/dom/anchors.ts";
 import { createChart } from "../../src/dom/chart.ts";
 import { axis, colorbar, legend } from "../../src/guides/options.ts";
 import type {
+  BasemapSpec,
   ClickablePredicate,
   ClickableRuleConfig,
   InteractionConfig,
+  OmittedLayer,
   ViewportEvent,
 } from "../../src/index.ts";
 import { inset } from "../../src/layout.ts";
 import { custom } from "../../src/marks/custom.ts";
+import { geopoint } from "../../src/marks/geopoint.ts";
 import { line } from "../../src/marks/line.ts";
+import { omissions } from "../../src/render/omissions.ts";
 import type { PlotRect } from "../../src/scene/scene.ts";
 import type { Side } from "../../src/spec/place.ts";
 import type { ChartSpec, LineSpec } from "../../src/spec/spec.ts";
@@ -235,3 +239,34 @@ chart.update({ interaction: { ...live, clickable: canOpen } });
 declare const portable: ChartSpec;
 // @ts-expect-error specs take true or rules, not functions
 const _clickableSpec: ChartSpec = { ...portable, interaction: { clickable: () => true } };
+
+// A street map under the chart's maps: its tiles' address and their credit, required;
+// tile sizes are 256 or 512; crossOrigin is a CORS mode, or null for none.
+const shops = table({ lon: [15.97], lat: [45.81] });
+const streets: BasemapSpec = {
+  tiles: "https://tiles.example/{z}/{x}/{y}{r}.png",
+  attribution: { text: "© Example", url: "https://tiles.example/licence" },
+  tileSize: 512,
+  crossOrigin: null,
+  referrerPolicy: "no-referrer",
+};
+createChart(element, {
+  marks: [geopoint(shops, { longitude: "lon", latitude: "lat" })],
+  basemap: streets,
+});
+chart.update({ marks: [], basemap: undefined });
+// @ts-expect-error the credit the tiles' licence asks for is required
+createChart(element, { marks: [], basemap: { tiles: "https://tiles.example/{z}/{x}/{y}.png" } });
+// @ts-expect-error tiles are 256 or 512 pixels wide
+const _wide: BasemapSpec = { ...streets, tileSize: 300 };
+// @ts-expect-error crossOrigin is "anonymous", "use-credentials", or null
+const _noCors: BasemapSpec = { ...streets, crossOrigin: "none" };
+// @ts-expect-error a referrer policy the browser knows
+const _policy: BasemapSpec = { ...streets, referrerPolicy: "never" };
+// @ts-expect-error a street map is the chart's, not its projection's
+createChart(element, { marks: [], projection: { type: "mercator", tiles: streets.tiles } });
+const _specMap: ChartSpec = { ...portable, basemap: streets };
+// Exports' reports list what they leave out whole.
+const _layers: readonly OmittedLayer[] | undefined = omissions({ marks: [] }).omittedLayers;
+// @ts-expect-error the base map is the one layer left out
+const _other: OmittedLayer = "labels";

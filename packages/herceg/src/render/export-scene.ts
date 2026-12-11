@@ -39,9 +39,15 @@ export interface ReportedOutput<T> {
   readonly reports: readonly OmissionReport[];
 }
 
-/** What `model`'s last scene left out, drawn at `revision` (0 for static options). */
+/**
+ * What `model`'s last scene left out, drawn at `revision` (0 for static
+ * options), as an export of it reports: with what it drew none of (its
+ * street map).
+ */
 export function reportOf(model: ChartModel, revision = 0): OmissionReport {
-  return { revision, marks: model.omissions() };
+  const report = { revision, marks: model.omissions() };
+  const layers = model.omittedLayers();
+  return layers.length > 0 ? { ...report, omittedLayers: layers } : report;
 }
 
 /**

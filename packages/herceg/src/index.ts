@@ -285,6 +285,7 @@ export type {
   OmissionReason,
   OmissionReport,
   OmissionUnit,
+  OmittedLayer,
 } from "./model/omissions.ts";
 export { type Panels, panels } from "./model/panels.ts";
 export {

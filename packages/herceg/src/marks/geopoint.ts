@@ -243,12 +243,12 @@ export class GeoPointMark implements GeoLayer {
     indices?: readonly number[],
     panel?: string,
   ): LayoutMark {
-    return joinLayers(marks, config.projection, indices, panel);
+    return joinLayers(marks, config, indices, panel);
   }
 
   /** Charts draw maps' layers through `join`; drawn alone, a layer takes the default projection. */
   draw(frame: LayoutFrame): LayoutResult {
-    return joinLayers([this], undefined).draw(frame);
+    return joinLayers([this]).draw(frame);
   }
 
   /** Each row's radius: by area within `radiusRange` from zero (or the least value, when some are negative). */
