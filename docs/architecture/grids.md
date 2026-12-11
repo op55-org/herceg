@@ -64,6 +64,15 @@ changes anything, so a refused update leaves the model as it was; the
 column list, sort, groups, selection, focus, and scroll are kept, and
 listeners are told once.
 
+**Words.** A model's `messages` (`grid/messages.ts`) travel with its
+format settings, so the writers of keys, totals' labels, and placeholders
+read them where they write, and the DOM grid reads them from its model
+for instructions, notices, announcements, and accessible names. Each word
+is read as `messages.word ?? English` at its one use, so the defaults
+cost nothing beyond the strings already there and the type is the only
+list. `update({ messages })` replaces them whole and restyles, as new
+displays do.
+
 **Looks** (`grid/looks.ts`) are compiled by the channel code charts use
 (`encoding/`), so a grid's channels take every form a mark's colors take;
 the grid model imports nothing of marks. They are compiled once per change
@@ -422,10 +431,19 @@ that never change within a snapshot, unique keys) and keeps only current
 answers; others are dropped and their requests aborted. Key paths cross
 JSON with infinities spelled out (`encodeGroupPath`). Windows viewing a
 much larger buffer are copied, so the cache cannot hold a source's arrays.
+Numbers' exact digits (`digits`) ride beside the columns as strings, never
+in them: every reader of a window reads doubles, and only writing text
+(`grid/digits.ts`: Intl's exact decimal input, number patterns rounded in
+decimal) and raw exports read the digits. A window may say an `estimate`
+beside a null total, and a source may refuse one window
+(`"window-refused"`), which marks that block refused rather than failed:
+it is asked again only once its rows are rendered again after leaving
+(`refusedReturning`), never by `retry`.
 
 **The tree of lists.** The model holds the answer as sibling lists: the
 query's rows or first-level groups, and under each expanded group its
-list. A list has its total (or how far it has been read, while unknown),
+list. A list has its total (or, while unknown, the larger of the source's
+estimate and how far it has been read),
 its loaded blocks (128 rows, aligned), and its expanded children with
 prefix sums of the rows they show. A row index finds its list by a binary
 search per level; an unloaded run is one range, with nothing kept per row.

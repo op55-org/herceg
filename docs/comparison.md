@@ -941,7 +941,11 @@ with no cache or query of its own. Herceg's remote grid
 aggregates, which may be ones the source names) and asks for blocks of
 typed columns from one snapshot, with grouped results as windows of
 siblings under a key path; focus and selection follow keys or conditions;
-conformance fixtures say what a server must answer. Its remote pivot
+conformance fixtures say what a server must answer. A source may send
+numbers' exact digits beside their doubles (64-bit keys, wide decimals),
+which cells, totals, copy, and exports write through the column's
+format; answer an estimate of the length while it has no count; and
+refuse one window with a sentence the grid shows in its place. Its remote pivot
 sends a pivot in the same query language and reads windows of rows with
 the keys across the source kept (the first `maxKeys`, 64 by default, with
 a notice of how many were left out) and totals the source computed over
@@ -954,6 +958,12 @@ supplied row order; a remote acceptance commits one query with leaf and
 group sorts together. [Manual sorting](guide/grids.md#sorting-and-selecting)
 is available through each framework adapter; its request/acceptance
 latency has not been benchmarked separately.
+The words a grid writes itself (notices, announcements, the column menu,
+accessible names) are an option of every Herceg grid model, `messages`,
+each a text or a function of its parts. AG Grid translates its own through
+`localeText` (keys to text, with locales it provides) or a
+`getLocaleText` callback, set when the grid is made; TanStack Table writes
+none of its own.
 
 `npm run bench:grid-remote` (methodology: `benchmarks/README.md`, "Remote
 grids") compares Herceg with AG Grid's infinite row model, set to the same

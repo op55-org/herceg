@@ -9,8 +9,8 @@
 import type { GroupKey } from "../data/groups.ts";
 import { type GroupLevel, groupLevels, holdsKey } from "./group-keys.ts";
 import { MAX_KEYS, pivotTotals } from "./pivot-query.ts";
-import type { GridPivotQuery, GridSchema } from "./query.ts";
-import { decodeGroupPath, GridSourceError, type GroupPath } from "./source.ts";
+import { aggregateAs, aggregateKind, type GridPivotQuery, type GridSchema } from "./query.ts";
+import { decodeGroupPath, digitsProblem, GridSourceError, type GroupPath } from "./source.ts";
 
 /**
  * A request for `limit` rows of a pivot from `offset`, from the snapshot
@@ -36,17 +36,29 @@ export interface PivotRequest {
 export type PivotNumber = number | null | { readonly number: "+infinity" | "-infinity" };
 
 /**
+ * Exact digits of a vector's results, aggregate by aggregate, as windows'
+ * columns carry them (`ColumnDigits`): a plain decimal whose nearest double
+ * is the result, null where it is missing or the aggregate has none.
+ * @experimental
+ */
+export type PivotDigits = readonly (string | null)[];
+
+/**
  * A row of a pivot: its key down (a value of each field of `by`, as group
  * paths carry them), its cells (for each key across, the vector of the
  * query's aggregates in order, or null where no row holds the
  * combination), and with `totals.columns` its totals over every key across,
- * those left out too.
+ * those left out too. `cellDigits` and `rowTotalsDigits` hold exact digits
+ * beside them, a vector (or null) per cell: an aggregate has digits for
+ * every result of the answer or for none.
  * @experimental
  */
 export interface PivotRow {
   readonly key: GroupPath;
   readonly cells: readonly (readonly PivotNumber[] | null)[];
   readonly rowTotals?: readonly PivotNumber[];
+  readonly cellDigits?: readonly (PivotDigits | null)[] | undefined;
+  readonly rowTotalsDigits?: PivotDigits | undefined;
 }
 
 /**
@@ -71,6 +83,8 @@ export interface PivotWindow {
   readonly rows: readonly PivotRow[];
   readonly columnTotals?: readonly (readonly PivotNumber[])[] | undefined;
   readonly grandTotal?: readonly PivotNumber[] | undefined;
+  readonly columnTotalsDigits?: readonly (PivotDigits | null)[] | undefined;
+  readonly grandTotalDigits?: PivotDigits | undefined;
 }
 
 /** What every window of a pivot's snapshot says alike, as the grid keeps it. */
@@ -82,6 +96,9 @@ export interface PivotMeta {
   /** Each kept key's totals, aggregate by aggregate (NaN missing); null without `totals.row`. */
   readonly columnTotals: Float64Array | null;
   readonly grandTotal: Float64Array | null;
+  /** Exact digits beside the totals, packed as they are; null where the answer has none. */
+  readonly columnTotalsDigits: readonly (string | null)[] | null;
+  readonly grandTotalDigits: readonly (string | null)[] | null;
 }
 
 /** A window's rows as the grid keeps them, packed. */
@@ -94,6 +111,9 @@ export interface PivotPage {
   /** Row by row, key by key: 1 where some row holds the combination. */
   readonly present: Uint8Array;
   readonly rowTotals: Float64Array | null;
+  /** Exact digits beside the cells and row totals, packed as they are; null where the answer has none. */
+  readonly digits: readonly (string | null)[] | null;
+  readonly rowTotalsDigits: readonly (string | null)[] | null;
 }
 
 /**
@@ -112,7 +132,7 @@ export interface PivotPage {
 export function checkPivotWindow(
   answer: PivotWindow,
   request: PivotRequest,
-  schema: Pick<GridSchema, "fields" | "textOrder" | "infinities">,
+  schema: Pick<GridSchema, "fields" | "aggregates" | "textOrder" | "infinities">,
 ): { meta: PivotMeta; page: PivotPage } {
   const kinds = schema.fields as Readonly<Record<string, string>>;
   const infinities = schema.infinities !== false;
@@ -264,6 +284,115 @@ export function checkPivotWindow(
     vector(answer.grandTotal, grandTotal, 0, "the grand totals");
   } else if (answer.grandTotal !== undefined)
     fail("has grand totals, which the query did not ask for");
+  // Digits: a vector beside each of the answer's vectors, aggregate by
+  // aggregate of every result or of none, and of number aggregates only.
+  // An answer without any costs nothing more.
+  let digits: (string | null)[] | null = null;
+  let rowTotalsDigits: (string | null)[] | null = null;
+  let columnTotalsDigits: (string | null)[] | null = null;
+  let grandTotalDigits: (string | null)[] | null = null;
+  if (
+    answer.columnTotalsDigits !== undefined ||
+    answer.grandTotalDigits !== undefined ||
+    answer.rows.some((row) => row.cellDigits !== undefined || row.rowTotalsDigits !== undefined)
+  ) {
+    const names = pivot.aggregate.map(aggregateAs);
+    // A place's row (from 0; -1 for the totals of keys across) and key
+    // across (-1 for a row's totals), named only in messages.
+    const places: {
+      given: unknown;
+      values: Float64Array;
+      start: number;
+      row: number;
+      key: number;
+    }[] = [];
+    const name = ({ row, key }: { row: number; key: number }) => {
+      const at = `row ${request.offset + row}`;
+      if (row < 0) return key < 0 ? "the grand totals" : `the totals of key ${key}`;
+      return key < 0 ? `the totals of ${at}` : `${at} under ${show(across[key])}`;
+    };
+    const list = (given: unknown, size: number, what: () => string) => {
+      if (given !== undefined && !(Array.isArray(given) && given.length === size))
+        fail(`has ${Array.isArray(given) ? given.length : "no"} digits ${what()} for ${size}`);
+      return given as readonly unknown[] | undefined;
+    };
+    for (let r = 0; r < length; r++) {
+      const row = answer.rows[r]!;
+      const given = list(row.cellDigits, keys, () => `of cells in row ${request.offset + r}`);
+      for (let j = 0; j < keys; j++) {
+        const one = given?.[j] ?? null;
+        if (present[r * keys + j])
+          places.push({ given: one, values: cells, start: (r * keys + j) * width, row: r, key: j });
+        else if (one !== null)
+          fail(`has digits in ${name({ row: r, key: j })}, which no row holds`);
+      }
+      if (rowTotals)
+        places.push({
+          given: row.rowTotalsDigits ?? null,
+          values: rowTotals,
+          start: r * width,
+          row: r,
+          key: -1,
+        });
+      else if (row.rowTotalsDigits !== undefined)
+        fail(`has digits of ${name({ row: r, key: -1 })}, which it has not`);
+    }
+    const given = list(answer.columnTotalsDigits, keys, () => "of the keys' totals");
+    if (given && !columnTotals) fail("has digits of totals of the keys across, which it has not");
+    for (let j = 0; j < keys && columnTotals; j++)
+      places.push({
+        given: given?.[j] ?? null,
+        values: columnTotals,
+        start: j * width,
+        row: -1,
+        key: j,
+      });
+    if (grandTotal)
+      places.push({
+        given: answer.grandTotalDigits ?? null,
+        values: grandTotal,
+        start: 0,
+        row: -1,
+        key: -1,
+      });
+    else if (answer.grandTotalDigits !== undefined)
+      fail("has digits of grand totals, which it has not");
+    const exact = new Uint8Array(width);
+    for (const place of places) {
+      if (place.given === null) continue;
+      list(place.given, width, () => `in ${name(place)}, aggregates`);
+      (place.given as unknown[]).forEach((one, a) => {
+        if (typeof one === "string") exact[a] = 1;
+        else if (one !== null)
+          fail(`has digits that are no string in "${names[a]}" of ${name(place)}`);
+      });
+    }
+    if (exact.includes(1)) {
+      exact.forEach((has, a) => {
+        if (has && aggregateKind(pivot.aggregate[a]!, schema as GridSchema) !== "number")
+          fail(`has digits of "${names[a]}", a time; digits are of number aggregates`);
+      });
+      const packed = new Map<Float64Array, (string | null)[]>();
+      for (const array of [cells, rowTotals, columnTotals, grandTotal])
+        if (array) packed.set(array, new Array<string | null>(array.length).fill(null));
+      for (const place of places)
+        for (let a = 0; a < width; a++) {
+          if (!exact[a]) continue;
+          const one = (place.given as readonly (string | null)[] | null)?.[a] ?? null;
+          const problem = digitsProblem(one, place.values[place.start + a]!);
+          if (problem) fail(`has ${problem[0]} in "${names[a]}" of ${name(place)}${problem[1]}`);
+          packed.get(place.values)![place.start + a] = one;
+        }
+      // The totals repeat in every window: digits that are all missing (the
+      // totals' results missing where this page's cells have digits) are none,
+      // as a page whose cells have none says.
+      const some = (array: (string | null)[]) => (array.some((one) => one !== null) ? array : null);
+      digits = packed.get(cells)!;
+      rowTotalsDigits = rowTotals && packed.get(rowTotals)!;
+      columnTotalsDigits = columnTotals && some(packed.get(columnTotals)!);
+      grandTotalDigits = grandTotal && some(packed.get(grandTotal)!);
+    }
+  }
   return {
     meta: {
       total,
@@ -272,19 +401,30 @@ export function checkPivotWindow(
       truncated,
       columnTotals,
       grandTotal,
+      columnTotalsDigits,
+      grandTotalDigits,
     },
-    page: { offset: request.offset, length, keys: rowKeys, cells, present, rowTotals },
+    page: {
+      offset: request.offset,
+      length,
+      keys: rowKeys,
+      cells,
+      present,
+      rowTotals,
+      digits,
+      rowTotalsDigits,
+    },
   };
 }
 
 /** Whether two answers of a snapshot say the same of it. */
 export function sameMeta(a: PivotMeta, b: PivotMeta): boolean {
-  const same = (x: ArrayLike<number> | null, y: ArrayLike<number> | null) =>
+  const same = <T>(x: ArrayLike<T> | null, y: ArrayLike<T> | null) =>
     x === y ||
     (x !== null &&
       y !== null &&
       x.length === y.length &&
-      Array.prototype.every.call(x, (value: number, i: number) => Object.is(value, y[i])));
+      Array.prototype.every.call(x, (value: T, i: number) => Object.is(value, y[i])));
   return (
     a.total === b.total &&
     a.truncated === b.truncated &&
@@ -292,7 +432,10 @@ export function sameMeta(a: PivotMeta, b: PivotMeta): boolean {
     a.across.length === b.across.length &&
     a.across.every((key, j) => Object.is(key, b.across[j])) &&
     same(a.columnTotals, b.columnTotals) &&
-    same(a.grandTotal, b.grandTotal)
+    same(a.grandTotal, b.grandTotal) &&
+    // Digits too: two decimals may have one nearest double.
+    same(a.columnTotalsDigits, b.columnTotalsDigits) &&
+    same(a.grandTotalDigits, b.grandTotalDigits)
   );
 }
 

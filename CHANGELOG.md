@@ -67,6 +67,28 @@ release may change.
   "source"`), or holds no infinities (`infinities: false`). The grid takes
   its order as given, and the conformance fixtures check the source for
   consistency instead of UTF-16 order and identity.
+- Grid sources may send numbers' exact digits beside their doubles
+  (`digits`, `ColumnDigits`: plain decimals, null where missing) in rows,
+  groups' aggregates, totals, and every place of a pivot (`cellDigits`,
+  `rowTotalsDigits`, `columnTotalsDigits`, `grandTotalDigits`). Cells,
+  totals, copy, and exports write them through the column's format
+  exactly (Intl options and number patterns; `si`, `binary`, and
+  `duration` as given), and raw exports as given; the grid compares the
+  doubles. An answer whose digits break the rules is refused, naming the
+  column and row.
+- A source may answer `total: null` with an `estimate`: the list is as
+  long as the estimate until a window gives the total, `status.estimate`
+  holds it, and the grid's accessible description says it ("About 300,000
+  rows").
+- A source may refuse one window on its own (`GridSourceError`
+  `"window-refused"`): its rows read "Not loaded", the notice shows the
+  source's sentence without "Try again", and the window is asked again
+  once its rows come back into view after leaving it, for a new query, or
+  on `refresh()`.
+- Every grid model takes `messages` (`GridMessages`): the words grids write
+  themselves (instructions, notices, buttons, announcements, placeholders,
+  the column menu, accessible names), each optional, templates functions
+  of their parts, English by default.
 - A remote grid's group header that loads in place of its placeholder no
   longer keeps the placeholder's `aria-selected`; its checkbox alone says
   how much of the group is selected, as other headers' do.

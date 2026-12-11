@@ -142,7 +142,7 @@ export function readPivot(read: RemotePivotRead): RowsRead {
         return;
       }
       const cell = pivotCell(writers, target, keys, page!.rows, row);
-      if (raw) rawCell(cells, plain, c, cell.value, cell.kind);
+      if (raw) rawCell(cells, plain, c, cell.value, cell.kind, cell.digits);
       else {
         cells[c] = cell.text;
         plain[c] = 0;
@@ -154,12 +154,7 @@ export function readPivot(read: RemotePivotRead): RowsRead {
 
   const totals =
     read.totals && writers.totals.row
-      ? totalsCells(
-          pivotTotalsRow(writers, targets, meta),
-          columns,
-          raw,
-          writers.settings.totalsLabel,
-        )
+      ? totalsCells(pivotTotalsRow(writers, targets, meta), columns, raw, writers.settings)
       : null;
 
   return {

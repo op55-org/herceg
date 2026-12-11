@@ -1041,7 +1041,8 @@ const source: GridSource = {
 
 **Loading.** Rows not loaded are placeholders ("Loading…", `aria-busy`).
 Failures are announced, with a notice offering to retry (`model.retry()`;
-`model.refresh()` reads the query again). `model.status` says what is
+`model.refresh()` reads the query again); a window the source
+[refuses on its own](#windows-a-source-refuses) reads "Not loaded". `model.status` says what is
 loading, what failed, and what is cached.
 
 | Model option | Default | Means |
@@ -1099,9 +1100,9 @@ model.setQuery({
 - **Labels.** A bucket's header writes its key in the query's zone
   through the field's display (its `missing` text and mappings, as local
   grids' group keys do), in the column's `format`, else the display's,
-  else its unit's: "Jan 2025", "Q1 2025", "Week of Jan 6, 2025",
-  "Jan 6, 2025", or "Jan 6, 2025, 13:00", Gregorian whatever the locale,
-  without UTC offsets. A bin's reads `[0, 25)`, its edges in the same
+  else its unit's: "Jan 2025", "Q1 2025", "Week of Jan 6, 2025" (its
+  words [`messages.week`](#messages)), "Jan 6, 2025", or "Jan 6, 2025,
+  13:00", Gregorian whatever the locale, without UTC offsets. A bin's reads `[0, 25)`, its edges in the same
   formats, by default with as many decimals as they have (in scientific
   notation past 20). A column of the grouped field writes the same label.
   Exports write the labels.
@@ -1231,6 +1232,117 @@ says so:
   group's rows, and no window holds two keys it finds equal. Without
   infinities, values that are not finite read as missing. Steps that take
   another declaration for granted count as not applying.
+
+### Exact digits
+
+A double holds whole numbers exactly up to 2^53, and about 17 significant
+digits in all. A source whose numbers hold more (a 64-bit key, a
+`DECIMAL(38, 20)`) sends each value's exact digits beside its double, and
+the grid writes the digits:
+
+```ts
+return {
+  kind: "rows",
+  // ...
+  columns: { id: Float64Array.of(9007199254740992), amount: Float64Array.of(12345678901234567000) },
+  digits: { id: ["9007199254740993"], amount: ["12345678901234567890.12345678901234567891"] },
+};
+```
+
+With `format: { maximumFractionDigits: 20 }` on the amount, the row reads
+"9,007,199,254,740,993" and "12,345,678,901,234,567,890.12345678901234567891";
+a sum the source totals as `"18014398509481989"` reads
+"18,014,398,509,481,989".
+
+- **Where.** `digits` (`ColumnDigits`) maps a number column's field (or an
+  aggregate's `as`) to one string per value. Rows windows take it for
+  their fields, groups windows for their aggregates (not their grouping
+  fields), and totals answers for their totals. A
+  [pivot window](#remote-pivots) gives `cellDigits` and `rowTotalsDigits`
+  on each row, a vector (or null) per cell as `cells` holds them, and
+  `columnTotalsDigits` and `grandTotalDigits` beside its totals
+  (`PivotDigits`). The columns stay `Float64Array`s, and the digits plain
+  JSON beside them, so a source adds them where it has them and every
+  reader of doubles reads on.
+- **Rules.** A column (a pivot's aggregate) has digits for every value or
+  for none. Each is a plain decimal: an optional `-`, digits, and
+  optionally `.` and digits, without exponent or grouping. It is null
+  exactly where the value is missing (NaN), and the value is its nearest
+  double (`Number(digits) === value`; `"0"` stands for `-0` too). An
+  answer breaking a rule is malformed (`"invalid-response"`), its message
+  naming the column and row. No plain decimal is an infinity, so a column
+  holding one gives no digits.
+- **Writing.** Cells, groups' aggregates, the totals row, and each place
+  of a pivot write the digits through the column's format exactly
+  (`Intl.NumberFormat` takes them as a decimal): Intl options, number
+  patterns (`{ number: ",.2f" }`), and, without a format, the default (two
+  decimals; three significant digits below 1). The forms that write a
+  value in units, `si`, `binary`, and `duration`, write the digits as the
+  source gives them, as a [link](fields.md#links) does in its text and its
+  URL. Mappings are decided on the double, as they compare values.
+- **A number in every other way.** The column aligns as a number, takes
+  totals, and sorts as the source sorts it; where the grid compares values
+  itself (a selection's condition on the rows loaded) it compares the
+  doubles. Copy writes the digits as cells do, and exports write them
+  formatted as cells do or, with `values: "raw"`, as given.
+- **Local grids** hold doubles. A local column whose values need more
+  digits than a double holds writes them through its field display's
+  value mappings, or holds them as a category field.
+- `memorySource` gives no digits; the conformance checks hold a source's
+  digits to the rules above.
+
+### Estimated lengths
+
+A source that cannot count a query's rows cheaply answers `total: null`
+with an `estimate`, about how many rows (or groups) the list has:
+
+```ts
+return { kind: "rows", /* ... */ total: null, estimate: 300_000, columns };
+```
+
+- The list is as long as the latest estimate, or as the rows read and a
+  block more where those are more. A new estimate resizes it without
+  moving the rows in view, and blocks are asked for where the view is:
+  dragging the scrollbar to the middle asks for the middle.
+- `model.status.total` stays null and `status.estimate` holds the
+  estimate. The grid's `aria-rowcount` stays -1 (not known), and its
+  accessible description says the estimate ("About 300,000 rows", the
+  number in the grid's locale; `messages.estimate`). No notice shows it: a
+  page that wants one reads `status`.
+- The true length comes with a window that gives `total`: the last, or
+  one asked past the end, which answers no rows and the total. Rows past
+  it go with the estimate, and a view past the end comes to rest at the
+  end. A window answered after it, asked before, keeps to it: one holding
+  rows past the total is malformed, and a late estimate is ignored.
+- An estimate is a whole number, 0 or more, and may change from window to
+  window; beside a number `total` it is refused (`"invalid-response"`).
+  Pivot windows always give their total.
+- A jump asks for a window far from anything read. A source answers it
+  by reading from the nearest place it holds (a cursor, a page of keys),
+  or, past the distance it will read, refuses the window (below).
+
+### Windows a source refuses
+
+A source may refuse one window of a query it answers, rows too far past
+what it has read, say, by rejecting with
+`GridSourceError("window-refused", sentence)`:
+
+```ts
+throw new GridSourceError("window-refused", "Scroll down to rows past 2,000 to read them.");
+```
+
+- The window's rows read "Not loaded"; the rest of the list reads and
+  scrolls on. The notice shows the source's sentence alone, without "Try
+  again", and the grid announces it. `model.status.refused` holds the
+  latest refusal.
+- The grid does not ask again while the window's rows are rendered (in
+  view, or among the ten rows mounted on each side). It asks again once
+  they come back after leaving, and for a new query or `refresh()`;
+  `retry()` leaves them. A source that refuses by distance serves the
+  window once the rows before it are read, so its sentence can say to
+  scroll down to them.
+- Windows that failed otherwise keep their retry ("Try again" asks for
+  them again), and the notice says both.
 
 ## Remote pivots
 
@@ -1450,7 +1562,7 @@ await exportGrid(model, { format: "tsv", rows: "selected", columns: ["service", 
 | Option | Default | Means |
 | --- | --- | --- |
 | `format` | `"csv"` | Or `"tsv"`. |
-| `values` | `"text"` | The text cells show (formats, mappings, missing text, a link's text). `"raw"`: each value by its kind, numbers as JavaScript writes them, times in ISO 8601 UTC, categories' labels, missing values empty; a count is a number, in a time column too. |
+| `values` | `"text"` | The text cells show (formats, mappings, missing text, a link's text). `"raw"`: each value by its kind, numbers as JavaScript writes them (a remote source's [digits](#exact-digits) as given), times in ISO 8601 UTC, categories' labels, missing values empty; a count is a number, in a time column too. |
 | `rows` | `"shown"` | Every row the grid lists, in order: group rows as written and the rows of expanded groups. `"records"`: the view's rows without group rows, those of collapsed groups too. `"selected"`: the selected records, in the view's order. Pivot and remote grids export `"shown"`. |
 | `columns` | `"shown"` | The shown columns in their order, without columns that have no text; or column ids, hidden columns too. |
 | `headers` | `true` | `true` or `"titles"`: titles after their [headings](#headings) ("Latency, p99"); `"ids"`; `false` for none. |
@@ -1556,6 +1668,64 @@ grid removes both.
   their columns' `noTotalName` ([Totals row](#totals-row)).
 - Forced-colors mode uses system colors; cells drop their looks, and
   chips their fills, their text the row's.
+
+## Messages
+
+A grid writes some words itself: its keyboard instructions, notices and
+their buttons, announcements, placeholders of rows loading, the column
+menu, and controls' accessible names. `messages` gives them in the
+application's voice or language. Every grid model takes it, local,
+pivot, remote, and remote pivot, and the DOM grids and the React, Vue,
+and Svelte components say what their model's say. One type,
+`GridMessages` (from `herceg/grid`, `herceg/grid/pivot`, or
+`herceg/grid/remote`), lists them all, each optional: a word left out
+reads as its English default.
+
+```ts
+import { createRemoteGridModel, type GridMessages } from "herceg/grid/remote";
+
+const number = new Intl.NumberFormat("de-DE");
+const german: GridMessages = {
+  total: "Summe",
+  loading: "Wird geladen …",
+  notLoaded: "Nicht geladen",
+  tryAgain: "Erneut versuchen",
+  refresh: "Aktualisieren",
+  rowsCouldNotLoad: (reason) => `Zeilen konnten nicht geladen werden: ${reason}`,
+  estimate: ({ count, of }) => `Etwa ${number.format(count)} ${of === "rows" ? "Zeilen" : "Gruppen"}`,
+  selected: (count) =>
+    count === null ? "Passende Zeilen ausgewählt" : count === 1 ? "1 Zeile ausgewählt" : `${number.format(count)} Zeilen ausgewählt`,
+  sorted: (keys) =>
+    keys.length === 0
+      ? "Nicht sortiert"
+      : `Sortiert nach ${keys.map(({ column, order }) => `${column}, ${order === "ascending" ? "aufsteigend" : "absteigend"}`).join(", dann ")}`,
+};
+const model = createRemoteGridModel({ source, columns, locale: "de-DE", messages: german });
+model.update({ messages: { ...german, total: "Gesamt" } }); // replaces them whole; undefined restores English
+```
+
+- **Templates** are functions of their parts, numbers as numbers, so a
+  translation orders them and chooses its plurals: `copiedRows(count)`,
+  `columnPlace({ column, index, count })`,
+  `showingKeys({ shown, count, unit })`, `instructions({ kind, grouped,
+  copy })`.
+- **What they cover**: every grid (`instructions`, `total`, `missing`,
+  `several`, `select`, `groupExpanded`, `groupCollapsed`, `sorted`,
+  `selected`); the column menu and what changing columns announces
+  (`columnMenu`, `moveLeft` to `hideColumn`, `columns`, `shortcut`,
+  `tooNarrowToPin`, `columnPinned`, `columnShown`, `columnPlace`,
+  `columnWidth`); copy (`copiedRows` to `copyUnloaded`); sparkline cells'
+  names (`sparkline`, `noValues`, `noValuesInRange`, `interpolated`); a
+  local pivot's notice (`notUpdating`); remote grids and pivots (`week`,
+  and `loading` to `totalsIncludeAll`). Each key's English default is in its
+  documentation.
+- A field display's `label`, `missing`, and `several`, and the model's
+  `totalsLabel`, still name what they name; `missing`, `several`, and
+  `total` are the grid's words where those give none. A source's
+  sentences are shown as the source writes them: a refused window's
+  alone, others inside `queryRefused`, `rowsCouldNotLoad`, and
+  `totalsCouldNotLoad`. Errors thrown for a program's mistakes stay
+  English.
 
 ## In React, Vue, and Svelte
 
@@ -1738,8 +1908,8 @@ cells.
   next draws; a move that changes neither its size nor its visibility
   takes effect at `render()`.
 - Only mounted rows are in the DOM, so text selection, the browser's find,
-  and screen readers reach only those. Announcements are in English, and
-  grids have not been tried with screen readers themselves.
+  and screen readers reach only those. Grids have not been tried with
+  screen readers themselves.
 - Firefox drops the levels of grouped rows (it ignores `aria-level` in
   grids that number their rows).
 - Grids are not part of the portable spec, so Python and payloads do not

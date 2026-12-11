@@ -38,6 +38,8 @@ export interface DisplaySettings {
   defaultFormat?: FormatSpec | undefined;
   /** The surface's text of missing values where the field's displays give none: "–" by default. */
   missing?: string | undefined;
+  /** The surface's text of several values where the field's displays give none: "Several values" by default. */
+  several?: string | undefined;
 }
 
 /** A field's display, its rules resolved: what application code (a KPI tile, a cell) shows of it. */
@@ -46,12 +48,14 @@ export interface DisplayedField<K extends DisplayedKind = DisplayedKind> {
   readonly kind: K;
   /** Its label, else its name. */
   readonly label: string;
-  /** The text of several different values where one is asked for: "Several values" unless its rules give one. */
+  /** The text of several different values where one is asked for: its rules', else the surface's, else "Several values". */
   readonly several: string;
   readonly description: string | undefined;
   /** Its bounds (number fields), where its rules give them. */
   readonly min: number | undefined;
   readonly max: number | undefined;
+  /** The format values are written in: the surface's, else its rules'; undefined where written by default. */
+  readonly written: FormatSpec | undefined;
   /**
    * A value as surfaces write it: the missing text (the surface's, "–" by
    * default, where the field gives none) for a missing value, a mapping's
@@ -154,6 +158,7 @@ export function displayed<K extends DisplayedKind>(
     format: own,
     defaultFormat,
     missing: fallback = "–",
+    several: plural = SEVERAL,
   }: DisplaySettings,
   surface: string,
   textOf: (table: LinkRows, name: string) => LinkWrite,
@@ -178,7 +183,7 @@ export function displayed<K extends DisplayedKind>(
         ? kit.timeFormatter(DATE_TIME, timeZone, locale)
         : undefined;
   const mapped = display.mappings && mapper(display.mappings);
-  const { label = name, description, min, max, several = SEVERAL } = display;
+  const { label = name, description, min, max, several = plural } = display;
   const missing = missingText(display.missing) ?? fallback;
   // A value not missing is a number or text.
   const format = (value: ReadValue<K>) =>
@@ -194,6 +199,7 @@ export function displayed<K extends DisplayedKind>(
     description,
     min,
     max,
+    written: given,
     several,
     text,
     format,

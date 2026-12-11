@@ -201,3 +201,11 @@ createPivotGridModel({
   // @ts-expect-error cells read the pivot's table, which has no "latency"
   aggregates: { avg: { encode: { fill: { field: "latency", scale: "heat" } } } },
 });
+
+// A local pivot takes the grids' messages, as every grid model does.
+{
+  const worded = createPivotGridModel({ data: pivot, messages: { total: "Summe" } });
+  worded.update({ messages: { total: "Gesamt" } });
+  // @ts-expect-error a word the grids do not write
+  createPivotGridModel({ data: pivot, messages: { totals: "Summe" } });
+}

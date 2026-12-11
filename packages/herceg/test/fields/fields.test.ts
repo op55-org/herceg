@@ -341,6 +341,19 @@ describe("displays", () => {
     expect([cpu.title, cpu.text(table({ cpu: [95, 42] }), 1)]).toEqual(["CPU", "42%"]);
   });
 
+  it("say several values in the field's words, else the grid's", () => {
+    const compiled = compileFields({ cpu: { several: "Several values" }, ms: {} });
+    const messages = { several: "mehrere" };
+    const of = (field: string) =>
+      columnDisplay(compiled, { field }, "number", undefined, { messages }).several;
+    // A field saying the English text says it, whatever the grid's messages say.
+    expect(of("cpu")).toBe("Several values");
+    expect(of("ms")).toBe("mehrere");
+    expect(
+      compiled.displayOf({ field: "ms", kind: "number" }, { several: "beaucoup" }).several,
+    ).toBe("beaucoup");
+  });
+
   it("are resolved from rules compiled once", () => {
     const compiled = compileFields([{ match: { kind: "number" }, format: { si: "B" } }]);
     expect(compiled.displayOf({ field: "size", kind: "number" }).text(1500)).toBe("1.5 kB");

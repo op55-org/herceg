@@ -108,8 +108,8 @@ function cached(key: string, make: () => Formatter): Formatter {
 }
 
 // [sign][,][.precision][~][type]
-const NUMBER = /^([-+( ])?(,)?(?:\.(\d{1,2}))?(~)?([defgs%]?)$/;
-const PREFIXES = [
+export const NUMBER = /^([-+( ])?(,)?(?:\.(\d{1,2}))?(~)?([defgs%]?)$/;
+export const PREFIXES = [
   "y",
   "z",
   "a",

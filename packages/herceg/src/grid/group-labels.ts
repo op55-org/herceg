@@ -35,11 +35,15 @@ const UNIT_FORMATS: Record<GridTimeUnit, FormatSpec> = {
   year: { year: "numeric" },
   quarter: { time: "Q%q %Y" },
   month: { year: "numeric", month: "short" },
-  week: { time: "Week of %b %-d, %Y" },
+  // Its first day, "Week of" around it (`messages.week`).
+  week: { time: "%b %-d, %Y" },
   day: { year: "numeric", month: "short", day: "numeric" },
   hour: MINUTES,
   minute: MINUTES,
 };
+
+/** A format written only to tell a mapping's text from a value's own (a week's, below). */
+const UNMAPPED: FormatSpec = { time: "\u0000" };
 
 /**
  * The writer of a level's keys, where `column` shows the level's field:
@@ -58,18 +62,32 @@ export function keyWriter(
   const { field } = level;
   const given = column?.formatGiven;
   if (level.kind === "values") return column?.key ?? keyFormatter(kind, settings, field);
-  if (level.kind === "bucket")
-    return keyFormatter(
-      "time",
-      // Buckets are Gregorian months and years, whatever the locale's
-      // calendar (a format's own `calendar` still wins).
-      { ...settings, timeZone: level.timeZone, locale: gregorian(settings.locale) },
-      field,
-      undefined,
-      given,
-      undefined,
-      UNIT_FORMATS[level.unit],
-    );
+  if (level.kind === "bucket") {
+    // Buckets are Gregorian months and years, whatever the locale's
+    // calendar (a format's own `calendar` still wins).
+    const clock = { ...settings, timeZone: level.timeZone, locale: gregorian(settings.locale) };
+    const unit = UNIT_FORMATS[level.unit];
+    const write = keyFormatter("time", clock, field, undefined, given, undefined, unit);
+    if (level.unit !== "week" || given) return write;
+    // A week by its first day, in the grid's words where no format is
+    // given; a mapping's text stands as it is. Written in a format no
+    // mapping's text can equal, a mapped key's text differs from its
+    // format's, even where the mapping repeats the start's own text.
+    const shown =
+      settings.fields &&
+      columnDisplay(settings.fields, { field }, "time", settings.source, {
+        ...clock,
+        defaultFormat: UNMAPPED,
+      });
+    if (shown?.written && shown.written !== UNMAPPED) return write;
+    const { week } = settings.messages;
+    return (key) => {
+      const start = write(key);
+      return key === null || (shown && shown.format(key) !== shown.amount(key as number))
+        ? start
+        : (week?.(start) ?? `Week of ${start}`);
+    };
+  }
   const digits = Math.max(decimals(level.step), decimals(level.origin));
   const writer = (fallback?: FormatSpec) =>
     (settings.fields
@@ -99,7 +117,7 @@ export function keyWriter(
         settings.source,
         settings,
       ).key(null)
-    : "(missing)";
+    : (settings.messages.missing ?? "(missing)");
   const { bins } = level;
   return (key) => {
     if (key === null) return missing;

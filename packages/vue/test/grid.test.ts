@@ -342,6 +342,40 @@ describe("<Grid>", () => {
 });
 
 describe("<PivotGrid>", () => {
+  it("says its model's messages, and messages given anew, without a new grid", async () => {
+    const view = rowView(
+      table({ region: ["eu", "us"], service: ["api", "web"], ms: Float64Array.from([1, 2]) }),
+    );
+    const model = createPivotGridModel({
+      data: pivotRows(view, {
+        rows: "region",
+        pivot: "service",
+        ops: { n: count() },
+        totals: true,
+      }),
+      messages: { total: "Gesamt", instructions: ({ kind }) => `Pfeiltasten (${kind})` },
+    });
+    mount(`<PivotGrid :model="model" aria-label="By region" style="height: 300px" />`, () => ({
+      model,
+    }));
+    const element = grid();
+    const description = () =>
+      element
+        .getAttribute("aria-describedby")!
+        .split(" ")
+        .map((id) => document.getElementById(id)!.textContent)
+        .join(" ");
+    expect(description()).toBe("Pfeiltasten (pivot)");
+    expect(host.querySelector(".hg-totals")!.getAttribute("aria-label")).toBe("Gesamt");
+    model.update({ messages: { total: "Summe" } });
+    await frames();
+    expect(grid()).toBe(element);
+    expect([...host.querySelectorAll(".hg-header [role=columnheader]")].at(-1)!.textContent).toBe(
+      "Summe",
+    );
+    expect(description()).toContain("Arrow keys");
+  });
+
   it("draws a pivot's grid, as of its model, and exposes it", async () => {
     const view = rowView(
       table({

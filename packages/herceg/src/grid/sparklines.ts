@@ -28,6 +28,7 @@ import { m4Joined } from "../lod/m4-joined.ts";
 import { Polyline } from "../lod/polyline.ts";
 import { type CellKind, KIND, type UnboundCell } from "./cells.ts";
 import { type FormatSettings, valueFormatter } from "./columns.ts";
+import type { GridMessages } from "./messages.ts";
 import { type IndexedFields, SparklineIndex } from "./sparkline-index.ts";
 
 /** What a sparkline's rows match by: a field of that name in both tables, or the grid's (`row`) and the data's (`data`). */
@@ -317,6 +318,7 @@ export class Sparkline {
   readonly #high: number | undefined;
   readonly #write: (value: number) => string;
   readonly #count: (count: number) => string;
+  readonly #words: GridMessages;
   /** The data's state the index is of (the table's writes, a transaction's each), and what moves as it changes. */
   #writes = -1;
   #viewRevision = -1;
@@ -404,6 +406,7 @@ export class Sparkline {
     this.#high = domain?.[1] ?? display?.max;
     this.#write = display ? display.amount : valueFormatter("number", settings);
     this.#count = numberFormatter({ maximumFractionDigits: 0 }, settings.locale);
+    this.#words = settings.messages;
   }
 
   /** Changes whenever the data may draw otherwise. */
@@ -662,7 +665,9 @@ export class Sparkline {
       enter: Number.NaN,
       exit: Number.NaN,
     });
-    if (bucket === undefined || !xDomain || index.values[bucket] === 0) return nothing("No values");
+    const words = this.#words;
+    if (bucket === undefined || !xDomain || index.values[bucket] === 0)
+      return nothing(words.noValues ?? "No values");
     const start = index.starts[bucket]!;
     const end = start + index.counts[bucket]!;
     const [x0, x1] = xDomain;
@@ -710,18 +715,21 @@ export class Sparkline {
       if (value > high) high = value;
     }
     if (!Number.isNaN(exit)) last = exit;
-    if (!(low <= high)) return nothing("No values in this range");
+    if (!(low <= high)) return nothing(words.noValuesInRange ?? "No values in this range");
     // Each end given, else the display's, else what is drawn; a domain of no height draws level.
     const bottom = this.#low ?? low;
     const domain = Object.freeze([bottom, Math.max(bottom, this.#high ?? high)] as const);
     const write = this.#write;
     const values = `${this.#count(count)} ${count === 1 ? "value" : "values"}`;
+    const parts = { count, low: write(low), high: write(high), last: write(last) };
     const text =
       count === 0
-        ? `No values in this range; interpolated line from ${write(enter)} to ${write(exit)}`
-        : low === high
-          ? `${values}, ${count === 1 ? "" : "all "}${write(low)}`
-          : `${values}, ${write(low)} to ${write(high)}, last ${write(last)}`;
+        ? (words.interpolated?.({ from: write(enter), to: write(exit) }) ??
+          `No values in this range; interpolated line from ${write(enter)} to ${write(exit)}`)
+        : (words.sparkline?.(parts) ??
+          (low === high
+            ? `${values}, ${count === 1 ? "" : "all "}${parts.low}`
+            : `${values}, ${parts.low} to ${parts.high}, last ${parts.last}`));
     return {
       read: Object.freeze({ key, count, low, high, last, domain, xDomain }),
       text,

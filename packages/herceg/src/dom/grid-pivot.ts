@@ -51,6 +51,7 @@ export function createPivotGrid<S extends Schema>(
 
 /** The notice of a pivot that stopped at a limit, under the grid's rows. */
 class Notice implements GridExtras {
+  readonly kind = "pivot";
   readonly maker = "createPivotGrid";
   readonly refuseCells =
     "pivot grids take no custom renderers (their rows are combinations, not records)";
@@ -76,10 +77,16 @@ class Notice implements GridExtras {
       this.#notice = notice;
     }
     const failure = pivotOfModel(this.#model)?.failure ?? null;
-    if (notice.hidden !== (failure === null)) {
-      notice.hidden = failure === null;
-      notice.textContent = failure ? `Not updating: ${failure.message}.` : "";
-    }
+    notice.hidden = failure === null;
+    const text = failure
+      ? (this.#model.messages.notUpdating?.({
+          limit: failure.limit,
+          observed: failure.observed,
+          budget: failure.budget,
+          reason: failure.message,
+        }) ?? `Not updating: ${failure.message}.`)
+      : "";
+    if (notice.textContent !== text) notice.textContent = text;
     // The rows, and the totals row, end above the notice.
     const height = notice.hidden ? 0 : notice.offsetHeight;
     if (height === this.#room) return;

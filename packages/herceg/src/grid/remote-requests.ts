@@ -18,19 +18,27 @@ export function ownColumns(data: RowsWindow, kinds: Readonly<Record<string, stri
       ? (array.slice() as A)
       : array;
   const columns: Record<string, RowsWindow["columns"][string]> = Object.create(null);
+  let digits: Record<string, readonly (string | null)[]> | undefined;
   for (const field of Object.keys(kinds)) {
     const column = data.columns[field]!;
     columns[field] =
       column instanceof Float64Array ? own(column) : { ...column, codes: own(column.codes) };
+    // Digits in a list of the grid's own, which the source cannot change later.
+    const exact = data.digits?.[field];
+    if (exact) {
+      digits ??= Object.create(null) as Record<string, readonly (string | null)[]>;
+      digits[field] = exact.slice();
+    }
   }
   if (data.kind === "groups")
     return {
       ...data,
       columns,
+      digits,
       rowCounts: own(data.rowCounts),
       childCounts: own(data.childCounts),
     };
-  return { ...data, columns };
+  return { ...data, columns, digits };
 }
 
 /** Bytes a block keeps: its buffers, and its dictionaries' labels at two bytes a character. */
@@ -44,10 +52,21 @@ export function bytesOf(data: RowsWindow): number {
       for (const label of column.dictionary) bytes += 2 * label.length + 16;
     }
   }
+  bytes += digitsBytes(data.digits);
   if (data.kind === "groups") {
     buffers.add(data.rowCounts.buffer);
     buffers.add(data.childCounts.buffer);
   }
   for (const buffer of buffers) bytes += buffer.byteLength;
+  return bytes;
+}
+
+/** Bytes digits keep: their lists' slots, and their strings at a byte a digit. */
+export function digitsBytes(
+  digits: Readonly<Record<string, readonly (string | null)[]>> | undefined,
+): number {
+  let bytes = 0;
+  for (const column of Object.values(digits ?? {}))
+    for (const one of column) bytes += 8 + (one === null ? 0 : one.length + 16);
   return bytes;
 }

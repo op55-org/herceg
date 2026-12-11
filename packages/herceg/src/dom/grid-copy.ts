@@ -29,8 +29,6 @@ export interface CopySettings {
   readonly escapeFormulas: boolean;
 }
 
-const TOO_MANY = "Too many cells to copy; export the grid instead";
-
 /** `given` checked (named `at` in messages), with defaults; null for no copy. */
 export function copySettings(given: GridCopyOptions | undefined, at: string): CopySettings | null {
   if (given === false) return null;
@@ -81,36 +79,49 @@ export function copied(
     (text.length * 3 <= maxBytes || new TextEncoder().encode(text).length <= maxBytes);
   const limit = Math.floor(maxCells / Math.max(1, columns.length));
   const rows = columns.length > 0 ? model[COPY_ROWS](columns, limit) : null;
+  const words = model.messages;
+  const tooMany = { say: words.copyTooMany ?? "Too many cells to copy; export the grid instead" };
   if (typeof rows === "string") return { say: rows };
   if (rows) {
     const count = rows.total;
-    if (count === 0) return { say: "No selected rows in this view" };
-    if (count > limit) return { say: TOO_MANY };
+    if (count === 0) return { say: words.copyNoRows ?? "No selected rows in this view" };
+    if (count > limit) return tooMany;
     const cells = columns.map(() => "");
     let text = "";
     for (let row = 0; rows.next(cells); row++) {
       if (row > 0) text += "\r\n";
       text += cells.map((cell) => field(cell, false)).join("\t");
-      if (text.length > maxBytes) return { say: TOO_MANY };
+      if (text.length > maxBytes) return tooMany;
     }
-    if (!fits(text)) return { say: TOO_MANY };
-    return { text, say: count === 1 ? "Copied 1 row" : `Copied ${count} rows` };
+    if (!fits(text)) return tooMany;
+    return {
+      text,
+      say: words.copiedRows?.(count) ?? (count === 1 ? "Copied 1 row" : `Copied ${count} rows`),
+    };
   }
   const focus = model.focus;
-  if (!focus) return { say: "Nothing to copy" };
+  if (!focus) return { say: words.copyNothing ?? "Nothing to copy" };
   const { rowIndex, columnIndex } = focus;
   const column = model.columnLayout[columnIndex] as PlacedColumn;
   let text: string;
   if (rowIndex < 0) text = column.title;
-  else if (column.content.textless) return { say: "The cell has no text to copy" };
+  else if (column.content.textless)
+    return { say: words.copyNoText ?? "The cell has no text to copy" };
   else {
     const totals = rowIndex === model.rowCount ? model.totalsRow : null;
     const cell = totals ? totals.cellAt(columnIndex) : model.cellAt(rowIndex, columnIndex);
-    if (cell.state === "loading") return { say: "The cell is still loading" };
-    if (cell.state === "failed") return { say: "The cell could not load" };
+    if (cell.state === "loading") return { say: words.copyLoading ?? "The cell is still loading" };
+    if (cell.state === "failed") return { say: words.copyFailed ?? "The cell could not load" };
+    if (cell.state === "refused") return { say: words.copyNotLoaded ?? "The cell is not loaded" };
     text = cell.text;
   }
   text = field(text, false);
-  if (!fits(text)) return { say: TOO_MANY };
-  return { text, say: rowIndex < 0 ? "Copied column heading" : "Copied cell" };
+  if (!fits(text)) return tooMany;
+  return {
+    text,
+    say:
+      rowIndex < 0
+        ? (words.copiedHeading ?? "Copied column heading")
+        : (words.copiedCell ?? "Copied cell"),
+  };
 }

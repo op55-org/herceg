@@ -6,7 +6,6 @@
 // so the grid scrolling, collapsing, or asking a new query changes nothing
 // it reads.
 
-import type { Fields } from "../data/expression.ts";
 import { type GroupKey, groupId } from "../data/groups.ts";
 import type { Schema } from "../data/table.ts";
 import type { FormatSettings, PlacedColumn } from "./columns.ts";
@@ -24,6 +23,7 @@ import { later, ownColumns } from "./remote-requests.ts";
 import {
   groupCell,
   groupTexts,
+  leafText,
   totalsOf as remoteTotals,
   windowKinds,
   windowValue,
@@ -71,7 +71,7 @@ export interface RemoteRead extends Omit<ReadRequest, "totals"> {
     | null
     | {
         readonly aggregates: readonly GridAggregate[];
-        readonly fields: Fields | null;
+        readonly fields: WindowRows | null;
       };
 }
 
@@ -121,12 +121,12 @@ export function readRemote(read: RemoteRead): RowsRead {
   let failure: unknown = null;
   let flying = 0;
   const asked = read.totals || null;
-  const totalsOf = (fields: Fields) =>
+  const totalsOf = (fields: WindowRows) =>
     totalsCells(
       remoteTotals(asked!.aggregates, fields, schema, read.settings),
       columns,
       raw,
-      read.settings.totalsLabel,
+      read.settings,
     );
   let totals: RowsRead["totals"] = asked?.fields ? totalsOf(asked.fields) : null;
   let totalsRead: Promise<void> | null = null;
@@ -221,7 +221,7 @@ export function readRemote(read: RemoteRead): RowsRead {
       list.total = total;
       // Its own arrays: a window viewing a source's larger buffers would keep them.
       const owned = ownColumns(checked, kinds);
-      return { index, data: owned, fields: windowFields(kinds, owned.columns) };
+      return { index, data: owned, fields: windowFields(kinds, owned.columns, owned.digits) };
     });
     promise.catch(() => {});
     return promise;
@@ -254,7 +254,8 @@ export function readRemote(read: RemoteRead): RowsRead {
     const kinds: Record<string, string> = Object.create(null);
     for (const one of aggregate) kinds[aggregateAs(one)] = aggregateKind(one, schema);
     totalsRead = send(() => source.totals!(request, controller.signal)).then((answer) => {
-      totals = totalsOf(windowFields(kinds, checkTotals(answer, request, schema).columns));
+      const checked = checkTotals(answer, request, schema);
+      totals = totalsOf(windowFields(kinds, checked.columns, checked.digits));
     });
     totalsRead.catch(() => {});
   }
@@ -273,7 +274,7 @@ export function readRemote(read: RemoteRead): RowsRead {
           plain[c] = 0;
           return;
         }
-        const { value, kind } = groupCell(
+        const { value, kind, digits } = groupCell(
           column,
           data,
           fields,
@@ -283,12 +284,20 @@ export function readRemote(read: RemoteRead): RowsRead {
           schema,
           column.id === label,
         );
-        rawCell(cells, plain, c, value, kind);
-      } else if (raw && column.field !== null)
-        rawCell(cells, plain, c, windowValue(fields, column.field, row), column.kind);
-      else {
+        rawCell(cells, plain, c, value, kind, digits);
+      } else if (raw && column.field !== null) {
+        const { field } = column;
+        rawCell(
+          cells,
+          plain,
+          c,
+          windowValue(fields, field, row),
+          column.kind,
+          data.digits?.[field]?.[row],
+        );
+      } else {
         const link = column.content.link?.(fields, row);
-        cells[c] = link ? link.text : column.content.text(fields, row);
+        cells[c] = link ? link.text : leafText(column, data, fields, row, read.settings);
         plain[c] = 0;
       }
     });

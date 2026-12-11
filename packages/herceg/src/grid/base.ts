@@ -40,6 +40,7 @@ import {
   type RowsRead,
 } from "./export-rows.ts";
 import { type CellEncodings, type CellLook, type GridScales, plain } from "./looks.ts";
+import type { GridMessages } from "./messages.ts";
 import type { SparklineRead } from "./sparklines.ts";
 
 /**
@@ -95,6 +96,8 @@ export interface GridSettings {
   scales?: GridScales | undefined;
   /** How clicks select rows (see `GridSelectionOptions`). */
   selection?: GridSelectionOptions;
+  /** The words the grid writes itself, each in English unless given (see `GridMessages`). */
+  messages?: GridMessages | undefined;
 }
 
 /** The next ordered leaf keys, and group keys where the model groups rows. */
@@ -125,6 +128,8 @@ export interface GridPresentation<S extends Schema = Schema> {
   scales?: GridScales | undefined;
   /** How whole table rows look, where a cell's column gives no look of its own (see `CellEncodings`). */
   encode?: CellEncodings<S> | undefined;
+  /** The words the grid writes itself, replaced whole; undefined restores English (see `GridMessages`). */
+  messages?: GridMessages | undefined;
 }
 
 /** What state a cell's value is in (see `GridCellRead`). */
@@ -139,9 +144,10 @@ export type GridCellState =
   | "several"
   /** Nothing to show: a group row's cell without a key or aggregate. */
   | "empty"
-  /** A remote row still loading, or that failed to load. */
+  /** A remote row still loading, that failed to load, or whose window the source refused on its own. */
   | "loading"
-  | "failed";
+  | "failed"
+  | "refused";
 
 /** One cell read whole (`cellAt`): made when asked for, kept by no one. */
 export interface GridCellRead {
@@ -199,52 +205,68 @@ export interface GridTotalsRow {
   cellAt(columnIndex: number): GridCellRead;
 }
 
-/** The text of a totals row's label (`GridTotalsRow.label`), and its name where it has none. */
-export const TOTAL = "Total";
+/**
+ * The text of a totals row's label (`GridTotalsRow.label`) as `settings`
+ * give it, or with `named`, what names the row and a pivot's totals: never
+ * empty.
+ */
+export function totalLabel({ totalsLabel, messages }: FormatSettings, named?: boolean): string {
+  const text = totalsLabel?.text;
+  return named ? text || messages.total || "Total" : (text ?? messages.total ?? "Total");
+}
 
 /** What a model's totals row reads: local, a pivot's, or remote. */
+/** Writes a total: its value, or the exact digits a remote source gives beside it. */
+export type TotalWriter = (value: number | string | null, digits?: string | null) => string;
+
 export interface TotalsSource {
   /** Says what its cells show (values, state, looks) apart from the columns: changes as they do. */
   key(): string;
   state(): GridTotalsRow["state"];
   /** What the totals are: the writers are made again when it changes, or the columns do. */
   totals(): unknown;
-  /** What writes column `column`'s total, as group rows write aggregates; null where it shows none. */
-  writer(column: PlacedColumn): ((value: number | string | null) => string) | null;
-  /** Column `column`'s total, where it shows one: its value and kind, or why it has none. */
-  read(column: PlacedColumn): Pick<GridCellRead, "state" | "value" | "kind">;
+  /**
+   * What writes column `column`'s total, as group rows write aggregates
+   * (exact digits too, where a remote source gives them); null where it
+   * shows none.
+   */
+  writer(column: PlacedColumn): TotalWriter | null;
+  /** Column `column`'s total, where it shows one: its value and kind (and a remote source's digits), or why it has none. */
+  read(column: PlacedColumn): Pick<GridCellRead, "state" | "value" | "kind"> & {
+    readonly digits?: string | null | undefined;
+  };
   look(column: PlacedColumn): CellLook | undefined;
 }
 
 /**
  * The totals row of `model`, reading `of`: each shown column's total, and
- * the label from the current presentation.
+ * the label from the current settings.
  */
 export function totalsRow(
   model: { readonly columnLayout: readonly GridColumnLayout[] },
   of: TotalsSource,
-  options: () => Readonly<GridTotalsLabel> | undefined,
+  options: () => FormatSettings,
 ): GridTotalsRow {
   let seen = { key: "", options: options(), version: 0 };
   let written: {
     layout: readonly GridColumnLayout[];
     totals: unknown;
-    options: Readonly<GridTotalsLabel> | undefined;
-    texts: (((value: number | string | null) => string) | null)[];
+    options: FormatSettings;
+    texts: (TotalWriter | null)[];
     label: number;
   } | null = null;
   const writers = () => {
     const layout = model.columnLayout as readonly PlacedColumn[];
     const totals = of.totals();
-    const label = options();
-    if (written?.layout !== layout || written.totals !== totals || written.options !== label) {
+    const settings = options();
+    if (written?.layout !== layout || written.totals !== totals || written.options !== settings) {
       const texts = layout.map(of.writer);
       written = {
         layout,
         totals,
-        options: label,
+        options: settings,
         texts,
-        label: labelColumn(layout, texts, label?.column),
+        label: labelColumn(layout, texts, settings.totalsLabel?.column),
       };
     }
     return written;
@@ -256,9 +278,9 @@ export function totalsRow(
     const read = write ? of.read(column) : NO_TOTAL;
     const text =
       columnIndex === label
-        ? (options()?.text ?? TOTAL)
+        ? totalLabel(options())
         : write && read.kind
-          ? resultText(read, column.content, write)
+          ? resultText(read, column.content, (value) => write(value, read.digits))
           : "";
     // A column with a total is named by it, even where it writes it blank (missing, loading).
     const name = write || text ? undefined : column.content.noTotalName;
@@ -276,7 +298,7 @@ export function totalsRow(
       return writers().label;
     },
     get name() {
-      return options()?.text || TOTAL;
+      return totalLabel(options(), true);
     },
     get state() {
       return of.state();
@@ -302,7 +324,9 @@ export const labelColumn = (
   );
 
 /** A totals row's cell without a total. */
-export const NO_TOTAL = { state: "empty", value: undefined, kind: null } as const;
+export const NO_TOTAL: Pick<GridCellRead, "state" | "value" | "kind"> & {
+  readonly digits?: undefined;
+} = { state: "empty", value: undefined, kind: null };
 
 /** How a grid's clicks select its rows. */
 export interface GridSelectionOptions {
@@ -495,6 +519,18 @@ interface Focus {
 }
 
 const ROW_HEIGHT = 28;
+const ENGLISH: GridMessages = Object.freeze({});
+
+/** `given` (named in messages by `surface`) as a model keeps it: a frozen copy, each word text or a function. */
+function messagesOf(given: GridMessages | undefined, surface: string): GridMessages {
+  if (given === undefined) return ENGLISH;
+  if (typeof given !== "object" || given === null)
+    throw new TypeError(`${surface} messages: expected an object of words`);
+  for (const [key, value] of Object.entries(given))
+    if (typeof value !== "string" && typeof value !== "function")
+      throw new TypeError(`${surface} messages.${key}: expected text or a function`);
+  return Object.freeze({ ...given });
+}
 /** The focus's row while it is on the totals row, which no ref names. */
 const TOTALS = "totals";
 
@@ -600,6 +636,7 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
       totalsLabel: plain(options.totalsLabel) as GridTotalsLabel | undefined,
       fields: compiledFields(options.fields, surface),
       source,
+      messages: messagesOf(options.messages, surface),
     };
     // Copies, so a caller's later changes reach looks only through `update`.
     this.presentation = {
@@ -662,14 +699,15 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
         key !== "scales" &&
         key !== "encode" &&
         key !== "totals" &&
-        key !== "totalsLabel"
+        key !== "totalsLabel" &&
+        key !== "messages"
       )
         throw new Error(
-          `${surface} update.${key}: unknown option; use fields, scales, encode, totalsLabel, or totals`,
+          `${surface} update.${key}: unknown option; use fields, scales, encode, totalsLabel, messages, or totals`,
         );
     if (Object.keys(options).length === 0) return;
     const settings =
-      "fields" in options || "totalsLabel" in options
+      "fields" in options || "totalsLabel" in options || "messages" in options
         ? {
             ...this.settings,
             fields:
@@ -678,6 +716,10 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
               "totalsLabel" in options
                 ? (plain(options.totalsLabel) as GridTotalsLabel | undefined)
                 : this.settings.totalsLabel,
+            messages:
+              "messages" in options
+                ? messagesOf(options.messages, surface)
+                : this.settings.messages,
           }
         : this.settings;
     const presentation: LookPresentation = {
@@ -694,11 +736,13 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
           ? totalsCopied((options as { totals?: unknown }).totals)
           : this.presentation.totals,
     };
+    // Messages write group keys and aggregates' texts too, as fields do.
     const labelOnly = !(
       "fields" in options ||
       "scales" in options ||
       "encode" in options ||
-      "totals" in options
+      "totals" in options ||
+      "messages" in options
     );
     const apply = this.restyle(settings, presentation, labelOnly);
     this.#batch(() => {
@@ -707,6 +751,11 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
       apply();
       this.notify();
     });
+  }
+
+  /** The words the grid writes itself, as given (see `GridMessages`): the English defaults stand for what is left out. */
+  get messages(): GridMessages {
+    return this.settings.messages;
   }
 
   /**

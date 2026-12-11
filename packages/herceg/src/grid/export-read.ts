@@ -3,8 +3,8 @@
 // apart from the models' accessors (export-rows.ts), so that it loads only
 // with what exports.
 
-import { type GridTotalsLabel, labelColumn, NO_TOTAL, TOTAL, type TotalsSource } from "./base.ts";
-import { type PlacedColumn, resultText } from "./columns.ts";
+import { labelColumn, NO_TOTAL, type TotalsSource, totalLabel } from "./base.ts";
+import { type FormatSettings, type PlacedColumn, resultText } from "./columns.ts";
 
 /** Why an export failed: its rows changed under it, or a remote source dropped its snapshot. */
 export class GridExportError extends Error {
@@ -52,9 +52,10 @@ export function summariesOf(columns: readonly PlacedColumn[], at: string): () =>
 }
 
 /**
- * Writes a raw value into cell `c`: a number as JavaScript writes it, a
- * time as ISO 8601 in UTC, a label as it is, missing values (null, NaN,
- * times past the ends of dates) empty.
+ * Writes a raw value into cell `c`: a number as JavaScript writes it (its
+ * exact digits where a remote source gives them), a time as ISO 8601 in
+ * UTC, a label as it is, missing values (null, NaN, times past the ends of
+ * dates) empty.
  */
 export function rawCell(
   cells: string[],
@@ -62,7 +63,13 @@ export function rawCell(
   c: number,
   value: number | string | null | undefined,
   kind: "number" | "time" | "category" | null,
+  digits?: string | null,
 ): void {
+  if (digits != null) {
+    cells[c] = digits;
+    plain[c] = 1;
+    return;
+  }
   const number = typeof value === "number" && kind !== "category";
   const missing =
     value === null ||
@@ -85,18 +92,22 @@ export function totalsCells(
   of: Pick<TotalsSource, "writer" | "read">,
   columns: readonly PlacedColumn[],
   raw: boolean,
-  options?: Readonly<GridTotalsLabel>,
+  settings: FormatSettings,
 ): { cells: string[]; plain: Uint8Array } {
   const cells: string[] = [];
   const plain = new Uint8Array(columns.length);
   const writers = columns.map(of.writer);
-  const label = labelColumn(columns, writers, options?.column);
+  const label = labelColumn(columns, writers, settings.totalsLabel?.column);
   columns.forEach((column, c) => {
     const write = writers[c];
     const read = write ? of.read(column) : NO_TOTAL;
-    if (c === label) cells[c] = options?.text ?? TOTAL;
-    else if (raw) rawCell(cells, plain, c, read.value, read.kind);
-    else cells[c] = write && read.kind ? resultText(read, column.content, write) : "";
+    if (c === label) cells[c] = totalLabel(settings);
+    else if (raw) rawCell(cells, plain, c, read.value, read.kind, read.digits);
+    else
+      cells[c] =
+        write && read.kind
+          ? resultText(read, column.content, (value) => write(value, read.digits))
+          : "";
   });
   return { cells, plain };
 }

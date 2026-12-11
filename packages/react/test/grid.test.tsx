@@ -116,6 +116,31 @@ describe("<Grid>", () => {
     expect(names()).toEqual([null, "Ids are not totalled"]);
   });
 
+  it("says its model's messages, and messages given anew, without a new grid", async () => {
+    const view = rowView(requests(2));
+    const model = createGridModel({
+      data: view,
+      totals: rowTotals(view, { ops: { total: sum("ms") } }),
+      messages: { total: "Gesamt", instructions: ({ kind }) => `Pfeiltasten (${kind})` },
+      columns: [{ field: "id" }, { field: "ms", aggregate: "total" }],
+    });
+    act(() => root.render(<Grid model={model} ariaLabel="Requests" />));
+    const element = grid();
+    const description = () =>
+      element
+        .getAttribute("aria-describedby")!
+        .split(" ")
+        .map((id) => document.getElementById(id)!.textContent)
+        .join(" ");
+    expect(description()).toBe("Pfeiltasten (grid)");
+    expect(host.querySelector(".hg-totals")!.getAttribute("aria-label")).toBe("Gesamt");
+    model.update({ messages: { total: "Summe" } });
+    await frames();
+    expect(grid()).toBe(element);
+    expect(host.querySelector(".hg-totals")!.getAttribute("aria-label")).toBe("Summe");
+    expect(description()).toContain("Arrow keys");
+  });
+
   it("updates and clears its description without replacing the grid, then cleans up", () => {
     const model = createGridModel({ data: rowView(requests(1)), columns: [{ field: "id" }] });
     const draw = (ariaDescription?: string) =>

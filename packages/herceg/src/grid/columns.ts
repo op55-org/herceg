@@ -27,6 +27,7 @@ import {
   type UnboundCell,
 } from "./cells.ts";
 import type { CellEncodings } from "./looks.ts";
+import type { GridMessages } from "./messages.ts";
 import type { Sparkline } from "./sparklines.ts";
 
 /** The formats a field of kind `K` takes: every number or time form, as axes take them; none for categories. */
@@ -259,6 +260,8 @@ export interface FormatSettings {
    * name, or the table a pivot's values come from; the table read otherwise.
    */
   readonly source?: string | Table | undefined;
+  /** The words the grid writes itself, as given: English where left out. */
+  readonly messages: GridMessages;
 }
 
 /** What a column shows, apart from where: made by `setColumns`, kept while columns only move, resize, pin, or hide. */
@@ -277,6 +280,8 @@ export interface ColumnContent {
   readonly amount: (value: number) => string;
   /** The column's own `format`, where it gives one: group labels of buckets and bins prefer it to theirs. */
   readonly formatGiven?: FormatSpec | undefined;
+  /** The format its values are written in: its own, else its field display's; undefined where written by default. */
+  readonly written?: FormatSpec | undefined;
   /** A group's key as text: a missing one by its field's missing text, else "(missing)". */
   readonly key: (value: string | number | null) => string;
   /** The text of an aggregate holding several values (`only`): its display's `several`, "Several values" by default. */
@@ -423,9 +428,10 @@ export function describeColumn(
     text: reader(field, kind, format, settings.missing),
     format,
     amount: format,
-    key: (value) => (value === null ? "(missing)" : format(value)),
+    key: (value) => (value === null ? (settings.messages.missing ?? "(missing)") : format(value)),
     formatGiven: column.format,
-    several: SEVERAL,
+    written: column.format,
+    several: settings.messages.several ?? SEVERAL,
     aggregate: column.aggregate,
     headings: headingsOf(column.heading, `${at}.heading`),
     noTotalName: noTotalNameOf(column, at),
@@ -504,7 +510,7 @@ function describeTextColumn(
     format: empty,
     amount: empty,
     key: empty,
-    several: SEVERAL,
+    several: settings.messages.several ?? SEVERAL,
     aggregate: undefined,
     headings: headingsOf(column.heading, `${at}.heading`),
     noTotalName: noTotalNameOf(column, at),
@@ -705,7 +711,8 @@ export function keyFormatter(
       settings.source ?? table,
       defaultFormat ? { ...settings, defaultFormat } : settings,
     ).key;
-  return (value) => (value === null ? "(missing)" : write(value));
+  const missing = settings.messages.missing ?? "(missing)";
+  return (value) => (value === null ? missing : write(value));
 }
 
 /**

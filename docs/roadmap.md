@@ -119,7 +119,8 @@ The long-term target covers the major chart families. Not yet available:
 - Charts and grids tried with screen readers themselves (tests check what
   each browser engine gives them).
 - Tagged PDF beyond the chart-level Figure, toward PDF/UA.
-- Announcements in languages other than English.
+- Charts' own words (the toolbar's names, keyboard announcements) given
+  by the application, under `messages` as grids take theirs.
 
 ## Frameworks
 

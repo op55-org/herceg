@@ -54,6 +54,7 @@ export function createRemotePivotGrid<S extends Schema>(
     container,
     options as unknown as GridOptions<Schema, RemotePivotModel>,
     new LoadingRows(container.ownerDocument, model, {
+      kind: "remote pivot",
       maker: "createRemotePivotGrid",
       instructions: () => INSTRUCTIONS,
       refuseCells:

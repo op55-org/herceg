@@ -35,7 +35,12 @@ import { columnDisplay } from "../fields/grid.ts";
 import type { FieldDisplays } from "../fields/rules.ts";
 import type { TimeZone } from "../format/zone.ts";
 import type { NumberFormatSpec, TimeFormatSpec } from "../spec/guides.ts";
-import { type GridCellRead, type GridPresentation, type GridTotalsLabel, TOTAL } from "./base.ts";
+import {
+  type GridCellRead,
+  type GridPresentation,
+  type GridTotalsLabel,
+  totalLabel,
+} from "./base.ts";
 import { checkLayout, type Described, GeneratedColumns } from "./column-order.ts";
 import {
   type ColumnContent,
@@ -60,6 +65,7 @@ import {
   type Updating,
   withEncodingsCopied,
 } from "./looks.ts";
+import type { GridMessages } from "./messages.ts";
 import { GridModel, type GridPivot, type PivotLooks } from "./model.ts";
 
 /**
@@ -155,6 +161,8 @@ export interface PivotGridModelOptions<
   locale?: string;
   /** Zone times are shown in: "UTC", an IANA zone, or "local" (the default). */
   timeZone?: TimeZone;
+  /** The words the grid writes itself, each in English unless given (see `GridMessages`). */
+  messages?: GridMessages | undefined;
 }
 
 /**
@@ -184,7 +192,7 @@ export type PivotGridModel<S extends Schema = Schema> = Omit<
   /** The view the pivot pivots. */
   readonly data: RowView<S>;
   readonly selectionStore: SelectionStore<S>;
-  /** Changes `fields`, `scales`, `encode`, and `totalsLabel` (see `GridModel.update`); a pivot's totals row is its own (`pivotRows` `totals`). */
+  /** Changes `fields`, `scales`, `encode`, `totalsLabel`, and `messages` (see `GridModel.update`); a pivot's totals row is its own (`pivotRows` `totals`). */
   update(options: GridPresentation<S>): void;
 };
 
@@ -566,7 +574,7 @@ class PivotLayout implements GridPivot {
       const aggregate = own.title ?? name;
       const value =
         column.kind === "total"
-          ? settings.totalsLabel?.text || TOTAL
+          ? totalLabel(settings, true)
           : written.heading(column.value as string | number | null);
       const content =
         written.contents.get(column.id) ??
@@ -630,7 +638,7 @@ class PivotLayout implements GridPivot {
     const { format } = options;
     const at = `${settings.surface} aggregates${keyPath(name)}.format`;
     const plain = valueFormatter(kind, settings, format, at, name);
-    if (!settings.fields) return { write: plain, several: SEVERAL };
+    if (!settings.fields) return { write: plain, several: settings.messages.several ?? SEVERAL };
     const source = pivot.view.source as unknown as Table;
     const keeps = field !== undefined && op !== "count" && source.kind(field) === kind;
     const reads = keeps ? { table: source, field } : undefined;
