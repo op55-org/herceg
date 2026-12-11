@@ -414,7 +414,7 @@ export class PieMark implements LayoutMark {
       );
     }
     // Its slices as layout items, at `at` (fractions of the turn) out to `radius`:
-    // those drawn, not those too thin for their gap or in a pie of no room.
+    // those drawn, in a pie with room for its circle.
     const placed = (items: readonly PieSlice[], at: Float64Array, radius: number): ItemInfo[] => {
       const inner = radius * (this.spec.innerRadius ?? 0);
       const cut = items.length > 1 ? GAP : 0;

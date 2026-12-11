@@ -69,6 +69,14 @@ hg.sunburst(org, node="team", parent="parent_team", value="cost")
   first), groups named in a strip along their top. **Sunbursts** draw a
   ring per depth around an empty middle, each node's angle its share of
   its parent's.
+- Every leaf admitted by the data is drawn, however small, within the
+  requested `levels`. A treemap leaf too small for its gap keeps the
+  proportional box within its parent's content, without the gap and
+  without overlapping siblings. Parent padding
+  and label strips give way when they would leave children no room.
+  Sunburst radial gaps give way to thin rings too; angular gaps shrink
+  beside narrow sectors. These items remain available to picking,
+  inspection, and export reports even when their labels do not fit.
 - Nodes take their top-level group's color (deeper sunburst rings lighter),
   and the legend toggles top-level groups.
 - Names go inside shapes with room for at least three characters. Tooltips
@@ -123,8 +131,8 @@ hg.sunburst(flare, ["ring1", "ring2", "ring3"], "size", levels=2, inner_radius=1
   them; a hidden color's items leave the layout, and their ancestors'
   totals shrink with them.
 - On a canvas, rectangles' shared edges and the gaps between them fall on
-  device pixels, each gap at least one: a 1 px gap is 2 device pixels at a
-  pixel ratio of 1.5, never a blurred 1.5. Sunburst gaps are whole device
+  device pixels where there is room, each gap at least one: a 1 px gap is
+  2 device pixels at a pixel ratio of 1.5, never a blurred 1.5. Sunburst gaps are whole device
   pixels wide too, but beside sectors less than three gaps wide, which
   keep a narrower gap so that they still show (in SVG and PDF too). SVG
   and PDF, and PNG (drawn from the SVG), keep the layout's own numbers.

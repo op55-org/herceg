@@ -63,6 +63,18 @@ function radiusOf({ radius, hole, ring }: SunburstShape): (depth: number) => num
     Math.min(radius, depth <= 1 ? Math.max(0, depth) * hole : hole + (depth - 1) * ring);
 }
 
+/** A radial gap gives way when it would erase a moving sector. */
+function radiiWithGap(
+  r0: number,
+  r1: number,
+  gap: number,
+  center: boolean,
+): readonly [number, number, number] {
+  const inner = center ? 0 : r0 + gap / 2;
+  const outer = r1 - gap / 2;
+  return outer > inner ? [inner, outer, gap] : [r0, r1, 0];
+}
+
 /** How many sectors a record draws. */
 export function countOf({ sectors }: SunburstSectors): number {
   return "nodes" in sectors ? sectors.nodes.length : sectors.length;
@@ -336,23 +348,29 @@ export function drawSectors(
   const radius = radiusOf(shape);
   // Runs of one opacity and color, painted in order: those drawn later
   // are on top, as `sectorAt` reads them.
-  const batches: { opacity: number; fill: string; arcs: number[] }[] = [];
+  const batches: {
+    opacity: number;
+    fill: string;
+    arcs: number[];
+    cuts: number[];
+    ringGap: number;
+  }[] = [];
   const labels: TextItem[] = [];
   // Inner sectors first, as rings are drawn, and in their order at one depth.
   const order = sectors.map((_, i) => i).sort((a, b) => sectors[a]!.inner - sectors[b]!.inner);
   for (const i of order) {
     const { start, end, inner, outer, fill, opacity, label, shown } = sectors[i]!;
     const [a0, a1] = [START + clamp(start) * TAU, START + clamp(end) * TAU];
-    const r0 = inner <= 0 ? 0 : radius(inner) + ringGap / 2;
-    const r1 = radius(outer) - ringGap / 2;
+    const [r0, r1, radial] = radiiWithGap(radius(inner), radius(outer), ringGap, inner <= 0);
     const drawn = r1 > r0 && a1 > a0;
     if (fill !== undefined && drawn) {
       let batch = batches.at(-1);
-      if (batch?.opacity !== opacity || batch.fill !== fill) {
-        batch = { opacity, fill, arcs: [] };
+      if (batch?.opacity !== opacity || batch.fill !== fill || batch.ringGap !== radial) {
+        batch = { opacity, fill, arcs: [], cuts: [], ringGap: radial };
         batches.push(batch);
       }
       batch.arcs.push(cx, cy, r0, r1, a0, a1);
+      batch.cuts.push(inner <= 0 ? kit.outer : radial > 0 ? kit.whole : 0);
     }
     // A sector shown nowhere (past the turn's end, as it squeezes out) shows no label.
     if (!label || !(shown > 0) || !drawn) continue;
@@ -378,7 +396,7 @@ export function drawSectors(
       });
     }
   }
-  const geometry: Geometry[] = batches.map(({ opacity, fill, arcs }, k) => {
+  const geometry: Geometry[] = batches.map(({ opacity, fill, arcs, cuts, ringGap }, k) => {
     const count = arcs.length / 6;
     const rings: RingGeometry = {
       kind: "arc",
@@ -390,7 +408,7 @@ export function drawSectors(
       colorIndex: new Uint32Array(count),
       fillOpacity: opacity,
       gap,
-      cuts: new Uint8Array(count).fill(kit.whole),
+      cuts: Uint8Array.from(cuts),
       ringGap,
     };
     return rings;
@@ -408,8 +426,7 @@ export function drawSectors(
 }
 
 /**
- * The items of the sectors a frame draws (see `PanelItems`): not those past
- * the turn's end or squeezed to nothing between the gaps.
+ * The items of the sectors a frame draws (see `PanelItems`): not those past the turn's end.
  */
 function placedSectors(
   { ringGap, kit }: SunburstSectors,
@@ -420,7 +437,8 @@ function placedSectors(
   return sectors.flatMap(({ info, start, end, inner, outer }) => {
     const [a0, a1] = [START + clamp(start) * TAU, START + clamp(end) * TAU];
     const [r0, r1] = [radius(inner), radius(outer)];
-    const painted = (inner <= 0 ? 0 : r0 + ringGap / 2) < r1 - ringGap / 2;
+    const [from, to] = radiiWithGap(r0, r1, ringGap, inner <= 0);
+    const painted = to > from;
     return info && a1 > a0 && painted
       ? [{ ...info(), ...kit.sectorInfo(shape.cx, shape.cy, r0, r1, a0, a1) }]
       : [];
@@ -445,8 +463,7 @@ export function sectorAt(
   let depth = Number.NEGATIVE_INFINITY;
   for (const { item, fill, start, end, inner, outer } of sectors) {
     if (!item || fill === undefined || inner < depth) continue;
-    const r0 = inner <= 0 ? 0 : radius(inner) + ringGap / 2;
-    const r1 = radius(outer) - ringGap / 2;
+    const [r0, r1] = radiiWithGap(radius(inner), radius(outer), ringGap, inner <= 0);
     const [a0, a1] = [START + clamp(start) * TAU, START + clamp(end) * TAU];
     // The middle disc, whole, has no gap around it.
     const disc = inner <= 0 && a1 - a0 >= TAU;

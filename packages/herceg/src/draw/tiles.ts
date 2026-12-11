@@ -4,8 +4,9 @@
 // import this.
 
 import { CUT_BOTTOM, CUT_LEFT, CUT_RIGHT, CUT_TOP } from "../layout/treemap.ts";
-import type { Drawing, RectGeometry } from "../scene/scene.ts";
+import type { Drawing, RectGeometry, SvgElement } from "../scene/scene.ts";
 import { deviceGap } from "./device-pixels.ts";
+import { markupOf, SvgPath } from "./markup.ts";
 import { rectDrawing } from "./rect.ts";
 
 /** A treemap's rectangles: which sides of each face a gap, where its middle is, and how wide gaps are. */
@@ -32,6 +33,27 @@ export interface TileGeometry extends RectGeometry {
 export const SPLIT_RIGHT = 16;
 export const SPLIT_LEFT = 32;
 
+/** Keep subpixel tiles' dimensions when the usual tenth-pixel rounding would erase them. */
+function tileElements(mark: RectGeometry): SvgElement[] {
+  const path = new SvgPath();
+  for (let i = 0; i < mark.count; i++) {
+    const at = i * 4;
+    const x = mark.rects[at]!;
+    const y = mark.rects[at + 1]!;
+    const w = mark.rects[at + 2]!;
+    const h = mark.rects[at + 3]!;
+    if (w > 0 && h > 0 && (Math.round(w * 10) === 0 || Math.round(h * 10) === 0))
+      path.d += `M${x} ${y}h${w}v${h}h${-w}Z`;
+    else path.rect(x, y, w, h);
+  }
+  return [
+    {
+      tag: "path",
+      attributes: { d: path.d, fill: mark.fill, "fill-opacity": String(mark.fillOpacity) },
+    },
+  ];
+}
+
 /**
  * Rectangles whose sides facing a gap are placed from the gap's middle,
  * the one number the layout gave both neighbors, rounded to device pixels
@@ -40,6 +62,8 @@ export const SPLIT_LEFT = 32;
  */
 export const tileDrawing: Drawing<RectGeometry> = {
   ...rectDrawing,
+  elements: tileElements,
+  svg: (mark) => markupOf(tileElements(mark)),
   canvas(context, mark) {
     const { cuts, middles, nodes, gap, rects, splits } = mark as TileGeometry;
     // Device pixels from the context's own transform: the chart's scale and any offset.
@@ -76,6 +100,8 @@ export const tileDrawing: Drawing<RectGeometry> = {
       const y0 = down.start(y, cut & CUT_TOP ? middles[at] : undefined);
       const y1 = down.end(y + h, cut & CUT_BOTTOM ? middles[at + 2] : undefined);
       if (x1 > x0 && y1 > y0) context.rect(x0, y0, x1 - x0, y1 - y0);
+      // A subpixel box still paints its continuous area if snapping would erase it.
+      else if (w > 0 && h > 0) context.rect(x, y, w, h);
     }
     context.globalAlpha = mark.fillOpacity;
     context.fillStyle = mark.fill;

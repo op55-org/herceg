@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ArcPath, type ArcSink, inSector, traceSector } from "../../src/draw/arc.ts";
+import { arcPathArea } from "../helpers/arc-area.ts";
 
 /** A sink that records calls, flattening arcs into points every 0.01 radians. */
 function recorder() {
@@ -86,6 +87,63 @@ describe("traceSector", () => {
 });
 
 describe("ArcPath", () => {
+  it.each([
+    [0, 0.3, 1.4, "M95.2 30.5A100 100 0 0 1 18 98.4L1.3 1.4A1.9 1.9 0 0 0 1.3 1.4Z"],
+    [0, -Math.PI / 2, 0, "M1 -100A100 100 0 0 1 100 -1L1 -1A1.4 1.4 0 0 0 1 -1Z"],
+    [50, 0.3, 1.4, "M95.2 30.5A100 100 0 0 1 18 98.4L9.5 49.1A50 50 0 0 0 47.5 15.7Z"],
+    [50, -Math.PI / 2, 0, "M1 -100A100 100 0 0 1 100 -1L50 -1A50 50 0 0 0 1 -50Z"],
+  ] as const)(
+    "keeps ordinary gapped sectors byte-identical with inner radius %s from %s to %s",
+    (inner, a0, a1, expected) => {
+      const path = new ArcPath();
+      traceSector(path, 0, 0, inner, 100, a0, a1, 2);
+      expect(path.d).toBe(expected);
+    },
+  );
+
+  it("preserves a thin sector whose rounded inner join would be omitted", () => {
+    const path = new ArcPath();
+    traceSector(path, 0, 0, 99.94, 100, 0.3, 2.3, 0);
+    expect(arcPathArea(path.d)).toBeGreaterThan(0);
+    expect(arcPathArea(path.d)).toBeCloseTo(((100 ** 2 - 99.94 ** 2) * 2) / 2, 8);
+  });
+
+  it("rounds to tenths just above both thickness and outer chord thresholds", () => {
+    const path = new ArcPath();
+    const half = Math.asin(0.151 / 200);
+    traceSector(path, 0, 0, 99.849, 100, Math.PI / 4 - half, Math.PI / 4 + half, 0);
+    expect(path.d).toBe("M70.8 70.7A100 100 0 0 1 70.7 70.8L70.6 70.7A99.8 99.8 0 0 0 70.7 70.6Z");
+    expect(arcPathArea(path.d)).toBeGreaterThan(0);
+  });
+
+  for (const [inner, middle, sweep] of [
+    [50.1, Math.PI / 4, 0.0011],
+    [50.1, (3 * Math.PI) / 4, 0.0011],
+    [50.1, -Math.PI / 4, 0.0011],
+    [99.89, 0.923, 0.01],
+    // Four distinct corners survive rounding, but their signed area becomes zero.
+    [99.95, 0.139, 0.002],
+  ] as const) {
+    it(`preserves a rotated thin sector's area at ${middle}, radius ${inner}`, () => {
+      const path = new ArcPath();
+      traceSector(path, 0, 0, inner, 100, middle - sweep / 2, middle + sweep / 2, 0);
+      const expected = ((100 ** 2 - inner ** 2) * sweep) / 2;
+      expect(arcPathArea(path.d)).toBeGreaterThan(0);
+      expect(arcPathArea(path.d)).toBeCloseTo(expected, 8);
+    });
+  }
+
+  it("preserves thin sectors' SVG area and returns to tenths for ordinary contours", () => {
+    const path = new ArcPath();
+    traceSector(path, 50, 50, 10, 20, 0.3, 0.3001, 0);
+    expect(arcPathArea(path.d)).toBeCloseTo(((20 ** 2 - 10 ** 2) * 0.0001) / 2, 9);
+    const start = path.d.length;
+    traceSector(path, 50, 50, 20, 40, 0.3, 1.4, 2);
+    const ordinary = new ArcPath();
+    traceSector(ordinary, 50, 50, 20, 40, 0.3, 1.4, 2);
+    expect(path.d.slice(start)).toBe(ordinary.d);
+  });
+
   it("continue the path with a line to their start, and split over half a turn", () => {
     const path = new ArcPath();
     path.moveTo(0, 0);
