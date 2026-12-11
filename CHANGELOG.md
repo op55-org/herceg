@@ -40,6 +40,7 @@ release may change.
   `line tittle: no such option; did you mean 'title'?` (was
   `line: no option 'tittle'; ...`).
 
+- Chart `legend: false` (Python `legend=False`) leaves out every automatic key, its room, hit targets, and key description; explicit legend and colorbar guides still draw.
 - Automatic ticks take a floor, `ticks: { finest }`: a step on number axes
   (`1` for whole numbers) or a calendar unit on time axes (`"month"`),
   thinned on it where labels would meet, on axes, tick layers, and

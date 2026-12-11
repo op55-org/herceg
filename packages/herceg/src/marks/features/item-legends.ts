@@ -91,7 +91,7 @@ export function itemLegends(
           );
         return written ? { ...entry, label: fields.entry(reads, value) } : entry;
       });
-      if (!theme || !paint) return out;
+      if (!theme || !paint || parts.length === 0) return out;
       const written = new Map<string, LegendPart | null>();
       for (const mark of layouts) {
         const own = mark.legends?.(theme, locale, paint, fields) ?? [];
