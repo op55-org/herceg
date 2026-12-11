@@ -49,8 +49,13 @@ def _modifiers(value: Sequence[Modifier] | None, role: Role) -> list[str] | None
 
 
 def _choice(value: Any, choices: Sequence[Any], role: Role) -> Any:
-    # True and False equal 1 and 0, which are not the choices they look like.
-    if value is not None and (isinstance(value, bool) or value not in choices):
+    # True and False equal 1 and 0, which are not the choices they look like;
+    # arrays compare element by element, and are none of them.
+    if value is not None and (
+        isinstance(value, bool)
+        or not (isinstance(value, str) or is_number(value))
+        or value not in choices
+    ):
         raise role.error(f"expected {listed(choices)}; received {shown(value)}")
     return value
 

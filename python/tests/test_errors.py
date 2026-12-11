@@ -363,6 +363,11 @@ SLOTS: dict[str, tuple[str, Any, dict[str, Any]]] = {
         lambda o: hg.Chart(DATA, projection=o).geopoint("t", "v"),
         {},
     ),
+    "Clickable": (
+        "clickable[0]",
+        lambda o: hg.Chart(DATA, clickable=[o]).line(x="t", y="v", color="s", id="l"),
+        {"mark": "l"},
+    ),
     "ScaleRef": (
         "guides[0].scale",
         lambda o: hg.Chart(DATA, guides=[hg.colorbar(scale=o)]).point(
