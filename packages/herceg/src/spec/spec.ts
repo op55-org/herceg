@@ -475,9 +475,13 @@ export interface BasemapSpec {
    * level, column, and row), and optionally `{s}` (a subdomain, as the
    * whole leftmost label of the host) and `{r}` (`@2x` on high-density
    * screens, else nothing).
+   * @examples ["https://tiles.example/{z}/{x}/{y}.png"]
    */
   tiles: string;
-  /** Tiles drawn under dark themes, in place of `tiles`, in the same form. */
+  /**
+   * Tiles drawn under dark themes, in place of `tiles`, in the same form.
+   * @examples ["https://tiles.example/dark/{z}/{x}/{y}.png"]
+   */
   darkTiles?: string;
   /**
    * The credit the tiles' licence asks for, shown over the map as plain
@@ -520,7 +524,10 @@ export interface BasemapSpec {
 export interface BasemapAttribution {
   /** Plain text, such as "© OpenStreetMap contributors". */
   text: string;
-  /** An absolute http(s) URL, or a path on the page's own origin starting with one "/". */
+  /**
+   * An absolute http(s) URL, or a path on the page's own origin starting with one "/".
+   * @examples ["https://tiles.example/licence"]
+   */
   url?: string;
 }
 

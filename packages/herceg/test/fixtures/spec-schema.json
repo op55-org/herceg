@@ -1498,6 +1498,33 @@
           "marks": [{ "type": "hexbin", "x": "t", "y": "v", "extent": { "x": [-1e308, 1e308] } }]
         }
       ]
+    },
+    {
+      "id": "basemap",
+      "text": "A basemap's addresses (its tiles, darkTiles, and attribution url) are http:// or https:// addresses with a host, or paths starting with one /, without credentials, spaces, control characters, backslashes, or #; tile addresses hold {z}, {x}, and {y}, and subdomains are given exactly when a tile address starts its host with {s}.",
+      "matches": [
+        "expected an http:// or https:// address with a host",
+        "no tile address has \\{s\\}"
+      ],
+      "witnesses": [
+        {
+          "data": { "data": { "columns": { "lon": [15.97, 16.44], "lat": [45.81, 43.51] } } },
+          "marks": [{ "type": "geopoint", "longitude": "lon", "latitude": "lat" }],
+          "basemap": {
+            "tiles": "tiles.example/{z}/{x}/{y}.png",
+            "attribution": { "text": "© Example" }
+          }
+        },
+        {
+          "data": { "data": { "columns": { "lon": [15.97, 16.44], "lat": [45.81, 43.51] } } },
+          "marks": [{ "type": "geopoint", "longitude": "lon", "latitude": "lat" }],
+          "basemap": {
+            "tiles": "https://tiles.example/{z}/{x}/{y}.png",
+            "subdomains": ["a", "b"],
+            "attribution": { "text": "© Example" }
+          }
+        }
+      ]
     }
   ],
   "stricter": [
@@ -1683,6 +1710,11 @@
       "id": "own-scale-categories",
       "reason": "A position scale of the chart's own gives its type, so its domain is two ends: lists of categories order x and y alone.",
       "places": ["chart: scales\\.\\{\\}\\.domain\\[\\]"]
+    },
+    {
+      "id": "basemap-subdomains",
+      "reason": "Subdomains need a tile address that starts its host with {s}, and the address a basemap's probes set has none; the basemap tests (packages/herceg/test/model/basemap.test.ts) set subdomains.",
+      "places": ["chart: basemap\\.subdomains(\\[\\])?"]
     }
   ]
 }
