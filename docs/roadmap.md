@@ -59,8 +59,9 @@ The long-term target covers the major chart families. Not yet available:
 - **Specialized:** parallel coordinates and polar charts (radars exist);
   gauges with needles, ticks, and threshold markers; funnels with an
   area-proportional layout; radars with a scale per spoke.
-- **Maps:** base maps, globes, great-circle lines and routes, and labels
-  on regions.
+- **Maps:** street maps in static exports (tiles a host fetches for the
+  picture), vector tiles, globes, great-circle lines and routes, and
+  labels on regions.
 - **3D:** meshes, parametric surfaces, bars and text in 3D, isosurfaces,
   and volumes; translucent and wireframed surfaces on the GPU.
 - **Seaborn parity in `herceg.express`:** the parameters it does not take
@@ -111,7 +112,8 @@ The long-term target covers the major chart families. Not yet available:
   whose Content Security Policy refuses style attributes: the snapshot's
   chart and legend drawn in SVG at their places, sized by the SVG, and
   the adapters' and Python's server markup (`to_html`, notebook output,
-  `web.fragment`) without style attributes or elements. Static SVG of a
+  `web.fragment`) without style attributes or elements, for pages whose
+  `style-src` allows no inline style element, even by nonce. Static SVG of a
   chart with supplied fonts still turns kerning off in a style attribute.
 
 ## Accessibility

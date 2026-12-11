@@ -33,6 +33,7 @@ import {
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { forgetChecks } from "../../herceg/src/dom/chart.ts";
+import { contractTest } from "../../herceg/test/helpers/contracts.ts";
 import {
   Area,
   Bar,
@@ -619,6 +620,36 @@ describe("<Chart>", () => {
     expect(seen).toHaveLength(1);
     await frame();
   });
+
+  contractTest(
+    "basemap.react",
+    async () => {
+      const places = table({ lon: [15.97], lat: [45.81] });
+      // Nothing answers on port 1, so the base's place says so.
+      const basemap = {
+        tiles: "http://127.0.0.1:1/{z}/{x}/{y}.png",
+        attribution: { text: "Test tiles" },
+      };
+      const errors: string[] = [];
+      const map = (base: typeof basemap | undefined) => (
+        <Chart {...(base && { basemap: base })} onError={(error) => errors.push(error.path!)}>
+          <GeoPoint data={places} longitude="lon" latitude="lat" />
+        </Chart>
+      );
+      const notice = () =>
+        [...host.querySelectorAll("div")].some(
+          (div) => div.textContent === "Base map did not load.",
+        );
+      act(() => root.render(map(basemap)));
+      await expect.poll(notice).toBe(true);
+      expect(errors).toEqual(["basemap.tiles"]);
+      act(() => root.render(map(undefined)));
+      await frame();
+      expect(notice()).toBe(false);
+      expect(errors).toEqual(["basemap.tiles"]);
+    },
+    "adds a street map under a map, and removes it",
+  );
 
   it("draws contours of a matrix and 2D histograms from their elements", () => {
     const field = fromMatrix(

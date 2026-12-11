@@ -625,6 +625,42 @@ describe("notebook widget", () => {
     expect(model.messages("select").at(-1)).toMatchObject({ selection: null, revision: 1 });
   });
 
+  contractTest(
+    "basemap.widget",
+    async () => {
+      const listener = vi.spyOn(MountedChart.prototype, "on");
+      const { projection: _projection, ...spec } = mapSpec();
+      const model = new MockModel({
+        _chart: {
+          ...snapshot(),
+          spec,
+          buffers: [new Float64Array([-100, -90]), new Float64Array([30, 40])],
+        },
+        _listening: [],
+      });
+      mount(model);
+      const chart = listener.mock.instances[0] as MountedChart;
+      const view = () => chart.getViewport();
+      // Nothing answers on port 1: tiles fail, and the map draws on without them.
+      const basemap = {
+        tiles: "http://127.0.0.1:1/{z}/{x}/{y}.png",
+        attribution: { text: "Tiles" },
+      };
+      focusMap(chart);
+      expect(view().x).not.toBeNull();
+      // Equal Earth, the default, gives way to the tiles' Web Mercator.
+      model.receive({ type: "options", revision: 1, options: { basemap } });
+      chart.render();
+      expect(view()).toEqual({ x: null, y: null, yRight: null });
+      focusMap(chart);
+      expect(view().x).not.toBeNull();
+      model.receive({ type: "options", revision: 2, options: { basemap: null } });
+      chart.render();
+      expect(view()).toEqual({ x: null, y: null, yRight: null });
+    },
+    "lets go of a map's view when a street map added or removed changes its projection",
+  );
+
   it("draws a navigator, and adds and removes one with options", async () => {
     const model = new MockModel({
       _chart: snapshot({ navigator: true }),

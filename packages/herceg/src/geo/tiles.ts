@@ -10,11 +10,17 @@
 // from its central meridian, so the world is 2πk CSS pixels wide.
 
 import type { Rect } from "../scene/scene.ts";
-import { fill, type TileSource } from "./basemap.ts";
+import type { MountedUnderlay, UnderlayHost } from "../scene/underlay.ts";
+import type { TileSource } from "./basemap.ts";
 
 /** A map panel's street map as drawn: its source, and the plane as the panel shows it. */
 export interface MapBase {
   readonly source: TileSource;
+  /**
+   * Makes the lazy underlay of a mounted chart, which loads tiles only
+   * while its frames contain maps. Static output never calls it.
+   */
+  readonly underlay: (host: UnderlayHost) => MountedUnderlay;
   /** Plane units to CSS pixels: the plane's (X, Y) is drawn at (x0 + k X, y0 − k Y). */
   readonly k: number;
   readonly x0: number;
@@ -36,6 +42,8 @@ export interface TileOptions {
    * (`limited`). @default 512
    */
   readonly limit?: number | undefined;
+  /** The most distinct images, shared by repeated world copies; unlimited by default. */
+  readonly imageLimit?: number | undefined;
   /**
    * The level to place tiles of, within the source's, in place of the one
    * the view calls for (`tileLevel`); a view needing more than `limit`
@@ -134,10 +142,10 @@ export function planTiles(
   if (!(world > 0 && Number.isFinite(world + left + top))) return plan([], true);
   // A level whose tiles in view are past the limit, or below a device
   // pixel, gives way to the next one down.
-  let ranges = rangesAt(z, world / 2 ** z, left, top, ratio, rects, limit);
+  let ranges = rangesAt(z, world / 2 ** z, left, top, ratio, rects, limit, options.imageLimit);
   while (!ranges && !chosen && z > source.minZoom) {
     z--;
-    ranges = rangesAt(z, world / 2 ** z, left, top, ratio, rects, limit);
+    ranges = rangesAt(z, world / 2 ** z, left, top, ratio, rects, limit, options.imageLimit);
   }
   if (!ranges) return plan([], true);
   const n = 2 ** z;
@@ -230,6 +238,7 @@ function rangesAt(
   ratio: number,
   rects: readonly Rect[],
   limit: number,
+  imageLimit: number | undefined,
 ): Ranges | undefined {
   if (!(side * ratio >= 1)) return undefined;
   const n = 2 ** z;
@@ -259,6 +268,21 @@ function rangesAt(
   }
   // Rectangles may share tiles: what counts is how many are placed.
   if (count > limit && cellsOf(ranges) > limit) return undefined;
+  // Wrap the ranges into one world before counting images. Repeated
+  // placements share their image; count both ceilings before allocating.
+  if (imageLimit !== undefined) {
+    const wrapped: Ranges = [];
+    for (const [c0, c1, r0, r1] of ranges) {
+      const width = Math.min(n, c1 - c0 + 1);
+      const x = ((c0 % n) + n) % n;
+      if (width === n) wrapped.push([0, n - 1, r0, r1]);
+      else {
+        wrapped.push([x, Math.min(n - 1, x + width - 1), r0, r1]);
+        if (x + width > n) wrapped.push([0, x + width - n - 1, r0, r1]);
+      }
+    }
+    if (cellsOf(wrapped) > imageLimit) return undefined;
+  }
   return ranges;
 }
 
@@ -303,4 +327,29 @@ function cellsOf(ranges: Ranges): number {
         cells += (xs[i + 1]! - x) * (ys[j + 1]! - y);
     }
   return cells;
+}
+
+/**
+ * `template` with a tile's numbers, a subdomain, and `{r}`'s density
+ * suffix ("" or "@2x") in place of its placeholders, every occurrence.
+ */
+export function fill(
+  template: string,
+  z: number,
+  x: number,
+  y: number,
+  subdomain: string,
+  density: "" | "@2x",
+): string {
+  return template.replace(/\{([zxysr])\}/g, (_, name: string) =>
+    name === "z"
+      ? String(z)
+      : name === "x"
+        ? String(x)
+        : name === "y"
+          ? String(y)
+          : name === "s"
+            ? subdomain
+            : density,
+  );
 }

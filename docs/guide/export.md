@@ -107,7 +107,9 @@ settings object typed as `SvgSettings`, `ImageSettings`, or
 `PdfExportOptions`, whose `report` may be either, is typed to return
 either; type it as `Omit<SvgSettings, "report">` for the output alone.
 `report` other than true or false (or for SVG, "items") is refused.
-`omissionCaption: true` draws the same counts into the output.
+`omissionCaption: true` draws the same counts into the output. A chart's
+[street map](maps.md#street-maps) is never exported: reports list it in
+`omittedLayers`, and nothing is fetched for it.
 `omissions(options)` (Python's `chart.omissions()`) returns the report
 without writing an export, equal to the SVG's at any size: see [before
 drawing](data.md#what-charts-leave-out).

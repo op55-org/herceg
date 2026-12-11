@@ -102,6 +102,10 @@ hg.save([latency, throughput], "report.pdf", page_size="A4")  # a list needs a .
 - A widget has no `to_png()` of what it shows: Python draws the chart as
   it built it (configured domains, not a zoom made in the browser).
 - Express charts export like any other.
+- A chart's [street map](../maps.md#street-maps) (`basemap=hg.Basemap(...)`)
+  is drawn where the chart runs in a browser (HTML, notebooks, widgets,
+  Streamlit, `herceg.web`) and left out of static exports, which fetch
+  nothing and report it (`omitted_layers == ("basemap",)`).
 - `report=True` on `to_svg`, `to_image`, `to_png`, `to_pdf`, and
   `hg.to_pdf` returns `hg.ReportedOutput`: the output as `.output`, and as
   `.reports` an `hg.OmissionReport` per chart (per page in PDF) of what its
@@ -194,7 +198,8 @@ web.fragment(requests_chart(), id="requests", data_url="/charts/requests.bin")
   of styles by nonce (`style-src 'self' 'nonce-...'`) needs nothing else,
   even with `style-src-attr 'none'`, since the engine styles what it draws
   through the CSSOM ([Content security policies](../getting-started.md#content-security-policies)).
-  `data_url` needs `connect-src`.
+  `data_url` needs `connect-src`, and a [street map](../maps.md#street-maps)
+  its tile server in `img-src`.
 - Without JavaScript, a fragment says the chart needs it.
 
 **Events.** Fragments dispatch `herceg:ready`, `herceg:error`,

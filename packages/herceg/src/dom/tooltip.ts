@@ -1,6 +1,7 @@
 import { namedValue } from "../format/named-value.ts";
 import type { ContentRun } from "../marks/tooltip-fields.ts";
 import type { InspectedPoint, Inspection } from "../model/model.ts";
+import type { Rect } from "../scene/scene.ts";
 import type { Theme } from "../theme.ts";
 
 /**
@@ -72,7 +73,7 @@ export class Tooltip {
     heading: TooltipHeading,
     theme: Theme,
     pointer: { x: number; y: number },
-    bounds: { width: number; height: number },
+    bounds: TooltipBounds,
     own = -1,
   ) {
     const { element } = this;
@@ -128,18 +129,59 @@ export class Tooltip {
       value!.hidden = content !== undefined || point.text === "";
     });
     element.style.display = "block";
-    // Right of the pointer, flipped when it would overflow the chart.
+    this.place(pointer, bounds);
+  }
+
+  /**
+   * Places the box beside `pointer`, right of it unless it would overflow
+   * the chart, at the nearest height covering none of the boxes `bounds`
+   * keeps clear: on the pointer's other side where one side has none.
+   */
+  place(pointer: { x: number; y: number }, bounds: TooltipBounds): void {
+    const { element } = this;
     const width = element.offsetWidth;
     const height = element.offsetHeight;
-    let x = pointer.x + 14;
-    if (x + width > bounds.width) x = Math.max(0, pointer.x - 14 - width);
-    const y = Math.min(Math.max(0, pointer.y - height / 2), Math.max(0, bounds.height - height));
+    const right = pointer.x + 14;
+    const left = Math.max(0, pointer.x - 14 - width);
+    const lowest = Math.max(0, bounds.height - height);
+    const wanted = Math.min(Math.max(0, pointer.y - height / 2), lowest);
+    // At `x`, the nearest height covering none of the boxes across it.
+    const clearAt = (x: number) => {
+      const across = (bounds.avoid ?? []).filter(
+        (box) => x < box.x + box.width && x + width > box.x,
+      );
+      const clear = (y: number) =>
+        across.every((box) => y >= box.y + box.height || y + height <= box.y);
+      if (clear(wanted)) return wanted;
+      return across
+        .flatMap((box) => [box.y - height, box.y + box.height])
+        .filter((one) => one >= 0 && one <= lowest && clear(one))
+        .sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted) || a - b)[0];
+    };
+    // Right of the pointer, or left where it would overflow the chart there
+    // or cover a box kept clear wherever it went.
+    const sides = right + width > bounds.width ? [left] : [right, left];
+    let [x, y] = [sides[0]!, wanted];
+    for (const side of sides) {
+      const at = clearAt(side);
+      if (at !== undefined) {
+        [x, y] = [side, at];
+        break;
+      }
+    }
     element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
 
   hide() {
     this.element.style.display = "none";
   }
+}
+
+/** The chart's box a tooltip stays in, and the boxes in it it stays off (a base map's credit). */
+export interface TooltipBounds {
+  width: number;
+  height: number;
+  avoid?: readonly Rect[] | undefined;
 }
 
 function write(element: HTMLElement, text: string): void {

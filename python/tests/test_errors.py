@@ -363,6 +363,15 @@ SLOTS: dict[str, tuple[str, Any, dict[str, Any]]] = {
         lambda o: hg.Chart(DATA, projection=o).geopoint("t", "v"),
         {},
     ),
+    "Basemap": (
+        "basemap",
+        lambda o: hg.Chart(DATA, basemap=o).geopoint("t", "v"),
+        {
+            "tiles": "https://{s}.tiles.example/{z}/{x}/{y}.png",
+            "attribution": {"text": "T"},
+            "subdomains": ["a", "b"],
+        },
+    ),
     "Clickable": (
         "clickable[0]",
         lambda o: hg.Chart(DATA, clickable=[o]).line(x="t", y="v", color="s", id="l"),
@@ -555,6 +564,7 @@ LIST_FIELDS: dict[tuple[str, str], list[Any]] = {
     ("AxisOptions", "breaks"): [hg.Break(weekdays=["sat", "sun"])],
     ("LegendOptions", "entries"): [hg.LegendEntry(key="k", label="L")],
     ("Align", "sides"): ["top", "bottom"],
+    ("Basemap", "subdomains"): ["a", "b"],
 }
 
 

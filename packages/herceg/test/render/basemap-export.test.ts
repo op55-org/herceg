@@ -13,13 +13,15 @@ import { bar } from "../../src/marks/bar.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
 import { geoshape } from "../../src/marks/geoshape.ts";
 import { markKey } from "../../src/marks/hidden.ts";
+import { chartDescription } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { omissions } from "../../src/render/omissions.ts";
 import { renderToSnapshot } from "../../src/render/snapshot.ts";
-import { renderToSVG, type StaticOptions } from "../../src/render/static.ts";
+import { drawStatic, renderToSVG, type StaticOptions } from "../../src/render/static.ts";
 import type { BasemapSpec, ChartSpec } from "../../src/spec/spec.ts";
+import { contractTest } from "../helpers/contracts.ts";
 import { checkOmissionParity } from "../helpers/omission-parity.ts";
 
 checkOmissionParity();
@@ -97,22 +99,26 @@ afterAll(() => {
 });
 
 describe("static exports of a chart with a basemap", () => {
-  it("draw the marks without tiles and report the base once, before and after drawing", () => {
-    const { output, reports } = renderToSVG(tiled(), { report: true });
-    expect(output).not.toMatch(/<image|tiles\.example|\{z\}/);
-    expect(output.match(/<circle|<path/g)?.length).toBeGreaterThan(0);
-    expect(reports).toEqual([REPORT]);
-    expect(omissions(tiled())).toEqual(REPORT);
-    // Listing items reports the same.
-    const items = renderToSVG(tiled(), { report: "items" });
-    expect(items.reports).toEqual([REPORT]);
-    expect(items.items).toHaveLength(2);
-    // A snapshot to hydrate draws none either, and says so.
-    const snapshot = renderToSnapshot(tiled(), { ...size, idPrefix: "shops" });
-    expect(snapshot.html).not.toMatch(/<image|tiles\.example/);
-    expect(snapshot.omissions).toEqual(REPORT);
-    expect(reached).toEqual([]);
-  });
+  contractTest(
+    "basemap.export",
+    () => {
+      const { output, reports } = renderToSVG(tiled(), { report: true });
+      expect(output).not.toMatch(/<image|tiles\.example|\{z\}/);
+      expect(output.match(/<circle|<path/g)?.length).toBeGreaterThan(0);
+      expect(reports).toEqual([REPORT]);
+      expect(omissions(tiled())).toEqual(REPORT);
+      // Listing items reports the same.
+      const items = renderToSVG(tiled(), { report: "items" });
+      expect(items.reports).toEqual([REPORT]);
+      expect(items.items).toHaveLength(2);
+      // A snapshot to hydrate draws none either, and says so.
+      const snapshot = renderToSnapshot(tiled(), { ...size, idPrefix: "shops" });
+      expect(snapshot.html).not.toMatch(/<image|tiles\.example/);
+      expect(snapshot.omissions).toEqual(REPORT);
+      expect(reached).toEqual([]);
+    },
+    "draw the marks without tiles and report the base once, before and after drawing",
+  );
 
   it("report the base once per chart, whatever its panels, layers, and rows", () => {
     const report = (options: object) => renderToSVG(options as never, { report: true }).reports;
@@ -161,6 +167,22 @@ describe("static exports of a chart with a basemap", () => {
     expect(texts(renderToSVG({ ...mixed, width: 120, height: 90 }))).toContain(
       "Not drawn: 1 row. Base map omitted.",
     );
+  });
+
+  it("say it where a mounted chart does not: its description says only what did not load", () => {
+    const { model, release } = drawStatic(tiled({ omissionCaption: true }), 480, 320, undefined);
+    release();
+    expect(model.omissionText()).toEqual(["Base map omitted."]);
+    // A mounted chart draws its base: neither says it is omitted.
+    model.liveLayers = {};
+    expect(model.omissionText()).toEqual([]);
+    expect(model.omissionText(true)).toEqual([]);
+    expect(chartDescription(model)).not.toContain("Base map");
+    // Its tiles did not load: the description says so, once; the caption, drawn, does not.
+    model.liveLayers = { basemap: "Base map did not load." };
+    expect(model.omissionText()).toEqual(["Base map did not load."]);
+    expect(model.omissionText(true)).toEqual([]);
+    expect(chartDescription(model).match(/Base map did not load\./g)).toHaveLength(1);
   });
 
   it("are PDFs whose pages each report their own chart, in order", () => {

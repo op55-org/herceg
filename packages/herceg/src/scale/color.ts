@@ -213,7 +213,7 @@ export function colorChannels(color: string): [number, number, number, number] |
 }
 
 /** WCAG relative luminance of an sRGB color with channels from 0 to 255. */
-function luminance([r, g, b]: [number, number, number]): number {
+export function luminance([r, g, b]: [number, number, number]): number {
   const linear = (c: number) => {
     const v = c / 255;
     return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;

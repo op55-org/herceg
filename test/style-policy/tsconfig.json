@@ -12,6 +12,7 @@
       "herceg/grid/memory": ["../../packages/herceg/src/grid-memory.ts"],
       "herceg/grid/pivot": ["../../packages/herceg/src/grid-pivot.ts"],
       "herceg/grid/remote": ["../../packages/herceg/src/grid-remote.ts"],
+      "herceg/image": ["../../packages/herceg/src/image.ts"],
       "herceg/internal": ["../../packages/herceg/src/internal.ts"],
       "herceg/pivot": ["../../packages/herceg/src/pivot.ts"],
       "herceg/web": ["../../packages/herceg/src/web.ts"],

@@ -1,4 +1,5 @@
 import {
+  type ChartError,
   type ChartEvents,
   type ChartSelection,
   custom,
@@ -350,6 +351,46 @@ describe("<Chart>", () => {
     // The point, ringed in the background color.
     expect(host.querySelectorAll('svg g[clip-path] g[stroke-width="1"] circle')).toHaveLength(1);
   });
+
+  contractTest(
+    "basemap.svelte",
+    async () => {
+      const errors: string[] = [];
+      const onerror = (error: ChartError) => errors.push(error.path!);
+      // Nothing answers on port 1, so the base's place says so.
+      const basemap = {
+        tiles: "http://127.0.0.1:1/{z}/{x}/{y}.png",
+        attribution: { text: "Test tiles" },
+      };
+      const props = $state({
+        regions: table({
+          name: ["Ada"],
+          gdp: [1],
+          shape: geometry({
+            coordinates: Float64Array.from([0, 0, 10, 0, 10, 10, 0, 10]),
+            ringOffsets: Int32Array.from([0, 4]),
+            polygonOffsets: Int32Array.from([0, 1]),
+            geometryOffsets: Int32Array.from([0, 1]),
+          }),
+        }),
+        places: table({ lon: [5], lat: [5] }),
+        options: { basemap, onerror } as Record<string, unknown>,
+      });
+      render(Maps, props);
+      const notice = () =>
+        [...host.querySelectorAll("div")].some(
+          (div) => div.textContent === "Base map did not load.",
+        );
+      await expect.poll(notice).toBe(true);
+      expect(errors).toEqual(["basemap.tiles"]);
+      props.options = { onerror };
+      flushSync();
+      await frame();
+      expect(notice()).toBe(false);
+      expect(errors).toEqual(["basemap.tiles"]);
+    },
+    "adds a street map under a map, and removes it",
+  );
 
   it("draws contours of a matrix and 2D histograms from their components", () => {
     const field = fromMatrix(

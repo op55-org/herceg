@@ -33,15 +33,18 @@ import {
 } from "../geo/project.ts";
 import { zoomedTransform } from "../geo/shapes.ts";
 import type { MapBase } from "../geo/tiles.ts";
+import { LazyUnderlay } from "../geo/underlay.ts";
 import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import type { InteractionConfig } from "../model/model.ts";
+import { colorChannels, isLightColor, luminance } from "../scale/color.ts";
 import { LinearScale } from "../scale/scale.ts";
-import type { Rect } from "../scene/scene.ts";
+import { plotCuts, type Rect } from "../scene/scene.ts";
+import type { MountedUnderlay, TileKit, UnderlayHost } from "../scene/underlay.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { ChartSpec, ProjectionSpec } from "../spec/spec.ts";
-import type { PaintReader, Theme } from "../theme.ts";
+import { type PaintReader, surface, type Theme } from "../theme.ts";
 import {
   drawnHidden,
   hiddenWhole,
@@ -300,6 +303,7 @@ export class GeoMap implements LayoutMark {
     const source = this.basemap;
     const basemap: MapBase | undefined = source && {
       source,
+      underlay: mountTiles,
       k: transform.k,
       x0: transform.x0,
       y0: transform.y0,
@@ -403,6 +407,34 @@ export class GeoMap implements LayoutMark {
     };
   }
 }
+
+/** The geo-owned loading state of one mounted chart. */
+const mountTiles = (host: UnderlayHost): MountedUnderlay => new LazyUnderlay(host, loadTiles);
+
+const TILE_KIT: TileKit = { ChartError, plotCuts, surface, colorChannels, isLightColor, luminance };
+
+/**
+ * The tile layer, which only a mounted chart loads, the first time it
+ * draws a map with a street map: static output and charts without one
+ * never fetch it. One function, so that a chart knows it from scene to
+ * scene; where it does not load, the chart tells so and draws on.
+ */
+const loadTiles = () =>
+  import("../dom/tile-layer.ts").then(
+    ({ TileLayer }) => ({ underlay: (host: UnderlayHost) => new TileLayer(host, TILE_KIT) }),
+    (error: unknown) => {
+      throw new ChartError(
+        {
+          code: "load-failed",
+          phase: "load",
+          path: "basemap",
+          message:
+            "chart basemap: the street map's code did not load; check the network and the page's script-src policy (the map's marks are drawn without it)",
+        },
+        error,
+      );
+    },
+  );
 
 /**
  * The transform showing `view` (plane ranges) in `room`: the scale at which

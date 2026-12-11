@@ -37,12 +37,23 @@ await esbuild.build({
   globalName: "hercegPython",
   outfile: join(out, "herceg.js"),
 });
-// Embedded engines: a classic script defining `hercegStatic`.
+// Embedded engines: a classic script defining `hercegStatic`. Its street-map
+// tile layer is a stub, as static output draws no tiles and fetches nothing;
+// the browser bundles above and below include the real one.
+const noTiles = {
+  name: "no-tiles",
+  setup(build) {
+    build.onResolve({ filter: /\/dom\/tile-layer\.ts$/ }, () => ({
+      path: join(here, "no-tiles.ts"),
+    }));
+  },
+};
 await esbuild.build({
   ...common,
   entryPoints: [join(here, "static.ts")],
   format: "iife",
   platform: "neutral",
+  plugins: [noTiles],
   outfile: join(out, "herceg-static.js"),
 });
 // Notebook widgets and Streamlit components: ES modules, as anywidget and

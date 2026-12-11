@@ -48,6 +48,8 @@ const ENTRY_PACKAGES: Record<string, string> = {
   "herceg-heatmap": "herceg",
   "herceg-contour": "herceg",
   "herceg-segment": "herceg",
+  "herceg-geo": "herceg",
+  "herceg-geo-tiles": "herceg",
   "herceg-react-line": "@herceg/react",
   "herceg-react-line-hydrated": "@herceg/react",
   "herceg-react-grid": "@herceg/react",

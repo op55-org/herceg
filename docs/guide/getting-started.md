@@ -282,9 +282,9 @@ its styles:
 - Its scripts load from where the page serves them: `script-src 'self'`,
   or a nonce on the page's script tag.
 
-`img-src` needs `data:` for heatmaps drawn as images in SVG charts and
+`img-src` needs `data:` for heatmaps drawn as images in SVG charts,
 `blob:` for PNG, JPEG, and WebP exports, which draw the chart as an image
-on a canvas. Supplied fonts are registered from their bytes, which
+on a canvas, and a [street map](maps.md#street-maps)'s tile server. Supplied fonts are registered from their bytes, which
 `font-src` does not restrict.
 
 Three outputs written as markup still carry styles, which such a page

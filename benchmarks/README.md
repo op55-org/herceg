@@ -637,6 +637,9 @@ could load for some chart, not what its own chart downloads.
 - `herceg-bar`, `herceg-area`, `herceg-scatter`, `herceg-heatmap`,
   `herceg-contour`, and `herceg-segment` (an arrow from each point to the
   next) chart the same data with other marks, to track what each adds. Only the line entries have counterparts among the other libraries.
+- `herceg-geo` draws the data as points on a map, and `herceg-geo-tiles`
+  the same over a street map (`basemap`); its tile layer is an optional
+  chunk the chart loads once mounted.
 - `herceg-pdf` is one line chart as PDF, `herceg-pdf-fonts` the same with
   embedded-font support (font bytes excluded), `herceg-spec-pdf` a portable
   spec with its loader, and `herceg-pdf-document` a two-chart A4 report.

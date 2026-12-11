@@ -1024,6 +1024,22 @@ layers (`omittedLayers()`), which the report, the description, and the
 caption read, and no module a static export loads reaches the network
 (an architecture test).
 
+A mounted chart draws the tiles through an underlay (`scene/underlay.ts`):
+the first scene with a `MapBase` calls its `load`, one function the geo
+family keeps, which imports the tile layer (`dom/tile-layer.ts`) and hands
+it the chart code it uses (`TileKit`), so that the layer's chunk imports
+only types and splits nothing out of other charts' chunks. Each frame the
+layer plans every map panel's tiles within the chart's budget, notes the
+credits' rectangles in the scene (`Scene.reserved`, which tooltips and the
+toolbar keep off), and paints what is loaded after each plot's background:
+on the canvas, or as an SVG group the SVG layer places. `TileCache`
+(`dom/tile-cache.ts`) owns loading: a queue of six, an LRU of images and
+decoded bytes, and per source the rule that stops asking once a first
+view failed whole. Loads start after the frame, so an export drawing a
+pending frame starts none. The layer tells the chart of failures and of
+what the description says (`ChartModel.liveLayers`, which exports set
+aside); the chart drops both when the base goes.
+
 ## 3D charts
 
 `point3d`, `line3d`, and `surface` layers join (as map layers do) into a

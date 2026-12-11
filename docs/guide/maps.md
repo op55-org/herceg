@@ -129,10 +129,11 @@ projected curves, at any zoom.
 
 ## Street maps
 
-The chart's `basemap` names a street map to go under its maps: raster XYZ
-tiles from a tile server, with the credit their licence asks for. The
-maps are then drawn in Web Mercator, the tiles' projection: leave
-`projection` out or make it `"mercator"` (another is refused).
+The chart's `basemap` draws a street map under its maps: raster XYZ tiles
+from a tile server, with the credit their licence asks for. The maps are
+then drawn in Web Mercator, the tiles' projection: leave `projection` out
+or make it `"mercator"` (another is refused). Mounted charts load the
+tiles in the browser; static exports leave them out (below).
 
 ```ts
 createChart(element, {
@@ -142,19 +143,32 @@ createChart(element, {
     maxZoom: 19,
   },
   marks: [geopoint(shops, { longitude: "lon", latitude: "lat", labelField: "shop" })],
+  interaction: { zoom: true },
 });
 ```
 
+```python
+hg.Chart(shops, zoom=True, basemap=hg.Basemap(
+    tiles="https://tiles.example.com/{z}/{x}/{y}{r}.png",
+    attribution={"text": "© Example contributors", "url": "https://tiles.example.com/copyright"},
+    max_zoom=19,
+)).geopoint("lon", "lat", label_field="shop")
+```
+
+A static export of this chart (an SVG, PNG, or PDF, from TypeScript or
+Python) shows the shops without the street map and reports it left out;
+the same chart in a page, a notebook, or Streamlit draws the tiles.
+
 | Setting | Means |
 | --- | --- |
-| `tiles` | The tiles' address: `https://` or `http://`, or a path on the page's own server (`/tiles/{z}/{x}/{y}.png`), with `{z}`, `{x}`, and `{y}` in its path or query. `{s}` (a subdomain, from `subdomains`) may start the host; `{r}` becomes `@2x` on high-density screens for servers with such tiles. |
+| `tiles` | The tiles' address: `https://` or `http://`, or a path on the page's own server (`/tiles/{z}/{x}/{y}.png`; pages without one, such as saved files and notebook outputs, need a full address), with `{z}`, `{x}`, and `{y}` in its path or query. `{s}` (a subdomain, from `subdomains`) may start the host; `{r}` becomes `@2x` on high-density screens for servers with such tiles. |
 | `darkTiles` | The same for dark themes (`tiles` unless given). |
 | `attribution` | Required: `{ text, url? }`, the credit shown with the tiles. |
 | `tileSize` | 256 (default) or 512 pixels. |
 | `minZoom`, `maxZoom` | The tile levels the server has, 0 and 22 unless given (at most 30). |
 | `subdomains` | Names for `{s}`, such as `["a", "b", "c"]`; required with `{s}`. |
 | `referrerPolicy` | The referrer policy of tile requests (the browser's unless given). Some tile servers ask for one: [OpenStreetMap's tile policy](https://operations.osmfoundation.org/policies/tiles/), for instance, needs a referrer. |
-| `crossOrigin` | `"anonymous"` (default), `"use-credentials"`, or `null` for tile servers that do not allow cross-origin reads. |
+| `crossOrigin` | `"anonymous"` (default), `"use-credentials"`, or `null`: no CORS request, for tile servers that send no CORS headers (see below). |
 
 Addresses are checked by their form: `http://` or `https://` followed by a
 non-empty host part without `@`, or a path starting with exactly one `/`.
@@ -173,6 +187,74 @@ A chart without `geoshape` or `geopoint` marks refuses a
 (`projection: { type: "mercator", tiles }`) is refused with a pointer to
 `basemap`. In a spec the option is the same object, in JSON.
 
+Python takes the same settings in snake_case (`hg.Basemap(tiles=...,
+dark_tiles=..., cross_origin=...)`, or a mapping of them) and writes
+`crossOrigin: null` as `cross_origin=False`: `None` leaves an option out
+everywhere in Herceg's Python API, which here means `"anonymous"`.
+
+**Drawing.** Each frame, every map panel shows the tiles of the level
+its zoom and the screen's density call for (`{r}` tiles at a density of
+1.5 or more), between the plot's background and the grid and marks, in
+SVG and on Canvas alike; tiles still loading show the plot's background.
+Panning and zooming draw the tiles already loaded at once and load the
+others, the nearest the middle first, at most 6 at a time; 128 tiles, or
+32 MiB of decoded images, stay loaded for panning back. Dark themes draw
+`darkTiles`. A view needing more than 512 tiles across the chart's panels
+takes a lower level, down to `minZoom`; one needing more even there shows
+none and is reported (`layout-failed` at `basemap`). The chart loads the
+code drawing tiles (about 5 KB compressed) the first time it draws a map
+with a street map; other charts never load it.
+
+**The credit** is HTML over each map's lower left corner, in the theme's
+text on its surface (black on white or white on black where those
+contrast less than 4.5:1). Its link opens the `url` in a new tab, without
+the opener or the referrer, like every link Herceg writes, and Tab
+reaches it; presses on it do not pan the map. Tooltips and the toolbar
+move off it. A plot too small for the credit shows no tiles there, and
+says so once (`layout-failed` at `basemap.attribution`).
+
+**Failures.** The marks draw on the plot's own background whatever the
+tiles do. Tiles that do not load (a server down, a CORS refusal, a page
+policy) are reported once per source, as a `ChartError` with code
+`load-failed` and path `basemap.tiles` (or `basemap.darkTiles`), to
+`onError`, to `chart.on("error")` listeners, and as a `herceg:error`
+event from pages' fragments; the credit's place shows "Base map did not
+load.", and the description says it once. A source none of whose tiles
+has loaded stops requesting once every tile of its first view has failed
+(a view left before its tiles answered does not count), so a blocked
+server is not asked again at every pan; changing the
+`basemap` starts afresh. The code drawing tiles failing to load is
+reported as `load-failed` at `basemap`.
+
+**Tile servers.** A tile server's terms come with its tiles: show the
+credit it asks for (`attribution` is required, and is drawn over every
+map), keep within its usage policy, and prefer your own server or a
+commercial one for heavy use. Tiles are images, requested as the page
+requests images:
+
+- `crossOrigin: "anonymous"` (the default) asks for CORS without
+  credentials, which the server must allow
+  (`Access-Control-Allow-Origin`); a server sending no CORS headers then
+  fails as above. `null` asks without CORS: such tiles draw, in SVG and on
+  Canvas, but leave a Canvas chart's canvas unreadable to the page's
+  scripts (the chart itself never reads its canvas back).
+- `referrerPolicy` is the referrer tiles are requested with. Leave it to
+  the browser for [OpenStreetMap's tiles](https://operations.osmfoundation.org/policies/tiles/),
+  whose policy requires a valid referrer; `"no-referrer"` suits servers
+  that should not learn the page's address. SVG charts show the tiles they
+  loaded through SVG images, for which Safari asks a server answering
+  `Vary: Referer` again, with the page's referrer policy rather than the
+  source's; draw such charts on Canvas (`renderer: "canvas"`) where the
+  source's policy must hold.
+- A page's Content Security Policy must allow the tile server in
+  `img-src` (for example `img-src 'self' https://tile.openstreetmap.org`).
+  The tiles need nothing in `connect-src`, and the credit nothing in
+  `style-src-attr` (it is styled through the CSSOM, which
+  `style-src-attr 'none'` allows); `script-src` must allow the chunk that
+  draws the tiles, served beside the chart's other chunks. A policy that
+  refuses the server reports its violations once per tile requested
+  before the source stops, and the chart reports `load-failed` once.
+
 **Exports.** Static exports (`renderToSVG`, `renderToImage`, `renderToPDF`,
 `chart.toSVG()` and `toPNG()`, specs' and Python's) draw the chart without
 its tiles and fetch nothing. Their reports say so once per chart, whatever
@@ -180,7 +262,9 @@ its panels or rows: `omittedLayers: ["basemap"]` beside the marks'
 omissions (Python `report.omitted_layers == ("basemap",)`); charts without
 a base map report no `omittedLayers`. The description adds "Base map
 omitted.", and with `omissionCaption: true` the caption under the plot
-says it too. Mounted charts draw no tiles yet either.
+says it too. A mounted chart's description and caption do not, as it draws
+the tiles; when it cannot, the `load-failed` error above is the live
+counterpart of `omittedLayers`, and its notice replaces the credit.
 
 ## Zooming, panning, and lassos
 

@@ -11,6 +11,7 @@ import {
   type SvgContext,
   type SvgElement,
 } from "../scene/scene.ts";
+import type { Underlay } from "../scene/underlay.ts";
 
 const NS = "http://www.w3.org/2000/svg";
 
@@ -203,6 +204,8 @@ export class SvgLayer {
       encodeRaster?: SvgContext["encodeRaster"];
       /** Text is drawn without kerning or ligatures (supplied fonts). */
       unkerned?: boolean;
+      /** What a panel draws under its grid and marks (dom/underlay.ts), in SVG. */
+      underlay?: Pick<Underlay, "group"> | undefined;
     },
   ): void {
     const { svg } = this;
@@ -246,6 +249,8 @@ export class SvgLayer {
       const kept = this.#panelNodes(panel.key);
       this.#renderPanel(kept, panel, options.marks, context, scene);
       if (kept.back) previous = keepOrder(svg, kept.back.group, previous);
+      const under = options.underlay?.group(panel, kept.clip.id);
+      if (under) previous = keepOrder(svg, under, previous);
       previous = keepOrder(svg, kept.content, previous);
     }
     for (const [key, nodes] of this.#panels) {

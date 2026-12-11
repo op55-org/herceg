@@ -5,6 +5,7 @@
 // false` leaves every toolbar out; the keys and gestures stay.
 
 import type { ChangeCause } from "../model/model.ts";
+import type { Rect } from "../scene/scene.ts";
 import type { Theme } from "../theme.ts";
 import type { ControlsHost } from "./controls.ts";
 
@@ -96,13 +97,29 @@ export class Toolbar {
     this.#place();
   }
 
-  /** Places the toolbar in the bottom right corner of `room` (a panel's plot) in a chart of `width` by `height`. */
-  place(
-    room: { x: number; y: number; width: number; height: number },
-    width: number,
-    height: number,
-  ) {
-    const corner = `right:${width - room.x - room.width + 6}px;bottom:${height - room.y - room.height + 6}px`;
+  /**
+   * Places the toolbar in the bottom right corner of `room` (a panel's plot)
+   * in a chart of `width` by `height`, above the boxes it would cover of
+   * those `avoid` keeps clear (a base map's credit).
+   */
+  place(room: Rect, width: number, height: number, avoid: readonly Rect[] = []) {
+    const right = width - room.x - room.width + 6;
+    let bottom = height - room.y - room.height + 6;
+    if (avoid.length > 0) {
+      const { offsetWidth: wide, offsetHeight: tall } = this.element;
+      const x = width - right - wide;
+      const across = avoid.filter((box) => x < box.x + box.width && x + wide > box.x);
+      const clear = (y: number) =>
+        across.every((box) => y >= box.y + box.height || y + tall <= box.y);
+      // Up from its corner to the first height in the chart covering none
+      // of the boxes across it; where there is none, it stays in its corner.
+      const corner = height - bottom - tall;
+      const y = [corner, ...across.map((box) => box.y - 2 - tall)]
+        .filter((one) => one <= corner && one >= 0 && clear(one))
+        .sort((a, b) => b - a)[0];
+      if (y !== undefined) bottom = height - y - tall;
+    }
+    const corner = `right:${right}px;bottom:${bottom}px`;
     if (corner === this.#corner) return;
     this.#corner = corner;
     this.#place();

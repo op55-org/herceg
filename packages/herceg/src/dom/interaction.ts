@@ -2353,7 +2353,7 @@ export class Interaction {
     if (tipped) this.#tooltip.hide();
     this.#outline.setAttribute("visibility", "hidden");
     this.#ring.setAttribute("visibility", "hidden");
-    const bounds = { width: scene.width, height: scene.height };
+    const bounds = { width: scene.width, height: scene.height, avoid: scene.reserved };
     for (const [i, line] of lines.entries()) {
       const inspection = drawn[i];
       if (!inspection || inspection.axis === "item") line.setAttribute("visibility", "hidden");

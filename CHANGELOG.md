@@ -29,8 +29,25 @@ release may change.
   projection are refused. Static exports draw no tiles and fetch nothing;
   their reports list `omittedLayers: ["basemap"]` once per chart (Python
   `OmissionReport.omitted_layers`), the description says "Base map
-  omitted.", and so does the caption under `omissionCaption`. Mounted
-  charts draw no tiles yet.
+  omitted.", and so does the caption under `omissionCaption`.
+
+- Mounted charts draw a map's street map in SVG and on Canvas, under the
+  grid and marks, following zoom, pan, theme (`darkTiles`), screen density
+  (`{r}`), and size, with the credit over each map's lower left corner
+  (a keyboard-reachable link that tooltips and the toolbar keep clear of).
+  Tiles load at most 6 at a time, 128 stay loaded (32 MiB), and 512 are
+  placed at most, a level down where a view needs more. Every tile image
+  carries the source's `referrerPolicy` and CORS mode (`crossOrigin: null`
+  asks without CORS). Tiles that fail are reported once per source as
+  `load-failed` at `basemap.tiles` or `basemap.darkTiles` (`onError`,
+  `chart.on("error")`, `herceg:error`), the marks draw on the plot's own
+  background, the credit's place and the description say "Base map did not
+  load.", and a source none of whose first view loaded asks for no more.
+  The tile code loads only for maps with a street map (about 5 KB
+  compressed). Python takes `basemap=hg.Basemap(...)` (or a mapping),
+  writing `crossOrigin: null` as `cross_origin=False`; the Vue chart takes a
+  `basemap` prop. Python's HTML, notebook, widget, and Streamlit output draw
+  the tiles; its static exports leave them out, as before.
 
 - Time axes preserve years below 100 and historic zone offsets, including
   changes within a quarter hour, and keep calendar ticks finite near

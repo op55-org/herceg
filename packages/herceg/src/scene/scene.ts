@@ -1547,8 +1547,8 @@ export interface Panel {
   items?: PanelItems | undefined;
   /**
    * In a map's panel with a street map, the map as drawn (`MapBase`): what
-   * a mounted chart plans the tiles under the panel's marks from. Exports
-   * draw no tiles.
+   * a mounted chart plans and draws the tiles under the panel's marks from
+   * (dom/tile-layer.ts). Exports draw no tiles.
    */
   basemap?: MapBase | undefined;
 }
@@ -1595,6 +1595,12 @@ export interface Scene {
   guides: Guide[];
   /** Points in all mark geometry after level-of-detail reduction. */
   vertices: number;
+  /**
+   * In a mounted chart, the boxes its HTML over the plots takes (street
+   * maps' credits), which tooltips and toolbars keep off: noted as the
+   * frame is drawn (dom/underlay.ts).
+   */
+  reserved?: readonly Rect[] | undefined;
 }
 
 export const LEGEND_SWATCH = 10;

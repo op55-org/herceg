@@ -1,6 +1,8 @@
 import {
   type AxisFormat,
+  type ChartError,
   type ChartEvents,
+  type ChartOptions,
   type ChartSelection,
   type CustomSeries,
   col,
@@ -447,6 +449,38 @@ describe("<Chart>", () => {
     await frame();
     expect(filled()[0]!.getAttribute("d")).not.toBe(before);
   });
+
+  contractTest(
+    "basemap.vue",
+    async () => {
+      const places = table({ lon: [15.97], lat: [45.81] });
+      // Nothing answers on port 1, so the base's place says so.
+      const basemap = ref<ChartOptions["basemap"]>({
+        tiles: "http://127.0.0.1:1/{z}/{x}/{y}.png",
+        attribution: { text: "Test tiles" },
+      });
+      const errors: string[] = [];
+      const failed = (error: ChartError) => errors.push(error.path!);
+      mount(
+        `<Chart :basemap="basemap" @error="failed">
+          <GeoPoint :data="places" longitude="lon" latitude="lat" />
+        </Chart>`,
+        () => ({ places, basemap, failed }),
+      );
+      const notice = () =>
+        [...host.querySelectorAll("div")].some(
+          (div) => div.textContent === "Base map did not load.",
+        );
+      await expect.poll(notice).toBe(true);
+      expect(errors).toEqual(["basemap.tiles"]);
+      basemap.value = undefined;
+      await nextTick();
+      await frame();
+      expect(notice()).toBe(false);
+      expect(errors).toEqual(["basemap.tiles"]);
+    },
+    "adds a street map under a map, and removes it",
+  );
 
   it("renders gauges and funnels from their components", () => {
     const readings = table({ cpu: [12, 73] });

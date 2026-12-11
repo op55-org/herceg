@@ -27,6 +27,8 @@ the pages a web application serves, and ``herceg.flask`` wires it into Flask
 from ._chart import (
     Animation,
     AxisOptions,
+    Basemap,
+    BasemapAttribution,
     Break,
     Camera,
     Chart,
@@ -271,6 +273,8 @@ __all__ = [
     "bar",
     "BarLabels",
     "BarStyle",
+    "Basemap",
+    "BasemapAttribution",
     "Binding",
     "bottom",
     "Box",
