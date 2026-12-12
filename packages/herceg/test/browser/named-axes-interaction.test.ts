@@ -17,6 +17,7 @@ import { panels } from "../../src/model/panels.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { inspectionPayload, viewportPayload, viewportStatePayload } from "../../src/web/events.ts";
+import { contractTest } from "../helpers/contracts.ts";
 import { brushOf } from "../helpers/selections.ts";
 import {
   drag,
@@ -130,27 +131,36 @@ function expectShares(view: ReturnType<typeof valueViews>, shares: readonly [num
 }
 
 describe("reading Novi's chart", () => {
-  it("writes each value in its own axis' format, hovered", async () => {
-    const chart = await mount(novi());
-    pointer(chart, "pointermove", ...within(chart, "", 0.12, 0.5));
-    chart.render();
-    expect(tooltipRows(chart)).toEqual(["Jan", "revenue$48,200", "orders38", "rate2.1%"]);
-  });
+  contractTest(
+    "interaction.tooltip.chart.named-y.engine",
+    async () => {
+      const chart = await mount(novi());
+      pointer(chart, "pointermove", ...within(chart, "", 0.12, 0.5));
+      chart.render();
+      expect(tooltipRows(chart)).toEqual(["Jan", "revenue$48,200", "orders38", "rate2.1%"]);
+    },
+    "writes each value in its own axis' format, hovered",
+  );
 
-  it("writes each value in its own axis' format, read with the keyboard", async () => {
-    const chart = await mount(novi());
-    chart.root.focus();
-    key(chart, "ArrowRight");
-    await frame();
-    const read = [said(chart)];
-    for (const name of ["ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp", "ArrowUp"]) {
-      key(chart, name);
+  contractTest(
+    "interaction.keyboard.chart.named-y.engine",
+    async () => {
+      const chart = await mount(novi());
+      chart.root.focus();
+      key(chart, "ArrowRight");
       await frame();
-      read.push(said(chart));
-    }
-    const text = read.join("\n");
-    for (const value of ["$48,200", ": 38 at Jan", ": 2.1% at Jan"]) expect(text).toContain(value);
-  });
+      const read = [said(chart)];
+      for (const name of ["ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp", "ArrowUp"]) {
+        key(chart, name);
+        await frame();
+        read.push(said(chart));
+      }
+      const text = read.join("\n");
+      for (const value of ["$48,200", ": 38 at Jan", ": 2.1% at Jan"])
+        expect(text).toContain(value);
+    },
+    "writes each value in its own axis' format, read with the keyboard",
+  );
 
   it("names the rate's axis of a tick label clicked there", async () => {
     const chart = await mount(novi());
@@ -252,27 +262,77 @@ describe("crosshair labels on a chart of three value axes", () => {
     expect(texts[0]).not.toContain("%");
     expect(texts.at(-1)).toBe("2%");
   });
+
+  it("label a cursor shown along y with no point under it in the format of the panel's first value axis", async () => {
+    // Panel b's horizontal bars are read along y, so the chart's cursor is
+    // along y; panel a draws only the rate, whose line is hidden.
+    const chart = await mount(
+      {
+        animation: false,
+        tooltip: { axisLabels: true },
+        y: { tooltipFormat: { number: ",.0f", prefix: "$" } },
+        yAxes: [{ name: "rate", place: { side: "right" }, tooltipFormat: { number: ".1%" } }],
+        visibility: { hidden: ['[0,"rate"]'] },
+        panels: panels([{ id: "a" }, { id: "b" }]),
+        marks: [
+          line(months, { x: "month", y: "rate", axis: "rate", panel: "a" }),
+          bar(table({ name: ["p", "q"], n: [1, 2] }), { x: "n", y: "name", panel: "b" }),
+        ],
+      },
+      host(640, 480),
+    );
+    chart.showCursor({ y: 0.025 });
+    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+    await frame();
+    expect(boxes(chart).map((box) => box.textContent)).toEqual(["2.5%"]);
+  });
+
+  it("label a cursor shown along y with no point under it in yRight's format where y draws nothing", async () => {
+    const chart = await mount(
+      {
+        animation: false,
+        tooltip: { axisLabels: true },
+        y: { tooltipFormat: { number: ",.0f", prefix: "$" } },
+        yRight: { tooltipFormat: { number: ".1%" } },
+        visibility: { hidden: ['[0,"rate"]'] },
+        panels: panels([{ id: "a" }, { id: "b" }]),
+        marks: [
+          line(months, { x: "month", y: "rate", axis: "right", panel: "a" }),
+          bar(table({ name: ["p", "q"], n: [1, 2] }), { x: "n", y: "name", panel: "b" }),
+        ],
+      },
+      host(640, 480),
+    );
+    chart.showCursor({ y: 0.025 });
+    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+    await frame();
+    expect(boxes(chart).map((box) => box.textContent)).toEqual(["2.5%"]);
+  });
 });
 
 describe("zooming a chart of three value axes", () => {
-  it("moves every value axis with the wheel, each keeping its own scale", async () => {
-    const chart = await mount(fitted({ interaction: { zoom: "xy" } }));
-    const views = heard(chart, "viewport");
-    wheel(chart, ...within(chart, "", 0.5, 0.5));
-    await frame();
-    const view = valueViews(chart);
-    // Each zooms about the same pixel, keeping the same share of its domain.
-    expect(view.y![1]! - view.y![0]!).toBeLessThan(90);
-    expectShares(view, [view.y![0]! / 100, view.y![1]! / 100]);
-    // Reported as one change, the rate's instance after the built-in ones.
-    expect(views.at(-1)!.scales.map(({ scale }) => scale)).toEqual(["x", "y", "yRight", "rate"]);
-    expect(views.at(-1)!.views[0]!.types).toEqual({
-      x: "linear",
-      y: "linear",
-      yRight: "linear",
-      yAxes: { rate: "linear" },
-    });
-  });
+  contractTest(
+    "interaction.zoom-xy.chart.named-y.engine",
+    async () => {
+      const chart = await mount(fitted({ interaction: { zoom: "xy" } }));
+      const views = heard(chart, "viewport");
+      wheel(chart, ...within(chart, "", 0.5, 0.5));
+      await frame();
+      const view = valueViews(chart);
+      // Each zooms about the same pixel, keeping the same share of its domain.
+      expect(view.y![1]! - view.y![0]!).toBeLessThan(90);
+      expectShares(view, [view.y![0]! / 100, view.y![1]! / 100]);
+      // Reported as one change, the rate's instance after the built-in ones.
+      expect(views.at(-1)!.scales.map(({ scale }) => scale)).toEqual(["x", "y", "yRight", "rate"]);
+      expect(views.at(-1)!.views[0]!.types).toEqual({
+        x: "linear",
+        y: "linear",
+        yRight: "linear",
+        yAxes: { rate: "linear" },
+      });
+    },
+    "moves every value axis with the wheel, each keeping its own scale",
+  );
 
   it("shows the upper half of each value axis, brushed there", async () => {
     const chart = await mount(fitted({ interaction: { brush: "y", zoom: "y" } }));
@@ -314,60 +374,75 @@ describe("zooming a chart of three value axes", () => {
     expect(view.rate![1]).toBeCloseTo(0.1, 3);
   });
 
-  it("zooms a rate two panels share once, reporting its instance once", async () => {
-    const [orders, rate] = novi().yAxes!;
-    const chart = await mount(
-      novi({
-        interaction: { zoom: "xy" },
-        panels: panels([{ id: "a" }, { id: "b" }]),
-        yAxes: [orders!, { ...rate!, scope: "chart" }],
-        marks: [
-          line(months, { x: "month", y: "revenue", panel: "a" }),
-          line(months, { x: "month", y: "rate", axis: "rate", panel: "a" }),
-          line(months, { x: "month", y: "rate", axis: "rate", panel: "b" }),
-        ],
-      }),
-      host(640, 480),
-    );
-    /** The span of `axis` panel a's plot shows. */
-    const span = (axis: string) => {
-      const [top, bottom] = [0, 1].map((fy) => within(chart, "a", 0.5, fy)[1]);
-      return (
-        chart.fromPixel(top!, { panel: "a", axis })! -
-        chart.fromPixel(bottom!, { panel: "a", axis })!
+  contractTest(
+    "interaction.zoom-xy.subplots.named-y.engine",
+    async () => {
+      const chart = await mount(
+        fitted({
+          interaction: { zoom: "xy" },
+          panels: panels([{ id: "a" }, { id: "b" }]),
+          yAxes: [
+            { name: "rate", place: { side: "right" }, ...fixed, domain: [0, 0.04], scope: "chart" },
+          ],
+          marks: [
+            point(thirds, { x: "t", y: "a", panel: "a" }),
+            point(thirds, { x: "t", y: "c", axis: "rate", panel: "a" }),
+            point(thirds, { x: "t", y: "c", axis: "rate", panel: "b" }),
+          ],
+        }),
+        host(640, 480),
       );
-    };
-    const [y0, rate0] = [span("y"), span("rate")];
-    const views = heard(chart, "viewport");
-    wheel(chart, ...within(chart, "a", 0.5, 0.5));
-    await frame();
-    const [a, b] = ["a", "b"].map((panel) => chart.getViewport({ panel }).yAxes!.rate);
-    expect(a).toBeTruthy();
-    expect(b).toEqual(a);
-    // By the factor y zoomed by: once, not once for each panel drawing it.
-    expect(span("rate") / rate0).toBeCloseTo(span("y") / y0, 3);
-    expect(span("y") / y0).toBeLessThan(0.95);
-    expect(views.at(-1)!.scales.filter(({ scale }) => scale === "rate")).toHaveLength(1);
-  });
+      /** The span of `axis` panel a's plot shows. */
+      const span = (axis: string) => {
+        const [top, bottom] = [0, 1].map((fy) => within(chart, "a", 0.5, fy)[1]);
+        return (
+          chart.fromPixel(top!, { panel: "a", axis })! -
+          chart.fromPixel(bottom!, { panel: "a", axis })!
+        );
+      };
+      const views = heard(chart, "viewport");
+      wheel(chart, ...within(chart, "a", 0.5, 0.5));
+      await frame();
+      const view = chart.getViewport({ panel: "a" });
+      const zoomed = (view.y![1]! - view.y![0]!) / 100;
+      expect(zoomed).toBeLessThan(0.95);
+      // x zooms with them, by the same factor.
+      expect((view.x![1]! - view.x![0]!) / 4).toBeCloseTo(zoomed, 3);
+      // The rate by the factor y zoomed by: once, not once for each panel drawing it.
+      expect(span("rate") / 0.04).toBeCloseTo(span("y") / 100, 3);
+      expect(chart.getViewport({ panel: "b" }).yAxes!.rate).toEqual(view.yAxes!.rate);
+      expect(views.at(-1)!.scales.filter(({ scale }) => scale === "rate")).toHaveLength(1);
+    },
+    "zooms x and a rate two panels share once, reporting its instance once",
+  );
 
-  it("zooms and pans every value axis with keys, and Escape takes a drag back", async () => {
-    const chart = await mount(fitted({ interaction: { zoom: "xy" } }));
-    chart.root.focus();
-    key(chart, "+");
-    await frame();
-    const zoomed = valueViews(chart);
-    expect(zoomed.rate![1]! - zoomed.rate![0]!).toBeLessThan(0.04);
-    expectShares(zoomed, [zoomed.y![0]! / 100, zoomed.y![1]! / 100]);
-    const [x, y] = within(chart, "", 0.5, 0.5);
-    pointer(chart, "pointerdown", x, y);
-    pointer(chart, "pointermove", x + 10, y + 40, { buttons: 1 });
-    await frame();
-    expect(valueViews(chart).rate).not.toEqual(zoomed.rate);
-    key(chart, "Escape");
-    await frame();
-    expect(valueViews(chart)).toEqual(zoomed);
-    pointer(chart, "pointerup", x + 10, y + 40);
-  });
+  contractTest(
+    "interaction.pan-xy.chart.named-y.engine",
+    async () => {
+      const chart = await mount(fitted({ interaction: { zoom: "xy" } }));
+      chart.root.focus();
+      key(chart, "+");
+      await frame();
+      const zoomed = valueViews(chart);
+      const zoomedX = chart.getViewport().x!;
+      expect(zoomed.rate![1]! - zoomed.rate![0]!).toBeLessThan(0.04);
+      expectShares(zoomed, [zoomed.y![0]! / 100, zoomed.y![1]! / 100]);
+      const [x, y] = within(chart, "", 0.5, 0.5);
+      pointer(chart, "pointerdown", x, y);
+      pointer(chart, "pointermove", x + 10, y + 40, { buttons: 1 });
+      await frame();
+      // Dragged right and down, it shows lower x and higher values, each value axis by the same share.
+      const panned = valueViews(chart);
+      expect(chart.getViewport().x![0]).toBeLessThan(zoomedX[0]);
+      expect(panned.y![0]).toBeGreaterThan(zoomed.y![0]!);
+      expectShares(panned, [panned.y![0]! / 100, panned.y![1]! / 100]);
+      key(chart, "Escape");
+      await frame();
+      expect(valueViews(chart)).toEqual(zoomed);
+      pointer(chart, "pointerup", x + 10, y + 40);
+    },
+    "zooms and pans every value axis with keys, and Escape takes a drag back",
+  );
 });
 
 describe("setViewport with the value axes of yAxes", () => {
@@ -443,63 +518,71 @@ describe("brushing a chart of three value axes", () => {
     return [0, 1, 2, 3, 4].filter((row) => at(row) === true);
   };
 
-  it("selects the middle half of each value axis' rows, on the primary scale", async () => {
-    const parts = [thirdsOf(), thirdsOf(), thirdsOf()];
-    const stores = parts.map((source) => selectionStore(source));
-    const chart = await mount(
-      fitted({
-        interaction: { brush: "y" },
-        marks: [
-          point(parts[0]!, { x: "t", y: "a" }),
-          point(parts[1]!, { x: "t", y: "b", axis: "right" }),
-          point(parts[2]!, { x: "t", y: "c", axis: "rate" }),
-        ],
-        rowSelection: rowSelection(...stores.map((store) => ({ store, channel: "focus" }))),
-      }),
-    );
-    const selections = heard(chart, "select");
-    drag(chart, [within(chart, "", 0.5, 0.25), within(chart, "", 0.5, 0.75)]);
-    await frame();
-    const brush = brushOf(selections.at(-1)!.selection)!;
-    // Pixels are whole: within a pixel of the plot's quarters.
-    expect(brush.y![0]).toBeCloseTo(25, 0);
-    expect(brush.y![1]).toBeCloseTo(75, 0);
-    expect(brush.yScale).toBeUndefined();
-    // 30, 50, 70 of a; 12, 20, 28 of b; 0.012, 0.02, 0.028 of c.
-    for (const [k, store] of stores.entries())
-      expect(holds(store.condition(["focus"]), parts[k]!), `mark ${k}`).toEqual([1, 2, 3]);
-  });
+  contractTest(
+    "interaction.brush-y.chart.named-y.engine",
+    async () => {
+      const parts = [thirdsOf(), thirdsOf(), thirdsOf()];
+      const stores = parts.map((source) => selectionStore(source));
+      const chart = await mount(
+        fitted({
+          interaction: { brush: "y" },
+          marks: [
+            point(parts[0]!, { x: "t", y: "a" }),
+            point(parts[1]!, { x: "t", y: "b", axis: "right" }),
+            point(parts[2]!, { x: "t", y: "c", axis: "rate" }),
+          ],
+          rowSelection: rowSelection(...stores.map((store) => ({ store, channel: "focus" }))),
+        }),
+      );
+      const selections = heard(chart, "select");
+      drag(chart, [within(chart, "", 0.5, 0.25), within(chart, "", 0.5, 0.75)]);
+      await frame();
+      const brush = brushOf(selections.at(-1)!.selection)!;
+      // Pixels are whole: within a pixel of the plot's quarters.
+      expect(brush.y![0]).toBeCloseTo(25, 0);
+      expect(brush.y![1]).toBeCloseTo(75, 0);
+      expect(brush.yScale).toBeUndefined();
+      // 30, 50, 70 of a; 12, 20, 28 of b; 0.012, 0.02, 0.028 of c.
+      for (const [k, store] of stores.entries())
+        expect(holds(store.condition(["focus"]), parts[k]!), `mark ${k}`).toEqual([1, 2, 3]);
+    },
+    "selects the middle half of each value axis' rows, on the primary scale",
+  );
 
-  it("brushes a subplot of the rate alone in its units, naming it", async () => {
-    const chart = await mount(
-      novi({
-        panels: panels([{ id: "a" }, { id: "b" }]),
-        interaction: { brush: "xy" },
-        marks: [
-          bar(months, { x: "month", y: "revenue", panel: "a" }),
-          line(months, { x: "month", y: "rate", axis: "rate", panel: "b" }),
-        ],
-      }),
-      host(640, 480),
-    );
-    pointer(chart, "pointermove", ...within(chart, "b", 0.1, 0.5));
-    chart.render();
-    expect(tooltipRows(chart)).toEqual(["Jan", "rate2.1%"]);
-    const selections = heard(chart, "select");
-    drag(chart, [within(chart, "b", 0.1, 0.2), within(chart, "b", 0.6, 0.7)]);
-    await frame();
-    const event = selections.at(-1)!;
-    const brush = brushOf(event.selection)!;
-    expect(brush.x).toHaveLength(2);
-    expect(brush.yScale).toBe("rate");
-    expect(Math.max(...brush.y!)).toBeLessThan(0.04);
-    expect(event.owner.scales.map(({ scale }) => scale)).toEqual(["x", "rate"]);
-    // Set again as it was reported, it selects the same; on a panel not drawing the rate, it is refused.
-    chart.select(null);
-    chart.select(brush);
-    expect(brushOf(chart.selection)).toEqual(brush);
-    expect(() => chart.select({ ...brush, panel: "a" })).toThrow(/yAxes "rate"/);
-  });
+  contractTest(
+    "interaction.brush-xy.subplots.named-y.engine",
+    async () => {
+      const chart = await mount(
+        novi({
+          panels: panels([{ id: "a" }, { id: "b" }]),
+          interaction: { brush: "xy" },
+          marks: [
+            bar(months, { x: "month", y: "revenue", panel: "a" }),
+            line(months, { x: "month", y: "rate", axis: "rate", panel: "b" }),
+          ],
+        }),
+        host(640, 480),
+      );
+      pointer(chart, "pointermove", ...within(chart, "b", 0.1, 0.5));
+      chart.render();
+      expect(tooltipRows(chart)).toEqual(["Jan", "rate2.1%"]);
+      const selections = heard(chart, "select");
+      drag(chart, [within(chart, "b", 0.1, 0.2), within(chart, "b", 0.6, 0.7)]);
+      await frame();
+      const event = selections.at(-1)!;
+      const brush = brushOf(event.selection)!;
+      expect(brush.x).toHaveLength(2);
+      expect(brush.yScale).toBe("rate");
+      expect(Math.max(...brush.y!)).toBeLessThan(0.04);
+      expect(event.owner.scales.map(({ scale }) => scale)).toEqual(["x", "rate"]);
+      // Set again as it was reported, it selects the same; on a panel not drawing the rate, it is refused.
+      chart.select(null);
+      chart.select(brush);
+      expect(brushOf(chart.selection)).toEqual(brush);
+      expect(() => chart.select({ ...brush, panel: "a" })).toThrow(/yAxes "rate"/);
+    },
+    "brushes a subplot of the rate alone in its units, naming it",
+  );
 
   it("selects on the rate where only the rate is drawn, though no panel is named", async () => {
     const chart = await mount(
@@ -518,40 +601,83 @@ describe("brushing a chart of three value axes", () => {
     expect(chart.selectionOwner!.scales.map(({ scale }) => scale)).toEqual(["x", "rate"]);
   });
 
-  it("lassos each value axis' rows where they are drawn, its outline in y's units", async () => {
-    const parts = [thirdsOf(), thirdsOf(), thirdsOf()];
-    const stores = parts.map((source) => selectionStore(source));
+  it("announces a brush on the rate where only the rate is drawn in the rate's format", async () => {
     const chart = await mount(
-      fitted({
-        interaction: { brush: "lasso" },
-        marks: [
-          point(parts[0]!, { x: "t", y: "a" }),
-          point(parts[1]!, { x: "t", y: "b", axis: "right" }),
-          point(parts[2]!, { x: "t", y: "c", axis: "rate" }),
-        ],
-        rowSelection: rowSelection(...stores.map((store) => ({ store, channel: "focus" }))),
+      novi({
+        interaction: { brush: "y" },
+        marks: [line(months, { x: "month", y: "rate", axis: "rate" })],
       }),
     );
-    const selections = heard(chart, "select");
-    const [x0, y0] = within(chart, "", 0.15, 0.2);
-    const [x1, y1] = within(chart, "", 0.85, 0.8);
+    drag(chart, [within(chart, "", 0.5, 0.25), within(chart, "", 0.5, 0.75)]);
+    await frame();
+    expect(brushOf(chart.selection)).toMatchObject({ yScale: "rate" });
+    expect(said(chart)).toMatch(/^Selected y from \d\.\d% to \d\.\d%\./);
+  });
+
+  it("announces a brush on the rate moved in the rate's format where orders is the first value axis", async () => {
+    const chart = await mount(
+      novi({
+        interaction: { brush: { shape: "y", edit: true } },
+        marks: [
+          line(months, { x: "month", y: "orders", axis: "orders" }),
+          line(months, { x: "month", y: "rate", axis: "rate" }),
+        ],
+      }),
+    );
+    chart.select({ kind: "brush", x: null, y: [0.02, 0.025], yScale: "rate", lasso: null });
+    await frame();
+    const [x] = within(chart, "", 0.5, 0.5);
+    const y = chart.toPixel(0.0225, { axis: "rate" })!;
     drag(chart, [
-      [x0, y0],
-      [x1, y0],
-      [x1, y1],
-      [x0, y1],
-      [x0, y0 + 1],
+      [x, y],
+      [x, y + 5],
+      [x, y + 10],
     ]);
     await frame();
-    const ys = brushOf(selections.at(-1)!.selection)!.lasso!.map(([, y]) => y);
-    expect(Math.max(...ys)).toBeCloseTo(80, 0);
-    expect(Math.min(...ys)).toBeCloseTo(20, 0);
-    // The middle three points of each mark: drawn at the same places on their own axes.
-    for (const [k, store] of stores.entries()) {
-      const held = store.get("focus");
-      expect(held?.kind === "rows" && [...held.rows.positions()], `mark ${k}`).toEqual([1, 2, 3]);
-    }
+    const brush = brushOf(chart.selection)!;
+    expect(brush.yScale).toBe("rate");
+    expect(brush.y![1]).toBeLessThan(0.025);
+    expect(said(chart)).toMatch(/^Selected y from \d\.\d% to \d\.\d%\./);
   });
+
+  contractTest(
+    "interaction.lasso.chart.named-y.engine",
+    async () => {
+      const parts = [thirdsOf(), thirdsOf(), thirdsOf()];
+      const stores = parts.map((source) => selectionStore(source));
+      const chart = await mount(
+        fitted({
+          interaction: { brush: "lasso" },
+          marks: [
+            point(parts[0]!, { x: "t", y: "a" }),
+            point(parts[1]!, { x: "t", y: "b", axis: "right" }),
+            point(parts[2]!, { x: "t", y: "c", axis: "rate" }),
+          ],
+          rowSelection: rowSelection(...stores.map((store) => ({ store, channel: "focus" }))),
+        }),
+      );
+      const selections = heard(chart, "select");
+      const [x0, y0] = within(chart, "", 0.15, 0.2);
+      const [x1, y1] = within(chart, "", 0.85, 0.8);
+      drag(chart, [
+        [x0, y0],
+        [x1, y0],
+        [x1, y1],
+        [x0, y1],
+        [x0, y0 + 1],
+      ]);
+      await frame();
+      const ys = brushOf(selections.at(-1)!.selection)!.lasso!.map(([, y]) => y);
+      expect(Math.max(...ys)).toBeCloseTo(80, 0);
+      expect(Math.min(...ys)).toBeCloseTo(20, 0);
+      // The middle three points of each mark: drawn at the same places on their own axes.
+      for (const [k, store] of stores.entries()) {
+        const held = store.get("focus");
+        expect(held?.kind === "rows" && [...held.rows.positions()], `mark ${k}`).toEqual([1, 2, 3]);
+      }
+    },
+    "lassos each value axis' rows where they are drawn, its outline in y's units",
+  );
 });
 
 describe("anchors on a value axis of yAxes", () => {
@@ -663,7 +789,11 @@ describe("the state of a chart of three value axes", () => {
     await frame();
     const inspection = read.at(-1)!.inspection!;
     expect(inspection).toMatchObject({ axis: "y", scale: "due" });
-    expect(inspectionPayload(chart, inspection)).toMatchObject({ axis: "y", time: true });
+    expect(inspectionPayload(chart, inspection)).toMatchObject({
+      axis: "y",
+      time: true,
+      scale: "due",
+    });
   });
 
   it("refuses a name in one panel's view of the viewport option, changing no panel", async () => {

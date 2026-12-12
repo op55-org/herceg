@@ -1899,3 +1899,52 @@ it("reports a zoom of a value axis of yAxes alone, and keeps a brush on it acros
   await expect.poll(() => band(parent)?.getAttribute("d")).toBe(outline);
   expect(next.state.filter(([name]) => name === "selection")).toEqual([]);
 });
+
+it("reports a zoom of a value axis of yAxes holding times as times, and keeps it across runs", async () => {
+  const parent = host();
+  const hour = 3_600_000;
+  const start = 1_700_000_000_000;
+  const chart = (title: string) =>
+    payload(
+      {
+        title,
+        width: 400,
+        height: 200,
+        renderer: "svg",
+        interaction: { zoom: "y" },
+        yAxes: [{ name: "due", place: { side: "right" } }],
+        data: {
+          data: {
+            columns: {
+              x: { type: "number", dtype: "float64", buffer: 0 },
+              due: { type: "time", dtype: "float64", buffer: 1 },
+            },
+          },
+        },
+        marks: [{ type: "line", x: "x", y: "due", data: "data", axis: "due" }],
+      },
+      [new Float64Array([0, 1, 2]), new Float64Array([start, start + hour, start + 2 * hour])],
+      ["viewport"],
+    );
+  const first = run(parent, chart("Before"));
+  press(parent, "wheel", 0.5);
+  // In epoch milliseconds, the axis named as times for Python to read as datetimes.
+  await expect
+    .poll(() => first.state.findLast(([name]) => name === "viewport")?.[1])
+    .toMatchObject({
+      y: null,
+      yAxes: { due: [expect.any(Number), expect.any(Number)] },
+      time: ["due"],
+    });
+  const ticks = () =>
+    [...figure(parent).querySelectorAll("svg text")]
+      .map((text) => text.textContent)
+      .filter((text) => text !== "Before" && text !== "After")
+      .join(" ");
+  const zoomed = ticks();
+  // A run of the same chart keeps the view, reporting nothing new.
+  const next = run(parent, chart("After"));
+  await expect.poll(() => figure(parent).textContent).toContain("After");
+  await expect.poll(ticks).toBe(zoomed);
+  expect(next.state.filter(([name]) => name === "viewport")).toEqual([]);
+});

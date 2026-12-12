@@ -811,26 +811,58 @@ hg.Chart(traffic, y=hg.AxisOptions(title="ms"), y_right=hg.AxisOptions(title="re
 ## More value axes
 
 A third measure in other units takes a value axis of its own: `yAxes`
-declares it by name and side, and marks name it as their `axis`.
+declares it by name and side, and marks name it as their `axis`. Revenue
+in thousands, orders in tens, and a conversion rate under one, each on
+its own axis, zoomed and brushed together, with the rate's view set by
+name:
 
 ```ts
-createChart(element, {
+const chart = createChart(element, {
   marks: [
     bar(months, { x: "month", y: "revenue" }),
     line(months, { x: "month", y: "orders", axis: "right" }),
     line(months, { x: "month", y: "rate", axis: "rate" }),
   ],
-  yAxes: [{ name: "rate", place: { side: "right" } }],
+  y: { title: "Revenue", format: { number: "~s", prefix: "$" } },
+  yRight: { title: "Orders" },
+  yAxes: [
+    { name: "rate", place: { side: "right" }, title: "Conversion", format: { number: ".0%" } },
+  ],
+  tooltip: { axisLabels: true },
+  interaction: { zoom: "xy", brush: "xy", limits: { yAxes: { rate: { extent: [0, 0.05] } } } },
 });
-// Spec: "yAxes": [{ "name": "rate", "place": { "side": "right" } }], and the mark's "axis": "rate"
+chart.on("viewport", ({ views }) => console.log(views[0]?.yAxes?.rate));
+chart.setViewport({ yAxes: { rate: [0.015, 0.035] } });
+// Spec: "yAxes": [{ "name": "rate", "place": { "side": "right" }, ... }], and the mark's "axis": "rate"
 ```
 
 ```python
-chart = hg.Chart(months, y_axes=[hg.NamedYAxis("rate", side="right")])
+chart = hg.Chart(
+    months,
+    y=hg.AxisOptions(title="Revenue", format=hg.Format(number="~s", prefix="$")),
+    y_right=hg.AxisOptions(title="Orders"),
+    y_axes=[
+        hg.NamedYAxis("rate", side="right", title="Conversion", format=hg.Format(number=".0%"))
+    ],
+    tooltip=hg.Tooltip(axis_labels=True),
+    zoom="xy",
+    brush="xy",
+    limits={"y_axes": {"rate": hg.ViewLimits(extent=(0, 0.05))}},
+)
 chart.bar(x="month", y="revenue")
 chart.line(x="month", y="orders", axis="right")
 chart.line(x="month", y="rate", axis="rate")
+widget = chart.widget()
+widget.on_viewport(lambda event: print(event.views[""].y_axes["rate"]))
+widget.set_viewport(y_axes={"rate": (0.015, 0.035)})
 ```
+
+The React, Vue, and Svelte `<Chart>` take `yAxes` as a prop, their marks
+`axis`; their `viewport` and `selection` state carries `yAxes` and
+`yScale` as the engine's does ([Frameworks](frameworks.md)). Express
+functions take `y_axes` with the other chart options, and marks added to
+the chart they return may name its axes; a plot drawn in a panel of
+another chart (`panel=`) is on that chart's axes.
 
 - Each declared axis is a y scale named for it, with the options `y` takes
   (`domain`, `type`, `format`, `title`, `grid`, `room`, `scope`, ...) but
@@ -852,6 +884,9 @@ chart.line(x="month", y="rate", axis="rate")
   axes of a panel asking.
 - A subplot sets its own settings of a declared axis in its `yAxes`, by
   name (Python `hg.Panel(y_axes={"rate": hg.AxisOptions(...)})`).
+- Declared axes measure along y. Marks placed along y (horizontal bars and
+  the others above) keep x as their one value axis and refuse a declared
+  axis as they refuse `axis: "right"`.
 - A chart too narrow for every axis keeps its plot at least 48 px wide,
   with x's end labels in their place, and subplots their cells: declared
   axes give way from the last one, and the chart's description,
@@ -869,6 +904,11 @@ chart.line(x="month", y="rate", axis="rate")
   `limits={"y_axes": {"rate": hg.ViewLimits(...)}}`). Value transitions,
   rules dragged on a declared axis, and anchors (`{ data, scale: "rate" }`)
   use its scale.
+- A reading along y off y names the scale its value is on: the
+  inspection's `scale` is `"yRight"` or the declared axis' name (Python
+  `Inspection.scale`, `"y_right"` or the name). A rule dragged on another
+  value axis than y says which in its `itemMove` event's `axis` (`"right"`
+  or the name; Python `ItemMove.axis`).
 - A brush or lasso reports y in the values of the panel's first value axis
   (y's, else yRight's, else the first declared it draws); where that is a
   declared axis, the brush names it (`yScale`, Python `y_scale`), and a

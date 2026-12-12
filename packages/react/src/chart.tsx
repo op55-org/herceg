@@ -97,7 +97,10 @@ export interface ChartProps
    * afresh in its place; with errorMode "throw", it is thrown.
    */
   initial?: Hydration | undefined;
-  /** The view changed (zoom, pan, reset, sync): x, y, and right y ranges, each null when not zoomed. */
+  /**
+   * The view changed (zoom, pan, reset, sync): x, y, and right y ranges,
+   * and those of `yAxes` by name, each null when not zoomed.
+   */
   onViewport?: ChartListener<"viewport"> | undefined;
   /** The view came near an end of what `interaction.limits` allows, as to load more data. */
   onEdge?: ChartListener<"edge"> | undefined;

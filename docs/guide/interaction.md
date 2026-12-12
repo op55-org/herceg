@@ -66,6 +66,11 @@ unless the chart zooms. Maps and networks take every touch.
 - Zoom, pan, and brushes work on number and time axes, in every panel and
   inset, on the scales of the panel they start in. Charts without axes
   refuse `limits` and `pan`, except on maps' and networks' planes.
+- Along y, a zoom or pan moves every value axis of the panel (y, yRight,
+  and those of [`yAxes`](axes-and-legends.md#more-value-axes)) over the
+  same pixels. A brush reports y in the panel's first value axis' values,
+  and names it in `yScale` (Python `y_scale`) where that is one of
+  `yAxes`.
 
 ## Bindings
 
@@ -219,6 +224,12 @@ createChart(month, { marks: [line(hours, { x: "at", y: "load" })], interaction: 
 - **Panels.** In a chart of several panels, a channel shares the scale
   every panel shares, or `panel`'s. A chart whose panels have scales of
   their own shares no views or selections unless it names a panel.
+- **Value axes.** Along y, a channel shares the panel's first value axis:
+  y, else yRight, else the first of
+  [`yAxes`](axes-and-legends.md#more-value-axes) it draws. A view, cursor,
+  or brush on y or yRight reaches charts whose first value axis is y or
+  yRight. One on one of `yAxes` carries its name and type, and reaches
+  only charts whose first value axis has that name and type.
 - **Showing a cursor from outside.** `chart.showCursor({ x: order.time })`
   shows the cursor where an application says, and `hideCursor()` hides
   it; both reach the chart's cursor channel unless `{ broadcast: false }`.
@@ -718,10 +729,11 @@ it moves, it is drawn at the pointer and the chart reports `itemMove`
 with `phase: "preview"` once a frame; on release, `"commit"`; on Escape
 or a lost pointer, `"cancel"`, and the rule goes back. Its `position` is
 the value in data (`{ y }` for a horizontal rule, `{ x }` for a vertical
-one; epoch ms on time axes), `markId` the rule's `id`; a rule on the
-right axis adds `axis: "right"`, and one in a subplot or facet `panels:
-[id]` (every report of the drag, its cancel too, names the panel it began
-in). A
+one; epoch ms on time axes), `markId` the rule's `id`; a rule on
+another value axis than y adds its `axis` (`"right"`, or a name of
+[`yAxes`](axes-and-legends.md#more-value-axes); Python `ItemMove.axis`),
+and one in a subplot or facet `panels: [id]` (every report of the drag,
+its cancel too, names the panel it began in). A
 press on a dragged rule neither pans nor brushes nor clicks, and touches
 on it move it rather than scroll the page. The drag is its pointer's:
 another finger neither moves nor ends it. A rule that the options take

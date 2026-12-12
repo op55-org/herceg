@@ -1,6 +1,6 @@
 // The examples of the README and docs/guide/frameworks.md, compiled by
 // `npm run typecheck` so the docs stay true.
-import { table, time, viridis } from "herceg";
+import { table, time, type ViewportState, viridis } from "herceg";
 import { useEffect, useMemo, useState } from "react";
 import { Legend } from "../src/guides.tsx";
 import {
@@ -355,5 +355,29 @@ export function Threshold() {
         <Rule id="threshold" y={threshold} drag />
       </Chart>
     </>
+  );
+}
+
+const months = table({
+  month: ["Jan", "Feb", "Mar", "Apr"],
+  revenue: [48_200, 51_900, 47_300, 60_100],
+  orders: [38, 41, 36, 52],
+  rate: [0.021, 0.024, 0.019, 0.031],
+});
+const axes = [{ name: "rate", place: { side: "right" }, format: { number: ".0%" } }] as const;
+
+export function Measures() {
+  const [viewport, setViewport] = useState<ViewportState>();
+  return (
+    <Chart
+      yAxes={axes}
+      interaction={{ zoom: "xy", brush: "xy" }}
+      viewport={viewport}
+      onViewport={(event) => setViewport(event.state)}
+    >
+      <Bar data={months} x="month" y="revenue" />
+      <Line data={months} x="month" y="orders" axis="right" />
+      <Line data={months} x="month" y="rate" axis="rate" />
+    </Chart>
   );
 }

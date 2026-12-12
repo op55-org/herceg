@@ -8,10 +8,11 @@
 // changes through its host.
 
 import type { Table } from "../data/table.ts";
+import type { Formatter } from "../format/format.ts";
 import { namedValue } from "../format/named-value.ts";
 import type { MeasureText } from "../layout/text.ts";
 import type { DrawnRow } from "../marks/drawn.ts";
-import type { AxisFormat, Mark, MarkKey } from "../marks/mark.ts";
+import type { Mark, MarkKey } from "../marks/mark.ts";
 import type { Series, xAt } from "../marks/series.ts";
 import type { scaleOfAxis } from "../marks/value-axis.ts";
 import type { AxisPlan } from "../model/axis.ts";
@@ -2830,9 +2831,18 @@ export class Interaction {
           ? model.inspect(px, plot.y + plot.height / 2, "nearest-x", panel.key, snap)
           : model.inspect(plot.x + plot.width / 2, px, "nearest-y", panel.key, snap);
       if (inspection) return [inspection];
-      // A cursor shown, with no point under it, crosses the plot alone.
-      const label = named ? value : model.formatsOf(undefined, panel.key)[axis](at);
-      const line: Inspection = { axis, value: at, position: px, label, points: [] };
+      // A cursor shown, with no point under it, crosses the plot alone. Along
+      // y it is on the panel's first value axis, whose format writes it.
+      const on = axis === "y" ? this.#kit.primaryOf(panel) : axis;
+      const label = named ? value : this.#formatIn(panel, on)(at);
+      const line: Inspection = {
+        axis,
+        value: at,
+        position: px,
+        label,
+        points: [],
+        ...(on !== axis && { scale: on }),
+      };
       return bare ? [panel.key ? { ...line, panel: panel.key } : line] : [];
     });
   }
@@ -2861,6 +2871,17 @@ export class Interaction {
     const value = categories ? categories[active.value] : active.value;
     // The missing category's band is shared by no name.
     return value == null ? [] : this.#cursorAt(value, axis, show.snap, others, true);
+  }
+
+  /** How `panel` writes values of `scale`: x's, a value axis', or y's for one it draws nothing along. */
+  #formatIn(panel: DrawnPanel, scale: string): Formatter {
+    const { model } = this.#host;
+    const formats = model.formatsOf(undefined, panel.key);
+    if (scale === "x") return formats.x;
+    return (
+      (scale === "yRight" ? model.yRightFormat(panel.key) : panel.yAxes?.get(scale)?.format) ??
+      formats.y
+    );
   }
 
   /** The axis the chart's data is placed along, which its cursor follows (see `cursorAxis`). */
@@ -3266,7 +3287,10 @@ export class Interaction {
       if (selected === before && press.previewed !== undefined)
         host.preview(null, press.panel, "cancel", "pointer");
       if (!same(selected, before) && selected?.kind === "brush") {
-        const format = host.model.formatsOf(undefined, press.panel.key);
+        // Its y is in the units of the value axis it is on.
+        const { panel } = press;
+        const on = this.#kit.verticalOf(host.owner()) ?? this.#kit.primaryOf(panel);
+        const format = { x: this.#formatIn(panel, "x"), y: this.#formatIn(panel, on) };
         this.#say(describeSelection(selected, format) + (host.rows()?.countBrushed() ?? ""));
       }
     });
@@ -4752,7 +4776,10 @@ function same(a: object | null, b: object | null): boolean {
 }
 
 /** A sentence announcing a selection, with values as the axes label them. */
-function describeSelection(selection: BrushSelection, format: AxisFormat): string {
+function describeSelection(
+  selection: BrushSelection,
+  format: { readonly x: Formatter; readonly y: Formatter },
+): string {
   if (selection.lasso) return "Selected a freehand region.";
   const { x, y } = selection;
   const ranges: string[] = [];

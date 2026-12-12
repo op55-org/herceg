@@ -326,8 +326,8 @@ pageScroll).
 ## Views
 
 Views live in one store keyed by scale instance (`viewKey(scale,
-instance)` in `ChartModel`). Each position scale (x, y, right y) has an
-instance per group of panels sharing it (`ScaleInstance`): `""` for the
+instance)` in `ChartModel`). Each position scale (x, y, right y, and each
+value axis of `yAxes` by name) has an instance per group of panels sharing it (`ScaleInstance`): `""` for the
 one every panel shares, else one named by its panels' keys. A gesture acts
 on the instances of the panel it starts in; every panel drawing them
 follows. Only what has no meaning is refused: ranges on category axes, and
@@ -537,7 +537,13 @@ the view, and the selection, each on one of the chart's scales.
 
 - **Endpoints.** A channel's endpoint is a scale instance (`#endpoint`):
   the named panel's, else the one every panel shares. A chart without one
-  shares and receives no views or selections on that channel. A cursor is
+  shares and receives no views or selections on that channel. Along y it
+  is the panel's first value axis (`primaryOf`: y, else yRight, else the
+  first of `yAxes` the panel draws). A message on y or yRight carries the
+  value alone, and a member applies it where its first value axis is y or
+  yRight; one on one of `yAxes` names it (`yAxis`) with its scale type,
+  and a member applies it only where its own first value axis has that
+  name and type. A cursor is
   a value along an axis, not a view, so without `panel` it goes from the
   hovered panel and shows in every panel.
 - **Delivery** is synchronous within a page: a member hears a broadcast

@@ -391,6 +391,7 @@ describe("a rule with drag", () => {
     expect(event).toMatchObject({ markId: "deploy", phase: "commit", panels: ["b"] });
     expect(event.position!.x).toBeCloseTo(day + 1.5 * 864e5, -5);
     expect(itemMovePayload(chart, event)).toMatchObject({ panel: "b", time: ["x"] });
+    expect(itemMovePayload(chart, event)).not.toHaveProperty("axis");
   });
 
   it("reports a rule on the right axis as there, its time read on that scale", async () => {
@@ -416,7 +417,7 @@ describe("a rule with drag", () => {
     const event = moves.at(-1)!;
     expect(event).toMatchObject({ markId: "due", phase: "commit", axis: "right" });
     expect(event.position!.y).toBeCloseTo(day + 3 * 864e5, -5);
-    expect(itemMovePayload(chart, event).time).toEqual(["y"]);
+    expect(itemMovePayload(chart, event)).toMatchObject({ time: ["y"], axis: "right" });
   });
 
   it("drags a rule on a value axis of yAxes along that scale, reporting the axis it names", async () => {
@@ -442,7 +443,7 @@ describe("a rule with drag", () => {
     const event = moves.at(-1)!;
     expect(event).toMatchObject({ markId: "due", phase: "commit", axis: "due" });
     expect(event.position!.y).toBeCloseTo(day + 3 * 864e5, -5);
-    expect(itemMovePayload(chart, event).time).toEqual(["y"]);
+    expect(itemMovePayload(chart, event)).toMatchObject({ time: ["y"], axis: "due" });
   });
 
   it("shows the pointer it moves along over it", async () => {

@@ -392,6 +392,30 @@ createChart(element, {
 // @ts-expect-error a right axis is shared, independent, or by rows or columns
 createChart(element, { marks: [], facet: facet("region"), yRight: { scope: "undefined" } });
 
+// More value axes
+const months = table({
+  month: ["Jan", "Feb", "Mar", "Apr"],
+  revenue: [48_200, 51_900, 47_300, 60_100],
+  orders: [38, 41, 36, 52],
+  rate: [0.021, 0.024, 0.019, 0.031],
+});
+const measures = createChart(element, {
+  marks: [
+    bar(months, { x: "month", y: "revenue" }),
+    line(months, { x: "month", y: "orders", axis: "right" }),
+    line(months, { x: "month", y: "rate", axis: "rate" }),
+  ],
+  y: { title: "Revenue", format: { number: "~s", prefix: "$" } },
+  yRight: { title: "Orders" },
+  yAxes: [
+    { name: "rate", place: { side: "right" }, title: "Conversion", format: { number: ".0%" } },
+  ],
+  tooltip: { axisLabels: true },
+  interaction: { zoom: "xy", brush: "xy", limits: { yAxes: { rate: { extent: [0, 0.05] } } } },
+});
+measures.on("viewport", ({ views }) => console.log(views[0]?.yAxes?.rate));
+measures.setViewport({ yAxes: { rate: [0.015, 0.035] } });
+
 // Small multiples
 declare const targets: Float64Array;
 const regional = table({ week: timestamps, units: latencies, region: serviceNames });

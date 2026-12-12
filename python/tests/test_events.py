@@ -65,6 +65,15 @@ def test_every_event_of_the_engines_fixture_decodes(case):
         ]
         assert all(isinstance(s, ScaleView) for s in event.scales)
         assert set(event.views) == {view["panel"] for view in payload["views"]}
+        # Views of value axes of y_axes by name, of times as datetimes.
+        for view in payload["views"]:
+            named = event.views[view["panel"]].y_axes
+            assert (named and set(named)) == (view.get("yAxes") and set(view["yAxes"]))
+            for name, shown in (named or {}).items():
+                if shown is not None and name in view["time"]:
+                    assert shown == tuple(
+                        _EPOCH + timedelta(milliseconds=ms) for ms in view["yAxes"][name]
+                    )
 
 
 def _event() -> dict:

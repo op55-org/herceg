@@ -115,7 +115,7 @@ ys}`.
 | `plt.subplots(1, 2, width_ratios=[2, 1])` | `left, right = chart.columns([2, 1])`, then `left.panel("a").line(...)` |
 | `plt.subplot_mosaic([["a", "c"], ["b", "c"]])` | `cells = chart.mosaic([["a", "c"], ["b", "c"]])` |
 | `ax.inset_axes(...)`, `indicate_inset_zoom` | `panel.inset("detail", width=hg.Fraction(0.35), height=hg.Fraction(0.35), indicator=True)` |
-| `ax.twinx()` | `hg.Chart(data, y_right=hg.AxisOptions(...))`, marks with `axis="right"` |
+| `ax.twinx()` | `hg.Chart(data, y_right=hg.AxisOptions(...))`, marks with `axis="right"`; a third axis and more: `y_axes=[hg.NamedYAxis("rate", side="right")]`, marks with `axis="rate"` |
 | `fig.legend(ncol=3, loc="lower center")` | `legend=hg.LegendOptions(columns=3, place=hg.Place(side="bottom", align="center"))` |
 | `fig.colorbar(m, label="°C")` | `guides=[hg.colorbar(title="°C")]` |
 | `HourLocator(interval=6)`, `MultipleLocator(10)` | `hg.AxisOptions(ticks=hg.Ticks(every="6 hours"))`, `hg.Ticks(every=10)` |

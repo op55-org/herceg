@@ -3311,8 +3311,6 @@ export class MountedChart implements Chart, ExportsScene {
   }
 }
 
-/** Two viewports show the same ranges. */
-/** A panel's whole view, with the types of the axes it has. */
 /**
  * Whether a value along y synced charts share, of the value axis `named`
  * names (y or the right y, for none), is one panel `at` takes: on its first

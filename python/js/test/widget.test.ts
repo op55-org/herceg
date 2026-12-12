@@ -1481,6 +1481,53 @@ describe("notebook widget", () => {
     expect(model.messages("applied")).toMatchObject([{ request: 1 }, { request: 2 }]);
   });
 
+  it("makes Python's change of a value axis of yAxes holding times, and reports it as times", async () => {
+    const listener = vi.spyOn(MountedChart.prototype, "on");
+    const base = snapshot({
+      interaction: { zoom: true },
+      yAxes: [{ name: "due", place: { side: "right" } }],
+    });
+    const hour = 3_600_000;
+    const start = 1_700_000_000_000;
+    const spec = {
+      ...base.spec,
+      data: {
+        data: {
+          columns: {
+            t: number(0),
+            v: number(1),
+            host: { type: "category" as const, codes: 2, dictionary: ["a"] },
+            due: { type: "time" as const, dtype: "float64" as const, buffer: 3 },
+          },
+        },
+      },
+      marks: [...base.spec.marks, { type: "line", x: "t", y: "due", data: "data", axis: "due" }],
+    };
+    const buffers = [
+      ...base.buffers,
+      new DataView(new Float64Array([start, start + hour, start + 2 * hour]).buffer),
+    ];
+    const model = new MockModel({ _chart: { ...base, spec, buffers }, _listening: [] });
+    mount(model);
+    const chart = listener.mock.instances[0] as MountedChart;
+    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+    // As Python sends datetimes: in epoch milliseconds.
+    const due: [number, number] = [start + hour / 2, start + (3 * hour) / 2];
+    model.receive({ type: "setViewport", revision: 1, request: 1, viewport: { yAxes: { due } } });
+    await vi.waitFor(() => expect(chart.getViewport().yAxes).toEqual({ due }));
+    expect(model.messages("applied")).toMatchObject([{ request: 1 }]);
+    // Reported back by name, marked as times for Python to read as datetimes.
+    const dueScale = { instance: "", panels: [""], identity: '["due","time",""]' };
+    await vi.waitFor(() =>
+      expect(
+        (model.messages("viewport").at(-1) as ViewsReport | undefined)?.views.axes,
+      ).toMatchObject({
+        scales: expect.arrayContaining([{ ...dueScale, scale: "due", time: true, view: due }]),
+        view: { yAxes: { due }, time: ["due"] },
+      }),
+    );
+  });
+
   it("drops Python's change of view a display had not made yet when the options change", async () => {
     const listener = vi.spyOn(MountedChart.prototype, "on");
     const model = new MockModel({

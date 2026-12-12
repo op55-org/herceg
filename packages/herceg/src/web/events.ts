@@ -290,6 +290,8 @@ export interface InspectionPayload {
   value: number | string | null;
   time: boolean;
   label: string;
+  /** Along y, the scale `value` and `label` are of where it is not y: "yRight", or a name of `yAxes`. */
+  scale?: string;
   panel?: string;
   points: {
     mark: number;
@@ -668,6 +670,8 @@ export interface ItemMovePayload {
   revision: number;
   time: Axis[];
   panel?: string;
+  /** A dragged rule's `axis` where it is on another value axis than y: "right", or a name of `yAxes`. */
+  axis?: string;
 }
 
 export function itemMovePayload(chart: Chart, event: ChartEvents["itemMove"]): ItemMovePayload {
@@ -688,6 +692,7 @@ export function itemMovePayload(chart: Chart, event: ChartEvents["itemMove"]): I
     revision,
     time,
     ...(panel !== undefined && { panel }),
+    ...(event.axis !== undefined && { axis: event.axis }),
   };
 }
 
@@ -901,6 +906,7 @@ export function inspectionPayload(
     value: categories ? label(categories, inspection.value) : finite(inspection.value),
     time: scale?.type === "time",
     label: inspection.label,
+    ...(read !== undefined && { scale: read }),
     ...(inspection.panel !== undefined && { panel: inspection.panel }),
     points: inspection.points.map((point) => ({
       mark: point.mark,

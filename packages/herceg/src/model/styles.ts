@@ -89,10 +89,17 @@ export function chartStyles(theme: Theme, config: ChartConfig, environment: Them
     const ink = (role === "tickLabel" || role === "axisTitle") && inks?.get(axis);
     // A value axis of `yAxes` is set there by its place, and in a panel's own `yAxes` by name.
     const at = config.yAxes?.findIndex(({ name }) => name === axis) ?? -1;
+    // Its own keys alone: a name may be "constructor".
+    const named = own?.yAxes;
     const [chart, path, panelOwn, panelPath]: [Styled, string, Styled, string] =
       at < 0
         ? [config[axis as ScaleName], axis, own?.[axis as ScaleName], axis]
-        : [config.yAxes![at], `yAxes[${at}]`, own?.yAxes?.[axis], `yAxes[${JSON.stringify(axis)}]`];
+        : [
+            config.yAxes![at],
+            `yAxes[${at}]`,
+            named && Object.hasOwn(named, axis) ? named[axis] : undefined,
+            `yAxes[${JSON.stringify(axis)}]`,
+          ];
     return [
       // The series' color was read with the series: its path is never told.
       ...(ink ? [[{ color: ink }, axis] as const] : []),

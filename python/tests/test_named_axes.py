@@ -325,6 +325,48 @@ def test_views_and_limits_of_a_named_axis_are_options_by_name():
         hg.Chart(MONTHS, viewport=hg.Viewport(y_axes={"rate": "high"})).to_spec()
 
 
+def test_express_charts_take_value_axes_with_their_views_and_marks_on_them():
+    import herceg.express as hx
+
+    chart = hx.barplot(
+        MONTHS,
+        x="month",
+        y="revenue",
+        y_axes=[hg.NamedYAxis("rate", side="right", title="Rate")],
+        zoom="xy",
+        brush="xy",
+        viewport=hg.Viewport(y_axes={"rate": (0.02, 0.03)}),
+        selection=hg.BrushSelection(y=(0.022, 0.026), y_scale="rate"),
+        limits={"y_axes": {"rate": hg.ViewLimits(extent=(0, 0.05))}},
+    )
+    chart.line(data=MONTHS, x="month", y="rate", axis="rate")
+    spec, _ = chart.to_spec()
+    assert spec["yAxes"] == [{"name": "rate", "place": {"side": "right"}, "title": "Rate"}]
+    assert spec["viewport"] == {"yAxes": {"rate": [0.02, 0.03]}}
+    assert spec["selection"] == {
+        "kind": "brush",
+        "x": None,
+        "y": [0.022, 0.026],
+        "lasso": None,
+        "yScale": "rate",
+    }
+    assert spec["interaction"]["limits"] == {"yAxes": {"rate": {"extent": [0.0, 0.05]}}}
+    assert [mark.get("axis") for mark in spec["marks"]] == [None, None, "rate"]
+    # A plot drawn in a panel of a chart is on the chart's axes; the panel's
+    # marks may be on any of them.
+    host = hg.Chart(MONTHS, y_axes=[hg.NamedYAxis("rate", side="right")])
+    left, right = host.columns(2)
+    sales = left.panel("sales")
+    right.panel("other")
+    with pytest.raises(hg.ChartError, match="barplot y_axes: sets the whole chart") as refused:
+        hx.barplot(MONTHS, x="month", y="revenue", panel=sales, y_axes=[])
+    assert refused.value.path == "y_axes"
+    hx.barplot(MONTHS, x="month", y="revenue", panel=sales)
+    sales.line(data=MONTHS, x="month", y="rate", axis="rate")
+    marks = host.to_spec()[0]["marks"]
+    assert [(mark["panel"], mark.get("axis")) for mark in marks][-1] == ("sales", "rate")
+
+
 def test_reports_name_views_brushes_pointers_and_labels_of_a_named_axis():
     from herceg import _events as ev
 
@@ -387,6 +429,63 @@ def test_reports_name_views_brushes_pointers_and_labels_of_a_named_axis():
     assert read.target.scale == "rate"
 
 
+def test_moves_and_readings_on_a_named_axis_name_it():
+    from herceg import _events as ev
+
+    pytest.importorskip("anywidget")
+    chart = novi()
+    chart.rule(y=0.025, axis="rate", id="target", drag=True)
+    widget = chart.widget()
+    moves, hovers = [], []
+    widget.on_item_move(moves.append)
+    widget.on_hover(hovers.append)
+    # A rule dragged on the rate says so, as its axis names it; one on y says nothing.
+    move = {
+        "key": '["target",0]',
+        "markId": "target",
+        "position": {"y": 0.027},
+        "phase": "commit",
+        "cause": "pointer",
+        "revision": 1,
+        "time": [],
+        "axis": "rate",
+    }
+    widget._handle_custom_msg({"type": "move", "event": move}, [])
+    widget._handle_custom_msg({"type": "move", "event": {**move, "axis": None}}, [])
+    assert [(m.axis, m.position) for m in moves] == [
+        ("rate", hg.ItemPosition(y=0.027)),
+        (None, hg.ItemPosition(y=0.027)),
+    ]
+    with pytest.raises(ValueError, match="expected an item move"):
+        ev.decode_item_move({**move, "axis": ""})
+    # A reading along y says which scale its value is on, in Python's names.
+    reading = {
+        "axis": "y",
+        "value": 0.021,
+        "time": False,
+        "label": "2.1%",
+        "points": [
+            {
+                "mark": 2,
+                "markId": None,
+                "key": '[2,"rate"]',
+                "label": "rate",
+                "row": 0,
+                "value": 0.021,
+                "text": "2.1%",
+            }
+        ],
+    }
+    for scale in ("rate", "yRight", None):
+        event = {"cause": "pointer", "revision": 1, "pointer": None, "target": None}
+        widget._handle_custom_msg(
+            {"type": "hover", "event": {**event, "inspection": {**reading, "scale": scale}}}, []
+        )
+    assert [hover.inspection.scale for hover in hovers] == ["rate", "y_right", None]
+    with pytest.raises(ValueError, match="scale is a value axis' name"):
+        ev.decode_input_event({**event, "inspection": {**reading, "scale": 3}})
+
+
 def test_a_widget_sets_and_reads_views_of_a_named_axis_by_name():
     pytest.importorskip("anywidget")
     widget = novi().widget()
@@ -415,3 +514,32 @@ def test_a_widget_sets_and_reads_views_of_a_named_axis_by_name():
         'widget.set_viewport y_axes["rate"]: no mark is drawn on it; drop it',
         'y_axes["rate"]',
     )
+
+
+def test_a_view_of_a_named_axis_holding_times_goes_both_ways_as_datetimes():
+    from datetime import datetime, timedelta
+
+    from herceg import _events as ev
+
+    pytest.importorskip("anywidget")
+    start = datetime(2026, 1, 1)
+    rows = {"x": [0, 1, 2], "due": [start + timedelta(hours=h) for h in range(3)]}
+    chart = hg.Chart(rows, y_axes=[hg.NamedYAxis("due", side="right")], zoom="y")
+    chart.line(x="x", y="due", axis="due")
+    widget = chart.widget()
+    sent = []
+    widget.comm.send = lambda data=None, buffers=None, **_: sent.append(data)
+    shown = (start + timedelta(minutes=30), start + timedelta(minutes=90))
+    widget.set_viewport(y_axes={"due": shown})
+    # In epoch milliseconds, the axis named as times.
+    viewport = sent[-1]["content"]["viewport"]
+    assert viewport["time"] == ["due"]
+    assert [ev._time(end, True) for end in viewport["yAxes"]["due"]] == list(shown)
+    # Streamlit's state reads the browser's report of it as datetimes too.
+    pytest.importorskip("streamlit")
+    import herceg.streamlit as hst
+
+    view = {"x": None, "y": None, "yRight": None, "yAxes": viewport["yAxes"], "time": ["due"]}
+    state = hst._state({"viewport": {**view, "panels": {"": view}}})
+    assert state.viewport == hg.Viewport(y_axes={"due": shown})
+    assert state.panel_viewports[""].y_axes == {"due": shown}

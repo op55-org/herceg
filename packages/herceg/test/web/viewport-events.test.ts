@@ -27,7 +27,7 @@ interface Action {
   data?: object;
   events?: ViewportEventPayload[];
   error?: { code: string; path: string; panel?: string; message: string };
-  returns?: { x: Range; y: Range; yRight: Range };
+  returns?: { x: Range; y: Range; yRight: Range; yAxes?: Record<string, Range> };
 }
 
 interface Case {
@@ -42,8 +42,24 @@ const AXES = ["x", "y", "yRight"] as const;
 type Axis = (typeof AXES)[number];
 const CAUSES = ["pointer", "wheel", "keyboard", "api", "sync", "data", "options"];
 const PLACEMENTS = ["chart", "subplots", "facets", "insets"];
-const groupOf = (panel: DrawnPanel, axis: (typeof AXES)[number]) =>
-  axis === "x" ? panel.xGroup : axis === "y" ? panel.yGroup : panel.yRightGroup;
+const isAxis = (scale: string): scale is Axis => (AXES as readonly string[]).includes(scale);
+/** The scales of a case's chart, in the order events list them: x, y, yRight, then its yAxes'. */
+const scalesOf = ({ spec }: Case) => [
+  ...AXES,
+  ...((spec as { yAxes?: { name: string }[] }).yAxes ?? []).map(({ name }) => name),
+];
+/** The instance of `scale` `panel` draws, or undefined where it draws no value axis of that name. */
+const groupOf = (panel: DrawnPanel, scale: string) =>
+  scale === "x"
+    ? panel.xGroup
+    : scale === "y"
+      ? panel.yGroup
+      : scale === "yRight"
+        ? panel.yRightGroup
+        : panel.yAxes?.get(scale)?.group;
+/** Whether `panel` draws `scale` as times. */
+const timeIn = (panel: DrawnPanel, scale: string) =>
+  (isAxis(scale) ? panel[scale] : panel.yAxes?.get(scale)?.scale)?.type === "time";
 const keys = (value: object) => Object.keys(value).sort();
 const isRange = (value: unknown) =>
   value === null ||
@@ -61,10 +77,14 @@ function drawn({ spec }: Case, data: object = fixture.data): readonly DrawnPanel
   return model.panels();
 }
 
-/** A view as setViewport takes it: an x pair, ranges of some axes, or null. */
+/** A view as setViewport takes it: an x pair, ranges of some axes (yAxes' by name), or null. */
 function checkView(view: unknown) {
   if (view === null || Array.isArray(view)) return expect(isRange(view)).toBe(true);
   for (const [axis, range] of Object.entries(view as object)) {
+    if (axis === "yAxes") {
+      for (const named of Object.values(range as object)) expect(isRange(named)).toBe(true);
+      continue;
+    }
     expect(AXES).toContain(axis);
     expect(isRange(range)).toBe(true);
   }
@@ -86,8 +106,9 @@ describe("the viewport events fixture", () => {
 
   for (const testCase of cases)
     it(`${testCase.contract}: ${testCase.name}`, () => {
+      const scales = scalesOf(testCase);
       for (const [axis, scope] of Object.entries(testCase.scopes)) {
-        expect(AXES).toContain(axis);
+        expect(scales).toContain(axis);
         expect(["chart", "panel", "row", "column"]).toContain(scope);
       }
       let panels = drawn(testCase);
@@ -104,8 +125,13 @@ describe("the viewport events fixture", () => {
             keys({ do: 0, returns: 0, ...(action.panel !== undefined && { panel: 0 }) }),
           );
           if (action.panel !== undefined) expect(order).toContain(action.panel);
-          expect(keys(action.returns!)).toEqual(["x", "y", "yRight"]);
-          for (const axis of AXES) expect(isRange(action.returns![axis])).toBe(true);
+          const { yAxes, ...returns } = action.returns!;
+          expect(keys(returns)).toEqual(["x", "y", "yRight"]);
+          for (const axis of AXES) expect(isRange(returns[axis])).toBe(true);
+          for (const [name, range] of Object.entries(yAxes ?? {})) {
+            expect(scales).toContain(name);
+            expect(isRange(range)).toBe(true);
+          }
           continue;
         }
         let before = panels;
@@ -134,7 +160,8 @@ describe("the viewport events fixture", () => {
             keys({ code, path, message, ...(panel !== undefined && { panel }) }),
           );
           expect(["invalid-option", "unknown-reference", "unsupported"]).toContain(code);
-          expect(["panel", ...AXES]).toContain(path);
+          // Or a value axis of yAxes by name, as the view names it: one the chart lacks too.
+          if (!/^yAxes\[".+"\]$/.test(path)) expect(["panel", ...AXES]).toContain(path);
           expect(panel).toBe(action.panel);
           expect(message).toMatch(/^setViewport[^:]*: .+; .+/);
           continue;
@@ -160,8 +187,8 @@ describe("the viewport events fixture", () => {
             expect(panels.map(({ key }) => key)).toContain(event.panel);
             expect(event.panel).toBe(action.panel);
           }
-          checkScales(event.scales, panels, before, named);
-          checkViews(event, panels);
+          checkScales(event.scales, scales, panels, before, named);
+          checkViews(event, scales, panels);
         }
       }
     });
@@ -171,11 +198,11 @@ describe("the viewport events fixture", () => {
  * The panels drawing each instance of a scale, by the name the engine
  * gives it (`DrawnPanel.xGroup` and the others), in reading order.
  */
-function instancesOf(panels: readonly DrawnPanel[], axis: (typeof AXES)[number]) {
+function instancesOf(panels: readonly DrawnPanel[], scale: string) {
   const found = new Map<string, string[]>();
   for (const panel of panels) {
-    if (axis === "yRight" && !panel.yRight) continue;
-    const group = groupOf(panel, axis);
+    const group = groupOf(panel, scale);
+    if ((scale === "yRight" && !panel.yRight) || group === undefined) continue;
     found.set(group, [...(found.get(group) ?? []), panel.key]);
   }
   return found;
@@ -188,18 +215,19 @@ function instancesOf(panels: readonly DrawnPanel[], axis: (typeof AXES)[number])
  */
 function checkScales(
   scales: readonly ScaleViewPayload[],
+  known: readonly string[],
   panels: readonly DrawnPanel[],
   before: readonly DrawnPanel[],
   named: Map<string, string>,
 ) {
   const order = [...new Set([...before, ...panels].map(({ key }) => key))];
   const place = ({ scale, panels: of }: ScaleViewPayload) =>
-    AXES.indexOf(scale as Axis) * order.length + order.indexOf(of[0]!);
+    known.indexOf(scale) * order.length + order.indexOf(of[0]!);
   expect(scales.map(place)).toEqual(scales.map(place).sort((a, b) => a - b));
   for (const entry of scales) {
     expect(keys(entry)).toEqual(["instance", "panels", "scale", "time", "view"]);
-    expect(AXES).toContain(entry.scale);
-    const scale = entry.scale as Axis;
+    expect(known).toContain(entry.scale);
+    const { scale } = entry;
     expect(entry.instance).toMatch(/^\$[a-zA-Z]+$/);
     expect(isRange(entry.view)).toBe(true);
     const same = (members: readonly string[] | undefined) =>
@@ -225,7 +253,7 @@ function checkScales(
     const among = now ? panels : before;
     for (const key of entry.panels) {
       const panel = among.find((drawn) => drawn.key === key)!;
-      expect(panel[scale]?.type === "time").toBe(entry.time);
+      expect(timeIn(panel, scale)).toBe(entry.time);
     }
     // A placeholder of a scale names one of its instances, and another placeholder another.
     const identity = `${entry.scale} ${group}`;
@@ -238,22 +266,36 @@ function checkScales(
   );
 }
 
-/** Every panel of the changed instances still drawn, once, in order, each with its whole view. */
-function checkViews(event: ViewportEventPayload, panels: readonly DrawnPanel[]) {
+/**
+ * Every panel of the changed instances still drawn, once, in order, each
+ * with its whole view: the value axes of yAxes it draws by name, where it
+ * draws any.
+ */
+function checkViews(
+  event: ViewportEventPayload,
+  known: readonly string[],
+  panels: readonly DrawnPanel[],
+) {
   const order = panels.map(({ key }) => key);
   const affected = order.filter((key) => event.scales.some(({ panels: of }) => of.includes(key)));
   expect(event.views.map(({ panel }) => panel)).toEqual(affected);
   for (const view of event.views as PanelViewportPayload[]) {
-    expect(keys(view)).toEqual(["panel", "time", "x", "y", "yRight"]);
     const panel = panels.find(({ key }) => key === view.panel)!;
-    expect(view.time).toEqual(AXES.filter((axis) => panel[axis]?.type === "time"));
-    for (const axis of AXES) {
-      expect(isRange(view[axis])).toBe(true);
-      if (axis === "yRight" && !panel.yRight) expect(view.yRight).toBeNull();
+    const drawsNamed = [...(panel.yAxes?.keys() ?? [])];
+    expect(keys(view)).toEqual(
+      keys({ panel: 0, time: 0, x: 0, y: 0, yRight: 0, ...(drawsNamed.length && { yAxes: 0 }) }),
+    );
+    expect(keys(view.yAxes ?? {})).toEqual([...drawsNamed].sort());
+    expect(view.time).toEqual(known.filter((scale) => timeIn(panel, scale)));
+    for (const scale of known) {
+      const range = isAxis(scale) ? view[scale] : view.yAxes?.[scale];
+      if (!isAxis(scale) && !drawsNamed.includes(scale)) continue;
+      expect(isRange(range)).toBe(true);
+      if (scale === "yRight" && !panel.yRight) expect(view.yRight).toBeNull();
       const changed = event.scales.find(
-        ({ scale, panels: of }) => scale === axis && of.includes(view.panel),
+        ({ scale: of, panels: at }) => of === scale && at.includes(view.panel),
       );
-      if (changed) expect(view[axis]).toEqual(changed.view);
+      if (changed) expect(range).toEqual(changed.view);
     }
   }
 }

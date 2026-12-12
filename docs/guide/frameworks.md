@@ -354,6 +354,32 @@ change as it commits; a brush's previews come as `select` events. In
 React, keep previews out of state that re-renders the page: they arrive
 once a frame while a brush moves.
 
+## Several value axes
+
+`<Chart>` takes [`yAxes`](axes-and-legends.md#more-value-axes) as a prop,
+and a mark names the axis it is on with `axis`. The state props carry
+those axes as the engine does: a viewport's `yAxes` by name, and a brush's
+`yScale`, the value axis its y range is in.
+
+```tsx
+const axes = [{ name: "rate", place: { side: "right" }, format: { number: ".0%" } }] as const;
+
+<Chart
+  yAxes={axes}
+  interaction={{ zoom: "xy", brush: "xy" }}
+  viewport={viewport}
+  onViewport={(event) => setViewport(event.state)}
+>
+  <Bar data={months} x="month" y="revenue" />
+  <Line data={months} x="month" y="orders" axis="right" />
+  <Line data={months} x="month" y="rate" axis="rate" />
+</Chart>
+```
+
+Reordering `yAxes`, or taking an axis away with the marks on it, is one
+update of the chart; an axis taken away while a mark is still on it is
+refused, as in the engine.
+
 ## Live data
 
 Mark components never create an element per data point, and data updates

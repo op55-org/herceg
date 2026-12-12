@@ -42,6 +42,7 @@ import Lines from "./Lines.svelte";
 import Lollipops from "./Lollipops.svelte";
 import Maps from "./Maps.svelte";
 import MarkTips from "./MarkTips.svelte";
+import Measures from "./Measures.svelte";
 import Nodes from "./Nodes.svelte";
 import Parent from "./Parent.svelte";
 import Pies from "./Pies.svelte";
@@ -1108,6 +1109,147 @@ it.each([
   const strokes = host.querySelectorAll('[stroke-dasharray]:not([stroke-dasharray=""])');
   expect(strokes).toHaveLength(expected ? 3 : 0);
   for (const stroke of strokes) expect(stroke.getAttribute("stroke-dasharray")).toBe(expected);
+});
+
+describe("<Chart> with value axes of yAxes", () => {
+  const months = table({
+    month: ["Jan", "Feb", "Mar", "Apr"],
+    revenue: [48_200, 51_900, 47_300, 60_100],
+    orders: [38, 41, 36, 52],
+    rate: [0.021, 0.024, 0.019, 0.031],
+  });
+  const orders = {
+    name: "orders",
+    place: { side: "right" },
+    title: "Orders",
+    tooltipFormat: { number: ",.0f" },
+  } as const;
+  const rate = {
+    name: "rate",
+    place: { side: "right" },
+    title: "Conversion rate",
+    format: { number: ".0%" },
+    tooltipFormat: { number: ".1%" },
+  } as const;
+  /** Where the axis title `text` starts, from the chart's left. */
+  const titleAt = (text: string) =>
+    [...host.querySelectorAll("svg text")]
+      .find((node) => node.textContent === text)!
+      .getBoundingClientRect().left;
+
+  it("draws Novi's chart of three measures, its axes reordered, and one taken away with its mark", async () => {
+    const props = $state({
+      data: months,
+      axes: [orders, rate] as readonly (typeof orders | typeof rate)[],
+      orders: true,
+      chart: null as HercegChart | null,
+    });
+    render(Measures, props);
+    const made = props.chart!;
+    // Charts with yAxes draw their axes with the guide compiler, loaded first.
+    for (let loading = made.loading; loading; loading = made.loading) await loading;
+    const calls: [string[] | undefined, number | undefined][] = [];
+    const update = made.update.bind(made);
+    made.update = (options) => {
+      calls.push([options.yAxes?.map(({ name }) => name), options.marks?.length]);
+      return update(options);
+    };
+    // Both on the right, outward in the order declared; the rate's domain its own.
+    expect(titleAt("Orders")).toBeLessThan(titleAt("Conversion rate"));
+    expect(Object.keys(made.getPanels()[0]!.yAxes!)).toEqual(["orders", "rate"]);
+    const [low, high] = made.getPanels()[0]!.yAxes!.rate!.domain;
+    expect(low).toBeLessThanOrEqual(0.019);
+    expect(high).toBeGreaterThanOrEqual(0.031);
+    expect(high).toBeLessThan(0.05);
+    // Declared the other way round, the rate stands next to the plot.
+    props.axes = [rate, orders];
+    flushSync();
+    made.render();
+    expect(props.chart).toBe(made);
+    expect(titleAt("Conversion rate")).toBeLessThan(titleAt("Orders"));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![0]).toEqual(["rate", "orders"]);
+    // The orders axis and its line go in one update, which the chart takes.
+    props.axes = [rate];
+    props.orders = false;
+    flushSync();
+    made.render();
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual([["rate"], 2]);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(Object.keys(made.getPanels()[0]!.yAxes!)).toEqual(["rate"]);
+    expect(made.getPanels()[0]!.yAxes!.rate!.domain).toEqual([low, high]);
+    const titles = [...host.querySelectorAll("svg text")].map((text) => text.textContent);
+    expect(titles).toContain("Conversion rate");
+    expect(titles).not.toContain("Orders");
+  });
+
+  it("takes views equal to the last as no change, whatever their value axes are named", () => {
+    // A value axis' name is any text, even one a row view has as a method.
+    const props = $state({
+      data: months,
+      axes: [{ name: "markRows", place: { side: "right" } }] as const,
+      revenue: false,
+      orders: false,
+      rateAxis: "markRows",
+      chart: null as HercegChart | null,
+      viewport: { yAxes: { markRows: [0.02, 0.03] } } as ViewportState | undefined,
+    });
+    render(Measures, props);
+    expect(props.chart!.getViewport().yAxes).toEqual({ markRows: [0.02, 0.03] });
+    const updates = spyUpdates(props.chart!);
+    props.viewport = { yAxes: { markRows: [0.02, 0.03] } };
+    flushSync();
+    expect(updates).toHaveLength(0);
+  });
+
+  it("follows views of value axes of yAxes and brushes on one, and sets them, with no loop", async () => {
+    const props = $state({
+      data: months,
+      axes: [orders, rate],
+      revenue: false,
+      chart: null as HercegChart | null,
+      viewport: { yAxes: { rate: [0.02, 0.03] } } as ViewportState | undefined,
+      selection: {
+        kind: "brush",
+        x: null,
+        y: [40, 50],
+        lasso: null,
+        yScale: "orders",
+      } as ChartSelection | null,
+    });
+    render(Measures, props);
+    const chart = props.chart!;
+    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+    // The bound view and brush, each on its value axis by name.
+    expect(chart.getViewport().yAxes).toEqual({ orders: null, rate: [0.02, 0.03] });
+    expect(chart.selection).toMatchObject({ y: [40, 50], yScale: "orders" });
+    const views: ChartEvents["viewport"][] = [];
+    const selections: ChartEvents["select"][] = [];
+    chart.on("viewport", (event) => views.push(event));
+    chart.on("select", (event) => selections.push(event));
+    chart.setViewport({ yAxes: { orders: [30, 45] } });
+    chart.select({ kind: "brush", x: null, y: [36, 41], lasso: null });
+    flushSync();
+    expect(props.viewport).toEqual({
+      x: null,
+      y: null,
+      yRight: null,
+      yAxes: { orders: [30, 45], rate: [0.02, 0.03] },
+    });
+    expect(props.selection).toMatchObject({ y: [36, 41], yScale: "orders" });
+    flushSync();
+    expect(views).toHaveLength(1);
+    expect(selections.map(({ cause }) => cause)).toEqual(["api"]);
+    // The application's own, as options.
+    props.viewport = { yAxes: { rate: [0.025, 0.03] } };
+    props.selection = { kind: "brush", x: null, y: [38, 52], lasso: null, yScale: "orders" };
+    flushSync();
+    expect(chart.getViewport().yAxes).toEqual({ orders: null, rate: [0.025, 0.03] });
+    expect(chart.selection).toMatchObject({ y: [38, 52], yScale: "orders" });
+    expect(views.at(-1)).toMatchObject({ cause: "options" });
+    expect(selections.at(-1)).toMatchObject({ cause: "options" });
+  });
 });
 
 describe("bound state", () => {
