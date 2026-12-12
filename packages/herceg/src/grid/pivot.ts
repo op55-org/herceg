@@ -181,6 +181,7 @@ export type PivotGridModel<S extends Schema = Schema> = Omit<
   | "setGroupSort"
   | "isExpanded"
   | "setExpanded"
+  | "expandedKeys"
   | "expandAll"
   | "collapseAll"
   | "rowAt"

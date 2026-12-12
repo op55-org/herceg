@@ -196,6 +196,145 @@ describe("a list known only roughly", () => {
     expect(model.top).toBe(model.contentHeight - model.viewportHeight);
   });
 
+  it("describes the grid's rows where an expanded group's list is estimated", async () => {
+    // One group of 200,123 records whose windows estimate 100,000 past the furthest read.
+    const rows = 200_123;
+    let read = 0;
+    const source: GridSource = {
+      schema: {
+        source: "t",
+        version: "1",
+        fields: { id: "number", region: "category" },
+        key: "id",
+      },
+      async rows(request) {
+        if (request.parent.length === 0) {
+          const length = request.offset === 0 ? 1 : 0;
+          return {
+            kind: "groups",
+            revision: request.revision,
+            snapshot: "s1",
+            parent: request.parent,
+            offset: request.offset,
+            length,
+            total: 1,
+            columns: {
+              region: { codes: new Int32Array(length), dictionary: ["a"] },
+              n: new Float64Array(length).fill(rows),
+            },
+            rowCounts: new Float64Array(length).fill(rows),
+            childCounts: new Float64Array(length).fill(rows),
+          };
+        }
+        const length = Math.max(0, Math.min(request.limit, rows - request.offset));
+        read = Math.max(read, request.offset + length);
+        const last = request.offset + length >= rows;
+        return {
+          kind: "rows",
+          revision: request.revision,
+          snapshot: "s1",
+          parent: request.parent,
+          offset: request.offset,
+          length,
+          ...(last ? { total: rows } : { total: null, estimate: Math.min(rows, read + 100_000) }),
+          columns: {
+            id: Float64Array.from({ length }, (_, i) => request.offset + i),
+            region: { codes: new Int32Array(length), dictionary: ["a"] },
+          },
+        };
+      },
+    };
+    const { model, grid } = mount(source, {
+      blockSize: 512,
+      columns: [{ field: "region" }, { field: "id" }],
+      query: { group: { by: ["region"], aggregate: [{ op: "count", as: "n" }] } },
+    });
+    await until(() => rowAt(grid, 0)?.textContent?.includes("200,123") === true);
+    const scroller = scrollerOf(grid);
+    expect(scroller.getAttribute("aria-rowcount")).toBe("2");
+    expect(description(grid)).toMatch(/^Rows load as they come into view/);
+    model.setExpanded(["a"], true);
+    await until(() => model.rowCount === 101_025);
+    await frames();
+    expect(scroller.getAttribute("aria-rowcount")).toBe("-1");
+    expect(description(grid)).toMatch(/^About 101,025 rows\. Rows load as they come into view/);
+    // The group's row says its count; its rows, theirs not known.
+    expect(rowAt(grid, 0)!.textContent).toContain("200,123");
+    await until(() => rowAt(grid, 1)?.getAttribute("aria-setsize") === "-1");
+    expect(rowAt(grid, 1)!.getAttribute("aria-posinset")).toBe("1");
+    model.setExpanded(["a"], false);
+    await until(() => model.rowCount === 1);
+    await frames();
+    expect(scroller.getAttribute("aria-rowcount")).toBe("2");
+    expect(description(grid)).toMatch(/^Rows load as they come into view/);
+  });
+
+  it("describes the grid's rows where a group's list is estimated, the groups' length not known", async () => {
+    // 600 groups whose windows say no total before the last, and no estimate; the first
+    // group's rows windows estimate.
+    const groups = 600;
+    const source: GridSource = {
+      schema: {
+        source: "t",
+        version: "1",
+        fields: { id: "number", region: "category" },
+        key: "id",
+      },
+      async rows(request) {
+        const base = {
+          revision: request.revision,
+          snapshot: "s1",
+          parent: request.parent,
+          offset: request.offset,
+        };
+        if (request.parent.length === 0) {
+          const length = Math.max(0, Math.min(request.limit, groups - request.offset));
+          const names = Array.from({ length }, (_, i) => `g${request.offset + i}`);
+          return {
+            ...base,
+            kind: "groups",
+            length,
+            total: request.offset + length >= groups ? groups : null,
+            columns: {
+              region: { codes: Int32Array.from(names, (_, i) => i), dictionary: names },
+              n: new Float64Array(length).fill(10_000),
+            },
+            rowCounts: new Float64Array(length).fill(10_000),
+            childCounts: new Float64Array(length).fill(10_000),
+          };
+        }
+        const length = Math.max(0, Math.min(request.limit, 10_000 - request.offset));
+        return {
+          ...base,
+          kind: "rows",
+          length,
+          total: null,
+          estimate: 3000,
+          columns: {
+            id: Float64Array.from({ length }, (_, i) => request.offset + i),
+            region: { codes: new Int32Array(length), dictionary: [String(request.parent[0])] },
+          },
+        };
+      },
+    };
+    const { model, grid } = mount(source, {
+      blockSize: 128,
+      columns: [{ field: "region" }, { field: "id" }],
+      query: { group: { by: ["region"], aggregate: [{ op: "count", as: "n" }] } },
+    });
+    await until(() => rowAt(grid, 0)?.textContent?.includes("g0") === true);
+    await frames();
+    expect(model.status).toMatchObject({ total: null, estimate: null });
+    expect(scrollerOf(grid).getAttribute("aria-rowcount")).toBe("-1");
+    expect(description(grid)).toMatch(/^Rows load as they come into view/);
+    model.setExpanded(["g0"], true);
+    await until(() => model.estimatedRowCount !== null);
+    await frames();
+    expect(description(grid)).toMatch(
+      new RegExp(`^About ${model.rowCount.toLocaleString("en-US")} rows\\. Rows load`),
+    );
+  });
+
   it("says its estimate in the grid's messages", async () => {
     const { source } = estimating(280_000, 300_000);
     const { grid } = mount(source, {

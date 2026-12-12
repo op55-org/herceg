@@ -971,7 +971,7 @@ conformance fixtures say what a server must answer. A source may send
 numbers' exact digits beside their doubles (64-bit keys, wide decimals),
 which cells, group headers, totals, copy, and exports write through the
 column's format and the page reads beside a row's values; answer an
-estimate of the length while it has no count; and refuse one window with
+estimate of the length while it has no count, for a group's rows too; and refuse one window with
 a sentence the grid shows while its rows are rendered. `refresh()` reads
 a new snapshot without moving the view: expanded groups keep their places
 and lengths until the new snapshot's windows place them. Its remote pivot

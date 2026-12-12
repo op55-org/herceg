@@ -125,8 +125,12 @@ groups](data.md#row-groups) as header rows followed, when expanded, by the
 level below or the group's rows.
 
 - **Expansion** is the set of group ids (key paths) expanded otherwise than
-  by default, so it survives streaming, resets, and collapsed ancestors.
-  Ids of groups gone are forgotten once they outnumber the groups present.
+  by default, so it survives streaming, resets, and collapsed ancestors,
+  and beside it the groups expanded since the grouping, `expandAll`, or
+  `collapseAll`, in the order they were. Ids of groups gone are forgotten
+  once they outnumber the groups present. `expandedKeys` lists those, after
+  `expandAll` following every group not collapsed or expanded again since,
+  in the list's order (a projection with every group expanded).
 - **The display** is parallel arrays (each header's group, depth, row index
   as `Float64Array` prefix counts, and place among siblings), with a rank
   per group and level. A row index finds its header by binary search and a
@@ -448,7 +452,11 @@ and `status.refused` reports refusals only of blocks not away.
 **The tree of lists.** The model holds the answer as sibling lists: the
 query's rows or first-level groups, and under each expanded group its
 list. A list has its total (or, while unknown, the larger of the source's
-estimate and how far it has been read),
+estimate and how far it has been read); an expanded group's list starts
+with its group's `childCounts` as its total, which gives way to its
+windows' estimate (`counted` keeps the count, which bounds the list, which
+a window's total must equal, and which becomes the total once rows are
+read up to it),
 its loaded blocks (128 rows, aligned), and its expanded children with
 prefix sums of the rows they show. A row index finds its list by a binary
 search per level; an unloaded run is one range, with nothing kept per row.
@@ -477,7 +485,9 @@ goes to its column's header and back to its record once a source with
 
 **A refresh** keeps the view. The new revision's root starts as long as
 the old one, and `hold` (`grid/remote-list.ts`) gives it held lists for
-the old tree's expanded groups, at their places and lengths. A held list
+the old tree's expanded groups, at their places and lengths (an estimated
+one keeps its length as an estimate, so placing it does not take its
+group's count until its own windows answer). A held list
 asks for no rows (its rows plan as its holder's block, so the parent's
 window comes first) until a groups window of its parent places it by
 group id (`place`), or, its group not in that window's range, detaches

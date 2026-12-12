@@ -51,6 +51,7 @@ function _list(
     held: false,
     attached: true,
     total,
+    counted: total,
     frontier: 0,
     provisional,
     estimate: null,
@@ -88,8 +89,8 @@ export function attach(
   if (existing) {
     // A group located where a list was held for it is shown there.
     existing.held = false;
-    if (existing.total === null && total !== null) {
-      existing.total = total;
+    if (existing.total === null && existing.counted === null && total !== null) {
+      counted(existing, total);
       recount(existing, blockSize, abort);
     }
     return existing;
@@ -117,6 +118,8 @@ export function hold(old: List, into: List, blockSize: number, abort: (block: Bl
       blockSize,
     );
     held.held = true;
+    // An estimated length stays one until windows of the new snapshot say.
+    if (child.estimate !== null) held.estimate = held.provisional;
     into.children.push(held);
     hold(child, held, blockSize, abort);
   }
@@ -125,8 +128,8 @@ export function hold(old: List, into: List, blockSize: number, abort: (block: Bl
 
 /**
  * Shows a held list where a window of its parent shows its group: at
- * `ordinal`, with `total` rows. Its parent is counted again by the caller,
- * once every list the window places is placed.
+ * `ordinal`, its group's count `total`. Its parent is counted again by the
+ * caller, once every list the window places is placed.
  */
 export function place(
   list: List,
@@ -138,9 +141,33 @@ export function place(
   const parent = list.holder!.list;
   list.holder = { list: parent, ordinal };
   list.held = false;
-  list.total = total;
+  counted(list, total);
   parent.children.sort((a, b) => a.holder!.ordinal - b.holder!.ordinal);
   recount(list, blockSize, abort);
+}
+
+/**
+ * Gives a list its group's count (`childCounts`): its length, unless its
+ * windows estimate it (or those of the list held for it did), which the
+ * count then bounds.
+ */
+function counted(list: List, count: number) {
+  list.counted = count;
+  if (list.estimate === null) list.total = count;
+  filled(list);
+}
+
+/** Read up to its group's count, a list is that long: no row is past it. */
+export function filled(list: List) {
+  if (list.total === null && list.counted !== null && list.frontier >= list.counted) {
+    list.total = list.counted;
+    list.counted = list.estimate = null;
+  }
+}
+
+/** The most rows a list has, as a window or its group's count says; null while neither has. */
+export function bound(list: List): number | null {
+  return list.total ?? list.counted;
 }
 
 /** Stops showing a list and those below it, aborting their requests. */
@@ -255,13 +282,14 @@ export function findGroup(
 /**
  * Rows a list shows itself: its total, or as far as it is read and a
  * block more; before anything is read, as many as it showed before (a new
- * query's or refresh's), else a block.
+ * query's or refresh's), else a block. Never more than its group's count.
  */
 export function count(list: List, size = 0): number {
   if (list.total !== null) return list.total;
   const ahead = list.frontier > 0 || list.provisional === 0 ? size : 0;
   // An estimate stands in for the last query's length, never for rows read or located.
-  return Math.max(list.estimate ?? list.provisional, list.least, list.frontier + ahead);
+  const shown = Math.max(list.estimate ?? list.provisional, list.least, list.frontier + ahead);
+  return Math.min(shown, list.counted ?? shown);
 }
 
 /** Row `ordinal` of `list`'s ref: its id is the list's (a JSON array) and the ordinal after it. */

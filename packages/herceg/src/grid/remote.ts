@@ -104,8 +104,10 @@ import type { RemoteRead } from "./remote-export.ts";
 import {
   at,
   attach,
+  bound,
   count,
   detach,
+  filled,
   findGroup,
   groupFields,
   groupValue,
@@ -221,8 +223,8 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
   #revision: Revision;
   #revisions = 0;
   readonly #abortBlock = this.#abort.bind(this);
-  /** Ids of groups expanded, kept across queries grouped alike. */
-  readonly #expanded = new Set<string>();
+  /** Groups expanded, by id, in the order they were expanded: kept across queries grouped alike. */
+  readonly #expanded = new Map<string, GroupKey>();
   /** Fields each row block holds, and the revision they are of: within one they only grow. */
   #fields: string[] = [];
   #fieldsOf = -1;
@@ -465,6 +467,17 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
   get exactRowCount(): number | null {
     for (const list of this.#revision.lists.values()) if (list.total === null) return null;
     return this.rowCount;
+  }
+
+  /**
+   * The rows the grid shows while a list's length is an estimate (the
+   * query's, or an expanded group's: `RowsWindow.estimate`), about as many
+   * as it has (for assistive technology); else null.
+   */
+  get estimatedRowCount(): number | null {
+    for (const list of this.#revision.lists.values())
+      if (list.total === null && list.estimate !== null) return this.rowCount;
+    return null;
   }
 
   /** What the model last said of a command it refused (a range over rows not loaded, too many groups expanded). */
@@ -819,7 +832,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
       expired: revision.expired !== null,
       release,
       fields: this.#fields,
-      expanded: new Set(this.#expanded),
+      expanded: new Set(this.#expanded.keys()),
       blockSize: this.blockSize,
       layout: this.columnLayout as readonly PlacedColumn[],
       settings: this.settings,
@@ -947,6 +960,14 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
   }
 
   /**
+   * The keys of the groups expanded now, in the order they were expanded:
+   * those not loaded yet, and those a refresh's snapshot lacks, too.
+   */
+  expandedKeys(): GroupKey[] {
+    return Array.from(this.#expanded.values(), (key) => [...key]);
+  }
+
+  /**
    * Shows or hides the groups below, or the rows, of the group with this key
    * path, kept for groups not loaded yet and across queries grouped alike.
    * Past `maxExpanded` groups expanded, refuses, saying so (`message`).
@@ -964,7 +985,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
         );
         return;
       }
-      this.#expanded.add(id);
+      this.#expanded.set(id, Object.freeze([...key]));
       const parent = revision.lists.get(groupId(key.slice(0, -1)));
       if (parent && !parent.leaf) {
         const found = findGroup(parent, id, this.blockSize);
@@ -1908,7 +1929,9 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
         infinities: this.schema.infinities,
       });
       if (!list.leaf) this.#siblings(list, block.index, checked);
-      if (data.total !== null && list.total !== null && data.total !== list.total)
+      // A group's count holds for its list's windows, estimated or not.
+      const most = bound(list);
+      if (data.total !== null && most !== null && data.total !== most)
         throw new GridSourceError("invalid-response", "The answer changed its list's total");
       if (data.total !== null && data.total < list.frontier)
         throw new GridSourceError(
@@ -1916,10 +1939,10 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
           `The answer has a total of ${data.total}, short of the ${list.frontier} rows its list's answers held`,
         );
       // An answer asked before the total was known may come after it.
-      if (data.total === null && list.total !== null && data.offset + data.length > list.total)
+      if (data.total === null && most !== null && data.offset + data.length > most)
         throw new GridSourceError(
           "invalid-response",
-          `The answer holds rows past ${list.total}, its list's total`,
+          `The answer holds rows past ${most}, its list's total`,
         );
       // Only the fields asked for are kept, in arrays of the block's own.
       const own = ownColumns(checked, kinds);
@@ -1940,12 +1963,15 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     }
     if (data.total !== null) {
       list.total = data.total;
-      list.estimate = null;
-    } else if (data.estimate !== undefined && list.total === null) {
-      // Not once the total is known: an answer asked before may come after it.
+      list.counted = list.estimate = null;
+    } else if (data.estimate !== undefined && (list.total === null || list.counted !== null)) {
+      // Not once a window gave the total: an answer asked before may come
+      // after it. A group's count gives way to its windows' estimate.
+      list.total = null;
       list.estimate = data.estimate;
     }
     if (data.length > 0) list.frontier = Math.max(list.frontier, data.offset + data.length);
+    filled(list);
     if (data.length === 0) {
       // Past the end: the list is shorter than shown.
       list.blocks.delete(block.index);
@@ -2163,7 +2189,10 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     if (path.some((_, depth) => !whole(ancestors[depth]?.offset))) return null;
     // Checked through the lists shown before anything changes: a place past
     // a known end, or a group there other than the record's, is not followed.
-    const fits = (at: List | null, ordinal: number) => at?.total == null || ordinal < at.total;
+    const fits = (at: List | null, ordinal: number) => {
+      const most = at && bound(at);
+      return most == null || ordinal < most;
+    };
     let shown: List | null = revision.root;
     let stop = path.length;
     for (let depth = 0; depth < path.length; depth++) {
@@ -2321,8 +2350,10 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
       if (within === null || isPrefix(within, path)) return selected < seen ? "some" : "all";
       // A group within this one was selected: all of it only if it is all there is.
       if (isPrefix(path, within)) {
-        for (let depth = path.length; depth < within.length; depth++)
-          if (this.#revision.lists.get(groupId(within.slice(0, depth)))?.total !== 1) return "some";
+        for (let depth = path.length; depth < within.length; depth++) {
+          const list = this.#revision.lists.get(groupId(within.slice(0, depth)));
+          if (!list || bound(list) !== 1) return "some";
+        }
         return selected >= seen ? "all" : "some";
       }
     }
