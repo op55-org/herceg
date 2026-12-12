@@ -542,6 +542,26 @@ function messagesOf(given: GridMessages | undefined, surface: string): GridMessa
       throw new TypeError(`${surface} messages.${key}: expected text or a function`);
   return Object.freeze({ ...given });
 }
+
+/**
+ * A selection option taking one of two values, `a` by default. Outside the
+ * model's constructor so that no closure made there holds its options (and
+ * through them the rows and groups a model lets go of).
+ */
+function either<T>(
+  selection: GridSelectionOptions | undefined,
+  name: "click" | "groupCheckboxes",
+  a: T,
+  b: T,
+): T {
+  const value = selection?.[name] ?? a;
+  if (value !== a && value !== b)
+    throw new TypeError(
+      `grid selection.${name}: expected ${JSON.stringify(a)} or ${JSON.stringify(b)}; received ${JSON.stringify(value)}`,
+    );
+  return value as T;
+}
+
 /** The focus's row while it is on the totals row, which no ref names. */
 const TOTALS = "totals";
 
@@ -626,17 +646,8 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
     this.locale = options.locale;
     if (!(Number.isFinite(this.rowHeight) && this.rowHeight > 0))
       throw new RangeError(`A grid's rowHeight must be positive, not ${this.rowHeight}`);
-    // Options of the selection taking one of two values.
-    const either = <T>(name: "click" | "groupCheckboxes", a: T, b: T): T => {
-      const value = options.selection?.[name] ?? a;
-      if (value !== a && value !== b)
-        throw new TypeError(
-          `grid selection.${name}: expected ${JSON.stringify(a)} or ${JSON.stringify(b)}; received ${JSON.stringify(value)}`,
-        );
-      return value as T;
-    };
-    this.#clicks = either("click", "only", "toggle");
-    this.groupCheckboxes = either("groupCheckboxes", true, false);
+    this.#clicks = either(options.selection, "click", "only", "toggle");
+    this.groupCheckboxes = either(options.selection, "groupCheckboxes", true, false);
     const timeZone = options.timeZone ?? "local";
     // Refused as the grid is made, whichever formats would read the zone later.
     try {
