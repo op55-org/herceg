@@ -174,7 +174,7 @@ export function checkPivotWindow(
   across.forEach((key, j) => {
     if (!fits(acrossLevel, kinds, key))
       fail(`has a key across ${show(key)}, which keys none of its level`);
-    if (seen.has(key)) fail(`has the key across ${show(key)} twice`);
+    if (seen.has(key)) fail(`has the key across ${show(key)} of "${acrossLevel.field}" twice`);
     seen.add(key);
     // Labels come in the source's order where it has its own; missing last either way.
     const before = j > 0 ? across[j - 1]! : undefined;
@@ -248,7 +248,8 @@ export function checkPivotWindow(
     const id = JSON.stringify(key, (_, value) =>
       typeof value === "number" && !Number.isFinite(value) ? String(value) : value,
     );
-    if (ids.has(id)) fail(`has the row ${id} twice`);
+    if (ids.has(id))
+      fail(`has the row ${id} of ${levels.map(({ field }) => `"${field}"`).join(", ")} twice`);
     ids.add(id);
     rowKeys.push(key);
     if (!Array.isArray(row.cells) || row.cells.length !== keys)

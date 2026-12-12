@@ -783,7 +783,7 @@ describe("a remote grid's totals row", () => {
     expect(grid.status).toMatchObject({ error: null, failed: 0, totals: null });
   });
 
-  it("gives back the rows' failure when a totals failure after it goes with its totals", async () => {
+  it("tells the rows' failure over a totals failure after it, and after its totals go", async () => {
     const { grid, rows, totals } = held();
     await settle();
     grid.scrollTo({ top: grid.rowHeight * 200 });
@@ -794,7 +794,8 @@ describe("a remote grid's totals row", () => {
     expect(failure?.message).toBe("The source said unavailable");
     totals()[0]!.fail("unavailable");
     await settle();
-    expect(grid.status.error).not.toBe(failure);
+    // Rows failed, so the notice is of them, and so is its reason.
+    expect(grid.status).toMatchObject({ error: failure, failed: 1, totals: "failed" });
     grid.update({ totals: null } as never);
     expect(grid.status).toMatchObject({ error: failure, failed: 1, totals: null });
     grid.retry();

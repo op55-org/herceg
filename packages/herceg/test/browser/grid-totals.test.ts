@@ -537,10 +537,10 @@ describe("totals rows of other grids", () => {
     release();
     await settle();
     expect(row.dataset.state).toBe("failed");
-    expect(said(grid)).toBe("Totals could not load: The server is down");
+    expect(said(grid)).toBe("The totals could not load: The server is down");
     const notice = grid.root.querySelector<HTMLElement>(".hg-status")!;
     expect(notice.hidden).toBe(false);
-    expect(notice.textContent).toContain("The totals could not load.");
+    expect(notice.querySelector(".hg-status-text")!.textContent).toBe(said(grid));
     // Trying again from the totals row leaves the focus there.
     grid.focusCell(model.rowCount, "ms");
     await settle();
@@ -552,6 +552,38 @@ describe("totals rows of other grids", () => {
     expect(row.hasAttribute("data-state")).toBe(false);
     expect(notice.hidden).toBe(true);
     expect(model.focus).toMatchObject({ rowIndex: model.rowCount, column: "ms" });
+  });
+
+  it("announce a failure again where its words change, the error the same", async () => {
+    const memory = memorySource(requests(300));
+    const down = new GridSourceError("unavailable", "Offline");
+    let failing = false;
+    const source: GridSource = {
+      schema: memory.schema,
+      rows: async (request, signal) => {
+        if (failing) throw down;
+        return memory.rows(request, signal);
+      },
+      totals: async () => {
+        throw down;
+      },
+    };
+    const model = createRemoteGridModel({
+      source,
+      totals: [{ op: "sum", field: "bytes", as: "bytes" }],
+      columns: COLUMNS as never,
+      blockSize: 64,
+      settleDelay: 0,
+      locale: "en-US",
+    });
+    const grid = createRemoteGrid(hostOf(), { model, ariaLabel: "Requests" });
+    grids.push(grid);
+    await settle();
+    expect(said(grid)).toBe("The totals could not load: Offline");
+    failing = true;
+    model.scrollTo({ top: model.rowHeight * 250 });
+    await settle();
+    expect(said(grid)).toBe("Some rows could not load: Offline");
   });
 
   for (const end of ["refresh", "dispose"] as const)
@@ -690,13 +722,13 @@ describe("totals rows of other grids", () => {
       } else {
         waiting().totals[0]!.settle("unavailable");
         await settle();
-        expect(notice.textContent).toContain("The totals could not load.");
+        expect(notice.textContent).toContain("The totals could not load: ");
         waiting().rows[0]!.settle("snapshot-expired");
       }
       for (const one of waiting().rows) one.settle("unavailable");
       await settle();
       expired();
-      expect(said(grid)).toBe("Rows could not load: The source said snapshot-expired");
+      expect(said(grid)).toBe("The rows changed where they live.");
       expect(totalsRow(grid).dataset.state).toBe("failed");
       // Other totals, then none: none asked of the expired snapshot, and it is still said.
       model.update({ totals: [{ op: "max", field: "ms", as: "ms" }] });

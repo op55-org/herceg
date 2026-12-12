@@ -2162,6 +2162,67 @@ describe("remote grids", () => {
     expect(read.slice(0, 3)).toEqual(["web", "api", "db"]);
   });
 
+  it("read the digits a source sent beside its doubles in renderers, and none in local grids", async () => {
+    const { source } = synthetic(1000);
+    const digits: Pick<GridSource, "rows"> = {
+      async rows(request, signal) {
+        const answer = await source.rows(request, signal);
+        const v = answer.columns.v as Float64Array | undefined;
+        // Digits longer than a double's: 0's are its own.
+        const exact = (x: number) => (x === 0 ? "0" : `${x}.000000000000000001`);
+        return v ? { ...answer, digits: { v: Array.from(v, exact) } } : answer;
+      },
+    };
+    const read: unknown[] = [];
+    const { grid } = remote(
+      { ...source, ...digits },
+      {
+        columns: [{ field: "id" }, { field: "v" }],
+        cells: {
+          v: {
+            fields: ["v", "host"],
+            create: (host: HTMLElement) => ({
+              update(cell: GridCellContext) {
+                read.push([
+                  cell.read("v"),
+                  cell.readDigits("v"),
+                  cell.readDigits("host"),
+                  cell.digits,
+                ]);
+                host.textContent = cell.text;
+              },
+            }),
+          },
+        },
+      },
+    );
+    await until(() => read.length >= 2);
+    expect(read[1]).toEqual([919, "919.000000000000000001", undefined, "919.000000000000000001"]);
+    expect(cellAt(grid, 1, 2).textContent).toBe("919");
+    // A field the renderer does not name is refused, by the reader's name.
+    const local: unknown[] = [];
+    const model = createGridModel({
+      data: rowView(services()),
+      columns: [{ field: "id" }, { field: "service" }],
+    });
+    const reading: GridCellRenderer = {
+      fields: ["latency"],
+      create: () => ({
+        update(cell) {
+          local.push(cell.readDigits("latency"));
+          try {
+            cell.readDigits("id");
+          } catch (error) {
+            local.push((error as Error).message);
+          }
+        },
+      }),
+    };
+    mount(model, { cells: { service: reading } });
+    expect(local[0]).toBeUndefined();
+    expect(local[1]).toMatch(/readDigits\("id"\) reads a field the renderer does not name/);
+  });
+
   it("ask for every grid's renderers' fields where grids share a model", async () => {
     const { source, requests } = synthetic(1000);
     const read: unknown[] = [];

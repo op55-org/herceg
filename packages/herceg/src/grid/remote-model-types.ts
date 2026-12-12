@@ -141,14 +141,16 @@ export interface RemoteGridStatus {
   readonly failed: number;
   /**
    * The source's word that the snapshot expired, until a refresh (`retry`
-   * refreshes), whatever failed after; else the last failure, until
+   * refreshes), whatever failed after; else, while rows show failed, the
+   * rows' last failure; else the last failure (of the totals too), until
    * `retry` or a new query.
    */
   readonly error: Error | null;
   /**
    * The source's latest refusal of a window on its own ("window-refused")
-   * among the rows held, whose message says why; null without one. Its rows
-   * are asked for again as they come back into view, not on `retry`.
+   * among the rows the grid renders (the view and the ten rows mounted on
+   * each side), whose message says why; null once none is. Its rows are
+   * asked for again as they come back after leaving them, not on `retry`.
    */
   readonly refused: Error | null;
   /** Rows of the query (groups of its first level), or null while the source has not said. */

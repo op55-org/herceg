@@ -252,28 +252,34 @@ export class CellMounts implements FrameworkCells {
  * `cell` with the values of its renderer's `fields` kept, read as it is
  * handed over and as content reads them: once its update is superseded (a
  * draw called from code hands the next over in the grid's next frame),
- * `read` gives the last of them, so content
+ * `read` and `readDigits` give the last of them, so content
  * running again on its own meanwhile (state of its own or of the page
  * changed) draws the row it shows and keeps its state. Other reads throw as
  * the grid's do.
  */
 function keepingReads(cell: GridCellContext, fields: readonly string[]): GridCellContext {
-  const kept = new Map<string, unknown>();
-  for (const field of fields) {
-    try {
-      kept.set(field, cell.read(field as never));
-    } catch {
-      // Not readable now: read later, it throws as the grid's read does.
+  const keeping = (reader: (field: string) => unknown) => {
+    const kept = new Map<string, unknown>();
+    for (const field of fields) {
+      try {
+        kept.set(field, reader(field));
+      } catch {
+        // Not readable now: read later, it throws as the grid's read does.
+      }
     }
-  }
-  const read = (field: string) => {
-    if (cell.signal.aborted && kept.has(field)) return kept.get(field);
-    // Live reads follow the row's values: what content last drew is kept.
-    const value = cell.read(field as never);
-    kept.set(field, value);
-    return value;
+    return (field: string) => {
+      if (cell.signal.aborted && kept.has(field)) return kept.get(field);
+      // Live reads follow the row's values: what content last drew is kept.
+      const value = reader(field);
+      kept.set(field, value);
+      return value;
+    };
   };
-  return { ...cell, read: read as GridCellContext["read"] };
+  return {
+    ...cell,
+    read: keeping(cell.read as (field: string) => unknown) as GridCellContext["read"],
+    readDigits: keeping(cell.readDigits) as GridCellContext["readDigits"],
+  };
 }
 
 function same(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {

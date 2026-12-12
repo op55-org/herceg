@@ -27,6 +27,44 @@ release may change.
   `y.grid` is left out or `false`. y's win where both ask, and a panel
   draws one axis' lines.
 
+- A remote grid's `refresh()` keeps the view in grouped grids too: the
+  list stays as long as it was, each expanded group (and each expanded in
+  it) keeps its place and length until a window of the new snapshot
+  places it, and the row at the top stays there, by its record's key
+  where the source's `locate` or a window read for the view finds it,
+  else the row now at its place, until the user moves the view or the
+  focus. A group the new snapshot lacks shows no rows.
+
+- A remote grid's `status.refused` is of refused windows among the rows it
+  renders, and null once none is, so the notice goes as the view moves
+  back among rows read.
+
+- Remote grids read a loaded row's exact digits beside its values:
+  `model.rowDigits(row)(field)`, `cellAt(...).digits`, and
+  `cell.readDigits(field)` in custom cells (React, Vue, and Svelte cells
+  too). Groups windows may give digits of the number fields they group by
+  (not bins): headers write them, keys stay doubles, and sibling groups
+  whose digits share a double are refused naming the field. Pivots' cell
+  digits are read as `digits` too, and their rows or keys across keyed
+  alike are refused naming their fields.
+
+- A remote grid's failure is announced in the notice's sentence:
+  `messages.someRowsFailed` and `totalsFailed` are functions of the
+  source's message ("Some rows could not load: …"), an expired snapshot
+  is announced as "The rows changed where they live.". `status.error` is
+  the rows' failure while rows show failed. The notice's sentences are in
+  a `.hg-status-text` element, and a pivot's note in `.hg-status-note`.
+
+- `selection: { groupCheckboxes: false }` leaves out groups' checkboxes;
+  a group's header then says in its accessible description how many of
+  its rows are selected (`messages.groupSelection`).
+
+- The conformance `labels` step checks a source's text order and equality
+  from rows sorted by the field, its groups with their counts (paged as
+  the whole), and each group's rows, without filters on group keys; a
+  declared UTF-16 order is checked as such, and a read the source refuses
+  fails the step, naming the read.
+
 - Rows with empty value text read by their name alone in SVG tooltips and
   announcements, including map regions without color and values a formatter
   writes as empty text. Live tooltips leave out the empty value column.

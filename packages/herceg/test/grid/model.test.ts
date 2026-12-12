@@ -517,7 +517,7 @@ describe("grid selection", () => {
         columns: [],
         selection: { click: "always" as never },
       }),
-    ).toThrow('grid selection.click: expected "toggle" or "only"; received "always"');
+    ).toThrow('grid selection.click: expected "only" or "toggle"; received "always"');
   });
 
   it("counts what it tells listeners of as its revision", () => {

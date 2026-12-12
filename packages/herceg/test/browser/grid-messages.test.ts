@@ -70,8 +70,6 @@ const TEXTS = [
   "notLoaded",
   "tryAgain",
   "refresh",
-  "someRowsFailed",
-  "totalsFailed",
   "rowsChanged",
   "sourceSelects",
   "selectLoading",
@@ -99,12 +97,13 @@ const TEMPLATES = [
   "interpolated",
   "notUpdating",
   "queryRefused",
-  "rowsCouldNotLoad",
-  "totalsCouldNotLoad",
+  "someRowsFailed",
+  "totalsFailed",
   "estimate",
   "week",
   "tooManyExpanded",
   "selectUnkeyed",
+  "groupSelection",
   "showingKeys",
   "totalsIncludeAll",
 ] as const;
@@ -385,6 +384,22 @@ describe("a local grid's words", () => {
     expect(reached).toContain("tooNarrowToPin");
   });
 
+  it("are the markers of a group's selection where groups show no checkboxes", async () => {
+    const view = rowView(local());
+    const model = createGridModel({
+      data: view,
+      groups: groupRows(view, { by: ["k"], ops: { c: count() } }),
+      selection: { groupCheckboxes: false },
+      messages: MESSAGES,
+      columns: [{ field: "k" }, { field: "n", aggregate: "c" }],
+    } as never) as GridModel;
+    const grid = mount((element) => createGrid(element, { model, ariaLabel: "G" }));
+    await frames();
+    checked(grid.root);
+    expect(reached).toContain("groupSelection");
+    expect(grid.root.querySelector(".hg-check")).toBeNull();
+  });
+
   it("are the markers in an empty grid", async () => {
     const view = rowView(local(), { filter: col("n").gt(100) });
     const model = createGridModel({
@@ -565,8 +580,7 @@ describe("a remote grid's words", () => {
     await until(() => model.status.error !== null || model.status.failed > 0);
     await frames();
     checked(grid.root);
-    for (const key of ["rowsFailed", "someRowsFailed", "tryAgain", "rowsCouldNotLoad"])
-      expect(reached).toContain(key);
+    for (const key of ["rowsFailed", "someRowsFailed", "tryAgain"]) expect(reached).toContain(key);
     model.focusCell(0, "k");
     expect(copySays(model)).toBe("‹copyFailed›");
     failing = false;
@@ -608,7 +622,7 @@ describe("a remote grid's words", () => {
     await until(() => model.status.error !== null);
     await frames();
     checked(grid.root);
-    for (const key of ["totalsFailed", "totalsCouldNotLoad"]) expect(reached).toContain(key);
+    expect(reached).toContain("totalsFailed");
   });
 
   it("are the markers where a window is refused, and in what copy says of it", async () => {

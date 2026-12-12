@@ -3,7 +3,7 @@
 // headings, and copy through the components, and the grid v2 acceptance: a
 // link, a chip, a bar, and an action in one grid, focus and cleanup under
 // scrolling and streaming.
-import { category, count, rowTotals, rowView, sum, table } from "herceg";
+import { category, count, groupRows, rowTotals, rowView, sum, table } from "herceg";
 import {
   barCell,
   chipCell,
@@ -294,6 +294,23 @@ describe("<Grid>", () => {
     flushSync();
     expect(host.querySelector(".herceg-grid")).toBeNull();
     expect(props.grid).toBeNull();
+  });
+
+  it("draws groups without checkboxes as its model's selection asks", async () => {
+    const view = rowView(table({ id: [0, 1, 2], host: category(["web", "api", "web"]) }));
+    const model = createGridModel({
+      data: view,
+      groups: groupRows(view, { by: ["host"], ops: { n: count() } }),
+      selection: { groupCheckboxes: false },
+      columns: [{ field: "host" }, { field: "id" }],
+    });
+    render(Plain, { model, ariaLabel: "Requests" });
+    await frames();
+    expect(host.querySelector(".hg-toggle")).not.toBeNull();
+    expect(host.querySelector(".hg-check")).toBeNull();
+    expect(
+      host.querySelector('.hg-body [aria-rowindex="2"]')!.getAttribute("aria-description"),
+    ).toBe("None of its rows selected");
   });
 
   it("draws totals rows and headings, and copies, as its model says", async () => {

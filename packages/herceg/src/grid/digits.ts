@@ -66,10 +66,13 @@ function mappedDigits(
   };
 }
 
-const cells = new WeakMap<ColumnContent, DigitsWriter>();
+/** What writes values: a column's content, or a field's display. */
+type Writes = Pick<ColumnContent, "format" | "amount" | "written">;
 
-/** What writes digits in `content`'s cells, as it writes their values. */
-export function cellDigits(content: ColumnContent, settings: FormatSettings): DigitsWriter {
+const cells = new WeakMap<Writes, DigitsWriter>();
+
+/** What writes digits in `content`'s cells (or as a display writes values), as it writes their values. */
+export function cellDigits(content: Writes, settings: FormatSettings): DigitsWriter {
   let write = cells.get(content);
   if (!write) {
     write = mappedDigits(content.format, content.amount, content.written, settings.locale);

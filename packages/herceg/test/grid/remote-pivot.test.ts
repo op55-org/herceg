@@ -354,7 +354,7 @@ describe("a source's own text order", () => {
     );
     expect(checkPivotWindow(window(keys), query, schema("source")).meta.across).toEqual(keys);
     expect(() => checkPivotWindow(window(["a", "b", "a"]), query, schema("source"))).toThrow(
-      'the key across "a" twice',
+      'the key across "a" of "customer" twice',
     );
     expect(() => checkPivotWindow(window([null, "a"]), query, schema("source"))).toThrow(
       "out of ascending order",

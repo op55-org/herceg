@@ -136,7 +136,8 @@ describe("a window refused on its own", () => {
     m.scrollTo({ top: 300 * ROW });
     await settle();
     expect(offsets(asked)).toContain(384);
-    expect(m.status.refused?.message).toBe(SENTENCE);
+    // Ahead of the rows rendered, it is not the grid's refusal.
+    expect(m.status.refused).toBeNull();
     // Not asked again while it waits ahead of the view.
     const before = asked.length;
     m.scrollTo({ top: 310 * ROW });
@@ -289,6 +290,109 @@ describe("a window refused on its own", () => {
     expect(offsets(asked, from)).not.toContain(0);
     expect(m.cellAt(130, 0).text).toBe("130");
     expect(m.row(120)).toMatchObject({ state: "refused" });
+  });
+});
+
+describe("the refusal a grid reports", () => {
+  it("is of rows the grid renders, and none once they are read again (Novi's example)", async () => {
+    const ROWS = 100_000;
+    const FAR = 2_000;
+    let read = 0;
+    const source: GridSource = {
+      schema: { source: "t", version: "1", fields: { id: "number" }, key: "id" },
+      async rows(request) {
+        if (request.offset > read + FAR)
+          throw new GridSourceError(
+            "window-refused",
+            `Scroll down to rows past ${read} to read them.`,
+          );
+        const length = Math.max(0, Math.min(request.limit, ROWS - request.offset));
+        read = Math.max(read, request.offset + length);
+        return {
+          kind: "rows",
+          revision: request.revision,
+          snapshot: "s1",
+          parent: request.parent,
+          offset: request.offset,
+          length,
+          total: ROWS,
+          columns: { id: Float64Array.from({ length }, (_, i) => request.offset + i) },
+        };
+      },
+    };
+    const m = createRemoteGridModel({
+      source,
+      columns: [{ field: "id" }],
+      blockSize: 512,
+      settleDelay: 0,
+      locale: "en-US",
+    });
+    m.setViewport(600, 400);
+    models.push(m);
+    await settle();
+    const says = (row: number) => [m.cellAt(row, 0).text, m.status.refused?.message ?? null];
+    expect(says(0)).toEqual(["0", null]);
+    m.scrollTo({ top: ROW * 50_000 });
+    await settle();
+    expect(says(50_000)).toEqual(["Not loaded", "Scroll down to rows past 1024 to read them."]);
+    m.scrollTo({ top: 0 });
+    await settle();
+    expect(says(0)).toEqual(["0", null]);
+    m.scrollTo({ top: ROW * 300 });
+    await settle();
+    expect(says(300)).toEqual(["300", null]);
+    // Back among them: asked again, and refused again.
+    m.scrollTo({ top: ROW * 50_000 });
+    await settle();
+    expect(says(50_000)).toEqual(["Not loaded", "Scroll down to rows past 1024 to read them."]);
+  });
+
+  it("is of a window still rendered once another leaves", async () => {
+    // Windows at 576 and 608 refused, each in its own words; the rest read.
+    const source: GridSource = {
+      schema: { source: "t", version: "1", fields: { id: "number" }, key: "id" },
+      async rows(request) {
+        if (request.offset === 576 || request.offset === 608)
+          throw new GridSourceError("window-refused", `Not at ${request.offset}.`);
+        const length = Math.min(request.limit, 1000 - request.offset);
+        return {
+          kind: "rows",
+          revision: request.revision,
+          snapshot: "s1",
+          parent: request.parent,
+          offset: request.offset,
+          length,
+          total: 1000,
+          columns: { id: Float64Array.from({ length }, (_, i) => request.offset + i) },
+        };
+      },
+    };
+    const m = createRemoteGridModel({
+      source,
+      columns: [{ field: "id" }],
+      blockSize: 16,
+      settleDelay: 0,
+      locale: "en-US",
+    });
+    m.setViewport(400, 300);
+    models.push(m);
+    await settle();
+    // Both rendered: the one asked last is said.
+    m.scrollTo({ top: ROW * 596 });
+    await settle();
+    expect([m.row(580).kind, m.row(612).kind]).toEqual(["placeholder", "placeholder"]);
+    expect(["Not at 576.", "Not at 608."]).toContain(m.status.refused?.message);
+    // Up: 608 leaves, 576 is said.
+    m.scrollTo({ top: ROW * 570 });
+    await settle();
+    expect(m.status.refused?.message).toBe("Not at 576.");
+    // Down: 576 leaves, 608 is asked again and said.
+    m.scrollTo({ top: ROW * 616 });
+    await settle();
+    expect(m.status.refused?.message).toBe("Not at 608.");
+    m.scrollTo({ top: ROW * 300 });
+    await settle();
+    expect(m.status.refused).toBeNull();
   });
 });
 

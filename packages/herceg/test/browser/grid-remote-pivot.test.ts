@@ -277,7 +277,7 @@ describe("remote pivot grids in the browser", () => {
     model.setQuery({ pivot: NOVI } as never);
     await until(() => model.status.error !== null);
     grid.render();
-    expect(said(grid)).toBe("Rows could not load: The server is down");
+    expect(said(grid)).toBe("Some rows could not load: The server is down");
     const button = notice(grid).querySelector("button")!;
     expect([notice(grid).hidden, button.hidden, button.textContent]).toEqual([
       false,

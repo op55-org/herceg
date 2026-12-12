@@ -434,11 +434,16 @@ much larger buffer are copied, so the cache cannot hold a source's arrays.
 Numbers' exact digits (`digits`) ride beside the columns as strings, never
 in them: every reader of a window reads doubles, and only writing text
 (`grid/digits.ts`: Intl's exact decimal input, number patterns rounded in
-decimal) and raw exports read the digits. A window may say an `estimate`
+decimal), raw exports, and the page's readers (`rowDigits`, `cellAt`'s
+`digits`, a custom cell's `readDigits`) read the digits. A groups
+window's digits of its grouping field are its keys' text; the keys stay
+doubles, so siblings whose digits share a double are refused, against
+loaded windows of the list too. A window may say an `estimate`
 beside a null total, and a source may refuse one window
 (`"window-refused"`), which marks that block refused rather than failed:
 it is asked again only once its rows are rendered again after leaving
-(`refusedReturning`), never by `retry`.
+(`refusedReturning`, which marks it away meanwhile), never by `retry`,
+and `status.refused` reports refusals only of blocks not away.
 
 **The tree of lists.** The model holds the answer as sibling lists: the
 query's rows or first-level groups, and under each expanded group its
@@ -470,6 +475,21 @@ source never settles hold nothing it read.
 goes to its column's header and back to its record once a source with
 `locate` finds it.
 
+**A refresh** keeps the view. The new revision's root starts as long as
+the old one, and `hold` (`grid/remote-list.ts`) gives it held lists for
+the old tree's expanded groups, at their places and lengths. A held list
+asks for no rows (its rows plan as its holder's block, so the parent's
+window comes first) until a groups window of its parent places it by
+group id (`place`), or, its group not in that window's range, detaches
+it. The row at the top is kept, by its list's id and its record's key
+or group's id: the source's `locate` (asked once the new snapshot is
+known, as for the focus) or the first window of that list holding it
+moves the base's anchor there (`keepAtTop`), so lists resized or moved
+above it do not move the view. A placeholder at the top when another
+refresh starts carries the kept row over. It is forgotten once the top
+row changes by `scrollTo` or `reveal`, the focus moves, or a group opens
+or closes, and on a new query; a locate under way is aborted.
+
 **Selections** (`grid/remote-selection.ts`) are keys, or a condition with
 keys added and taken out, which a server can run (`selectionCondition`).
 Select-all captures the query's filter; a group header selects rows
@@ -485,8 +505,9 @@ one value per aggregate), copied (an answer's arrays may view larger
 buffers), and dropped when no longer current. While they load or after
 they failed, the row's cells are empty and the row says so
 (`status.totals`, `data-state`, `aria-busy`); a failure of the totals
-alone is announced as theirs, goes with the totals replaced or dropped
-(giving back the rows' last failure), and `retry()` asks again. An expired snapshot, whichever request found
+alone is announced as theirs, goes with the totals replaced or dropped,
+and `retry()` asks again. While blocks show failed, `status.error` is the
+rows' failure, as the notice says. An expired snapshot, whichever request found
 it, is kept on its revision apart from other failures: it is the grid's
 error (`status.error`) until a refresh, whatever fails after, and no
 totals are asked of it. A source without `totals` makes the option fail as

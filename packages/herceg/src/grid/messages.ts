@@ -44,6 +44,12 @@ export interface GridMessages {
   readonly week?: (start: string) => string;
   /** "Select": the accessible name of a row's selection checkbox. */
   readonly select?: string;
+  /**
+   * "All of its rows selected", "Some of its rows selected", "None of its rows
+   * selected": a group's accessible description where it has no checkbox
+   * (`selection.groupCheckboxes` false).
+   */
+  readonly groupSelection?: (state: "all" | "some" | "none") => string;
   /** "West expanded", "West collapsed": a group expanded or collapsed. */
   readonly groupExpanded?: (group: string) => string;
   readonly groupCollapsed?: (group: string) => string;
@@ -149,15 +155,16 @@ export interface GridMessages {
   /** "Try again", "Refresh": the notice's button, after failures and once the rows changed where they live. */
   readonly tryAgain?: string;
   readonly refresh?: string;
-  /** "Some rows could not load.", "The totals could not load.", "The rows changed where they live.": the notice. */
-  readonly someRowsFailed?: string;
-  readonly totalsFailed?: string;
-  readonly rowsChanged?: string;
-  /** "The source refused the query: …", with the source's sentence. */
+  /**
+   * "Some rows could not load: …", "The totals could not load: …", "The
+   * source refused the query: …", with the source's sentence: the notice
+   * after a failure, and what the grid announces of it.
+   */
+  readonly someRowsFailed?: (reason: string) => string;
+  readonly totalsFailed?: (reason: string) => string;
   readonly queryRefused?: (reason: string) => string;
-  /** "Rows could not load: …", "Totals could not load: …": announced with the source's sentence. */
-  readonly rowsCouldNotLoad?: (reason: string) => string;
-  readonly totalsCouldNotLoad?: (reason: string) => string;
+  /** "The rows changed where they live.": the notice and announcement once the source's snapshot expired. */
+  readonly rowsChanged?: string;
   /** "About 300,000 rows" (or "groups"): the accessible description of a list the source knows only roughly. */
   readonly estimate?: (parts: { readonly count: number; readonly of: "rows" | "groups" }) => string;
   /** "The source decides whether this row is selected": a row's accessible description while a condition selects rows. */

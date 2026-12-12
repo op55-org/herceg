@@ -209,9 +209,16 @@ describe("remote grids in the browser", () => {
     const { grid, model } = mount(source);
     await until(() => rows(grid)[0]!.state === "failed");
     expect(rows(grid)[0]).toMatchObject({ busy: null, text: "Couldn't load rows" });
-    expect(said(grid)).toBe("Rows could not load: The server is down");
+    expect(said(grid)).toBe("Some rows could not load: The server is down");
     const notice = grid.root.querySelector<HTMLElement>(".hg-status")!;
     expect(notice.hidden).toBe(false);
+    // The notice says what was announced, in an element of its own; the grid has no note.
+    const text = notice.querySelector<HTMLElement>(".hg-status-text")!;
+    expect([text.hidden, text.textContent]).toEqual([
+      false,
+      "Some rows could not load: The server is down",
+    ]);
+    expect(notice.querySelector<HTMLElement>(".hg-status-note")!.hidden).toBe(true);
     const button = notice.querySelector("button")!;
     expect(button.textContent).toBe("Try again");
     // Under the rows, not over them.

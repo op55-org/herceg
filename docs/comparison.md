@@ -969,9 +969,12 @@ typed columns from one snapshot, with grouped results as windows of
 siblings under a key path; focus and selection follow keys or conditions;
 conformance fixtures say what a server must answer. A source may send
 numbers' exact digits beside their doubles (64-bit keys, wide decimals),
-which cells, totals, copy, and exports write through the column's
-format; answer an estimate of the length while it has no count; and
-refuse one window with a sentence the grid shows in its place. Its remote pivot
+which cells, group headers, totals, copy, and exports write through the
+column's format and the page reads beside a row's values; answer an
+estimate of the length while it has no count; and refuse one window with
+a sentence the grid shows while its rows are rendered. `refresh()` reads
+a new snapshot without moving the view: expanded groups keep their places
+and lengths until the new snapshot's windows place them. Its remote pivot
 sends a pivot in the same query language and reads windows of rows with
 the keys across the source kept (the first `maxKeys`, 64 by default, with
 a notice of how many were left out) and totals the source computed over

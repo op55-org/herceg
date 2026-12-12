@@ -161,6 +161,41 @@ describe("a grid's select event", () => {
     expect(summary(events)).toEqual([["pointer", [0, 2]]]);
   });
 
+  it("leaves groups' checkboxes out where asked, their state in each group's description", async () => {
+    const t = services();
+    const data = rowView(t);
+    const model = createGridModel({
+      data,
+      groups: groupRows(data, { by: ["host"], ops: { n: count() } }),
+      selection: { groupCheckboxes: false },
+      columns: [{ field: "id" }, { field: "ms" }],
+    });
+    expect(model.groupCheckboxes).toBe(false);
+    const grid = createGrid(host(), { model, ariaLabel: "Services" });
+    made.push(grid);
+    const events = selects(grid);
+    const header = () => grid.root.querySelector<HTMLElement>('.hg-body [aria-rowindex="2"]')!;
+    // The toggle stays; no checkbox, and nothing else to tab to.
+    expect(grid.root.querySelector(".hg-check")).toBeNull();
+    expect(header().querySelector(".hg-toggle")).not.toBeNull();
+    expect(header().getAttribute("aria-description")).toBe("None of its rows selected");
+    // A click on the group's row selects its rows, and its description says so.
+    await userEvent.click(cellAt(grid, 0, 0));
+    expect(summary(events)).toEqual([["pointer", [0, 2]]]);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    expect(header().getAttribute("aria-description")).toBe("All of its rows selected");
+    // Only some: an expanded group's row of its own taken out.
+    model.setExpanded(["web"], true);
+    model.select(1, "toggle");
+    grid.render();
+    expect(header().getAttribute("aria-description")).toBe("Some of its rows selected");
+    // A row's own selection is aria-selected, without a description.
+    expect(cellAt(grid, 2, 0).parentElement!.hasAttribute("aria-description")).toBe(false);
+    expect(() => createGridModel({ data, selection: { groupCheckboxes: "no" } } as never)).toThrow(
+      'grid selection.groupCheckboxes: expected true or false; received "no"',
+    );
+  });
+
   it("reports a pivot's row selecting its records", async () => {
     const t = table({ host: ["web", "api", "web", "db"], kind: ["get", "get", "put", "put"] });
     const model = createPivotGridModel({

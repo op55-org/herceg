@@ -443,9 +443,156 @@ describe("a remote grid writing a source's digits", () => {
   });
 });
 
+describe("a page reading a source's digits", () => {
+  it("reads a loaded record's digits beside its values (Novi's example, 71)", async () => {
+    const IDS = ["9007199254740993", "9007199254740995", "12345678901234567890"];
+    const source: GridSource = {
+      schema: {
+        source: "t",
+        version: "1",
+        fields: { n: "number", id: "number", v: "number" },
+        key: "n",
+      },
+      async rows(request) {
+        const length = Math.max(0, Math.min(request.limit, IDS.length - request.offset));
+        const digits = IDS.slice(request.offset, request.offset + length);
+        return {
+          kind: "rows",
+          revision: request.revision,
+          snapshot: "s1",
+          parent: request.parent,
+          offset: request.offset,
+          length,
+          total: IDS.length,
+          columns: {
+            n: Float64Array.from({ length }, (_, i) => request.offset + i),
+            id: Float64Array.from(digits, Number),
+            v: Float64Array.from({ length }, (_, i) => (i === 1 ? Number.NaN : i)),
+          },
+          digits: { id: digits, v: Array.from({ length }, (_, i) => (i === 1 ? null : String(i))) },
+        };
+      },
+    };
+    const model = createRemoteGridModel({
+      source,
+      locale: "en-US",
+      columns: [{ field: "n" }, { field: "id" }, { field: "v" }],
+    });
+    models.push(model);
+    model.setViewport(600, 400);
+    await settle();
+    expect(model.status.error).toBeNull();
+    for (let row = 0; row < IDS.length; row++) {
+      const digits = model.rowDigits(row);
+      // The value is the double; the digits are as sent, beside it.
+      expect(model.rowValues(row)("id")).toBe(Number(IDS[row]));
+      expect(digits("id")).toBe(IDS[row]);
+      expect(model.cellAt(row, 1)).toMatchObject({
+        text: Number(IDS[row]) >= 1e19 ? "12,345,678,901,234,567,890" : expect.any(String),
+        digits: IDS[row],
+      });
+      // None sent: undefined.
+      expect(digits("n")).toBeUndefined();
+      expect("digits" in model.cellAt(row, 0)).toBe(false);
+    }
+    expect(model.cellAt(0, 1).text).toBe("9,007,199,254,740,993");
+    // A missing value's digits are null.
+    expect(model.rowDigits(1)("v")).toBeNull();
+    expect(model.rowDigits(2)("v")).toBe("2");
+    expect(() => model.rowDigits(0)("w" as never)).toThrow(/rowDigits.*"w"/);
+    expect(() => model.rowDigits(5)).toThrow(RangeError);
+  });
+
+  it("writes group rows' number keys from their digits, beside keys that stay doubles", async () => {
+    // Accounts past 2^53, as a warehouse keys them, grouped by account.
+    const ACCOUNTS = ["9007199254740993", "9007199254741001", "-9007199254740997"];
+    let digits: (string | null)[] | undefined = ACCOUNTS;
+    const source: GridSource = {
+      schema: { source: "t", version: "1", fields: { id: "number", account: "number" }, key: "id" },
+      async rows(request) {
+        const base = {
+          revision: request.revision,
+          snapshot: "s1",
+          parent: request.parent,
+          offset: request.offset,
+        };
+        if (request.parent.length === 0)
+          return {
+            ...base,
+            kind: "groups",
+            length: 3,
+            total: 3,
+            columns: {
+              account: Float64Array.from(digits ?? ACCOUNTS, Number),
+              n: Float64Array.of(2, 1, 1),
+            },
+            ...(digits && { digits: { account: digits } }),
+            rowCounts: Float64Array.of(2, 1, 1),
+            childCounts: Float64Array.of(2, 1, 1),
+          };
+        const length = request.parent[0] === Number(ACCOUNTS[0]) ? 2 : 1;
+        return {
+          ...base,
+          kind: "rows",
+          length,
+          total: length,
+          columns: {
+            id: Float64Array.from({ length }, (_, i) => i),
+            account: new Float64Array(length).fill(request.parent[0] as number),
+          },
+        };
+      },
+    };
+    const model = createRemoteGridModel({
+      source,
+      locale: "en-US",
+      query: { group: { by: ["account"], aggregate: [{ op: "count", as: "n" }] } },
+      columns: [{ field: "account" }, { field: "id", aggregate: "n" }],
+    });
+    models.push(model);
+    model.setViewport(600, 400);
+    await settle();
+    expect(model.status.error).toBeNull();
+    // Written exactly; the key stays the double, and its digits are beside it.
+    expect([0, 1, 2].map((row) => model.textAt(row, 0))).toEqual([
+      "9,007,199,254,740,993 (2)",
+      "9,007,199,254,741,001 (1)",
+      "-9,007,199,254,740,997 (1)",
+    ]);
+    expect(model.row(0)).toMatchObject({ kind: "group", key: [9007199254740992] });
+    expect(Number(ACCOUNTS[0])).toBe(9007199254740992);
+    expect(model.rowDigits(0)("account")).toBe(ACCOUNTS[0]);
+    expect(model.cellAt(0, 0).digits).toBe(ACCOUNTS[0]);
+    expect(model.rowDigits(0)("n" as never)).toBeUndefined();
+    // Opened by its double: its rows read with it.
+    model.setExpanded([Number(ACCOUNTS[0])], true);
+    await settle();
+    expect(model.rowCount).toBe(5);
+    expect(model.row(1).kind).toBe("row");
+
+    // Two siblings whose digits differ, one double: refused, naming the field.
+    digits = ["9007199254740993", "9007199254740992", "1"];
+    model.refresh();
+    await settle();
+    expect(model.status.error).toMatchObject({
+      code: "invalid-response",
+      message: expect.stringContaining(
+        'has two groups of "account" keyed 9007199254740992, of digits 9007199254740993 and 9007199254740992, at rows 0 and 1',
+      ),
+    });
+  });
+});
+
 describe("a remote pivot writing a source's digits", () => {
   it("writes cells, row totals, column totals, and the grand total from the digits", async () => {
-    const source = withDigits(memorySource(orders(), { key: "id" }));
+    // US in the shop has one order, of no amount: a missing result.
+    const rows = table({
+      id: Float64Array.from({ length: 7 }, (_, i) => i),
+      region: category(["EU", "US", "EU", "US", "EU", "APAC", "US"]),
+      channel: category(["web", "web", "shop", "web", "shop", "shop", "shop"]),
+      amount: Float64Array.of(0.1, 0.2, 0.3, Number.NaN, 1.7, 2.5, Number.NaN),
+    });
+    const source = withDigits(memorySource(rows, { key: "id" }));
     const model = createRemotePivotModel({
       source,
       locale: "en-US",
@@ -464,16 +611,23 @@ describe("a remote pivot writing a source's digits", () => {
     await settle();
     // Every result, in cells, row totals, and the totals row, written from its exact value.
     const results = [];
+    const missing = [];
     for (const read of [
       ...[0, 1, 2].map((row) => (c: number) => model.cellAt(row, c)),
       (c: number) => model.totalsRow!.cellAt(c),
     ])
       for (let c = 1; c < model.columnLayout.length; c++) {
         const cell = read(c);
+        // A missing result keeps the source's null digits.
+        if (cell.state === "missing") missing.push(cell.digits);
         if (cell.state !== "value") continue;
         results.push(cell.value);
         expect(cell.text).toBe(write(exactly(cell.value as number)));
+        // The digits written are the page's to read too.
+        expect(cell.digits).toBe(exactly(cell.value as number));
       }
+    expect(missing.length).toBeGreaterThan(0);
+    expect(missing.every((digits) => digits === null)).toBe(true);
     // EU's cells and total, the totals of each channel, and the grand total.
     expect(results).toContain(0.1);
     expect(results).toContain(0.1 + 0.2 + 0.3 + 1.7 + 2.5);
@@ -680,7 +834,7 @@ describe("checks of digits", () => {
     refused(["1"], /digits that are not an object/);
   });
 
-  it("refuses digits of a groups window's keys", () => {
+  it("takes digits of a groups window's keys, but not of bins", () => {
     const grouped = {
       ...request,
       query: {
@@ -688,6 +842,13 @@ describe("checks of digits", () => {
         group: { by: ["n"], aggregate: [{ op: "sum", field: "n", as: "s" }] },
       } as GridRecordQuery,
     };
+    const binned = {
+      ...grouped,
+      query: {
+        ...grouped.query,
+        group: { ...grouped.query.group!, by: [{ field: "n", bin: { step: 1 } }] },
+      },
+    } as typeof grouped;
     const window = {
       kind: "groups",
       revision: 1,
@@ -702,9 +863,42 @@ describe("checks of digits", () => {
     } as const;
     const kinds = { n: "number", s: "number" };
     checkWindow({ ...window, digits: { s: ["1"] } }, grouped, "groups", kinds);
+    checkWindow({ ...window, digits: { n: ["1"] } }, grouped, "groups", kinds);
     expect(() =>
-      checkWindow({ ...window, digits: { n: ["1"] } }, grouped, "groups", kinds),
-    ).toThrow(/digits of "n", which keys the groups/);
+      checkWindow({ ...window, digits: { n: ["2"] } }, grouped, "groups", kinds),
+    ).toThrow(/digits "2" for 1 in "n" at row 10, whose nearest double it is not/);
+    expect(() => checkWindow({ ...window, digits: { n: ["1"] } }, binned, "groups", kinds)).toThrow(
+      /digits of "n", whose groups are bins/,
+    );
+  });
+
+  it("refuses a pivot's rows keyed alike, naming the fields, as a key past 2^53 meets another", () => {
+    const pivot = { by: ["account"], across: "kind", aggregate: [{ op: "count", as: "n" }] };
+    const request = {
+      query: { version: 1, source: "t", pivot } as GridPivotQuery,
+      revision: 1,
+      schemaVersion: "1",
+      snapshot: null,
+      offset: 0,
+      limit: 10,
+    } satisfies PivotRequest;
+    // As JSON reads them: 9007199254740993 and 9007199254740992 are one double.
+    const answer = (keys: number[]): PivotWindow => ({
+      kind: "pivot",
+      revision: 1,
+      snapshot: "s1",
+      offset: 0,
+      length: keys.length,
+      total: keys.length,
+      across: ["a"],
+      truncated: false,
+      rows: keys.map((key) => ({ key: [key], cells: [[1]] })),
+    });
+    const schema = { fields: { account: "number", kind: "category" } } as const;
+    checkPivotWindow(answer([1, 2]), request, schema as never);
+    expect(() =>
+      checkPivotWindow(answer([JSON.parse("9007199254740993"), 2 ** 53]), request, schema as never),
+    ).toThrow('has the row [9007199254740992] of "account" twice');
   });
 
   it("checks totals' digits as windows'", () => {

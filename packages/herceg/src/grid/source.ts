@@ -23,7 +23,6 @@ import {
   type GridGroupBy,
   type GridRecordQuery,
   type GridSchema,
-  groupField,
   type RowKey,
 } from "./query.ts";
 
@@ -397,16 +396,21 @@ export function checkWindow(
       if (finite !== column) columns = { ...columns, [field]: finite };
     }
   }
-  // Digits of number fields, not of the keys groups are found by (paths carry doubles).
-  const keyed =
+  // Digits of number fields, grouping fields' keys too (they write them;
+  // paths carry the doubles), but not of bins, whose keys are their starts.
+  const binned =
     kind === "groups"
-      ? (request.query.group?.by.slice(0, request.parent.length + 1).map(groupField) ?? [])
+      ? groupLevels(request.query.group?.by ?? [], request.query).flatMap((level) =>
+          level.kind === "bin" ? [level.field] : [],
+        )
       : [];
   const digits = checkedDigits(answer.digits, columns, request.offset, fail, (field) =>
-    kinds[field] === "number" && !keyed.includes(field)
+    kinds[field] === "number" && !binned.includes(field)
       ? true
       : Object.hasOwn(kinds, field) &&
-        `of "${field}", which ${keyed.includes(field) ? "keys the groups" : `is a ${kinds[field]} field`}; digits are of number fields`,
+        (binned.includes(field)
+          ? `of "${field}", whose groups are bins`
+          : `of "${field}", which is a ${kinds[field]} field; digits are of number fields`),
   );
   const checked =
     columns === answer.columns && digits === answer.digits
@@ -423,14 +427,23 @@ export function checkWindow(
     const depth = request.parent.length;
     if (group && depth < group.by.length) {
       const level = groupLevels([group.by[depth]!], request.query)[0]!;
-      const ids = new Set<string>();
+      const ids = new Map<string, number>();
       for (let row = 0; row < length; row++) {
         const value = valueAt(checked, level.field, row);
         if (!holdsKey(level, value))
           fail(`has a group of "${level.field}" keyed ${value}, which starts none of its groups`);
-        ids.add(groupId([value]));
+        const id = groupId([value]);
+        const first = ids.get(id);
+        const exact = digits?.[level.field];
+        if (first !== undefined)
+          fail(
+            sameKeys(level.field, value, request.offset + first, request.offset + row, [
+              exact?.[first],
+              exact?.[row],
+            ]),
+          );
+        ids.set(id, row);
       }
-      if (ids.size < length) fail("repeats a group");
     }
   }
   if (kind === "rows" && key !== null) {
@@ -483,6 +496,21 @@ export function checkTotals(
   return columns === answer.columns && digits === answer.digits
     ? answer
     : { ...answer, columns, digits };
+}
+
+/**
+ * Why two sibling groups of `field` (at rows `a` and `b` of their list)
+ * cannot both be: they are keyed alike, a number key perhaps by digits
+ * (`digits`, where given) that differ but whose double is one.
+ */
+export function sameKeys(
+  field: string,
+  key: string | number | null,
+  a: number,
+  b: number,
+  [x, y]: readonly (string | null | undefined)[] = [],
+): string {
+  return `has two groups of "${field}" keyed ${JSON.stringify(key)}${x && y && x !== y ? `, of digits ${x} and ${y}` : ""}, at rows ${a} and ${b}`;
 }
 
 const DECIMAL = /^-?\d+(?:\.\d+)?$/;

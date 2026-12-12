@@ -21,7 +21,12 @@ import {
   type GridAggregate,
   type GridSchema,
 } from "../../src/grid/query.ts";
-import type { GridSource, RowsRequest, RowsWindow } from "../../src/grid/source.ts";
+import {
+  type GridSource,
+  GridSourceError,
+  type RowsRequest,
+  type RowsWindow,
+} from "../../src/grid/source.ts";
 
 function number(value: FixtureValue): number {
   if (value === null) return Number.NaN;
@@ -109,6 +114,107 @@ function declaring(
   };
 }
 
+/**
+ * A source of a fixture's rows for the labels step, refusing every
+ * filter: it orders and groups labels by UTF-16 code units, or (`folds`)
+ * folding case, its groups then keyed by their lowercase spelling; it
+ * refuses what `refuses` names too, and puts in a group the rows `holds`
+ * says, where given.
+ */
+function labels(
+  fixture: SourceFixture,
+  declared: Partial<GridSchema>,
+  {
+    folds,
+    refuses = () => false,
+    holds,
+  }: {
+    folds: boolean;
+    refuses?: (request: RowsRequest) => boolean;
+    holds?: (key: string | null, label: string | null) => boolean;
+  },
+): GridSource {
+  const ids = fixture.columns.id!.values as number[];
+  const texts = fixture.columns.s!.values as (string | null)[];
+  const fold = (text: string) => (folds ? text.toLowerCase() : text);
+  // Missing last, ties by key, either way.
+  const order = (a: number, b: number, sign = 1) => {
+    const x = texts[a] ?? null;
+    const y = texts[b] ?? null;
+    if (x === null || y === null) return x === y ? ids[a]! - ids[b]! : x === null ? 1 : -1;
+    return fold(x) < fold(y) ? -sign : fold(x) > fold(y) ? sign : ids[a]! - ids[b]!;
+  };
+  const labelsOf = (rows: number[]) => {
+    const values = rows.map((row) => texts[row]!);
+    const dictionary = [...new Set(values.filter((v) => v !== null))];
+    return {
+      codes: Int32Array.from(values, (v) => (v === null ? -1 : dictionary.indexOf(v))),
+      dictionary,
+    };
+  };
+  return {
+    schema: {
+      source: "labels",
+      version: "1",
+      fields: { id: "number", s: "category" },
+      key: "id",
+      ...declared,
+    },
+    async rows(request) {
+      const { query, offset, limit, parent } = request;
+      if (query.filter !== undefined || refuses(request))
+        throw new GridSourceError("unsupported-query", "The source takes no such query");
+      const all = ids.map((_, row) => row);
+      const window = <T>(list: T[]) => list.slice(offset, offset + limit);
+      const base = { revision: request.revision, snapshot: "s1", parent, offset };
+      if (query.group && parent.length === 0) {
+        const keys: (string | null)[] = [];
+        for (const row of [...all].sort(order)) {
+          const key = texts[row] === null ? null : fold(texts[row]!);
+          if (!keys.includes(key)) keys.push(key);
+        }
+        const some = window(keys);
+        const counts = some.map(
+          (key) =>
+            all.filter((row) => (texts[row] === null ? null : fold(texts[row]!)) === key).length,
+        );
+        const dictionary = some.filter((key) => key !== null) as string[];
+        return {
+          ...base,
+          kind: "groups",
+          length: some.length,
+          total: keys.length,
+          columns: {
+            s: {
+              codes: Int32Array.from(some, (key) => (key === null ? -1 : dictionary.indexOf(key))),
+              dictionary,
+            },
+            n: Float64Array.from(counts),
+          },
+          rowCounts: Float64Array.from(counts),
+          childCounts: Float64Array.from(counts),
+        };
+      }
+      let rows = all;
+      const label = (row: number) => texts[row] ?? null;
+      const own = (row: number) => (label(row) === null ? null : fold(label(row)!));
+      const key = parent[0] as string | null;
+      if (query.group)
+        rows = rows.filter((row) => (holds ? holds(key, label(row)) : own(row) === key));
+      const sign = query.sort?.[0]?.order === "descending" ? -1 : 1;
+      if (query.sort) rows = [...rows].sort((a, b) => order(a, b, sign));
+      const some = window(rows);
+      return {
+        ...base,
+        kind: "rows",
+        length: some.length,
+        total: rows.length,
+        columns: { id: Float64Array.from(some, (row) => ids[row]!), s: labelsOf(some) },
+      };
+    },
+  };
+}
+
 describe("grid source conformance", () => {
   it("covers each topic", () => {
     expect(new Set(GRID_SOURCE_FIXTURES.map(({ topic }) => topic))).toEqual(
@@ -135,25 +241,6 @@ describe("grid source conformance", () => {
         (a) => a.textOrder === "utf16" || a.textEquality === "identical" || a.infinities === false,
       ),
     );
-    // `==` finding labels its groups keep apart (a case-insensitive filter over identical groups).
-    const loose = (request: RowsRequest): RowsRequest => {
-      const filter = request.query.filter;
-      return Array.isArray(filter) && filter[0] === "==" && typeof filter[2] === "string"
-        ? {
-            ...request,
-            query: {
-              ...request.query,
-              filter: ["in", filter[1], filter[2], filter[2].toUpperCase()] as never,
-            },
-          }
-        : request;
-    };
-    for (const declared of [own, {}])
-      expect(
-        (await checkGridSource(declaring(declared, { change: loose }))).failures.map(
-          ({ problem }) => problem,
-        ),
-      ).toContain('== "b" finds [1,2], where its group has [1]');
     // Ties reversed when sorting descending: a label in two places, or runs
     // that are not the groups.
     const ties: SourceFixture = {
@@ -184,6 +271,80 @@ describe("grid source conformance", () => {
     expect(await problems({})).toEqual(['sorted by "s", "a" is in two places']);
     expect(await problems(own)).toEqual([
       'grouped by "s", the groups count [2,1,1] rows, where the sorted runs of labels the source finds equal have [1,1,1,1]',
+    ]);
+  });
+
+  it("checks labels from sorted rows, groups, and their rows, naming a read refused", async () => {
+    // Labels a case-insensitive source puts as a, b B, C, D D, and missing.
+    const labelled: SourceFixture = {
+      name: "cases",
+      topic: "strings",
+      description: "Labels equal but for case.",
+      key: "id",
+      columns: {
+        id: { kind: "number", values: [1, 2, 3, 4, 5, 6, 7] },
+        s: { kind: "category", values: ["b", "B", "a", "C", null, "D", "D"] },
+      },
+      steps: [{ labels: "s" }],
+    };
+    const problems = async (
+      declared: Partial<GridSchema>,
+      options: Parameters<typeof labels>[2],
+      fixture = labelled,
+    ) => {
+      const driver: ConformanceDriver = {
+        install: (fixture) => labels(fixture, declared, options),
+      };
+      return (await checkGridSource(driver, [fixture])).failures.map(({ problem }) => problem);
+    };
+    const own = { textOrder: "source", textEquality: "source" } as const;
+    // Neither source takes a filter: both are checked, and pass as they declare.
+    expect(await problems({}, { folds: false })).toEqual([]);
+    expect(await problems(own, { folds: true })).toEqual([]);
+    // Declared in UTF-16 order, ordered by folding case.
+    expect(await problems({ textEquality: "source" }, { folds: true })).toEqual([
+      'sorted by "s", "a" comes before "B", which UTF-16 order puts first',
+    ]);
+    // Each group's rows are read, the missing group's too, and must be its run's.
+    expect(
+      await problems(own, { folds: true, refuses: (request) => request.parent.length > 0 }),
+    ).toEqual([
+      'the read of the rows of group ["a"] by "s", from 0, failed: The source takes no such query',
+    ]);
+    expect(
+      await problems(own, { folds: true, refuses: (request) => request.parent[0] === null }),
+    ).toEqual([
+      'the read of the rows of group [null] by "s", from 0, failed: The source takes no such query',
+    ]);
+    // Runs A a and B b, counted 2 and 2, whose groups hold A B and a b.
+    const swapped: SourceFixture = {
+      ...labelled,
+      columns: {
+        id: { kind: "number", values: [1, 2, 3, 4] },
+        s: { kind: "category", values: ["A", "a", "B", "b"] },
+      },
+    };
+    const upper = (label: string | null) => label !== null && label === label.toUpperCase();
+    expect(
+      await problems(
+        own,
+        { folds: true, holds: (key, label) => (key === "a") === upper(label) },
+        swapped,
+      ),
+    ).toEqual(['grouped by "s", group "a" holds [1,3], where its run has [1,2]']);
+    expect(
+      await problems(own, {
+        folds: true,
+        refuses: (request) => request.query.group !== undefined && request.offset === 3,
+      }),
+    ).toEqual(['the read of groups by "s", from 3, failed: The source takes no such query']);
+    expect(
+      await problems(
+        {},
+        { folds: false, refuses: (request) => request.query.sort?.[0]?.order === "descending" },
+      ),
+    ).toEqual([
+      'the read of rows sorted by "s", descending, from 0, failed: The source takes no such query',
     ]);
   });
 
