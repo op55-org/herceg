@@ -841,9 +841,13 @@ other, so a cost that small is at the gate's edge there. The gate's
 millisecond test compares the two builds' medians, not paired blocks: the
 crosshair's latency, 1.13 by its paired blocks, was 0.04 ms slower by its
 medians and not flagged (its work was). `results/interaction.json` is a
-session of main's engine in both builds while other processes kept about
-2.5 cores busy on average (sustained 0.94-1.08, quiet 0.84-1.22): a record
-of the noise. Another session under similar load flagged one comparison
+session of the engine at 3616e131 against the 0.1 release candidate
+(7ecbea3c) while other processes kept about 2.2 cores busy on average:
+sustained 0.94-1.10, quiet 0.92-1.09 but for the label pan's work (1.57,
+its blocks 0.73-4.67), and nothing flagged; the rule drag's work was
+1.06-1.11 in every sustained block. A session of one engine in both builds
+under similar load stayed within 0.94-1.08 sustained and 0.84-1.22 quiet.
+Another session under similar load flagged one comparison
 (the view-label pan's latency, 1.11 and 0.11 ms slower), so run the gate
 on a quiet machine. Against the engine at f316bdff, the crosshair and
 cross-filter measured within 0.94-1.03, and the hover listener's change,

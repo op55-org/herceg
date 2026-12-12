@@ -1,8 +1,8 @@
 {
  "schema": 1,
- "date": "2026-12-10T13:26:51.597Z",
+ "date": "2026-12-12T07:47:10.967Z",
  "commit": {
-  "sha": "dacbe0c9",
+  "sha": "3616e131",
   "dirty": false
  },
  "method": "esbuild bundle, ESM, es2022, minified, NODE_ENV=production, code splitting; measured is what loads before the chart renders, the entry chunk and the chunks it imports statically, each compressed on its own as browsers fetch them; chunks reached only by dynamic imports and required CSS are reported separately; gzip level 9; brotli quality 11",
@@ -19,7 +19,7 @@
    "entry": "chartjs-auto",
    "package": "chart.js",
    "version": "4.5.1",
-   "raw": 555997,
+   "raw": 556729,
    "minified": 252729,
    "gzip": 81773,
    "brotli": 70974,
@@ -32,7 +32,7 @@
    "entry": "chartjs-line",
    "package": "chart.js",
    "version": "4.5.1",
-   "raw": 442394,
+   "raw": 443120,
    "minified": 201092,
    "gzip": 65269,
    "brotli": 57317,
@@ -45,7 +45,7 @@
    "entry": "echarts-full",
    "package": "echarts",
    "version": "6.1.0",
-   "raw": 2872169,
+   "raw": 2875661,
    "minified": 1134462,
    "gzip": 379440,
    "brotli": 309575,
@@ -58,7 +58,7 @@
    "entry": "echarts-line",
    "package": "echarts",
    "version": "6.1.0",
-   "raw": 1261982,
+   "raw": 1263362,
    "minified": 502515,
    "gzip": 170848,
    "brotli": 146089,
@@ -70,82 +70,120 @@
   {
    "entry": "herceg-area",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 567088,
-   "minified": 243867,
-   "gzip": 94773,
-   "brotli": 83982,
-   "chunks": 4,
+   "version": "0.1.0 (3616e131)",
+   "raw": 606027,
+   "minified": 260800,
+   "gzip": 101661,
+   "brotli": 89829,
+   "chunks": 5,
    "css": null,
    "deferred": {
-    "minified": 71380,
-    "gzip": 26553
+    "minified": 101632,
+    "gzip": 36634
    },
    "lazy": {
-    "minified": 490512,
-    "gzip": 201525
+    "minified": 517776,
+    "gzip": 212532
    }
   },
   {
    "entry": "herceg-bar",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 592377,
-   "minified": 252130,
-   "gzip": 99653,
-   "brotli": 88242,
-   "chunks": 6,
+   "version": "0.1.0 (3616e131)",
+   "raw": 633026,
+   "minified": 269771,
+   "gzip": 106926,
+   "brotli": 94492,
+   "chunks": 7,
    "css": null,
    "deferred": {
-    "minified": 71380,
-    "gzip": 26553
+    "minified": 101632,
+    "gzip": 36634
    },
    "lazy": {
-    "minified": 486143,
-    "gzip": 199648
+    "minified": 513396,
+    "gzip": 210697
    }
   },
   {
    "entry": "herceg-contour",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 526126,
-   "minified": 227732,
-   "gzip": 89713,
-   "brotli": 79548,
-   "chunks": 5,
+   "version": "0.1.0 (3616e131)",
+   "raw": 564347,
+   "minified": 244227,
+   "gzip": 96392,
+   "brotli": 85448,
+   "chunks": 6,
    "css": null,
    "deferred": {
-    "minified": 71380,
-    "gzip": 26553
+    "minified": 101632,
+    "gzip": 36634
    },
    "lazy": {
-    "minified": 481413,
-    "gzip": 197547
+    "minified": 508579,
+    "gzip": 208513
    }
   },
   {
    "entry": "herceg-fields",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 45175,
-   "minified": 25048,
-   "gzip": 9659,
-   "brotli": 8814,
+   "version": "0.1.0 (3616e131)",
+   "raw": 46163,
+   "minified": 25574,
+   "gzip": 9861,
+   "brotli": 9051,
    "chunks": 1,
    "css": null,
    "deferred": null,
    "lazy": null
   },
   {
+   "entry": "herceg-geo-tiles",
+   "package": "herceg",
+   "version": "0.1.0 (3616e131)",
+   "raw": 677540,
+   "minified": 295027,
+   "gzip": 116455,
+   "brotli": 102858,
+   "chunks": 9,
+   "css": null,
+   "deferred": {
+    "minified": 101632,
+    "gzip": 36635
+   },
+   "lazy": {
+    "minified": 503521,
+    "gzip": 206816
+   }
+  },
+  {
+   "entry": "herceg-geo",
+   "package": "herceg",
+   "version": "0.1.0 (3616e131)",
+   "raw": 677316,
+   "minified": 294863,
+   "gzip": 116405,
+   "brotli": 102811,
+   "chunks": 9,
+   "css": null,
+   "deferred": {
+    "minified": 101632,
+    "gzip": 36635
+   },
+   "lazy": {
+    "minified": 503521,
+    "gzip": 206816
+   }
+  },
+  {
    "entry": "herceg-grid-export",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 420903,
-   "minified": 201088,
-   "gzip": 73272,
-   "brotli": 65081,
-   "chunks": 9,
+   "version": "0.1.0 (3616e131)",
+   "raw": 434784,
+   "minified": 207858,
+   "gzip": 76189,
+   "brotli": 67694,
+   "chunks": 10,
    "css": null,
    "deferred": null,
    "lazy": null
@@ -153,25 +191,41 @@
   {
    "entry": "herceg-grid-fields",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 407511,
-   "minified": 193697,
-   "gzip": 70299,
-   "brotli": 62547,
-   "chunks": 9,
+   "version": "0.1.0 (3616e131)",
+   "raw": 420787,
+   "minified": 200240,
+   "gzip": 73151,
+   "brotli": 65162,
+   "chunks": 10,
    "css": null,
    "deferred": null,
    "lazy": null
   },
   {
+   "entry": "herceg-grid-memory",
+   "package": "herceg",
+   "version": "0.1.0 (3616e131)",
+   "raw": 673118,
+   "minified": 315314,
+   "gzip": 112658,
+   "brotli": 100687,
+   "chunks": 11,
+   "css": null,
+   "deferred": null,
+   "lazy": {
+    "minified": 8893,
+    "gzip": 3809
+   }
+  },
+  {
    "entry": "herceg-grid-pivot",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 560010,
-   "minified": 253769,
-   "gzip": 90416,
-   "brotli": 80073,
-   "chunks": 9,
+   "version": "0.1.0 (3616e131)",
+   "raw": 574027,
+   "minified": 260510,
+   "gzip": 93230,
+   "brotli": 82676,
+   "chunks": 10,
    "css": null,
    "deferred": null,
    "lazy": null
@@ -180,40 +234,56 @@
    "entry": "herceg-grid-presentation",
    "package": "herceg-grid-presentation",
    "version": "unknown",
-   "raw": 413414,
-   "minified": 197015,
-   "gzip": 71520,
-   "brotli": 63653,
-   "chunks": 9,
+   "raw": 426690,
+   "minified": 203558,
+   "gzip": 74361,
+   "brotli": 66149,
+   "chunks": 10,
    "css": null,
    "deferred": null,
    "lazy": null
   },
   {
-   "entry": "herceg-grid-remote",
+   "entry": "herceg-grid-remote-pivot",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 383972,
-   "minified": 189638,
-   "gzip": 65930,
-   "brotli": 59293,
+   "version": "0.1.0 (3616e131)",
+   "raw": 367619,
+   "minified": 185386,
+   "gzip": 65888,
+   "brotli": 59056,
    "chunks": 2,
    "css": null,
    "deferred": null,
    "lazy": {
-    "minified": 3663,
-    "gzip": 1861
+    "minified": 8835,
+    "gzip": 3875
+   }
+  },
+  {
+   "entry": "herceg-grid-remote",
+   "package": "herceg",
+   "version": "0.1.0 (3616e131)",
+   "raw": 443529,
+   "minified": 218673,
+   "gzip": 76704,
+   "brotli": 68469,
+   "chunks": 2,
+   "css": null,
+   "deferred": null,
+   "lazy": {
+    "minified": 15961,
+    "gzip": 6406
    }
   },
   {
    "entry": "herceg-grid-sparklines",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 443455,
-   "minified": 209811,
-   "gzip": 76270,
-   "brotli": 67658,
-   "chunks": 9,
+   "version": "0.1.0 (3616e131)",
+   "raw": 457303,
+   "minified": 216739,
+   "gzip": 79241,
+   "brotli": 70298,
+   "chunks": 10,
    "css": null,
    "deferred": null,
    "lazy": null
@@ -221,12 +291,12 @@
   {
    "entry": "herceg-grid",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 407323,
-   "minified": 193588,
-   "gzip": 70256,
-   "brotli": 62570,
-   "chunks": 9,
+   "version": "0.1.0 (3616e131)",
+   "raw": 420599,
+   "minified": 200131,
+   "gzip": 73085,
+   "brotli": 65137,
+   "chunks": 10,
    "css": null,
    "deferred": null,
    "lazy": null
@@ -234,151 +304,151 @@
   {
    "entry": "herceg-heatmap",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 558139,
-   "minified": 238023,
-   "gzip": 93235,
-   "brotli": 82639,
-   "chunks": 4,
+   "version": "0.1.0 (3616e131)",
+   "raw": 598210,
+   "minified": 255267,
+   "gzip": 100245,
+   "brotli": 88739,
+   "chunks": 5,
    "css": null,
    "deferred": {
-    "minified": 71380,
-    "gzip": 26553
+    "minified": 101632,
+    "gzip": 36634
    },
    "lazy": {
-    "minified": 495229,
-    "gzip": 203573
+    "minified": 522395,
+    "gzip": 214539
    }
   },
   {
    "entry": "herceg-image",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 943833,
-   "minified": 443431,
-   "gzip": 177498,
-   "brotli": 158597,
-   "chunks": 12,
+   "version": "0.1.0 (3616e131)",
+   "raw": 1066594,
+   "minified": 503634,
+   "gzip": 199692,
+   "brotli": 178332,
+   "chunks": 15,
    "css": null,
    "deferred": null,
    "lazy": {
-    "minified": 7818,
-    "gzip": 3276
+    "minified": 7916,
+    "gzip": 3316
    }
   },
   {
    "entry": "herceg-line-fields",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 484242,
-   "minified": 208021,
-   "gzip": 81751,
-   "brotli": 72734,
-   "chunks": 4,
+   "version": "0.1.0 (3616e131)",
+   "raw": 522591,
+   "minified": 224605,
+   "gzip": 88470,
+   "brotli": 78592,
+   "chunks": 5,
    "css": null,
    "deferred": {
-    "minified": 71380,
-    "gzip": 26553
+    "minified": 101632,
+    "gzip": 36634
    },
    "lazy": {
-    "minified": 490512,
-    "gzip": 201525
+    "minified": 517776,
+    "gzip": 212532
    }
   },
   {
    "entry": "herceg-line",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 484121,
-   "minified": 207936,
-   "gzip": 81703,
-   "brotli": 72626,
-   "chunks": 4,
+   "version": "0.1.0 (3616e131)",
+   "raw": 522470,
+   "minified": 224520,
+   "gzip": 88421,
+   "brotli": 78441,
+   "chunks": 5,
    "css": null,
    "deferred": {
-    "minified": 71380,
-    "gzip": 26553
+    "minified": 101632,
+    "gzip": 36634
    },
    "lazy": {
-    "minified": 490512,
-    "gzip": 201525
+    "minified": 517776,
+    "gzip": 212532
    }
   },
   {
    "entry": "herceg-lineage",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 959550,
-   "minified": 409119,
-   "gzip": 156712,
-   "brotli": 137583,
-   "chunks": 8,
+   "version": "0.1.0 (3616e131)",
+   "raw": 1007162,
+   "minified": 430082,
+   "gzip": 165347,
+   "brotli": 144933,
+   "chunks": 10,
    "css": null,
    "deferred": {
-    "minified": 71380,
-    "gzip": 26552
+    "minified": 101632,
+    "gzip": 36635
    },
    "lazy": {
-    "minified": 459739,
-    "gzip": 189031
+    "minified": 484063,
+    "gzip": 198404
    }
   },
   {
    "entry": "herceg-pdf-document",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 983178,
-   "minified": 460150,
-   "gzip": 183128,
-   "brotli": 163515,
-   "chunks": 11,
+   "version": "0.1.0 (3616e131)",
+   "raw": 1107600,
+   "minified": 521130,
+   "gzip": 205743,
+   "brotli": 183526,
+   "chunks": 14,
    "css": null,
    "deferred": null,
    "lazy": {
-    "minified": 7818,
-    "gzip": 3276
+    "minified": 7916,
+    "gzip": 3316
    }
   },
   {
    "entry": "herceg-pdf-fonts",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 1027126,
-   "minified": 483808,
-   "gzip": 192481,
-   "brotli": 171571,
-   "chunks": 11,
+   "version": "0.1.0 (3616e131)",
+   "raw": 1151548,
+   "minified": 544792,
+   "gzip": 215028,
+   "brotli": 191375,
+   "chunks": 14,
    "css": null,
    "deferred": null,
    "lazy": {
-    "minified": 7818,
-    "gzip": 3276
+    "minified": 7916,
+    "gzip": 3316
    }
   },
   {
    "entry": "herceg-pdf",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 983074,
-   "minified": 460081,
-   "gzip": 183098,
-   "brotli": 163458,
-   "chunks": 11,
+   "version": "0.1.0 (3616e131)",
+   "raw": 1107496,
+   "minified": 521061,
+   "gzip": 205712,
+   "brotli": 183493,
+   "chunks": 14,
    "css": null,
    "deferred": null,
    "lazy": {
-    "minified": 7818,
-    "gzip": 3276
+    "minified": 7916,
+    "gzip": 3316
    }
   },
   {
    "entry": "herceg-pivot",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 197769,
-   "minified": 79945,
-   "gzip": 27250,
-   "brotli": 24657,
+   "version": "0.1.0 (3616e131)",
+   "raw": 205420,
+   "minified": 83540,
+   "gzip": 28748,
+   "brotli": 26033,
    "chunks": 2,
    "css": null,
    "deferred": null,
@@ -387,12 +457,12 @@
   {
    "entry": "herceg-react-grid-pivot",
    "package": "@herceg/react",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 563224,
-   "minified": 255385,
-   "gzip": 90885,
-   "brotli": 80560,
-   "chunks": 9,
+   "version": "0.1.0 (3616e131)",
+   "raw": 577241,
+   "minified": 262124,
+   "gzip": 93779,
+   "brotli": 83207,
+   "chunks": 10,
    "css": null,
    "deferred": null,
    "lazy": null
@@ -400,28 +470,28 @@
   {
    "entry": "herceg-react-grid-remote",
    "package": "@herceg/react",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 394038,
-   "minified": 194447,
-   "gzip": 67772,
-   "brotli": 61019,
+   "version": "0.1.0 (3616e131)",
+   "raw": 453595,
+   "minified": 223499,
+   "gzip": 78632,
+   "brotli": 70111,
    "chunks": 2,
    "css": null,
    "deferred": null,
    "lazy": {
-    "minified": 3663,
-    "gzip": 1861
+    "minified": 15961,
+    "gzip": 6406
    }
   },
   {
    "entry": "herceg-react-grid",
    "package": "@herceg/react",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 417369,
-   "minified": 198413,
-   "gzip": 72009,
-   "brotli": 64207,
-   "chunks": 9,
+   "version": "0.1.0 (3616e131)",
+   "raw": 430645,
+   "minified": 204954,
+   "gzip": 74844,
+   "brotli": 66846,
+   "chunks": 10,
    "css": null,
    "deferred": null,
    "lazy": null
@@ -429,104 +499,104 @@
   {
    "entry": "herceg-react-line-hydrated",
    "package": "@herceg/react",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 507118,
-   "minified": 220366,
-   "gzip": 86903,
-   "brotli": 77019,
-   "chunks": 4,
+   "version": "0.1.0 (3616e131)",
+   "raw": 546339,
+   "minified": 237437,
+   "gzip": 93818,
+   "brotli": 83071,
+   "chunks": 5,
    "css": null,
    "deferred": {
-    "minified": 71380,
-    "gzip": 26553
+    "minified": 101632,
+    "gzip": 36634
    },
    "lazy": {
-    "minified": 490512,
-    "gzip": 201525
+    "minified": 517776,
+    "gzip": 212532
    }
   },
   {
    "entry": "herceg-react-line",
    "package": "@herceg/react",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 497491,
-   "minified": 215004,
-   "gzip": 84494,
-   "brotli": 75051,
-   "chunks": 4,
+   "version": "0.1.0 (3616e131)",
+   "raw": 536696,
+   "minified": 232068,
+   "gzip": 91423,
+   "brotli": 81040,
+   "chunks": 5,
    "css": null,
    "deferred": {
-    "minified": 71380,
-    "gzip": 26553
+    "minified": 101632,
+    "gzip": 36634
    },
    "lazy": {
-    "minified": 490512,
-    "gzip": 201525
+    "minified": 517776,
+    "gzip": 212532
    }
   },
   {
    "entry": "herceg-scatter",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 542672,
-   "minified": 234451,
-   "gzip": 92743,
-   "brotli": 82130,
-   "chunks": 7,
+   "version": "0.1.0 (3616e131)",
+   "raw": 580995,
+   "minified": 251057,
+   "gzip": 99501,
+   "brotli": 88001,
+   "chunks": 8,
    "css": null,
    "deferred": {
-    "minified": 71380,
-    "gzip": 26553
+    "minified": 101632,
+    "gzip": 36634
    },
    "lazy": {
-    "minified": 487149,
-    "gzip": 199876
+    "minified": 514413,
+    "gzip": 210868
    }
   },
   {
    "entry": "herceg-segment",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 557463,
-   "minified": 239634,
-   "gzip": 95151,
-   "brotli": 84509,
-   "chunks": 5,
+   "version": "0.1.0 (3616e131)",
+   "raw": 595657,
+   "minified": 256072,
+   "gzip": 101941,
+   "brotli": 90533,
+   "chunks": 6,
    "css": null,
    "deferred": {
-    "minified": 71380,
-    "gzip": 26553
+    "minified": 101632,
+    "gzip": 36635
    },
    "lazy": {
-    "minified": 473225,
-    "gzip": 194621
+    "minified": 500415,
+    "gzip": 205528
    }
   },
   {
    "entry": "herceg-spec-pdf",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 3460632,
-   "minified": 1555175,
-   "gzip": 588483,
-   "brotli": 493217,
-   "chunks": 17,
+   "version": "0.1.0 (3616e131)",
+   "raw": 3629450,
+   "minified": 1637419,
+   "gzip": 619260,
+   "brotli": 520181,
+   "chunks": 20,
    "css": null,
    "deferred": null,
    "lazy": {
-    "minified": 30183,
-    "gzip": 13277
+    "minified": 43764,
+    "gzip": 19250
    }
   },
   {
    "entry": "herceg-svelte-grid-pivot",
    "package": "@herceg/svelte",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 564653,
-   "minified": 255992,
-   "gzip": 91123,
-   "brotli": 80749,
-   "chunks": 9,
+   "version": "0.1.0 (3616e131)",
+   "raw": 578670,
+   "minified": 262731,
+   "gzip": 94012,
+   "brotli": 83378,
+   "chunks": 10,
    "css": null,
    "deferred": null,
    "lazy": null
@@ -534,28 +604,28 @@
   {
    "entry": "herceg-svelte-grid-remote",
    "package": "@herceg/svelte",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 398230,
-   "minified": 195708,
-   "gzip": 68132,
-   "brotli": 61254,
+   "version": "0.1.0 (3616e131)",
+   "raw": 458047,
+   "minified": 224790,
+   "gzip": 78926,
+   "brotli": 70306,
    "chunks": 2,
    "css": null,
    "deferred": null,
    "lazy": {
-    "minified": 3663,
-    "gzip": 1861
+    "minified": 15961,
+    "gzip": 6406
    }
   },
   {
    "entry": "herceg-svelte-grid",
    "package": "@herceg/svelte",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 421695,
-   "minified": 199683,
-   "gzip": 72376,
-   "brotli": 64407,
-   "chunks": 9,
+   "version": "0.1.0 (3616e131)",
+   "raw": 435100,
+   "minified": 206269,
+   "gzip": 75223,
+   "brotli": 66961,
+   "chunks": 10,
    "css": null,
    "deferred": null,
    "lazy": null
@@ -563,31 +633,31 @@
   {
    "entry": "herceg-svelte-line",
    "package": "@herceg/svelte",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 500930,
-   "minified": 217148,
-   "gzip": 85228,
-   "brotli": 75758,
-   "chunks": 4,
+   "version": "0.1.0 (3616e131)",
+   "raw": 540194,
+   "minified": 234204,
+   "gzip": 92148,
+   "brotli": 81652,
+   "chunks": 5,
    "css": null,
    "deferred": {
-    "minified": 71380,
-    "gzip": 26553
+    "minified": 101632,
+    "gzip": 36634
    },
    "lazy": {
-    "minified": 490512,
-    "gzip": 201525
+    "minified": 517776,
+    "gzip": 212532
    }
   },
   {
    "entry": "herceg-vue-grid-pivot",
    "package": "@herceg/vue",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 563955,
-   "minified": 255760,
-   "gzip": 91025,
-   "brotli": 80677,
-   "chunks": 9,
+   "version": "0.1.0 (3616e131)",
+   "raw": 577972,
+   "minified": 262499,
+   "gzip": 93902,
+   "brotli": 83394,
+   "chunks": 10,
    "css": null,
    "deferred": null,
    "lazy": null
@@ -595,28 +665,28 @@
   {
    "entry": "herceg-vue-grid-remote",
    "package": "@herceg/vue",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 397546,
-   "minified": 195955,
-   "gzip": 68309,
-   "brotli": 61398,
+   "version": "0.1.0 (3616e131)",
+   "raw": 457226,
+   "minified": 225039,
+   "gzip": 79129,
+   "brotli": 70583,
    "chunks": 2,
    "css": null,
    "deferred": null,
    "lazy": {
-    "minified": 3663,
-    "gzip": 1861
+    "minified": 15961,
+    "gzip": 6406
    }
   },
   {
    "entry": "herceg-vue-grid",
    "package": "@herceg/vue",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 420850,
-   "minified": 199896,
-   "gzip": 72514,
-   "brotli": 64640,
-   "chunks": 9,
+   "version": "0.1.0 (3616e131)",
+   "raw": 434252,
+   "minified": 206482,
+   "gzip": 75352,
+   "brotli": 67181,
+   "chunks": 10,
    "css": null,
    "deferred": null,
    "lazy": null
@@ -624,103 +694,103 @@
   {
    "entry": "herceg-vue-line",
    "package": "@herceg/vue",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 502906,
-   "minified": 216053,
-   "gzip": 84795,
-   "brotli": 75390,
-   "chunks": 4,
+   "version": "0.1.0 (3616e131)",
+   "raw": 543170,
+   "minified": 233345,
+   "gzip": 91855,
+   "brotli": 81483,
+   "chunks": 5,
    "css": null,
    "deferred": {
-    "minified": 71380,
-    "gzip": 26553
+    "minified": 101632,
+    "gzip": 36634
    },
    "lazy": {
-    "minified": 490512,
-    "gzip": 201525
+    "minified": 517776,
+    "gzip": 212532
    }
   },
   {
    "entry": "herceg-web-dashboard",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 1889288,
-   "minified": 859779,
-   "gzip": 339866,
-   "brotli": 304141,
-   "chunks": 63,
+   "version": "0.1.0 (3616e131)",
+   "raw": 1977480,
+   "minified": 902931,
+   "gzip": 356953,
+   "brotli": 319115,
+   "chunks": 65,
    "css": null,
    "deferred": {
-    "minified": 67391,
-    "gzip": 25039
+    "minified": 93681,
+    "gzip": 33794
    },
    "lazy": {
-    "minified": 966386,
-    "gzip": 389053
+    "minified": 1005795,
+    "gzip": 405498
    }
   },
   {
    "entry": "herceg-web-heatmap",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 1440658,
-   "minified": 663132,
-   "gzip": 262896,
-   "brotli": 235476,
-   "chunks": 53,
+   "version": "0.1.0 (3616e131)",
+   "raw": 1520310,
+   "minified": 702681,
+   "gzip": 278589,
+   "brotli": 249258,
+   "chunks": 55,
    "css": null,
    "deferred": {
-    "minified": 67363,
-    "gzip": 25027
+    "minified": 93625,
+    "gzip": 33769
    },
    "lazy": {
-    "minified": 1160556,
-    "gzip": 464949
+    "minified": 1203484,
+    "gzip": 482826
    }
   },
   {
    "entry": "herceg-web-segment",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 1373057,
-   "minified": 634989,
-   "gzip": 252886,
-   "brotli": 226545,
-   "chunks": 54,
+   "version": "0.1.0 (3616e131)",
+   "raw": 1451213,
+   "minified": 673985,
+   "gzip": 268357,
+   "brotli": 240121,
+   "chunks": 56,
    "css": null,
    "deferred": {
-    "minified": 67363,
-    "gzip": 25026
+    "minified": 93625,
+    "gzip": 33769
    },
    "lazy": {
-    "minified": 1188643,
-    "gzip": 475046
+    "minified": 1232068,
+    "gzip": 493132
    }
   },
   {
    "entry": "herceg-web",
    "package": "herceg",
-   "version": "0.1.0 (dacbe0c9)",
-   "raw": 1273211,
-   "minified": 590432,
-   "gzip": 233626,
-   "brotli": 208990,
-   "chunks": 50,
+   "version": "0.1.0 (3616e131)",
+   "raw": 1350960,
+   "minified": 629205,
+   "gzip": 249000,
+   "brotli": 222479,
+   "chunks": 52,
    "css": null,
    "deferred": {
-    "minified": 67363,
-    "gzip": 25027
+    "minified": 93625,
+    "gzip": 33769
    },
    "lazy": {
-    "minified": 1232745,
-    "gzip": 494101
+    "minified": 1276393,
+    "gzip": 512283
    }
   },
   {
    "entry": "plotly-basic",
    "package": "plotly.js-basic-dist-min",
    "version": "4.1.2",
-   "raw": 1800233,
+   "raw": 1800245,
    "minified": 1212674,
    "gzip": 400788,
    "brotli": 333024,
@@ -733,7 +803,7 @@
    "entry": "plotly-full",
    "package": "plotly.js-dist-min",
    "version": "4.1.2",
-   "raw": 7063586,
+   "raw": 7063598,
    "minified": 4812436,
    "gzip": 1467113,
    "brotli": 1110545,
@@ -746,7 +816,7 @@
    "entry": "tanstack-line",
    "package": "@tanstack/charts",
    "version": "1.0.0",
-   "raw": 294699,
+   "raw": 295805,
    "minified": 128551,
    "gzip": 45458,
    "brotli": 40317,
@@ -759,7 +829,7 @@
    "entry": "uplot",
    "package": "uplot",
    "version": "1.6.32",
-   "raw": 137728,
+   "raw": 137734,
    "minified": 52097,
    "gzip": 23072,
    "brotli": 20931,
