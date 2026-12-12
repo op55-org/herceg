@@ -465,8 +465,9 @@ more, and a network that grows past them draws nothing until it shrinks
 points draw nothing. Networks take no `tooltip.fields`. Filter or
 aggregate larger networks first. Networks of 50,000 work units or more (a
 node counts one, a link a twentieth) draw with WebGL2: a settled pan of
-50,000 nodes and 200,000 links takes about 12 ms of main-thread work, 17
-on Canvas, which draws them without WebGL2 ([Networks](../comparison.md#networks)). Labels go
+50,000 nodes and 200,000 links takes about 12 ms of main-thread work on an
+otherwise idle machine (17 on Canvas, which draws them without WebGL2) and
+about 2–2.5 ms while other work keeps cores busy ([Networks](../comparison.md#networks)). Labels go
 to at most the 50 most connected nodes, hovering a node does not highlight
 its neighbors, links of a pair named differently have no label, and
 settling after a move reaches at most 1,000 nodes.
