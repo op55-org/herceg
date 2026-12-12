@@ -96,7 +96,13 @@ export function mapValue(mapping: Mapping, value: number): number {
   const { breaks } = mapping;
   const v = mapping.log ? Math.log10(value) : breaks ? breaks.collapse(value) : value;
   const pixel = mapping.offset + (v - mapping.origin) * mapping.factor;
-  return mapping.bounds ? Math.max(mapping.bounds[0], Math.min(mapping.bounds[1], pixel)) : pixel;
+  return mapping.bounds ? clampPixel(pixel, mapping.bounds) : pixel;
+}
+
+// Keep the span-only arithmetic out of mapValue's hot path. Lines call it
+// twice per vertex, and inlining the clamp there also slowed unbounded lines.
+function clampPixel(pixel: number, bounds: readonly [number, number]): number {
+  return Math.max(bounds[0], Math.min(bounds[1], pixel));
 }
 
 /** Values a mapping cannot place: non-finite, or not positive on a log scale. */
