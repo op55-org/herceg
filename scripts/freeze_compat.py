@@ -63,6 +63,18 @@ def contract_specs() -> list[dict[str, Any]]:
     return made
 
 
+def example_specs() -> dict[str, Any]:
+    """Build the same typed examples as the Python replay."""
+    sys.path.insert(0, str(ROOT / "python" / "tests"))
+    from compat_charts import examples
+
+    made = {}
+    for key, chart in examples().items():
+        spec, buffers = chart.to_spec()
+        made[key] = {"spec": spec, "buffers": encoded(buffers)}
+    return made
+
+
 def web_chart() -> hg.Chart:
     """A chart whose fragment tells the page of every event: it brushes, selects
     rows, hides series, and nears its limits."""
@@ -98,6 +110,7 @@ def main() -> None:
     spec, buffers = chart.to_spec()
     answer = {
         "python": contract_specs(),
+        "examples": example_specs(),
         "web": {"spec": spec, "buffers": encoded(buffers)},
         "payload": base64.b64encode(web.payload(chart)).decode("ascii"),
         "streamlit": base64.b64encode(streamlit_bytes(chart)).decode("ascii"),

@@ -1,4 +1,6 @@
-"""Live charts in notebooks: ``chart.widget()``.
+"""Experimental: may change in a minor release without a deprecation period.
+
+Live charts in notebooks: ``chart.widget()``.
 
 A :class:`ChartWidget` draws a chart with herceg through anywidget (Jupyter
 Notebook, JupyterLab, VS Code, and Colab), takes data and option updates from
@@ -119,7 +121,9 @@ StateKey = tuple[str, str]
 
 
 class ChartWidget(anywidget.AnyWidget):
-    """A chart displayed in a notebook that Python can update and observe.
+    """Experimental: may change in a minor release without a deprecation period.
+
+    A chart displayed in a notebook that Python can update and observe.
 
     Make one with ``chart.widget()`` and display it as the last expression of
     a cell::

@@ -11,6 +11,7 @@
 import "./interactive.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands } from "vitest/browser";
+import contracts from "../../../../test/compat/v0.1.0/contracts.json";
 import keys from "../../../../test/compat/v0.1.0/keys.json";
 import corpus from "../../../../test/compat/v0.1.0/rows.json";
 import { compileExpression } from "../../src/data/expression.ts";
@@ -275,6 +276,32 @@ describe("herceg 0.1.0's capability rows, in the page", () => {
 });
 
 describe("herceg 0.1.0's references, in the page", () => {
+  const chartOf = async (contract: string) => {
+    const { spec } = contracts.items.find((item) => item.contract === contract)!;
+    return (await mount(spec as unknown as ChartSpec)).chart;
+  };
+
+  it("restores the named axis' view and limits subsequent moves of it", async () => {
+    const chart = await chartOf("axis.named.view");
+    expect(chart.getViewport().yAxes).toEqual({ rate: [1, 4] });
+    chart.setViewport({ yAxes: { rate: [4, 6] } });
+    expect(chart.getViewport().yAxes).toEqual({ rate: [3, 5] });
+  });
+
+  it("reads the brush in the units of the axis it names", async () => {
+    const chart = await chartOf("axis.prices");
+    expect(chart.selection).toMatchObject({ kind: "brush", yScale: "rate", y: [2, 3] });
+    expect(chart.selectionOwner?.scales.map(({ scale }) => scale)).toEqual(["rate"]);
+  });
+
+  it("selects the flow between missing ends, keeping the two field names", async () => {
+    const chart = await chartOf("sankey.ends");
+    expect(chart.selection).toEqual({
+      kind: "items",
+      items: ['["flows",{"missing":"source"},{"missing":"target"}]'],
+    });
+  });
+
   for (const { name, spec, selected } of keys.items.filter((item) => "selected" in item))
     it(`${name}: the spec's selection names the same series`, async () => {
       const { chart } = await mount(spec as unknown as ChartSpec);

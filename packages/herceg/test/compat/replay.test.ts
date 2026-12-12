@@ -131,6 +131,9 @@ describe("capability rows' charts", () => {
 interface Expectation {
   draws?: true;
   legend?: string[];
+  weeks?: number[];
+  omittedLayers?: string[];
+  itemRows?: [string, number[]][];
   refused?: { code: string; path?: string; stage: "load" | "draw" };
 }
 
@@ -159,6 +162,21 @@ function expectOutcome(
   if (!refused || (thrown === undefined && refused.code === "unsupported" && valid)) {
     expect(thrown).toBeUndefined();
     if (expected.legend) expect(legend).toEqual(expected.legend);
+    if (expected.weeks) {
+      const table = loadSpec(spec, buffers).tables.get("data2")!;
+      expect(records(table, ["week"]).map((row) => row.week)).toEqual(expected.weeks);
+    }
+    if (expected.omittedLayers)
+      expect(specToSVG(spec, buffers, { report: true }).reports[0]!.omittedLayers).toEqual(
+        expected.omittedLayers,
+      );
+    if (expected.itemRows) {
+      // The selection names items in the chart. Static exports draw without a selection.
+      const { selection: _, ...chart } = spec;
+      const { items } = specToSVG(chart, buffers, { report: "items" });
+      for (const [key, rows] of expected.itemRows)
+        expect(items.find((item) => item.key === key)?.rows, key).toEqual(rows);
+    }
     return;
   }
   expect(thrown, "refused").toBeDefined();
@@ -177,9 +195,13 @@ describe("spec contracts", () => {
 });
 
 describe("Python's specs", () => {
-  for (const { name, spec, buffers, legend } of read("python.json").items)
+  for (const { name, spec, buffers, legend, expect: expected } of read("python.json").items)
     it(`${name}: loads with its buffers and draws`, () =>
-      expectOutcome(spec, buffersOf(buffers), { draws: true, ...(legend && { legend }) }));
+      expectOutcome(
+        spec,
+        buffersOf(buffers),
+        expected ?? { draws: true, ...(legend && { legend }) },
+      ));
 });
 
 describe("views by channels, groups, and totals", () => {

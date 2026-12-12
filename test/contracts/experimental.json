@@ -36,7 +36,7 @@
   },
   "python": {
     "line": "Experimental: may change in a minor release without a deprecation period.",
-    "modules": ["herceg.express", "herceg.web", "herceg.flask"],
+    "modules": ["herceg.express", "herceg.web", "herceg.flask", "herceg.widget"],
     "names": { "herceg": ["Coverage", "CoverageMeasure"] }
   }
 }

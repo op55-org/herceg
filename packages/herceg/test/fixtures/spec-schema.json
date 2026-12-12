@@ -776,7 +776,7 @@
     },
     {
       "id": "forms",
-      "text": "Options that go together or exclude each other beyond the forms here: text at a place or following a mark, once; a radar's category and value, or its fields; a funnel's color only its category; dodging with neither bands nor stacks; a contour's lines or bands, and two thresholds a band; a band's labels along one of its edges; itemKey with data; a rule in the legend with a label; a dragged rule at a value; a graph's node fields with a nodes table; color options of a map with a number color field; a facet's field, or row and column; an operation's field; a range's two ends (an area's, an error bar's) placed alike; a segment's x or y a pair of fields, from one place to another; a label's leader only where labels move (overlap \"move\"); points' outline (stroke, strokeWidth) of one value; an option given once, not also through encode; series' names (series: true) only for channels that read them; a list of channels' entries only up to the first that always gives an output; a series label's attachment, side, and edge only where it does not follow its series; several value fields only along the mark's direction (several x fields with orient \"y\"); a label's content that writes its value or names its series only where the label has one; an axis' side along its axis (top or bottom for x, left or right for y), once among the guides and the short form's place; a stack's inside-out order only for shares or a stream; a rule's labels outside the plot only at its start or end, and their room only where the rule is horizontal; ticks' fiscal years only by months or years, and their anchor only by elapsed time; a clickable rule's table only with where, and only a network's, whose where needs one; a histogram's shrink and outline only for bars.",
+      "text": "Options that go together or exclude each other beyond the forms here: text at a place or following a mark, once; a radar's category and value, or its fields; a funnel's color only its category; dodging with neither bands nor stacks; a contour's lines or bands, and two thresholds a band; a band's labels along one of its edges; itemKey with data; a rule in the legend with a label; a dragged rule at a value; a graph's node fields with a nodes table; color options of a map with a number color field; a facet's field, or row and column; an operation's field; a range's two ends (an area's, an error bar's) placed alike; a segment's x or y a pair of fields, from one place to another; a label's leader only where labels move (overlap \"move\"); points' outline (stroke, strokeWidth) of one value; an option given once, not also through encode; series' names (series: true) only for channels that read them; a list of channels' entries only up to the first that always gives an output; a series label's attachment, side, and edge only where it does not follow its series; several value fields only along the mark's direction (several x fields with orient \"y\"); a label's content that writes its value or names its series only where the label has one; an axis' side along its axis (top or bottom for x, left or right for y), once among the guides and the short form's place; a stack's inside-out order only for shares or a stream; a rule's labels outside the plot only at its start or end, and their room only where the rule is horizontal; ticks' fiscal years only by months or years, and their anchor only by elapsed time; a clickable rule's table only with where, and only a network's, whose where needs one; a histogram's shrink and outline only for bars. A legend chooses either room or maxShare. A label's overlapGroup needs a nonempty name.",
       "matches": [
         "needs a place",
         "one of them",
@@ -815,7 +815,10 @@
         "for bars, whose steps and polygons fill their bins",
         "which table where reads",
         "reads its nodes or its links",
-        "says what where reads"
+        "says what where reads",
+        "\\.maxShare: cannot be combined with room",
+        "\\.overlapGroup: expected a group's name",
+        "quarters start in January"
       ],
       "witnesses": [
         {
@@ -992,14 +995,15 @@
     },
     {
       "id": "expressions",
-      "text": "Conditions (filter, where) give true or false, and each operator takes the number and kinds of operands it reads ([\"field\", name], numbers for \"+\").",
+      "text": "Conditions (filter, where) give true or false, and each operator takes the number and kinds of operands it reads ([\"field\", name], numbers for \"+\"). The bucket operator takes a calendar unit, such as \"day\".",
       "matches": [
         "expected a condition",
         "needs a true or false condition",
         "\"field\": expected one field name",
         "\": expected (number|string|boolean) operands",
         "\": expected \\d+ operands?; received \\d+",
-        "\": needs (operands|a value and at least one candidate)"
+        "\": needs (operands|a value and at least one candidate)",
+        "\"bucket\": expected a unit,"
       ],
       "witnesses": [
         {
@@ -1024,8 +1028,8 @@
     },
     {
       "id": "named-scales",
-      "text": "A scale of scales named other than x, y, or yRight gives its type.",
-      "matches": ["a position scale's \"linear\""],
+      "text": "A scale of scales named other than x, y, or yRight gives its type. Its axis guide needs a place.",
+      "matches": ["a position scale's \"linear\"", "^guides\\[\\d+\\]\\.place: required$"],
       "witnesses": [
         {
           "data": {
@@ -1053,13 +1057,14 @@
     },
     {
       "id": "value-axes",
-      "text": "A mark's axis names a value axis the chart has: \"left\", \"right\", or a name of its yAxes. Those names are their own (not x, y, yRight, y_right, left, or right, not declared twice, and no scale's of scales), subplots' yAxes name declared ones, one value axis of a panel draws its grid lines, and a chart of layout marks (pies, trees, networks) has no yAxes.",
+      "text": "A mark's axis names a value axis the chart has: \"left\", \"right\", or a name of its yAxes. Those names are their own (not x, y, yRight, y_right, left, or right, not declared twice, and no scale's of scales), subplots' yAxes name declared ones, one value axis of a panel draws its grid lines, and a chart of layout marks (pies, trees, networks) has no yAxes. A mark using a named value axis as its y scale also names it in axis.",
       "matches": [
         "unknown value axis \"",
         "the chart declares no value axis \"",
         "value axis another name",
         "draws the grid lines already",
-        "has no value axes; drop yAxes"
+        "has no value axes; drop yAxes",
+        "of yAxes places the y of marks on it"
       ],
       "witnesses": [
         {
@@ -1714,10 +1719,15 @@
     },
     {
       "id": "basemap",
-      "text": "A basemap's addresses (its tiles, darkTiles, and attribution url) are http:// or https:// addresses with a host, or paths starting with one /, without credentials, spaces, control characters, backslashes, or #; tile addresses hold {z}, {x}, and {y}, and subdomains are given exactly when a tile address starts its host with {s}.",
+      "text": "A basemap's addresses (its tiles, darkTiles, and attribution url) are http:// or https:// addresses with a host, or paths starting with one /, without credentials, spaces, control characters, backslashes, or #; tile addresses hold {z}, {x}, and {y}, and subdomains are given exactly when a tile address starts its host with {s}. Tiles need a map layer in Web Mercator, nonblank credit text, and a maxZoom at least as large as minZoom.",
       "matches": [
         "expected an http:// or https:// address with a host",
-        "no tile address has \\{s\\}"
+        "no tile address has \\{s\\}",
+        "a street map goes under maps",
+        "a basemap's tiles are drawn in Web Mercator",
+        "tile addresses hold \\{z\\}, \\{x\\}, and \\{y\\}",
+        "attribution\\.text: expected the credit's text",
+        "maxZoom: expected minZoom"
       ],
       "witnesses": [
         {
@@ -1847,8 +1857,11 @@
     },
     {
       "id": "unread-expressions",
-      "text": "An expression's operators, which herceg checks as it draws: where a mark does not read the option holding the expression (a region's encode.color beside its fill), it takes an operator the schema does not name.",
-      "places": ["region: marks\\[\\]\\.encode\\.color(\\[\\])?\\.condition\\.when\\[\\]"],
+      "text": "An expression's operators, which herceg checks as it draws: where a mark does not read the option holding the expression (a region's encode.color beside its fill), it takes an operator the schema does not name. Static exports also leave the where expressions of clickable rules to the interactive chart.",
+      "places": [
+        "region: marks\\[\\]\\.encode\\.color(\\[\\])?\\.condition\\.when\\[\\]",
+        "chart: interaction\\.clickable\\[\\]\\.where(\\[\\])+"
+      ],
       "place": "region: marks[].encode.color.condition.when[]",
       "witness": {
         "data": {

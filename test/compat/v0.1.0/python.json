@@ -1,12 +1,13 @@
 {
-  "about": "What Python's to_spec() wrote for each drawing contract case with a builder: the chart's data (data), then the builder's options for hg.Chart and its methods' calls (an object with \"hg\" is that class of herceg's, made with \"args\"), and the spec and buffers (base64) it wrote. Each loads with its buffers and draws, with the legend's labels where given. Python wrote them; what later releases write for these charts may differ.",
+  "about": "What Python's to_spec() wrote for each drawing contract case with a builder: the chart's data (data), then the builder's options for hg.Chart and its methods' calls (an object with \"hg\" is that class of herceg's, made with \"args\"), and the spec and buffers (base64) it wrote. A string builder names a chart of python/tests/compat_charts.py, with its own data and the expectations of contracts.json. Each loads with its buffers and draws, with the legend's labels where given. Python wrote them; what later releases write for these charts may differ.",
   "data": {
     "t": [0,1,2,3],
     "v": [1,2,3,4],
     "w": [4,3,2,1],
     "region": ["eu","eu","us","us"],
     "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-    "zone": ["a",null,"a",null]
+    "zone": ["a",null,"a",null],
+    "gap": [1,null,3,4]
   },
   "items": [
     {
@@ -434,6 +435,30 @@
         "version": 1,
         "generator": {"name":"herceg","version":"0.1.0","language":"python"},
         "guides": [{"type":"axis","scale":"x","labels":{"ends":"hide"}}],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "automatic ticks no finer than whole numbers",
+      "contract": "ticks.finest",
+      "builder": {
+        "chart": {"x":{"hg":"AxisOptions","args":{"ticks":{"hg":"Ticks","args":{"finest":1}}}}},
+        "calls": [{"method":"line","args":{"x":"t","y":"v"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "x": {"ticks":{"finest":1}},
         "tooltip": true,
         "data": {
           "data": {
@@ -1158,6 +1183,55 @@
             "labels": {"content":["n = ",{"value":true}]},
             "data": "data"
           }
+        ]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "bars' labels in an overlap group with a rule's label, which moves off them",
+      "contract": "bar.labels.group",
+      "builder": {
+        "chart": {"y":{"hg":"AxisOptions","args":{"domain":[0,5]}}},
+        "calls": [
+          {
+            "method": "bar",
+            "args": {
+              "x": "region",
+              "y": "v",
+              "labels": {"hg":"BarLabels","args":{"overlap":"hide","overlap_group":"values","priority":1}}
+            }
+          },
+          {
+            "method": "rule",
+            "args": {
+              "y": 3.2,
+              "label": {"hg":"Label","args":{"text":"Goal","overlap":"move","overlap_group":"values"}}
+            }
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "y": {"domain":[0,5]},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "bar",
+            "x": "region",
+            "y": "v",
+            "labels": {"overlap":"hide","overlapGroup":"values","priority":1},
+            "data": "data"
+          },
+          {"type":"rule","y":3.2,"label":{"text":"Goal","overlap":"move","overlapGroup":"values"}}
         ]
       },
       "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
@@ -2141,6 +2215,824 @@
       },
       "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAP////8AAAAA/////w=="],
       "legend": ["a","(none)"]
+    },
+    {
+      "name": "map points' series of rows missing the series value",
+      "contract": "fields.missing-category.geopoint",
+      "builder": {
+        "chart": {
+          "fields": [
+            {
+              "hg": "FieldDisplay",
+              "args": {"match":"zone","include_missing_category":true,"missing":"(none)"}
+            }
+          ]
+        },
+        "calls": [{"method":"geopoint","args":{"longitude":"t","latitude":"v","series":"zone"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "fields": [{"match":"zone","missing":"(none)","includeMissingCategory":true}],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1},
+              "zone": {"type":"category","codes":2,"dictionary":["a"]}
+            }
+          }
+        },
+        "marks": [{"type":"geopoint","longitude":"t","latitude":"v","series":"zone","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAP////8AAAAA/////w=="],
+      "legend": ["a","(none)"]
+    },
+    {
+      "name": "a field whose missing values are expected",
+      "contract": "fields.expect-missing",
+      "builder": {
+        "chart": {"fields":[{"hg":"FieldDisplay","args":{"match":"gap","expect_missing":true}}]},
+        "calls": [{"method":"bar","args":{"x":"region","y":"gap"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "fields": [{"match":"gap","expectMissing":true}],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "gap": {"type":"number","dtype":"float64","buffer":0},
+              "region": {"type":"category","codes":1,"dictionary":["eu","us"]}
+            }
+          }
+        },
+        "marks": [{"type":"bar","x":"region","y":"gap","data":"data"}]
+      },
+      "buffers": ["AAAAAAAA8D8AAAAAAAD4fwAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAAAABAAAAAQAAAA=="]
+    },
+    {
+      "name": "a map without its size key or inspection, keeping the series key",
+      "contract": "legend.map.exclude",
+      "builder": {
+        "chart": {
+          "legend": {
+            "hg": "LegendOptions",
+            "args": {
+              "exclude": [{"hg":"ScaleRef","args":{"mark":"cities","channel":"size"}}],
+              "max_share": 0.5
+            }
+          }
+        },
+        "calls": [
+          {
+            "method": "geopoint",
+            "args": {
+              "longitude": "t",
+              "latitude": "v",
+              "id": "cities",
+              "series": "region",
+              "size": "w",
+              "inspect": false
+            }
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "legend": {"exclude":[{"mark":"cities","channel":"size"}],"maxShare":0.5},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2},
+              "w": {"type":"number","dtype":"float64","buffer":3}
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "geopoint",
+            "inspect": false,
+            "longitude": "t",
+            "latitude": "v",
+            "series": "region",
+            "size": "w",
+            "id": "cities",
+            "data": "data"
+          }
+        ]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="],
+      "legend": ["eu","us"]
+    },
+    {
+      "name": "only the explicit legend, listing a map layer except its size key",
+      "contract": "legend.map.guide",
+      "builder": {
+        "chart": {
+          "legend": false,
+          "guides": [
+            {
+              "hg": "legend",
+              "args": {
+                "include": [{"hg":"MarkRef","args":{"mark":"cities"}}],
+                "exclude": [{"hg":"ScaleRef","args":{"mark":"cities","channel":"size"}}],
+                "max_share": 0.5
+              }
+            }
+          ]
+        },
+        "calls": [
+          {
+            "method": "geopoint",
+            "args": {
+              "longitude": "t",
+              "latitude": "v",
+              "id": "cities",
+              "series": "region",
+              "size": "w",
+              "inspect": false
+            }
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "legend": false,
+        "guides": [
+          {
+            "type": "legend",
+            "include": [{"mark":"cities"}],
+            "exclude": [{"mark":"cities","channel":"size"}],
+            "maxShare": 0.5
+          }
+        ],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2},
+              "w": {"type":"number","dtype":"float64","buffer":3}
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "geopoint",
+            "inspect": false,
+            "longitude": "t",
+            "latitude": "v",
+            "series": "region",
+            "size": "w",
+            "id": "cities",
+            "data": "data"
+          }
+        ]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="],
+      "legend": ["eu","us"]
+    },
+    {
+      "name": "a map with no automatic keys",
+      "contract": "legend.map.hidden",
+      "builder": {
+        "chart": {"legend":false},
+        "calls": [
+          {
+            "method": "geopoint",
+            "args": {
+              "longitude": "t",
+              "latitude": "v",
+              "id": "cities",
+              "series": "region",
+              "size": "w",
+              "inspect": false
+            }
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "legend": false,
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2},
+              "w": {"type":"number","dtype":"float64","buffer":3}
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "geopoint",
+            "inspect": false,
+            "longitude": "t",
+            "latitude": "v",
+            "series": "region",
+            "size": "w",
+            "id": "cities",
+            "data": "data"
+          }
+        ]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="],
+      "legend": []
+    },
+    {
+      "name": "a legend too tall for its share of the chart",
+      "contract": "legend.share.omitted",
+      "builder": {
+        "chart": {"legend":{"hg":"LegendOptions","args":{"max_share":0.01}}},
+        "calls": [{"method":"line","args":{"x":"t","y":"v","series":"region"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "legend": {"maxShare":0.01},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","series":"region","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="],
+      "legend": []
+    },
+    {
+      "name": "every picked item clickable",
+      "contract": "interaction.clickable.every",
+      "builder": {"chart":{"clickable":true},"calls":[{"method":"line","args":{"x":"t","y":"v"}}]},
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "interaction": {"clickable":true},
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "clickable items by series pair and by row condition",
+      "contract": "interaction.clickable.pair",
+      "builder": {
+        "chart": {
+          "clickable": [
+            {
+              "hg": "Clickable",
+              "args": {"mark":"sales","series":{"hg":"SeriesPair","args":{"field":"v","value":"eu"}}}
+            },
+            {
+              "hg": "Clickable",
+              "args": {"mark":"sales","where":{"hg":"Expr","args":{"json":[">",["field","w"],2]}}}
+            }
+          ]
+        },
+        "calls": [{"method":"line","args":{"x":"t","y":["v","w"],"id":"sales","series":"region"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "interaction": {
+          "clickable": [
+            {"mark":"sales","series":{"field":"v","value":"eu"}},
+            {"mark":"sales","where":[">",["field","w"],2]}
+          ]
+        },
+        "data": {
+          "data": {
+            "columns": {
+              "region": {"type":"category","codes":0,"dictionary":["eu","us"]},
+              "t": {"type":"number","dtype":"float64","buffer":1},
+              "v": {"type":"number","dtype":"float64","buffer":2},
+              "w": {"type":"number","dtype":"float64","buffer":3}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":["v","w"],"series":"region","id":"sales","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAABAAAAAQAAAA==","AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="]
+    },
+    {
+      "name": "a named value axis with its own view, limits, guide and coordinate",
+      "contract": "axis.named.view",
+      "builder": {
+        "chart": {
+          "y_axes": [
+            {
+              "hg": "NamedYAxis",
+              "args": {
+                "name": "rate",
+                "side": "right",
+                "type": "linear",
+                "domain": [0,5],
+                "title": "Rate",
+                "nice": false,
+                "zero": true,
+                "grid": true,
+                "ticks": {"hg":"Ticks","args":{"count":4,"finest":1}},
+                "format": {"hg":"Format","args":{"number":".0f"}},
+                "tooltip_format": {"hg":"Format","args":{"number":".2f"}},
+                "show": true,
+                "scope": "chart",
+                "repeat": "all",
+                "room": 64,
+                "style": {"hg":"Style","args":{"tick_label":{"hg":"TextStyle","args":{"color":"#555"}}}}
+              }
+            }
+          ],
+          "guides": [{"hg":"axis","args":{"scale":"rate","line":true}}],
+          "zoom": "y",
+          "brush": "y",
+          "limits": {"y_axes":{"rate":{"hg":"ViewLimits","args":{"extent":[0,5]}}}},
+          "viewport": {"hg":"Viewport","args":{"y_axes":{"rate":[1,4]}}}
+        },
+        "calls": [
+          {
+            "method": "line",
+            "args": {"x":"t","y":{"hg":"DataPosition","args":{"field":"v","scale":"rate"}},"axis":"rate"}
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "yAxes": [
+          {
+            "name": "rate",
+            "place": {"side":"right"},
+            "type": "linear",
+            "domain": [0,5],
+            "title": "Rate",
+            "nice": false,
+            "zero": true,
+            "grid": true,
+            "ticks": {"count":4,"finest":1},
+            "format": {"number":".0f"},
+            "tooltipFormat": {"number":".2f"},
+            "show": true,
+            "scope": "chart",
+            "repeat": "all",
+            "room": 64,
+            "style": {"tickLabel":{"color":"#555"}}
+          }
+        ],
+        "guides": [{"type":"axis","scale":"rate","line":true}],
+        "tooltip": true,
+        "interaction": {"zoom":"y","brush":"y","limits":{"yAxes":{"rate":{"extent":[0,5]}}}},
+        "viewport": {"yAxes":{"rate":[1,4]}},
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":{"field":"v","scale":"rate"},"axis":"rate","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "a subplot with its own settings and limits on a declared axis",
+      "contract": "axis.named.panel",
+      "builder": {
+        "chart": {
+          "y_axes": [{"hg":"NamedYAxis","args":{"name":"rate","side":"right","padding":0.1}}],
+          "panels": [
+            {
+              "hg": "Panel",
+              "args": {
+                "id": "a",
+                "y_axes": {"rate":{"hg":"AxisOptions","args":{"title":"Local rate"}}},
+                "limits": {"y_axes":{"rate":{"hg":"ViewLimits","args":{"extent":[0,5]}}}}
+              }
+            }
+          ]
+        },
+        "calls": [{"method":"line","args":{"x":"t","y":"v","axis":"rate","panel":"a"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "yAxes": [{"name":"rate","place":{"side":"right"},"padding":0.1}],
+        "tooltip": true,
+        "panels": [
+          {
+            "id": "a",
+            "yAxes": {"rate":{"title":"Local rate"}},
+            "interaction": {"limits":{"yAxes":{"rate":{"extent":[0,5]}}}}
+          }
+        ],
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","axis":"rate","panel":"a","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "a histogram counting on a declared axis",
+      "contract": "axis.named.histogram",
+      "builder": {
+        "chart": {"y_axes":[{"hg":"NamedYAxis","args":{"name":"rate","side":"right"}}]},
+        "calls": [{"method":"histogram","args":{"x":"v","axis":"rate"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "yAxes": [{"name":"rate","place":{"side":"right"}}],
+        "tooltip": true,
+        "data": {"data":{"columns":{"v":{"type":"number","dtype":"float64","buffer":0}}}},
+        "marks": [{"type":"histogram","x":"v","axis":"rate","data":"data"}]
+      },
+      "buffers": ["AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "separate tick and reading formats on an axis and a position scale",
+      "contract": "axis.formats.readings",
+      "builder": {
+        "chart": {
+          "y": {
+            "hg": "AxisOptions",
+            "args": {
+              "format": {"hg":"Format","args":{"number":".0f"}},
+              "tooltip_format": {"hg":"Format","args":{"number":".2f"}}
+            }
+          },
+          "scales": {
+            "depth": {
+              "hg": "Scale",
+              "args": {"type":"linear","tooltip_format":{"hg":"Format","args":{"number":".3f"}}}
+            }
+          },
+          "guides": [{"hg":"axis","args":{"scale":"depth","place":{"hg":"Place","args":{"side":"right"}}}}]
+        },
+        "calls": [
+          {"method":"line","args":{"x":"t","y":"v"}},
+          {
+            "method": "point",
+            "args": {"x":"t","y":{"hg":"DataPosition","args":{"field":"w","scale":"depth"}}}
+          }
+        ]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "y": {"format":{"number":".0f"},"tooltipFormat":{"number":".2f"}},
+        "scales": {"depth":{"type":"linear","tooltipFormat":{"number":".3f"}}},
+        "guides": [{"type":"axis","scale":"depth","place":{"side":"right"}}],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1},
+              "w": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [
+          {"type":"line","x":"t","y":"v","data":"data"},
+          {"type":"point","x":"t","y":{"field":"w","scale":"depth"},"data":"data"}
+        ]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA=","AAAAAAAAEEAAAAAAAAAIQAAAAAAAAABAAAAAAAAA8D8="]
+    },
+    {
+      "name": "a colorbar limited to whole-number ticks",
+      "contract": "colorbar.floor",
+      "builder": {
+        "chart": {"guides":[{"hg":"colorbar","args":{"ticks":{"hg":"Ticks","args":{"finest":1}}}}]},
+        "calls": [{"method":"point","args":{"x":"t","y":"v","color":"v"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "guides": [{"type":"colorbar","ticks":{"finest":1}}],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"point","x":"t","y":"v","color":"v","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
+      "name": "quarter ticks and a tick floor, with lines breaking by quarter and areas by week",
+      "contract": "calendar.quarters",
+      "builder": "calendar.quarters",
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "x": {"ticks":{"every":{"unit":"quarter","step":2}},"format":{"time":"Q%q"}},
+        "guides": [{"type":"axis","scale":"x","layers":[{"id":"minor","ticks":{"finest":"quarter"}}]}],
+        "tooltip": true,
+        "timeZone": "UTC",
+        "weekStart": "sun",
+        "data": {
+          "data": {
+            "columns": {
+              "at": {"type":"time","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [
+          {"type":"line","x":"at","y":"v","continuity":{"breakBy":"quarter"},"data":"data"},
+          {"type":"area","x":"at","y":"v","continuity":{"breakBy":"week"},"data":"data"}
+        ]
+      },
+      "buffers": ["AAAAyelCeUIAAMAuPEN5QgAAgPeXXnlCAABAXepeeUI=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="],
+      "expect": {"draws":true}
+    },
+    {
+      "name": "a calendar heatmap inheriting the chart's first weekday",
+      "contract": "calendar.weeks",
+      "builder": "calendar.weeks",
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "timeZone": "UTC",
+        "weekStart": "sun",
+        "data": {
+          "data": {
+            "columns": {
+              "at": {"type":"time","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"heatmap","color":"v","date":"at","data":"data"}]
+      },
+      "buffers": ["AAAAyelCeUIAAMAuPEN5QgAAgPeXXnlCAABAXepeeUI=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="],
+      "expect": {"draws":true}
+    },
+    {
+      "name": "Sunday weeks in London across the spring clock change",
+      "contract": "calendar.bucket",
+      "builder": "calendar.bucket",
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "at": {"type":"time","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          },
+          "data2": {
+            "source": "data",
+            "transform": [{"calculate":["bucket",["field","at"],"week","Europe/London","sun"],"as":"week"}]
+          }
+        },
+        "marks": [{"type":"bar","x":"week","y":"v","data":"data2"}]
+      },
+      "buffers": ["AAAAyelCeUIAAMAuPEN5QgAAgPeXXnlCAABAXepeeUI=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="],
+      "expect": {"draws":true,"weeks":[1735430400000,1736035200000,1743292800000,1743292800000]}
+    },
+    {
+      "name": "a street map with two layers excluded from inspection",
+      "contract": "map.streets",
+      "builder": "map.streets",
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "basemap": {
+          "tiles": "https://{s}.tiles.example/{z}/{x}/{y}{r}.png",
+          "darkTiles": "/dark/{z}/{x}/{y}.png",
+          "attribution": {"text":"Atlas","url":"/credit"},
+          "tileSize": 512,
+          "minZoom": 1,
+          "maxZoom": 18,
+          "subdomains": ["a","b"],
+          "referrerPolicy": "no-referrer",
+          "crossOrigin": null
+        },
+        "data": {
+          "data": {
+            "columns": {
+              "border": {
+                "type": "geometry",
+                "coordinates": 0,
+                "ringOffsets": 1,
+                "polygonOffsets": 2,
+                "geometryOffsets": 3
+              },
+              "x": {"type":"number","dtype":"float64","buffer":4},
+              "y": {"type":"number","dtype":"float64","buffer":5}
+            }
+          }
+        },
+        "marks": [
+          {"type":"geoshape","inspect":false,"geometry":"border","data":"data"},
+          {"type":"geopoint","inspect":false,"longitude":"x","latitude":"y","data":"data"}
+        ]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAABBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBAAAAAAAAAAAAAAAAAAAAAAA==","AAAAAAQAAAA=","AAAAAAEAAAA=","AAAAAAEAAAA=","AAAAAAAA8D8=","AAAAAAAA8D8="],
+      "expect": {"draws":true,"omittedLayers":["basemap"]}
+    },
+    {
+      "name": "a selected and clickable flow between two different missing categories",
+      "contract": "sankey.ends",
+      "builder": "sankey.ends",
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "fields": [
+          {"match":"source","includeMissingCategory":true},
+          {"match":"target","includeMissingCategory":true}
+        ],
+        "tooltip": true,
+        "interaction": {
+          "select": "items",
+          "clickable": [{"mark":"flows","item":[{"missing":"source"},{"missing":"target"}]}]
+        },
+        "selection": {
+          "kind": "items",
+          "items": [{"mark":"flows","item":[{"missing":"source"},{"missing":"target"}]}]
+        },
+        "data": {
+          "data": {
+            "columns": {
+              "source": {"type":"category","codes":0,"dictionary":["A"]},
+              "target": {"type":"category","codes":1,"dictionary":["B"]},
+              "v": {"type":"number","dtype":"float64","buffer":2}
+            }
+          }
+        },
+        "marks": [
+          {
+            "type": "sankey",
+            "source": "source",
+            "target": "target",
+            "value": "v",
+            "id": "flows",
+            "data": "data"
+          }
+        ]
+      },
+      "buffers": ["AAAAAP//////////","/////wAAAAD/////","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhA"],
+      "expect": {
+        "draws": true,
+        "itemRows": [
+          ["[\"flows\",{\"missing\":\"source\"}]",[1,2]],
+          ["[\"flows\",{\"missing\":\"target\"}]",[0,2]],
+          ["[\"flows\",{\"missing\":\"source\"},{\"missing\":\"target\"}]",[2]]
+        ]
+      }
+    },
+    {
+      "name": "a network with clickable nodes and links reading their own tables",
+      "contract": "interaction.network",
+      "builder": "interaction.network",
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "interaction": {
+          "clickable": [
+            {"mark":"net","where":["==",["field","city"],"A"],"table":"nodes"},
+            {"mark":"net","where":[">",["field","weight"],1],"table":"links"}
+          ]
+        },
+        "data": {
+          "data": {
+            "columns": {
+              "source": {"type":"category","codes":0,"dictionary":["A"]},
+              "target": {"type":"category","codes":1,"dictionary":["B"]},
+              "weight": {"type":"number","dtype":"float64","buffer":2}
+            }
+          },
+          "data2": {"columns":{"city":{"type":"category","codes":3,"dictionary":["A","B"]}}}
+        },
+        "marks": [
+          {
+            "type": "graph",
+            "source": "source",
+            "target": "target",
+            "node": "city",
+            "id": "net",
+            "data": "data",
+            "nodes": "data2"
+          }
+        ]
+      },
+      "buffers": ["AAAAAA==","AAAAAA==","AAAAAAAAAEA=","AAAAAAEAAAA="],
+      "expect": {"draws":true}
+    },
+    {
+      "name": "price marks, annotations, and a brush on the same named value axis",
+      "contract": "axis.prices",
+      "builder": "axis.prices",
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "yAxes": [{"name":"rate","place":{"side":"right"}}],
+        "tooltip": true,
+        "selection": {"kind":"brush","x":null,"y":[2,3],"lasso":null,"yScale":"rate"},
+        "data": {
+          "data": {
+            "columns": {
+              "high": {"type":"number","dtype":"float64","buffer":0},
+              "low": {"type":"number","dtype":"float64","buffer":1},
+              "x": {"type":"number","dtype":"float64","buffer":2},
+              "y": {"type":"number","dtype":"float64","buffer":3}
+            }
+          }
+        },
+        "marks": [
+          {"type":"area","x":"x","y":"y","axis":"rate","data":"data"},
+          {"type":"point","x":"x","y":"y","axis":"rate","data":"data"},
+          {"type":"segment","x":"x","y":["low","high"],"axis":"rate","data":"data"},
+          {"type":"errorbar","x":"x","y1":"low","y2":"high","axis":"rate","data":"data"},
+          {"type":"rug","x":"x","axis":"rate","data":"data"},
+          {
+            "type": "candlestick",
+            "x": "x",
+            "open": "low",
+            "high": "high",
+            "low": "low",
+            "close": "y",
+            "axis": "rate",
+            "data": "data"
+          },
+          {"type":"rule","y":2,"axis":"rate"},
+          {"type":"region","y1":1,"y2":2,"axis":"rate"},
+          {"type":"text","x":1,"y":2,"label":"Note","axis":"rate"}
+        ]
+      },
+      "buffers": ["AAAAAAAAEEAAAAAAAAAUQA==","AAAAAAAA8D8AAAAAAADwPw==","AAAAAAAAAAAAAAAAAADwPw==","AAAAAAAAAEAAAAAAAAAIQA=="],
+      "expect": {"draws":true}
+    },
+    {
+      "name": "categorical bars, distributions and waterfall on a named value axis",
+      "contract": "axis.groups",
+      "builder": "axis.groups",
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "yAxes": [{"name":"rate","place":{"side":"right"}}],
+        "tooltip": true,
+        "data": {
+          "data": {
+            "columns": {
+              "c": {"type":"category","codes":0,"dictionary":["A","B"]},
+              "y": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [
+          {"type":"bar","x":"c","y":"y","axis":"rate","data":"data"},
+          {"type":"boxplot","x":"c","y":"y","axis":"rate","data":"data"},
+          {"type":"boxen","x":"c","y":"y","axis":"rate","data":"data"},
+          {"type":"violin","x":"c","y":"y","axis":"rate","data":"data"},
+          {"type":"waterfall","x":"c","y":"y","axis":"rate","data":"data"}
+        ]
+      },
+      "buffers": ["AAAAAAEAAAA=","AAAAAAAAAEAAAAAAAAAIQA=="],
+      "expect": {"draws":true}
     }
   ]
 }

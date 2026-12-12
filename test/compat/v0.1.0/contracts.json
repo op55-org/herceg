@@ -1,5 +1,5 @@
 {
-  "about": "The spec contracts' cases (packages/herceg/test/fixtures/contracts.json), each a spec with its data: drawn (with the legend's labels where given), or refused with a code, a path, and the stage (load: loadSpec throws; draw: drawing the loaded chart does). valid says whether the shipped JSON Schema takes the spec. A valid spec refused as unsupported may draw in a later release; every other refusal stays.",
+  "about": "The spec contracts and the charts of scripts/compat-charts.mjs, each a spec with its data: drawn (with the legend's labels where given), or refused with a code, a path, and the stage (load: loadSpec throws; draw: drawing the loaded chart does). weeks lists calculated bucket starts in epoch milliseconds, omittedLayers the layers an export omits, itemRows the rows named by each item key. valid says whether the shipped JSON Schema takes the spec. A valid spec refused as unsupported may draw in a later release; every other refusal stays.",
   "items": [
     {
       "name": "a mark painted out of its order",
@@ -13,7 +13,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -34,7 +35,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -55,7 +57,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -76,7 +79,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -97,7 +101,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -118,7 +123,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -139,7 +145,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -161,7 +168,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -183,7 +191,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -208,7 +217,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -230,7 +240,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -256,7 +267,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -278,7 +290,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -300,7 +313,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -322,7 +336,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -344,7 +359,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -366,7 +382,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -388,7 +405,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -410,7 +428,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -432,7 +451,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -455,7 +475,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -477,7 +498,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -499,7 +521,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -521,7 +544,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -551,7 +575,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -573,7 +598,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -595,7 +621,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -617,7 +644,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -640,7 +668,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -663,7 +692,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -686,7 +716,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -708,7 +739,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -729,7 +761,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -753,7 +786,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -775,7 +809,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -797,7 +832,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -819,7 +855,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -841,7 +878,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -863,7 +901,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -871,6 +910,52 @@
         "marks": [{"type":"line","x":"t","y":"v"}]
       },
       "expect": {"refused":{"code":"invalid-option","path":"guides[0].labels.ends","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "automatic ticks no finer than whole numbers",
+      "contract": "ticks.finest",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "x": {"ticks":{"finest":1}},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a finest step beside ticks every so often",
+      "contract": "ticks.finest.chosen",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "x": {"ticks":{"every":1,"finest":1}},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"x.ticks.finest","stage":"load"}},
       "valid": false
     },
     {
@@ -885,7 +970,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -907,7 +993,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -928,7 +1015,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -949,7 +1037,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -970,7 +1059,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -991,7 +1081,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1012,7 +1103,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1033,7 +1125,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1054,7 +1147,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1075,7 +1169,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1097,7 +1192,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1119,7 +1215,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1141,7 +1238,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1162,7 +1260,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1183,7 +1282,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1204,7 +1304,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1225,7 +1326,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1257,7 +1359,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1278,7 +1381,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1299,7 +1403,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1320,7 +1425,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1341,7 +1447,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1362,7 +1469,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1383,7 +1491,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1411,7 +1520,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1432,7 +1542,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1453,7 +1564,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1474,7 +1586,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1495,7 +1608,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1516,7 +1630,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1537,7 +1652,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1558,7 +1674,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1579,7 +1696,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1600,7 +1718,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1621,7 +1740,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1650,7 +1770,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1678,7 +1799,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1700,7 +1822,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1722,7 +1845,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1762,7 +1886,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1783,7 +1908,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1804,7 +1930,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1825,11 +1952,43 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
         "marks": [{"type":"bar","x":"region","y":"v","labels":{"content":["n = ",{"value":true}]}}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "bars' labels in an overlap group with a rule's label, which moves off them",
+      "contract": "bar.labels.group",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "y": {"domain":[0,5]},
+        "marks": [
+          {
+            "type": "bar",
+            "x": "region",
+            "y": "v",
+            "labels": {"overlap":"hide","overlapGroup":"values","priority":1}
+          },
+          {"type":"rule","y":3.2,"label":{"text":"Goal","overlap":"move","overlapGroup":"values"}}
+        ]
       },
       "expect": {"draws":true},
       "valid": true
@@ -1846,7 +2005,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1867,7 +2027,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1888,7 +2049,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1909,7 +2071,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1930,7 +2093,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1954,7 +2118,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -1978,7 +2143,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2002,7 +2168,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2023,7 +2190,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2044,7 +2212,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2066,7 +2235,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2098,7 +2268,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2133,7 +2304,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2156,7 +2328,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2178,7 +2351,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2200,7 +2374,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2222,7 +2397,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2244,7 +2420,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2266,7 +2443,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2298,7 +2476,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2332,7 +2511,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2364,7 +2544,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2387,7 +2568,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2408,7 +2590,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2437,7 +2620,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2458,7 +2642,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2487,7 +2672,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2508,7 +2694,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2529,7 +2716,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2559,7 +2747,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2587,7 +2776,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2616,7 +2806,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2637,7 +2828,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2658,7 +2850,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2679,7 +2872,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2700,7 +2894,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2721,7 +2916,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2742,7 +2938,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2764,7 +2961,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2786,7 +2984,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2808,7 +3007,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2830,7 +3030,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2852,7 +3053,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2874,7 +3076,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2896,7 +3099,8 @@
               "w": [4,3,2,1],
               "region": ["eu","eu","us","us"],
               "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
-              "zone": ["a",null,"a",null]
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
             }
           }
         },
@@ -2904,6 +3108,1424 @@
         "marks": [{"type":"sunburst","path":["zone","region"]}]
       },
       "expect": {"draws":true,"legend":["a","(none)"]},
+      "valid": true
+    },
+    {
+      "name": "map points' series of rows missing the series value",
+      "contract": "fields.missing-category.geopoint",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "fields": [{"match":"zone","missing":"(none)","includeMissingCategory":true}],
+        "marks": [{"type":"geopoint","longitude":"t","latitude":"v","series":"zone"}]
+      },
+      "expect": {"draws":true,"legend":["a","(none)"]},
+      "valid": true
+    },
+    {
+      "name": "a field whose missing values are expected",
+      "contract": "fields.expect-missing",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "fields": [{"match":"gap","expectMissing":true}],
+        "marks": [{"type":"bar","x":"region","y":"gap"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a map without its size key or inspection, keeping the series key",
+      "contract": "legend.map.exclude",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "legend": {"exclude":[{"mark":"cities","channel":"size"}],"maxShare":0.5},
+        "marks": [
+          {
+            "type": "geopoint",
+            "longitude": "t",
+            "latitude": "v",
+            "id": "cities",
+            "series": "region",
+            "size": "w",
+            "inspect": false
+          }
+        ]
+      },
+      "expect": {"draws":true,"legend":["eu","us"]},
+      "valid": true
+    },
+    {
+      "name": "only the explicit legend, listing a map layer except its size key",
+      "contract": "legend.map.guide",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "legend": false,
+        "guides": [
+          {
+            "type": "legend",
+            "include": [{"mark":"cities"}],
+            "exclude": [{"mark":"cities","channel":"size"}],
+            "maxShare": 0.5
+          }
+        ],
+        "marks": [
+          {
+            "type": "geopoint",
+            "longitude": "t",
+            "latitude": "v",
+            "id": "cities",
+            "series": "region",
+            "size": "w",
+            "inspect": false
+          }
+        ]
+      },
+      "expect": {"draws":true,"legend":["eu","us"]},
+      "valid": true
+    },
+    {
+      "name": "a map with no automatic keys",
+      "contract": "legend.map.hidden",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "legend": false,
+        "marks": [
+          {
+            "type": "geopoint",
+            "longitude": "t",
+            "latitude": "v",
+            "id": "cities",
+            "series": "region",
+            "size": "w",
+            "inspect": false
+          }
+        ]
+      },
+      "expect": {"draws":true,"legend":[]},
+      "valid": true
+    },
+    {
+      "name": "a legend too tall for its share of the chart",
+      "contract": "legend.share.omitted",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "legend": {"maxShare":0.01},
+        "marks": [{"type":"line","x":"t","y":"v","series":"region"}]
+      },
+      "expect": {"draws":true,"legend":[]},
+      "valid": true
+    },
+    {
+      "name": "a legend with both room and a maximum share",
+      "contract": "legend.share.room",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "legend": {"maxShare":0.4,"room":50},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"legend.maxShare","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "a legend excluding a scale without a name",
+      "contract": "legend.exclude.malformed",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "legend": {"exclude":[{"scale":3}]},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"legend.exclude[0].scale","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "expected missing values must be a switch",
+      "contract": "fields.expected.switch",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "fields": [{"match":"gap","expectMissing":1}],
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"fields[0].expectMissing","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "an empty overlap group on a bar label",
+      "contract": "bar.labels.empty-group",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "marks": [{"type":"bar","x":"region","y":"v","labels":{"overlapGroup":""}}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].labels.overlapGroup","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "a bar label with a priority other than a number",
+      "contract": "bar.labels.non-numeric-priority",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "marks": [{"type":"bar","x":"region","y":"v","labels":{"priority":"first"}}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].labels.priority","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "every picked item clickable",
+      "contract": "interaction.clickable.every",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "interaction": {"clickable":true},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "clickable items by series pair and by row condition",
+      "contract": "interaction.clickable.pair",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "interaction": {
+          "clickable": [
+            {"mark":"sales","series":{"field":"v","value":"eu"}},
+            {"mark":"sales","where":[">",["field","w"],2]}
+          ]
+        },
+        "marks": [{"type":"line","x":"t","y":["v","w"],"id":"sales","series":"region"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a click rule naming an absent mark",
+      "contract": "interaction.clickable.unknown",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "interaction": {"clickable":[{"mark":"sales"}]},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"unknown-reference","path":"interaction.clickable[0].mark","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "a network click condition without a table",
+      "contract": "interaction.clickable.network-table",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "interaction": {"clickable":[{"mark":"net","where":[">",["field","v"],1]}]},
+        "marks": [{"type":"graph","id":"net","source":"region","target":"zone"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"interaction.clickable[0].table","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "a missing category without a field name",
+      "contract": "selection.item.missing-field",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "selection": {"kind":"items","items":[{"mark":"flows","item":[{"missing":1}]}]},
+        "marks": [{"type":"sankey","id":"flows","source":"region","target":"zone"}]
+      },
+      "expect": {
+        "refused": {"code":"invalid-option","path":"selection.items[0].item[0].missing","stage":"load"}
+      },
+      "valid": false
+    },
+    {
+      "name": "a named value axis with its own view, limits, guide and coordinate",
+      "contract": "axis.named.view",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "yAxes": [
+          {
+            "name": "rate",
+            "place": {"side":"right"},
+            "type": "linear",
+            "domain": [0,5],
+            "title": "Rate",
+            "nice": false,
+            "zero": true,
+            "grid": true,
+            "ticks": {"count":4,"finest":1},
+            "format": {"number":".0f"},
+            "tooltipFormat": {"number":".2f"},
+            "show": true,
+            "scope": "chart",
+            "repeat": "all",
+            "room": 64,
+            "style": {"tickLabel":{"color":"#555"}}
+          }
+        ],
+        "guides": [{"type":"axis","scale":"rate","line":true}],
+        "interaction": {"zoom":"y","brush":"y","limits":{"yAxes":{"rate":{"extent":[0,5]}}}},
+        "viewport": {"yAxes":{"rate":[1,4]}},
+        "marks": [{"type":"line","x":"t","y":{"field":"v","scale":"rate"},"axis":"rate"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a subplot with its own settings and limits on a declared axis",
+      "contract": "axis.named.panel",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "yAxes": [{"name":"rate","place":{"side":"right"},"padding":0.1}],
+        "panels": [
+          {
+            "id": "a",
+            "yAxes": {"rate":{"title":"Local rate"}},
+            "interaction": {"limits":{"yAxes":{"rate":{"extent":[0,5]}}}}
+          }
+        ],
+        "marks": [{"type":"line","x":"t","y":"v","axis":"rate","panel":"a"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a histogram counting on a declared axis",
+      "contract": "axis.named.histogram",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "yAxes": [{"name":"rate","place":{"side":"right"}}],
+        "marks": [{"type":"histogram","x":"v","axis":"rate"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a mark naming an undeclared value axis",
+      "contract": "axis.named.unknown",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","axis":"rate"}]
+      },
+      "expect": {"refused":{"code":"unknown-reference","path":"marks[0].axis","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "two declarations of the same value axis",
+      "contract": "axis.named.duplicate",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "yAxes": [{"name":"rate","place":{"side":"right"}},{"name":"rate","place":{"side":"right"}}],
+        "marks": [{"type":"line","x":"t","y":"v","axis":"rate"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"yAxes[1].name","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "a named axis placed above the plot",
+      "contract": "axis.named.placement",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "yAxes": [{"name":"rate","place":{"side":"top"}}],
+        "marks": [{"type":"line","x":"t","y":"v","axis":"rate"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"yAxes[0].place.side","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a subplot overriding an undeclared axis",
+      "contract": "axis.named.panel-unknown",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "panels": [{"id":"a","yAxes":{"rate":{"title":"Local rate"}}}],
+        "marks": [{"type":"line","x":"t","y":"v","panel":"a"}]
+      },
+      "expect": {"refused":{"code":"unknown-reference","path":"panels[0].yAxes[\"rate\"]","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "limits on an undeclared value axis",
+      "contract": "axis.named.limits-unknown",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "interaction": {"limits":{"yAxes":{"rate":{"extent":[0,5]}}}},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {
+        "refused": {"code":"unknown-reference","path":"interaction.limits.yAxes[\"rate\"]","stage":"load"}
+      },
+      "valid": true
+    },
+    {
+      "name": "a viewport with a missing range end",
+      "contract": "axis.named.view-range",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "yAxes": [{"name":"rate","place":{"side":"right"}}],
+        "viewport": {"yAxes":{"rate":[1]}},
+        "marks": [{"type":"line","x":"t","y":"v","axis":"rate"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"viewport.yAxes[\"rate\"]","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a brush whose value scale is not a name",
+      "contract": "axis.named.brush-name",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "yAxes": [{"name":"rate","place":{"side":"right"}}],
+        "selection": {"kind":"brush","x":null,"y":[2,3],"lasso":null,"yScale":1},
+        "marks": [{"type":"line","x":"t","y":"v","axis":"rate"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"selection.yScale","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "an unknown first weekday",
+      "contract": "calendar.weekday",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "weekStart": "sunday",
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"weekStart","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a calendar quarter with a fiscal start",
+      "contract": "calendar.quarter.fiscal",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "x": {"type":"time","ticks":{"every":"quarter","fiscal":{"start":4}}},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"x.ticks.fiscal","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "quarter ticks on a number axis",
+      "contract": "calendar.quarter.floor",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "x": {"type":"linear","ticks":{"finest":"quarter"}},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"x.ticks.finest","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "an unknown calendar bucket",
+      "contract": "calendar.bucket.unit",
+      "spec": {
+        "data": {
+          "raw": {"columns":{"t":[0,1],"v":[2,3]}},
+          "daily": {
+            "source": "raw",
+            "transform": [{"calculate":["bucket",["field","t"],"days","UTC","mon"],"as":"day"}]
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","data":"daily"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"data.daily","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "a map point layer with a non-boolean inspection switch",
+      "contract": "map.inspection.switch",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "marks": [{"type":"geopoint","longitude":"t","latitude":"v","id":"cities","inspect":"no"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].inspect","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a street map with no map mark",
+      "contract": "basemap.no-layer",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "basemap": {"tiles":"/streets/{z}/{x}/{y}.png","attribution":{"text":"Atlas"}},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"basemap","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "street tiles under a non-Mercator map",
+      "contract": "basemap.projection",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "basemap": {"tiles":"/streets/{z}/{x}/{y}.png","attribution":{"text":"Atlas"}},
+        "projection": "equal-earth",
+        "marks": [{"type":"geopoint","longitude":"t","latitude":"v","id":"cities"}]
+      },
+      "expect": {"refused":{"code":"unsupported","path":"projection","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "a tile address missing its row",
+      "contract": "basemap.template",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "basemap": {"tiles":"/streets/{z}/{x}.png","attribution":{"text":"Atlas"}},
+        "marks": [{"type":"geopoint","longitude":"t","latitude":"v","id":"cities"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"basemap.tiles","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "a street map without credit text",
+      "contract": "basemap.credit",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "basemap": {"tiles":"/streets/{z}/{x}/{y}.png","attribution":{"text":""}},
+        "marks": [{"type":"geopoint","longitude":"t","latitude":"v","id":"cities"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"basemap.attribution.text","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "a reversed zoom range",
+      "contract": "basemap.zoom",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "basemap": {"tiles":"/streets/{z}/{x}/{y}.png","attribution":{"text":"Atlas"},"minZoom":10,"maxZoom":5},
+        "marks": [{"type":"geopoint","longitude":"t","latitude":"v","id":"cities"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"basemap.maxZoom","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "tile subdomains with no placeholder",
+      "contract": "basemap.subdomains",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "basemap": {"tiles":"/streets/{z}/{x}/{y}.png","attribution":{"text":"Atlas"},"subdomains":["a"]},
+        "marks": [{"type":"geopoint","longitude":"t","latitude":"v","id":"cities"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"basemap.subdomains","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "an unknown tile CORS mode",
+      "contract": "basemap.cors",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "basemap": {"tiles":"/streets/{z}/{x}/{y}.png","attribution":{"text":"Atlas"},"crossOrigin":"all"},
+        "marks": [{"type":"geopoint","longitude":"t","latitude":"v","id":"cities"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"basemap.crossOrigin","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "an unsupported tile size",
+      "contract": "basemap.tile-size",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "basemap": {"tiles":"/streets/{z}/{x}/{y}.png","attribution":{"text":"Atlas"},"tileSize":128},
+        "marks": [{"type":"geopoint","longitude":"t","latitude":"v","id":"cities"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"basemap.tileSize","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a dark tile address without its column",
+      "contract": "basemap.dark-template",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "basemap": {"tiles":"/streets/{z}/{x}/{y}.png","attribution":{"text":"Atlas"},"darkTiles":"/{z}/{y}"},
+        "marks": [{"type":"geopoint","longitude":"t","latitude":"v","id":"cities"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"basemap.darkTiles","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "an unknown tile referrer policy",
+      "contract": "basemap.referrer",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "basemap": {"tiles":"/streets/{z}/{x}/{y}.png","attribution":{"text":"Atlas"},"referrerPolicy":"never"},
+        "marks": [{"type":"geopoint","longitude":"t","latitude":"v","id":"cities"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"basemap.referrerPolicy","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "an attribution link with the wrong scheme",
+      "contract": "basemap.credit-url",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "basemap": {"tiles":"/streets/{z}/{x}/{y}.png","attribution":{"text":"Atlas","url":"file:///credit"}},
+        "marks": [{"type":"geopoint","longitude":"t","latitude":"v","id":"cities"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"basemap.attribution.url","stage":"load"}},
+      "valid": true
+    },
+    {
+      "name": "a map shape layer with a non-boolean inspection switch",
+      "contract": "map.shape.inspection",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "marks": [{"type":"geoshape","geometry":"area","inspect":0}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].inspect","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "subplot limits on an undeclared value axis",
+      "contract": "axis.named.panel-limits",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "panels": [{"id":"a","interaction":{"limits":{"yAxes":{"rate":{"extent":[0,5]}}}}}],
+        "marks": [{"type":"line","x":"t","y":"v","panel":"a"}]
+      },
+      "expect": {
+        "refused": {
+          "code": "unknown-reference",
+          "path": "panels[0].interaction.limits.yAxes[\"rate\"]",
+          "stage": "load"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "separate tick and reading formats on an axis and a position scale",
+      "contract": "axis.formats.readings",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "y": {"format":{"number":".0f"},"tooltipFormat":{"number":".2f"}},
+        "scales": {"depth":{"type":"linear","tooltipFormat":{"number":".3f"}}},
+        "guides": [{"type":"axis","scale":"depth","place":{"side":"right"}}],
+        "marks": [{"type":"line","x":"t","y":"v"},{"type":"point","x":"t","y":{"field":"w","scale":"depth"}}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a colorbar limited to whole-number ticks",
+      "contract": "colorbar.floor",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "guides": [{"type":"colorbar","ticks":{"finest":1}}],
+        "marks": [{"type":"point","x":"t","y":"v","color":"v"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a horizontal histogram on a declared y axis",
+      "contract": "axis.named.horizontal",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "yAxes": [{"name":"rate","place":{"side":"right"}}],
+        "marks": [{"type":"histogram","y":"v","axis":"rate"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0]","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "a misspelled axis option",
+      "contract": "axis.unknown-setting",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "y": {"tooltipForamt":{"number":".2f"}},
+        "marks": [{"type":"line","x":"t","y":"v"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"y.tooltipForamt","stage":"load"}},
+      "valid": false
+    },
+    {
+      "name": "an unknown calendar break",
+      "contract": "calendar.quarter.break",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "marks": [{"type":"line","x":"t","y":"v","continuity":{"breakBy":"quarters"}}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"marks[0].continuity.breakBy","stage":"load"}},
+      "valid": false
+    },
+    {
+      "contract": "calendar.quarters",
+      "name": "quarter ticks and a tick floor, with lines breaking by quarter and areas by week",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "at": {"type":"time","values":["2025-01-04","2025-01-05","2025-03-31","2025-04-01"]},
+              "v": [1,2,3,4]
+            }
+          }
+        },
+        "timeZone": "UTC",
+        "weekStart": "sun",
+        "x": {"ticks":{"every":{"unit":"quarter","step":2}},"format":{"time":"Q%q"}},
+        "guides": [{"type":"axis","scale":"x","layers":[{"id":"minor","ticks":{"finest":"quarter"}}]}],
+        "marks": [
+          {"type":"line","data":"data","x":"at","y":"v","continuity":{"breakBy":"quarter"}},
+          {"type":"area","data":"data","x":"at","y":"v","continuity":{"breakBy":"week"}}
+        ]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "contract": "calendar.weeks",
+      "name": "a calendar heatmap inheriting the chart's first weekday",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "at": {"type":"time","values":["2025-01-04","2025-01-05","2025-03-31","2025-04-01"]},
+              "v": [1,2,3,4]
+            }
+          }
+        },
+        "timeZone": "UTC",
+        "weekStart": "sun",
+        "marks": [{"type":"heatmap","data":"data","date":"at","color":"v"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "contract": "calendar.bucket",
+      "name": "Sunday weeks in London across the spring clock change",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "at": {"type":"time","values":["2025-01-04","2025-01-05","2025-03-31","2025-04-01"]},
+              "v": [1,2,3,4]
+            }
+          },
+          "data2": {
+            "source": "data",
+            "transform": [{"calculate":["bucket",["field","at"],"week","Europe/London","sun"],"as":"week"}]
+          }
+        },
+        "marks": [{"type":"bar","data":"data2","x":"week","y":"v"}]
+      },
+      "expect": {"draws":true,"weeks":[1735430400000,1736035200000,1743292800000,1743292800000]},
+      "valid": true
+    },
+    {
+      "contract": "map.streets",
+      "name": "a street map with two layers excluded from inspection",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "x": [1],
+              "y": [1],
+              "border": {
+                "type": "geometry",
+                "coordinates": [0,0,4,0,0,4,0,0],
+                "ringOffsets": [0,4],
+                "polygonOffsets": [0,1],
+                "geometryOffsets": [0,1]
+              }
+            }
+          }
+        },
+        "basemap": {
+          "tiles": "https://{s}.tiles.example/{z}/{x}/{y}{r}.png",
+          "darkTiles": "/dark/{z}/{x}/{y}.png",
+          "attribution": {"text":"Atlas","url":"/credit"},
+          "tileSize": 512,
+          "minZoom": 1,
+          "maxZoom": 18,
+          "subdomains": ["a","b"],
+          "referrerPolicy": "no-referrer",
+          "crossOrigin": null
+        },
+        "marks": [
+          {"type":"geoshape","data":"data","geometry":"border","inspect":false},
+          {"type":"geopoint","data":"data","longitude":"x","latitude":"y","inspect":false}
+        ]
+      },
+      "expect": {"draws":true,"omittedLayers":["basemap"]},
+      "valid": true
+    },
+    {
+      "contract": "sankey.ends",
+      "name": "a selected and clickable flow between two different missing categories",
+      "spec": {
+        "data": {"data":{"columns":{"source":["A",null,null],"target":[null,"B",null],"v":[1,2,3]}}},
+        "fields": [
+          {"match":"source","includeMissingCategory":true},
+          {"match":"target","includeMissingCategory":true}
+        ],
+        "interaction": {
+          "select": "items",
+          "clickable": [{"mark":"flows","item":[{"missing":"source"},{"missing":"target"}]}]
+        },
+        "selection": {
+          "kind": "items",
+          "items": [{"mark":"flows","item":[{"missing":"source"},{"missing":"target"}]}]
+        },
+        "marks": [
+          {
+            "type": "sankey",
+            "data": "data",
+            "id": "flows",
+            "source": "source",
+            "target": "target",
+            "value": "v"
+          }
+        ]
+      },
+      "expect": {
+        "draws": true,
+        "itemRows": [
+          ["[\"flows\",{\"missing\":\"source\"}]",[1,2]],
+          ["[\"flows\",{\"missing\":\"target\"}]",[0,2]],
+          ["[\"flows\",{\"missing\":\"source\"},{\"missing\":\"target\"}]",[2]]
+        ]
+      },
+      "valid": true
+    },
+    {
+      "contract": "interaction.network",
+      "name": "a network with clickable nodes and links reading their own tables",
+      "spec": {
+        "data": {
+          "data": {"columns":{"source":["A"],"target":["B"],"weight":[2]}},
+          "data2": {"columns":{"city":["A","B"]}}
+        },
+        "interaction": {
+          "clickable": [
+            {"mark":"net","table":"nodes","where":["==",["field","city"],"A"]},
+            {"mark":"net","table":"links","where":[">",["field","weight"],1]}
+          ]
+        },
+        "marks": [
+          {
+            "type": "graph",
+            "data": "data",
+            "id": "net",
+            "source": "source",
+            "target": "target",
+            "nodes": "data2",
+            "node": "city"
+          }
+        ]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "contract": "axis.prices",
+      "name": "price marks, annotations, and a brush on the same named value axis",
+      "spec": {
+        "data": {"data":{"columns":{"x":[0,1],"y":[2,3],"low":[1,1],"high":[4,5],"c":["A","B"]}}},
+        "yAxes": [{"name":"rate","place":{"side":"right"}}],
+        "selection": {"kind":"brush","x":null,"y":[2,3],"lasso":null,"yScale":"rate"},
+        "marks": [
+          {"type":"area","data":"data","axis":"rate","x":"x","y":"y"},
+          {"type":"point","data":"data","axis":"rate","x":"x","y":"y"},
+          {"type":"segment","data":"data","axis":"rate","x":"x","y":["low","high"]},
+          {"type":"errorbar","data":"data","axis":"rate","x":"x","y1":"low","y2":"high"},
+          {"type":"rug","data":"data","axis":"rate","x":"x"},
+          {
+            "type": "candlestick",
+            "data": "data",
+            "axis": "rate",
+            "x": "x",
+            "open": "low",
+            "high": "high",
+            "low": "low",
+            "close": "y"
+          },
+          {"type":"rule","axis":"rate","y":2},
+          {"type":"region","axis":"rate","y1":1,"y2":2},
+          {"type":"text","axis":"rate","x":1,"y":2,"label":"Note"}
+        ]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "contract": "axis.groups",
+      "name": "categorical bars, distributions and waterfall on a named value axis",
+      "spec": {
+        "data": {"data":{"columns":{"x":[0,1],"y":[2,3],"low":[1,1],"high":[4,5],"c":["A","B"]}}},
+        "yAxes": [{"name":"rate","place":{"side":"right"}}],
+        "marks": [
+          {"type":"bar","data":"data","axis":"rate","x":"c","y":"y"},
+          {"type":"boxplot","data":"data","axis":"rate","x":"c","y":"y"},
+          {"type":"boxen","data":"data","axis":"rate","x":"c","y":"y"},
+          {"type":"violin","data":"data","axis":"rate","x":"c","y":"y"},
+          {"type":"waterfall","data":"data","axis":"rate","x":"c","y":"y"}
+        ]
+      },
+      "expect": {"draws":true},
       "valid": true
     }
   ]
