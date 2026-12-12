@@ -29,7 +29,7 @@ interface Action {
   data?: object;
   events?: ViewportEventPayload[];
   error?: { code: string; path: string; panel?: string; message: string };
-  returns?: { x: Range; y: Range; yRight: Range };
+  returns?: { x: Range; y: Range; yRight: Range; yAxes?: Record<string, Range> };
 }
 
 interface Case {
@@ -104,14 +104,16 @@ describe("the viewport events fixture, through charts", () => {
         const heard: ViewportEventPayload[] = [];
         let mounted: Case = testCase;
         let data: object = fixture.data;
-        const mount = () => {
+        const mount = async () => {
           const loaded = loadSpec(specOver(mounted, data));
           const chart = createChart(host, { ...loaded.config, animation: false });
+          // Value axes of yAxes draw once their guides' code is loaded.
+          for (let loading = chart.loading; loading; loading = chart.loading) await loading;
           chart.render();
           chart.on("viewport", (event) => heard.push(viewportEventPayload(event)));
           return { loaded, chart };
         };
-        let { loaded, chart } = mount();
+        let { loaded, chart } = await mount();
         const named = new Map<string, string>();
         for (const [step, action] of testCase.actions.entries()) {
           const at = `action ${step} (${action.do})`;
@@ -138,7 +140,7 @@ describe("the viewport events fixture, through charts", () => {
             chart.destroy();
             mounted = { ...mounted, spec: action.spec ?? mounted.spec };
             data = action.data ?? data;
-            ({ loaded, chart } = mount());
+            ({ loaded, chart } = await mount());
             heard.length = 0;
             named.clear();
             const restored = await restoreViewportState(chart, state);

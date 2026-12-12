@@ -1743,6 +1743,86 @@ describe("<Chart>", () => {
   });
 });
 
+describe("<Chart> with value axes of yAxes", () => {
+  const months = table({
+    month: ["Jan", "Feb", "Mar", "Apr"],
+    revenue: [48_200, 51_900, 47_300, 60_100],
+    orders: [38, 41, 36, 52],
+    rate: [0.021, 0.024, 0.019, 0.031],
+  });
+  const orders = {
+    name: "orders",
+    place: { side: "right" },
+    title: "Orders",
+    tooltipFormat: { number: ",.0f" },
+  } as const;
+  const rate = {
+    name: "rate",
+    place: { side: "right" },
+    title: "Conversion rate",
+    format: { number: ".0%" },
+    tooltipFormat: { number: ".1%" },
+  } as const;
+  /** Where the axis title `text` starts, from the chart's left. */
+  const titleAt = (text: string) =>
+    [...host.querySelectorAll("svg text")]
+      .find((node) => node.textContent === text)!
+      .getBoundingClientRect().left;
+
+  it("draws Novi's chart of three measures, its axes reordered, and one taken away with its mark", async () => {
+    let chart: HercegChart | null = null;
+    // Each update's value axes and number of marks.
+    const calls: [string[] | undefined, number | undefined][] = [];
+    const view = (axes: readonly (typeof orders | typeof rate)[], withOrders = true) => (
+      <Chart
+        ref={(value) => {
+          chart = value;
+        }}
+        animation={false}
+        y={{ title: "Revenue (USD)", tooltipFormat: { number: ",.0f", prefix: "$" } }}
+        yAxes={axes}
+      >
+        <Bar data={months} x="month" y="revenue" />
+        {withOrders && <Line data={months} x="month" y="orders" axis="orders" />}
+        <Line data={months} x="month" y="rate" axis="rate" />
+      </Chart>
+    );
+    act(() => root.render(view([orders, rate])));
+    const made = chart!;
+    // Charts with yAxes draw their axes with the guide compiler, loaded first.
+    for (let loading = made.loading; loading; loading = made.loading) await act(() => loading);
+    const update = made.update.bind(made);
+    made.update = (options) => {
+      calls.push([options.yAxes?.map(({ name }) => name), options.marks?.length]);
+      return update(options);
+    };
+    // Both on the right, outward in the order declared; the rate's domain its own.
+    expect(titleAt("Orders")).toBeLessThan(titleAt("Conversion rate"));
+    expect(Object.keys(made.getPanels()[0]!.yAxes!)).toEqual(["orders", "rate"]);
+    const [low, high] = made.getPanels()[0]!.yAxes!.rate!.domain;
+    expect(low).toBeLessThanOrEqual(0.019);
+    expect(high).toBeGreaterThanOrEqual(0.031);
+    expect(high).toBeLessThan(0.05);
+    // Declared the other way round, the rate stands next to the plot.
+    act(() => root.render(view([rate, orders])));
+    act(() => made.render());
+    expect(chart).toBe(made);
+    expect(titleAt("Conversion rate")).toBeLessThan(titleAt("Orders"));
+    expect(calls).toEqual([[["rate", "orders"], 3]]);
+    // The orders axis and its line go in one update, which the chart takes.
+    act(() => root.render(view([rate], false)));
+    act(() => made.render());
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual([["rate"], 2]);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(Object.keys(made.getPanels()[0]!.yAxes!)).toEqual(["rate"]);
+    expect(made.getPanels()[0]!.yAxes!.rate!.domain).toEqual([low, high]);
+    const titles = [...host.querySelectorAll("svg text")].map((text) => text.textContent);
+    expect(titles).toContain("Conversion rate");
+    expect(titles).not.toContain("Orders");
+  });
+});
+
 describe("<Chart> with clickable items", () => {
   it("shows the pointer over them while onClick listens, as handlers and options change", async () => {
     let chart: HercegChart | null = null;

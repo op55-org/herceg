@@ -382,6 +382,10 @@ class Inspection:
     #: for one (``hg.Tooltip(total=True)``) and that a reading along an axis
     #: lists points of; empty otherwise, and for mode "nearest" and items.
     totals: tuple[InspectedTotal, ...] = ()
+    #: Along y, the scale ``value`` and ``label`` are on where it is not y:
+    #: "y_right", or a value axis of the chart's ``y_axes`` by name; None
+    #: for y's, x's, and items.
+    scale: str | None = None
 
 
 @dataclass(frozen=True)
@@ -958,7 +962,9 @@ class ItemMove:
     (a node's every move), and "cancel" when its drag is given up (Escape,
     a lost pointer), back at its value. ``position`` is None for a node put
     back. A rule stays where it was dropped only once Python moves it there
-    (``widget.update_rule``)."""
+    (``widget.update_rule``). ``axis`` is a dragged rule's ``axis`` where it
+    is on another value axis than y, whose units ``position.y`` is in:
+    "right", or a value axis of the chart's ``y_axes`` by name."""
 
     key: str
     mark_id: str | None
@@ -967,6 +973,7 @@ class ItemMove:
     cause: str
     revision: int
     panel: str | None = None
+    axis: str | None = None
 
 
 def decode_item_move(payload: Any) -> ItemMove:
@@ -976,7 +983,7 @@ def decode_item_move(payload: Any) -> ItemMove:
         raise ValueError(f"expected an object, not {payload!r}")
     key, mark_id, phase = payload.get("key"), payload.get("markId"), payload.get("phase")
     revision, position = payload.get("revision"), payload.get("position")
-    time = payload.get("time", [])
+    time, value_axis = payload.get("time", []), payload.get("axis")
     if not (
         isinstance(key, str)
         and (mark_id is None or isinstance(mark_id, str))
@@ -985,6 +992,7 @@ def decode_item_move(payload: Any) -> ItemMove:
         and not isinstance(revision, bool)
         and isinstance(time, list)
         and (position is None or isinstance(position, dict))
+        and (value_axis is None or (isinstance(value_axis, str) and value_axis != ""))
     ):
         raise ValueError(f"expected an item move, not {payload!r}")
     at = None
@@ -1007,6 +1015,7 @@ def decode_item_move(payload: Any) -> ItemMove:
         cause=str(payload.get("cause")),
         revision=revision,
         panel=panel if isinstance(panel, str) else None,
+        axis=value_axis,
     )
 
 
@@ -1291,6 +1300,7 @@ def selection_option(value: Any) -> dict[str, Any] | None:
         "y": encoded["y"],
         "lasso": encoded["lasso"],
         **({"panel": panels[0]} if panels else {}),
+        **({"yScale": encoded["yScale"]} if "yScale" in encoded else {}),
     }
 
 
@@ -1727,6 +1737,8 @@ def _checked_inspection(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"value is a number or a label, not {payload.get('value')!r}")
     if payload.get("panel") is not None and not text(payload["panel"]):
         raise ValueError(f"panel is a panel key, not {payload['panel']!r}")
+    if payload.get("scale") is not None and not _scale_name(payload["scale"]):
+        raise ValueError(f"scale is a value axis' name, not {payload['scale']!r}")
     points = payload.get("points")
     if not isinstance(points, list):
         raise ValueError("expected a list of points")
@@ -1944,6 +1956,7 @@ def decode_inspection(payload: Any) -> Inspection | None:
             )
             for total in payload.get("totals", ())
         ),
+        scale=_scale_name(payload.get("scale")),
     )
 
 

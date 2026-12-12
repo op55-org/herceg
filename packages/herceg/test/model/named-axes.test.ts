@@ -353,6 +353,25 @@ describe("named value axes", () => {
     expect(axisOf(styled.scene, "rate")!.paints.label.color).toBe("#123456");
   });
 
+  it("take a subplot's own style of an axis by name, one named as Object's members too", () => {
+    for (const name of ["constructor", "__proto__", "toString"]) {
+      // Panel b inherits a style of the name, which it does not hold of its own.
+      const inherited = Object.create({ [name]: { style: { tickLabel: { color: "#ff0000" } } } });
+      const { scene } = build({
+        panels: panels([
+          { id: "a", yAxes: { [name]: { style: { tickLabel: { color: "#654321" } } } } },
+          { id: "b", yAxes: inherited },
+        ]),
+        yAxes: [{ name, place: { side: "right" }, style: { tickLabel: { color: "#123456" } } }],
+        marks: ["a", "b"].map((panel) =>
+          line(months, { x: "month", y: "rate", axis: name, panel, color: "#eeeeee" }),
+        ),
+      });
+      expect(axisOf(scene, name, 0)!.paints.label.color, name).toBe("#654321");
+      expect(axisOf(scene, name, 1)!.paints.label.color, name).toBe("#123456");
+    }
+  });
+
   it("keep the theme's ink in contrast themes, themes coloring axis text, and color ramps", () => {
     const pale = (extra: Partial<ChartConfig>) =>
       build(

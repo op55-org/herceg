@@ -111,7 +111,10 @@ const UNSET = Object.fromEntries(OPTION_KEYS.map((key) => [key, undefined]));
  * `onContextMenu`), since listening for them makes the chart load picking.
  */
 const emits = {
-  /** The view changed (zoom, pan, reset, sync): x, y, and right y ranges, each null when not zoomed. */
+  /**
+   * The view changed (zoom, pan, reset, sync): x, y, and right y ranges,
+   * and those of `yAxes` by name, each null when not zoomed.
+   */
   viewport: (_: ChartEvents["viewport"]) => true,
   /** The view came near an end of what `interaction.limits` allows, as to load more data. */
   edge: (_: ChartEvents["edge"]) => true,

@@ -78,7 +78,10 @@ export interface ChartProps
    * afresh in its place; with errorMode "throw", it is thrown.
    */
   initial?: Hydration | undefined;
-  /** The view changed (zoom, pan, reset, sync): x, y, and right y ranges, each null when not zoomed. */
+  /**
+   * The view changed (zoom, pan, reset, sync): x, y, and right y ranges,
+   * and those of `yAxes` by name, each null when not zoomed.
+   */
   onviewport?: ChartListener<"viewport"> | undefined;
   /** The view came near an end of what `interaction.limits` allows, as to load more data. */
   onedge?: ChartListener<"edge"> | undefined;
@@ -149,7 +152,9 @@ let identified = 0;
  */
 export function canonical(value: unknown): string {
   return JSON.stringify(value, (_, v: unknown) => {
-    const table = v instanceof Table || (typeof v === "object" && v !== null && "markRows" in v);
+    // A row view by its method: a key of settings (a value axis' name) may be "markRows" too.
+    const table =
+      v instanceof Table || typeof (v as { markRows?: unknown } | null)?.markRows === "function";
     if (typeof v === "function" || table) {
       let id = identities.get(v as object);
       if (id === undefined) {

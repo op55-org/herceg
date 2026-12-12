@@ -98,6 +98,17 @@ hx.barplot(tips, x="day", y="tip", labels=True, z_index=1)
   with what to do instead.
 - Rows missing a value the chart uses are left out, and the chart's
   description says how many.
+- Value axes beside y are chart options too: `y_right` and `y_axes`
+  ([More value axes](../axes-and-legends.md#more-value-axes)), with their
+  views, limits, and brushes (`viewport`, `limits={"y_axes": ...}`,
+  `selection`). The plot draws on y; marks added to the chart it returns
+  name the others:
+
+```python
+chart = hx.barplot(months, x="month", y="revenue",
+                   y_axes=[hg.NamedYAxis("rate", side="right")], zoom="xy")
+chart.line(data=months, x="month", y="rate", axis="rate")
+```
 - `swarmplot` packs points in the browser at the drawn size, and warns as
   Seaborn does when more than `warn_thresh` (5%) of a category's points
   cannot be placed, from the same layout run at the chart's `width` and

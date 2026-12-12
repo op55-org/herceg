@@ -363,7 +363,9 @@ let identified = 0;
  */
 export function canonical(value: unknown): string {
   return JSON.stringify(value, (_, v: unknown) => {
-    const table = v instanceof Table || (typeof v === "object" && v !== null && "markRows" in v);
+    // A row view by its method: a key of settings (a value axis' name) may be "markRows" too.
+    const table =
+      v instanceof Table || typeof (v as { markRows?: unknown } | null)?.markRows === "function";
     if (typeof v === "function" || table) {
       let id = identities.get(v as object);
       if (id === undefined) {

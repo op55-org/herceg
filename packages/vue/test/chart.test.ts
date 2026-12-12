@@ -1779,6 +1779,90 @@ it.each([
   for (const stroke of strokes) expect(stroke.getAttribute("stroke-dasharray")).toBe(expected);
 });
 
+describe("<Chart> with value axes of yAxes", () => {
+  const months = table({
+    month: ["Jan", "Feb", "Mar", "Apr"],
+    revenue: [48_200, 51_900, 47_300, 60_100],
+    orders: [38, 41, 36, 52],
+    rate: [0.021, 0.024, 0.019, 0.031],
+  });
+  const orders = {
+    name: "orders",
+    place: { side: "right" },
+    title: "Orders",
+    tooltipFormat: { number: ",.0f" },
+  } as const;
+  const rate = {
+    name: "rate",
+    place: { side: "right" },
+    title: "Conversion rate",
+    format: { number: ".0%" },
+    tooltipFormat: { number: ".1%" },
+  } as const;
+  /** Where the axis title `text` starts, from the chart's left. */
+  const titleAt = (text: string) =>
+    [...host.querySelectorAll("svg text")]
+      .find((node) => node.textContent === text)!
+      .getBoundingClientRect().left;
+
+  it("draws Novi's chart of three measures, its axes reordered, and one taken away with its mark", async () => {
+    const { view, chart } = chartRef();
+    const axes = shallowRef<readonly (typeof orders | typeof rate)[]>([orders, rate]);
+    const withOrders = ref(true);
+    mount(
+      `<Chart ref="view" :animation="false" :y="y" :y-axes="axes">
+        <Bar :data="months" x="month" y="revenue" />
+        <Line v-if="withOrders" :data="months" x="month" y="orders" axis="orders" />
+        <Line :data="months" x="month" y="rate" axis="rate" />
+      </Chart>`,
+      () => ({
+        view,
+        months,
+        axes,
+        withOrders,
+        y: { title: "Revenue (USD)", tooltipFormat: { number: ",.0f", prefix: "$" } },
+      }),
+    );
+    await nextTick();
+    const made = chart();
+    // Charts with yAxes draw their axes with the guide compiler, loaded first.
+    for (let loading = made.loading; loading; loading = made.loading) await loading;
+    const calls: [string[] | undefined, number | undefined][] = [];
+    const update = made.update.bind(made);
+    made.update = (options) => {
+      calls.push([options.yAxes?.map(({ name }) => name), options.marks?.length]);
+      return update(options);
+    };
+    // Both on the right, outward in the order declared; the rate's domain its own.
+    expect(titleAt("Orders")).toBeLessThan(titleAt("Conversion rate"));
+    expect(Object.keys(made.getPanels()[0]!.yAxes!)).toEqual(["orders", "rate"]);
+    const [low, high] = made.getPanels()[0]!.yAxes!.rate!.domain;
+    expect(low).toBeLessThanOrEqual(0.019);
+    expect(high).toBeGreaterThanOrEqual(0.031);
+    expect(high).toBeLessThan(0.05);
+    // Declared the other way round, the rate stands next to the plot.
+    axes.value = [rate, orders];
+    await nextTick();
+    made.render();
+    expect(chart()).toBe(made);
+    expect(titleAt("Conversion rate")).toBeLessThan(titleAt("Orders"));
+    expect(calls).toEqual([[["rate", "orders"], 3]]);
+    // The orders axis and its line go in one update, which the chart takes.
+    axes.value = [rate];
+    withOrders.value = false;
+    await nextTick();
+    made.render();
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual([["rate"], 2]);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(Object.keys(made.getPanels()[0]!.yAxes!)).toEqual(["rate"]);
+    expect(made.getPanels()[0]!.yAxes!.rate!.domain).toEqual([low, high]);
+    const titles = [...host.querySelectorAll("svg text")].map((text) => text.textContent);
+    expect(titles).toContain("Conversion rate");
+    expect(titles).not.toContain("Orders");
+  });
+});
+
 describe("v-model state", () => {
   it("follows the selection and the view as they commit, and sets them, with no loop", async () => {
     const { view, chart } = chartRef();
@@ -1806,6 +1890,88 @@ describe("v-model state", () => {
     await nextTick();
     expect(chart().selection).toEqual(selection.value);
     expect(events.map(({ cause }) => cause)).toEqual(["api", "options"]);
+  });
+
+  it("follows views of value axes of yAxes and brushes on one, and sets them, with no loop", async () => {
+    const { view, chart } = chartRef();
+    const rates = table({
+      t: [0, 1, 2, 3],
+      rate: [0.021, 0.024, 0.019, 0.031],
+      orders: [38, 41, 36, 52],
+    });
+    const viewport = shallowRef<ViewportState | undefined>({ yAxes: { rate: [0.02, 0.03] } });
+    const selection = shallowRef<ChartSelection | null>({
+      kind: "brush",
+      x: null,
+      y: [40, 50],
+      lasso: null,
+      yScale: "orders",
+    });
+    mount(
+      `<Chart ref="view" v-model:selection="selection" v-model:viewport="viewport"
+        :y-axes="yAxes" :interaction="{ brush: 'xy', zoom: 'xy' }">
+        <Line :data="rates" x="t" y="orders" axis="orders" />
+        <Line :data="rates" x="t" y="rate" axis="rate" />
+      </Chart>`,
+      () => ({
+        rates,
+        view,
+        selection,
+        viewport,
+        yAxes: [
+          { name: "orders", place: { side: "right" } },
+          { name: "rate", place: { side: "right" } },
+        ],
+      }),
+    );
+    await nextTick();
+    for (let loading = chart().loading; loading; loading = chart().loading) await loading;
+    // The models' view and brush, each on its value axis by name.
+    expect(chart().getViewport().yAxes).toEqual({ orders: null, rate: [0.02, 0.03] });
+    expect(chart().selection).toMatchObject({ y: [40, 50], yScale: "orders" });
+    const views: ChartEvents["viewport"][] = [];
+    const selections: ChartEvents["select"][] = [];
+    chart().on("viewport", (event) => views.push(event));
+    chart().on("select", (event) => selections.push(event));
+    chart().setViewport({ yAxes: { orders: [30, 45] } });
+    chart().select({ kind: "brush", x: null, y: [36, 41], lasso: null });
+    await nextTick();
+    expect(viewport.value).toEqual({
+      x: null,
+      y: null,
+      yRight: null,
+      yAxes: { orders: [30, 45], rate: [0.02, 0.03] },
+    });
+    expect(selection.value).toMatchObject({ y: [36, 41], yScale: "orders" });
+    await nextTick();
+    expect(views).toHaveLength(1);
+    expect(selections.map(({ cause }) => cause)).toEqual(["api"]);
+    // The application's own, as options.
+    viewport.value = { yAxes: { rate: [0.025, 0.03] } };
+    selection.value = { kind: "brush", x: null, y: [38, 52], lasso: null, yScale: "orders" };
+    await nextTick();
+    expect(chart().getViewport().yAxes).toEqual({ orders: null, rate: [0.025, 0.03] });
+    expect(chart().selection).toMatchObject({ y: [38, 52], yScale: "orders" });
+    expect(views.at(-1)).toMatchObject({ cause: "options" });
+    expect(selections.at(-1)).toMatchObject({ cause: "options" });
+  });
+
+  it("takes views equal to the last as no change, whatever their value axes are named", async () => {
+    // A value axis' name is any text, even one a row view has as a method.
+    const { view, chart } = chartRef();
+    const viewport = shallowRef<ViewportState | undefined>({ yAxes: { markRows: [1, 2] } });
+    mount(
+      `<Chart ref="view" :viewport="viewport" :y-axes="yAxes">
+        <Line :data="metrics" x="t" y="a" axis="markRows" />
+      </Chart>`,
+      () => ({ metrics, view, viewport, yAxes: [{ name: "markRows", place: { side: "right" } }] }),
+    );
+    await nextTick();
+    expect(chart().getViewport().yAxes).toEqual({ markRows: [1, 2] });
+    const updates = spyUpdates(chart());
+    viewport.value = { yAxes: { markRows: [1, 2] } };
+    await nextTick();
+    expect(updates).toHaveLength(0);
   });
 
   contractTest(

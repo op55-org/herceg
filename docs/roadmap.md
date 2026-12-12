@@ -79,7 +79,12 @@ The long-term target covers the major chart families. Not yet available:
   their links; next are links of fields holding whole URLs, and axes
   agreeing on their fields per subplot rather than over the chart.
 - Animation of categories that come and go.
-- More than one axis per side, legend scrolling, and colorbar handles.
+- **Value axes along x.** Value axes along y stack on either side
+  ([More value axes](guide/axes-and-legends.md#more-value-axes)); marks
+  placed along y (horizontal bars) have one value axis, and x one axis per
+  side. Planned: declared value axes along x, and a sync channel for a
+  declared axis other than a panel's first.
+- Legend scrolling and colorbar handles.
 - Grapheme-aware shortening of long labels.
 
 ## Grids

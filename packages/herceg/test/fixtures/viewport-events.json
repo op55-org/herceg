@@ -1,5 +1,5 @@
 {
-  "about": "Changes of view through the chart's API and the viewport events they make, as the engine and the Python package both keep them: each case a chart (its portable spec over data, as contracts.json gives specs data) and actions in order. setViewport takes view (an x pair, an object of x, y, yRight, or null) and panel; it makes the events listed, in order (none when it changes nothing), or throws error (its ChartError's code, path, panel, and message), changing nothing. getViewport returns what returns says. update replaces the table's columns with data, fields keeping their kinds (Table.reset), and its events are those the next frame makes, of cause data; load gives the chart the options its spec makes over data (chart.update), as when fields change kinds, and its events are the next frame's, of cause options. remount mounts a chart in its place, of spec (or the case's) over data (or the case's): it takes the state viewportStatePayload gives of the chart before (restoreViewportState), its events are the restoration's, of cause options (none when nothing changes), and later actions act on it; placeholders name its instances afresh, and its revisions count from 1. Events are the JSON viewportEventPayload makes (web/events.ts): instance names are opaque, so they are written as placeholders ($x): in a case, a placeholder of a scale stands for one name of that scale's, and two placeholders of a scale for two (instances of different scales may share a name). scopes give each scale's scope in the case (insets keep scales of their own beside \"chart\"). Read by packages/herceg/test/web/viewport-events.test.ts (its shape), packages/herceg/test/browser/viewport-events.test.ts (every case through a chart), and Python's live tests.",
+  "about": "Changes of view through the chart's API and the viewport events they make, as the engine and the Python package both keep them: each case a chart (its portable spec over data, as contracts.json gives specs data) and actions in order. setViewport takes view (an x pair, an object of x, y, yRight, and yAxes, the chart's value axes of yAxes by name, or null) and panel; it makes the events listed, in order (none when it changes nothing), or throws error (its ChartError's code, path, panel, and message), changing nothing. getViewport returns what returns says. update replaces the table's columns with data, fields keeping their kinds (Table.reset), and its events are those the next frame makes, of cause data; load gives the chart the options its spec makes over data (chart.update), as when fields change kinds, and its events are the next frame's, of cause options. remount mounts a chart in its place, of spec (or the case's) over data (or the case's): it takes the state viewportStatePayload gives of the chart before (restoreViewportState), its events are the restoration's, of cause options (none when nothing changes), and later actions act on it; placeholders name its instances afresh, and its revisions count from 1. Events are the JSON viewportEventPayload makes (web/events.ts): instance names are opaque, so they are written as placeholders ($x): in a case, a placeholder of a scale stands for one name of that scale's, and two placeholders of a scale for two (instances of different scales may share a name). scopes give each scale's scope in the case (a value axis of yAxes by name) (insets keep scales of their own beside \"chart\"). Read by packages/herceg/test/web/viewport-events.test.ts (its shape), packages/herceg/test/browser/viewport-events.test.ts (every case through a chart), and Python's live tests.",
   "data": {
     "t": [0, 1, 2, 3, 4, 5, 6, 7],
     "v": [1, 3, 2, 5, 4, 6, 5, 8],
@@ -213,6 +213,207 @@
                   "y": null,
                   "yRight": null,
                   "time": ["x"]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "contract": "interaction.viewport-event.chart.named-y",
+      "name": "a time value axis of yAxes beside y: its view by name in epoch milliseconds, its scale and the panel's named axis marked as times, kept by a remount, and a name the chart lacks refused",
+      "scopes": {
+        "x": "chart",
+        "y": "chart",
+        "due": "chart"
+      },
+      "spec": {
+        "yAxes": [
+          {
+            "name": "due",
+            "place": {
+              "side": "right"
+            }
+          }
+        ],
+        "marks": [
+          {
+            "type": "line",
+            "x": "t",
+            "y": "v"
+          },
+          {
+            "type": "line",
+            "x": "t",
+            "y": "when",
+            "axis": "due"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "do": "setViewport",
+          "view": {
+            "yAxes": {
+              "due": [1700003600000, 1700010800000]
+            }
+          },
+          "events": [
+            {
+              "viewRevision": 1,
+              "cause": "api",
+              "scales": [
+                {
+                  "scale": "due",
+                  "instance": "$due",
+                  "time": true,
+                  "panels": [""],
+                  "view": [1700003600000, 1700010800000]
+                }
+              ],
+              "views": [
+                {
+                  "panel": "",
+                  "x": null,
+                  "y": null,
+                  "yRight": null,
+                  "yAxes": {
+                    "due": [1700003600000, 1700010800000]
+                  },
+                  "time": ["due"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "do": "getViewport",
+          "returns": {
+            "x": null,
+            "y": null,
+            "yRight": null,
+            "yAxes": {
+              "due": [1700003600000, 1700010800000]
+            }
+          }
+        },
+        {
+          "do": "setViewport",
+          "view": {
+            "y": [0, 4]
+          },
+          "events": [
+            {
+              "viewRevision": 2,
+              "cause": "api",
+              "scales": [
+                {
+                  "scale": "y",
+                  "instance": "$y",
+                  "time": false,
+                  "panels": [""],
+                  "view": [0, 4]
+                }
+              ],
+              "views": [
+                {
+                  "panel": "",
+                  "x": null,
+                  "y": [0, 4],
+                  "yRight": null,
+                  "yAxes": {
+                    "due": [1700003600000, 1700010800000]
+                  },
+                  "time": ["due"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "do": "setViewport",
+          "view": {
+            "yAxes": {
+              "other": [0, 1]
+            }
+          },
+          "error": {
+            "code": "unknown-reference",
+            "path": "yAxes[\"other\"]",
+            "message": "setViewport yAxes: the chart has no value axis \"other\"; name one of its yAxes"
+          }
+        },
+        {
+          "do": "remount",
+          "events": [
+            {
+              "viewRevision": 1,
+              "cause": "options",
+              "scales": [
+                {
+                  "scale": "y",
+                  "instance": "$y",
+                  "time": false,
+                  "panels": [""],
+                  "view": [0, 4]
+                },
+                {
+                  "scale": "due",
+                  "instance": "$due",
+                  "time": true,
+                  "panels": [""],
+                  "view": [1700003600000, 1700010800000]
+                }
+              ],
+              "views": [
+                {
+                  "panel": "",
+                  "x": null,
+                  "y": [0, 4],
+                  "yRight": null,
+                  "yAxes": {
+                    "due": [1700003600000, 1700010800000]
+                  },
+                  "time": ["due"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "do": "setViewport",
+          "view": null,
+          "events": [
+            {
+              "viewRevision": 2,
+              "cause": "api",
+              "scales": [
+                {
+                  "scale": "y",
+                  "instance": "$y",
+                  "time": false,
+                  "panels": [""],
+                  "view": null
+                },
+                {
+                  "scale": "due",
+                  "instance": "$due",
+                  "time": true,
+                  "panels": [""],
+                  "view": null
+                }
+              ],
+              "views": [
+                {
+                  "panel": "",
+                  "x": null,
+                  "y": null,
+                  "yRight": null,
+                  "yAxes": {
+                    "due": null
+                  },
+                  "time": ["due"]
                 }
               ]
             }

@@ -609,72 +609,84 @@ describe("sync along value axes of yAxes", () => {
       sync: { viewport: { group, scale: "y" }, selection: { group, scale: "y" } },
     });
 
-  it("carry a view to the same value axis, and not to y, another, or one of another type", async () => {
-    const from = await mount(rated("rated"));
-    const same = await mount(rated("rated"));
-    const left = await mount(plain("rated"));
-    const other = await mount(rated("rated", "share"));
-    const logged = await mount(rated("rated", "rate", "log"));
-    from.setViewport({ yAxes: { rate: [120, 160] } });
-    expect(same.getViewport().yAxes).toEqual({ rate: [120, 160] });
-    expect(left.getViewport().y).toBeNull();
-    expect(other.getViewport().yAxes).toEqual({ share: null });
-    expect(logged.getViewport().yAxes).toEqual({ rate: null });
-    // Back the other way, y's view stays on y.
-    left.setViewport({ y: [10, 20] });
-    expect(from.getViewport().yAxes).toEqual({ rate: [120, 160] });
-    // A reset is of the value axis too.
-    from.setViewport(null);
-    expect(same.getViewport().yAxes).toEqual({ rate: null });
-  });
+  contractTest(
+    "interaction.sync-viewport.chart.named-y.engine",
+    async () => {
+      const from = await mount(rated("rated"));
+      const same = await mount(rated("rated"));
+      const left = await mount(plain("rated"));
+      const other = await mount(rated("rated", "share"));
+      const logged = await mount(rated("rated", "rate", "log"));
+      from.setViewport({ yAxes: { rate: [120, 160] } });
+      expect(same.getViewport().yAxes).toEqual({ rate: [120, 160] });
+      expect(left.getViewport().y).toBeNull();
+      expect(other.getViewport().yAxes).toEqual({ share: null });
+      expect(logged.getViewport().yAxes).toEqual({ rate: null });
+      // Back the other way, y's view stays on y.
+      left.setViewport({ y: [10, 20] });
+      expect(from.getViewport().yAxes).toEqual({ rate: [120, 160] });
+      // A reset is of the value axis too.
+      from.setViewport(null);
+      expect(same.getViewport().yAxes).toEqual({ rate: null });
+    },
+    "carry a view to the same value axis, and not to y, another, or one of another type",
+  );
 
-  it("show a y cursor on a value axis where the channel's panel's instance of it is", async () => {
-    // A cursor along y needs a mark read along y: the bars of panel c.
-    const many = (group: string, scopes: { y: "panel" | "chart"; rate: "panel" | "chart" }) =>
-      mount(
-        {
-          marks: [
-            line(data, { x: "t", y: "w", axis: "rate", panel: "a" }),
-            line(data, { x: "t", y: "w", axis: "rate", panel: "b" }),
-            bar(table({ name: ["p", "q"], n: [1, 2] }), { x: "n", y: "name", panel: "c" }),
-          ],
-          panels: panels(columns([1, 1, 1], [panel("a"), panel("b"), panel("c")])),
-          y: { scope: scopes.y },
-          yAxes: [{ name: "rate", place: { side: "right" }, scope: scopes.rate }],
-          interaction: { sync: { cursor: { group, scale: "y", panel: "a" } } },
-        },
-        host(720, 320),
-      );
-    for (const [scopes, shown] of [
-      [{ y: "chart", rate: "panel" }, ["a"]],
-      [{ y: "panel", rate: "chart" }, ["a", "b"]],
-    ] as const) {
-      const group = `rated-cursor-${scopes.rate}`;
-      const chart = await many(group, scopes);
-      broadcast("cursor", group, { receive() {} }, yMessage(150, "rate", "linear"));
+  contractTest(
+    "interaction.sync-cursor.subplots.named-y.engine",
+    async () => {
+      // A cursor along y needs a mark read along y: the bars of panel c.
+      const many = (group: string, scopes: { y: "panel" | "chart"; rate: "panel" | "chart" }) =>
+        mount(
+          {
+            marks: [
+              line(data, { x: "t", y: "w", axis: "rate", panel: "a" }),
+              line(data, { x: "t", y: "w", axis: "rate", panel: "b" }),
+              bar(table({ name: ["p", "q"], n: [1, 2] }), { x: "n", y: "name", panel: "c" }),
+            ],
+            panels: panels(columns([1, 1, 1], [panel("a"), panel("b"), panel("c")])),
+            y: { scope: scopes.y },
+            yAxes: [{ name: "rate", place: { side: "right" }, scope: scopes.rate }],
+            interaction: { sync: { cursor: { group, scale: "y", panel: "a" } } },
+          },
+          host(720, 320),
+        );
+      for (const [scopes, shown] of [
+        [{ y: "chart", rate: "panel" }, ["a"]],
+        [{ y: "panel", rate: "chart" }, ["a", "b"]],
+      ] as const) {
+        const group = `rated-cursor-${scopes.rate}`;
+        const chart = await many(group, scopes);
+        broadcast("cursor", group, { receive() {} }, yMessage(150, "rate", "linear"));
+        await frame();
+        // The panels whose plots a visible horizontal line starts in.
+        const starts = [...chart.root.querySelectorAll("svg line")]
+          .filter((line) => line.getAttribute("visibility") === "visible")
+          .filter((line) => line.getAttribute("y1") === line.getAttribute("y2"))
+          .map((line) => Number(line.getAttribute("x1")));
+        const crossed = chart
+          .getPanels()
+          .filter(({ plot }) => starts.some((x) => Math.abs(x - plot.x) < 1))
+          .map(({ key }) => key);
+        expect(crossed, scopes.rate).toEqual(shown);
+      }
+    },
+    "show a y cursor on a value axis where the channel's panel's instance of it is",
+  );
+
+  contractTest(
+    "interaction.sync-selection.chart.named-y.engine",
+    async () => {
+      const from = await mount(rated("rated-brush"));
+      const same = await mount(rated("rated-brush"));
+      const left = await mount(plain("rated-brush"));
+      drag(from, [within(from, "", 0.5, 0.25), within(from, "", 0.5, 0.75)]);
       await frame();
-      // The panels whose plots a visible horizontal line starts in.
-      const starts = [...chart.root.querySelectorAll("svg line")]
-        .filter((line) => line.getAttribute("visibility") === "visible")
-        .filter((line) => line.getAttribute("y1") === line.getAttribute("y2"))
-        .map((line) => Number(line.getAttribute("x1")));
-      const crossed = chart
-        .getPanels()
-        .filter(({ plot }) => starts.some((x) => Math.abs(x - plot.x) < 1))
-        .map(({ key }) => key);
-      expect(crossed, scopes.rate).toEqual(shown);
-    }
-  });
-
-  it("carry a selection along y with its value axis, which a chart of another skips", async () => {
-    const from = await mount(rated("rated-brush"));
-    const same = await mount(rated("rated-brush"));
-    const left = await mount(plain("rated-brush"));
-    drag(from, [within(from, "", 0.5, 0.25), within(from, "", 0.5, 0.75)]);
-    await frame();
-    const brush = brushOf(from.selection)!;
-    expect(brush.yScale).toBe("rate");
-    expect(brushOf(same.selection)).toMatchObject({ y: brush.y, yScale: "rate" });
-    expect(left.selection).toBeNull();
-  });
+      const brush = brushOf(from.selection)!;
+      expect(brush.yScale).toBe("rate");
+      expect(brushOf(same.selection)).toMatchObject({ y: brush.y, yScale: "rate" });
+      expect(left.selection).toBeNull();
+    },
+    "carry a selection along y with its value axis, which a chart of another skips",
+  );
 });

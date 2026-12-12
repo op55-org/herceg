@@ -93,6 +93,114 @@ it("writes the selection and the view it reports back, with no loop", () => {
   expect(events).toHaveLength(2);
 });
 
+it("writes views of value axes of yAxes and brushes on one back, with no loop", async () => {
+  const rates = table({
+    t: [0, 1, 2, 3],
+    rate: [0.021, 0.024, 0.019, 0.031],
+    orders: [38, 41, 36, 52],
+  });
+  const yAxes = [
+    { name: "orders", place: { side: "right" } },
+    { name: "rate", place: { side: "right" } },
+  ] as const;
+  let chart: HercegChart | null = null;
+  let setView: (viewport: ViewportState | undefined) => void = () => {};
+  let setBrush: (selection: ChartSelection | null) => void = () => {};
+  function App() {
+    const [viewport, setViewport] = useState<ViewportState | undefined>({
+      yAxes: { rate: [0.02, 0.03] },
+    });
+    const [selection, setSelection] = useState<ChartSelection | null>({
+      kind: "brush",
+      x: null,
+      y: [40, 50],
+      lasso: null,
+      yScale: "orders",
+    });
+    setView = setViewport;
+    setBrush = setSelection;
+    return (
+      <Chart
+        ref={(value) => {
+          chart = value;
+        }}
+        yAxes={yAxes}
+        interaction={{ brush: "xy", zoom: "xy" }}
+        viewport={viewport}
+        selection={selection}
+        onViewport={(event) => setViewport(event.state)}
+        onSelect={(event) => setSelection(event.selection)}
+      >
+        <Line data={rates} x="t" y="orders" axis="orders" />
+        <Line data={rates} x="t" y="rate" axis="rate" />
+      </Chart>
+    );
+  }
+  act(() => root.render(<App />));
+  for (let loading = chart!.loading; loading; loading = chart!.loading) await act(() => loading);
+  // The props' view and brush, each on its value axis by name.
+  expect(chart!.getViewport().yAxes).toEqual({ orders: null, rate: [0.02, 0.03] });
+  expect(brushOf(chart!.selection)).toMatchObject({ y: [40, 50], yScale: "orders" });
+  const updates: string[][] = [];
+  const update = chart!.update.bind(chart!);
+  chart!.update = (options) => {
+    updates.push(Object.keys(options));
+    return update(options);
+  };
+  const views: ChartEvents["viewport"][] = [];
+  const selections: ChartEvents["select"][] = [];
+  chart!.on("viewport", (event) => views.push(event));
+  chart!.on("select", (event) => selections.push(event));
+  // The chart's changes, written back as the state props, make no more.
+  act(() => chart!.setViewport({ yAxes: { orders: [30, 45] } }));
+  act(() => chart!.select({ kind: "brush", x: null, y: [36, 41], lasso: null }));
+  expect(views).toHaveLength(1);
+  expect(views[0]!.state).toEqual({
+    x: null,
+    y: null,
+    yRight: null,
+    yAxes: { orders: [30, 45], rate: [0.02, 0.03] },
+  });
+  expect(selections.map(({ selection }) => brushOf(selection))).toMatchObject([
+    { y: [36, 41], yScale: "orders" },
+  ]);
+  expect(updates).toEqual([["viewport"], ["selection"]]);
+  // The application's own, as options.
+  act(() => setView({ yAxes: { rate: [0.025, 0.03] } }));
+  act(() => setBrush({ kind: "brush", x: null, y: [38, 52], lasso: null, yScale: "orders" }));
+  expect(chart!.getViewport().yAxes).toEqual({ orders: null, rate: [0.025, 0.03] });
+  expect(brushOf(chart!.selection)).toMatchObject({ y: [38, 52], yScale: "orders" });
+  expect(views.at(-1)).toMatchObject({ cause: "options" });
+  expect(selections.at(-1)).toMatchObject({ cause: "options" });
+});
+
+it("takes views equal to the last as no change, whatever their value axes are named", () => {
+  // A value axis' name is any text, even one a row view has as a method.
+  const yAxes = [{ name: "markRows", place: { side: "right" } }] as const;
+  let chart: HercegChart | null = null;
+  const view = () => (
+    <Chart
+      ref={(value) => {
+        chart = value;
+      }}
+      yAxes={yAxes}
+      viewport={{ yAxes: { markRows: [1, 2] } }}
+    >
+      <Line data={metrics} x="t" y="a" axis="markRows" />
+    </Chart>
+  );
+  act(() => root.render(view()));
+  expect(chart!.getViewport().yAxes).toEqual({ markRows: [1, 2] });
+  let updates = 0;
+  const update = chart!.update.bind(chart!);
+  chart!.update = (options) => {
+    updates++;
+    return update(options);
+  };
+  act(() => root.render(view()));
+  expect(updates).toBe(0);
+});
+
 it("hears pins, from a click's pin to the application's", async () => {
   let chart: HercegChart | null = null;
   const pins: ChartEvents["pin"][] = [];

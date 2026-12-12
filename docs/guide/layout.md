@@ -123,7 +123,7 @@ right.panel("share", title="By region").pie("region", "requests")
 | `columns(widths, children)`, `rows(heights, children)` | `chart.columns(widths)`, `chart.rows(heights)`, then `cell.panel(...)` | One row or column of cells; `widths` is a count of equal tracks or a size per track. |
 | `grid({ rows, columns, gap, id }, cells)` with `cell({ row, column, rowSpan, columnSpan }, content)` | `chart.grid(rows=, columns=)`, `grid.cell(row=, column=, row_span=)` | Cells spanning tracks; without cells, panels fill row by row. |
 | `mosaic([["a", "c"], ["b", "c"]], { rows })` | `chart.mosaic([["a", "c"], ["b", "c"]], rows=)` | A grid drawn as rows of ids; a repeated id spans, `null` (`None`) is empty. |
-| `panel(settings, insets?)` | `cell.panel(id, weight=, title=, x=, y=, y_right=, style=)` | A panel with its settings: `id`, `title`, `x`, `y`, `yRight`, `style`, `camera`, `interaction`. |
+| `panel(settings, insets?)` | `cell.panel(id, weight=, title=, x=, y=, y_right=, y_axes=, style=)` | A panel with its settings: `id`, `title`, `x`, `y`, `yRight`, `yAxes`, `style`, `camera`, `interaction`. |
 | `inset(settings, options)` | `panel.inset(...)` | A panel over another's plot ([below](#insets)). |
 
 - **Tracks** are weights (`2`), weights with a least size
@@ -167,7 +167,9 @@ right.panel("share", title="By region").pie("region", "requests")
   gives "layout: panel "b" needs a plot of 18 px down, and its row gives
   it 12 px; make the row larger".
 - **Per-panel settings.** A panel's `x`, `y`, `yRight` replace the chart's
-  for its own axes (one panel can be logarithmic); its `interaction`
+  for its own axes (one panel can be logarithmic), and its `yAxes` the
+  settings of the chart's [declared value axes](axes-and-legends.md#more-value-axes)
+  by name (`{ rate: { title: "Rate in EU" } }`); its `interaction`
   replaces the chart's there, setting by setting.
 - **In a spec**, the layout is the chart's `layout`:
 
@@ -324,7 +326,10 @@ A scale's `scope` says which panels share one instance of it.
 - A scale's zoom is kept while its panels stay the same; when facets wrap
   anew (a new value), it fits its data again.
 - The right y axis is shared as y is unless `yRight.scope` says otherwise
-  (see [A second y axis](axes-and-legends.md#a-second-y-axis)).
+  (see [A second y axis](axes-and-legends.md#a-second-y-axis)), and each
+  value axis of `yAxes` unless its own `scope` does
+  ([More value axes](axes-and-legends.md#more-value-axes)). A panel draws
+  the value axes its marks are on.
 
 ## Insets
 

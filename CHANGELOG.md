@@ -31,13 +31,20 @@ release may change.
   `limits={"y_axes": {...}}`), `getViewport()`, `getPanels()`, viewport
   and pointer events, the `viewport` state option, and static exports'
   state take them by name. A brush on a panel whose first value axis is
-  declared names it in `yScale` (Python `y_scale`); brushes and lassos
-  select the rows of every axis' marks. Synced y cursors, views, and
-  brushes carry the axis' name and are ignored by a chart whose first
-  value axis differs. Rules with `axis` set to a declared axis drag along
-  it, and `itemMove`'s `axis` names it. An inspection along y on another
-  value axis than y names it in `scale` (`"yRight"` too). Widgets and the
-  Streamlit component carry all of these.
+  declared names it in `yScale` (Python `y_scale`, in `select` events and
+  the `selection` option); brushes and lassos select the rows of every
+  axis' marks. Synced y cursors, views, and brushes carry the axis' name
+  and are ignored by a chart whose first value axis differs. Rules with
+  `axis` set to a declared axis drag along it, and `itemMove`'s `axis`
+  names it (Python `ItemMove.axis`, `"right"` too). An inspection along y
+  on another value axis than y names it in `scale` (`"yRight"` too; Python
+  `Inspection.scale`, `"y_right"`). Widgets, the Streamlit component, and
+  the React, Vue, and Svelte state props carry all of these.
+
+- A cursor along y with no point under it (`showCursor`, a synced cursor)
+  labels its place in the format of the panel's first value axis, yRight's
+  in a panel drawing nothing on y, and a brush's announcement writes y in
+  it too.
 
 - Without `yAxes`, an axis asking for grid lines wins over one drawing
   them by default: `yRight.grid: true` draws the right axis' lines where
