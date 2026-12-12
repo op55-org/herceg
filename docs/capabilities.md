@@ -703,21 +703,21 @@ Each recipe is all the marks it draws, proved together in Python.
 | --- | :---: | :---: | :---: | :---: |
 | zoom-x | ✓ | ✓ (also uneven) | ✓ | ✓ |
 | zoom-y | ✓ | ✓ (also shared-y, right-y) | ✓ | ✓ |
-| zoom-xy | ✓ (also log, reversed) | ✓ | ✓ | ✓ |
+| zoom-xy | ✓ (also log, reversed, named-y) | ✓ (also named-y) | ✓ | ✓ |
 | pan-x | ✓ | ✓ (also removed) | ✓ | ✓ |
 | pan-y | ✓ | ✓ | ✓ | ✓ |
-| pan-xy | ✓ | ✓ (also captured) | ✓ | ✓ |
+| pan-xy | ✓ (also named-y) | ✓ (also captured) | ✓ | ✓ |
 | brush-x | ✓ | ✓ | ✓ | ✓ |
-| brush-y | ✓ | ✓ (also right-y) | ✓ | ✓ |
-| brush-xy | ✓ | ✓ (also owner) | ✓ | ✓ |
-| lasso | ✓ | ✓ (also category) | ✓ | ✓ |
-| tooltip |  | ✓ | ✓ | ✓ (also occlusion) |
-| keyboard |  | ✓ | ✓ | ✓ |
+| brush-y | ✓ (also named-y) | ✓ (also right-y) | ✓ | ✓ |
+| brush-xy | ✓ | ✓ (also owner, named-y) | ✓ | ✓ |
+| lasso | ✓ (also named-y) | ✓ (also category) | ✓ | ✓ |
+| tooltip | ✓ (also named-y) | ✓ | ✓ | ✓ (also occlusion) |
+| keyboard | ✓ (also named-y) | ✓ | ✓ | ✓ |
 | limits |  | ✓ (also panel, conflict) | ✓ |  |
 | edge |  | ✓ (also shared-y) | ✓ |  |
-| sync-cursor |  | ✓ | ✓ |  |
-| sync-viewport | ✓ (also reentrant, immediate) | ✓ (also y) | ✓ | ✓ |
-| sync-selection |  | ✓ |  |  |
+| sync-cursor |  | ✓ (also named-y) | ✓ |  |
+| sync-viewport | ✓ (also reentrant, immediate, named-y) | ✓ (also y) | ✓ | ✓ |
+| sync-selection | ✓ (also named-y) | ✓ |  |  |
 | clickable | ✓ | ✓ | ✓ | ✓ |
 | row-selection |  | ✓ (also right-y) | ✓ | ✓ |
 | legend-toggle |  | ✓ | ✓ |  |
@@ -727,7 +727,7 @@ Each recipe is all the marks it draws, proved together in Python.
 | viewport-event |  | ✓ (also reentrant) |  |  |
 | provenance | ✓ |  |  |  |
 
-Proved in [zoom-pan.test.ts](../packages/herceg/test/browser/interaction/zoom-pan.test.ts), [brushes.test.ts](../packages/herceg/test/browser/interaction/brushes.test.ts), [reading.test.ts](../packages/herceg/test/browser/interaction/reading.test.ts), [limits.test.ts](../packages/herceg/test/browser/interaction/limits.test.ts), [sync.test.ts](../packages/herceg/test/browser/interaction/sync.test.ts), [selections.test.ts](../packages/herceg/test/browser/interaction/selections.test.ts), [navigator.test.ts](../packages/herceg/test/browser/interaction/navigator.test.ts), [lifecycle.test.ts](../packages/herceg/test/browser/interaction/lifecycle.test.ts), [provenance.test.ts](../packages/herceg/test/browser/provenance.test.ts).
+Proved in [zoom-pan.test.ts](../packages/herceg/test/browser/interaction/zoom-pan.test.ts), [named-axes-interaction.test.ts](../packages/herceg/test/browser/named-axes-interaction.test.ts), [brushes.test.ts](../packages/herceg/test/browser/interaction/brushes.test.ts), [reading.test.ts](../packages/herceg/test/browser/interaction/reading.test.ts), [limits.test.ts](../packages/herceg/test/browser/interaction/limits.test.ts), [sync.test.ts](../packages/herceg/test/browser/interaction/sync.test.ts), [selections.test.ts](../packages/herceg/test/browser/interaction/selections.test.ts), [navigator.test.ts](../packages/herceg/test/browser/interaction/navigator.test.ts), [lifecycle.test.ts](../packages/herceg/test/browser/interaction/lifecycle.test.ts), [provenance.test.ts](../packages/herceg/test/browser/provenance.test.ts).
 
 ## GPU paths
 
