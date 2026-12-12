@@ -6,6 +6,7 @@ import { pointDrawing } from "../draw/point.ts";
 import { rectDrawing } from "../draw/rect.ts";
 import { segmentDrawing } from "../draw/segments.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
+import type { MarkAxis } from "../options/mark-axis.ts";
 import { BOXPLOT_NAMES } from "../options/names.ts";
 import { made, refuseUnknown } from "../options/refuse.ts";
 import type {
@@ -41,6 +42,7 @@ import {
 import { isRowView } from "./rows.ts";
 import { placeAt, rowOf, type Series } from "./series.ts";
 import { refuseValues } from "./still.ts";
+import { otherAxis } from "./value-axis.ts";
 
 type StatisticsOptions<S extends Schema> = {
   low: NumericField<S>;
@@ -79,7 +81,7 @@ type BoxPlotRawOptions<S extends Schema> = DistributionOptions<S> &
 type BoxPlotPrecomputedOptions<S extends Schema> = StatisticsOptions<S> &
   BoxPlotNotchInput<NumberField<S>> &
   (
-    | { x: CategoryField<S>; y?: never; axis?: "left" | "right" }
+    | { x: CategoryField<S>; y?: never; axis?: MarkAxis }
     | { y: CategoryField<S>; x?: never; axis?: "left" }
   ) &
   BoxPlotStyleOptions<S>;
@@ -124,8 +126,8 @@ export class BoxPlotMark extends DistributionMark<BoxPlotSpec, readonly number[]
         : undefined,
       view,
     );
-    if (this.horizontal && spec.axis === "right")
-      throw new TypeError('boxplot axis: horizontal boxes have no right axis; drop axis: "right"');
+    if (this.horizontal && spec.axis !== undefined && spec.axis !== "left")
+      throw new TypeError(`boxplot axis: horizontal boxes have no ${otherAxis(spec.axis)}`);
     const room = spec.outliers === false ? 0 : RADIUS + 1;
     this.inset = this.horizontal ? { x: room, y: 0 } : { x: 0, y: room };
     if (precomputed) {

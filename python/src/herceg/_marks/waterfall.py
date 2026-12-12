@@ -9,11 +9,13 @@ from .._errors import ChartError, keys_shown, shown
 from .._style import Look, look_spec
 from .common import (
     Clip,
+    MarkAxis,
     _check_method_options,
     _clip,
     _flag,
     _mark_facet,
     _mark_legend,
+    _other_axis,
 )
 from .tooltips import Tooltip
 
@@ -51,7 +53,7 @@ def waterfall(
     labels: bool | WaterfallLabels | None = None,
     label: str | None = None,
     legend: Literal[False] | None = None,
-    axis: Literal["left", "right"] | None = None,
+    axis: MarkAxis | None = None,
     facet: Literal["repeat"] | None = None,
     panel: str | None = None,
     clip: Clip | None = None,
@@ -94,8 +96,8 @@ def waterfall(
             f'waterfall orient: "{orient}" makes {across} the amounts, and {amount!r} holds '
             f'categories; give orient="{across}", or a number column as {across}'
         )
-    if horizontal and axis == "right":
-        raise ChartError('waterfall axis: a waterfall along y has no right axis; drop axis="right"')
+    if horizontal and axis not in (None, "left"):
+        raise ChartError(f"waterfall axis: a waterfall along y has no {_other_axis(axis)}")
     self._require(table, position, ("number", "time", "category"), f"waterfall {along}")
     self._require(table, amount, ("number",), f"waterfall {across}")
     self._require(table, measure, ("category",), "waterfall measure")

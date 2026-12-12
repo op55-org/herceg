@@ -33,10 +33,11 @@ describe("charts that cannot draw", () => {
   contractTest("mark.axis.unknown.browser", async () => {
     const errors: ChartError[] = [];
     const marks = [line(data(), { x: "t", y: "v", axis: "right2" } as never)];
-    const message = 'line axis: unknown value "right2"; use "left" or "right"';
+    const message =
+      'line axis: unknown value axis "right2"; use "left" or "right", or declare it in yAxes';
     const chart = createChart(host, { marks, onError: (error) => errors.push(error) });
     await expect(chart.ready).rejects.toMatchObject({
-      code: "invalid-option",
+      code: "unknown-reference",
       phase: "validate",
       path: "axis",
       message,
@@ -704,6 +705,95 @@ describe("charts that cannot draw", () => {
       expect(() => renderToSVG(chart)).toThrow(typo);
       expect(alert()!.textContent).toContain(typo);
       chart.destroy();
+    });
+
+    describe("where marks' axes name value axes, read on the yAxes an update leaves", () => {
+      const yAxes = [{ name: "rate", place: { side: "right" as const } }];
+      const rated = () => {
+        const rows = table({ t: [0, 1, 2], v: [1, 2, 3], r: [0.1, 0.3, 0.2] });
+        return [line(rows, { x: "t", y: "v" }), line(rows, { x: "t", y: "r", axis: "rate" })];
+      };
+      const unknown =
+        'line axis: unknown value axis "rate"; use "left" or "right", or declare it in yAxes';
+
+      it("are refused at once once it is here, whichever of the two an update holds", async () => {
+        const errors: ChartError[] = [];
+        const marks = rated();
+        const chart = createChart(host, { marks, yAxes, onError: (error) => errors.push(error) });
+        await chart.ready;
+        // The same marks again are on an axis the chart declares.
+        expect(chart.update({ marks: [...marks] })).toBe(true);
+        chart.render();
+        const before = chart.toSVG();
+        // Dropping the axis they are on is refused whole: nothing of it is taken.
+        expect(chart.update({ yAxes: [] })).toBe(false);
+        expect(errors).toEqual([
+          expect.objectContaining({ code: "unknown-reference", path: "axis", message: unknown }),
+        ]);
+        expect(alert()!.textContent).toContain(unknown);
+        chart.render();
+        expect(chart.toSVG()).toBe(before);
+        expect(renderToSVG(chart)).toContain("<svg");
+        // Taken with the marks moved off it.
+        expect(chart.update({ yAxes: [], marks: [marks[0]!] })).toBe(true);
+        chart.render();
+        expect(alert()).toBeNull();
+        expect(errors).toHaveLength(1);
+        chart.destroy();
+      });
+
+      it("are taken by name before it arrives, refused once it does, and by an export before", async () => {
+        held();
+        const errors: string[] = [];
+        const marks = rated();
+        const kept = createChart(host, {
+          marks,
+          yAxes,
+          onError: (error) => errors.push(error.message),
+        });
+        // The same marks again are taken, and stay taken once it arrives.
+        expect(kept.update({ marks: [...marks] })).toBe(true);
+        release();
+        await kept.ready;
+        expect(errors).toEqual([]);
+        kept.destroy();
+
+        held();
+        const dropped = createChart(host, {
+          marks: rated(),
+          yAxes,
+          onError: (error) => errors.push(error.message),
+        });
+        expect(dropped.update({ yAxes: [] })).toBe(true);
+        release();
+        await expect(dropped.ready).rejects.toMatchObject({
+          code: "unknown-reference",
+          path: "axis",
+          message: unknown,
+        });
+        expect(errors).toEqual([unknown]);
+        expect(alert()!.textContent).toContain(unknown);
+        // Declared again, it draws again.
+        expect(dropped.update({ yAxes })).toBe(true);
+        dropped.render();
+        expect(alert()).toBeNull();
+        dropped.destroy();
+
+        held();
+        const exported = createChart(host, { marks: rated(), yAxes });
+        const drawn = exported.toSVG();
+        expect(exported.update({ yAxes: [] })).toBe(true);
+        // An export, which brings it, exports nothing it would refuse.
+        expect(() => renderToSVG(exported)).toThrow(unknown);
+        expect(() => renderToPDF(exported)).toThrow(unknown);
+        expect(alert()!.textContent).toContain(unknown);
+        expect(exported.update({ yAxes })).toBe(true);
+        exported.render();
+        expect(alert()).toBeNull();
+        expect(exported.toSVG()).toBe(drawn);
+        expect(renderToSVG(exported)).toContain("<svg");
+        exported.destroy();
+      });
     });
   });
 

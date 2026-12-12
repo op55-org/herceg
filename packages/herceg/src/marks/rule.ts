@@ -14,6 +14,7 @@ import {
 } from "../layout/placer.ts";
 import { lineCount, type MeasureText, textLines } from "../layout/text.ts";
 import type { CompiledFeatures } from "../model/features.ts";
+import type { MarkAxis } from "../options/mark-axis.ts";
 import { RULE_NAMES } from "../options/names.ts";
 import { made, refuseUnknown } from "../options/refuse.ts";
 import type { Geometry, Rect, RuleGeometry } from "../scene/scene.ts";
@@ -74,6 +75,7 @@ import type {
   TableMark,
 } from "./mark.ts";
 import { checkOptionalItemKey, frozen, painted } from "./mark.ts";
+import { scaleOfAxis } from "./value-axis.ts";
 
 /**
  * A rule's label: its text, or each row's `field`; where it goes (`Place`:
@@ -98,8 +100,11 @@ export type RuleLabel<
 
 /** A rule's look and options; places on items in `span` name category fields `C` of its table. */
 interface RuleStyle<C extends string = never> {
-  /** The y axis the values are on: "left" (default) or "right", the chart's `yRight`. */
-  axis?: "left" | "right";
+  /**
+   * The y axis the values are on: "left" (default), "right" (the chart's
+   * `yRight`), or the name of one of the chart's `yAxes`.
+   */
+  axis?: MarkAxis;
   /** With the chart's `facet`, draw all rows in every panel instead of splitting them. */
   facet?: "repeat";
   /**
@@ -250,7 +255,7 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
         { x: positions.x, y: positions.y, "span[0]": from, "span[1]": to },
         label,
         "rule",
-        { x: "x", y: spec.axis === "right" ? "yRight" : "y" },
+        { x: "x", y: scaleOfAxis(spec.axis) },
         spec.x !== undefined ? "y" : "x",
         undefined,
         columns,

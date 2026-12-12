@@ -10,6 +10,7 @@ import {
   shiftWithin,
 } from "../layout/placer.ts";
 import { lineCount } from "../layout/text.ts";
+import type { MarkAxis } from "../options/mark-axis.ts";
 import { TEXT_NAMES } from "../options/names.ts";
 import { made, refuseUnknown } from "../options/refuse.ts";
 import { type Geometry, type LabelItems, NAMELESS, type Rect } from "../scene/scene.ts";
@@ -60,12 +61,16 @@ import {
   seriesKey,
   type TableMark,
 } from "./mark.ts";
+import { scaleOfAxis } from "./value-axis.ts";
 
 interface TextStyle {
   /** The outline that keeps text readable: "auto" (the default), false for none, or a color of its own. */
   halo?: Halo;
-  /** The y axis the values are on: "left" (default) or "right", the chart's `yRight`. */
-  axis?: "left" | "right";
+  /**
+   * The y axis the values are on: "left" (default), "right" (the chart's
+   * `yRight`), or the name of one of the chart's `yAxes`.
+   */
+  axis?: MarkAxis;
   /** With the chart's `facet`, draw all rows in every panel instead of splitting them. */
   facet?: "repeat";
   /**
@@ -296,7 +301,7 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
       "text",
       {
         x: "x",
-        y: spec.axis === "right" ? "yRight" : "y",
+        y: scaleOfAxis(spec.axis),
       },
     );
     this.labelLayout = this.#data.layout;

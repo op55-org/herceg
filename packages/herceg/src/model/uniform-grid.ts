@@ -161,8 +161,10 @@ export function uniformPlacement(grid: PanelGrid, count: number, remedy: string)
       // and the left ones of those after, when panels label their own.
       const room = (side: typeof leftSide, after: boolean) =>
         side.own ? columnGap(side.labeled, after, columns, side.room, 0) : 0;
-      // Axes the guides list on the right of panels before the last of a row.
+      // Axes the guides list on the right of panels before the last of a
+      // row, and stacks of value axes on the left of those after the first.
       const inner = beside?.after.some((drawn, i) => drawn && i % columns !== columns - 1);
+      const innerLeft = beside?.before?.some((drawn, i) => drawn && i % columns !== 0);
       // Marks' labels outside the plots right of panels before the last of
       // a row, and left of those after the first, beyond their y labels.
       const marks = [0, 0];
@@ -175,6 +177,7 @@ export function uniformPlacement(grid: PanelGrid, count: number, remedy: string)
         room(leftSide, false) +
         room(rightSide, true) +
         (inner ? beside!.right : 0) +
+        (innerLeft ? beside!.left : 0) +
         marks.reduce((sum, size) => sum + (size && size + GAP), 0);
       // A gap given replaces the whitespace beyond the labels' room.
       const given = grid.gap?.column;

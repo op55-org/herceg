@@ -4,7 +4,10 @@
 // the model plans as it always has. Axes on other sides (x above the plots,
 // y on their right) are drawn beside them. Any listed axis may have tick
 // layers of its own (minor ticks, a row of day boundaries), tick marks
-// pointing in or out, a line, and labels turned or kept apart.
+// pointing in or out, a line, and labels turned or kept apart. The value
+// axes of `yAxes` are axes on their declared side, which the guides may
+// refine; a side with several value axes stacks them outward from the plot
+// (see `slotsOf`), and on narrow charts those of `yAxes` give way.
 
 import { anchorBlock } from "../layout/block.ts";
 import type { MeasureText } from "../layout/text.ts";
@@ -47,8 +50,14 @@ const builtIn = (scale: string): scale is ScaleName => Object.hasOwn(HOME, scale
 export const TICK = 5;
 /** Pixels between rows of labels. */
 const ROW_GAP = 2;
-/** Pixels between labels and a title, as the default axes keep. */
+/** Pixels between labels and a title, as the default axes keep, and between value axes stacked on a side. */
 const GAP = 6;
+/**
+ * The least width a plot keeps before the value axes of `yAxes` give way
+ * beside it, outermost first: room for a few x labels, as alignment groups'
+ * floors leave a plot (see `model.ts` `leastAcross`).
+ */
+export const LEAST_PLOT = 48;
 /** Pixels kept between labels that must not touch. */
 const PAD = 4;
 /** The most lines a wrapped label takes. */
@@ -109,6 +118,10 @@ export interface ListedAxis {
   room: Bounds | undefined;
   /** In subplots: each panel's own room, by its place in the layout, over `room` (see `roomIn`). */
   rooms?: readonly (Bounds | undefined)[] | undefined;
+  /** For the axis of a value axis of `yAxes`: its place in the list, which orders it outward on its side. */
+  named?: number | undefined;
+  /** Titles by scale name for axes of `yAxes`, and y and yRight moved off their sides, that give none, filled as the chart's series are known. */
+  defaults?: ReadonlyMap<string, string>;
 }
 
 /** The least and most pixels a guide takes beside the plots, as its `room` says. */
@@ -139,8 +152,15 @@ interface Listed {
  */
 export function listedAxes(
   config: ChartConfig,
-  aligned = false,
-): { read: Partial<Record<ScaleName, ChartAxisOptions>>; axes: ListedAxis[]; listed: boolean } {
+  aligned: boolean,
+  defaults: ReadonlyMap<string, string>,
+): {
+  read: Partial<Record<ScaleName, ChartAxisOptions>> & Pick<ChartConfig, "yAxes">;
+  axes: ListedAxis[];
+  listed: boolean;
+  /** Where a guide sets a value scale's `grid`, by scale name. */
+  grids: Map<string, string>;
+} {
   const right = config.marks.some((mark) => mark.spec.axis === "right");
   const guides: Listed[] = (config.guides ?? []).map((guide, i) => ({
     guide,
@@ -156,8 +176,9 @@ export function listedAxes(
   for (const scale of ["x", "y", ...(right ? ["yRight" as const] : [])] as const)
     if (!lists(scale))
       guides.push({ guide: { type: "axis", scale }, path: `chart ${scale}`, spare: !aligned });
-  const read: Partial<Record<ScaleName, ChartAxisOptions>> = {};
+  const read: Partial<Record<ScaleName, ChartAxisOptions>> & Pick<ChartConfig, "yAxes"> = {};
   const axes: ListedAxis[] = [];
+  const grids = new Map<string, string>();
   const yScope = config.y?.scope ?? (config.panels ? "panel" : "chart");
   const rows = yScope === "chart" || yScope === "row";
   const xScope = config.x?.scope ?? (config.panels ? "panel" : "chart");
@@ -198,10 +219,6 @@ export function listedAxes(
             ? `${at}.place: guides list ${scale === "x" ? "an x" : "a y"} axis on the ${side} too; give its options in one of them`
             : `${path}: scale ${scale} has an axis on the ${side} already; give this one ${scale === "x" ? (side === "top" ? '"bottom"' : '"top"') : side === "left" ? '"right"' : '"left"'}`,
         );
-      if (scale === "y" && side === "right" && right)
-        throw new Error(
-          `${path}: marks with axis: "right" put yRight's axis on the right; keep y's on the left`,
-        );
       sides.add(side);
       first ??= guide;
       if (side === HOME[scale]) home = guide;
@@ -232,6 +249,8 @@ export function listedAxes(
       moved.layers[0]!.planned = true;
       // Titles of parts are text by now (guides/compile.ts, `titled`); subplots' are text.
       moved.title ??= short?.title as string | undefined;
+      // In charts with `yAxes`, untitled, its series' label (guides/compile.ts, `identify`).
+      moved.defaults = defaults;
       const own = config.panels?.list.map((panel) => panel[scale]?.title as string | undefined);
       if (own?.some((title) => title !== undefined)) moved.titles = own;
     }
@@ -244,6 +263,8 @@ export function listedAxes(
       : owner.style?.grid
         ? { ...short?.style, grid: { ...short?.style?.grid, ...owner.style.grid } }
         : short?.style;
+    if (owner.grid !== undefined && scale !== "x")
+      grids.set(scale, guides.find(({ guide }) => guide === owner)!.path);
     read[scale] = {
       ...short,
       show: home ? (home.show ?? short?.show ?? true) : false,
@@ -255,16 +276,74 @@ export function listedAxes(
       ...(style && { style }),
     };
   }
+  // The value axes of `yAxes`: each an axis on its declared side, which a
+  // guide listing it may refine, not move; the scale's settings take the
+  // guide's ticks, format, and grid, as a short form takes its listed axis'.
+  const named = new Set<string>();
+  if (config.yAxes)
+    read.yAxes = config.yAxes.map((declared, at) => {
+      const scale = declared.name;
+      const where = `chart yAxes[${at}]`;
+      named.add(scale);
+      const [first, second] = guides.filter(
+        ({ guide }) => guide.type === "axis" && guide.scale === scale,
+      );
+      if (second)
+        throw new Error(
+          `${second.path}.scale: the guides list value axis ${JSON.stringify(scale)} already; give its options in one guide`,
+        );
+      const guide = (first?.guide ?? { type: "axis", scale }) as AxisGuideOptions;
+      if (guide.grid !== undefined) grids.set(scale, first!.path);
+      const side = declared.place.side;
+      if (guide.place && guide.place.side !== side)
+        throw new Error(
+          `${first!.path}.place.side: value axis ${JSON.stringify(scale)} is on the ${side}, as ${where}.place says; change its place there to move it, or drop place here`,
+        );
+      const panels = config.panels;
+      const own = panels?.list.map((panel) => ({
+        room: panels.ownAxis(panel, scale)?.room,
+        path: `chart ${panels.axisAt(panel, scale)}`,
+      }));
+      const axis = resolve(guide, scale, side, declared, first?.path ?? where, own, !first, where);
+      axis.layers[0]!.planned = true;
+      // Titles of parts are text by now (guides/compile.ts, `titled`); subplots' are text.
+      const titles = panels?.list.map(
+        (panel) => panels.ownAxis(panel, scale)?.title as string | undefined,
+      );
+      const off = panels?.list.map((panel) => panels.ownAxis(panel, scale)?.show === false);
+      axes.push({
+        ...axis,
+        title: (guide.title ?? declared.title) as string | undefined,
+        ...(titles?.some((title) => title !== undefined) && { titles }),
+        ...(off?.includes(true) && { off }),
+        rows: false,
+        columns: false,
+        repeat: guide.repeat ?? declared.repeat,
+        named: at,
+        defaults,
+      });
+      return {
+        ...declared,
+        ...(guide.ticks !== undefined && { ticks: guide.ticks }),
+        ...(guide.format !== undefined && { format: guide.format }),
+        ...(guide.grid !== undefined && { grid: guide.grid }),
+        ...(guide.show !== undefined && { show: guide.show }),
+      };
+    });
   // Axes of the chart's own position scales go where they are placed: along
-  // y on the right, or along x above the plots, where no other axis is.
+  // y on the right (outside the value axes of `yAxes` there), or along x
+  // above the plots, where no other axis is.
   for (const { guide, path } of guides) {
-    if (guide.type !== "axis" || builtIn(guide.scale)) continue;
+    if (guide.type !== "axis" || builtIn(guide.scale) || named.has(guide.scale)) continue;
     const side = guide.place?.side;
     if (side !== "right" && side !== "top")
       throw new Error(
         `${path}.place.side: an axis of a scale of the chart's own goes on the "right" (along y) or the "top" (along x); ${side ? `received "${side}"` : "give place: { side }"}`,
       );
-    if (axes.some((axis) => axis.side === side) || (side === "right" && right))
+    if (
+      axes.some((axis) => axis.side === side && axis.named === undefined) ||
+      (side === "right" && right)
+    )
       throw new Error(`${path}.place.side: the ${side} has an axis already; give its other side`);
     // The panels of a row (or a column) share the scale's instance where
     // the chart or each row (column) has one.
@@ -277,7 +356,7 @@ export function listedAxes(
       repeat: guide.repeat,
     });
   }
-  return { read, axes, listed };
+  return { read, axes, listed, grids };
 }
 
 /**
@@ -310,10 +389,11 @@ function shortGuide(
 }
 
 /**
- * `guide`, listed at `path`, resolved against the short form `short`; its
- * room its own or the short form's, and in each subplot the subplot's own
- * (`own`, by its place in the layout). A guide a short form stands for
- * (`synthesized`) has the default tick marks, which its room must hold.
+ * `guide`, listed at `path`, resolved against the short form `short` (set
+ * at `shortPath`); its room its own or the short form's, and in each
+ * subplot the subplot's own (`own`, by its place in the layout). A guide a
+ * short form stands for (`synthesized`) has the default tick marks, which
+ * its room must hold.
  */
 function resolve(
   guide: AxisGuideOptions,
@@ -323,6 +403,7 @@ function resolve(
   path: string,
   own?: readonly { room: AxisGuideOptions["room"]; path: string }[],
   synthesized = false,
+  shortPath = `chart ${scale}`,
 ): Omit<ListedAxis, "rows" | "columns" | "repeat"> {
   const home = builtIn(scale) && side === HOME[scale];
   const across = side === "top" || side === "bottom";
@@ -340,8 +421,7 @@ function resolve(
       );
     return room;
   };
-  const room =
-    guide.room !== undefined ? roomAt(guide.room, path) : roomAt(short?.room, `chart ${scale}`);
+  const room = guide.room !== undefined ? roomAt(guide.room, path) : roomAt(short?.room, shortPath);
   const rooms = own?.map(({ room, path }) => roomAt(room, path));
   const roomed = room !== undefined || !!rooms?.some((one) => one !== undefined);
   return {
@@ -592,6 +672,24 @@ type Align = "start" | "center" | "end";
 /** A span along an axis, from its lower end to its higher. */
 type Span = readonly [number, number];
 
+/**
+ * A value axis in a side's stack beside a plot: how far out from the plot
+ * its line is, and the room its labels and its title (with the gap before
+ * it) take past that.
+ */
+interface Slot {
+  readonly axis: ListedAxis;
+  offset: number;
+  readonly labels: number;
+  readonly title: number;
+}
+
+/** How far a stack of `slots` reaches out from the plot. */
+function reachOf(slots: readonly Slot[]): number {
+  const last = slots.at(-1);
+  return last ? last.offset + last.labels + last.title : 0;
+}
+
 /** The compiled axes of `listed`, planned and drawn with the chart's code `kit`. */
 export function compiledAxes(
   kit: GuideKit,
@@ -599,6 +697,166 @@ export function compiledAxes(
   lined: ReadonlySet<string>,
 ): CompiledAxes {
   const elsewhere = listed.filter((axis) => !axis.home && axis.show);
+  // The axes along y in their order outward from a plot's side: y's,
+  // yRight's, those of `yAxes` in its order, then those of the chart's own
+  // scales. Sides stack several where the chart has `yAxes`, or y's axis
+  // moved beside yRight's.
+  const rank = ({ scale, named }: ListedAxis) =>
+    scale === "y"
+      ? 0
+      : scale === "yRight"
+        ? 1
+        : named !== undefined
+          ? 2 + named
+          : listed.length + 2;
+  const vertical = listed.filter(({ across }) => !across).sort((a, b) => rank(a) - rank(b));
+  const stacked =
+    listed.some(({ named }) => named !== undefined) ||
+    (listed.some(({ scale, home, side }) => scale === "y" && !home && side === "right") &&
+      listed.some(({ scale, home }) => scale === "yRight" && home));
+  // The value axes of `yAxes` too wide for the chart, which the last
+  // scene laid out without (see `beside`).
+  const yielded = new Set<string>();
+  /**
+   * What a changed axis on its scale's default side takes in panel `i`
+   * beyond the room the model keeps for its labels (as wide as the major
+   * layer's): its other layers, tick marks, or room.
+   */
+  const homeExtra = (state: AxesState, axis: ListedAxis, i: number) => {
+    if (axis !== changed(axis.scale)) return 0;
+    const whole = placedLayers(kit, unroomed(axis), state, i, state.plan(axis.scale, i, 0));
+    const takes = within(outsideBreadth(kit, whole, state.measure), roomIn(axis, i));
+    return (
+      takes -
+      (Math.ceil(widest(kit, [whole[0]!], state.measure)) + kit.tickLabelGap(whole[0]!.label.size))
+    );
+  };
+  /**
+   * The axes along y panel `i` draws on `side`, inner first, measured:
+   * those on their scale's default side as the model keeps room for them
+   * (`AxesState.rooms`), the others as their labels and titles take; their
+   * offsets are set by `stack`.
+   */
+  const measured = (state: AxesState, i: number, side: "left" | "right"): Slot[] => {
+    const slots: Slot[] = [];
+    for (const axis of vertical) {
+      if (axis.side !== side) continue;
+      if (axis.home) {
+        const room = state.rooms?.[side === "left" ? 0 : 1];
+        if (!room?.labeled[i]) continue;
+        const title = state.cells && !room.titled.includes(i) ? 0 : room.title;
+        slots.push({ axis, offset: 0, labels: room.reach[i]! + homeExtra(state, axis, i), title });
+        continue;
+      }
+      // Hidden axes elsewhere take no slot, as they draw nothing (see `elsewhere`).
+      if (!axis.show || !drawsIn(axis, state, i)) continue;
+      const plan = state.plan(axis.scale, i, 0);
+      const labels = within(
+        outsideBreadth(kit, placedLayers(kit, unroomed(axis), state, i, plan), state.measure),
+        roomIn(axis, i),
+      );
+      const text = titleOf(axis, i);
+      const title = text ? kit.textHeight(titlePaint(kit, axis, state, i), text) + GAP : 0;
+      slots.push({ axis, offset: 0, labels, title });
+    }
+    return slots;
+  };
+  /** `slots` but those yielded, each `GAP` past the one before. */
+  const stack = (slots: readonly Slot[]): Slot[] => {
+    const kept = slots.filter(({ axis }) => !yielded.has(axis.scale));
+    let offset = 0;
+    for (const slot of kept) {
+      slot.offset = offset;
+      offset += slot.labels + slot.title + GAP;
+    }
+    return kept;
+  };
+  /** Panel `i`'s stacks on the left and right of its plot. */
+  const stacksOf = (state: AxesState, i: number) => ({
+    left: stack(measured(state, i, "left")),
+    right: stack(measured(state, i, "right")),
+  });
+  /**
+   * `beside` for charts stacking axes along y: what each panel's stacks
+   * take beyond the room the model keeps for y's and yRight's labels and
+   * titles. Where the plots would be narrower than `LEAST_PLOT`, the value
+   * axes of `yAxes` give way (their scales stay), the last listed first,
+   * until they fit or none is left: estimated first from the stacks, then
+   * one more each time the placement's `narrowest` plot, x's end labels
+   * kept, is still too narrow.
+   */
+  const stackedBeside = (
+    state: AxesState,
+    narrowest?: number,
+    held?: boolean,
+  ): ReturnType<CompiledAxes["beside"]> => {
+    const panels = state.drawsY.map((_, i) => i);
+    const sides = panels.map((i) => [measured(state, i, "left"), measured(state, i, "right")]);
+    const { width, head, columns } = state;
+    const giving = vertical.filter(({ named }) => named !== undefined).reverse();
+    const next = () =>
+      giving.find(
+        (axis) =>
+          !yielded.has(axis.scale) &&
+          sides.some((both) =>
+            both[axis.side === "left" ? 0 : 1]!.some((slot) => slot.axis === axis),
+          ),
+      );
+    if (narrowest !== undefined) {
+      const axis = narrowest < LEAST_PLOT && next();
+      if (!axis) return undefined;
+      yielded.add(axis.scale);
+    } else if (!held) {
+      yielded.clear();
+      for (;;) {
+        // Each column's widest stacks on either side, which its plots stand between.
+        const most = Array.from({ length: columns }, () => [0, 0]);
+        sides.forEach((both, i) => {
+          both.forEach((slots, s) => {
+            const column = most[i % columns]!;
+            column[s] = Math.max(column[s]!, reachOf(stack(slots)));
+          });
+        });
+        const kept =
+          width -
+          head.left -
+          head.right -
+          (head.auto("left") ? kit.EDGE : 0) -
+          (head.auto("right") ? kit.EDGE : 0) -
+          most.reduce((sum, [left, right]) => sum + left! + right!, 0);
+        const axis = (kept - (columns - 1) * 16) / columns < LEAST_PLOT && next();
+        if (!axis) break;
+        yielded.add(axis.scale);
+      }
+    }
+    // What the model keeps beside panel `i` on side `s`: y's labels and title on the left, yRight's on the right.
+    const counted = (s: number, i: number) => {
+      const room = state.rooms?.[s];
+      if (!room?.labeled[i]) return 0;
+      return room.reach[i]! + (state.cells && !room.titled.includes(i) ? 0 : room.title);
+    };
+    const reach = [0, 0];
+    const own: number[][] = [[], []];
+    const drawn: boolean[][] = [[], []];
+    sides.forEach((both, i) => {
+      both.forEach((slots, s) => {
+        const kept = stack(slots);
+        const reached = reachOf(kept);
+        reach[s] = Math.max(reach[s]!, reached);
+        own[s]![i] = reached - counted(s, i);
+        drawn[s]![i] = kept.some(({ axis }) => !axis.home);
+      });
+    });
+    const [left, right] = state.rooms ?? [];
+    return {
+      left: reach[0]! - (left ? left.room + (left.room && left.title) : 0),
+      right: reach[1]! - (right ? right.room + right.title : 0),
+      lefts: own[0]!,
+      rights: own[1]!,
+      before: drawn[0]!,
+      after: drawn[1]!,
+    };
+  };
   // A plain axis is the model's until its scale's labels are written in
   // lines (`lined`), which the model lays out on one; then it is laid out
   // here, as listed axes are, for the rest of the configuration's life.
@@ -674,15 +932,18 @@ export function compiledAxes(
       if (axis) each(axis, plans[scale]);
     }
     for (const axis of elsewhere) {
+      if (yielded.has(axis.scale)) continue;
       const plan = builtIn(axis.scale)
         ? plans[axis.scale]
-        : plans.own?.plan(
-            axis.scale,
-            index,
-            axis.across ? plot.width : plot.height,
-            axis.across,
-            axis.across ? plot.x : plot.y,
-          );
+        : axis.named !== undefined
+          ? plans.named?.get(axis.scale)
+          : plans.own?.plan(
+              axis.scale,
+              index,
+              axis.across ? plot.width : plot.height,
+              axis.across,
+              axis.across ? plot.x : plot.y,
+            );
       if (plan && drawsIn(axis, state, index)) each(axis, plan);
     }
   };
@@ -699,14 +960,23 @@ export function compiledAxes(
     cuts?: ReadonlyMap<ListedAxis, number>,
   ): AxisGuide[] => {
     const edges = edgesOf(state, index, plot);
+    // Where each axis along y stands in its side's stack.
+    const stacks = stacked ? stacksOf(state, index) : undefined;
+    const slotOf = (axis: ListedAxis) =>
+      stacks?.[axis.side as "left" | "right"]?.find((slot) => slot.axis === axis);
     const out = axes.map((guide) => {
-      const axis = changed(guide.scale);
+      // The model's y axes move out where others stand nearer their plot,
+      // their titles past their labels where others stand past them.
+      const home = stacks && vertical.find((axis) => axis.scale === guide.scale && axis.home);
+      const slot =
+        home && stacks[home.side as "left" | "right"].length > 1 ? slotOf(home) : undefined;
+      const axis = changed(guide.scale) ?? (slot && home);
       // Axes on their scale's default side are of x, y, and yRight.
       const plan = axis && plans[axis.scale as ScaleName];
       return axis
         ? rebuild(
             kit,
-            guide,
+            slot ? movedOut(guide, slot) : guide,
             axis,
             placedLayers(kit, axis, state, index, plan, cuts?.get(axis), edges),
             state,
@@ -726,6 +996,7 @@ export function compiledAxes(
           index,
           plot,
           plan!.scale.categories,
+          slotOf(axis),
         ),
       );
     });
@@ -772,8 +1043,7 @@ export function compiledAxes(
           if (home) layers(home);
           else of(state.styles.axisText("tickLabel", scale, i));
         }
-        for (const axis of elsewhere)
-          if (axis.side === "right" && drawsIn(axis, state, i)) layers(axis);
+        for (const axis of elsewhere) if (!axis.across && drawsIn(axis, state, i)) layers(axis);
         return most;
       });
       reached = reach;
@@ -799,7 +1069,7 @@ export function compiledAxes(
       const seen = new Set<string>();
       const tests: (LabelsMeet | undefined)[] = [];
       for (const i of panels)
-        if (axis.home ? state.labeled[scale][i] : drawsIn(axis, state, i)) {
+        if (axis.home ? state.labeled[scale as ScaleName][i] : drawsIn(axis, state, i)) {
           const paint = baseLabel(kit, axis, state.styles, i);
           if (!paints.includes(paint)) paints.push(paint);
           const at = plotAt?.(i) ?? 0;
@@ -822,7 +1092,39 @@ export function compiledAxes(
           restyle(kit, styles.read, base, layer.style?.tickLabel, `${layer.path}.style.tickLabel`),
         );
     },
-    beside(state) {
+    stacked,
+    omitted() {
+      if (yielded.size === 0) return [];
+      const names = vertical.flatMap(({ scale, named }) =>
+        named !== undefined && yielded.has(scale) ? [scale] : [],
+      );
+      return [...new Set(names)];
+    },
+    omittedText() {
+      if (yielded.size === 0) return undefined;
+      const names = this.omitted().map((name) => JSON.stringify(name));
+      if (names.length === 0) return undefined;
+      const listed =
+        names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+      return `Value ${names.length > 1 ? "axes" : "axis"} ${listed} omitted for width.`;
+    },
+    beside(state, narrowest, held) {
+      // Axes on the right stand beside each row's last panel; a value axis
+      // of `yAxes` stands beside the panels the model says label it.
+      for (const axis of elsewhere)
+        if (
+          axis.side === "right" &&
+          axis.named === undefined &&
+          !state.cells &&
+          state.columns > 1 &&
+          !axis.rows &&
+          axis.repeat !== "all"
+        )
+          throw new Error(
+            `${axis.path}.place.side: a y axis on the right stands beside each row's last panel, so the panels of a row must share ${axis.scale}; give ${axis.scale} scope "row" or "chart", ${builtIn(axis.scale) ? 'repeat "all" for one beside every panel, or keep the axis on the left' : 'or repeat "all" for one beside every panel'}`,
+          );
+      if (stacked) return stackedBeside(state, narrowest, held);
+      if (narrowest !== undefined) return undefined;
       let left = 0;
       let right = 0;
       // What each panel's axes take beyond the room the model keeps for its
@@ -865,10 +1167,6 @@ export function compiledAxes(
       const after = state.drawsY.map(() => false);
       for (const axis of elsewhere) {
         if (axis.side !== "right") continue;
-        if (!state.cells && state.columns > 1 && !axis.rows && axis.repeat !== "all")
-          throw new Error(
-            `${axis.path}.place.side: a y axis on the right stands beside each row's last panel, so the panels of a row must share ${axis.scale}; give ${axis.scale} scope "row" or "chart", ${builtIn(axis.scale) ? 'repeat "all" for one beside every panel, or keep the axis on the left' : 'or repeat "all" for one beside every panel'}`,
-          );
         const takes = { free: [] as number[], all: [] as number[] };
         state.drawsY.forEach((_, i) => {
           if (!drawsIn(axis, state, i)) return;
@@ -961,8 +1259,7 @@ export function compiledAxes(
           if (home && state.labeled[scale][i]) add(home, state.plan(scale, i, 0));
         }
         for (const axis of elsewhere)
-          if (axis.side === "right" && drawsIn(axis, state, i))
-            add(axis, state.plan(axis.scale, i, 0));
+          if (!axis.across && drawsIn(axis, state, i)) add(axis, state.plan(axis.scale, i, 0));
         return out;
       });
       // Where a label reaches past the reach given, the scene is laid out
@@ -1025,7 +1322,7 @@ export function compiledAxes(
             },
             index,
             plot,
-            { ...frame, own: plans.own },
+            { ...frame, own: plans.own, named: plans.named },
             cuts,
           );
         },
@@ -1043,6 +1340,9 @@ export function compiledAxes(
  */
 function drawsIn(axis: ListedAxis, state: AxesState, i: number): boolean {
   if (axis.off?.[i]) return false;
+  // The model says which panels label a value axis of `yAxes`.
+  if (axis.named !== undefined)
+    return !!state.named?.find((side) => side.axis === axis.scale)?.labeled[i];
   const { cells } = state;
   const all = axis.repeat === "all";
   return axis.side === "top"
@@ -2216,9 +2516,25 @@ function rebuild(
   };
 }
 
+/**
+ * `guide`, a y axis the model drew at its plot's side, moved out to `slot`
+ * of the side's stack, its title past its labels.
+ */
+function movedOut(guide: AxisGuide, slot: Slot): AxisGuide {
+  const out = guide.side === "left" ? -1 : 1;
+  const edge = guide.edge + out * slot.offset;
+  return {
+    ...guide,
+    edge,
+    ...(guide.title && {
+      title: { ...guide.title, x: edge + out * (slot.labels + (slot.title + GAP) / 2) },
+    }),
+  };
+}
+
 /** The title of an axis elsewhere in panel `i`: a subplot's own, or the axis'. */
 function titleOf(axis: ListedAxis, i: number): string | undefined {
-  return axis.titles?.[i] ?? axis.title;
+  return axis.titles?.[i] ?? axis.title ?? axis.defaults?.get(axis.scale);
 }
 
 /** How an axis elsewhere writes its title in panel `i`: the scale's axis title paint, and its own style. */
@@ -2241,6 +2557,7 @@ function beyond(
   i: number,
   plot: Rect,
   categories: readonly (string | null)[] | undefined,
+  slot?: Slot,
 ): AxisGuide {
   const { styles, surface, measure } = state;
   const above = axis.side === "top";
@@ -2256,9 +2573,13 @@ function beyond(
     label: layers[0]!.label,
     title: titlePaint(kit, axis, state, i),
   };
+  // Along y, out from the plot's side by its place in the side's stack.
+  const out = axis.side === "left" ? -1 : 1;
   const placement = {
     side: axis.side,
-    edge: above ? plot.y : plot.x + plot.width,
+    edge: above
+      ? plot.y
+      : (axis.side === "left" ? plot.x : plot.x + plot.width) + out * (slot?.offset ?? 0),
     start: above ? plot.x : plot.y + plot.height,
     end: above ? plot.x + plot.width : plot.y,
     tickLength: outward(axis.layers),
@@ -2285,7 +2606,14 @@ function beyond(
     );
     title = above
       ? { text, x: along.at, y: placement.edge - room + half, anchor: along.anchor }
-      : { text, x: placement.edge + room - half, y: along.at, anchor: along.anchor };
+      : {
+          text,
+          x: slot
+            ? placement.edge + out * (slot.labels + GAP + half)
+            : placement.edge + room - half,
+          y: along.at,
+          anchor: along.anchor,
+        };
     items.push(titleItem(kit, axis.side, title, paints.title, surface, measure));
   }
   return {

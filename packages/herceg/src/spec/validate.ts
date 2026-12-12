@@ -20,6 +20,12 @@ import {
 import { intlWrites, NUMBER_OPTIONS, TIME_OPTIONS } from "../format/intl-options.ts";
 import { formatWriter, formOf } from "../format/patterns.ts";
 import { basemapProblem, MERCATOR_ONLY, NOT_PROJECTION } from "../geo/basemap.ts";
+import {
+  axisNameProblem,
+  CHART_KEYS,
+  chartKeyProblem,
+  undeclaredProblem,
+} from "../guides/named-axes.ts";
 import { calendarInterval, checkFinest, FISCAL_QUARTERS, finestConflict } from "../guides/ticks.ts";
 import { areaFormError } from "../marks/area.ts";
 import { boxPlotFormError } from "../marks/boxplot-input.ts";
@@ -33,6 +39,7 @@ import { pointSizeForm } from "../marks/point.ts";
 import { REGION_ROOM, regionFormError } from "../marks/region.ts";
 import { ruleFormError, VERTICAL_ROOM } from "../marks/rule.ts";
 import { treeFormError } from "../marks/tree-input.ts";
+import { otherAxis } from "../marks/value-axis.ts";
 import type { AxisType } from "../model/axis.ts";
 import { Bindings } from "../model/bindings.ts";
 import { tableProblem } from "../model/clickable.ts";
@@ -40,7 +47,7 @@ import { GUIDE_KIT } from "../model/guides.ts";
 import type { InteractionConfig } from "../model/model.ts";
 import { panelInteraction } from "../model/panel-interaction.ts";
 import { closest } from "../options/closest.ts";
-import { MARK_AXES, markAxisProblem } from "../options/mark-axis.ts";
+import { markAxisProblem } from "../options/mark-axis.ts";
 import { checkBreaks } from "../scale/break-rules.ts";
 import { VERSION } from "../version.ts";
 import { MARK_CHANNELS } from "./channels.ts";
@@ -120,6 +127,7 @@ import {
   type LegendSpec,
   type LegendTarget,
   type MarkSpec,
+  type NamedYAxisSpec,
   type NavigatorSpec,
   type PaintStyle,
   type PairName,
@@ -183,6 +191,9 @@ export interface UnknownProperty {
 
 /** The properties no check knows, collected while `checkSpec` runs. */
 let unknownPaths: UnknownProperty[] | undefined;
+
+/** The names of the chart's `yAxes` while its spec is checked, which marks and panels may name. */
+let declaredAxes: readonly string[] = [];
 
 /**
  * The error refusing what is at `path` (as checks walk the spec:
@@ -1528,6 +1539,52 @@ const yAxis: Check = (v, path) => {
   anyAxis(rest, path, true);
 };
 
+/**
+ * The chart's value axes beyond y and yRight (`yAxes`): each a named
+ * scale of numbers or times with its axis on a side, the name its own
+ * (see guides/named-axes.ts).
+ */
+function namedYAxes(v: unknown, path: string, scales: unknown): void {
+  if (!Array.isArray(v))
+    fail(path, 'a list of value axes, such as [{ name: "rate", place: { side: "right" } }]', v);
+  const before = new Map<string, [number, string]>();
+  for (const [k, item] of v.entries()) {
+    const at = `${path}[${k}]`;
+    object(item, at);
+    const spec = item as Record<string, unknown>;
+    // Bands are y's and yRight's: a named axis measures numbers or times.
+    const { order: _, ...checks } = axisChecks(spec);
+    checkProperties(spec, at, ["name", "place"], {
+      ...checks,
+      domain: positionDomain(spec.type ?? "linear"),
+      name: (name, at) => {
+        if (typeof name !== "string" || name === "")
+          fail(at, 'a name of text, such as "rate"', name);
+        const problem = axisNameProblem(name, before, isRecord(scales) ? scales : undefined);
+        if (problem) throw refusal(at, problem);
+      },
+      place: axisPlace(["left", "right"], "a value axis goes on the left or the right"),
+      scope,
+      repeat: labelRepeat,
+    } satisfies ChecksOf<NamedYAxisSpec>);
+    before.set(spec.name as string, [k, (spec.place as { side: string }).side]);
+  }
+}
+
+/** A panel's own settings of the chart's `yAxes`, by name: a panel axis' each, but where it goes and whether panels share it. */
+const panelYAxes: Check = (v, path) => {
+  object(v, path);
+  for (const [name, own] of Object.entries(v as Record<string, unknown>)) {
+    const at = `${path}[${JSON.stringify(name)}]`;
+    const k = declaredAxes.indexOf(name);
+    if (k < 0) throw refusal(at, undeclaredProblem(name, declaredAxes), "unknown-reference");
+    for (const key of CHART_KEYS)
+      if (isRecord(own) && own[key] !== undefined)
+        throw refusal(`${at}.${key}`, chartKeyProblem(key, k));
+    axis(own, at);
+  }
+};
+
 const xAxis: Check = (v, path) => {
   object(v, path);
   const spec = v as Record<string, unknown>;
@@ -1984,9 +2041,10 @@ function legendOptions(spec: Record<string, unknown>, path: string) {
 /**
  * The chart's guides: axes, legends, and colorbars, each with an id no
  * other has; axes of x go above or below the plots, of y beside them.
- * `typeOf` gives the type the chart declares for a scale.
+ * `typeOf` gives the type the chart declares for a scale, and with it
+ * whether the scale is a value axis of `yAxes`.
  */
-function guideList(typeOf: (scale: unknown) => unknown): Check {
+function guideList(typeOf: (scale: string) => [type: unknown, named?: boolean]): Check {
   return (v, path) => {
     if (!Array.isArray(v)) fail(path, "a list of guides", v);
     const ids = new Set<unknown>();
@@ -2000,7 +2058,7 @@ function guideList(typeOf: (scale: unknown) => unknown): Check {
       }
       // A scale is looked up by its name only (`axisGuide` refuses others).
       if (guide.type === "axis")
-        axisGuide(guide, at, typeof guide.scale === "string" ? typeOf(guide.scale) : undefined);
+        axisGuide(guide, at, ...(typeof guide.scale === "string" ? typeOf(guide.scale) : []));
       else if (guide.type === "legend")
         properties(guide, at, {
           ...legendOptions(guide, at),
@@ -2042,11 +2100,17 @@ const references = (v: unknown, at: string) => {
 };
 
 /** An axis guide: its scale, side, ticks and their layers, and look. */
-function axisGuide(guide: Record<string, unknown>, path: string, type: unknown): void {
+function axisGuide(
+  guide: Record<string, unknown>,
+  path: string,
+  type?: unknown,
+  named?: boolean,
+): void {
   required(guide, path, ["scale"], Object.keys(guide));
   const scale = guide.scale;
-  // A position scale of the chart's own, which has no side of its own.
-  const own = !["x", "y", "yRight"].includes(scale as string);
+  // A position scale of the chart's own, which has no side of its own; a
+  // value axis of `yAxes` has its declared one.
+  const own = !named && !["x", "y", "yRight"].includes(scale as string);
   if (own && typeof scale === "string" && ["linear", "log", "time"].includes(type as string))
     required(guide, path, ["place"], Object.keys(guide));
   checkProperties(guide, path, ["scale"], {
@@ -2055,10 +2119,14 @@ function axisGuide(guide: Record<string, unknown>, path: string, type: unknown):
     scale: (v, at) => {
       // A name, before the scale it names is looked up.
       if (typeof v !== "string" || (own && !["linear", "log", "time"].includes(type as string)))
-        fail(at, '"x", "y", "yRight", or a position scale of the chart\'s scales', v);
+        fail(
+          at,
+          '"x", "y", "yRight", a value axis of yAxes, or a position scale of the chart\'s scales',
+          v,
+        );
     },
     place: (p, at) => {
-      if (!own) return AXIS_PLACES[scale as string]!(p, at);
+      if (!own) return AXIS_PLACES[named ? "y" : (scale as string)]!(p, at);
       object(p, at);
       checkProperties(p as Record<string, unknown>, at, ["side"], { side: sides });
     },
@@ -2455,7 +2523,8 @@ function treeLabels(placement: Record<string, Check>): Check {
 type CommonKey = "type" | "data" | "id";
 
 /** Placement properties of the marks whose specs have them. */
-const side = oneOf(...MARK_AXES);
+// A mark's value axis is checked with the chart's yAxes before the rest (see `mark`).
+const markAxis: Check = () => {};
 const repeat = oneOf("repeat");
 /** What a mark's drawing is cut to. */
 const clip: Check = (v, path) => {
@@ -2478,7 +2547,7 @@ const look: Check = (v, path) => {
   } satisfies ChecksOf<Look>);
 };
 const placement = {
-  axis: side,
+  axis: markAxis,
   facet: repeat,
   panel: string,
   clip,
@@ -4403,8 +4472,8 @@ const FORMS: Partial<
     const sides = spec.x !== undefined ? ["bottom", "top"] : ["left", "right"];
     if (spec.side !== undefined && !sides.includes(spec.side as string))
       return `rug side: expected "${sides.join('" or "')}"; received ${JSON.stringify(spec.side)}`;
-    if (spec.y !== undefined && spec.axis === "right")
-      return 'rug axis: a y rug has no right axis; drop axis: "right"';
+    if (spec.y !== undefined && typeof spec.axis === "string" && spec.axis !== "left")
+      return `rug axis: a y rug has no ${otherAxis(spec.axis)}`;
     return undefined;
   },
   segment: (spec) =>
@@ -4502,8 +4571,13 @@ const mark: Check = (v, path) => {
   };
   required(spec, path, kind.required, [...Object.keys(checks), "type"]);
   if (kind.checks.axis) {
-    const problem = markAxisProblem(spec.axis);
-    if (problem) throw delegated(`${path}.axis`, new Error(`${spec.type} axis: ${problem}`));
+    const problem = markAxisProblem(spec.axis, declaredAxes);
+    if (problem)
+      throw new ChartError({
+        code: problem[0],
+        path: inSpec(`${path}.axis`),
+        message: `${spec.type} axis: ${problem[1]}`,
+      });
   }
   // A vertical rule's labels stand where no track is kept, whatever else their place says.
   if (
@@ -4591,6 +4665,7 @@ export function checkSpec(spec: unknown): string[] {
 export function findUnknown(spec: unknown): UnknownProperty[] {
   const found: UnknownProperty[] = [];
   const outer = unknownPaths;
+  const declared = declaredAxes;
   unknownPaths = found;
   try {
     checkChart(spec);
@@ -4598,6 +4673,7 @@ export function findUnknown(spec: unknown): UnknownProperty[] {
     checkDendrogramData(spec);
   } finally {
     unknownPaths = outer;
+    declaredAxes = declared;
   }
   return found;
 }
@@ -4778,6 +4854,11 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
   if (version !== undefined && version !== SPEC_VERSION)
     fail("version", `${SPEC_VERSION}, the version this herceg reads`, version);
   if (!Array.isArray(chart.marks)) fail("marks", "an array of marks", chart.marks);
+  declaredAxes = Array.isArray(chart.yAxes)
+    ? chart.yAxes.flatMap((axis) =>
+        isRecord(axis) && typeof axis.name === "string" ? [axis.name] : [],
+      )
+    : [];
   for (const [i, item] of chart.marks.entries()) mark(item, `marks[${i}]`);
   properties(
     chart,
@@ -4914,6 +4995,7 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
       x: xAxis,
       y: yAxis,
       yRight: chartAxis,
+      yAxes: (v, path) => namedYAxes(v, path, chart.scales),
       panels: (p, path) => {
         if (!Array.isArray(p)) fail(path, "a list of panels", p);
         const ids = new Set<string>();
@@ -4929,6 +5011,7 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
             x: axis,
             y: axis,
             yRight: axis,
+            yAxes: panelYAxes,
             interaction: (v, at) => {
               object(v, at);
               properties(v as Record<string, unknown>, at, interactionChecks);
@@ -5009,8 +5092,14 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
       guides: guideList((scale) => {
         const name = scale as "x" | "y" | "yRight";
         const scales = chart.scales as Record<string, { type?: unknown } | undefined> | undefined;
+        const declared = Array.isArray(chart.yAxes)
+          ? (chart.yAxes as { name?: unknown; type?: unknown }[]).find(
+              (axis) => axis?.name === scale,
+            )
+          : undefined;
+        if (declared) return [declared.type, true];
         const short = ["x", "y", "yRight"].includes(name) ? chart[name] : undefined;
-        return scales?.[name]?.type ?? (short as { type?: unknown } | undefined)?.type;
+        return [scales?.[name]?.type ?? (short as { type?: unknown } | undefined)?.type];
       }),
       padding: insets,
       inspection,

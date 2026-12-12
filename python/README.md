@@ -96,8 +96,9 @@ drops a map's size key.
   pie, treemap, sunburst,
   gauge, funnel, radar, Sankey, network, maps, and 3D
   points, lines, and surfaces; rules, regions, and text annotations, on
-  the axes or placed by a pie's or treemap's items; small multiples,
-  subplots, and insets; separate charts lining up their plots
+  the axes or placed by a pie's or treemap's items; value axes beyond
+  y and y_right (`y_axes=[hg.NamedYAxis("rate", side="right")]`); small
+  multiples, subplots, and insets; separate charts lining up their plots
   (`align="ops"`).
 - **Data** travels as binary columns beside the chart's portable spec, not
   as JSON lists or Python objects per value. `hg.derive` filters and

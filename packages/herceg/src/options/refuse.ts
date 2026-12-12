@@ -128,16 +128,25 @@ export const REFUSAL = {
 };
 export type Refusal = typeof REFUSAL;
 
-/** The full check of a chart's options and its marks' (check.ts `checkChart`). */
-export type ChartCheck = (where: string, options: object, refusal: Refusal) => void;
+/**
+ * The full check of a chart's options and its marks' (check.ts
+ * `checkChart`), references between them read in `whole`, the options as
+ * they would be whole (`options` by default).
+ */
+export type ChartCheck = (where: string, options: object, refusal: Refusal, whole?: object) => void;
 
 /**
  * The refusal of the option at `path` (as check.ts `pathText` writes it),
- * saying `message`.
+ * saying `message`: an invalid option, or a name `code` says refers to nothing.
  */
-export function invalid(where: string, path: string, message: string) {
+export function invalid(
+  where: string,
+  path: string,
+  message: string,
+  code: "invalid-option" | "unknown-reference" = "invalid-option",
+) {
   return new ChartError({
-    code: "invalid-option",
+    code,
     path,
     message: `${where ? `${where} ` : ""}${path}: ${message}`,
   });

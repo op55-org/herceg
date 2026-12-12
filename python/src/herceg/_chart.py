@@ -11,6 +11,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass
 from dataclasses import field as dataclass_field
+from dataclasses import fields as dataclass_fields
 from os import PathLike
 from typing import (
     TYPE_CHECKING,
@@ -58,6 +59,7 @@ from ._encoding import (
 )
 from ._errors import (
     ChartError,
+    ChartErrorCode,
     Hint,
     Role,
     check_hints,
@@ -584,6 +586,174 @@ class AxisOptions:
         return {key: value for key, value in spec.items() if value is not None}
 
 
+#: Names ``y_axes`` cannot declare, with what each names already.
+_TAKEN_AXIS_NAMES = {
+    "x": "the x scale",
+    "y": "the y scale",
+    "yRight": "the right y axis' scale",
+    "y_right": "the right y axis' scale",
+    "left": "the y scale as marks' axis",
+    "right": "the right y axis' scale as marks' axis",
+}
+
+
+@refuses
+@dataclass
+class NamedYAxis:
+    """A value axis of its own (the chart's ``y_axes``), for a measure in
+    other units than y and y_right: a y scale named ``name``, which marks
+    name as their ``axis``, with its axis on ``side`` of the plots,
+    ``"left"`` or ``"right"``. On each side, axes stand outward from the
+    plots in order: y, y_right, then the chart's ``y_axes`` as listed::
+
+        chart = hg.Chart(months, y_axes=[hg.NamedYAxis("rate", side="right")])
+        chart.bar(x="month", y="revenue")
+        chart.line(x="month", y="orders", axis="right")
+        chart.line(x="month", y="rate", axis="rate")
+
+    Its other options are ``hg.AxisOptions``' for a scale of numbers or
+    times, ``domain`` its two ends. Without a ``title``, the axis of a
+    chart with ``y_axes`` whose marks draw one series is titled by the
+    series' label, else by its name (``title=""`` gives none), and writes
+    its labels and title in the series' color unless its ``style`` says
+    otherwise; y's and y_right's take their series' label and color so
+    too. Where the chart is too narrow for every axis, these give way, the
+    last listed first: their scales and series stay, and exports report
+    them (``OmissionReport.omitted_axes``).
+    """
+
+    name: str
+    _: KW_ONLY
+    side: Literal["left", "right"]
+    type: Literal["linear", "log", "time"] | None = None
+    domain: tuple[float | _dt.datetime, float | _dt.datetime] | None = None
+    title: str | Sequence[str | LabelPart] | None = None
+    nice: bool | None = None
+    zero: bool | None = None
+    padding: Padding | None = None
+    grid: bool | GridLines | dict[str, Any] | None = None
+    ticks: int | Ticks | dict[str, Any] | None = None
+    format: Format | dict[str, Any] | None = None
+    tooltip_format: Format | dict[str, Any] | None = None
+    show: bool | None = None
+    scope: Scope | None = None
+    repeat: Literal["outer", "all"] | None = None
+    room: Room | None = None
+    style: Style | dict[str, Any] | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str) or self.name == "":
+            raise ChartError(
+                'NamedYAxis name: expected a name of text, such as "rate"; '
+                f"received {shown(self.name)}"
+            )
+        if self.name in _TAKEN_AXIS_NAMES:
+            raise ChartError(
+                f"NamedYAxis name: {shown(self.name)} is {_TAKEN_AXIS_NAMES[self.name]}; "
+                "give the value axis another name"
+            )
+        if self.side not in ("left", "right"):
+            raise ChartError(
+                'NamedYAxis side: a value axis goes on the left or the right; give "left" or '
+                f'"right"; received {shown(self.side)}'
+            )
+        if self.domain is not None and (not listlike(self.domain) or len(self.domain) != 2):
+            raise ChartError(
+                "NamedYAxis domain: expected its two ends, (low, high); "
+                f"received {shown(self.domain)}"
+            )
+
+    def _spec(self) -> dict[str, Any]:
+        axis = AxisOptions(
+            **{
+                field.name: getattr(self, field.name)
+                for field in dataclass_fields(self)
+                if field.name not in ("name", "side")
+            }
+        )
+        return {"name": self.name, "place": {"side": self.side}, **axis._spec()}
+
+
+def _panel_y_axes(y_axes: Any) -> dict[str, Any] | None:
+    """A panel's own settings of the chart's ``y_axes``, by name: an axis'
+    each, but its place, scope, and repeat, which are the chart's."""
+    if y_axes is None:
+        return None
+    if not isinstance(y_axes, Mapping):
+        raise ChartError(
+            "Panel y_axes: expected a dict of hg.AxisOptions by the names of the chart's "
+            f"y_axes; received {shown(y_axes)}",
+            path="y_axes",
+        )
+    specs: dict[str, Any] = {}
+    for name, axis in y_axes.items():
+        at = key_path("y_axes", str(name))
+        for key in ("place", "scope", "repeat"):
+            given = axis.get(key) if isinstance(axis, Mapping) else getattr(axis, key, None)
+            if given is not None:
+                raise ChartError(
+                    f"Panel {at} {key}: a value axis' {key} is the chart's; give it on the "
+                    "chart's y_axes",
+                    path=f"{at}.{key}",
+                )
+        specs[str(name)] = _axis(axis, f"Panel {at}")
+    return specs
+
+
+def _check_panel_axes(panel: Panel, i: int, declared: Sequence[str]) -> None:
+    """Refuses a panel's ``y_axes`` naming a value axis the chart does not declare."""
+    for name in panel.y_axes or ():
+        if name not in declared:
+            raise ChartError(
+                f"Chart panels[{i}] y_axes: the chart declares no value axis {shown(name)} in "
+                "y_axes; "
+                + (f"name one of {listed(declared)}" if declared else "declare it in y_axes"),
+                code="unknown-reference",
+                path=f"panels[{i}].{key_path('y_axes', str(name))}",
+            )
+
+
+def _y_axes_spec(y_axes: Any, scales: Any) -> list[dict[str, Any]] | None:
+    """The chart's ``y_axes`` as the spec writes them: a list of
+    ``hg.NamedYAxis``, or dicts of their options, each named as no other
+    axis or scale of the chart is."""
+    if y_axes is None:
+        return None
+    if not listlike(y_axes):
+        raise ChartError(
+            'Chart y_axes: expected a list of hg.NamedYAxis, such as [hg.NamedYAxis("rate", '
+            f'side="right")]; received {shown(y_axes)}',
+            path="y_axes",
+        )
+    specs: list[dict[str, Any]] = []
+    before: dict[str, int] = {}
+    for k, given in enumerate(y_axes):
+        at = f"y_axes[{k}]"
+        axis = located(at, functools.partial(_built, given, NamedYAxis, "NamedYAxis"), "NamedYAxis")
+        if not isinstance(axis, NamedYAxis):
+            raise ChartError(
+                f"Chart {at}: expected an hg.NamedYAxis or a dict of its options; "
+                f"received {shown(given)}",
+                path=at,
+            )
+        if axis.name in before:
+            first = before[axis.name]
+            raise ChartError(
+                f"Chart {at} name: {shown(axis.name)} is declared at y_axes[{first}] already, on "
+                f"the {specs[first]['place']['side']}; give this value axis another name",
+                path=f"{at}.name",
+            )
+        if isinstance(scales, Mapping) and axis.name in scales:
+            raise ChartError(
+                f"Chart {at} name: {shown(axis.name)} names a scale of the chart's scales too; "
+                "give the value axis another name",
+                path=f"{at}.name",
+            )
+        before[axis.name] = k
+        specs.append(located(at, axis._spec, "NamedYAxis"))
+    return specs
+
+
 ProjectionName = Literal[
     "equal-earth", "natural-earth", "mercator", "equirectangular", "conic-equal-area"
 ]
@@ -1031,6 +1201,7 @@ class _SharedButWidth(TypedDict, total=False):
     omission_caption: bool | None
     height: int | None
     y_right: AxisOptions | dict[str, Any] | None
+    y_axes: Sequence[NamedYAxis | dict[str, Any]] | None
     legend: bool | LegendOptions | dict[str, Any] | None
     scales: (
         Mapping[str, Scale | OrdinalScale | ChannelScale | IdentityScale | Mapping[str, Any]] | None
@@ -1242,6 +1413,7 @@ class Chart:
         x: AxisOptions | dict[str, Any] | None = None,
         y: AxisOptions | dict[str, Any] | None = None,
         y_right: AxisOptions | dict[str, Any] | None = None,
+        y_axes: Sequence[NamedYAxis | dict[str, Any]] | None = None,
         facet: str | None = None,
         facet_columns: int | None = None,
         facet_row: str | None = None,
@@ -1338,6 +1510,10 @@ class Chart:
         if panel_list and (facet is not None or facet_row is not None or facet_column is not None):
             raise ChartError("Chart panels: facets or panels, not both; drop one")
         axes = {"x": x, "y": y, "y_right": y_right, "scales": scales}
+        # Value axes of the chart's own, which marks and panels name.
+        declared = [axis["name"] for axis in _y_axes_spec(y_axes, scales) or ()]
+        for i, panel in enumerate(panel_list):
+            _check_panel_axes(panel, i, declared)
         # One window shows one x range: every panel's, or the named panel's.
         x_scope = axis_scope(axes, "x")
         strip = located("navigator", lambda: _navigator(navigator), "Navigator")
@@ -1411,6 +1587,7 @@ class Chart:
             "x": x,
             "y": y,
             "y_right": y_right,
+            "y_axes": y_axes,
             "legend": legend,
             "scales": scales,
             "guides": guides,
@@ -1573,6 +1750,7 @@ class Chart:
                     x=settings.x,
                     y=settings.y,
                     y_right=settings.y_right,
+                    y_axes=settings.y_axes,
                     camera=settings.camera,
                     style=settings.style,
                     zoom=settings.zoom,
@@ -1628,6 +1806,7 @@ class Chart:
         x: Any = None,
         y: Any = None,
         y_right: Any = None,
+        y_axes: Any = None,
         camera: Any = None,
         style: Any = None,
         zoom: Any = None,
@@ -1665,6 +1844,7 @@ class Chart:
                 x=x,
                 y=y,
                 y_right=y_right,
+                y_axes=y_axes,
                 camera=camera,
                 style=style,
                 zoom=zoom,
@@ -1678,6 +1858,7 @@ class Chart:
         )
         # Refuses settings the spec cannot take, here rather than at output.
         _check_panel(made, f"panels[{len(self._panels)}]")
+        _check_panel_axes(made, len(self._panels), self._declared_axes())
         made._chart = self
         self._panels.append(made)
         return made
@@ -1993,6 +2174,7 @@ class Chart:
             for name, scale in declared.items()
             if isinstance(scale, Mapping) and scale.get("type") in ("linear", "log", "time")
         ]
+        named = self._declared_axes()
         for index, (mark, _) in enumerate(self._marks):
             places = {name: mark.get(name) for name in ("x", "y", "x1", "x2", "y1", "y2")}
             places.update({f"span[{i}]": place for i, place in enumerate(mark.get("span") or ())})
@@ -2001,10 +2183,31 @@ class Chart:
                 scale = place.get("scale") if isinstance(place, Mapping) else None
                 if not isinstance(scale, str) or scale in ("x", "y", "yRight", *positions):
                     continue
+                # A rule's span runs across it: along y for a rule at an x.
+                if at.startswith("span"):
+                    along = "y" if mark.get("x") is not None else "x"
+                else:
+                    along = at.removeprefix("at.")[0]
+                # A y naming the value axis the mark is on is on that axis.
+                if scale == mark.get("axis") and along == "y":
+                    continue
+                if scale not in named:
+                    problem = (
+                        f'the chart has no position scale "{scale}"; name "x", "y", or "y_right", '
+                        f'or add scales={{"{scale}": hg.Scale(type="linear")}}'
+                    )
+                elif along == "y":
+                    problem = (
+                        f'value axis "{scale}" of y_axes places the y of marks on it; '
+                        f'give the mark axis="{scale}"'
+                    )
+                else:
+                    problem = (
+                        f'value axis "{scale}" of y_axes places values along y only; '
+                        'name "x", or a scale of the chart\'s own'
+                    )
                 raise ChartError(
-                    f"chart marks[{index}].{at}.scale: the chart has no position scale "
-                    f'"{scale}"; name "x", "y", or "y_right", or add '
-                    f'scales={{"{scale}": hg.Scale(type="linear")}}',
+                    f"chart marks[{index}].{at}.scale: {problem}",
                     code="unknown-reference",
                     path=f"marks[{index}].{at}.scale",
                     mark=index if mark.get("id") is None else mark["id"],
@@ -3307,6 +3510,11 @@ class Chart:
         except ChartError:
             return None
 
+    def _declared_axes(self) -> list[str]:
+        """The names of the chart's ``y_axes``, which marks may give as their ``axis``."""
+        given = self._settings.get("y_axes") or ()
+        return [axis.name if isinstance(axis, NamedYAxis) else axis["name"] for axis in given]
+
     def _path(self, role: str, option: str | None = None) -> str:
         """Where an option of the mark being added is (``marks[3].color``), from
         its role (``"line color"``), or a chart option's (``"Chart facet"``)."""
@@ -3827,10 +4035,11 @@ class Chart:
             self._place_in_panels(spec)
         elif not layers and (layouts or (spec["type"] in _LAYOUT_MARKS and self._marks)):
             self._beside_layout(spec)
-        if spec.get("axis") is not None and spec["axis"] not in _MARK_AXES:
-            choices = " or ".join(map(shown, _MARK_AXES))
+        problem = _mark_axis_problem(spec.get("axis"), self._declared_axes())
+        if problem:
             raise ChartError(
-                f"{method} axis: unknown value {shown(spec['axis'])}; use {choices}",
+                f"{method} axis: {problem[1]}",
+                code=problem[0],
                 path=f"marks[{len(self._marks)}].axis",
                 mark=spec.get("id", len(self._marks)),
             )
@@ -4107,7 +4316,10 @@ class Panel:
 
     ``x``, ``y``, and ``y_right`` set the panel's own axes over the chart's
     ``x``, ``y``, and ``y_right`` (the right axis of its marks with
-    ``axis="right"``); panels sharing a scale take the first one's.
+    ``axis="right"``), and ``y_axes`` over the chart's ``y_axes``, by name
+    (``y_axes={"rate": hg.AxisOptions(title="Rate")}``, but for where they
+    go and which panels share them); panels sharing a scale take the first
+    one's.
     ``zoom``, ``pan``, ``brush``, ``bindings``, ``limits``, ``rotate``, and
     ``drag`` set how the panel answers input in place of the chart's
     settings, one by one: ``zoom=False`` turns the chart's zoom off there
@@ -4125,6 +4337,7 @@ class Panel:
     y: AxisOptions | dict[str, Any] | None = None
     x: AxisOptions | dict[str, Any] | None = None
     y_right: AxisOptions | dict[str, Any] | None = None
+    y_axes: Mapping[str, AxisOptions | dict[str, Any]] | None = None
     camera: Camera | dict[str, Any] | None = None
     style: Style | dict[str, Any] | None = None
     zoom: bool | Literal["x", "y", "xy"] | None = None
@@ -4148,6 +4361,7 @@ class Panel:
             "x": _axis(self.x, "Panel x"),
             "y": _axis(self.y, "Panel y"),
             "yRight": _axis(self.y_right, "Panel y_right"),
+            "yAxes": _panel_y_axes(self.y_axes),
             "camera": _camera(self.camera, "Panel camera", partial=True),
             "interaction": panel_interaction_spec(
                 Role("Panel"),
@@ -4190,6 +4404,7 @@ class Panel:
         x: AxisOptions | dict[str, Any] | None = None,
         y: AxisOptions | dict[str, Any] | None = None,
         y_right: AxisOptions | dict[str, Any] | None = None,
+        y_axes: Mapping[str, AxisOptions | dict[str, Any]] | None = None,
         camera: Camera | dict[str, Any] | None = None,
         style: Style | dict[str, Any] | None = None,
         zoom: bool | Literal["x", "y", "xy"] | None = None,
@@ -4237,6 +4452,7 @@ class Panel:
             x=x,
             y=y,
             y_right=y_right,
+            y_axes=y_axes,
             camera=camera,
             style=style,
             zoom=zoom,
@@ -4343,8 +4559,24 @@ _LAYOUT_MARKS = (
 #: Layout marks whose charts select rows (maps too), in panels as well.
 _SELECTING_LAYOUT_MARKS = ("pie", "funnel", "treemap", "sunburst", "sankey", "graph")
 
-#: The value axes marks can name.
+#: The value axes every chart has for marks to name: y's and y_right's.
 _MARK_AXES = ("left", "right")
+
+
+def _mark_axis_problem(axis: Any, declared: Sequence[str]) -> tuple[ChartErrorCode, str] | None:
+    """Why ``axis`` cannot be a mark's in a chart declaring the value axes
+    ``declared`` in its ``y_axes``: text naming none of them is an unknown
+    reference, anything else invalid; as the engine says it."""
+    if axis is None or (isinstance(axis, str) and (axis in _MARK_AXES or axis in declared)):
+        return None
+    choices = listed([*_MARK_AXES, *declared])
+    if isinstance(axis, str) and axis != "":
+        return (
+            "unknown-reference",
+            f"unknown value axis {shown(axis)}; use {choices}, or declare it in y_axes",
+        )
+    return ("invalid-option", f"unknown value {shown(axis)}; use {listed(list(_MARK_AXES))}")
+
 
 #: The layers of maps, which share a chart and its projection.
 _MAP_MARKS = ("geoshape", "geopoint")
@@ -4421,7 +4653,7 @@ _CHART = Role("Chart")
 
 OPTIONS = (
     *("title", "description", "omission_caption", "fields", "width", "height"),
-    *("x", "y", "y_right", "legend"),
+    *("x", "y", "y_right", "y_axes", "legend"),
     "padding",
     *("scales", "guides"),
     *("inspection", "tooltip"),
@@ -4673,6 +4905,7 @@ def spec_options(settings: dict[str, Any], table_name: TableName = _any_table) -
         "x": _axis(settings["x"]),
         "y": _axis(settings["y"], "Chart y"),
         "yRight": _axis(settings["y_right"], "Chart y_right"),
+        "yAxes": _y_axes_spec(settings.get("y_axes"), settings.get("scales")),
         "legend": located("legend", lambda: legend_spec(settings["legend"]), "LegendOptions"),
         "scales": located("scales", lambda: scales_spec(settings.get("scales"))),
         "guides": located("guides", lambda: guides_spec(settings.get("guides"))),
@@ -5054,7 +5287,7 @@ def _check_panel(panel: Any, at: str) -> None:
 
 #: What a panel takes, as refusals name it (``Panel zoom: ...``).
 _PANEL_OPTIONS = frozenset(
-    ("id", "title", "x", "y", "y_right", "camera", "style")
+    ("id", "title", "x", "y", "y_right", "y_axes", "camera", "style")
     + ("zoom", "pan", "brush", "bindings", "limits")
 )
 
@@ -5304,17 +5537,37 @@ def _check_colorbars(spec: Mapping[str, Any]) -> None:
 
 def _check_axes(spec: Mapping[str, Any]) -> None:
     """Refuses an axis guide of a scale that places no values: x, y, and
-    y_right do, and the chart's own linear, log, and time scales."""
+    y_right do, the value axes of ``y_axes`` (on their own side), and the
+    chart's own linear, log, and time scales (on the side it gives)."""
     scales = spec.get("scales") or {}
+    declared = {
+        axis["name"]: (at, axis["place"]["side"]) for at, axis in enumerate(spec.get("yAxes") or ())
+    }
     for i, guide in enumerate(spec.get("guides") or ()):
         scale = guide.get("scale")
         if guide.get("type") != "axis" or scale in ("x", "y", "yRight"):
             continue
+        side = (guide.get("place") or {}).get("side")
+        if scale in declared:
+            at, own = declared[scale]
+            if side is not None and side != own:
+                raise ChartError(
+                    f"guides[{i}].place.side: value axis {shown(scale)} is on the {own}, as "
+                    f"y_axes[{at}].side says; change its side there to move it, or drop place here",
+                    path=f"guides[{i}].place.side",
+                )
+            continue
         if (scales.get(scale) or {}).get("type") not in ("linear", "log", "time"):
             raise ChartError(
-                f'guides[{i}].scale: expected "x", "y", "y_right", or a position scale of the '
-                f"chart's scales; received {shown(scale)}",
+                f'guides[{i}].scale: expected "x", "y", "y_right", a value axis of y_axes, or a '
+                f"position scale of the chart's scales; received {shown(scale)}",
                 path=f"guides[{i}].scale",
+            )
+        if side is None:
+            raise ChartError(
+                f"guides[{i}].place: an axis of the chart's own scale {shown(scale)} has no side "
+                "of its own; give place=hg.Place(side=...)",
+                path=f"guides[{i}].place",
             )
 
 

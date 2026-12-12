@@ -21,6 +21,8 @@ from . import _geo
 from ._chart import (
     OPTIONS,
     Camera,
+    _mark_axis_problem,
+    _method,
     assemble_spec,
     check_layout_options,
     columns_spec,
@@ -70,6 +72,10 @@ class LiveChart:
         self._options = self._spec_options(settings)
         self._layout = chart._layout_spec()
         self._marks = chart._mark_specs()
+        # A chart made again (an express chart's, from new rows) keeps the
+        # value axes an update declared, which its marks must be on.
+        if "y_axes" in self.overrides:
+            self._check_axes(self._options)
         for index, mark in enumerate(self._marks):
             moved = self.rules.get(mark["id"]) if mark["type"] == "rule" and "id" in mark else None
             if moved and _movable(mark, moved[0]):
@@ -397,6 +403,8 @@ class LiveChart:
         # Checked before anything changes, as the chart checks it when made.
         check_layout_options(settings, self._layouts, self._subplots)
         options = self._spec_options(settings)
+        if "y_axes" in changes:
+            self._check_axes(options)
         if "fields" in changes:
             self._check_links(settings)
         if "clickable" in changes:
@@ -405,6 +413,32 @@ class LiveChart:
         self._settings, self._options = settings, options
         self.overrides.update(changes)
         return ({"type": "options", "options": changed}, []) if changed else None
+
+    def _check_axes(self, options: Mapping[str, Any]) -> None:
+        """Refuses value axes (`options`' ``yAxes``) that leave a mark, or a
+        subplot's own settings, on a value axis they do not declare: updates
+        change the declarations, never the marks and subplots naming them."""
+        declared = [axis["name"] for axis in options.get("yAxes") or ()]
+        fix = "keep it in y_axes, or make a new chart"
+        for i, mark in enumerate(self._marks):
+            problem = _mark_axis_problem(mark.get("axis"), declared)
+            if problem:
+                raise ChartError(
+                    f"widget.update y_axes: the {_method(mark['type'])} at marks[{i}] is on "
+                    f"value axis {shown(mark['axis'])}, which these y_axes do not declare; {fix}",
+                    code=problem[0],
+                    path="y_axes",
+                    mark=mark.get("id", i),
+                )
+        for i, panel in enumerate(self._layout.get("panels") or ()):
+            for name in panel.get("yAxes") or {}:
+                if name not in declared:
+                    raise ChartError(
+                        f"widget.update y_axes: panels[{i}] sets value axis {shown(name)}, which "
+                        f"these y_axes do not declare; {fix}",
+                        code="unknown-reference",
+                        path="y_axes",
+                    )
 
     def _check_links(self, settings: dict[str, Any]) -> None:
         """Refuses displays whose links read columns the chart did not send:

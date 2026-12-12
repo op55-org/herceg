@@ -37,9 +37,15 @@ export function scopesOf(config: ScaledConfig, own: ScaleScope): Scopes {
   return { x, y, yRight: config.yRight?.scope ?? y };
 }
 
-/** Which scale an instance is of, and in subplots, how numbers placed with another's categories are refused. */
+/**
+ * Which scale an instance is of ("x", or a value axis' scale: "y",
+ * "yRight", or one of `yAxes`), where its settings are for messages
+ * ("chart yAxes[0]"; "chart" and the scale's name by default), and in
+ * subplots, how numbers placed with another's categories are refused.
+ */
 export interface InstanceOf {
-  scale: ScaleName;
+  scale: string;
+  path?: string | undefined;
   /** The error for `numbers` on an instance where `categories` places categories (see `mixedPanels`). */
   mixed?: ((numbers: Mark, categories: Mark) => Error) | undefined;
 }
@@ -72,6 +78,11 @@ export function unsuitedDomain(path: string, listed: boolean, banded = false): E
   return new Error(`${path}.domain: the axis shows ${shows}; ${give}drop domain`);
 }
 
+/** Where messages say an instance's settings are: "chart yAxes[0]", or "chart" and its scale's name. */
+function settingsAt({ scale, path }: InstanceOf): string {
+  return path ?? `chart ${scale}`;
+}
+
 /**
  * The type of one instance of a scale, from the marks its panels draw on it
  * and its `declared` type: a band scale when they place categories along it
@@ -89,7 +100,11 @@ export function instanceType(
   const kinds = marks.map((mark) => mark.channelKind(channel));
   const banding = kinds.indexOf("category");
   if (banding >= 0) {
-    if (scale === "yRight") throw new Error('axis: "right" takes no category y values');
+    // Categories are on x and y alone: the other value axes measure.
+    if (scale !== "x" && scale !== "y")
+      throw new Error(
+        `axis: ${JSON.stringify(scale === "yRight" ? "right" : scale)} takes no category y values`,
+      );
     // Every mark with a field on this channel must band it.
     const index = kinds.findIndex((kind) => kind !== undefined && kind !== "category");
     if (index >= 0) {
@@ -100,11 +115,13 @@ export function instanceType(
       );
     }
     if (declared?.type)
-      throw new Error(`chart ${scale}.type: the axis shows categories; drop "${declared.type}"`);
-    if (domainEnds(declared?.domain)) throw unsuitedDomain(`chart ${scale}`, false);
+      throw new Error(
+        `${settingsAt(where)}.type: the axis shows categories; drop "${declared.type}"`,
+      );
+    if (domainEnds(declared?.domain)) throw unsuitedDomain(settingsAt(where), false);
     return "band";
   }
-  if (listedCategories(declared?.domain)) throw unsuitedDomain(`chart ${scale}`, true);
+  if (listedCategories(declared?.domain)) throw unsuitedDomain(settingsAt(where), true);
   return declared?.type ?? (kinds.includes("time") ? "time" : "linear");
 }
 
@@ -117,7 +134,7 @@ export function instanceType(
 export function mixedPanels(
   numbers: Mark,
   categories: Mark,
-  scale: ScaleName,
+  scale: string,
   panelOf: (mark: Mark) => string | undefined,
 ): Error {
   const channel = scale === "x" ? "x" : "y";

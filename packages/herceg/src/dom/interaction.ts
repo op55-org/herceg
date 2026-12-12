@@ -903,6 +903,9 @@ export class Interaction {
   /** The shape a press brushes: its binding's, else its panel's `interaction.brush`. */
   #shape({ action, panel }: Press): BrushSpec {
     const shape = action?.type === "brush" ? action.shape : undefined;
+    // A panel whose values are all on axes of `yAxes` brushes along x alone:
+    // its y would be a scale it draws nothing on.
+    if (!panel.drawsY && !panel.yRight) return "x";
     return shape ?? shapeOf(this.#host.model.interactionOf(panel.key)?.brush) ?? "x";
   }
 
@@ -1137,7 +1140,10 @@ export class Interaction {
       mark.tooltip === "cell" ||
       (mark.place && mark.tooltip !== axis) ||
       (mark.bound?.[axis] !== undefined && mark.bound[axis]!.kind !== "axis") ||
-      (axis === "y" && mark.spec.axis === "right" && drawn.drawsY)
+      (axis === "y" &&
+        mark.spec.axis !== undefined &&
+        mark.spec.axis !== "left" &&
+        (mark.spec.axis !== "right" || drawn.drawsY))
     )
       return undefined;
     const scale = drawn[axis];
@@ -1402,7 +1408,11 @@ export class Interaction {
   /** The rule with `drag` within reach of (x, y), picked with the reach of `event`'s pointer. */
   #ruleAt(x: number, y: number, event: PointerEvent): DraggedRule | undefined {
     const picked = this.#pressing(event, () =>
-      this.#pick(x, y, (mark) => !!(mark.spec as { drag?: boolean }).drag),
+      this.#pick(x, y, (mark) => {
+        // Rules on the value axes of `yAxes` are not dragged yet.
+        const { drag, axis } = mark.spec as { drag?: boolean; axis?: string };
+        return !!drag && (axis === undefined || axis === "left" || axis === "right");
+      }),
     );
     if (!picked) return undefined;
     const marks = this.#host.model.config.marks as readonly Mark[];

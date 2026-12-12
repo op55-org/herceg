@@ -6,6 +6,7 @@ import { segmentDrawing } from "../draw/segments.ts";
 import type { Breaks } from "../lod/m4.ts";
 import { type Nearest, settle } from "../model/nearest.ts";
 import { accepts, type SeriesFacts, type Tally } from "../model/omissions.ts";
+import type { MarkAxis } from "../options/mark-axis.ts";
 import { CANDLESTICK_NAMES } from "../options/names.ts";
 import { made, refuseUnknown } from "../options/refuse.ts";
 import type { PositionScale } from "../scale/scale.ts";
@@ -68,8 +69,8 @@ export interface CandlestickOptions<S extends Schema> extends ItemKeyed<S>, Sele
    */
   variant?: "candlestick" | "ohlc";
   label?: string;
-  /** The y axis the prices are on: "left" (default) or "right", the chart's `yRight`. */
-  axis?: "left" | "right";
+  /** The y axis the prices are on: "left" (default), "right" (`yRight`), or one of `yAxes`. */
+  axis?: MarkAxis;
   /** With the chart's `facet`, draw all rows in every panel instead of splitting them. */
   facet?: "repeat";
   /**

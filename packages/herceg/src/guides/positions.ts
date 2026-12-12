@@ -59,13 +59,29 @@ export function ownScales(
         });
       own.set(name, spec as ScaleSpec);
     }
+  const declared = new Set(config.yAxes?.map(({ name }) => name));
   config.marks.forEach((mark, i) => {
+    const axis = kit.scaleOfAxis(mark.spec.axis);
     for (const [at, name, value] of named(mark)) {
+      // A rule's span runs across it: along y for a rule at an x.
+      const along = at.startsWith("span")
+        ? (mark.spec as { x?: unknown }).x !== undefined
+          ? "y"
+          : "x"
+        : at.replace("at.", "")[0];
+      // A y naming the value axis the mark is on is on that axis (marks/row-bindings.ts).
+      if (name === axis && along === "y") continue;
       if (!own.has(name))
         throw new kit.ChartError({
           code: "unknown-reference",
           path: `marks[${i}].${at}.scale`,
-          message: `chart marks[${i}].${at}.scale: the chart has no position scale "${name}"; name x, y, or yRight, or add scales: { ${name}: { type: "linear" } }`,
+          message: `chart marks[${i}].${at}.scale: ${
+            !declared.has(name)
+              ? `the chart has no position scale "${name}"; name x, y, or yRight, or add scales: { ${name}: { type: "linear" } }`
+              : along === "y"
+                ? `value axis "${name}" of yAxes places the y of marks on it; give the mark axis: "${name}"`
+                : `value axis "${name}" of yAxes places values along y only; name x, or a scale of the chart's own`
+          }`,
         });
       if (typeof value === "string")
         throw new kit.ChartError({

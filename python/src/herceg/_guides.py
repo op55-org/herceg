@@ -1523,12 +1523,9 @@ class AxisGuide:
                 "axis scale: expected x, y, y_right, or a scale's name; "
                 f"received {shown(self.scale)}"
             )
+        # The side of a scale of the chart's own is checked with the chart: a
+        # value axis of its y_axes has one already.
         own = self.scale not in ("x", "y", "y_right")
-        if own and self.place is None:
-            raise ChartError(
-                f"axis place: an axis of the chart's own scale {shown(self.scale)} has no side "
-                "of its own; give place=hg.Place(side=...)"
-            )
         if self.repeat is not None:
             _choice(self.repeat, ("outer", "all"), "axis repeat")
         _flags(self, "axis", ("line", "show"))
@@ -1651,8 +1648,9 @@ def grid_spec(value: Any, role: str) -> Any:
 
 
 def axis(scale: str, **options: Any) -> AxisGuide:
-    """An axis of ``scale`` (``"x"``, ``"y"``, ``"y_right"``, or a position
-    scale of the chart's own ``scales``, which then needs ``place``), for the chart's
+    """An axis of ``scale`` (``"x"``, ``"y"``, ``"y_right"``, a value axis of
+    the chart's ``y_axes``, on its side, or a position scale of the chart's own
+    ``scales``, which then needs ``place``), for the chart's
     ``guides``: on its scale's default side it takes the place of the
     automatic axis, its unset settings taken from ``x=``, ``y=``, or
     ``y_right=``; elsewhere (``place=hg.Place(side="top")``) it is drawn too.

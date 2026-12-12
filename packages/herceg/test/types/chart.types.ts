@@ -10,6 +10,7 @@ import type {
   ClickablePredicate,
   ClickableRuleConfig,
   InteractionConfig,
+  NamedYAxisOptions,
   OmittedLayer,
   ViewportEvent,
 } from "../../src/index.ts";
@@ -270,3 +271,13 @@ const _specMap: ChartSpec = { ...portable, basemap: streets };
 const _layers: readonly OmittedLayer[] | undefined = omissions({ marks: [] }).omittedLayers;
 // @ts-expect-error the base map is the one layer left out
 const _other: OmittedLayer = "labels";
+
+// A value axis of yAxes, from the package's entry, with a format function.
+const rate: NamedYAxisOptions = {
+  name: "rate",
+  place: { side: "right" },
+  format: (value) => `${value * 100}%`,
+};
+createChart(element, { yAxes: [rate], marks: [line(data, { x: "x", y: "y", axis: "rate" })] });
+// @ts-expect-error a value axis goes on the left or the right
+createChart(element, { yAxes: [{ name: "rate", place: { side: "top" } }], marks: [] });

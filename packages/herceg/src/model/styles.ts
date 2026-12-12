@@ -19,6 +19,9 @@ import { readStyle, type TextRole, type Theme, type ThemeEnvironment } from "../
 import type { ChartConfig } from "./model.ts";
 import type { ScaleName } from "./scales.ts";
 
+/** Settings that may style an axis. */
+type Styled = { style?: AxisStyles | undefined } | undefined;
+
 /** A level of a role's style, and where it is set, for messages. */
 type Level = readonly [style: object | undefined, path: string];
 
@@ -35,6 +38,7 @@ export function styleSources(config: ChartConfig): unknown[] {
     config.legend,
     config.panels?.list,
     config.guides,
+    config.yAxes,
   ];
 }
 
@@ -46,7 +50,10 @@ export function chartStyles(theme: Theme, config: ChartConfig, environment: Them
   // Most charts style no axis or panel: theirs take the theme's paints at
   // once, which the scene asks for panel by panel.
   const [x, y, yRight, ...rest] = styleSources(config);
-  const styled = !!(x || y || yRight) || /"style"/.test(JSON.stringify(rest));
+  let styled = !!(x || y || yRight) || /"style"/.test(JSON.stringify(rest));
+  // Value axes' ink by scale name: their one data series' color, on charts with `yAxes` (see `ink`).
+  let inks: ReadonlyMap<string, string> | undefined;
+  let inked = "";
   /**
    * A paint by `make` from what `levels` set, cached as `key`; `theirs`, the
    * theme's own, when they set nothing.
@@ -78,14 +85,36 @@ export function chartStyles(theme: Theme, config: ChartConfig, environment: Them
    */
   const axisLevels = (role: keyof AxisStyles, axis: string, panel: number) => (): Level[] => {
     const own = panels[panel];
-    const scale = axis as ScaleName;
+    const place = config.panels?.path(panel);
+    const ink = (role === "tickLabel" || role === "axisTitle") && inks?.get(axis);
+    // A value axis of `yAxes` is set there by its place, and in a panel's own `yAxes` by name.
+    const at = config.yAxes?.findIndex(({ name }) => name === axis) ?? -1;
+    const [chart, path, panelOwn, panelPath]: [Styled, string, Styled, string] =
+      at < 0
+        ? [config[axis as ScaleName], axis, own?.[axis as ScaleName], axis]
+        : [config.yAxes![at], `yAxes[${at}]`, own?.yAxes?.[axis], `yAxes[${JSON.stringify(axis)}]`];
     return [
-      [config[scale]?.style?.[role], `${axis}.style.${role}`],
-      [own?.style?.[role], `${config.panels?.path(panel)}.style.${role}`],
-      [own?.[scale]?.style?.[role], `${config.panels?.path(panel)}.${axis}.style.${role}`],
+      // The series' color was read with the series: its path is never told.
+      ...(ink ? [[{ color: ink }, axis] as const] : []),
+      [chart?.style?.[role], `${path}.style.${role}`],
+      [own?.style?.[role], `${place}.style.${role}`],
+      [panelOwn?.style?.[role], `${place}.${panelPath}.style.${role}`],
     ];
   };
   return {
+    /**
+     * Writes value axes' tick labels and titles in `colors` (by scale
+     * name), the colors of their one data series, under every style the
+     * chart sets; for charts with `yAxes`.
+     */
+    ink(colors: ReadonlyMap<string, string>): void {
+      const key = [...colors].join(";");
+      if (key === inked) return;
+      inked = key;
+      inks = colors;
+      styled = true;
+      cache.clear();
+    },
     /** `style` with its colors and font read as the chart reads its styles, `path` naming it in messages. */
     read: <T extends object>(style: T, path: string): T =>
       readStyle(style, (name) => `${path}.${name}`, environment),

@@ -553,7 +553,7 @@ export interface MarkIdentity {
   readonly type: string;
   readonly id?: string | undefined;
   /** The y axis the mark's values are on; "left" when absent. */
-  readonly axis?: "left" | "right" | undefined;
+  readonly axis?: string | undefined;
   /** "repeat" draws all of the mark's rows in every panel of a faceted chart. */
   readonly facet?: "repeat" | undefined;
   /** In a chart with panels, the panel the mark draws in, or "*" for every one. */

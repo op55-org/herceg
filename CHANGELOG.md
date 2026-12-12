@@ -12,6 +12,21 @@ release may change.
 
 ## Unreleased
 
+- Charts take value axes beyond y and yRight: the chart option and spec
+  property `yAxes` (Python `y_axes=[hg.NamedYAxis("rate", side="right")]`)
+  declares y scales by name, which marks name in their `axis`, each with
+  the options `y` takes and its axis stacked outward on its side. Subplots
+  set their own in `yAxes` by name. A chart too narrow for every axis
+  leaves declared axes out, the last first, and its description,
+  `omissionCaption`, `getOmissions()`, and exports' reports name them
+  (`omittedAxes`). Updates, and Python's live updates, refuse declarations
+  that leave a mark on an axis they do not declare.
+
+- Without `yAxes`, an axis asking for grid lines wins over one drawing
+  them by default: `yRight.grid: true` draws the right axis' lines where
+  `y.grid` is left out or `false`. y's win where both ask, and a panel
+  draws one axis' lines.
+
 - Rows with empty value text read by their name alone in SVG tooltips and
   announcements, including map regions without color and values a formatter
   writes as empty text. Live tooltips leave out the empty value column.

@@ -62,7 +62,11 @@ const VALUES: Readonly<Record<string, readonly string[]>> = {
  * whichever of its series are hidden. Values a mark computes in other
  * units (counts, shares of a stack) place none.
  */
-export function guideFields(config: ChartConfig, fields: ChartFields): GuideFields {
+export function guideFields(
+  config: ChartConfig,
+  fields: ChartFields,
+  scaleOfAxis: (axis: string | undefined) => string,
+): GuideFields {
   const placed = new Map<string, (ShownField | undefined)[]>();
   // Every field marks read by a name, for titles' labels.
   const named = new Map<string, (ShownField | undefined)[]>();
@@ -77,7 +81,7 @@ export function guideFields(config: ChartConfig, fields: ChartFields): GuideFiel
       if (axis === shares) continue;
       for (const { field, scale } of fieldsIn(spec[key])) {
         if (!mark.table.has(field)) continue;
-        const name = scale ?? (axis === "x" ? "x" : spec.axis === "right" ? "yRight" : "y");
+        const name = scale ?? (axis === "x" ? "x" : scaleOfAxis(spec.axis));
         const shown = fields.of(mark.table, field);
         placed.set(name, [...(placed.get(name) ?? []), shown]);
       }

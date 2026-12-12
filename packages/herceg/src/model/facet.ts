@@ -37,6 +37,7 @@ import {
   groups,
   groupsOf,
   type HeaderPlace,
+  hasValueAxis,
   headerGuides,
   instanceIn,
   type LayoutConfig,
@@ -50,7 +51,6 @@ import {
   type PanelSplit,
   type ScaleGroups,
   typedGroups,
-  yAxesOf,
 } from "./panel-layout.ts";
 import { listedCategories, type ScaledConfig, type Scopes, scopesOf } from "./scales.ts";
 import { STATE_SCOPES } from "./state-scopes.ts";
@@ -282,7 +282,8 @@ export class Facet implements PanelLayout {
     marks: readonly Mark[],
     config: ScaledConfig & { readonly marks: readonly ChartMark[] },
   ): "y" | "yRight" | undefined {
-    const { left, right } = yAxesOf(marks);
+    const left = hasValueAxis(marks, "y");
+    const right = hasValueAxis(marks, "yRight");
     if (key !== undefined) return left ? "y" : "yRight";
     const { y, yRight } = this.scopes(config);
     // Panels of layout marks have no axes.

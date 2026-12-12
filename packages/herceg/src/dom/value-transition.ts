@@ -728,6 +728,8 @@ export function sidesOf(config: Pick<ChartConfig, "marks">): Sides {
     // Coordinates naming only a field, or x or y, place rows as plain ones do.
     if (bound?.x || bound?.y || scaled) placed.add(spec.id ?? i);
     else if (spec.axis === "right") right.add(spec.id ?? i);
+    // The value axes of `yAxes` have no motion of their own yet: their marks show new values at once.
+    else if (spec.axis !== undefined && spec.axis !== "left") placed.add(spec.id ?? i);
   });
   if (right.size === 0 && placed.size === 0) return () => "y";
   return (key) => {

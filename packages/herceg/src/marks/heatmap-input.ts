@@ -7,7 +7,7 @@
  * written by hand may), if it does.
  */
 export function heatmapFormError(spec: Record<string, unknown>): string | undefined {
-  if (spec.axis === "right")
+  if (spec.axis !== undefined && spec.axis !== "left")
     return "heatmap axis: heatmaps draw on the left y axis only; drop axis";
   if (spec.date === undefined) {
     for (const axis of ["x", "y"] as const) {

@@ -21,7 +21,8 @@ whose data is large or changes often.
   map, and 3D charts, with annotations and custom marks, composed on shared
   scales.
 - **Layout.** Small multiples, subplots of nested rows and columns, insets,
-  a second y axis, time axes that leave out nights and weekends, a range
+  a second y axis and value axes of their own beyond it, time axes that
+  leave out nights and weekends, a range
   navigator, and separate charts lining up their plots.
 - **Data.** Columnar, typed-array tables with streaming appends and rolling
   windows, derived tables, row views, linked row selections (which charts

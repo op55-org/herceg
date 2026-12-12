@@ -48,14 +48,21 @@ export function describeChart(model: ChartModel): string {
         items,
       );
     }
-    // With series on both y axes, each one's name says which it is on.
-    const sides = new Set(series.map((s) => model.onRight(s))).size > 1;
+    // With series on several value axes, each one's name says which it is on.
+    const sides = new Set(series.map((s) => model.yScaleOf(s))).size > 1;
     const name = (s: Series) => {
       if (!sides) return s.label;
-      const onRight = model.onRight(s);
+      const axis = model.yScaleOf(s);
       // Titles of parts are text by now: the guide compiler writes them.
-      const unit = (onRight ? config.yRight : config.y)?.title as string | undefined;
-      return `${s.label} (${onRight ? "right" : "left"} axis${unit ? `, ${unit}` : ""})`;
+      const unit = (
+        axis === "y"
+          ? config.y
+          : axis === "yRight"
+            ? config.yRight
+            : config.yAxes?.find(({ name }) => name === axis)
+      )?.title as string | undefined;
+      const which = axis === "y" ? "left axis" : axis === "yRight" ? "right axis" : `axis ${axis}`;
+      return `${s.label} (${which}${unit ? `, ${unit}` : ""})`;
     };
     for (const s of series.slice(0, MAX_SERIES)) {
       // Rows continuity and `where` leave out are not read either.

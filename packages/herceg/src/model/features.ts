@@ -74,7 +74,11 @@ export interface DisplayCode {
     locale: string | undefined,
     zone: TimeZone,
   ): ChartFields;
-  guideFields(config: ChartConfig, fields: ChartFields): GuideFields;
+  guideFields(
+    config: ChartConfig,
+    fields: ChartFields,
+    scaleOfAxis: (axis: string | undefined) => string,
+  ): GuideFields;
   naming: typeof naming;
   displayedContent: typeof displayedContent;
   itemLegends: typeof itemLegends;

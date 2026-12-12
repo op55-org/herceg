@@ -211,12 +211,18 @@ export class Cells {
       horizontal: (h) => {
         const { head } = h;
         reset = h.keep === "reset";
+        // Placed again in the same scene (stacked axes giving way), from what earlier scenes kept.
+        if (kept.x) this.#kept.x = kept.x;
+        else delete this.#kept.x;
         const edgeRoom = Math.floor(h.width / 4);
         const [left, right] = h.sides;
         const title = (side: typeof left, i: number) => (side.titled.includes(i) ? side.title : 0);
         // Beside a plot, its y labels and titles, and what the guides' axes add there.
-        before = Float64Array.from(layout.order, (_, i) =>
-          left.labeled[i] ? left.reach[i]! + title(left, i) + (h.beside?.lefts[i] ?? 0) : 0,
+        before = Float64Array.from(
+          layout.order,
+          (_, i) =>
+            (left.labeled[i] ? left.reach[i]! + title(left, i) : 0) +
+            (left.labeled[i] || h.beside?.before?.[i] ? (h.beside?.lefts[i] ?? 0) : 0),
         );
         after = Float64Array.from(
           layout.order,

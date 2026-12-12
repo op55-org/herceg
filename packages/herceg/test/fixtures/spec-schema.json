@@ -1052,6 +1052,219 @@
       ]
     },
     {
+      "id": "value-axes",
+      "text": "A mark's axis names a value axis the chart has: \"left\", \"right\", or a name of its yAxes. Those names are their own (not x, y, yRight, y_right, left, or right, not declared twice, and no scale's of scales), subplots' yAxes name declared ones, one value axis of a panel draws its grid lines, and a chart of layout marks (pies, trees, networks) has no yAxes.",
+      "matches": [
+        "unknown value axis \"",
+        "the chart declares no value axis \"",
+        "value axis another name",
+        "draws the grid lines already",
+        "has no value axes; drop yAxes"
+      ],
+      "witnesses": [
+        {
+          "data": {
+            "data": {
+              "columns": {
+                "t": [0, 1],
+                "v": [1, 2],
+                "w": [3, 4]
+              }
+            }
+          },
+          "marks": [
+            {
+              "type": "line",
+              "x": "t",
+              "y": "v",
+              "axis": "rate"
+            }
+          ]
+        },
+        {
+          "data": {
+            "data": {
+              "columns": {
+                "t": [0, 1],
+                "v": [1, 2],
+                "w": [3, 4]
+              }
+            }
+          },
+          "marks": [
+            {
+              "type": "line",
+              "x": "t",
+              "y": "v"
+            }
+          ],
+          "panels": [
+            {
+              "id": "a",
+              "yAxes": {
+                "rate": {
+                  "title": "Rate"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "data": {
+            "data": {
+              "columns": {
+                "t": [0, 1],
+                "v": [1, 2],
+                "w": [3, 4]
+              }
+            }
+          },
+          "marks": [
+            {
+              "type": "line",
+              "x": "t",
+              "y": "v",
+              "axis": "right"
+            }
+          ],
+          "yAxes": [
+            {
+              "name": "right",
+              "place": {
+                "side": "right"
+              }
+            }
+          ]
+        },
+        {
+          "data": {
+            "data": {
+              "columns": {
+                "t": [0, 1],
+                "v": [1, 2],
+                "w": [3, 4]
+              }
+            }
+          },
+          "marks": [
+            {
+              "type": "line",
+              "x": "t",
+              "y": "v",
+              "axis": "rate"
+            }
+          ],
+          "yAxes": [
+            {
+              "name": "rate",
+              "place": {
+                "side": "right"
+              }
+            },
+            {
+              "name": "rate",
+              "place": {
+                "side": "left"
+              }
+            }
+          ]
+        },
+        {
+          "data": {
+            "data": {
+              "columns": {
+                "t": [0, 1],
+                "v": [1, 2],
+                "w": [3, 4]
+              }
+            }
+          },
+          "marks": [
+            {
+              "type": "line",
+              "x": "t",
+              "y": "v",
+              "axis": "rate"
+            }
+          ],
+          "yAxes": [
+            {
+              "name": "rate",
+              "place": {
+                "side": "right"
+              }
+            }
+          ],
+          "scales": {
+            "rate": {
+              "type": "linear"
+            }
+          }
+        },
+        {
+          "data": {
+            "data": {
+              "columns": {
+                "t": [0, 1],
+                "v": [1, 2],
+                "w": [3, 4]
+              }
+            }
+          },
+          "marks": [
+            {
+              "type": "line",
+              "x": "t",
+              "y": "v"
+            },
+            {
+              "type": "line",
+              "x": "t",
+              "y": "w",
+              "axis": "rate"
+            }
+          ],
+          "y": {
+            "grid": true
+          },
+          "yAxes": [
+            {
+              "name": "rate",
+              "place": {
+                "side": "right"
+              },
+              "grid": true
+            }
+          ]
+        },
+        {
+          "data": {
+            "data": {
+              "columns": {
+                "c": ["a", "b"],
+                "v": [1, 2]
+              }
+            }
+          },
+          "marks": [
+            {
+              "type": "pie",
+              "category": "c",
+              "value": "v"
+            }
+          ],
+          "yAxes": [
+            {
+              "name": "rate",
+              "place": {
+                "side": "right"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "locale",
       "text": "locale is a language tag, and timeZone a time zone, the JavaScript engine knows, and Intl's options (digits, currencies, units, calendars, numbering systems) are what its Intl takes.",
       "matches": [
@@ -1700,6 +1913,11 @@
       "id": "named-scales",
       "reason": "A named scale's options without the type it gives.",
       "places": ["chart: scales\\.\\{\\}(\\.(nice|padding|tooltipFormat|zero|domain|order|scope))?"]
+    },
+    {
+      "id": "value-axes",
+      "reason": "A subplot's yAxes name value axes of the chart's yAxes, and the charts chart options are probed on declare none; the tests of value axes (packages/herceg/test/model/named-axes.test.ts) set its forms.",
+      "places": ["chart: panels\\[\\]\\.yAxes\\.\\{\\}(\\..*)?"]
     },
     {
       "id": "seams",

@@ -17,6 +17,7 @@ from .common import (
     Clip,
     ColorType,
     Dodge,
+    MarkAxis,
     _check_method_options,
     _clip,
     _color_type,
@@ -26,6 +27,7 @@ from .common import (
     _mark_facet,
     _mark_legend,
     _midpoint,
+    _other_axis,
     _range,
 )
 
@@ -122,7 +124,7 @@ def histogram(
     threshold: float | Literal[False] | None = None,
     label: str | Sequence[str | LabelPart] | None = None,
     legend: Literal[False] | None = None,
-    axis: Literal["left", "right"] | None = None,
+    axis: MarkAxis | None = None,
     facet: Literal["repeat"] | None = None,
     panel: str | None = None,
     clip: Clip | None = None,
@@ -202,9 +204,9 @@ def histogram(
                 f"histogram {given}: for bars of x or y; a 2D histogram of both takes none, "
                 "so drop it"
             )
-        if axis == "right":
+        if axis not in (None, "left"):
             raise ChartError(
-                'histogram axis: a 2D histogram places cells, on no right axis; drop axis="right"'
+                f"histogram axis: a 2D histogram places cells, on no {_other_axis(axis)}"
             )
         self._require(table, x, _NUMERIC, "histogram x")
         self._require(table, y, _NUMERIC, "histogram y")
@@ -254,10 +256,8 @@ def histogram(
         raise ChartError(
             f"histogram {cells}: colors the cells of 2D histograms of x and y; bars take fill"
         )
-    if y is not None and axis == "right":
-        raise ChartError(
-            'histogram axis: a horizontal histogram (y) has no right axis; drop axis="right"'
-        )
+    if y is not None and axis not in (None, "left"):
+        raise ChartError(f"histogram axis: a horizontal histogram (y) has no {_other_axis(axis)}")
     for name, flag in (
         ("common_norm", common_norm),
         ("cumulative", cumulative),
@@ -565,7 +565,7 @@ def boxplot(
     fill_opacity: float | None = None,
     label: str | Sequence[str | LabelPart] | None = None,
     legend: Literal[False] | None = None,
-    axis: Literal["left", "right"] | None = None,
+    axis: MarkAxis | None = None,
     facet: Literal["repeat"] | None = None,
     panel: str | None = None,
     clip: Clip | None = None,
@@ -698,7 +698,7 @@ def boxen(
     fill_opacity: float | None = None,
     label: str | Sequence[str | LabelPart] | None = None,
     legend: Literal[False] | None = None,
-    axis: Literal["left", "right"] | None = None,
+    axis: MarkAxis | None = None,
     facet: Literal["repeat"] | None = None,
     panel: str | None = None,
     clip: Clip | None = None,
@@ -810,7 +810,7 @@ def violin(
     fill_opacity: float | None = None,
     label: str | Sequence[str | LabelPart] | None = None,
     legend: Literal[False] | None = None,
-    axis: Literal["left", "right"] | None = None,
+    axis: MarkAxis | None = None,
     facet: Literal["repeat"] | None = None,
     panel: str | None = None,
     clip: Clip | None = None,
@@ -921,7 +921,7 @@ def _distribution(
     series: str | None,
     fill_opacity: float | None,
     label: str | Sequence[str | LabelPart] | None,
-    axis: Literal["left", "right"] | None,
+    axis: MarkAxis | None,
     facet: Literal["repeat"] | None,
     panel: str | None,
     id: str | None,
@@ -948,9 +948,9 @@ def _distribution(
     split = self._color_series(table, series, spec.get("color"), kind)
     if spec.get("split") and split is None:
         raise ChartError("violin split: halves each category between two series; give series")
-    if horizontal and axis == "right":
+    if horizontal and axis not in (None, "left"):
         noun = {"boxplot": "box plots", "boxen": "boxen plots", "violin": "violins"}[kind]
-        raise ChartError(f'{kind} axis: horizontal {noun} have no right axis; drop axis="right"')
+        raise ChartError(f"{kind} axis: horizontal {noun} have no {_other_axis(axis)}")
     if fill_opacity is not None and not (
         is_number(fill_opacity) and not isinstance(fill_opacity, bool) and 0 <= fill_opacity <= 1
     ):

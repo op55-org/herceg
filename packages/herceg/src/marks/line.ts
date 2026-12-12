@@ -4,6 +4,7 @@ import { lineDrawing } from "../draw/line.ts";
 import type { Breaks } from "../lod/m4.ts";
 import type { Polyline } from "../lod/polyline.ts";
 import { asksFeatures } from "../model/features.ts";
+import type { MarkAxis } from "../options/mark-axis.ts";
 import { LINE_NAMES } from "../options/names.ts";
 import { made, refuseUnknown } from "../options/refuse.ts";
 import type { Geometry, LineGeometry } from "../scene/scene.ts";
@@ -156,8 +157,11 @@ export type LineOptions<S extends Schema> = LineStyle<S> &
         x: PositionField<S> | FieldCoordinate<S>;
         /** One field, several fields drawn as separate lines sharing x, or a coordinate. */
         y: NumericField<S> | readonly NumericField<S>[] | FieldCoordinate<S, NumericField<S>>;
-        /** The y axis the values are on: "left" (default) or "right", the chart's `yRight`. */
-        axis?: "left" | "right";
+        /**
+         * The y axis the values are on: "left" (default), "right" (the chart's
+         * `yRight`), or the name of one of the chart's `yAxes`.
+         */
+        axis?: MarkAxis;
       }
     | {
         /** Positions along y, values along x: depth profiles, densities of y. */

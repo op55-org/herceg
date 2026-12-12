@@ -26,6 +26,7 @@ import { rectDrawing } from "../draw/rect.ts";
 import { formatNumber } from "../format/format.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { Tally } from "../model/omissions.ts";
+import type { MarkAxis } from "../options/mark-axis.ts";
 import { HISTOGRAM_NAMES } from "../options/names.ts";
 import { made, refuseUnknown } from "../options/refuse.ts";
 import type { PositionScale } from "../scale/scale.ts";
@@ -160,7 +161,7 @@ export type HistogramOptions<S extends Schema> = Histogram1DOptions<S> | Histogr
 /** Exactly one number or time field: x for vertical bars, y for horizontal bars. */
 export type Histogram1DOptions<S extends Schema> = HistogramStyle<S> &
   (
-    | { x: NumericField<S>; y?: never; axis?: "left" | "right" }
+    | { x: NumericField<S>; y?: never; axis?: MarkAxis }
     | { y: NumericField<S>; x?: never; axis?: "left" }
   ) &
   // "fill" stacks series as shares of each bin.

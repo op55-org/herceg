@@ -13,6 +13,7 @@ import {
 } from "../layout/placer.ts";
 import { lineCount, type MeasureText, textLines } from "../layout/text.ts";
 import type { CompiledFeatures, RowPaint } from "../model/features.ts";
+import type { MarkAxis } from "../options/mark-axis.ts";
 import { REGION_NAMES } from "../options/names.ts";
 import { made, refuseUnknown } from "../options/refuse.ts";
 import type { PositionScale } from "../scale/scale.ts";
@@ -78,12 +79,13 @@ import {
   type TableMark,
 } from "./mark.ts";
 import type { RuleLabel } from "./rule.ts";
+import { scaleOfAxis } from "./value-axis.ts";
 
 interface RegionStyle {
   /** The outline that keeps text readable: "auto" (the default), false for none, or a color of its own. */
   halo?: Halo;
-  /** The y axis the values are on: "left" (default) or "right", the chart's `yRight`. */
-  axis?: "left" | "right";
+  /** The y axis the values are on: "left" (default), "right" (`yRight`), or one of `yAxes`. */
+  axis?: MarkAxis;
   /** With the chart's `facet`, draw all rows in every panel instead of splitting them. */
   facet?: "repeat";
   /**
@@ -285,7 +287,7 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
         positions,
         label,
         "region",
-        { x: "x", y: spec.axis === "right" ? "yRight" : "y" },
+        { x: "x", y: scaleOfAxis(spec.axis) },
         "x",
         spec.encode,
         columns,

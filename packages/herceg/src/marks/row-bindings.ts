@@ -19,6 +19,7 @@
 
 import type { Schema, Table } from "../data/table.ts";
 import { checkOption, requireField } from "./mark.ts";
+import { scaleOfAxis } from "./value-axis.ts";
 
 /** How a mark of rows places them along x or y, where not as its axis does with no offset. */
 export type RowBinding =
@@ -99,11 +100,18 @@ export function bindRows(
       requireField(table, field as string, [], `${role} ${path}.field`);
     const offset = (c.offset as number | undefined) ?? 0;
     const scale = c.scale as string | undefined;
+    // A y naming the scale of the value axis the mark is on is on that axis.
+    const own =
+      scale === undefined ||
+      scale === "x" ||
+      scale === "y" ||
+      scale === "yRight" ||
+      (key[0] === "y" && scale === scaleOfAxis((spec as { axis?: string }).axis));
     bound ??= {};
     if (!(key[0]! in bound))
       bound[key[0]!] = form
         ? { kind: "frame", unit: form, frame: c.frame === "chart" ? "chart" : "plot", offset }
-        : scale === undefined || scale === "x" || scale === "y" || scale === "yRight"
+        : own
           ? offset
             ? { kind: "axis", offset }
             : undefined

@@ -2,8 +2,8 @@
 
 Scales map data to pixels; guides explain them: axes, legends, and
 colorbars. This guide covers scale options, ticks and formats, axes and
-their labels, a second y axis, time axes with breaks, legends, colorbars,
-titles, and padding.
+their labels, a second y axis and more value axes, time axes with breaks,
+legends, colorbars, titles, and padding.
 
 - [Short forms and general forms](#short-forms-and-general-forms)
 - [Scale options](#scale-options)
@@ -12,6 +12,7 @@ titles, and padding.
 - [Axes](#axes)
 - [Tick labels](#tick-labels)
 - [A second y axis](#a-second-y-axis)
+- [More value axes](#more-value-axes)
 - [Time axis breaks](#time-axis-breaks)
 - [Legends](#legends)
 - [Colorbars](#colorbars)
@@ -788,8 +789,12 @@ hg.Chart(traffic, y=hg.AxisOptions(title="ms"), y_right=hg.AxisOptions(title="re
 ```
 
 - Each axis fits its own marks; tooltips write values by their axis'
-  `tooltipFormat` or their fields, as on the left. Grid
-  lines follow the left axis (the right where every mark is on the right).
+  `tooltipFormat` or their fields, as on the left.
+- One axis of a panel draws horizontal grid lines. An axis whose `grid`
+  asks for them (`true` or an object) draws them, y's where both ask;
+  otherwise y's do (the right one's where every mark is on the right)
+  unless its `grid` is `false`. So `yRight: { grid: true }` draws the
+  right axis' lines where `y.grid` is left out or `false`.
 - Marks placed along y (horizontal bars, error bars and box plots along y,
   points on a category y, lines and areas along y, y rugs) stay on the left
   and refuse `axis: "right"`.
@@ -802,6 +807,59 @@ hg.Chart(traffic, y=hg.AxisOptions(title="ms"), y_right=hg.AxisOptions(title="re
 - Two scales in one plot invite comparing heights that mean different
   things; for unrelated measures, two charts sharing x through
   [sync](interaction.md#sync) are often easier to read.
+
+## More value axes
+
+A third measure in other units takes a value axis of its own: `yAxes`
+declares it by name and side, and marks name it as their `axis`.
+
+```ts
+createChart(element, {
+  marks: [
+    bar(months, { x: "month", y: "revenue" }),
+    line(months, { x: "month", y: "orders", axis: "right" }),
+    line(months, { x: "month", y: "rate", axis: "rate" }),
+  ],
+  yAxes: [{ name: "rate", place: { side: "right" } }],
+});
+// Spec: "yAxes": [{ "name": "rate", "place": { "side": "right" } }], and the mark's "axis": "rate"
+```
+
+```python
+chart = hg.Chart(months, y_axes=[hg.NamedYAxis("rate", side="right")])
+chart.bar(x="month", y="revenue")
+chart.line(x="month", y="orders", axis="right")
+chart.line(x="month", y="rate", axis="rate")
+```
+
+- Each declared axis is a y scale named for it, with the options `y` takes
+  (`domain`, `type`, `format`, `title`, `grid`, `room`, `scope`, ...) but
+  `order`. Its name may not be `x`, `y`, `yRight`, `y_right`, `left`,
+  `right`, or a name of `scales`.
+- Axes stack outward on their side, 6 px apart, in the order y, yRight,
+  then `yAxes` as listed; y's axis moved to the right stands inside
+  yRight's. In a chart with `yAxes`, an axis whose marks draw one series is
+  titled by it and takes its color; give `title` to name it otherwise, or
+  `""` for none.
+- An axis guide of a declared axis (`axis({ scale: "rate", ticks: 3 })`,
+  Python `hg.axis("rate", ticks=3)`) refines it on its declared side. A
+  coordinate naming the axis its mark is on (`y: { field: "rate", scale:
+  "rate" }` with `axis: "rate"`) is on that axis.
+- One value axis of a panel draws grid lines, as with
+  [a second y axis](#a-second-y-axis): the one whose `grid` asks for them,
+  else y's (or the panel's first value axis where it draws nothing on y)
+  unless its `grid` is `false`. With `yAxes`, the chart refuses two value
+  axes of a panel asking.
+- A subplot sets its own settings of a declared axis in its `yAxes`, by
+  name (Python `hg.Panel(y_axes={"rate": hg.AxisOptions(...)})`).
+- A chart too narrow for every axis keeps its plot at least 48 px wide,
+  with x's end labels in their place, and subplots their cells: declared
+  axes give way from the last one, and the chart's description,
+  its `omissionCaption`, `getOmissions()`, and exports' reports name them
+  (`omittedAxes`). Widened, the chart draws them again.
+- Tooltips read their values; zooming, value transitions, and moving rules
+  act on y and yRight, and brushes report y in the left axis' values (in a
+  subplot whose values are all on declared axes, they brush along x alone).
 
 ## Time axis breaks
 

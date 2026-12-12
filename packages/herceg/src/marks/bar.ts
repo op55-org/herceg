@@ -21,6 +21,7 @@ import type { MarkFeatures } from "../model/features.ts";
 import { asksFeatures, type RowPaint } from "../model/features.ts";
 import type { LegendPart } from "../model/legend.ts";
 import { type Nearest, TIE } from "../model/nearest.ts";
+import type { MarkAxis } from "../options/mark-axis.ts";
 import { BAR_NAMES } from "../options/names.ts";
 import { made, refuseUnknown } from "../options/refuse.ts";
 import { alphaOf } from "../scale/alpha.ts";
@@ -126,8 +127,11 @@ import { unionExtent } from "./trace.ts";
 interface BarStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
   /** The outline that keeps text readable: "auto" (the default), false for none, or a color of its own. */
   halo?: Halo;
-  /** The y axis the values are on: "left" (default) or "right", the chart's `yRight`. */
-  axis?: "left" | "right";
+  /**
+   * The y axis the values are on: "left" (default), "right" (the chart's
+   * `yRight`), or the name of one of the chart's `yAxes`.
+   */
+  axis?: MarkAxis;
   /** With the chart's `facet`, draw all rows in every panel instead of splitting them. */
   facet?: "repeat";
   /**

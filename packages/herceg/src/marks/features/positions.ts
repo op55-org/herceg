@@ -25,7 +25,7 @@ const KEYS = ["x", "x1", "x2", "y", "y1", "y2"];
  * chart's own, numbers or times). Throws an error whose
  * message starts at the option, as the feature compiler's do.
  */
-export function checkPositions(mark: Mark, where: Where): void {
+export function checkPositions(kit: FeatureKit, mark: Mark, where: Where): void {
   const spec = mark.spec as unknown as Record<string, unknown> & { axis?: string };
   const refuse = (location: string, problem: string, code = "invalid-option") => {
     throw Object.assign(new Error(`${where.path} ${location}: ${problem}`), { code });
@@ -36,7 +36,7 @@ export function checkPositions(mark: Mark, where: Where): void {
     const place = spec[key];
     if (place === undefined) continue;
     const axis = key[0]!;
-    const own = axis === "x" ? "x" : spec.axis === "right" ? "yRight" : "y";
+    const own = axis === "x" ? "x" : kit.scaleOfAxis(spec.axis);
     const coordinate = typeof place === "object" && !Array.isArray(place);
     const c = (coordinate ? place : {}) as {
       field?: string;
@@ -85,8 +85,11 @@ export function checkPositions(mark: Mark, where: Where): void {
         "unsupported",
       );
     if (!on) continue;
-    if (axis === "y" && spec.axis === "right")
-      refuse("axis", `"right" places y on yRight's scale, which ${by} is not on; drop axis`);
+    if (axis === "y" && own !== "y")
+      refuse(
+        "axis",
+        `${JSON.stringify(spec.axis)} places y on ${own}'s scale, which ${by} is not on; drop axis`,
+      );
     // A field the mark does not have it reported itself.
     const field = c.field ?? (c as Record<string, { field: string }>)[unit!]!.field;
     if (!mark.table?.has(field)) continue;

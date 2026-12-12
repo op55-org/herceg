@@ -53,6 +53,7 @@ from .common import (
     ColorType,
     Dash,
     Dodge,
+    MarkAxis,
     _check_method_options,
     _check_size,
     _clip,
@@ -67,6 +68,7 @@ from .common import (
     _mark_facet,
     _mark_legend,
     _midpoint,
+    _other_axis,
     _range,
     _sides,
 )
@@ -141,7 +143,7 @@ def line(
     pair_names: Mapping[SeriesPair, str] | None = None,
     labels: SeriesLabels | Mapping[str, Any] | None = None,
     legend: Literal[False] | None = None,
-    axis: Literal["left", "right"] | None = None,
+    axis: MarkAxis | None = None,
     facet: Literal["repeat"] | None = None,
     panel: str | None = None,
     clip: Clip | None = None,
@@ -283,7 +285,7 @@ def area(
     pair_names: Mapping[SeriesPair, str] | None = None,
     labels: SeriesLabels | Mapping[str, Any] | None = None,
     legend: Literal[False] | None = None,
-    axis: Literal["left", "right"] | None = None,
+    axis: MarkAxis | None = None,
     facet: Literal["repeat"] | None = None,
     panel: str | None = None,
     clip: Clip | None = None,
@@ -514,7 +516,7 @@ def bar(
     pair_names: Mapping[SeriesPair, str] | None = None,
     legend: Literal[False] | None = None,
     labels: bool | BarLabels | Mapping[str, Any] = False,
-    axis: Literal["left", "right"] | None = None,
+    axis: MarkAxis | None = None,
     facet: Literal["repeat"] | None = None,
     panel: str | None = None,
     clip: Clip | None = None,
@@ -651,8 +653,8 @@ def bar(
                     f'categories; give orient="{across}", or a number column as {across}'
                 )
     if horizontal:
-        if axis == "right":
-            raise ChartError('bar axis: horizontal bars have no right axis; drop axis="right"')
+        if axis not in (None, "left"):
+            raise ChartError(f"bar axis: horizontal bars have no {_other_axis(axis)}")
         if not isinstance(y, str):
             raise ChartError(
                 "bar y: bars along y stand on one column; give one y column, and several x"
@@ -771,7 +773,7 @@ def rug(
     stroke_width: float | None = None,
     label: str | Sequence[str | LabelPart] | None = None,
     legend: Literal[False] | None = None,
-    axis: Literal["left", "right"] | None = None,
+    axis: MarkAxis | None = None,
     facet: Literal["repeat"] | None = None,
     panel: str | None = None,
     clip: Clip | None = None,
@@ -802,8 +804,8 @@ def rug(
         raise ChartError(
             f"rug side: expected {listed(sides)} for a rug along {along}; received {shown(side)}"
         )
-    if y is not None and axis == "right":
-        raise ChartError('rug axis: a rug along y has no right axis; drop axis="right"')
+    if y is not None and axis not in (None, "left"):
+        raise ChartError(f"rug axis: a rug along y has no {_other_axis(axis)}")
     if length is not None and not (_finite(length) and length > 0):
         raise ChartError(
             f"rug length: expected a finite, positive number of pixels; received {shown(length)}"
@@ -863,7 +865,7 @@ def segment(
     encode: Encodings | Mapping[str, Any] | None = None,
     label: str | Sequence[str | LabelPart] | None = None,
     legend: Literal[False] | None = None,
-    axis: Literal["left", "right"] | None = None,
+    axis: MarkAxis | None = None,
     facet: Literal["repeat"] | None = None,
     panel: str | None = None,
     clip: Clip | None = None,
@@ -1009,7 +1011,7 @@ def errorbar(
     cap: float | None = None,
     label: str | Sequence[str | LabelPart] | None = None,
     legend: Literal[False] | None = None,
-    axis: Literal["left", "right"] | None = None,
+    axis: MarkAxis | None = None,
     facet: Literal["repeat"] | None = None,
     panel: str | None = None,
     clip: Clip | None = None,
@@ -1044,10 +1046,8 @@ def errorbar(
             "errorbar: needs x with y1 and y2 or with y and y_error (vertical), "
             "or y with x1 and x2 or with x and x_error (horizontal)"
         )
-    if horizontal and axis == "right":
-        raise ChartError(
-            'errorbar axis: horizontal error bars have no right axis; drop axis="right"'
-        )
+    if horizontal and axis not in (None, "left"):
+        raise ChartError(f"errorbar axis: horizontal error bars have no {_other_axis(axis)}")
     places = self._places(
         "errorbar", {"x": x, "y": y, "x1": x1, "x2": x2, "y1": y1, "y2": y2}, axis == "right"
     )
@@ -1171,7 +1171,7 @@ def point(
     swarm: bool = False,
     label: str | Sequence[str | LabelPart] | None = None,
     legend: Literal[False] | None = None,
-    axis: Literal["left", "right"] | None = None,
+    axis: MarkAxis | None = None,
     facet: Literal["repeat"] | None = None,
     panel: str | None = None,
     clip: Clip | None = None,
@@ -1403,7 +1403,7 @@ def candlestick(
     fall: str | None = None,
     label: str | None = None,
     legend: Literal[False] | None = None,
-    axis: Literal["left", "right"] | None = None,
+    axis: MarkAxis | None = None,
     facet: Literal["repeat"] | None = None,
     panel: str | None = None,
     clip: Clip | None = None,
@@ -1861,10 +1861,10 @@ def _check_stack_values(table: _Columns, fields: str | Sequence[str], mark: str)
 
 def _left_along_y(mark: str, along: Orient, axis: str | None) -> None:
     """Lines and areas along y use the left axis, as horizontal bars do."""
-    if along == "y" and axis == "right":
+    if along == "y" and axis not in (None, "left"):
         raise ChartError(
             f"{mark} axis: {mark}s along y use the left axis, as horizontal bars do; "
-            'drop axis="right"'
+            + ('drop axis="right"' if axis == "right" else "drop axis")
         )
 
 

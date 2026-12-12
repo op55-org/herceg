@@ -10,6 +10,7 @@
 import type { RowView } from "../data/row-view.ts";
 import type { CategoryField, NumericField, PositionField, Schema, Table } from "../data/table.ts";
 import { n } from "../draw/markup.ts";
+import type { MarkAxis } from "../options/mark-axis.ts";
 import { SEGMENT_NAMES } from "../options/names.ts";
 import { made, refuseUnknown } from "../options/refuse.ts";
 import type { RowChannelsSpec } from "../spec/encoding.ts";
@@ -72,8 +73,8 @@ export interface SegmentOptions<S extends Schema> extends ItemKeyed<S> {
   tooltip?: MarkTooltip<S>;
   /** `false` leaves the mark's series out of the legend; they still draw. */
   legend?: false;
-  /** The y axis `y` maps to: "left" (default) or "right", the chart's `yRight`. */
-  axis?: "left" | "right";
+  /** The y axis `y` maps to: "left" (default), "right" (`yRight`), or one of `yAxes`. */
+  axis?: MarkAxis;
   /** With the chart's `facet`, draw all rows in every panel instead of splitting them. */
   facet?: "repeat";
   /**

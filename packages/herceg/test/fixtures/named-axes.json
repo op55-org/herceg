@@ -1,0 +1,24 @@
+{
+  "about": "Novi's chart of three measures (revenue, orders, a rate) on three value axes: y, yRight, and a value axis of yAxes named \"rate\". The engine draws its code options as it draws this spec (test/model/named-axes.test.ts), and Python's hg.Chart with y_axes=[hg.NamedYAxis(\"rate\", side=\"right\")] writes it (python/tests/test_named_axes.py).",
+  "spec": {
+    "version": 1,
+    "width": 640,
+    "height": 320,
+    "data": {
+      "data": {
+        "columns": {
+          "month": ["Jan", "Feb", "Mar", "Apr"],
+          "revenue": [48200, 51900, 47300, 60100],
+          "orders": [38, 41, 36, 52],
+          "rate": [0.021, 0.024, 0.019, 0.031]
+        }
+      }
+    },
+    "yAxes": [{ "name": "rate", "place": { "side": "right" } }],
+    "marks": [
+      { "type": "bar", "data": "data", "x": "month", "y": "revenue" },
+      { "type": "line", "data": "data", "x": "month", "y": "orders", "axis": "right" },
+      { "type": "line", "data": "data", "x": "month", "y": "rate", "axis": "rate" }
+    ]
+  }
+}

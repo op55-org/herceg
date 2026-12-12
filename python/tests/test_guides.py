@@ -734,10 +734,13 @@ def test_scales_and_guides_write_their_specs():
 
 
 def test_guides_refuse_what_they_cannot_say_in_python_names():
+    # A scale of the chart's own has no side to inherit, which the chart says.
     with pytest.raises(
-        ValueError, match=r'axis place: an axis of the chart\'s own scale "z" has no'
+        ValueError, match=r'guides\[0\]\.place: an axis of the chart\'s own scale "z" has no'
     ):
-        hg.axis("z")
+        hg.Chart(WEEK, scales={"z": hg.Scale(type="linear")}, guides=[hg.axis("z")]).line(
+            x="t", y="v"
+        ).to_spec()
     with pytest.raises(ValueError, match='TickLayer id: expected a name other than "" and "major"'):
         hg.TickLayer(id="major")
     with pytest.raises(ValueError, match="legend rows: columns or rows, not both"):

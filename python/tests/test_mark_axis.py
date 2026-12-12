@@ -39,8 +39,11 @@ def test_every_mark_with_axis_refuses_an_unknown_value():
         chart = hg.Chart(DATA)
         with pytest.raises(hg.ChartError) as raised:
             getattr(chart, kind)(**options, axis="right2", id="measure")
-        assert str(raised.value) == f'{kind} axis: unknown value "right2"; use "left" or "right"'
-        assert raised.value.code == "invalid-option"
+        assert str(raised.value) == (
+            f'{kind} axis: unknown value axis "right2"; use "left" or "right", or declare it in '
+            "y_axes"
+        )
+        assert raised.value.code == "unknown-reference"
         assert raised.value.path == "marks[0].axis"
         assert raised.value.mark == "measure"
         assert chart.to_spec()[0]["marks"] == []
@@ -52,8 +55,11 @@ def test_existing_axes_are_accepted(axis):
         getattr(hg.Chart(DATA), kind)(**options, axis=axis).to_spec()
 
 
-def test_novis_line_and_the_high_level_helper_refuse_right2():
+def test_novis_line_and_the_high_level_helper_refuse_right2_until_y_axes_declares_it():
     rows = {"month": ["Jan", "Feb"], "rate": [1, 2]}
     for make in [hg.Chart(rows).line, lambda **options: hg.line(rows, **options)]:
-        with pytest.raises(hg.ChartError, match='line axis: unknown value "right2"'):
+        with pytest.raises(hg.ChartError, match='line axis: unknown value axis "right2"'):
             make(x="month", y="rate", axis="right2")
+    declared = [hg.NamedYAxis("right2", side="right")]
+    hg.Chart(rows, y_axes=declared).line(x="month", y="rate", axis="right2").to_spec()
+    hg.line(rows, x="month", y="rate", axis="right2", y_axes=declared).to_spec()

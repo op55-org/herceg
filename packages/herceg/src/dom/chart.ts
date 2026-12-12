@@ -616,9 +616,10 @@ export class MountedChart implements Chart, ExportsScene {
   #anchors: Anchors | undefined;
   /**
    * Options the chart took before the full check of options loaded (see
-   * `#taken`), in order, which it checks once it is here; and its loading.
+   * `#taken`), in order, each with the chart's options whole as they made
+   * them, which it checks once it is here; and its loading.
    */
-  #unchecked: object[] | undefined;
+  #unchecked: (readonly [options: object, whole: object | undefined])[] | undefined;
   #checking: Promise<void> | undefined;
 
   /**
@@ -834,11 +835,15 @@ export class MountedChart implements Chart, ExportsScene {
       !whole &&
       keys.length > 0 &&
       keys.every((key) => (STATE_OPTIONS as readonly string[]).includes(key));
+    // The options whole, as the update leaves them, where what refers
+    // across options (marks' axes to `yAxes`) is checked; state options
+    // change none of it.
+    const next = whole ?? merged(this.#options, options);
     // Options it does not take are refused before anything changes; each
     // refusal is told, as one the model makes is.
     let checked: boolean;
     try {
-      checked = this.#check(whole ?? options);
+      checked = this.#check(whole ?? options, state ? undefined : next);
     } catch (error) {
       this.#content++;
       return this.#decline(
@@ -848,13 +853,12 @@ export class MountedChart implements Chart, ExportsScene {
     }
     if (state) {
       // Kept with the others, as the options the chart was given last.
-      this.#options = merged(this.#options, options) as unknown as ChartOptions;
+      this.#options = next as unknown as ChartOptions;
       // Taken before listeners hear of them: one may export.
       if (!checked) this.#taken(options);
       this.#state.options(options);
       return true;
     }
-    const next = whole ?? merged(this.#options, options);
     const previous = this.#options;
     // The fonts last taken: the options kept may hold fonts refused when the chart was made.
     const fonts = this.#fonts;
@@ -877,7 +881,7 @@ export class MountedChart implements Chart, ExportsScene {
     this.#revision++;
     this.#refusal = undefined;
     // Taken before listeners hear of them: one may export.
-    if (!checked) this.#taken(whole ?? options);
+    if (!checked) this.#taken(whole ?? options, next);
     // A controller that refused the options, or failed to load, tries again with these.
     if (!this.#controller && this.#held === null) {
       this.#held = [];
@@ -919,15 +923,16 @@ export class MountedChart implements Chart, ExportsScene {
 
   /**
    * Refuses options the chart does not take: by name, and what they hold
-   * at every depth, with its marks' options, once the full check has
+   * at every depth, with its marks' options and what they refer to in
+   * `whole` (the options whole, as they would be), once the full check has
    * loaded; whether it checked them so.
    */
-  #check(options: object): boolean {
+  #check(options: object, whole?: object): boolean {
     if (!checkFully) {
       refuseUnknown("", options, CHART_NAMES);
       return false;
     }
-    checkFully("", options, REFUSAL);
+    checkFully("", options, REFUSAL, whole);
     return true;
   }
 
@@ -937,9 +942,9 @@ export class MountedChart implements Chart, ExportsScene {
    * export a listener made brought it), else once it loads, which starts
    * loading now.
    */
-  #taken(options: object): void {
+  #taken(options: object, whole?: object): void {
     this.#unchecked ??= [];
-    this.#unchecked.push(options);
+    this.#unchecked.push([options, whole]);
     if (checkFully) this.#drainChecks();
     else if (!this.#checking) this.#loadChecks();
   }
@@ -973,9 +978,9 @@ export class MountedChart implements Chart, ExportsScene {
     const taken = this.#unchecked ?? [];
     this.#unchecked = undefined;
     let refused: unknown;
-    for (const options of taken)
+    for (const [options, whole] of taken)
       try {
-        checkFully("", options, REFUSAL);
+        checkFully("", options, REFUSAL, whole);
       } catch (error) {
         refused ??= error;
       }
@@ -1540,7 +1545,14 @@ export class MountedChart implements Chart, ExportsScene {
     // Counts are read of the data as drawn: what is pending is drawn first.
     if (this.#dirty && this.#drawn) this.render();
     const revision = this.drawnRevision;
-    return revision === undefined ? undefined : { revision, marks: this.#model.omissions() };
+    if (revision === undefined) return undefined;
+    // The layers a live chart leaves out are exports' alone; its axes too narrow to draw are its own.
+    const axes = this.#model.omittedAxes();
+    return {
+      revision,
+      marks: this.#model.omissions(),
+      ...(axes.length > 0 && { omittedAxes: axes }),
+    };
   }
 
   setItemPosition(

@@ -5,6 +5,7 @@ import { areaDrawing } from "../draw/area.ts";
 import type { Breaks } from "../lod/m4.ts";
 import type { Polyline } from "../lod/polyline.ts";
 import { asksFeatures, type MarkFeatures } from "../model/features.ts";
+import type { MarkAxis } from "../options/mark-axis.ts";
 import { AREA_NAMES } from "../options/names.ts";
 import { made, refuseUnknown } from "../options/refuse.ts";
 import type { AreaGeometry, Geometry } from "../scene/scene.ts";
@@ -233,13 +234,16 @@ export type AreaOptions<S extends Schema> = AreaCommon<S> &
         x: PositionField<S> | FieldCoordinate<S>;
         /** Filled down to zero, or stacked with `stack: true`. */
         y: NumericField<S> | readonly NumericField<S>[] | FieldCoordinate<S, NumericField<S>>;
-        /** The y axis the values are on: "left" (default) or "right", the chart's `yRight`. */
-        axis?: "left" | "right";
+        /**
+         * The y axis the values are on: "left" (default), "right" (the chart's
+         * `yRight`), or the name of one of the chart's `yAxes`.
+         */
+        axis?: MarkAxis;
       })
     | (Banded<S> & {
         orient?: "x";
         x: PositionField<S> | FieldCoordinate<S>;
-        axis?: "left" | "right";
+        axis?: MarkAxis;
         /** Lower edge of a band. */
         y1: NumericField<S> | FieldCoordinate<S, NumericField<S>>;
         /** Upper edge of a band. */

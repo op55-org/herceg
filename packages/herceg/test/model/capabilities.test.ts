@@ -130,7 +130,7 @@ const field = table({
   z: [0, 1, 0, 1, 3, 1, 0, 1, 0, 0, 1, 0, 1, 3, 1, 0, 1, 0],
   group: ["N", "N", "N", "N", "N", "N", "N", "N", "N", "S", "S", "S", "S", "S", "S", "S", "S", "S"],
 });
-type Placement = { panel?: string; facet?: "repeat"; axis?: "right" };
+type Placement = { panel?: string; facet?: "repeat"; axis?: "right" | "rate" };
 type MarkCase = {
   name: string;
   /** The mark's type, where the case's name says more (a network's layout). */
@@ -978,6 +978,38 @@ describe("capabilities: right axis", () => {
     expect(() => build({ marks: [profile], facet: facet("group") })).toThrow(
       "line axis: marks along y cannot use the right axis",
     );
+  });
+
+  it.each(valued)("$name draws on a value axis of yAxes in facet panels and its subplot", (c) => {
+    // Declared axes are the guide compiler's.
+    const named = (config: ChartConfig) => {
+      const model = new ChartModel(
+        { locale: "en-US", timeZone: "UTC", ...config },
+        undefined,
+        staticCompilers(),
+      );
+      model.setSize(600, 400, 1);
+      return model.scene(estimateText);
+    };
+    const yAxes = [{ name: "rate", place: { side: "right" as const }, scope: "panel" as const }];
+    const rateOf = (panel: Panel) => panel.axes.find((a) => a.scale === "rate");
+    const faceted = named({
+      marks: [...(c.repeats ? [line(samples, { x: "x", y: "y" })] : []), c.make({ axis: "rate" })],
+      facet: facet("group"),
+      yAxes,
+    });
+    for (const panel of faceted.panels) {
+      expectGeometry(panel, c.kind);
+      expect(rateOf(panel)?.side).toBe("right");
+    }
+    const stacked = named({
+      marks: [c.make({ panel: "a", axis: "rate" }), c.make({ panel: "b" })],
+      panels: subplot,
+      yAxes,
+    });
+    expect(rateOf(stacked.panels[0]!)).toBeDefined();
+    expect(rateOf(stacked.panels[1]!)).toBeUndefined();
+    for (const panel of stacked.panels) expectGeometry(panel, c.kind);
   });
 });
 

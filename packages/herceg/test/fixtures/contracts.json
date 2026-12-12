@@ -1066,8 +1066,8 @@
       "code": "invalid-option",
       "stage": "load",
       "path": "guides[0].scale",
-      "message": "guides[0].scale: expected \"x\", \"y\", \"yRight\", or a position scale of the chart's scales; received \"missing\"",
-      "python": "guides[0].scale: expected \"x\", \"y\", \"y_right\", or a position scale of the chart's scales; received \"missing\""
+      "message": "guides[0].scale: expected \"x\", \"y\", \"yRight\", a value axis of yAxes, or a position scale of the chart's scales; received \"missing\"",
+      "python": "guides[0].scale: expected \"x\", \"y\", \"y_right\", a value axis of y_axes, or a position scale of the chart's scales; received \"missing\""
     },
     {
       "contract": "axis.scale.categories",
@@ -1131,8 +1131,8 @@
       "code": "invalid-option",
       "stage": "load",
       "path": "guides[0].scale",
-      "message": "guides[0].scale: expected \"x\", \"y\", \"yRight\", or a position scale of the chart's scales; received \"k\"",
-      "python": "guides[0].scale: expected \"x\", \"y\", \"y_right\", or a position scale of the chart's scales; received \"k\""
+      "message": "guides[0].scale: expected \"x\", \"y\", \"yRight\", a value axis of yAxes, or a position scale of the chart's scales; received \"k\"",
+      "python": "guides[0].scale: expected \"x\", \"y\", \"y_right\", a value axis of y_axes, or a position scale of the chart's scales; received \"k\""
     },
     {
       "contract": "axis.scale.name",
