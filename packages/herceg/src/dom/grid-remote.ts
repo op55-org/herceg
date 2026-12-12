@@ -35,7 +35,7 @@ const GROUP_INSTRUCTIONS =
 const CSS = `.herceg-grid [data-state] [aria-colindex]{color:var(--hg-muted)}
 .herceg-grid [data-state=failed] [aria-colindex="1"],.herceg-grid [data-state=refused] [aria-colindex="1"]{font-style:italic}
 .herceg-grid .hg-status{position:absolute;left:0;right:0;bottom:0;z-index:3;display:flex;gap:8px;align-items:center;padding:4px 8px;background:var(--hg-surface);border-top:1px solid var(--hg-rule)}
-.herceg-grid .hg-status[hidden]{display:none}
+.herceg-grid .hg-status[hidden],.herceg-grid .hg-status [hidden]{display:none}
 .herceg-grid .hg-status button{font:inherit}`;
 
 /**
@@ -79,12 +79,13 @@ export class LoadingRows implements GridExtras {
   readonly #model: RemoteGridModel | RemotePivotModel;
   readonly #words: LoadingWords;
   readonly #notice: HTMLDivElement;
-  readonly #text: Text;
+  readonly #text: HTMLSpanElement;
   readonly #button: HTMLButtonElement;
-  readonly #note: Text;
-  /** The failure, the message, and the note last announced. */
-  #said: { error: Error | null; message: number; note: string | null } = {
+  readonly #note: HTMLSpanElement;
+  /** The failure and its words, the message, and the note last announced. */
+  #said: { error: Error | null; failure: string; message: number; note: string | null } = {
     error: null,
+    failure: "",
     message: 0,
     note: null,
   };
@@ -105,7 +106,14 @@ export class LoadingRows implements GridExtras {
     const notice = document.createElement("div");
     notice.className = "hg-status";
     notice.hidden = true;
-    this.#text = document.createTextNode("");
+    // The notice's sentences and the grid's own note each in an element a page can style.
+    const span = (name: string) => {
+      const element = document.createElement("span");
+      element.className = name;
+      element.hidden = true;
+      return element;
+    };
+    this.#text = span("hg-status-text");
     const button = document.createElement("button");
     button.type = "button";
     const click = () => {
@@ -135,7 +143,7 @@ export class LoadingRows implements GridExtras {
     };
     button.addEventListener("click", click, { signal: this.#listening.signal });
     this.#button = button;
-    this.#note = document.createTextNode("");
+    this.#note = span("hg-status-note");
     notice.append(this.#text, button, this.#note);
     this.#notice = notice;
   }
@@ -183,17 +191,11 @@ export class LoadingRows implements GridExtras {
     if (status.starting) setAttribute(scroller, "aria-busy", "true");
     else scroller.removeAttribute("aria-busy");
     const note = this.#words.note?.() ?? null;
-    this.#show(status, note, scroller);
+    const failure = this.#failure(status);
+    this.#show(status, failure, note, scroller);
     const said = this.#said;
-    const words = model.messages;
-    if (status.error && status.error !== said.error) {
-      const reason = status.error.message;
-      say(
-        totalsAlone(status)
-          ? (words.totalsCouldNotLoad?.(reason) ?? `Totals could not load: ${reason}`)
-          : (words.rowsCouldNotLoad?.(reason) ?? `Rows could not load: ${reason}`),
-      );
-    }
+    // A failure is announced in the notice's words, again where they change.
+    if (status.error && (status.error !== said.error || failure !== said.failure)) say(failure);
     // A window the source refused on its own is announced in its words alone.
     if (status.refused && !this.#refusals.has(status.refused)) {
       this.#refusals.add(status.refused);
@@ -202,42 +204,46 @@ export class LoadingRows implements GridExtras {
     const message = model.message;
     if (message && message.count !== said.message) say(message.text);
     if (note && note !== said.note) say(note);
-    this.#said = { error: status.error, message: message?.count ?? 0, note };
+    this.#said = { error: status.error, failure, message: message?.count ?? 0, note };
+  }
+
+  /**
+   * What the notice says of a failure, and the grid announces: the rows
+   * changed where they live (an expired snapshot, which a refresh reads
+   * again), the source refused the query, or some rows or the totals
+   * could not load, with the source's sentence; empty without one.
+   */
+  #failure({ error, failed, totals }: RemoteGridStatus): string {
+    if (error === null && failed === 0) return "";
+    const words = this.#model.messages;
+    const reason = error?.message ?? "";
+    const code = (error as { code?: string } | null)?.code;
+    return code === "snapshot-expired"
+      ? (words.rowsChanged ?? "The rows changed where they live.")
+      : final(code)
+        ? (words.queryRefused?.(reason) ?? `The source refused the query: ${reason}`)
+        : failed === 0 && totals === "failed"
+          ? (words.totalsFailed?.(reason) ?? `The totals could not load: ${reason}`)
+          : (words.someRowsFailed?.(reason) ?? `Some rows could not load: ${reason}`);
   }
 
   /**
    * Shows the notice while blocks failed, under the grid's rows rather than
    * over them, with a button to try again (to refresh, past an expired
    * snapshot); none for refusals trying again cannot change. A window the
-   * source refused on its own shows its words alone, before any failure's;
-   * it is asked again as its rows come back into view, not by the button.
-   * A note of the grid's own shows in it too, while the grid has one.
+   * source refused on its own, in the rows the grid renders, shows its
+   * words alone, before any failure's; it is asked again as its rows come
+   * back into view, not by the button. A note of the grid's own shows in
+   * it too, while the grid has one.
    */
-  #show(status: RemoteGridStatus, note: string | null, scroller: HTMLElement) {
-    const { error, failed, refused } = status;
-    const failing = error !== null || failed > 0;
-    this.#notice.hidden = !failing && refused === null && note === null;
-    if (this.#note.data !== (note ?? "")) this.#note.data = note ?? "";
+  #show(status: RemoteGridStatus, failure: string, note: string | null, scroller: HTMLElement) {
+    const { error, refused } = status;
+    this.#notice.hidden = !failure && refused === null && note === null;
+    write(this.#note, note ?? "");
     const code = (error as { code?: string } | null)?.code;
-    const final =
-      code === "invalid-query" || code === "unsupported-query" || code === "schema-changed";
     const words = this.#model.messages;
-    // Each sentence is followed by a space: the button, or another sentence, comes next.
-    const failure = !failing
-      ? ""
-      : code === "snapshot-expired"
-        ? `${words.rowsChanged ?? "The rows changed where they live."} `
-        : final
-          ? (words.queryRefused?.(error!.message) ??
-            `The source refused the query: ${error!.message}`)
-          : `${
-              totalsAlone(status)
-                ? (words.totalsFailed ?? "The totals could not load.")
-                : (words.someRowsFailed ?? "Some rows could not load.")
-            } `;
-    const text = refused ? `${refused.message}${failure && ` ${failure}`}` : failure;
-    if (this.#text.data !== text) this.#text.data = text;
-    this.#button.hidden = !failing || final;
+    write(this.#text, [refused?.message, failure].filter(Boolean).join(" "));
+    this.#button.hidden = !failure || final(code);
     const label =
       code === "snapshot-expired" ? (words.refresh ?? "Refresh") : (words.tryAgain ?? "Try again");
     if (this.#button.textContent !== label) this.#button.textContent = label;
@@ -257,9 +263,15 @@ export class LoadingRows implements GridExtras {
   }
 }
 
-/** Whether the totals failed to load, and no rows. */
-function totalsAlone({ failed, totals }: RemoteGridStatus): boolean {
-  return failed === 0 && totals === "failed";
+/** Whether a failure is the source refusing the query: trying again cannot change it. */
+function final(code: string | undefined): boolean {
+  return code === "invalid-query" || code === "unsupported-query" || code === "schema-changed";
+}
+
+/** Writes an element's text where it changed, hidden while it has none. */
+function write(element: HTMLElement, text: string) {
+  if (element.textContent !== text) element.textContent = text;
+  element.hidden = !text;
 }
 
 /**

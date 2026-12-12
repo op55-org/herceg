@@ -203,7 +203,7 @@ interface Cell extends HostedCell {
   readonly text: Text;
   readonly sort: Text | undefined;
   /** The expand toggle and checkbox of a group's first cell, made when first needed. */
-  controls: { element: HTMLSpanElement; check: HTMLSpanElement } | null;
+  controls: { element: HTMLSpanElement; check: HTMLSpanElement | null } | null;
   /** The body row it belongs to; null in the header. */
   readonly row: Row | null;
   /** The id of the column it shows, which it keeps when columns move. */
@@ -1041,8 +1041,14 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
         else row.element.setAttribute("aria-selected", String(selected === "all"));
         row.element.dataset.selection = selected;
       }
-      // A row partly selected through lineage (data-selection "some") says how much.
-      const note = model.selectionNote?.(index);
+      // A row partly selected through lineage (data-selection "some") says
+      // how much, and a group's header without a checkbox how many of its rows.
+      const note =
+        model.selectionNote?.(index) ??
+        (header && !model.groupCheckboxes
+          ? (model.messages.groupSelection?.(selected) ??
+            `${selected[0]!.toUpperCase()}${selected.slice(1)} of its rows selected`)
+          : undefined);
       if (row.note !== note) {
         row.note = note;
         if (note) row.element.setAttribute("aria-description", note);
@@ -1206,7 +1212,8 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
    */
   #decorate(cell: Cell, wanted: boolean, selected: SelectionState, toggles: boolean): boolean {
     const shown = cell.controls?.element.parentNode === cell.element;
-    if (wanted) {
+    const checks = this.model.groupCheckboxes;
+    if (wanted && (toggles || checks)) {
       let controls = cell.controls;
       if (!controls) {
         const document = this.root.ownerDocument;
@@ -1215,20 +1222,25 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
         const toggle = document.createElement("span");
         toggle.className = "hg-toggle";
         toggle.setAttribute("aria-hidden", "true");
-        const check = document.createElement("span");
-        check.className = "hg-check";
-        check.setAttribute("role", "checkbox");
         if (toggles) element.append(toggle);
-        element.append(check);
+        let check: HTMLSpanElement | null = null;
+        if (checks) {
+          check = document.createElement("span");
+          check.className = "hg-check";
+          check.setAttribute("role", "checkbox");
+          element.append(check);
+        }
         controls = { element, check };
         cell.controls = controls;
       }
-      setAttribute(
-        controls.check,
-        "aria-checked",
-        selected === "all" ? "true" : selected === "some" ? "mixed" : "false",
-      );
-      setAttribute(controls.check, "aria-label", this.model.messages.select ?? "Select");
+      if (controls.check) {
+        setAttribute(
+          controls.check,
+          "aria-checked",
+          selected === "all" ? "true" : selected === "some" ? "mixed" : "false",
+        );
+        setAttribute(controls.check, "aria-label", this.model.messages.select ?? "Select");
+      }
       if (!shown) cell.element.insertBefore(controls.element, cell.text);
     } else if (shown) {
       cell.controls!.element.remove();

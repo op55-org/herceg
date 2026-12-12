@@ -37,25 +37,25 @@ export function placeholderText(
 /**
  * Refused blocks (`Refusable`) whose rows the grid renders again after
  * they left (`rendered(index)` says which it renders) are dropped, so the
- * plan asks for them again; the others not rendered are marked away. A
- * refusal is not asked again while it stays in view: a source refuses a
- * window by how far it lies from what it has read, and serves it once the
- * rows before it are read. Whether any was dropped.
+ * plan asks for them again; the others not rendered are marked away, and
+ * no longer the grid's refusal (`status.refused`). A refusal is not asked
+ * again while it stays in view: a source refuses a window by how far it
+ * lies from what it has read, and serves it once the rows before it are
+ * read. Whether any was dropped or went away.
  */
 export function refusedReturning<B extends { state: string; refusal: unknown; away: boolean }>(
   blocks: Map<number, B>,
   rendered: (index: number) => boolean,
 ): boolean {
-  let dropped = false;
+  let changed = false;
   for (const [index, block] of blocks) {
-    if (block.state !== "refused") continue;
-    if (!rendered(index)) block.away = true;
-    else if (block.away) {
-      blocks.delete(index);
-      dropped = true;
-    }
+    // Rendered and not away, or away and not rendered: as it was.
+    if (block.state !== "refused" || rendered(index) !== block.away) continue;
+    if (block.away) blocks.delete(index);
+    else block.away = true;
+    changed = true;
   }
-  return dropped;
+  return changed;
 }
 
 /** How a remote grid loads blocks, as its options give it. */

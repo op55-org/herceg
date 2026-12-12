@@ -742,7 +742,7 @@ describe("remote grids, at the edges", () => {
         { by: ["host"], aggregate: [] },
       ],
       [
-        "repeats a group",
+        'has two groups of "host" keyed "web", at rows 0 and 1',
         (w) =>
           w.kind === "groups"
             ? { ...w, columns: { host: { codes: new Int32Array(w.length), dictionary: ["web"] } } }
@@ -931,14 +931,19 @@ describe("remote grids, third review", () => {
         ({ request }) => request.parent.length === 0 && request.offset === 50,
       );
     while (ahead() < 0) await moving.answer();
+    // A sibling keyed as one loaded already is refused, naming the field and both places.
     await moving.answer(ahead(), (w) => {
       if (w.kind !== "groups") return w;
       const id = (w.columns.id as Float64Array).slice();
       id[10] = 3;
       return { ...w, columns: { id } };
     });
-    expect(n.row(60)).toMatchObject({ kind: "group", key: [3], expanded: true });
-    expect(n.row(3)).toMatchObject({ kind: "group", key: [3], expanded: false });
+    expect(n.status.error).toMatchObject({
+      code: "invalid-response",
+      message: 'The answer has two groups of "id" keyed 3, at rows 3 and 60',
+    });
+    expect(n.row(60)).toMatchObject({ kind: "placeholder", state: "failed" });
+    expect(n.row(3)).toMatchObject({ kind: "group", key: [3], expanded: true });
     n.setExpanded([3], false);
     expect(n.rowCount).toBe(1000);
   });

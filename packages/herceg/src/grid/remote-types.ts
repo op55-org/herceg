@@ -41,7 +41,13 @@ export interface List {
   /** Whether it holds rows (not groups). */
   readonly leaf: boolean;
   /** The group whose rows or groups these are: its list and place there. */
-  readonly holder: { readonly list: List; readonly ordinal: number } | null;
+  holder: { readonly list: List; readonly ordinal: number } | null;
+  /**
+   * Whether its place and length are held from the snapshot before a
+   * refresh, until a window of its parent shows its group: it asks for no
+   * rows meanwhile.
+   */
+  held: boolean;
   attached: boolean;
   total: number | null;
   /** How far it has been read while its total is not known: the end of its furthest answer holding rows. */

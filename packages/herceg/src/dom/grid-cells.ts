@@ -37,6 +37,13 @@ export interface GridCellContext<S extends Schema = Schema> extends GridCellRead
   readonly signal: AbortSignal;
   /** A field of the row among those the renderer names in `fields`, raw; until `signal` aborts. */
   read<F extends FieldName<S>>(field: F): ReadValue<S[F]>;
+  /**
+   * The exact digits a remote source sent beside the double of a field
+   * the renderer names (see `RemoteGridModel.rowDigits`): undefined where
+   * it sent none (always, in local grids), null where the value is
+   * missing; until `signal` aborts.
+   */
+  readDigits(field: FieldName<S>): string | null | undefined;
 }
 
 /** What one cell element draws for a custom renderer, while the element shows its column. */
@@ -164,7 +171,11 @@ interface Custom {
 
 /** What a context's `read` reads: the row's values, bound to the row; null once its update is superseded. */
 interface Reader {
-  values: ((field: string) => number | string | null) | null;
+  /** The row's values, and a remote row's digits; null once the update is superseded. */
+  row: {
+    values: (field: string) => number | string | null;
+    digits: ((field: string) => string | null | undefined) | undefined;
+  } | null;
 }
 
 /** A grid's cell element, as the host reads it. */
@@ -564,7 +575,7 @@ export class CellHost {
       ack: { drawn: null },
       failed: false,
       controller: null,
-      reader: { values: null },
+      reader: { row: null },
       drawn: null,
     };
     if ("framework" in renderer) {
@@ -644,7 +655,7 @@ export class CellHost {
     else setLabel(cell.element, read.text);
     // The update before is superseded: its reads stop, its acknowledgement
     // is stale, and what they held goes.
-    held.reader.values = null;
+    held.reader.row = null;
     held.handed++;
     held.controller?.abort(SUPERSEDED);
     // Its abort changed the model (or destroyed the grid): the next draw updates the cell.
@@ -655,7 +666,12 @@ export class CellHost {
     const controller = new AbortController();
     const fields = held.renderer.fields ?? [];
     // Reads are of this row, wherever it goes before the next update.
-    const reader: Reader = { values: fields.length > 0 ? model.rowValues(rowIndex) : null };
+    const reader: Reader = {
+      row:
+        fields.length > 0
+          ? { values: model.rowValues(rowIndex), digits: model.rowDigits?.(rowIndex) }
+          : null,
+    };
     held.controller = controller;
     held.reader = reader;
     const context: GridCellContext = {
@@ -665,7 +681,8 @@ export class CellHost {
       column: layoutOf(column),
       selected,
       signal: controller.signal,
-      read: reading(reader, `${this.#surface} cells.${column.id}`, fields),
+      read: reading(reader, `${this.#surface} cells.${column.id}`, fields, false),
+      readDigits: reading(reader, `${this.#surface} cells.${column.id}`, fields, true),
     };
     if (framework) {
       this.#hand(framework, held, context);
@@ -701,7 +718,7 @@ export class CellHost {
 
   #destroy(held: Custom) {
     // Reads and acknowledgements stop before abort listeners run.
-    held.reader.values = null;
+    held.reader.row = null;
     held.ack.drawn = null;
     held.controller?.abort(SUPERSEDED);
     held.controller = null;
@@ -721,19 +738,25 @@ export class CellHost {
  * row's values (`at` names the renderer in messages). Made apart from the
  * update, so a context a renderer keeps holds nothing of the grid's.
  */
-function reading(reader: Reader, at: string, fields: readonly string[]): GridCellContext["read"] {
-  return (field) => {
+function reading(
+  reader: Reader,
+  at: string,
+  fields: readonly string[],
+  digits: boolean,
+): GridCellContext["read"] & GridCellContext["readDigits"] {
+  return ((field: string) => {
+    const call = `${digits ? "readDigits" : "read"}(${JSON.stringify(field)})`;
     if (!fields.includes(field))
       throw new Error(
-        `${at}: read(${JSON.stringify(field)}) reads a field the renderer does not name; give fields: [${[...fields, field].map((one) => JSON.stringify(one)).join(", ")}]`,
+        `${at}: ${call} reads a field the renderer does not name; give fields: [${[...fields, field].map((one) => JSON.stringify(one)).join(", ")}]`,
       );
-    const values = reader.values;
-    if (!values)
+    const row = reader.row;
+    if (!row)
       throw new Error(
-        `${at}: read(${JSON.stringify(field)}) after its update was superseded; check cell.signal before reading`,
+        `${at}: ${call} after its update was superseded; check cell.signal before reading`,
       );
-    return values(field) as never;
-  };
+    return digits ? row.digits?.(field) : row.values(field);
+  }) as never;
 }
 
 /** A framework cell's `drawn`: reaches the view through `ack` while the view lives. */

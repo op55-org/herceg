@@ -774,11 +774,13 @@ error naming them. `fields` and `read` take only names the model has, and
   once (in Vue, once a commit still pending is done), and its cells
   commit in the grid's next frame.
 - **Reading the row.** Read fields in the render function, slot, or
-  snippet (`cell.read("service")`), which runs again with each update. An
+  snippet (`cell.read("service")`, and a remote source's
+  [exact digits](grids.md#exact-digits) with `cell.readDigits`), which runs
+  again with each update. An
   update is superseded (`cell.signal`) by the next, or by a draw called
   from code, which hands the next over in the grid's next frame. After
-  that, a React cell's `read` throws, and React leaves the cell as it is
-  meanwhile; a Vue or Svelte cell's `read` gives the values of `fields` as
+  that, a React cell's reads throw, and React leaves the cell as it is
+  meanwhile; a Vue or Svelte cell's reads give the values of `fields` as
   it last read them (or as they were when it was handed over), so content
   that renders again on its own (state of its own or of the page changed)
   draws the row it shows and keeps its state.

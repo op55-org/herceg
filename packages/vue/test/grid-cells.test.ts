@@ -322,12 +322,13 @@ describe("<Grid> cells", () => {
     const suffix = shallowRef("");
     const { grid } = mount(
       `<Grid ref="grid" :model="model" aria-label="Services" style="height: 300px" :cells="{ service: { fields: ['owner'] } }">
-        <template #cell-service="{ cell }"><i>{{ cell.read("owner") }}{{ suffix }}</i></template>
+        <template #cell-service="{ cell }"><i>{{ cell.read("owner") }}{{ cell.readDigits("owner") ?? "" }}{{ suffix }}</i></template>
       </Grid>`,
       () => ({ model, suffix }),
     );
     await frames();
-    // The value changes; the slot renders again before the grid's next frame.
+    // The value changes; the slot renders again before the grid's next
+    // frame. Digits are kept as values are (a local grid's are none).
     data.set("owner", 0, "new");
     suffix.value = "!";
     await nextTick();

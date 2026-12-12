@@ -339,7 +339,7 @@ export function pivotCell(
 function result(column: AggregateColumns, value: number, digits?: string | null): PivotCell {
   const { kind, write } = column;
   return missingValue(kind, value)
-    ? { state: "missing", value: null, kind, text: write(null) }
+    ? { state: "missing", value: null, kind, text: write(null), digits }
     : {
         state: "value",
         value,

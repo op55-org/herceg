@@ -89,7 +89,7 @@
 {#snippet toggle(cell: import("herceg/grid").GridCellContext)}<Toggle text={cell.text} />{/snippet}
 {#snippet input(cell: import("herceg/grid").GridCellContext)}<input aria-label="Service" value={cell.text} />{/snippet}
 {#snippet throws(cell: import("herceg/grid").GridCellContext)}<i>{cell.rowIndex === 2 ? fail("no svc2") : cell.text}</i>{/snippet}
-{#snippet read(cell: import("herceg/grid").GridCellContext)}<i>{reads.map((one) => cell.read(one as never)).join(" ")}{suffix}</i>{/snippet}
+{#snippet read(cell: import("herceg/grid").GridCellContext)}<i>{reads.map((one) => `${cell.read(one as never)}${cell.readDigits(one as never) ?? ""}`).join(" ")}{suffix}</i>{/snippet}
 {#snippet kept(cell: import("herceg/grid").GridCellContext)}<Counter name={reads.map((one) => cell.read(one as never)).join(" ") + suffix} mounted={counted} />{/snippet}
 {#snippet probe(cell: import("herceg/grid").GridCellContext)}<Probe {cell} {hooks} />{/snippet}
 {#snippet failing(cell: import("herceg/grid").GridCellContext)}<button type="button" onclick={() => fail("clicked")}>{cell.text}</button>{/snippet}

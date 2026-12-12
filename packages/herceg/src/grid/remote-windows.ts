@@ -7,10 +7,11 @@
 import type { Fields } from "../data/expression.ts";
 import type { GroupKey } from "../data/groups.ts";
 import { missingValue } from "../fields/display.ts";
+import { columnDisplay } from "../fields/grid.ts";
 import { numberFormatter } from "../format/format.ts";
 import type { GridCellRead, TotalsSource } from "./base.ts";
-import type { FormatSettings, PlacedColumn } from "./columns.ts";
-import { aggregateDigits, cellDigits } from "./digits.ts";
+import type { ColumnContent, FormatSettings, PlacedColumn } from "./columns.ts";
+import { aggregateDigits, cellDigits, type DigitsWriter, digitsWriter } from "./digits.ts";
 import { groupLevels } from "./group-keys.ts";
 import { keyWriter } from "./group-labels.ts";
 import { remoteAggregateWriter } from "./named-aggregates.ts";
@@ -110,13 +111,26 @@ export function groupTexts(
     ),
   );
   const count = numberFormatter({ maximumFractionDigits: 0 }, settings.locale);
+  // A key's digits, where the window gives them, are written as its
+  // column writes its values, else as the field's display does.
+  const exact = levels.map((level) => {
+    let write: DigitsWriter | undefined;
+    const column = layout.find((one) => one.field === level.field)?.content;
+    return () => (write ??= keyDigits(level.field, settings, column));
+  });
   const value = (
     data: RowsWindow,
     row: number,
     parent: GroupKey,
     k: number,
     format = formats[k]!,
-  ) => format(k < parent.length ? parent[k]! : valueAt(data, by[parent.length]!, row));
+    digits = exact[k]!,
+  ) => {
+    const given = data.digits?.[by[k]!]?.[row];
+    return given == null
+      ? format(k < parent.length ? parent[k]! : valueAt(data, by[parent.length]!, row))
+      : digits()(given, (data.columns[by[k]!] as Float64Array)[row]!);
+  };
   return columns.map((column): ((data: RowsWindow, row: number, parent: GroupKey) => string) => {
     if (column.id === layout[0]?.id)
       return (data, row, parent) =>
@@ -128,8 +142,10 @@ export function groupTexts(
       level?.kind === "values"
         ? column.content.key
         : level && keyWriter(level, fields[level.field]!, settings, column.content);
+    const digits = () => cellDigits(column.content, settings);
     if (k >= 0)
-      return (data, row, parent) => (k <= parent.length ? value(data, row, parent, k, own) : "");
+      return (data, row, parent) =>
+        k <= parent.length ? value(data, row, parent, k, own, digits) : "";
     const aggregate = group.aggregate.find((one) => aggregateAs(one) === column.content.aggregate);
     if (!aggregate) return () => "";
     const format = remoteAggregateWriter(column, aggregate, schema, settings);
@@ -143,6 +159,24 @@ export function groupTexts(
       return exact(digits, value);
     };
   });
+}
+
+/**
+ * What writes the digits of a number field's group keys: as `column` (the
+ * one showing the field) writes its values, else as the field's display
+ * does, else as numbers are written by default.
+ */
+function keyDigits(
+  field: string,
+  settings: FormatSettings,
+  column: ColumnContent | undefined,
+): DigitsWriter {
+  if (column) return cellDigits(column, settings);
+  if (!settings.fields) return digitsWriter(undefined, settings.locale);
+  return cellDigits(
+    columnDisplay(settings.fields, { field }, "number", settings.source, settings),
+    settings,
+  );
 }
 
 /**
@@ -189,6 +223,7 @@ export function groupCell(
     return {
       value: k < depth ? parent[k]! : valueAt(data, by[depth]!, row),
       kind: (schema.fields as Record<string, string>)[by[k]!] as "number" | "time" | "category",
+      digits: data.digits?.[by[k]!]?.[row],
     };
   const name = column.content.aggregate;
   const kind = name !== undefined && fields.has(name) ? fields.kind(name) : null;

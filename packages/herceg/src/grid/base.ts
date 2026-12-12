@@ -154,6 +154,12 @@ export interface GridCellRead {
   readonly state: GridCellState;
   /** The raw value: a number, a time's epoch milliseconds, or a label; null when missing or several; undefined where the cell has none. */
   readonly value: number | string | null | undefined;
+  /**
+   * The value's exact digits, where a remote source sent them beside its
+   * double (`ColumnDigits`): null where the value is missing; undefined
+   * where it sent none, and in local grids.
+   */
+  readonly digits?: string | null | undefined;
   /** The value's kind: its column's, or on group rows its aggregate's (a count in a time column is a number); null without a value. */
   readonly kind: "number" | "time" | "category" | null;
   /** The text the grid writes, as `textAt` gives it. */
@@ -232,9 +238,7 @@ export interface TotalsSource {
    */
   writer(column: PlacedColumn): TotalWriter | null;
   /** Column `column`'s total, where it shows one: its value and kind (and a remote source's digits), or why it has none. */
-  read(column: PlacedColumn): Pick<GridCellRead, "state" | "value" | "kind"> & {
-    readonly digits?: string | null | undefined;
-  };
+  read(column: PlacedColumn): Pick<GridCellRead, "state" | "value" | "kind" | "digits">;
   look(column: PlacedColumn): CellLook | undefined;
 }
 
@@ -337,6 +341,13 @@ export interface GridSelectionOptions {
    * only its row; Ctrl or Cmd toggles a row, Shift selects a range.
    */
   click?: "toggle" | "only";
+  /**
+   * Whether a group's header shows a checkbox, which selects its rows;
+   * true by default. Without it, a click or Space on the header still
+   * selects them, and its accessible description says how many of its rows
+   * are selected (`messages.groupSelection`).
+   */
+  groupCheckboxes?: boolean;
 }
 
 /** A cell: its row's index in the view (-1 for the header row) and its column. */
@@ -587,6 +598,8 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
   #reporting = false;
   /** What a plain click on the one row selected does (`selection.click`). */
   readonly #clicks: "toggle" | "only";
+  /** Whether groups' headers show checkboxes (`selection.groupCheckboxes`). */
+  readonly groupCheckboxes: boolean;
   /**
    * What sparklines call as their data changes: tells listeners, and says
    * whether the model is still kept. Holds it weakly, as its view's
@@ -613,12 +626,17 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
     this.locale = options.locale;
     if (!(Number.isFinite(this.rowHeight) && this.rowHeight > 0))
       throw new RangeError(`A grid's rowHeight must be positive, not ${this.rowHeight}`);
-    const click = options.selection?.click ?? "only";
-    if (click !== "toggle" && click !== "only")
-      throw new TypeError(
-        `grid selection.click: expected "toggle" or "only"; received ${JSON.stringify(click)}`,
-      );
-    this.#clicks = click;
+    // Options of the selection taking one of two values.
+    const either = <T>(name: "click" | "groupCheckboxes", a: T, b: T): T => {
+      const value = options.selection?.[name] ?? a;
+      if (value !== a && value !== b)
+        throw new TypeError(
+          `grid selection.${name}: expected ${JSON.stringify(a)} or ${JSON.stringify(b)}; received ${JSON.stringify(value)}`,
+        );
+      return value as T;
+    };
+    this.#clicks = either("click", "only", "toggle");
+    this.groupCheckboxes = either("groupCheckboxes", true, false);
     const timeZone = options.timeZone ?? "local";
     // Refused as the grid is made, whichever formats would read the zone later.
     try {
@@ -921,6 +939,9 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
    * not have, and once a local table no longer holds the record.
    */
   abstract rowValues(rowIndex: number): (field: string) => number | string | null;
+
+  /** A remote grid's reader of the exact digits its source sent (see `RemoteGridModel.rowDigits`). */
+  rowDigits?(rowIndex: number): (field: string) => string | null | undefined;
 
   /**
    * Fields `asker` (a DOM grid of the model) reads besides those the
@@ -1439,6 +1460,16 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
     this.#placeColumns();
     const moved = anchor && this.#layout.find(({ id }) => id === anchor.id);
     this.#left = this.#clampLeft(moved ? moved.x - anchor.x + left : left);
+  }
+
+  /**
+   * Keeps the row `ref` names at the top from the next catch-up, in place
+   * of the row there, or `offset` pixels into it where none is kept (the
+   * view went to the first row): a remote model that found where the
+   * record at the top before a refresh went in the new snapshot.
+   */
+  protected keepAtTop(ref: GridRef, offset: number): void {
+    this.#anchor = { ref, offset: this.#anchor?.offset ?? offset };
   }
 
   /** The row index of the range anchor, or null when there is none or it left. */

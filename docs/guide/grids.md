@@ -114,6 +114,12 @@ a grid's container gets 320 pixels. Grids take the charts'
   the row that is all the selection (or a group's header whose rows are)
   clears it, as dashboards' tables do; otherwise a plain click selects
   only its row.
+- **Groups' checkboxes.** A group's header has a checkbox selecting its
+  rows. With `selection: { groupCheckboxes: false }` it has none: a click
+  on the header still selects the group's rows, and the header's
+  accessible description says how many are selected ("All of its rows
+  selected", "Some of its rows selected", or "None of its rows selected";
+  `messages.groupSelection`).
 
 With `sortMode: "manual"` on a local, grouped, pivot, or remote model,
 header clicks and Enter or Space emit `sortRequest` once instead. The
@@ -545,10 +551,11 @@ createGrid(element, {
 - **The cell** (`GridCellContext`) is the model's read of it (`state`,
   `value`, `text`, `look`, `link`, `bar`, `sparkline`), its `row`, `rowIndex`,
   `column`, and `selected`, and `read(field)` of the fields the renderer
-  names. Rows are the same row when their refs' `scope` and `id` agree. A
-  `signal` aborts when the next update supersedes this one and on
-  destroy: asynchronous work checks it before drawing, and `read` refuses
-  after it.
+  names, and `readDigits(field)` of their [exact digits](#exact-digits)
+  where a remote source sends them. Rows are the same row when their
+  refs' `scope` and `id` agree. A `signal` aborts when the next update
+  supersedes this one and on destroy: asynchronous work checks it before
+  drawing, and `read` and `readDigits` refuse after it.
 - **Keys.** `interaction` is `"text"` by default: what the renderer draws
   is presentation (its host is `inert`: hidden from screen readers, never
   focused, and its presses the cell's), and the cell's text names the
@@ -1039,11 +1046,40 @@ const source: GridSource = {
 | `herceg/grid/memory` | `memorySource(table, { key: "id", latency: 20 })`: a source over a Herceg table that answers as a server would, pivots and [named aggregates](#named-aggregates) included, for tests, trials, and workers. |
 | `herceg/grid/conformance` | Fixtures a server must answer alike (missing values, string order, times and calendar buckets, group sorts and bins, pagination within a snapshot, totals, pivots), and `checkGridSource(driver)` to run them. |
 
-**Loading.** Rows not loaded are placeholders ("Loading…", `aria-busy`).
-Failures are announced, with a notice offering to retry (`model.retry()`;
-`model.refresh()` reads the query again); a window the source
-[refuses on its own](#windows-a-source-refuses) reads "Not loaded". `model.status` says what is
-loading, what failed, and what is cached.
+**Loading.** Rows not loaded are placeholders ("Loading…", `aria-busy`);
+a window the source [refuses on its own](#windows-a-source-refuses) reads
+"Not loaded". `model.status` says what is loading, what failed, and what
+is cached.
+
+**Failures** show in a notice under the rows, in one sentence the grid
+also announces, the source's message after the colon:
+
+| Failure | Sentence | `messages` |
+| --- | --- | --- |
+| Rows (some or all) | "Some rows could not load: …" | `someRowsFailed(reason)` |
+| The totals, and no rows | "The totals could not load: …" | `totalsFailed(reason)` |
+| An expired snapshot | "The rows changed where they live." | `rowsChanged` |
+| The query refused (`"invalid-query"`, `"unsupported-query"`, `"schema-changed"`) | "The source refused the query: …" | `queryRefused(reason)` |
+
+Its button tries again (`model.retry()`), or past an expired snapshot
+refreshes; a refused query has none. `status.error` is the failure the
+notice says: the rows' while rows show failed. The notice (`.hg-status`)
+holds its sentences in a `.hg-status-text` element, then the button, then
+the grid's own note (a pivot's keys left out) in `.hg-status-note`, each
+hidden while empty, for a page to style.
+
+**Refresh.** `model.refresh()` reads the query again from a new snapshot,
+and the view stays where it is. Until the new snapshot's windows come, the
+list is as long as it was, and each expanded group (and each expanded in
+it) keeps its place and length: its rows are asked for once a window of
+its parent places it, where the view is. The row at the top stays at the
+top: its record, by key, where the source's `locate` says it went, or a
+window read for the view holds it; a group, by its key, where a window of
+its list holds it; else the row now at its place. Scrolling to another
+row, focusing a cell, or opening or closing a group before then leaves
+the view where it is; another refresh first keeps the same row. A group
+the new snapshot no longer has shows no rows, and the list shrinks by
+them; it stays asked open, and opens again where a later snapshot has it.
 
 | Model option | Default | Means |
 | --- | --- | --- |
@@ -1225,13 +1261,19 @@ says so:
   matches expanded groups, the focus, and a pivot row's selection by the
   key as written. A key written otherwise in a new snapshot is another
   group, collapsed and not selected.
-- The conformance fixtures check what the source declares. Under its own
-  order, it must be total and consistent between windows, descending the
-  reverse of ascending (ties by key both ways), missing last both ways.
-  Under its own equality, `==` on a group's key finds exactly that
-  group's rows, and no window holds two keys it finds equal. Without
-  infinities, values that are not finite read as missing. Steps that take
-  another declaration for granted count as not applying.
+- The conformance fixtures check what the source declares, from reads a
+  grid makes: rows sorted by a labels field, its groups with their counts,
+  and a group's rows. Order must be total and consistent between windows,
+  descending the reverse of ascending (ties by key both ways), missing
+  last both ways; under the default, UTF-16 order. The groups are the runs
+  of labels the source finds equal, in order, as many rows each, paged
+  as the whole, each holding its run's rows (the missing group, last, the
+  rows without a label). Under the default equality, a run is one label,
+  its group's key; under its own, a group's key may be spelled its own
+  way. A read the check needs and the source
+  refuses fails the step, naming the read. Without infinities, values that
+  are not finite read as missing. Steps that take another declaration for
+  granted count as not applying.
 
 ### Exact digits
 
@@ -1256,8 +1298,9 @@ a sum the source totals as `"18014398509481989"` reads
 
 - **Where.** `digits` (`ColumnDigits`) maps a number column's field (or an
   aggregate's `as`) to one string per value. Rows windows take it for
-  their fields, groups windows for their aggregates (not their grouping
-  fields), and totals answers for their totals. A
+  their fields, groups windows for their aggregates and the number fields
+  they group by (not bins, keyed by their starts), and totals answers for
+  their totals. A
   [pivot window](#remote-pivots) gives `cellDigits` and `rowTotalsDigits`
   on each row, a vector (or null) per cell as `cells` holds them, and
   `columnTotalsDigits` and `grandTotalDigits` beside its totals
@@ -1272,8 +1315,8 @@ a sum the source totals as `"18014398509481989"` reads
   answer breaking a rule is malformed (`"invalid-response"`), its message
   naming the column and row. No plain decimal is an infinity, so a column
   holding one gives no digits.
-- **Writing.** Cells, groups' aggregates, the totals row, and each place
-  of a pivot write the digits through the column's format exactly
+- **Writing.** Cells, group rows' keys and aggregates, the totals row, and
+  each place of a pivot write the digits through the column's format exactly
   (`Intl.NumberFormat` takes them as a decimal): Intl options, number
   patterns (`{ number: ",.2f" }`), and, without a format, the default (two
   decimals; three significant digits below 1). The forms that write a
@@ -1285,6 +1328,21 @@ a sum the source totals as `"18014398509481989"` reads
   itself (a selection's condition on the rows loaded) it compares the
   doubles. Copy writes the digits as cells do, and exports write them
   formatted as cells do or, with `values: "raw"`, as given.
+- **Reading.** `model.rowDigits(row)(field)` gives a loaded row's (or a
+  group header's) digits beside `rowValues`: the string, null where the
+  value is missing, undefined where the source sent none. `cellAt` gives
+  them as `digits`, a custom cell's context as `cell.readDigits(field)`,
+  and a pivot's cells as `digits` too: a page acting on a row (a link, a
+  filter by its id) takes the exact value from them.
+- **Group keys** stay doubles: the grid opens, matches, and selects groups
+  by them, and parent paths and conditions carry them. The header (and a
+  column of the field) writes the key's digits. Two groups of one parent
+  whose digits differ but share a double are refused
+  (`"invalid-response"`, naming the field and both digits), in one window
+  or across windows, as any two groups keyed alike are; a pivot's rows or
+  keys across keyed alike are refused naming their fields. **Identifiers
+  past 2^53 belong in a category field**: labels are exact in keys, paths,
+  selections, and conditions.
 - **Local grids** hold doubles. A local column whose values need more
   digits than a double holds writes them through its field display's
   value mappings, or holds them as a category field.
@@ -1334,7 +1392,9 @@ throw new GridSourceError("window-refused", "Scroll down to rows past 2,000 to r
 - The window's rows read "Not loaded"; the rest of the list reads and
   scrolls on. The notice shows the source's sentence alone, without "Try
   again", and the grid announces it. `model.status.refused` holds the
-  latest refusal.
+  latest refusal among the rows the grid renders (in view, or the ten
+  mounted on each side), and is null once none is: back among rows read,
+  the notice goes.
 - The grid does not ask again while the window's rows are rendered (in
   view, or among the ten rows mounted on each side). It asks again once
   they come back after leaving, and for a new query or `refresh()`;
@@ -1691,7 +1751,7 @@ const german: GridMessages = {
   notLoaded: "Nicht geladen",
   tryAgain: "Erneut versuchen",
   refresh: "Aktualisieren",
-  rowsCouldNotLoad: (reason) => `Zeilen konnten nicht geladen werden: ${reason}`,
+  someRowsFailed: (reason) => `Einige Zeilen konnten nicht geladen werden: ${reason}`,
   estimate: ({ count, of }) => `Etwa ${number.format(count)} ${of === "rows" ? "Zeilen" : "Gruppen"}`,
   selected: (count) =>
     count === null ? "Passende Zeilen ausgewählt" : count === 1 ? "1 Zeile ausgewählt" : `${number.format(count)} Zeilen ausgewählt`,
@@ -1706,11 +1766,11 @@ model.update({ messages: { ...german, total: "Gesamt" } }); // replaces them who
 
 - **Templates** are functions of their parts, numbers as numbers, so a
   translation orders them and chooses its plurals: `copiedRows(count)`,
-  `columnPlace({ column, index, count })`,
+  `columnPlace({ column, index, count })`, `someRowsFailed(reason)`,
   `showingKeys({ shown, count, unit })`, `instructions({ kind, grouped,
   copy })`.
 - **What they cover**: every grid (`instructions`, `total`, `missing`,
-  `several`, `select`, `groupExpanded`, `groupCollapsed`, `sorted`,
+  `several`, `select`, `groupSelection`, `groupExpanded`, `groupCollapsed`, `sorted`,
   `selected`); the column menu and what changing columns announces
   (`columnMenu`, `moveLeft` to `hideColumn`, `columns`, `shortcut`,
   `tooNarrowToPin`, `columnPinned`, `columnShown`, `columnPlace`,
@@ -1723,9 +1783,9 @@ model.update({ messages: { ...german, total: "Gesamt" } }); // replaces them who
   `totalsLabel`, still name what they name; `missing`, `several`, and
   `total` are the grid's words where those give none. A source's
   sentences are shown as the source writes them: a refused window's
-  alone, others inside `queryRefused`, `rowsCouldNotLoad`, and
-  `totalsCouldNotLoad`. Errors thrown for a program's mistakes stay
-  English.
+  alone, others inside `someRowsFailed`, `totalsFailed`, and
+  `queryRefused`, each the notice's sentence and the announcement alike.
+  Errors thrown for a program's mistakes stay English.
 
 ## In React, Vue, and Svelte
 

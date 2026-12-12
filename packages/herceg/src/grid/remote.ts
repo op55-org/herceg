@@ -109,10 +109,12 @@ import {
   findGroup,
   groupFields,
   groupValue,
+  hold,
   indexOf,
   isPrefix,
   keyOf,
   locate,
+  place,
   recount,
   refOf,
   start,
@@ -155,7 +157,9 @@ import {
   type LocateResult,
   type RowsRequest,
   type RowsWindow,
+  sameKeys,
   type TotalsRequest,
+  valueAt,
   type WindowRows,
   windowFields,
 } from "./source.ts";
@@ -243,6 +247,11 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
   #rendered = new Set<string>();
   /** A jump waiting for scrolling to settle. */
   readonly #settling: Settling;
+  /**
+   * The record or group at the top before a refresh, kept there once the
+   * source locates it or a window of the new snapshot shows where it is.
+   */
+  #kept: Kept | null = null;
   /** A record the focus goes back to once the source locates it in a new query. */
   #restore: {
     key: RowKey;
@@ -375,9 +384,15 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     this.#replace(this.#validate(query));
   }
 
-  /** Reads the query again from a new snapshot, for data that changed where it lives. */
+  /**
+   * Reads the query again from a new snapshot, for data that changed where
+   * it lives. The rows stay as long as they were, expanded groups too,
+   * until windows of the new snapshot say otherwise, and the row at the top
+   * stays there: the same record where the new snapshot has it near its
+   * place, else the row now at its place.
+   */
   refresh(): void {
-    this.#replace(this.#revision.query);
+    this.#replace(this.#revision.query, true);
   }
 
   /** Asks again for the blocks that failed; after a snapshot expired, refreshes. */
@@ -413,22 +428,28 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     let blocks = 0;
     let bytes = 0;
     let refused: Block | null = null;
+    let refusing = false;
     for (const list of this.#revision.lists.values())
       for (const block of list.blocks.values()) {
         if (block.state === "failed") failed++;
-        if (block.state === "refused" && !(refused && refused.used > block.used)) refused = block;
+        if (block.state === "refused") {
+          refusing = true;
+          // The refusal shown is of a window among the rows rendered.
+          if (!block.away && !(refused && refused.used > block.used)) refused = block;
+        }
         if (block.state === "loaded") {
           blocks++;
           bytes += block.bytes;
         }
       }
     const revision = this.#revision;
-    // An expired snapshot is the grid's failure until a refresh, whatever failed after.
-    const error = revision.expired ?? this.#error;
+    // An expired snapshot is the grid's failure until a refresh, whatever
+    // failed after; while rows show failed, theirs is, as the notice says.
+    const error = revision.expired ?? ((failed > 0 && this.#rowsError) || this.#error);
     return {
       loading: this.#loading,
       // Not while the windows asked for were refused, nothing else in flight.
-      starting: revision.snapshot === null && !error && (revision.starting || !refused),
+      starting: revision.snapshot === null && !error && (revision.starting || !refusing),
       failed,
       error,
       refused: refused?.refusal ?? null,
@@ -627,12 +648,16 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     const { list, ordinal } = this.#at(rowIndex);
     const column = this.columnLayout[columnIndex] as PlacedColumn;
     const block = list.blocks.get(Math.floor(ordinal / this.blockSize));
-    const cell = (value: GridCellRead["value"], kind: GridCellRead["kind"]) => {
+    const cell = (
+      value: GridCellRead["value"],
+      kind: GridCellRead["kind"],
+      digits?: string | null,
+    ): GridCellRead => {
       const missing = kind !== null && missingValue(kind, value ?? null);
       return {
-        state:
-          kind === null ? ("empty" as const) : missing ? ("missing" as const) : ("value" as const),
+        state: kind === null ? "empty" : missing ? "missing" : "value",
         value: kind === null ? undefined : missing ? null : value,
+        ...(digits !== undefined && { digits }),
         kind,
         text,
         look,
@@ -657,12 +682,12 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
       const value = windowValue(fields, column.field, row);
       const binding = column.content.cell && this.#cells.get(column.id);
       return {
-        ...cell(value, column.kind),
+        ...cell(value, column.kind, fields.digits(column.field)?.[row]),
         link: column.content.link?.(fields, row),
         ...(binding && { bar: binding.bar(value as number | null) }),
       };
     }
-    const { value, kind } = groupCell(
+    const { value, kind, digits } = groupCell(
       column,
       block.data!,
       fields,
@@ -672,7 +697,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
       this.schema,
       columnIndex === 0,
     );
-    return cell(value, kind);
+    return cell(value, kind, digits);
   }
 
   /**
@@ -722,21 +747,50 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
   }
 
   rowValues(rowIndex: number): (field: string) => number | string | null {
-    const { list, ordinal } = this.#at(rowIndex);
-    const block = list.blocks.get(Math.floor(ordinal / this.blockSize));
-    if (!list.leaf || block?.state !== "loaded")
-      throw new RangeError(`remote grid rowValues: row ${rowIndex} is not a loaded record`);
-    // The window the row arrived in, held while the reader is.
-    const fields = block.fields!;
-    const row = ordinal - block.index * this.blockSize;
+    const at = this.#reader("rowValues", rowIndex, true);
     return (field) => {
-      if (!fields.has(field))
-        throw new Error(
-          `remote grid rowValues: the rows hold no field ${JSON.stringify(field)}; columns, looks, and renderers' fields are asked for`,
-        );
+      const [fields, row] = at(field);
       const value = windowValue(fields, field, row) ?? null;
       // Missing as cells read it: a time out of range too.
       return missingValue(fields.kind(field) as "number", value) ? null : value;
+    };
+  }
+
+  /**
+   * A reader of the exact digits the source sent beside the doubles of
+   * the record or group at `rowIndex` (`ColumnDigits`), bound to its window
+   * as `rowValues` is: a field's digits (a group's grouping fields' and
+   * aggregates'), null where the value is missing, undefined where the
+   * source sent none. Throws for a row still loading; the reader throws for
+   * a field the rows do not hold.
+   */
+  override rowDigits(rowIndex: number): (field: string) => string | null | undefined {
+    const at = this.#reader("rowDigits", rowIndex, false);
+    return (field) => {
+      const [fields, row] = at(field);
+      return fields.digits(field)?.[row];
+    };
+  }
+
+  /**
+   * The window a loaded row (`records`: a record) arrived in, held while
+   * reader `name` is, and the row's place in it, for a field it holds.
+   */
+  #reader(name: string, rowIndex: number, records: boolean) {
+    const { list, ordinal } = this.#at(rowIndex);
+    const block = list.blocks.get(Math.floor(ordinal / this.blockSize));
+    if ((records && !list.leaf) || block?.state !== "loaded")
+      throw new RangeError(
+        `remote grid ${name}: row ${rowIndex} is not a loaded ${records ? "record" : "row"}`,
+      );
+    const fields = block.fields!;
+    const row = ordinal - block.index * this.blockSize;
+    return (field: string) => {
+      if (!fields.has(field))
+        throw new Error(
+          `remote grid ${name}: the rows hold no field ${JSON.stringify(field)}; columns, looks, and renderers' fields are asked for`,
+        );
+      return [fields, row] as const;
     };
   }
 
@@ -922,6 +976,8 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
       const list = revision.lists.get(id);
       if (list) detach(list, this.blockSize, this.#abortBlock);
     }
+    // The rows the user opened or closed stay in view.
+    this.#kept = forget(this.#kept);
     this.#changed();
   }
 
@@ -930,15 +986,35 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     this.#expanded.clear();
     for (const child of [...this.#revision.root.children])
       detach(child, this.blockSize, this.#abortBlock);
+    this.#kept = forget(this.#kept);
     this.#changed();
   }
 
   // Focus
 
   override focusCell(rowIndex: number, column: string, options?: { reveal?: boolean }): void {
-    // Focus moved by the user stays where they put it.
-    this.#forgetRestore();
+    // Focus moved by the user stays where they put it, and the view where they look.
+    this.#restore = forget(this.#restore);
+    this.#kept = forget(this.#kept);
     super.focusCell(rowIndex, column, options);
+  }
+
+  // Scrolling
+
+  override scrollTo(offsets: { top?: number; left?: number }): void {
+    this.#moving(() => super.scrollTo(offsets));
+  }
+
+  override reveal(rowIndex: number, column?: string): void {
+    this.#moving(() => super.reveal(rowIndex, column));
+  }
+
+  /** Moves the view, no longer keeping a row at the top for a refresh once another row is there. */
+  #moving(move: () => void) {
+    const first = () => Math.floor(this.top / this.rowHeight);
+    const row = this.#kept && first();
+    move();
+    if (row !== null && first() !== row) this.#kept = forget(this.#kept);
   }
 
   // Selection
@@ -1142,7 +1218,8 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
   override dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
-    this.#forgetRestore();
+    this.#restore = forget(this.#restore);
+    this.#kept = forget(this.#kept);
     this.#totals = null;
     this.#askTotals();
     this.#stop();
@@ -1505,10 +1582,27 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     return { columns, rows: undefined };
   }
 
-  /** Shows a new revision of `query`, keeping the scroll offset and the focus's record. */
-  #replace(query: GridRecordQuery) {
+  /**
+   * Shows a new revision of `query`, keeping the scroll offset and the
+   * focus's record; of the same query (`refresh`), the expanded groups'
+   * places and lengths, and the row at the top.
+   */
+  #replace(query: GridRecordQuery, refresh = false) {
     const old = this.#revision;
     const focus = this.focus;
+    // The row at the top, which a refresh keeps there: its list and record or group, or
+    // what the last refresh keeps there while the row is still loading.
+    const length = this.current().length;
+    const first = Math.floor(this.top / this.rowHeight);
+    let kept: Omit<Kept, "controller"> | null = null;
+    if (refresh && this.top > 0 && first < length) {
+      const { id } = this.#at(first).list;
+      const row = this.row(first);
+      const offset = this.top - first * this.rowHeight;
+      if (row.kind === "group") kept = { id, offset, group: row.id };
+      else if (row.kind === "placeholder") kept = this.#kept;
+      else if (row.key !== null) kept = { id, offset, record: row.key };
+    }
     let restore: { key: RowKey; column: string } | null = null;
     // A focus on the totals row stays there.
     const totals = focus !== null && focus.rowIndex === this.rowCount;
@@ -1518,7 +1612,8 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     } else if (focus && this.#restore?.column === focus.column)
       // Queries one after another before the record was located: it is still to go back to.
       restore = { key: this.#restore.key, column: focus.column };
-    this.#forgetRestore();
+    this.#restore = forget(this.#restore);
+    this.#kept = forget(this.#kept);
     // A new query is asked for at once, not after a jump that was settling.
     this.#settling.stop();
     this.#wantedFirst = -1;
@@ -1529,6 +1624,11 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     // As many rows as the last query showed, until the source says; none of another grouping's.
     const shown = regrouped ? 0 : (old.root.total ?? count(old.root, this.blockSize));
     const revision = start(++this.#revisions, query, shown, this.blockSize);
+    if (refresh) hold(old.root, revision.root, this.blockSize, this.#abortBlock);
+    this.#kept = kept && {
+      ...kept,
+      controller: kept.record !== undefined && this.source.locate ? new AbortController() : null,
+    };
     this.#revision = revision;
     this.#restore =
       restore && this.source.locate
@@ -1654,7 +1754,9 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     /** Adds the blocks of rows `[from, to)`, in order. */
     const add = (into: Map<string, { list: List; index: number }>, from: number, to: number) => {
       for (let x = Math.max(0, from); x < Math.min(to, length); x++) {
-        const { list, ordinal } = this.#at(x);
+        let { list, ordinal } = this.#at(x);
+        // A list held from before a refresh waits for its parent's window, which places it.
+        while (list.held) ({ list, ordinal } = list.holder!);
         const index = Math.floor(ordinal / size);
         const key = `${list.id}\u0000${index}`;
         if (!into.has(key)) into.set(key, { list, index });
@@ -1805,6 +1907,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
         key: list.leaf ? this.schema.key : null,
         infinities: this.schema.infinities,
       });
+      if (!list.leaf) this.#siblings(list, block.index, checked);
       if (data.total !== null && list.total !== null && data.total !== list.total)
         throw new GridSourceError("invalid-response", "The answer changed its list's total");
       if (data.total !== null && data.total < list.frontier)
@@ -1856,19 +1959,83 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     block.bytes = held.bytes;
     block.version = ++this.#versions;
     block.state = "loaded";
-    if (!list.leaf && held.data.kind === "groups") {
-      // Groups expanded before they were loaded show their rows now.
-      const by = this.#by();
-      const counts = held.data.childCounts;
-      for (let row = 0; row < held.data.length; row++) {
-        const key = [...list.parent, groupValue(block, list.depth, row, by)];
-        if (this.#expanded.has(groupId(key)))
-          attach(list, data.offset + row, key, counts[row]!, this.blockSize, this.#abortBlock);
-      }
-    }
+    if (!list.leaf && held.data.kind === "groups") this.#shown(list, block);
     recount(list, this.blockSize, this.#abortBlock);
+    // The row a refresh keeps at the top is looked for in its list's windows too.
+    if (this.#kept?.id === list.id) this.#found(block);
     this.#evict();
     this.#changed();
+  }
+
+  /**
+   * Shows the rows of the groups expanded in a window of groups: lists held
+   * from before a refresh go where it shows their groups, and those held
+   * at places it shows other groups at close; groups expanded before they
+   * were loaded show their rows now.
+   */
+  #shown(list: List, block: Block) {
+    const data = block.data as RowsWindow & { kind: "groups" };
+    const { offset, length, childCounts } = data;
+    const by = this.#by();
+    const size = this.blockSize;
+    const expanded: [ordinal: number, key: GroupKey, count: number][] = [];
+    for (let row = 0; row < length; row++) {
+      const key = [...list.parent, groupValue(block, list.depth, row, by)];
+      const id = groupId(key);
+      if (!this.#expanded.has(id)) continue;
+      const held = list.revision.lists.get(id);
+      if (held?.held && held.holder!.list === list)
+        place(held, offset + row, childCounts[row]!, size, this.#abortBlock);
+      else expanded.push([offset + row, key, childCounts[row]!]);
+    }
+    for (const child of [...list.children]) {
+      const at = child.holder!.ordinal;
+      if (child.held && at >= offset && at < offset + length) detach(child, size, this.#abortBlock);
+    }
+    for (const [ordinal, key, count] of expanded)
+      attach(list, ordinal, key, count, size, this.#abortBlock);
+  }
+
+  /** Keeps the record or group kept at the top where `block` (of its list) shows it, if it does. */
+  #found(block: Block) {
+    const kept = this.#kept!;
+    const { list } = block;
+    let row = kept.record !== undefined ? (block.keys?.get(kept.record) ?? -1) : -1;
+    if (kept.group !== undefined)
+      for (let at = 0; at < block.data!.length && row < 0; at++)
+        if (groupId([...list.parent, groupValue(block, list.depth, at, this.#by())]) === kept.group)
+          row = at;
+    if (row < 0) return;
+    this.#kept = forget(this.#kept);
+    this.keepAtTop(refOf(list, block.index * this.blockSize + row), kept.offset);
+  }
+
+  /**
+   * Refuses a groups window (`data`, of block `index` of `list`) keying a
+   * group as a window of the list loaded already keys another: the same
+   * key, or numbers whose digits differ but whose double is one.
+   */
+  #siblings(list: List, index: number, data: RowsWindow) {
+    const field = this.#by()[list.depth]!;
+    const size = this.blockSize;
+    const rows = new Map<string, number>();
+    for (let row = 0; row < data.length; row++) rows.set(groupId([valueAt(data, field, row)]), row);
+    for (const other of list.blocks.values()) {
+      if (other.state !== "loaded") continue;
+      const loaded = other.data!;
+      for (let row = 0; row < loaded.length; row++) {
+        const key = valueAt(loaded, field, row);
+        const at = rows.get(groupId([key]));
+        if (at !== undefined)
+          throw new GridSourceError(
+            "invalid-response",
+            `The answer ${sameKeys(field, key, other.index * size + row, index * size + at, [
+              loaded.digits?.[field]?.[row],
+              data.digits?.[field]?.[at],
+            ])}`,
+          );
+      }
+    }
   }
 
   #failed(block: Block, error: unknown) {
@@ -1895,64 +2062,105 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     this.#changed();
   }
 
-  /** Asks the source where the focused record went in the new query. */
+  /**
+   * Asks the source where the focused record, and the record a refresh
+   * keeps at the top, went in the new query.
+   */
   #locate() {
     const restore = this.#restore;
+    if (restore?.revision === this.#revision)
+      this.#ask(
+        restore.key,
+        restore.controller,
+        () => this.#restore === restore,
+        (target) => {
+          this.#restore = null;
+          const column = restore.column;
+          const index = target ? indexOf(target.list, target.ordinal) : this.rowCount;
+          // Listeners hear of it once, with the focus in place.
+          if (index < this.rowCount && this.columnIndex(column) >= 0)
+            super.focusCell(index, column, { reveal: false });
+          else if (target) this.notify();
+        },
+      );
+    const kept = this.#kept;
+    if (kept?.controller)
+      this.#ask(
+        kept.record!,
+        kept.controller,
+        () => this.#kept === kept,
+        (target) => {
+          // Not located, it is still looked for in the windows that load.
+          if (!target) return;
+          this.#kept = null;
+          this.keepAtTop(refOf(target.list, target.ordinal), kept.offset);
+          this.notify();
+        },
+      );
+  }
+
+  /**
+   * Asks the source where record `key` is in the revision shown, and hands
+   * `then` the place to show it at (null for none the grid can follow)
+   * while `wanted` says it is still wanted.
+   */
+  #ask(
+    key: RowKey,
+    controller: AbortController,
+    wanted: () => boolean,
+    then: (target: { list: List; ordinal: number } | null) => void,
+  ) {
     const revision = this.#revision;
-    const locate = this.source.locate;
-    if (!restore || restore.revision !== revision || !locate || revision.snapshot === null) return;
     const snapshot = revision.snapshot;
+    const locate = this.source.locate;
+    if (!locate || snapshot === null) return;
     const request: LocateRequest = {
       query: revision.query,
       revision: revision.number,
       schemaVersion: this.schema.version,
       snapshot,
-      key: restore.key,
+      key,
     };
+    const asked = () => wanted() && !this.#disposed;
     Promise.resolve()
       .then(() => {
-        // Asked a microtask later: not once the focus no longer waits on it,
-        // nor of a snapshot expired meanwhile.
-        if (this.#restore !== restore || this.#disposed || revision.expired) throw DROPPED;
-        return locate.call(this.source, request, restore.controller.signal);
+        // Asked a microtask later: not once no longer wanted, nor of a snapshot expired meanwhile.
+        if (!asked() || revision.expired) throw DROPPED;
+        return locate.call(this.source, request, controller.signal);
       })
       .then(
         (result) => {
-          if (this.#restore !== restore || this.#disposed) return;
-          this.#restore = null;
-          if (result?.revision !== revision.number || result.snapshot !== snapshot) return;
+          if (!asked()) return;
+          let target = null;
           // A result that does not hold together is not followed.
-          try {
-            if (result.address) this.#focusAt(result, restore.column, restore.key);
-          } catch {}
+          if (result?.revision === revision.number && result.snapshot === snapshot)
+            try {
+              target = result.address ? this.#reach(result, key) : null;
+            } catch {}
+          then(target);
         },
         () => {
-          if (this.#restore === restore) this.#restore = null;
+          if (asked()) then(null);
         },
       );
   }
 
-  /** Stops waiting to put the focus back on a record. */
-  #forgetRestore() {
-    const controller = this.#restore?.controller;
-    if (controller) later(() => controller.abort());
-    this.#restore = null;
-  }
-
-  /** Focuses a located record (`record` its key), or the first collapsed group on its way. */
-  #focusAt({ address, ancestors }: LocateResult, column: string, record: RowKey) {
+  /**
+   * Shows the lists on the way to a located record (`record` its key), and
+   * says where it is, or the first collapsed group on its way; null for a
+   * place that does not hold together.
+   */
+  #reach(
+    { address, ancestors }: LocateResult,
+    record: RowKey,
+  ): { list: List; ordinal: number } | null {
     const revision = this.#revision;
-    let path: GroupKey;
-    try {
-      path = decodeGroupPath(address!.parent);
-    } catch {
-      return;
-    }
+    const path = decodeGroupPath(address!.parent);
     // A place the query does not have is not followed.
     const whole = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;
-    if (!Array.isArray(ancestors) || path.length !== this.#by().length) return;
-    if (!whole(address!.offset)) return;
-    if (path.some((_, depth) => !whole(ancestors[depth]?.offset))) return;
+    if (!Array.isArray(ancestors) || path.length !== this.#by().length) return null;
+    if (!whole(address!.offset)) return null;
+    if (path.some((_, depth) => !whole(ancestors[depth]?.offset))) return null;
     // Checked through the lists shown before anything changes: a place past
     // a known end, or a group there other than the record's, is not followed.
     const fits = (at: List | null, ordinal: number) => at?.total == null || ordinal < at.total;
@@ -1960,37 +2168,39 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     let stop = path.length;
     for (let depth = 0; depth < path.length; depth++) {
       const offset = ancestors[depth]!.offset;
-      if (!fits(shown, offset)) return;
+      if (!fits(shown, offset)) return null;
       const key = path.slice(0, depth + 1);
       // A group loaded at that place must be the record's.
       const block = shown?.blocks.get(Math.floor(offset / this.blockSize));
       if (block?.state === "loaded") {
         const row = offset - block.index * this.blockSize;
         if (groupId([...shown!.parent, groupValue(block, depth, row, this.#by())]) !== groupId(key))
-          return;
+          return null;
       }
       if (!this.#expanded.has(groupId(key))) {
         stop = depth;
         break;
       }
+      // A list held there from before a refresh gives way to what the source located.
       const child: List | undefined = shown?.children.find(
         ({ holder }) => holder!.ordinal === offset,
       );
-      if (child && child.id !== groupId(key)) return;
+      const own: List | undefined = child?.id === groupId(key) ? child : undefined;
+      if (child && !own && !child.held) return null;
       // Nor where the group is shown elsewhere already.
       const elsewhere = revision.lists.get(groupId(key));
-      if (elsewhere && elsewhere !== child) return;
-      shown = child ?? null;
+      if (elsewhere && elsewhere !== own && !elsewhere.held) return null;
+      shown = own ?? null;
     }
     if (stop === path.length) {
-      if (!fits(shown, address!.offset)) return;
+      if (!fits(shown, address!.offset)) return null;
       // A record loaded at that place must be the one located.
       const block = shown?.blocks.get(Math.floor(address!.offset / this.blockSize));
       if (
         block?.state === "loaded" &&
         keyOf(block, address!.offset - block.index * this.blockSize, this.schema.key) !== record
       )
-        return;
+        return null;
     }
     // Lists whose lengths the source has not said yet show at least as far as the record.
     const reach = (at: List, ordinal: number) => {
@@ -2010,12 +2220,8 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     }
     target ??= { list, ordinal: address!.offset };
     reach(target.list, target.ordinal);
-    // Listeners hear of it once, with the focus in place.
     this.#arrangement++;
-    const index = indexOf(target.list, target.ordinal);
-    if (index < this.rowCount && this.columnIndex(column) >= 0)
-      super.focusCell(index, column, { reveal: false });
-    else this.notify();
+    return target;
   }
 
   /**
@@ -2310,6 +2516,29 @@ interface Loaded {
   selected: number;
   seen: number;
   unsure: number;
+}
+
+/**
+ * Stops waiting to put the focus back on a record, or to keep a row at the
+ * top for a refresh, aborting a locate under way; null, for the field.
+ */
+function forget(waiting: { readonly controller: AbortController | null } | null): null {
+  const controller = waiting?.controller;
+  if (controller) later(() => controller.abort());
+  return null;
+}
+
+/**
+ * The record (by key) or group (by id) at the top before a refresh, its
+ * list's id, and how far into it the view was; `controller` aborts asking
+ * the source where the record went.
+ */
+interface Kept {
+  readonly id: string;
+  readonly offset: number;
+  readonly record?: RowKey;
+  readonly group?: string;
+  readonly controller: AbortController | null;
 }
 
 /** The totals asked of the source for a revision's snapshot, and its answer's fields once loaded. */

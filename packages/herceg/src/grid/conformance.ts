@@ -149,11 +149,15 @@ export interface FixturePivot {
  * agree with the whole list. Sorted descending, missing labels come last
  * again, and the rest in reverse, but for ties, which go by the key both
  * ways: so the two orders split the rows into the same runs of labels the
- * source finds equal. Grouped by the field, there is a group per run, in
- * order, of as many rows, and the missing group last; `==` on a group's
- * key finds exactly its run's rows, so no window holds two keys the source
- * finds equal. Of a source whose labels are equal only when identical, a
- * run's labels are one label, which no other run has.
+ * source finds equal; declared in UTF-16 order, the runs are in it.
+ * Grouped by the field, there is a group per run, in order, of as many
+ * rows, windows of three agreeing with the whole, and the missing group
+ * last; a group's key is one of its run's labels, or one the source spells
+ * its own way whose group holds exactly its run's rows. Of a source whose
+ * labels are equal only when identical, a run's labels are one label,
+ * which no other run has. The step reads only what a grid reads (rows
+ * sorted by the field, groups, and a group's rows), and fails, naming the
+ * read, where the source refuses one.
  * @experimental
  */
 export interface FixtureLabels {
@@ -2051,48 +2055,66 @@ async function checkLabels(
   const size = fixture.columns[key]!.values.length;
   const base = { version: 1 as const, source: source.schema.source };
   const kinds = source.schema.fields as Readonly<Record<string, string>>;
-  const read = async (query: GridRecordQuery, offset: number, limit: number) => {
+  const grouping: GridRecordQuery = {
+    ...base,
+    group: { by: [field], aggregate: [{ op: "count", as: "n" }] },
+  };
+  /**
+   * Rows (a group's, under `parent`) as keys and labels, or groups as
+   * counts and labels; a read that fails says which read it was.
+   */
+  const read = async (
+    what: string,
+    query: GridRecordQuery,
+    offset: number,
+    limit: number,
+    parent: GroupPath = [],
+  ) => {
     const id = JSON.stringify(query);
-    const grouped = query.group !== undefined;
+    const grouped = query.group !== undefined && parent.length === 0;
     const request: RowsRequest = {
       query,
       revision: 1,
       schemaVersion: source.schema.version,
       snapshot: snapshots.get(id) ?? null,
-      parent: [],
+      parent,
       offset,
       limit,
       fields: grouped ? [] : [key, field],
     };
-    const asked = await source.rows(request, new AbortController().signal);
-    if (request.snapshot === null && typeof asked?.snapshot === "string") {
-      opened.add(asked.snapshot);
-      snapshots.set(id, asked.snapshot);
+    try {
+      const asked = await source.rows(request, new AbortController().signal);
+      if (request.snapshot === null && typeof asked?.snapshot === "string") {
+        opened.add(asked.snapshot);
+        snapshots.set(id, asked.snapshot);
+      }
+      const expected: Record<string, string> = { [field]: kinds[field]! };
+      if (grouped) expected.n = "number";
+      else expected[key] = kinds[key]!;
+      const answer = checkWindow(asked, request, grouped ? "groups" : "rows", expected, {
+        key: grouped ? null : source.schema.key,
+        infinities: source.schema.infinities,
+      }).checked;
+      const columns =
+        answer.kind === "groups"
+          ? [answer.rowCounts, answer.columns[field]!]
+          : [answer.columns[key]!, answer.columns[field]!];
+      const rows: Labelled[] = [];
+      for (let row = 0; row < answer.length; row++)
+        rows.push([valueAt(columns[0]!, row), valueAt(columns[1]!, row)]);
+      return rows;
+    } catch (error) {
+      throw new Error(`the read of ${what}, from ${offset}, failed: ${(error as Error).message}`);
     }
-    const expected: Record<string, string> = { [field]: kinds[field]! };
-    if (grouped) expected.n = "number";
-    else expected[key] = kinds[key]!;
-    const answer = checkWindow(asked, request, grouped ? "groups" : "rows", expected, {
-      key: grouped ? null : source.schema.key,
-      infinities: source.schema.infinities,
-    }).checked;
-    const columns =
-      answer.kind === "groups"
-        ? [answer.columns[field]!, answer.rowCounts]
-        : [answer.columns[key]!, answer.columns[field]!];
-    const rows: Labelled[] = [];
-    for (let row = 0; row < answer.length; row++)
-      rows.push([valueAt(columns[0]!, row), valueAt(columns[1]!, row)]);
-    // Grouped, a row is a label and its count.
-    return grouped ? rows.map(([label, count]): Labelled => [count, label]) : rows;
   };
   const sorted = (order: "ascending" | "descending"): GridRecordQuery => ({
     ...base,
     sort: [{ field, order }],
   });
   const show = (rows: readonly Labelled[]) => JSON.stringify(rows.map(([id]) => id));
+  const by = `rows sorted by "${field}"`;
   try {
-    const up = await read(sorted("ascending"), 0, size);
+    const up = await read(`${by}, ascending`, sorted("ascending"), 0, size);
     // Every record of the fixture, once, with its label: the rest is checked against these.
     const ids = fixture.columns[key]!.values;
     const labels = fixture.columns[field]!.values;
@@ -2110,7 +2132,12 @@ async function checkLabels(
     // Ties go by the key: in the source's own order where its keys are labels it orders so.
     let before = (a: FixtureValue, b: FixtureValue) => (a as number) < (b as number);
     if (kinds[key] === "category" && source.schema.textOrder === "source") {
-      const byKey = await read({ ...base, sort: [{ field: key }] }, 0, size);
+      const byKey = await read(
+        `rows sorted by "${key}", ascending`,
+        { ...base, sort: [{ field: key }] },
+        0,
+        size,
+      );
       const rank = new Map(byKey.map(([id], i) => [JSON.stringify(id), i]));
       if (
         byKey.length !== size ||
@@ -2121,11 +2148,11 @@ async function checkLabels(
       before = (a, b) => rank.get(JSON.stringify(a))! < rank.get(JSON.stringify(b))!;
     }
     for (let offset = 0; offset < up.length; offset += 3) {
-      const part = await read(sorted("ascending"), offset, 3);
+      const part = await read(`${by}, ascending`, sorted("ascending"), offset, 3);
       if (!sameJson(part, up.slice(offset, offset + 3)))
         return `sorted by "${field}", the rows from ${offset} are ${show(part)}, where the whole list has ${show(up.slice(offset, offset + 3))}`;
     }
-    const down = await read(sorted("descending"), 0, size);
+    const down = await read(`${by}, descending`, sorted("descending"), 0, size);
     const labelled = (rows: readonly Labelled[]) => {
       const end = rows.findIndex(([, label]) => label === null);
       return end < 0 ? rows.length : end;
@@ -2152,12 +2179,17 @@ async function checkLabels(
         seen.add(label);
       }
     }
+    // Declared in UTF-16 order, a run's labels come before the next's by
+    // code units: mutually reversed orders agree on any order.
+    if ((source.schema.textOrder ?? "utf16") === "utf16")
+      for (let r = 1; r < runs.length; r++) {
+        const last = runs[r - 1]!.map(([, label]) => label as string).sort();
+        const next = runs[r]!.map(([, label]) => label as string).sort();
+        if (!(last.at(-1)! < next[0]!))
+          return `sorted by "${field}", ${JSON.stringify(last.at(-1))} comes before ${JSON.stringify(next[0])}, which UTF-16 order puts first`;
+      }
     const missing = up.length - ends[0];
-    const groups = await read(
-      { ...base, group: { by: [field], aggregate: [{ op: "count", as: "n" }] } },
-      0,
-      size,
-    );
+    const groups = await read(`groups by "${field}"`, grouping, 0, size);
     const counts = [...runs.map((run) => run.length), ...(missing > 0 ? [missing] : [])];
     if (
       !sameJson(
@@ -2166,28 +2198,34 @@ async function checkLabels(
       )
     )
       return `grouped by "${field}", the groups count ${JSON.stringify(groups.map(([count]) => count))} rows, where the sorted runs of labels the source finds equal have ${JSON.stringify(counts)}`;
+    for (let offset = 0; offset < groups.length; offset += 3) {
+      const part = await read(`groups by "${field}"`, grouping, offset, 3);
+      if (!sameJson(part, groups.slice(offset, offset + 3)))
+        return `grouped by "${field}", the groups from ${offset} are ${JSON.stringify(part.map(([, label]) => label))}, where the whole list has ${JSON.stringify(groups.slice(offset, offset + 3).map(([, label]) => label))}`;
+    }
+    // A group is its run of rows (the missing labels' last), keyed by its
+    // label where only identical labels are equal, and holds that run.
+    const of = (rows: readonly Labelled[]) => rows.map(([id]) => JSON.stringify(id)).sort();
     for (const [g, [, label]] of groups.entries()) {
-      if (label === null) {
-        if (g !== groups.length - 1) return `grouped by "${field}", the missing group is not last`;
-        continue;
-      }
-      const found = await read(
-        { ...base, filter: ["==", ["field", field], label as string] },
+      const run = g < runs.length ? runs[g]! : up.slice(ends[0]);
+      const own = g < runs.length ? run[0]![1] : null;
+      if ((label === null) !== (own === null))
+        return `grouped by "${field}", the missing group is not last`;
+      if (source.schema.textEquality !== "source" && label !== own)
+        return `grouped by "${field}", group ${g} is keyed ${JSON.stringify(label)}, where its run of rows is labelled ${JSON.stringify(own)}`;
+      const held = await read(
+        `the rows of group ${JSON.stringify([label])} by "${field}"`,
+        grouping,
         0,
         size,
+        [label],
       );
-      const run = runs[g]!;
-      if (
-        !sameJson(
-          found.map(([id]) => id),
-          run.map(([id]) => id),
-        )
-      )
-        return `== ${JSON.stringify(label)} finds ${show(found)}, where its group has ${show(run)}`;
+      if (!sameJson(of(held), of(run)))
+        return `grouped by "${field}", group ${JSON.stringify(label)} holds ${show(held)}, where its run has ${show(run)}`;
     }
     return null;
   } catch (error) {
-    return `refused: ${(error as Error).message}`;
+    return (error as Error).message;
   }
 }
 

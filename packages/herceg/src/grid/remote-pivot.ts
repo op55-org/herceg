@@ -377,9 +377,14 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
     let blocks = 0;
     let bytes = 0;
     let refused: Block | null = null;
+    let refusing = false;
     for (const block of revision.blocks.values()) {
       if (block.state === "failed") failed++;
-      if (block.state === "refused" && !(refused && refused.used > block.used)) refused = block;
+      if (block.state === "refused") {
+        refusing = true;
+        // The refusal shown is of a window among the rows rendered.
+        if (!block.away && !(refused && refused.used > block.used)) refused = block;
+      }
       if (block.state === "loaded") {
         blocks++;
         bytes += block.bytes;
@@ -390,7 +395,7 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
     return {
       loading: this.#loading,
       // Not while the windows asked for were refused, nothing else in flight.
-      starting: revision.snapshot === null && !error && (revision.starting || !refused),
+      starting: revision.snapshot === null && !error && (revision.starting || !refusing),
       failed,
       error,
       refused: refused?.refusal ?? null,
@@ -535,8 +540,12 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
     const { writers, targets } = this.#generated!;
     const target = targets.get(column.id)!;
     const keys = this.#revision.meta!.across.length;
-    const { state, value, kind, text } = pivotCell(writers, target, keys, block.page!, row);
-    return { state, value, kind, text, look: undefined, link: undefined };
+    // A result's exact digits where the source gives them.
+    return {
+      ...pivotCell(writers, target, keys, block.page!, row),
+      look: undefined,
+      link: undefined,
+    };
   }
 
   /** The totals row, where the query asks for `totals.row`: each key's totals, and every row's. */
