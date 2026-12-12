@@ -127,6 +127,49 @@ describe("sync across sandboxed frames", () => {
     return element;
   }
 
+  it("relays a view of a value axis of yAxes with its name", async () => {
+    const code = await commands.bundleHerceg("iife");
+    const rated = `
+      const data = herceg.table({ x: [0, 1, 2, 3], y: [0.01, 0.02, 0.03, 0.04] });
+      const chart = herceg.createChart(document.getElementById("chart"), {
+        marks: [herceg.line(data, { x: "x", y: "y", axis: "rate" })],
+        yAxes: [{ name: "rate", place: { side: "right" } }],
+        interaction: { sync: { viewport: { group: "rated-frames", scale: "y" } } },
+      });`;
+    const sends = `${rated}
+      addEventListener("message", (event) => {
+        if (event.data?.test === "go") chart.setViewport({ yAxes: { rate: [0.015, 0.025] } });
+      });
+      parent.postMessage({ test: "ready" }, "*");`;
+    const hears = `${rated}
+      chart.on("viewport", () =>
+        parent.postMessage({ test: "view", value: chart.getViewport().yAxes.rate }, "*"));
+      parent.postMessage({ test: "ready" }, "*");`;
+    const heard: { test: string; value?: unknown }[] = [];
+    const listen = (event: MessageEvent) => {
+      if (event.data?.test) heard.push(event.data);
+    };
+    addEventListener("message", listen);
+    try {
+      const from = sandboxed(page(code, sends));
+      sandboxed(page(code, hears));
+      await expect
+        .poll(() => heard.filter(({ test }) => test === "ready").length, { timeout: 10_000 })
+        .toBe(2);
+      await expect
+        .poll(
+          () => {
+            from.contentWindow!.postMessage({ test: "go" }, "*");
+            return heard.filter(({ test }) => test === "view").at(-1)?.value;
+          },
+          { timeout: 10_000 },
+        )
+        .toEqual([0.015, 0.025]);
+    } finally {
+      removeEventListener("message", listen);
+    }
+  });
+
   it("relays a cursor to a chart in another frame, nested too, and not back", async () => {
     const code = await commands.bundleHerceg("iife");
     const heard: { test: string; value?: unknown }[] = [];

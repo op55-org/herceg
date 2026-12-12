@@ -2273,7 +2273,7 @@ describe("anchors' refusals", () => {
       'anchor at.item: expected an item key from an event, or a reference ({ mark, item }); received "downtime"',
     ]);
     expect(await messages(lines(), { at: { x: { data: 1, scale: "z" }, y: 1 } })).toEqual([
-      'anchor at.x.scale: the panel has no scale "z"; name "x", "y", "yRight", or one of the chart\'s scales',
+      'anchor at.x.scale: the panel has no scale "z"; name "x", "y", "yRight", a value axis of the chart\'s yAxes, or one of its scales',
     ]);
     const pies = {
       marks: [pie(table({ k: ["a", "b"], v: [1, 2] }), { category: "k", value: "v" })],

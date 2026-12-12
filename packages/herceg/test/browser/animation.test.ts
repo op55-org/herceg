@@ -118,6 +118,35 @@ describe("view transitions", () => {
     expect(viewports).toHaveLength(2);
   });
 
+  it("move a value axis of yAxes to a view asked for by name, with its ticks", async () => {
+    const source = data();
+    const chart = await mount({
+      animation: { duration: 300, easing: "linear" },
+      yAxes: [{ name: "rate", place: { side: "right" }, domain: [0, 40], nice: false, padding: 0 }],
+      marks: [line(source, { x: "t", y: "v" }), line(source, { x: "t", y: "v", axis: "rate" })],
+    });
+    await controlTime();
+    const rate = () => modelOf(chart).panels()[0]!.yAxes!.get("rate")!.scale.domain;
+    const ticks = () => modelOf(chart).panels()[0]!.plans.named!.get("rate")!.ticks;
+    const [lo, hi] = y(chart) as [number, number];
+    chart.setViewport({ yAxes: { rate: [10, 20] } });
+    expect(chart.getViewport().yAxes).toEqual({ rate: [10, 20] });
+    const starts: number[] = [];
+    for (let frames = 0; frames < 4; frames++) {
+      tick(50);
+      const [a, b] = rate() as [number, number];
+      expect(between(a, 0, 10) && between(b, 20, 40), `${a} ${b}`).toBe(true);
+      expect(ticks().length).toBeGreaterThan(0);
+      for (const value of ticks()) expect(value >= a && value <= b).toBe(true);
+      starts.push(a);
+    }
+    expect(new Set(starts).size).toBe(4);
+    // y, not asked for, stays.
+    expect(y(chart)).toEqual([lo, hi]);
+    tick(400);
+    expect(rate()).toEqual([10, 20]);
+  });
+
   it("end at the axes and plot a chart without animation shows", async () => {
     // Values that grow by four orders of magnitude pass wide tick labels.
     const t = Float64Array.from({ length: 101 }, (_, i) => i * 1000);
@@ -514,6 +543,33 @@ describe("value transitions", () => {
     expect(grid(moving)).not.toBe(grid(still));
     tick(400);
     expect(yLabels(moving)).toEqual(["0", "10", "20", "30", "40", "50"]);
+    expect(chart(moving)).toEqual(chart(still));
+  });
+
+  it("move a line on a value axis of yAxes with its axis, ending as a chart without animation draws them", async () => {
+    const data = table({ x: [1, 2, 3, 4], y: [10, 20, 30, 20], rate: [0.01, 0.02, 0.03, 0.02] });
+    const options = {
+      yAxes: [{ name: "rate", place: { side: "right" as const } }],
+      marks: () => [bar(data, { x: "x", y: "y" }), line(data, { x: "x", y: "rate", axis: "rate" })],
+    };
+    const moving = await mount({ animation: VALUES, ...options, marks: options.marks() });
+    const still = await mount({ animation: false, ...options, marks: options.marks() });
+    await controlTime();
+    // Every label drawn: only the rate's change.
+    const rateLabels = (chart: Chart) =>
+      [...chart.root.querySelectorAll("svg text")].map((text) => text.textContent);
+    const before = { line: path(moving, "line"), labels: rateLabels(moving) };
+    data.setColumn("rate", [0.01, 0.02, 0.03, 0.09]);
+    tick(16);
+    const after = { line: path(still, "line"), labels: rateLabels(still) };
+    expect(after.labels).not.toEqual(before.labels);
+    // On their way: neither where they were nor where they go.
+    tick(100);
+    expect(path(moving, "line")).not.toBe(before.line);
+    expect(path(moving, "line")).not.toBe(after.line);
+    expect(rateLabels(moving)).not.toEqual(before.labels);
+    expect(rateLabels(moving)).not.toEqual(after.labels);
+    tick(400);
     expect(chart(moving)).toEqual(chart(still));
   });
 

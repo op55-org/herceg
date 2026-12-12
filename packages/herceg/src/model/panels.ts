@@ -14,7 +14,7 @@ import type { LayoutMark } from "../marks/layout-mark.ts";
 import type { BandContext, ChartBands, Mark } from "../marks/mark.ts";
 import type { HeaderGuide, Rect } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
-import type { LayoutSpec, ScaleScope } from "../spec/spec.ts";
+import type { LayoutSpec, ScaleScope, ViewLimitsSpec } from "../spec/spec.ts";
 import type { TextPaint } from "../style/style.ts";
 import type { AxisType } from "./axis.ts";
 import { Cells } from "./cells.ts";
@@ -537,8 +537,6 @@ export class Panels implements PanelLayout {
         : axis === "yRight"
           ? "a right y"
           : "the value axis's";
-    // Views of the value axes of `yAxes` have no limits yet.
-    const limited = x || axis === "y" || axis === "yRight";
     this.list.forEach(({ id, interaction }, i) => {
       if (held.has(id)) return;
       const spec = this.panelAxis(axis, i, chart);
@@ -559,20 +557,23 @@ export class Panels implements PanelLayout {
         throw new Error(
           `${axisAt(this.path(i), axis)}: shares ${name} scale with others but differs in type, domain, order, zero, nice, ticks, format, or tooltipFormat; match them`,
         );
+      const builtin = x || axis === "y" || axis === "yRight";
+      const own = (limits: ViewLimitsSpec | undefined) =>
+        builtin
+          ? limits?.[axis]
+          : limits?.yAxes && Object.hasOwn(limits.yAxes, axis)
+            ? limits.yAxes[axis]
+            : undefined;
       const limits = JSON.stringify(
-        (limited &&
-          panelInteraction(options.interaction, interaction)?.limits?.[
-            axis as "x" | "y" | "yRight"
-          ]) ??
-          null,
+        own(panelInteraction(options.interaction, interaction)?.limits) ?? null,
       );
       const bounded = bounds.get(groupOf[i]!);
       if (!bounded) bounds.set(groupOf[i]!, [limits, i]);
       else if (bounded[0] !== limits) {
         // Named at the panel that limits it otherwise: this one, or the first.
-        const at = interaction?.limits && axis in interaction.limits ? i : bounded[1];
+        const at = own(interaction?.limits) !== undefined ? i : bounded[1];
         throw new Error(
-          `${this.path(at)}.interaction.limits.${axis}: shares ${name} scale with others but limits its views otherwise; give the panels sharing it the same limits`,
+          `${this.path(at)}.interaction.limits.${builtin ? axis : `yAxes[${JSON.stringify(axis)}]`}: shares ${name} scale with others but limits its views otherwise; give the panels sharing it the same limits`,
         );
       }
     });

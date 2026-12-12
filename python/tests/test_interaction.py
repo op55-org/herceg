@@ -96,7 +96,7 @@ def test_limits_take_numbers_datetimes_and_open_ends():
     with pytest.raises(ValueError, match="Chart limits x extent: expected two ends, ascending"):
         hg.Chart(DATA, limits={"x": hg.ViewLimits(extent=(10, 0))})
     with pytest.raises(
-        ValueError, match='Chart limits: expected the scales "x", "y", or "y_right"'
+        ValueError, match='Chart limits: expected the scales "x", "y", "y_right", or "y_axes"'
     ):
         hg.Chart(DATA, limits={"z": hg.ViewLimits()})
 

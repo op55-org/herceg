@@ -702,6 +702,8 @@ export interface PanelInstances {
   /** Whether it has a left y axis. */
   readonly drawsY: boolean;
   readonly plans: { readonly yRight?: unknown };
+  /** The value axes of `yAxes` it draws along, by name: the instance each shares. */
+  readonly yAxes?: ReadonlyMap<string, { readonly group: string }> | undefined;
 }
 
 /**
@@ -720,12 +722,15 @@ export function instanceIn(
   views: readonly PanelInstances[],
   all: readonly { readonly key: string }[],
   instances: Iterable<ScaleInstance>,
-  scale: ScaleName,
+  scale: string,
   panel: string | undefined,
   where: string,
   needed: boolean,
 ): string | undefined {
-  const name = scale === "yRight" ? "right y" : scale;
+  const builtin = scale === "x" || scale === "y" || scale === "yRight";
+  const name = scale === "yRight" ? "right y" : builtin ? scale : JSON.stringify(scale);
+  const path = builtin ? scale : `yAxes[${JSON.stringify(scale)}]`;
+  const drop = builtin ? scale : "it";
   let missing: string;
   let code: ChartErrorCode = "unknown-reference";
   if (panel !== undefined) {
@@ -740,9 +745,12 @@ export function instanceIn(
           : `${where}: no panel ${JSON.stringify(panel)} yet, as the chart draws its panels with its first frame; call it once chart.ready resolves`,
         panel,
       });
-    if (view && (scale === "x" || (scale === "y" ? view.drawsY : view.plans.yRight)))
-      return view[`${scale}Group`];
-    missing = `panel ${JSON.stringify(panel)} has no ${scale === "y" && view ? "left y" : name} axis; drop ${scale}`;
+    if (!builtin) {
+      const own = view?.yAxes?.get(scale);
+      if (own) return own.group;
+    } else if (view && (scale === "x" || (scale === "y" ? view.drawsY : view.plans.yRight)))
+      return view[`${scale as ScaleName}Group`];
+    missing = `panel ${JSON.stringify(panel)} has no ${scale === "y" && view ? "left y" : name} axis; drop ${drop}`;
   } else {
     const found = [...instances].filter((instance) => instance.scale === scale);
     // Before a scene, the one the chart will have every panel share.
@@ -751,10 +759,15 @@ export function instanceIn(
     if (found.length) code = "invalid-option";
     missing = found.length
       ? `the panels have ${name} scales of their own; name one with { panel }`
-      : `the chart has no ${name} axis; drop ${scale}`;
+      : `the chart has no ${name} axis; drop ${drop}`;
   }
   if (needed)
-    throw new ChartError({ code, path: scale, panel, message: `${where} ${scale}: ${missing}` });
+    throw new ChartError({
+      code,
+      path,
+      panel,
+      message: `${where} ${builtin ? scale : `yAxes ${name}`}: ${missing}`,
+    });
   return undefined;
 }
 

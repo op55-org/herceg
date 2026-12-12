@@ -51,6 +51,7 @@ import { GUIDE_KIT } from "../../src/model/guides.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { clickedRows } from "../../src/model/selected-rows.ts";
+import { primaryOf, scaleIn } from "../../src/model/value-axes.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderSvg } from "../../src/render/svg.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
@@ -104,6 +105,8 @@ const BUILDERS = {
   monotonePolyline,
   measure: estimateText,
   shapeOf,
+  scaleIn,
+  primaryOf,
 };
 
 /** A chart model drawn at 600 x 300 that animates values. */

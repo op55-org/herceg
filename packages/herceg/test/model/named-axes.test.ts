@@ -11,6 +11,7 @@ import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
+import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type AxesState, GUIDE_KIT, type GuideCompiler } from "../../src/model/guides.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
@@ -639,6 +640,46 @@ describe("named value axes", () => {
     ).toThrow(
       /chart guides\[0\]\.place\.side: value axis "rate" is on the right, as chart yAxes\[0\]\.place says/,
     );
+  });
+});
+
+describe("values on named value axes", () => {
+  /** Novi's chart as she wrote it: each measure read in its own axis' format. */
+  const formatted = (): ChartConfig => ({
+    y: { title: "Revenue (USD)", tooltipFormat: { number: ",.0f", prefix: "$" } },
+    yAxes: [
+      { name: "orders", place: { side: "right" }, tooltipFormat: { number: ",.0f" } },
+      {
+        name: "rate",
+        place: { side: "right" },
+        format: { number: ".0%" },
+        tooltipFormat: { number: ".1%" },
+      },
+    ],
+    marks: [
+      bar(months, { x: "month", y: "revenue" }),
+      line(months, { x: "month", y: "orders", axis: "orders" }),
+      line(months, { x: "month", y: "rate", axis: "rate" }),
+    ],
+  });
+
+  it("read in their axes' formats in static SVG's titles and the chart's description", () => {
+    const svg = renderToSVG(
+      { ...formatted(), locale: "en-US", width: 640, height: 320 },
+      { tooltip: "title" },
+    );
+    const titles = [...svg.matchAll(/<title>([^<]*)<\/title>/g)].map(([, text]) =>
+      text!.replaceAll(/&#10;|\n/g, " "),
+    );
+    expect(titles).toEqual(
+      expect.arrayContaining(["Jan revenue: $48,200", "Jan orders: 38", "Jan rate: 2.1%"]),
+    );
+    const { model } = build(formatted());
+    const described = describeChart(model);
+    expect(described).toContain("rate (axis rate)");
+    expect(described).toMatch(/1\.9%.*3\.1%/);
+    // Ticks keep their own format.
+    expect(svg).toContain(">3%<");
   });
 });
 

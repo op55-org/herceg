@@ -48,11 +48,16 @@ _EPOCH = _dt.datetime(1970, 1, 1)
 class Viewport:
     """What a chart shows when zoomed: the visible ``x`` range and the ranges of
     the left (``y``) and right (``y_right``) y axes, each None when that axis
-    is not zoomed and shows its configured domain or its data."""
+    is not zoomed and shows its configured domain or its data. ``y_axes``
+    holds the ranges of the chart's value axes of ``y_axes`` by name, None
+    for one not zoomed (``{"rate": (0.02, 0.03)}``): reports name every one
+    the panel draws along (None without any); a change of view sets those it
+    names."""
 
     x: Range | None = None
     y: Range | None = None
     y_right: Range | None = None
+    y_axes: Mapping[str, Range | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +72,10 @@ class BrushSelection:
     y: Range | None = None
     lasso: tuple[tuple[float | _dt.datetime, float | _dt.datetime], ...] | None = None
     panels: tuple[str, ...] | None = None
+    #: The value axis of the chart's ``y_axes`` its ``y`` range and lasso
+    #: are in the units of, by name; None for y's (or y_right's, in a panel
+    #: drawing along it alone).
+    y_scale: str | None = None
 
 
 @dataclass(frozen=True)
@@ -140,7 +149,8 @@ ChartSelection = BrushSelection | ItemSelection | SeriesSelection
 @dataclass(frozen=True)
 class ViewEdge:
     """The view came near an end of what the chart's ``limits`` let a scale show
-    (``widget.on_edge``): the ``scale`` ("x", "y", or "y_right") and its
+    (``widget.on_edge``): the ``scale`` ("x", "y", "y_right", or a value
+    axis of the chart's ``y_axes`` by name) and its
     ``instance`` (see ``hg.ScaleInstance``), the ``side`` ("start", its low
     values, or "end"), what the view shows (``domain``), the ``bound`` it is
     near (the extent's end, or the data's), the panels drawing the instance
@@ -389,7 +399,8 @@ class Pointer:
     """Where the pointer is, unsnapped: ``x`` and ``y`` in CSS pixels from the
     chart's top left corner, the ``panel`` it is over (its key, ``""`` in a
     chart of one panel; None over none), and whether it is ``in_plot``.
-    ``values`` holds its place on the panel's axes ("x", "y", "y_right"):
+    ``values`` holds its place on the panel's axes ("x", "y", "y_right", and
+    the value axes of the chart's ``y_axes`` by name):
     numbers, datetimes on time axes, and on category axes a fractional band
     position. ``categories`` names, on category axes, the band nearest it
     along the axis: the band it is in, the nearer of two it is between, or
@@ -506,14 +517,15 @@ class ItemTarget:
 
 @dataclass(frozen=True)
 class AxisLabelTarget:
-    """A tick label of an axis: its ``scale`` ("x", "y", or "y_right"), its
+    """A tick label of an axis: its ``scale`` ("x", "y", "y_right", or a value
+    axis of the chart's ``y_axes`` by name), its
     tick ``layer`` ("major", or a listed axis' layer), the tick's ``value``
     (a datetime on time axes, a band position on category axes, whose
     ``category`` it names), and its ``text``."""
 
     kind: ClassVar[Literal["axisLabel"]] = "axisLabel"
     panel: str
-    scale: ScaleName
+    scale: str
     layer: str
     value: float | _dt.datetime
     category: str | None
@@ -600,12 +612,17 @@ def _pointer(payload: Any) -> Pointer | None:
     time = payload.get("time", [])
     values = payload.get("values") or {}
     categories = payload.get("categories") or {}
+    # Values on the value axes of y_axes come by name in their own map, which
+    # Python reads beside the others: no name of y_axes is x, y, or y_right.
+    if isinstance(values, dict) and isinstance(values.get("yAxes"), dict):
+        values = {**{k: v for k, v in values.items() if k != "yAxes"}, **values["yAxes"]}
     if not (
         isinstance(values, dict)
-        and all(axis in _SCALES and _finite(v) for axis, v in values.items())
+        and all(_scale_name(axis) and _finite(v) for axis, v in values.items())
         and isinstance(categories, dict)
         and all(
-            axis in _SCALES and (c is None or isinstance(c, str)) for axis, c in categories.items()
+            _scale_name(axis) and (c is None or isinstance(c, str))
+            for axis, c in categories.items()
         )
     ):
         raise ValueError(f"expected values and categories by axis, not {payload!r}")
@@ -615,9 +632,11 @@ def _pointer(payload: Any) -> Pointer | None:
         panel=payload.get("panel"),
         in_plot=payload["inPlot"],
         values=MappingProxyType(
-            {_SCALES[axis]: _time(v, axis in time) for axis, v in values.items()}
+            {_SCALES.get(axis) or axis: _time(v, axis in time) for axis, v in values.items()}
         ),
-        categories=MappingProxyType({_SCALES[axis]: c for axis, c in categories.items()}),
+        categories=MappingProxyType(
+            {_SCALES.get(axis) or axis: c for axis, c in categories.items()}
+        ),
     )
 
 
@@ -658,12 +677,12 @@ def _target(payload: Any) -> Target | None:
             provenance=_provenance(payload.get("provenance")),
         )
     if kind == "axisLabel":
-        scale, value = payload.get("scale"), payload.get("value")
-        if scale not in _SCALES or not _finite(value) or value is None:
+        scale, value = _scale_name(payload.get("scale")), payload.get("value")
+        if not scale or not _finite(value) or value is None:
             raise ValueError(f"axisLabel target: expected a scale and a value, not {payload!r}")
         return AxisLabelTarget(
             panel=text("panel"),
-            scale=_SCALES[scale],
+            scale=scale,
             layer=text("layer"),
             value=_time(value, payload.get("time") is True),
             category=text("category", True),
@@ -733,14 +752,19 @@ def _provenance(payload: Any) -> Provenance | None:
 
 
 def decode_viewport(payload: Any) -> Viewport:
-    """A viewport from the browser: ``{"x", "y", "yRight", "time"}``, or null for no zoom."""
+    """A viewport from the browser: ``{"x", "y", "yRight", "yAxes", "time"}``,
+    or null for no zoom."""
     if not payload:
         return Viewport()
     time = payload.get("time", ())
+    named = payload.get("yAxes")
     return Viewport(
         x=_range(payload.get("x"), "x" in time),
         y=_range(payload.get("y"), "y" in time),
         y_right=_range(payload.get("yRight"), "yRight" in time),
+        y_axes=None
+        if named is None
+        else MappingProxyType({name: _range(ends, name in time) for name, ends in named.items()}),
     )
 
 
@@ -749,23 +773,33 @@ def decode_viewport(payload: Any) -> Viewport:
 ChangeCause = Literal["pointer", "wheel", "keyboard", "api", "sync", "data", "options"]
 _CAUSES = ("pointer", "wheel", "keyboard", "api", "sync", "data", "options")
 
-#: A position scale: ``"x"``, or the left (``"y"``) or right (``"y_right"``) y axis.
+#: A position scale: ``"x"``, or the left (``"y"``) or right (``"y_right"``) y
+#: axis; the value axes of a chart's ``y_axes`` are named by their names.
 ScaleName = Literal["x", "y", "y_right"]
 #: The scales by the names the browser writes.
 _SCALES: dict[str, ScaleName] = {"x": "x", "y": "y", "yRight": "y_right"}
+
+
+def _scale_name(name: Any) -> str | None:
+    """A scale as Python names it, from the browser's name: x, y, y_right,
+    or a value axis of ``y_axes`` by its own name; None for no name."""
+    if not isinstance(name, str) or not name:
+        return None
+    return _SCALES.get(name, name)
 
 
 @dataclass(frozen=True)
 class ScaleInstance:
     """One instance of a position scale: the panels sharing a domain, and a
     view, along it (the ``scope`` of the chart's ``x``, ``y``, and
-    ``y_right``). ``instance`` names it among its scale's instances: compare
+    ``y_right``, or a value axis of its ``y_axes`` by name). ``instance``
+    names it among its scale's instances: compare
     it, never read it, and do not keep it, since a chart drawn again names
     them anew. ``panels`` are the keys of the panels drawing with it, in
     reading order (``""`` in a chart of one panel). A map's or network's
     plane is an instance of x and one of y."""
 
-    scale: ScaleName
+    scale: str
     instance: str
     panels: tuple[str, ...]
 
@@ -1086,8 +1120,9 @@ def encode_view_change(view: Any, axes: Mapping[str, Any], role: str) -> dict[st
     """A change of view set from Python (``set_viewport``), as the browser
     takes it: a ``Viewport`` (`view`) sets every axis, a pair x alone, and
     None resets every axis; or the axes given (``axes``: x, y, y_right, each
-    a range or None to reset it), the others kept. None for a reset of every
-    axis. `role` names the method in refusals."""
+    a range or None to reset it, and y_axes, those of the value axes of
+    ``y_axes`` by name), the others kept. None for a reset of every axis.
+    `role` names the method in refusals."""
     if view is not _UNSET and axes:
         raise ChartError(
             f"{role} {next(iter(axes))}: give a view, or the axes to change, not both; drop one"
@@ -1095,7 +1130,7 @@ def encode_view_change(view: Any, axes: Mapping[str, Any], role: str) -> dict[st
     if view is _UNSET and not axes:
         raise ChartError(
             f"{role} view: expected a view, or the axes to change; give hg.Viewport(...), "
-            "a (start, end) x range, None to reset every axis, or x=, y=, y_right="
+            "a (start, end) x range, None to reset every axis, or x=, y=, y_right=, y_axes="
         )
     if view is None:
         return None
@@ -1106,6 +1141,9 @@ def encode_view_change(view: Any, axes: Mapping[str, Any], role: str) -> dict[st
     ranges = axes if view is _UNSET else {"view": view}
     change: dict[str, Any] = {"time": []}
     for name, ends in ranges.items():
+        if name == "y_axes":
+            change["yAxes"] = _encode_named(ends, f"{role} y_axes", change["time"])
+            continue
         axis = names.get(name, "x")
         change[axis], time = _encode_range(ends, f"{role} {name}")
         if time:
@@ -1113,17 +1151,32 @@ def encode_view_change(view: Any, axes: Mapping[str, Any], role: str) -> dict[st
     return change
 
 
+def _encode_named(views: Any, role: str, time: list[str]) -> dict[str, Any]:
+    """Views of value axes of ``y_axes`` set from Python, by name, as the
+    browser takes them; the names of those holding times join `time`."""
+    if not isinstance(views, Mapping) or not all(isinstance(n, str) and n for n in views):
+        raise ChartError(
+            f"{role}: expected a dict of ranges by value axis name, such as "
+            f'{{"rate": (0.02, 0.03)}}; received {shown(views)}'
+        )
+    encoded: dict[str, Any] = {}
+    for name, ends in views.items():
+        encoded[name], times = _encode_range(ends, f"{role}[{name!r}]")
+        if times:
+            time.append(name)
+    return encoded
+
+
 #: An argument left out, where None means something (a reset).
 _UNSET: Any = type("_Unset", (), {"__repr__": lambda self: "<unset>"})()
 
 
-def _scale_instance(payload: Any) -> tuple[ScaleName, str, tuple[str, ...], bool]:
+def _scale_instance(payload: Any) -> tuple[str, str, tuple[str, ...], bool]:
     """A scale instance's fields from the browser (``ScaleInstancePayload``),
     with whether its values are times."""
     if not isinstance(payload, Mapping):
         raise ValueError(f"a scale instance is an object, not {payload!r}")
-    name = payload.get("scale")
-    scale = _SCALES.get(name) if isinstance(name, str) else None
+    scale = _scale_name(payload.get("scale"))
     instance, time = payload.get("instance"), payload.get("time")
     if scale is None or not isinstance(instance, str) or not isinstance(time, bool):
         raise ValueError(f"expected a scale, its instance, and whether it holds times: {payload!r}")
@@ -1252,7 +1305,8 @@ def viewport_option(value: Any) -> dict[str, Any] | None:
             path="viewport",
         )
     view = encode_viewport(value)
-    return {axis: view[axis] for axis in ("x", "y", "yRight") if view[axis] is not None}
+    zoomed = {axis: view[axis] for axis in ("x", "y", "yRight") if view[axis] is not None}
+    return {**zoomed, **({"yAxes": view["yAxes"]} if "yAxes" in view else {})}
 
 
 def visibility_option(value: Any) -> dict[str, Any] | None:
@@ -1323,11 +1377,11 @@ def encode_viewport(value: Any) -> dict[str, Any]:
     axes = {"x": value.x, "y": value.y, "yRight": value.y_right}
     names = {"x": "Viewport x", "y": "Viewport y", "yRight": "Viewport y_right"}
     encoded = {axis: _encode_range(ends, names[axis]) for axis, ends in axes.items()}
+    time = [axis for axis, (_, time) in encoded.items() if time]
+    named = value.y_axes
+    views = {} if named is None else {"yAxes": _encode_named(named, "Viewport y_axes", time)}
     check_hints("Viewport", vars(value), later)
-    return {
-        **{axis: ends for axis, (ends, _) in encoded.items()},
-        "time": [axis for axis, (_, time) in encoded.items() if time],
-    }
+    return {**{axis: ends for axis, (ends, _) in encoded.items()}, **views, "time": time}
 
 
 def decode_selection(payload: Any) -> ChartSelection | None:
@@ -1349,6 +1403,7 @@ def decode_selection(payload: Any) -> ChartSelection | None:
         if lasso is None
         else tuple((_time(x, "x" in time), _time(y, "y" in time)) for x, y in lasso),
         panels=None if panels is None else tuple(panels),
+        y_scale=payload.get("yScale"),
     )
 
 
@@ -1474,6 +1529,11 @@ def encode_selection(value: Any) -> dict[str, Any] | None:
             "BrushSelection panels: expected a tuple of panel ids, or None for the chart's own; "
             f"received {shown(panels)}"
         )
+    if value.y_scale is not None and not (isinstance(value.y_scale, str) and value.y_scale):
+        raise ChartError(
+            "BrushSelection y_scale: expected the name of a value axis of the chart's y_axes, "
+            f"or None; received {shown(value.y_scale)}"
+        )
     check_hints("BrushSelection", vars(value), later)
     if x is None and y is None and lasso is None:
         return None
@@ -1485,6 +1545,7 @@ def encode_selection(value: Any) -> dict[str, Any] | None:
         "lasso": lasso,
         "time": time,
         **({"panels": list(panels)} if panels else {}),
+        **({"yScale": value.y_scale} if value.y_scale is not None else {}),
     }
 
 
@@ -1599,8 +1660,13 @@ def checked(event: str, payload: Any) -> dict[str, Any] | None:
         raise ValueError(f'a selection is of kind "brush", "items", or "series", not {kind!r}')
     axes = _AXES[event]
     out: dict[str, Any] = {axis: _checked_range(payload.get(axis)) for axis in axes}
+    named = payload.get("yAxes") if event == "viewport" else None
+    if named is not None:
+        if not (isinstance(named, Mapping) and all(isinstance(n, str) and n for n in named)):
+            raise ValueError(f"yAxes maps value axes' names to views, not {named!r}")
+        out["yAxes"] = {name: _checked_range(ends) for name, ends in named.items()}
     time = payload.get("time", [])
-    if not (isinstance(time, list) and all(axis in axes for axis in time)):
+    if not (isinstance(time, list) and all(axis in axes or axis in (named or ()) for axis in time)):
         raise ValueError(f"time names axes among {axes}, not {time!r}")
     if event == "select":
         out["lasso"] = _checked_lasso(payload.get("lasso"))
@@ -1614,6 +1680,11 @@ def checked(event: str, payload: Any) -> dict[str, Any] | None:
             if not (isinstance(panels, list) and all(isinstance(p, str) for p in panels)):
                 raise ValueError(f"panels are panel ids, not {panels!r}")
             out["panels"] = panels
+        y_scale = payload.get("yScale")
+        if y_scale is not None:
+            if not (isinstance(y_scale, str) and y_scale):
+                raise ValueError(f"yScale names a value axis of yAxes, not {y_scale!r}")
+            out["yScale"] = y_scale
         out = {"kind": "brush", **out}
     out["time"] = time
     return out
@@ -1818,7 +1889,8 @@ def same_values(a: dict[str, Any] | None, b: dict[str, Any] | None) -> bool:
         # Items and series are sets of keys or references: in one order.
         chosen = held.get("items", held.get("series"))
         keys = None if chosen is None else sorted(json.dumps(key, sort_keys=True) for key in chosen)
-        return [held.get(key) for key in ("kind", "x", "y", "yRight", "lasso", "panels")] + [keys]
+        axes = ("kind", "x", "y", "yRight", "yAxes", "yScale", "lasso", "panels")
+        return [held.get(key) for key in axes] + [keys]
 
     return values(a) == values(b)
 

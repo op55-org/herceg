@@ -24,6 +24,31 @@ export interface ChannelOf {
   tooltip?: boolean | undefined;
 }
 
+/**
+ * A y value on a value axis of `yAxes` as sync carries it: with the axis'
+ * name and type, which the receiving chart's value axis must have to take
+ * it. Values of y and the right y travel bare.
+ */
+export interface NamedY {
+  readonly yAxis: string;
+  readonly type: string;
+  readonly value: unknown;
+}
+
+/** `value` on scale `scale` (of type `type`) as sync carries it. */
+export function yMessage(value: unknown, scale: string, type: string | undefined): unknown {
+  return scale === "x" || scale === "y" || scale === "yRight"
+    ? value
+    : { yAxis: scale, type, value };
+}
+
+/** A message's value axis of `yAxes` and what it carries; undefined for a bare value. */
+export function namedY(message: unknown): NamedY | undefined {
+  return message !== null && typeof message === "object" && "yAxis" in message
+    ? (message as NamedY)
+    : undefined;
+}
+
 export interface SyncMember {
   /** Shows what a chart of the group shares on `channel`; never shares it again. */
   receive(channel: Channel, value: unknown): void;

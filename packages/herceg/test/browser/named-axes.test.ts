@@ -1,23 +1,19 @@
 // Value axes beyond y and yRight in a browser: Novi's chart of three
 // measures drawn live, in SVG and in Canvas, as static SVG, PNG, and PDF
 // draw it; a 300 px card keeping its three axes and a narrower chart giving
-// the last one up; and pointer input acting on the primary scales.
+// the last one up. Input is in named-axes-interaction.test.ts.
 import "./interactive.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
-import type { ChartEvents } from "../../src/dom/events.ts";
 import { measurer } from "../../src/dom/measurers.ts";
 import { renderToImage } from "../../src/image.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
-import { panels } from "../../src/model/panels.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { EXPORT_SCENE, type ExportsScene } from "../../src/render/export-scene.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { AxisGuide, Scene } from "../../src/scene/scene.ts";
-import { brushOf } from "../helpers/selections.ts";
-import { MOUSE } from "./helpers.ts";
 
 const charts: Chart[] = [];
 
@@ -28,8 +24,6 @@ afterEach(() => {
     host?.remove();
   }
 });
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 async function mount(options: ChartOptions, width: number, height = 320): Promise<Chart> {
   const host = document.createElement("div");
@@ -148,109 +142,5 @@ describe("Novi's chart of three value axes", () => {
       .poll(() => axesOf(narrow).map(({ scale }) => scale), { timeout: 5000 })
       .toEqual(["x", "y", "yRight", "rate"]);
     expect(narrow.getOmissions()?.omittedAxes).toBeUndefined();
-  });
-});
-
-/** The rows of the tooltip shown. */
-function tooltipRows(chart: Chart): (string | null)[] {
-  const box = [...chart.root.querySelectorAll<HTMLElement>('div[aria-hidden="true"]')].find(
-    (div) => div.style.display === "block",
-  );
-  return [...(box?.children ?? [])].map((row) => row.textContent);
-}
-
-describe("pointer input on a chart of three value axes", () => {
-  /** Sends pointer event `type` at fractions of panel `k`'s plot's width and height. */
-  function at(chart: Chart, type: string, fx: number, fy: number, k = 0) {
-    const rect = chart.root.getBoundingClientRect();
-    const { plot } = chart.getPanels()[k]!;
-    chart.root.dispatchEvent(
-      new PointerEvent(type, {
-        bubbles: true,
-        clientX: rect.left + plot.x + plot.width * fx,
-        clientY: rect.top + plot.y + plot.height * fy,
-        pointerId: MOUSE,
-        button: 0,
-        buttons: type === "pointerup" || type === "pointermove" ? 0 : 1,
-      }),
-    );
-  }
-
-  it("hovers every series, the rate's among them", async () => {
-    const chart = await mount(novi(), 640);
-    const hovers: ChartEvents["hover"][] = [];
-    chart.on("hover", (event) => hovers.push(event));
-    at(chart, "pointermove", 0.12, 0.5);
-    chart.render();
-    expect(tooltipRows(chart)).toEqual(["Jan", "revenue48,200", "orders38", "rate0.021"]);
-    expect(hovers.length).toBeGreaterThan(0);
-  });
-
-  it("zooms y and the right axis, leaving the rate's scale as it is", async () => {
-    const chart = await mount(novi({ interaction: { zoom: "xy" } }), 640);
-    const rate = ticksOf(chart, "rate");
-    const orders = ticksOf(chart, "yRight");
-    const rect = chart.root.getBoundingClientRect();
-    const { plot } = chart.getPanels()[0]!;
-    chart.root.dispatchEvent(
-      new WheelEvent("wheel", {
-        ctrlKey: true,
-        deltaY: -200,
-        clientX: rect.left + plot.x + plot.width / 2,
-        clientY: rect.top + plot.y + plot.height / 2,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    await frame();
-    chart.render();
-    expect(chart.getViewport().y).not.toBeNull();
-    expect(ticksOf(chart, "yRight")).not.toEqual(orders);
-    expect(ticksOf(chart, "rate")).toEqual(rate);
-  });
-
-  it("brushes x and y, the selection on the primary scales", async () => {
-    const chart = await mount(novi({ interaction: { brush: "xy" } }), 640);
-    const selections: ChartEvents["select"][] = [];
-    chart.on("select", (event) => selections.push(event));
-    at(chart, "pointerdown", 0.1, 0.2);
-    at(chart, "pointermove", 0.6, 0.7);
-    await frame();
-    at(chart, "pointerup", 0.6, 0.7);
-    await frame();
-    const brush = brushOf(selections.at(-1)!.selection);
-    expect(brush?.x).toHaveLength(2);
-    expect(brush?.y).toHaveLength(2);
-    // Revenue's units: y's domain, not the rate's.
-    expect(Math.max(...brush!.y!)).toBeGreaterThan(1);
-  });
-
-  it("reads a subplot of the rate alone, and brushes it along x", async () => {
-    const chart = await mount(
-      novi({
-        panels: panels([{ id: "a" }, { id: "b" }]),
-        interaction: { brush: "xy" },
-        marks: [
-          bar(months, { x: "month", y: "revenue", panel: "a" }),
-          line(months, { x: "month", y: "rate", axis: "rate", panel: "b" }),
-        ],
-      }),
-      640,
-      480,
-    );
-    at(chart, "pointermove", 0.1, 0.5, 1);
-    chart.render();
-    expect(tooltipRows(chart)).toEqual(["Jan", "rate0.021"]);
-    // Its y would be revenue's scale, which it draws nothing on.
-    const selections: ChartEvents["select"][] = [];
-    chart.on("select", (event) => selections.push(event));
-    at(chart, "pointerdown", 0.1, 0.2, 1);
-    at(chart, "pointermove", 0.6, 0.7, 1);
-    await frame();
-    at(chart, "pointerup", 0.6, 0.7, 1);
-    await frame();
-    const brush = brushOf(selections.at(-1)!.selection);
-    expect(brush?.x).toHaveLength(2);
-    expect(brush?.y).toBeNull();
   });
 });

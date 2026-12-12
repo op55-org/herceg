@@ -969,10 +969,12 @@ const _SCALE_LIMITS_SPEC: Keys = /* @__PURE__ */ keys(
   "edge* extent",
   _CHART_KEYS_INTERACTION_LIMITS_X_EDGE,
 );
+const _CHART_KEYS_INTERACTION_LIMITS_Y_AXES: Keys = /* @__PURE__ */ record(_SCALE_LIMITS_SPEC);
 const _VIEW_LIMITS_SPEC: Keys = /* @__PURE__ */ keys(
-  "x* y* yRight*",
+  "x* y* yAxes* yRight*",
   _SCALE_LIMITS_SPEC,
   _SCALE_LIMITS_SPEC,
+  _CHART_KEYS_INTERACTION_LIMITS_Y_AXES,
   _SCALE_LIMITS_SPEC,
 );
 const _CURSOR_SYNC_SPEC: Keys = /* @__PURE__ */ keys("group panel scale snap tooltip");
@@ -1051,13 +1053,17 @@ const _CHART_KEYS_SCALES_EACH: Keys = /* @__PURE__ */ tagged(
 const _CHART_KEYS_SCALES: Keys = /* @__PURE__ */ record(_CHART_KEYS_SCALES_EACH);
 const _ITEM_REFERENCE: Keys = /* @__PURE__ */ keys("item* mark", _MISSING_CATEGORY);
 const _SERIES_REFERENCE: Keys = /* @__PURE__ */ keys("mark series*", _SERIES_PAIR);
-const _BRUSH_SELECTION: Keys = /* @__PURE__ */ keys("kind lasso panel x y");
+const _BRUSH_SELECTION: Keys = /* @__PURE__ */ keys("kind lasso panel x y yScale");
 const _ITEM_SELECTION: Keys = /* @__PURE__ */ keys("items* kind", _ITEM_REFERENCE);
 const _SERIES_SELECTION: Keys = /* @__PURE__ */ keys("kind series*", _SERIES_REFERENCE);
 const _CHART_SELECTION: Keys = /* @__PURE__ */ tagged(
   "kind",
   "brush items series",
-  /* @__PURE__ */ keys("kind|lasso panel x y|items*|series*", _ITEM_REFERENCE, _SERIES_REFERENCE),
+  /* @__PURE__ */ keys(
+    "kind|lasso panel x y yScale|items*|series*",
+    _ITEM_REFERENCE,
+    _SERIES_REFERENCE,
+  ),
   _BRUSH_SELECTION,
   _ITEM_SELECTION,
   _SERIES_SELECTION,
@@ -1102,10 +1108,10 @@ const _TITLE_SPEC: Keys = /* @__PURE__ */ keys(
   _TEXT_STYLE,
 );
 const _TOOLTIP_SPEC: Keys = /* @__PURE__ */ keys("axisLabels heading pin");
-const _VIEW_STATE: Keys = /* @__PURE__ */ keys("x y yRight");
+const _VIEW_STATE: Keys = /* @__PURE__ */ keys("x y yAxes yRight");
 const _CHART_KEYS_VIEWPORT_PANELS: Keys = /* @__PURE__ */ record(_VIEW_STATE);
 const _VIEWPORT_STATE: Keys = /* @__PURE__ */ keys(
-  "|x y yRight|panels*",
+  "|x y yAxes yRight|panels*",
   _CHART_KEYS_VIEWPORT_PANELS,
 );
 const _CHART_KEYS_VISIBILITY_PANELS_EACH: Keys = /* @__PURE__ */ keys("hidden shown");

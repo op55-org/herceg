@@ -22,6 +22,7 @@ import { text } from "../../src/marks/text.ts";
 import { planAxis } from "../../src/model/axis.ts";
 import { axisGuide } from "../../src/model/axis-guide.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { primaryOf, scaleIn } from "../../src/model/value-axes.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { cometPath, measure, pageMeasurer } from "./shared.ts";
 
@@ -48,6 +49,8 @@ export async function run(): Promise<void> {
         monotonePolyline,
         measure: measureText,
         shapeOf,
+        scaleIn,
+        primaryOf,
       };
       model.setSize(960, height, 1);
       const drawn = model.scene(measureText);

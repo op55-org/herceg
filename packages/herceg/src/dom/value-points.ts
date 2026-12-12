@@ -6,7 +6,7 @@
 // on the frame's scales.
 
 import type { PointGeometry, PointItems } from "../scene/scene.ts";
-import { after, type Blend, before, blend, type ScaleMotion } from "./value-motion.ts";
+import { type Axis, after, type Blend, before, blend, type ScaleMotion } from "./value-motion.ts";
 
 /** A new point's match: none, so it grows from nothing, or none it may have, so it shows at once. */
 const COMES = -1;
@@ -80,7 +80,7 @@ export interface MovingPoints {
   index: number;
   mark: PointGeometry;
   /** The y scale the points are on. */
-  side: "y" | "yRight";
+  side: Axis;
   count: number;
   from: Float32Array;
   to: Float32Array;
@@ -106,7 +106,7 @@ export function movePoints(
   index: number,
   shown: ShownPoints,
   mark: PointGeometry,
-  side: "y" | "yRight",
+  side: Axis,
   x: ScaleMotion,
   y: ScaleMotion,
   budget: number,

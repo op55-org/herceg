@@ -781,6 +781,8 @@ class Widget {
         const change: Partial<Viewport> = {};
         for (const axis of ["x", "y", "yRight"] as const)
           if (viewport[axis] !== undefined) change[axis] = shown[axis];
+        // Those of `yAxes`, by name: each one given, the others as they are.
+        if (viewport.yAxes) change.yAxes = shown.yAxes;
         chart.setViewport(change, target);
       }
     } catch (error) {

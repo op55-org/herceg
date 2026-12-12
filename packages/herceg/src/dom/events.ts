@@ -64,9 +64,15 @@ export interface Pointer {
   /**
    * Its values on the panel's axes: numbers, epoch ms on time axes, a
    * fractional band index on category axes; a map's or network's plane
-   * units. Axes the panel lacks are left out.
+   * units. Axes the panel lacks are left out; `yAxes` holds the values on
+   * the value axes of the chart's `yAxes` the panel draws along, by name.
    */
-  readonly values: { readonly x?: number; readonly y?: number; readonly yRight?: number };
+  readonly values: {
+    readonly x?: number;
+    readonly y?: number;
+    readonly yRight?: number;
+    readonly yAxes?: { readonly [name: string]: number };
+  };
   /**
    * On category axes, the band nearest it along the axis, by name: the band
    * it is in, the nearer of two it is between, or the first or last beside
@@ -85,7 +91,7 @@ export interface Pointer {
 export interface AxisLabelTarget {
   readonly kind: "axisLabel";
   readonly panel: string;
-  /** "x", "y", or "yRight". */
+  /** "x", "y", "yRight", or a value axis of the chart's `yAxes` by name. */
   readonly scale: string;
   /** The tick layer: "major", or the id of a layer an axis the guides list adds. */
   readonly layer: string;
@@ -305,8 +311,11 @@ export interface ChartEvents {
       position: { readonly x?: number; readonly y?: number } | null;
       /** A dragged rule's mark's `id`; undefined for a network's nodes, and for marks without one. */
       markId?: string | undefined;
-      /** "right" for a rule on the right y axis (its `axis` option), whose `y` is on that scale. */
-      axis?: "right" | undefined;
+      /**
+       * A rule's `axis`, where it is on another value axis than y: "right",
+       * or a value axis of the chart's `yAxes` by name, whose scale its `y` is on.
+       */
+      axis?: string | undefined;
       /** A rule's drag while it moves (`preview`), done (`commit`), or undone (`cancel`); `commit` for every node move. */
       phase: Phase;
     };

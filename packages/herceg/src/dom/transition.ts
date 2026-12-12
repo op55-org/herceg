@@ -25,8 +25,8 @@ type Planes = ReadonlyMap<string, { x: readonly [number, number]; y: readonly [n
 /** Where a change of view starts: the ranges drawn before it, and which axes are logarithmic. */
 export interface ViewStart {
   domains: ViewDomains;
-  /** Log axes move evenly in log space. */
-  log: { x: boolean; y: boolean; yRight: boolean };
+  /** Log axes move evenly in log space: x, y, yRight, and those of `yAxes` by name. */
+  log: { x: boolean; y: boolean; yRight: boolean; yAxes?: ReadonlySet<string> | undefined };
   /** An x axis with breaks moves evenly in the time it shows. */
   breaks?: Breaks | undefined;
 }
@@ -271,22 +271,40 @@ function startOf(panel: DrawnPanel): ViewStart {
       x: panel.x.type === "log",
       y: panel.y.type === "log",
       yRight: panel.yRight?.type === "log",
+      yAxes:
+        panel.yAxes &&
+        new Set(
+          [...panel.yAxes].flatMap(([name, { scale }]) => (scale.type === "log" ? [name] : [])),
+        ),
     },
     breaks: panel.x.breaks,
   };
 }
 
-/** The ranges a panel draws, ascending, and those its ticks are in; null for category axes. */
+/**
+ * The ranges a panel draws, ascending, and those its ticks are in; null
+ * for category axes. Those of `yAxes`, by name, where it draws any.
+ */
 function domainsOf(panel: DrawnPanel): ViewDomains {
-  const { x, y, yRight } = panel.plans;
+  const { x, y, yRight, named } = panel.plans;
+  const of = (within: boolean) =>
+    panel.yAxes &&
+    new Map(
+      [...panel.yAxes].map(([name, { scale }]) => [
+        name,
+        rangeOf(scale, within ? named?.get(name)?.within : undefined)!,
+      ]),
+    );
   return {
     x: rangeOf(panel.x),
     y: rangeOf(panel.y),
     yRight: panel.yRight ? rangeOf(panel.yRight) : null,
+    yAxes: of(false),
     ticks: {
       x: rangeOf(panel.x, x.within),
       y: rangeOf(panel.y, y.within),
       yRight: panel.yRight ? rangeOf(panel.yRight, yRight?.within) : null,
+      yAxes: of(true),
     },
   };
 }
@@ -331,6 +349,15 @@ export function domainsAt(transition: Transition, to: ViewDomains, elapsed: numb
     x: between(a.x, b.x, t, log.x, breaks),
     y: between(a.y, b.y, t, log.y),
     yRight: between(a.yRight, b.yRight, t, log.yRight),
+    // One of `yAxes` that came moves from nowhere: it shows where it ends.
+    yAxes:
+      b.yAxes &&
+      new Map(
+        [...b.yAxes].map(([name, to]) => [
+          name,
+          between(a.yAxes?.get(name) ?? null, to, t, !!log.yAxes?.has(name))!,
+        ]),
+      ),
   });
   // Ticks move with the ranges, inside their padding.
   const ticks = from.ticks && to.ticks && ranges(from.ticks, to.ticks);

@@ -291,6 +291,6 @@ export function expectFrom(
   for (const event of events) {
     expect(event.panel ?? "").toBe(target);
     if (cause) expect(event.cause).toBe(cause);
-    for (const { scale, instance } of event.scales) expect(instance).toBe(own[scale]);
+    for (const { scale, instance } of event.scales) expect(instance).toBe(own[scale as Axis]);
   }
 }

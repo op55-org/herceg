@@ -33,7 +33,8 @@ import type { FrameDrawing, Places } from "./value-transition.ts";
 /**
  * A place along one axis an anchor takes: a value on the panel's axis (a
  * number, epoch ms or a Date on time axes, a category's name), `{ data }`
- * on a scale the chart names ("x", "y", "yRight", or one of its `scales`),
+ * on a scale the chart names ("x", "y", "yRight", a value axis of its
+ * `yAxes`, or one of its `scales`),
  * or a share of the plot (or with `frame: "chart"`, the chart) or pixels
  * from its edge, as annotations' coordinates are.
  */
@@ -779,19 +780,21 @@ export class Anchors {
       name === "x"
         ? panel.x
         : name === "y"
-          ? panel.drawsY || !panel.yRight
+          ? panel.drawsY || (!panel.yRight && !panel.yAxes)
             ? panel.y
             : undefined
           : name === "yRight"
             ? panel.yRight
-            : this.#host.model
+            : // A value axis of `yAxes`, else a scale of the chart's own.
+              (axis === "y" && panel.yAxes?.get(name)?.scale) ||
+              this.#host.model
                 .drawnMarks()
                 .find((drawn) => drawn.panel === panel.key && drawn.frame?.scaleOf)
                 ?.frame?.scaleOf?.(name, axis);
     if (!scale)
       throw this.#error(
         `at.${axis}.scale`,
-        `the panel has no scale ${JSON.stringify(name)}; name "x", "y", "yRight", or one of the chart's scales`,
+        `the panel has no scale ${JSON.stringify(name)}; name "x", "y", "yRight", a value axis of the chart's yAxes, or one of its scales`,
       );
     if (typeof value === "string") {
       if (!scale.categories)

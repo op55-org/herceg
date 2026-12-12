@@ -1853,3 +1853,49 @@ contractTest(
   },
   "keeps what the legends hid, in the chart and its panels, across a rerun that draws a new chart",
 );
+
+// Charts with yAxes load the guide compiler, which the test of a chart
+// waiting for its guides above needs not loaded yet.
+it("reports a zoom of a value axis of yAxes alone, and keeps a brush on it across runs", async () => {
+  const parent = host();
+  const chart = (title: string) =>
+    payload(
+      {
+        title,
+        width: 400,
+        height: 200,
+        renderer: "svg",
+        interaction: { zoom: "y", brush: "xy" },
+        yAxes: [{ name: "rate", place: { side: "right" } }],
+        data: {
+          data: {
+            columns: {
+              x: { type: "number", dtype: "float64", buffer: 0 },
+              r: { type: "number", dtype: "float64", buffer: 1 },
+            },
+          },
+        },
+        marks: [{ type: "line", x: "x", y: "r", data: "data", axis: "rate" }],
+      },
+      [new Float64Array([0, 1, 2]), new Float64Array([0.01, 0.02, 0.03])],
+      ["viewport", "select"],
+    );
+  const first = run(parent, chart("Before"));
+  press(parent, "wheel", 0.5);
+  // A view of the rate alone is a zoom the script hears of.
+  await expect
+    .poll(() => first.state.findLast(([name]) => name === "viewport")?.[1])
+    .toMatchObject({ y: null, yAxes: { rate: [expect.any(Number), expect.any(Number)] } });
+  await vi.dynamicImportSettled();
+  press(parent, "pointerdown", 0.3, 0.3);
+  press(parent, "pointermove", 0.5, 0.5);
+  press(parent, "pointerup", 0.7, 0.7);
+  await expect.poll(() => band(parent)?.getAttribute("d")).toBeTruthy();
+  const brushed = first.state.findLast(([name]) => name === "selection")![1];
+  expect(brushed).toMatchObject({ kind: "brush", yScale: "rate" });
+  const outline = band(parent)?.getAttribute("d");
+  // A run of the same chart keeps both, in the rate's units.
+  const next = run(parent, chart("After"));
+  await expect.poll(() => band(parent)?.getAttribute("d")).toBe(outline);
+  expect(next.state.filter(([name]) => name === "selection")).toEqual([]);
+});

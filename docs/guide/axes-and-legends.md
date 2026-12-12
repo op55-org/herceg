@@ -857,9 +857,25 @@ chart.line(x="month", y="rate", axis="rate")
   axes give way from the last one, and the chart's description,
   its `omissionCaption`, `getOmissions()`, and exports' reports name them
   (`omittedAxes`). Widened, the chart draws them again.
-- Tooltips read their values; zooming, value transitions, and moving rules
-  act on y and yRight, and brushes report y in the left axis' values (in a
-  subplot whose values are all on declared axes, they brush along x alone).
+- Tooltips, keyboard readings, SVG titles, and the description write each
+  value in its own axis' `tooltipFormat`; with `tooltip.axisLabels`, the
+  crosshair labels its place on every value axis drawn. A y zoom, pan, or
+  brush-to-zoom moves every continuous value axis of the panel over the
+  same pixels (a category y stays). `setViewport({ yAxes: { rate: [0.02,
+  0.03] } }, { panel })` sets one by name (null fits it), the others as
+  they were; `getViewport()` and `viewport` events report them in `yAxes`,
+  and `interaction.limits.yAxes` bounds them by name (Python
+  `set_viewport(y_axes={"rate": (0.02, 0.03)})`, `hg.Viewport(y_axes=...)`,
+  `limits={"y_axes": {"rate": hg.ViewLimits(...)}}`). Value transitions,
+  rules dragged on a declared axis, and anchors (`{ data, scale: "rate" }`)
+  use its scale.
+- A brush or lasso reports y in the values of the panel's first value axis
+  (y's, else yRight's, else the first declared it draws); where that is a
+  declared axis, the brush names it (`yScale`, Python `y_scale`), and a
+  brush set by `select` must name one the panel draws. It selects the rows
+  of every axis' marks where they are drawn. A synced y cursor, view, or
+  brush carries that axis' name, and a chart whose first value axis differs
+  ignores it.
 
 ## Time axis breaks
 

@@ -642,7 +642,9 @@ export function inspectPosition(
     ({ mark }) =>
       mark.tooltip !== "cell" && (!mark.place || mark.tooltip === axis) && !off(mark, axis),
   );
-  const lefts = marks.filter((entry) => entry.axis.frame === frame && entry.visible.length);
+  const shown = marks.filter((entry) => entry.visible.length);
+  const first = inspector.firstY(shown);
+  const lefts = shown.filter((entry) => entry.axis === first);
   const reads = (axis === "y" && lefts.length ? lefts : marks).flatMap(({ visible }) => visible);
   const shared = along === axis && inspector.snap === "shared" && reads.includes(anchor);
   // What the pointer reads at the point, where the reading needs it: a

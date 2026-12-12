@@ -154,6 +154,17 @@ const MOST = 100_000;
 
 /** Whether `value` is what sync carries on `channel` (see chart.ts, `SharedSelection`). */
 function valid(channel: unknown, value: unknown): boolean {
+  // A value on a value axis of `yAxes`, with its name and type (`NamedY`).
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    const { yAxis, type, value: carried, ...rest } = value as Record<string, unknown>;
+    return (
+      name(yAxis) &&
+      name(type) &&
+      Object.keys(rest).length === 0 &&
+      (carried === null || typeof carried !== "object" || Array.isArray(carried)) &&
+      valid(channel, carried)
+    );
+  }
   if (value === null)
     return channel === "cursor" || channel === "viewport" || channel === "selection";
   if (channel === "cursor") return finite(value) || name(value);

@@ -137,9 +137,9 @@ from ._interaction import (
     Binding,
     Brush,
     Clickable,
+    Limits,
     Snap,
     Sync,
-    ViewLimits,
     bindings_spec,
     brush_shape,
     brush_spec,
@@ -1216,7 +1216,7 @@ class _SharedButWidth(TypedDict, total=False):
     select: Literal["items", "series"] | None
     clickable: bool | Sequence[Clickable] | None
     bindings: Sequence[Binding] | None
-    limits: Mapping[str, ViewLimits] | None
+    limits: Limits | None
     sync: str | Sync | None
     animation: bool | float | Animation | None
     renderer: Literal["auto", "svg", "canvas"] | None
@@ -1437,7 +1437,7 @@ class Chart:
         select: Literal["items", "series"] | None = None,
         clickable: bool | Sequence[Clickable] | None = None,
         bindings: Sequence[Binding] | None = None,
-        limits: Mapping[str, ViewLimits] | None = None,
+        limits: Limits | None = None,
         sync: str | Sync | None = None,
         animation: bool | float | Animation | None = False,
         renderer: Literal["auto", "svg", "canvas"] | None = None,
@@ -4344,7 +4344,7 @@ class Panel:
     pan: bool | Literal["x", "y", "xy"] | None = None
     brush: Literal["x", "y", "xy", "lasso"] | Brush | None = None
     bindings: Sequence[Binding] | None = None
-    limits: Mapping[str, ViewLimits] | None = None
+    limits: Limits | None = None
     rotate: bool | None = None
     drag: bool | None = None
     # The chart whose layout made the panel, and the insets drawn over it.
@@ -4411,7 +4411,7 @@ class Panel:
         pan: bool | Literal["x", "y", "xy"] | None = None,
         brush: Literal["x", "y", "xy", "lasso"] | Brush | None = None,
         bindings: Sequence[Binding] | None = None,
-        limits: Mapping[str, ViewLimits] | None = None,
+        limits: Limits | None = None,
         rotate: bool | None = None,
         drag: bool | None = None,
     ) -> Panel:

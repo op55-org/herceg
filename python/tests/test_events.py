@@ -75,7 +75,8 @@ def _event() -> dict:
     "broken",
     [
         lambda e: e["scales"][0].update(scale=[]),
-        lambda e: e["scales"][0].update(scale="z"),
+        # Any other name is a value axis of y_axes; none is no scale.
+        lambda e: e["scales"][0].update(scale=""),
         lambda e: e["scales"][0].pop("view"),
         lambda e: e["scales"][0].update(view=[3, 1]),
         lambda e: e["scales"][0].update(view=[1]),

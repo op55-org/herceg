@@ -1454,6 +1454,33 @@ describe("notebook widget", () => {
     expect(model.messages("applied")).toMatchObject([{ request: 1 }]);
   });
 
+  it("makes Python's change of a value axis of yAxes by name, keeping the others", async () => {
+    const listener = vi.spyOn(MountedChart.prototype, "on");
+    const base = snapshot({
+      interaction: { zoom: true },
+      yAxes: [{ name: "rate", place: { side: "right" } }],
+    });
+    const spec = {
+      ...base.spec,
+      marks: [...base.spec.marks, { type: "line", x: "t", y: "v", data: "data", axis: "rate" }],
+    };
+    const model = new MockModel({ _chart: { ...base, spec }, _listening: [] });
+    mount(model);
+    const chart = listener.mock.instances[0] as MountedChart;
+    await chart.loading;
+    model.receive({ type: "setViewport", revision: 1, request: 1, viewport: { y: [0, 9] } });
+    model.receive({
+      type: "setViewport",
+      revision: 2,
+      request: 2,
+      viewport: { yAxes: { rate: [1, 2] } },
+    });
+    await vi.waitFor(() =>
+      expect(chart.getViewport()).toMatchObject({ y: [0, 9], yAxes: { rate: [1, 2] } }),
+    );
+    expect(model.messages("applied")).toMatchObject([{ request: 1 }, { request: 2 }]);
+  });
+
   it("drops Python's change of view a display had not made yet when the options change", async () => {
     const listener = vi.spyOn(MountedChart.prototype, "on");
     const model = new MockModel({

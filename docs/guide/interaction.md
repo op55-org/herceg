@@ -32,7 +32,7 @@ options) says what input does. Its presets cover the common cases:
 | `brush` | `"x"`, `"y"`, `"xy"`, `"lasso"`, or `{ shape, edit?, clear? }` | Dragging selects a range, rectangle, or freehand region (`select` events); a click clears. Where `zoom` covers its axes, it zooms instead (a lasso still selects), and Shift-drag pans. Its settings ([Selections](#selections)) let it be moved and resized. |
 | `select` | `"items"`, `"series"`, `false` | A click or Enter selects the item, or its series ([Selections](#selections)). |
 | `bindings` | `[{ gesture, action }]` | Gestures of your own ([below](#bindings)). |
-| `limits` | `{ x?, y?, yRight? }` | How far views may go ([below](#view-limits)). |
+| `limits` | `{ x?, y?, yRight?, yAxes? }` | How far views may go ([below](#view-limits)); `yAxes` by the name of a [value axis](axes-and-legends.md#more-value-axes). |
 | `sync` | a group's name, or channels | What the chart shares ([below](#sync)). |
 | `rotate` | `true` (default), `false` | Dragging turns 3D charts. |
 | `drag` | `true` | Dragging a network's node moves it. |
@@ -956,6 +956,9 @@ chart.on("select", ({ revision }) => {
 
 - `inspection`: what [`inspection`](#inspection) reads there; undefined
   where it reads nothing, and for the pointer with `inspection: false`.
+  A reading along y on another value axis than y names it in `scale`
+  (`"yRight"`, or a value axis of `yAxes`), whose units `value` and
+  `label` are in.
   A point of a pie slice, a funnel stage, or a tree's node carries
   `names`, its raw names from the top (a node's path below the whole
   tree's root, drilled or not), as `renderTooltip` and `chart.inspect`
@@ -1300,7 +1303,7 @@ the options never loops. Given as `undefined`, an option is forgotten.
 | Option | Takes | Reported by |
 | --- | --- | --- |
 | `selection` | A `ChartSelection`, or null | `select`: `selection`, with previews; `state`, the selection committed |
-| `viewport` | `{ x?, y?, yRight? }` (ranges; null for not zoomed), or `{ panels: { [key]: view } }` | `viewport`'s `state` |
+| `viewport` | `{ x?, y?, yRight?, yAxes? }` (ranges; null for not zoomed; `yAxes` by name, one left out not zoomed), or `{ panels: { [key]: view } }` | `viewport`'s `state` |
 | `visibility` | `{ hidden, panels? }`: keys hidden, and per subplot what its legend hid and showed | `visibility`'s `state` |
 | `drillRoot` | An item key or a path of names, null for the whole tree, or `{ panels }` | `drill`'s `state` |
 
@@ -1760,8 +1763,10 @@ chart.setHiddenKeys([]); // show everything, in every panel
 
 `getPanels()` describes the panels of the last frame drawn, in reading
 order: `key`, `label`, `plot`, an inset's `parent`, and its `x`, `y`, and
-`yRight` axes (`type`, `domain`, `range`, `categories`, `bandwidth`,
-`group`, `canSetViewport`). A layout mark's panel has no axes.
+`yRight` axes, and those of `yAxes` it draws by name (`type`, `domain`,
+`range`, `categories`, `bandwidth`, `group`, `canSetViewport`). A layout
+mark's panel has no axes. `toPixel` and `fromPixel` take a declared axis'
+name as `axis`.
 
 ```ts
 const box = chart.root.getBoundingClientRect();

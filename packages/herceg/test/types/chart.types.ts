@@ -78,8 +78,8 @@ panel?.x?.categories satisfies readonly (string | null)[] | undefined;
 // @ts-expect-error snapshots are read-only
 panel!.plot.x = 0;
 chart.toPixel(1, { axis: "yRight", panel: "a" }) satisfies number | undefined;
-// @ts-expect-error an axis is x, y, or yRight
-chart.toPixel(1, { axis: "z" });
+// A value axis of the chart's yAxes, by name (refused at run time where the chart declares none).
+chart.toPixel(1, { axis: "rate" }) satisfies number | undefined;
 chart.inspect(10, 10, { mode: "nearest" });
 chart.setVisibility(["a", "b"], false);
 chart.on("visibility", ({ hidden }) => hidden satisfies readonly string[]);

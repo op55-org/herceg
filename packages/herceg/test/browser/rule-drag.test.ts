@@ -419,6 +419,32 @@ describe("a rule with drag", () => {
     expect(itemMovePayload(chart, event).time).toEqual(["y"]);
   });
 
+  it("drags a rule on a value axis of yAxes along that scale, reporting the axis it names", async () => {
+    const day = Date.UTC(2026, 0, 1);
+    const chart = await mount({
+      marks: [
+        lines(),
+        line(table({ t: [0, 4], when: [day, day + 4 * 864e5] }), {
+          x: "t",
+          y: "when",
+          axis: "due",
+        }),
+        rule({ id: "due", y: day + 2 * 864e5, axis: "due", drag: true }),
+      ],
+      yAxes: [{ name: "due", place: { side: "right" }, type: "time" }],
+    });
+    const moves = heard(chart, "itemMove");
+    const at = (value: number) => chart.toPixel(value, { axis: "due" })!;
+    const x = chart.toPixel(2, { axis: "x" })!;
+    pointer(chart, "pointerdown", x, at(day + 2 * 864e5), 1);
+    pointer(chart, "pointermove", x, at(day + 3 * 864e5), 1);
+    pointer(chart, "pointerup", x, at(day + 3 * 864e5));
+    const event = moves.at(-1)!;
+    expect(event).toMatchObject({ markId: "due", phase: "commit", axis: "due" });
+    expect(event.position!.y).toBeCloseTo(day + 3 * 864e5, -5);
+    expect(itemMovePayload(chart, event).time).toEqual(["y"]);
+  });
+
   it("shows the pointer it moves along over it", async () => {
     const chart = await mount();
     const x = chart.toPixel(2, { axis: "x" })!;

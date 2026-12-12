@@ -14,7 +14,7 @@
 import type { MeasureText } from "../layout/text.ts";
 import type { LabelItems, LabelsGeometry, TextGeometry, TextItem } from "../scene/scene.ts";
 import type { MovingBars } from "./value-bars.ts";
-import { type Blend, before, blend, type ScaleMotion } from "./value-motion.ts";
+import { type Axis, type Blend, before, blend, type ScaleMotion } from "./value-motion.ts";
 
 type Labeled = TextGeometry | LabelsGeometry;
 
@@ -91,7 +91,7 @@ export interface MovingLabels {
   index: number;
   mark: Labeled;
   /** The y scale the labels are on. */
-  side: "y" | "yRight";
+  side: Axis;
   kept: number;
   count: number;
   from: Float32Array;
@@ -159,7 +159,7 @@ export function moveLabels(
   next: readonly { index: number; mark: Labeled }[],
   x: ScaleMotion,
   y: ScaleMotion,
-  side: "y" | "yRight",
+  side: Axis,
   bars: MovingBars | undefined,
   count: MeasureText,
 ): { moving: MovingLabels[]; moves: boolean } {

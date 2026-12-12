@@ -25,6 +25,7 @@ import { text } from "../../src/marks/text.ts";
 import { planAxis } from "../../src/model/axis.ts";
 import { axisGuide } from "../../src/model/axis-guide.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { primaryOf, scaleIn } from "../../src/model/value-axes.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderSvg } from "../../src/render/svg.ts";
 import type { LabelsGeometry, Scene, TextGeometry, TextItem } from "../../src/scene/scene.ts";
@@ -106,7 +107,16 @@ function change(
   edit();
   const scene = model.scene(spy);
   const scenes = new Set(seen);
-  const builders = { planAxis, axisGuide, Polyline, monotonePolyline, measure: spy, shapeOf };
+  const builders = {
+    planAxis,
+    axisGuide,
+    Polyline,
+    monotonePolyline,
+    measure: spy,
+    shapeOf,
+    scaleIn,
+    primaryOf,
+  };
   const { config } = model;
   const tween = plan(
     shown,
@@ -525,6 +535,8 @@ describe("counting labels' frames", () => {
         monotonePolyline,
         measure: proportional,
         shapeOf,
+        scaleIn,
+        primaryOf,
       }),
     ).toBeUndefined();
   });
@@ -544,6 +556,8 @@ describe("counting labels' frames", () => {
       monotonePolyline,
       measure: proportional,
       shapeOf,
+      scaleIn,
+      primaryOf,
     };
     const animation = new ValueAnimation(model, null, model.scene(proportional), builders);
     const reset = { dropped: 0, appended: 0, updated: null, fields: [], reset: true };
@@ -613,6 +627,8 @@ describe("counting labels' frames", () => {
       monotonePolyline,
       measure: proportional,
       shapeOf,
+      scaleIn,
+      primaryOf,
     };
     const animation = new ValueAnimation(model, null, model.scene(proportional), builders);
     const reset = { dropped: 0, appended: 0, updated: null, fields: [], reset: true };
@@ -1043,6 +1059,8 @@ describe("text labels of parts in a value transition's frames", () => {
       monotonePolyline,
       measure: proportional,
       shapeOf,
+      scaleIn,
+      primaryOf,
     };
     const { config } = after;
     const tween = plan(
@@ -1154,6 +1172,8 @@ describe("text labels of parts in a value transition's frames", () => {
         monotonePolyline,
         measure: proportional,
         shapeOf,
+        scaleIn,
+        primaryOf,
       };
       const animation = new ValueAnimation(model, null, model.scene(proportional), builders);
       const reset = { dropped: 0, appended: 0, updated: null, fields: [], reset: true };

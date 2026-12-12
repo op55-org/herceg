@@ -25,6 +25,7 @@ import { text } from "../../src/marks/text.ts";
 import { planAxis } from "../../src/model/axis.ts";
 import { axisGuide } from "../../src/model/axis-guide.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { primaryOf, scaleIn } from "../../src/model/value-axes.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderSvg } from "../../src/render/svg.ts";
 import type { LabelsGeometry, Rect, Scene, TextGeometry } from "../../src/scene/scene.ts";
@@ -309,6 +310,8 @@ const builders = (measure: MeasureText) => ({
   monotonePolyline,
   measure,
   shapeOf,
+  scaleIn,
+  primaryOf,
 });
 
 /** The tween from `chart`'s scene to the next after `edit`, measured by `measure`. */
