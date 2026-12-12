@@ -549,7 +549,8 @@ describe("a mounted chart with a basemap", () => {
     await chart.ready;
     await expect.poll(() => errors.length, { timeout: 5000 }).toBe(1);
     expect(errors[0]!.path).toBe("basemap.darkTiles");
-    expect(credit(chart)!.textContent).toBe(DID_NOT_LOAD);
+    // Told before the frame that writes the notice in the credit's place.
+    await expect.poll(() => credit(chart)?.textContent, { timeout: 5000 }).toBe(DID_NOT_LOAD);
     // The light theme's source loads.
     chart.update({ theme: "light" });
     chart.render();
