@@ -4,7 +4,12 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { createRemoteGridModel, type RemoteGridModel } from "../../src/grid/remote.ts";
-import { checkWindow, type GridSource, type RowsRequest } from "../../src/grid/source.ts";
+import {
+  checkWindow,
+  type GridSource,
+  GridSourceError,
+  type RowsRequest,
+} from "../../src/grid/source.ts";
 
 const ROW = 28;
 
@@ -346,5 +351,494 @@ describe("estimated lengths", () => {
     m.scrollTo({ top: 3000 * ROW });
     await settle();
     expect(m.status.error?.message).toMatch(/total of 600, short of the 1536 rows/);
+  });
+});
+
+/**
+ * Novi's source over one group "a" of `rows` records: it reads on from the
+ * rows it has read, and refuses a window more than `reach` past them. A
+ * window gives the total where it is the last; else, with `estimate`, null
+ * and an estimate within reach, and without it, the group's count (in a
+ * group) or null (not grouped).
+ */
+function readingOn(options: { rows?: number; reach?: number; estimate: boolean }) {
+  const { rows = 200_123, reach = 100_000, estimate } = options;
+  let read = 0;
+  const asked: string[] = [];
+  const window = (request: RowsRequest, withEstimate: boolean) => {
+    if (request.offset > read + reach) {
+      asked.push(`@${request.offset} refused`);
+      throw new GridSourceError("window-refused", `More than ${reach} past the rows read.`);
+    }
+    const length = Math.max(0, Math.min(request.limit, rows - request.offset));
+    read = Math.max(read, request.offset + length);
+    asked.push(`@${request.offset} +${length}`);
+    const last = length < request.limit;
+    const total = last ? rows : withEstimate || request.parent.length === 0 ? null : rows;
+    return {
+      kind: "rows" as const,
+      revision: request.revision,
+      snapshot: "s1",
+      parent: request.parent,
+      offset: request.offset,
+      length,
+      total,
+      ...(withEstimate && !last && { estimate: Math.min(rows, read + reach) }),
+      columns: {
+        id: Float64Array.from({ length }, (_, i) => request.offset + i),
+        region: { codes: new Int32Array(length), dictionary: ["a"] },
+      },
+    };
+  };
+  const source: GridSource = {
+    schema: { source: "t", version: "1", fields: { id: "number", region: "category" }, key: "id" },
+    async rows(request) {
+      await wait(0);
+      if (request.query.group === undefined) return window(request, true);
+      if (request.parent.length > 0) return window(request, estimate);
+      const length = request.offset === 0 ? 1 : 0;
+      return {
+        kind: "groups",
+        revision: request.revision,
+        snapshot: "s1",
+        parent: request.parent,
+        offset: request.offset,
+        length,
+        total: 1,
+        columns: {
+          region: { codes: new Int32Array(length), dictionary: ["a"] },
+          n: new Float64Array(length).fill(rows),
+        },
+        rowCounts: new Float64Array(length).fill(rows),
+        childCounts: new Float64Array(length).fill(rows),
+      };
+    },
+  };
+  return { source, asked };
+}
+
+const byRegion = { group: { by: ["region"], aggregate: [{ op: "count", as: "n" }] } } as never;
+
+function regional(source: GridSource, grouped: boolean) {
+  const m = createRemoteGridModel({
+    source,
+    locale: "en-US",
+    columns: [{ field: "id" }, { field: "region" }],
+    query: grouped ? byRegion : {},
+    blockSize: 512,
+    settleDelay: 0,
+  });
+  m.setViewport(600, 400);
+  models.push(m);
+  return m;
+}
+
+/** The first row in view once the scrollbar is dragged to its end, and what it reads. */
+async function atTheEnd(m: RemoteGridModel) {
+  m.scrollTo({ top: m.contentHeight });
+  await settle();
+  const first = m.visibleRange({ rows: 0, columns: 0 }).rowStart;
+  const row = m.row(first);
+  return {
+    first,
+    kind: row.kind === "placeholder" ? `placeholder (${row.state})` : row.kind,
+    text: m.cellAt(first, 0).text,
+    refused: m.status.refused?.message ?? null,
+  };
+}
+
+describe("estimated lengths of groups' lists", () => {
+  it("keeps a group's rows within a source's reach as its windows estimate them (Novi's example)", async () => {
+    // 1. Not grouped: the estimate keeps the list within reach.
+    const flat = readingOn({ estimate: true });
+    const m1 = regional(flat.source, false);
+    await settle();
+    expect(m1.rowCount).toBe(101_024);
+    expect(m1.estimatedRowCount).toBe(101_024);
+    expect(await atTheEnd(m1)).toEqual({
+      first: 101_009,
+      kind: "row",
+      text: "101,009",
+      refused: null,
+    });
+    expect(flat.asked).toEqual(["@0 +512", "@512 +512", "@100864 +512", "@101376 +512"]);
+
+    // 2. Grouped, windows giving the group's count: the list is that long, its end refused.
+    const counted = readingOn({ estimate: false });
+    const m2 = regional(counted.source, true);
+    await settle();
+    m2.setExpanded(["a"], true);
+    await settle();
+    expect(m2.rowCount).toBe(200_124);
+    expect(m2.exactRowCount).toBe(200_124);
+    expect(m2.estimatedRowCount).toBeNull();
+    expect(await atTheEnd(m2)).toMatchObject({ kind: "placeholder (refused)", text: "Not loaded" });
+
+    // 3. Grouped, windows estimating: as the list not grouped, a group header more.
+    const estimated = readingOn({ estimate: true });
+    const m3 = regional(estimated.source, true);
+    await settle();
+    m3.setExpanded(["a"], true);
+    await settle();
+    expect(m3.rowCount).toBe(101_025);
+    // The group's row still counts its rows.
+    expect(m3.row(0)).toMatchObject({ kind: "group", rows: 200_123, expanded: true });
+    expect(m3.cellAt(0, 0).text).toBe("a (200,123)");
+    expect(m3.exactRowCount).toBeNull();
+    expect(m3.estimatedRowCount).toBe(101_025);
+    expect(m3.row(1)).toMatchObject({ setSize: -1 });
+    expect(await atTheEnd(m3)).toEqual({
+      first: 101_010,
+      kind: "row",
+      text: "101,009",
+      refused: null,
+    });
+    expect(estimated.asked.filter((ask) => ask.includes("refused"))).toEqual([]);
+  });
+});
+
+/**
+ * Groups by region of `sizes` records each (ids from region index × 10⁶),
+ * whose rows windows answer what `say` gives beside their rows (a total,
+ * or null and an estimate) and, while `hold` holds, wait. Each refresh
+ * reads a new snapshot of the same records.
+ */
+function groupsOf(
+  sizes: Record<string, number>,
+  say: (request: RowsRequest, rows: number) => { total: number | null; estimate?: number },
+) {
+  const regions = Object.keys(sizes);
+  const asked: RowsRequest[] = [];
+  let snapshots = 0;
+  const gate = { hold: false, waiting: [] as (() => void)[] };
+  const source: GridSource = {
+    schema: { source: "t", version: "1", fields: { id: "number", region: "category" }, key: "id" },
+    async rows(request) {
+      await wait(0);
+      if (gate.hold && request.parent.length > 0)
+        await new Promise<void>((go) => gate.waiting.push(go));
+      asked.push(request);
+      const snapshot = request.snapshot ?? `s${++snapshots}`;
+      const base = {
+        revision: request.revision,
+        snapshot,
+        parent: request.parent,
+        offset: request.offset,
+      };
+      if (request.parent.length === 0) {
+        const some = regions.slice(request.offset, request.offset + request.limit);
+        return {
+          ...base,
+          kind: "groups",
+          length: some.length,
+          total: regions.length,
+          columns: {
+            region: { codes: Int32Array.from(some, (_, i) => i), dictionary: some },
+            n: Float64Array.from(some, (region) => sizes[region]!),
+          },
+          rowCounts: Float64Array.from(some, (region) => sizes[region]!),
+          childCounts: Float64Array.from(some, (region) => sizes[region]!),
+        };
+      }
+      const region = String(request.parent[0]);
+      const rows = sizes[region]!;
+      const length = Math.max(0, Math.min(request.limit, rows - request.offset));
+      const first = regions.indexOf(region) * 1_000_000 + request.offset;
+      return {
+        ...base,
+        kind: "rows",
+        length,
+        ...say(request, rows),
+        columns: {
+          id: Float64Array.from({ length }, (_, i) => first + i),
+          region: { codes: new Int32Array(length), dictionary: [region] },
+        },
+      };
+    },
+  };
+  const release = () => {
+    gate.hold = false;
+    for (const go of gate.waiting.splice(0)) go();
+  };
+  return { source, asked, gate, release };
+}
+
+/** A window's total where it is the last, else null and `estimate`. */
+const lastOr =
+  (estimate: (request: RowsRequest) => number) => (request: RowsRequest, rows: number) =>
+    request.offset + request.limit >= rows
+      ? { total: rows }
+      : { total: null, estimate: estimate(request) };
+
+function regionsGrid(source: GridSource) {
+  const m = createRemoteGridModel({
+    source,
+    locale: "en-US",
+    columns: [{ field: "id" }, { field: "region" }],
+    query: byRegion,
+    blockSize: 128,
+    settleDelay: 0,
+  });
+  m.setViewport(600, 400);
+  models.push(m);
+  return m;
+}
+
+describe("a group's list sized by its windows' estimate", () => {
+  it("grows with the estimate as rows are read, then takes the total a window gives", async () => {
+    // Within reach: 1,000 rows past the furthest read.
+    let read = 0;
+    const { source } = groupsOf(
+      { a: 5000, b: 3 },
+      lastOr((request) => {
+        read = Math.max(read, request.offset + request.limit);
+        return Math.min(5000, read + 1000);
+      }),
+    );
+    const m = regionsGrid(source);
+    await settle();
+    expect(m.rowCount).toBe(2);
+    expect(m.exactRowCount).toBe(2);
+    m.setExpanded(["a"], true);
+    // The group's count until its first window answers.
+    expect(m.rowCount).toBe(5002);
+    expect(m.exactRowCount).toBe(5002);
+    await settle();
+    // Two blocks read: 256 + 1,000.
+    expect(m.rowCount).toBe(1 + 1256 + 1);
+    expect(m.exactRowCount).toBeNull();
+    expect(m.row(1)).toMatchObject({ kind: "row", setIndex: 0, setSize: -1 });
+    expect(m.status).toMatchObject({ total: 2, estimate: null });
+    let before = m.rowCount;
+    for (let scrolls = 0; scrolls < 12 && m.exactRowCount === null; scrolls++) {
+      m.scrollTo({ top: end(m) });
+      await settle();
+      // Never past what the source reaches, never shorter than read.
+      expect(m.rowCount).toBeGreaterThanOrEqual(before);
+      expect(m.rowCount - 2).toBeLessThanOrEqual(Math.min(5000, read + 1000));
+      before = m.rowCount;
+    }
+    expect(m.rowCount).toBe(5002);
+    expect(m.exactRowCount).toBe(5002);
+    expect(m.row(5000)).toMatchObject({ kind: "row", setIndex: 4999, setSize: 5000 });
+    expect(m.cellAt(5000, 0).text).toBe("4,999");
+    expect(m.cellAt(5001, 0).text).toBe("b (3)");
+  });
+
+  it("shrinks to the rows read as the estimate falls, focus and selection kept to what is there", async () => {
+    let said = 3000;
+    const { source } = groupsOf({ a: 50_000, b: 100 }, (request, rows) =>
+      request.parent[0] === "b" || request.offset + request.limit >= rows
+        ? { total: rows }
+        : { total: null, estimate: said },
+    );
+    const m = regionsGrid(source);
+    await settle();
+    m.setExpanded(["a"], true);
+    m.setExpanded(["b"], true);
+    await settle();
+    expect(m.rowCount).toBe(1 + 3000 + 1 + 100);
+    // b's last records, in view at the end: one selected; a's row 1,999, not loaded, focused.
+    m.scrollTo({ top: end(m) });
+    await settle();
+    const last = m.rowCount - 1;
+    expect(m.keyAt(last)).toBe(1_000_099);
+    m.select(last);
+    m.focusCell(2000, "id", { reveal: false });
+    expect(m.row(2000)).toMatchObject({ kind: "placeholder" });
+    // An answer of a, past the rows read, estimates fewer than are read.
+    said = 100;
+    m.scrollTo({ top: 600 * ROW });
+    await settle();
+    const shown = m.rowCount - 102;
+    // Read to the view and a block past it, and a block more.
+    expect(shown).toBeGreaterThan(600);
+    expect(shown).toBeLessThan(3000);
+    expect(shown % 128).toBe(0);
+    // b's record moved up with b, still selected; the focus is on a row there is.
+    expect(m.rowIndexOfKey(1_000_099)).toBe(m.rowCount - 1);
+    expect(m.isSelected(m.rowCount - 1)).toBe(true);
+    expect(m.focus!.rowIndex).toBeLessThan(m.rowCount);
+    expect(m.focus!.rowIndex).toBeGreaterThanOrEqual(0);
+  });
+
+  it.each([
+    ["a total other than the group's count", "total", /changed its list's total/],
+    ["rows past the group's count", "past", /holds rows past 1000, its list's total/],
+  ] as const)("refuses %s, the group's list estimated", async (_, lie, message) => {
+    // Rows windows estimate 600 rows of a group of 1,000; past row 512 they lie.
+    const { source } = groupsOf({ a: 1000 }, () => ({ total: null, estimate: 600 }));
+    const lying: GridSource = {
+      ...source,
+      async rows(request, signal) {
+        const answer = await source.rows(request, signal);
+        if (request.parent.length === 0 || request.offset < 512) return answer;
+        if (lie === "total") return { ...answer, total: 900, estimate: undefined };
+        const ids = Float64Array.from({ length: 128 }, (_, i) => request.offset + i);
+        return {
+          ...answer,
+          length: 128,
+          columns: { id: ids, region: { codes: new Int32Array(128), dictionary: ["a"] } },
+        };
+      },
+    };
+    const m = regionsGrid(lying);
+    await settle();
+    m.setExpanded(["a"], true);
+    await settle();
+    expect(m.rowCount).toBe(1 + 600);
+    for (let scrolls = 0; scrolls < 6 && !m.status.error; scrolls++) {
+      m.scrollTo({ top: end(m) });
+      await settle();
+    }
+    expect(m.status.error).toMatchObject({ code: "invalid-response", message });
+  });
+
+  it("keeps the total a window gave when an answer asked before it estimates after it", async () => {
+    // A group of 600 rows whose windows answer when the test says: the last gives the total.
+    const pending: { request: RowsRequest; go: () => void }[] = [];
+    const { source } = groupsOf(
+      { a: 600 },
+      lastOr(() => 10_000),
+    );
+    const deferred: GridSource = {
+      ...source,
+      rows: (request, signal) =>
+        request.parent.length === 0
+          ? source.rows(request, signal)
+          : new Promise((resolve) =>
+              pending.push({ request, go: () => resolve(source.rows(request, signal)) }),
+            ),
+    };
+    const answer = async (offset: number) => {
+      const at = pending.findIndex(({ request }) => request.offset === offset);
+      expect(at).toBeGreaterThanOrEqual(0);
+      pending.splice(at, 1)[0]!.go();
+      await settle();
+    };
+    const m = regionsGrid(deferred);
+    await settle();
+    m.setExpanded(["a"], true);
+    await settle();
+    // An estimate past the group's count: the count bounds the list.
+    await answer(0);
+    expect([m.rowCount, m.exactRowCount]).toEqual([1 + 600, null]);
+    await answer(128);
+    expect([m.rowCount, m.exactRowCount]).toEqual([1 + 600, null]);
+    // A view across the last two windows.
+    m.scrollTo({ top: 500 * ROW });
+    await settle();
+    await answer(512);
+    expect([m.rowCount, m.exactRowCount]).toEqual([1 + 600, 601]);
+    // Asked before the total came, it estimates: the total stands.
+    await answer(384);
+    expect([m.rowCount, m.exactRowCount]).toEqual([1 + 600, 601]);
+    expect(m.cellAt(400, 0).text).toBe("399");
+  });
+
+  it("takes the group's count as the total once its rows are read up to it, in whole blocks", async () => {
+    // 1,024 records in full windows of 128: none is short of its limit, so none gives the
+    // total; the list, bounded by the count, asks for none past it.
+    const { source, asked } = groupsOf({ a: 1024 }, () => ({ total: null, estimate: 2000 }));
+    const m = regionsGrid(source);
+    await settle();
+    m.setExpanded(["a"], true);
+    await settle();
+    expect([m.rowCount, m.exactRowCount, m.estimatedRowCount]).toEqual([1025, null, 1025]);
+    m.scrollTo({ top: end(m) });
+    await settle();
+    expect([m.rowCount, m.exactRowCount, m.estimatedRowCount]).toEqual([1025, 1025, null]);
+    expect(m.row(1024)).toMatchObject({ kind: "row", setSize: 1024 });
+    expect(asked.filter((r) => r.parent.length > 0).every((r) => r.offset < 1024)).toBe(true);
+  });
+
+  it("estimates a group's groups below as a group's rows", async () => {
+    // One region of 5,000 kinds of two records each; kinds' windows estimate.
+    let read = 0;
+    let estimate = 0;
+    const source: GridSource = {
+      schema: {
+        source: "t",
+        version: "1",
+        fields: { id: "number", region: "category", kind: "number" },
+        key: "id",
+      },
+      async rows(request) {
+        await wait(0);
+        const base = {
+          revision: request.revision,
+          snapshot: "s1",
+          parent: request.parent,
+          offset: request.offset,
+        };
+        const level = request.parent.length;
+        if (level === 2) {
+          const kind = request.parent[1] as number;
+          const length = request.offset === 0 ? 2 : 0;
+          return {
+            ...base,
+            kind: "rows",
+            length,
+            total: 2,
+            columns: {
+              id: Float64Array.from({ length }, (_, i) => kind * 2 + i),
+              region: { codes: new Int32Array(length), dictionary: ["a"] },
+              kind: new Float64Array(length).fill(kind),
+            },
+          };
+        }
+        const groups = level === 0 ? 1 : 5000;
+        const length = Math.max(0, Math.min(request.limit, groups - request.offset));
+        const last = request.offset + length >= groups;
+        if (level === 1) {
+          read = Math.max(read, request.offset + length);
+          estimate = Math.min(groups, read + 1000);
+        }
+        return {
+          ...base,
+          kind: "groups",
+          length,
+          ...(last || level === 0 ? { total: groups } : { total: null, estimate }),
+          columns: {
+            region: { codes: new Int32Array(length), dictionary: ["a"] },
+            ...(level === 1 && {
+              kind: Float64Array.from({ length }, (_, i) => request.offset + i),
+            }),
+            n: new Float64Array(length).fill(level === 0 ? 10_000 : 2),
+          },
+          rowCounts: new Float64Array(length).fill(level === 0 ? 10_000 : 2),
+          childCounts: new Float64Array(length).fill(level === 0 ? 5000 : 2),
+        };
+      },
+    };
+    const m = createRemoteGridModel({
+      source,
+      locale: "en-US",
+      columns: [{ field: "id" }, { field: "kind" }],
+      query: {
+        group: { by: ["region", "kind"], aggregate: [{ op: "count", as: "n" }] },
+      } as never,
+      blockSize: 128,
+      settleDelay: 0,
+    });
+    m.setViewport(600, 400);
+    models.push(m);
+    await settle();
+    m.setExpanded(["a"], true);
+    await settle();
+    expect(m.rowCount).toBe(1 + estimate);
+    expect(estimate).toBeLessThan(5000);
+    expect(m.exactRowCount).toBeNull();
+    expect(m.row(0)).toMatchObject({ kind: "group", rows: 10_000 });
+    m.setExpanded(["a", 3], true);
+    await settle();
+    expect(m.rowCount).toBe(1 + estimate + 2);
+    expect(m.cellAt(5, 0).text).toBe("6");
+    for (let scrolls = 0; scrolls < 12 && m.exactRowCount === null; scrolls++) {
+      m.scrollTo({ top: end(m) });
+      await settle();
+    }
+    expect(m.rowCount).toBe(1 + 5000 + 2);
+    expect(m.exactRowCount).toBe(5003);
   });
 });

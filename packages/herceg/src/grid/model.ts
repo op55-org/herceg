@@ -398,6 +398,8 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
   #manualSort: readonly SortKey<PositionField<S>>[];
   /** Ids of groups expanded otherwise than by default. */
   readonly #toggled = new Set<string>();
+  /** Groups expanded since the grouping, `expandAll` or `collapseAll`, by id, in that order. */
+  readonly #opened = new Map<string, GroupKey>();
   #expandedByDefault = false;
   /** Counts changes of the groups or their order, which keep the scroll offset as a new query does. */
   #structure = 0;
@@ -593,6 +595,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     this.#groups = groups as RowGroups | null;
     this.#looks = looks;
     this.#toggled.clear();
+    this.#opened.clear();
     this.#expandedByDefault = false;
     this.#groupSort = [];
     // Nothing may keep the groups replaced, which follow their view while kept.
@@ -639,6 +642,8 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     const id = groupId(key);
     if (expanded === this.#expandedByDefault) this.#toggled.delete(id);
     else this.#toggled.add(id);
+    if (expanded) this.#opened.set(id, [...key]);
+    else this.#opened.delete(id);
     this.#prune();
     this.#rearrange();
   }
@@ -647,6 +652,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
   expandAll(): void {
     this.#expandedByDefault = true;
     this.#toggled.clear();
+    this.#opened.clear();
     this.#rearrange();
   }
 
@@ -654,7 +660,27 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
   collapseAll(): void {
     this.#expandedByDefault = false;
     this.#toggled.clear();
+    this.#opened.clear();
     this.#rearrange();
+  }
+
+  expandedKeys(): GroupKey[] {
+    const keys: GroupKey[] = [];
+    const groups = this.#groups;
+    if (this.#pivot || !groups) return keys;
+    if (this.#expandedByDefault) {
+      // Every group in the list's order, as if all were shown, but those collapsed or opened since.
+      this.current();
+      const sort = this.sortMode === "manual" ? [] : this.#groupSort;
+      const { count, heads, depths } = project(groups, sort, () => true);
+      for (let at = 0; at < count; at++) {
+        const id = groups.idOf(heads[at]!, depths[at]!);
+        if (!this.#toggled.has(id) && !this.#opened.has(id))
+          keys.push([...groups.keyOf(heads[at]!, depths[at]!)]);
+      }
+    }
+    for (const key of this.#opened.values()) keys.push([...key]);
+    return keys;
   }
 
   /** Where the header of the group with this key path shows, or -1 (a group above it is collapsed). */
@@ -1510,12 +1536,13 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     const depths = groups.by.length;
     let count = 0;
     for (let depth = 0; depth < depths; depth++) count += groups.countAt(depth);
-    if (this.#toggled.size <= 64 + 2 * count) return;
+    if (this.#toggled.size + this.#opened.size <= 64 + 2 * count) return;
     const current = new Set<string>();
     for (let depth = 0; depth < depths; depth++)
       for (let group = 0; group < groups.countAt(depth); group++)
         current.add(groups.idOf(group, depth));
-    for (const id of this.#toggled) if (!current.has(id)) this.#toggled.delete(id);
+    for (const kept of [this.#toggled, this.#opened])
+      for (const id of kept.keys()) if (!current.has(id)) kept.delete(id);
   }
 
   /** Expansion changed: rows move, the focus leaves rows hidden, and listeners hear of it. */

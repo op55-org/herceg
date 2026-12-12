@@ -755,6 +755,13 @@ bar(traffic.tableOf("region"), { x: "region", y: "latency" }); // the same group
 - Groups start collapsed. `model.setExpanded(["eu", "api"], true)`,
   `expandAll()`, and `collapseAll()`; expansion is kept by key as rows
   stream and through resets.
+- `model.expandedKeys()` lists the keys of the groups expanded (those
+  `isExpanded` answers true for, a group under a collapsed one too), each
+  a fresh array, in the order to expand them again in another grid: the
+  order they were expanded, a group expanded again last. After
+  `expandAll()`, it lists every group in the list's order (a group before
+  its groups below) but those collapsed since, then those expanded again
+  since. It reads the groups, never the rows.
 - Clicking a header sorts each group's rows by its field, and groups among
   their siblings by the column's aggregate (or key, for grouping fields).
   `model.setGroupSort` orders groups by any field of the groups' tables.
@@ -1101,7 +1108,16 @@ that copy.
 
 **Groups** are asked for as they expand (`setExpanded(key, true)`); headers
 read row counts and aggregates from the source (a column's `aggregate`
-naming the query's `as`). There is no `expandAll`.
+naming the query's `as`). There is no `expandAll`. `model.expandedKeys()`
+lists the groups expanded, in the order they were (a group expanded again
+last), as `isExpanded` answers: those not loaded yet, and those a
+refresh's snapshot lacks, too. It reads no rows. `collapseAll()` and
+another grouping clear it. A page that opens a second grid of the same
+query expands the same keys there, in that order:
+
+```ts
+for (const key of model.expandedKeys()) large.setExpanded(key, true);
+```
 
 **Calendar buckets and bins.** An entry of `group.by` is a field's name, a
 time field with a calendar `unit` (`"year"`, `"quarter"`, `"month"`,
@@ -1378,6 +1394,45 @@ return { kind: "rows", /* ... */ total: null, estimate: 300_000, columns };
 - A jump asks for a window far from anything read. A source answers it
   by reading from the nearest place it holds (a cursor, a page of keys),
   or, past the distance it will read, refuses the window (below).
+
+**A group's list** (its rows, or its groups below) is sized the same way.
+It starts as long as its group's `childCounts`, which stays required and
+true. A window of the list that answers `total: null` with an `estimate`
+makes its length that estimate, until a window of it gives the total:
+
+- The list is never shorter than the rows read (or located), and never
+  longer than `childCounts`; read up to `childCounts`, that is its
+  length. The group's row still counts its rows (`rowCounts`, "a
+  (200,123)").
+- A window's `total` must be `childCounts`, and a window may hold no rows
+  past it; either is malformed (`"invalid-response"`), estimated or not.
+  A `total: null` without an estimate leaves `childCounts` as the length.
+- While any expanded group's list is estimated, `aria-rowcount` is -1,
+  the list's rows have `aria-setsize` -1, and the description says the
+  grid's rows ("About 101,025 rows", `messages.estimate` with `of:
+  "rows"`), unless the query's own list is estimated, whose estimate it
+  says. `model.exactRowCount` is null, and `model.estimatedRowCount`
+  holds the grid's rows, as it does while the query's list is estimated
+  (null while no list is).
+- `refresh()` keeps an estimated group's length until windows of the new
+  snapshot of its own answer, as it keeps other expanded groups' lengths.
+
+A source that reads on from the rows it has read, and refuses a window
+too far past them, keeps a large group's rows within reach this way, as
+it keeps an ungrouped list's: each rows window of the group estimates no
+further than a jump reaches, the list grows as the person reads, and the
+scrollbar's end is always a row the source can serve.
+
+```ts
+// A group of 200,123 rows; windows past 100,000 rows beyond the last read are refused.
+return {
+  kind: "rows",
+  /* ... */
+  total: last ? 200_123 : null,
+  ...(!last && { estimate: Math.min(200_123, readSoFar + 100_000) }),
+  columns,
+};
+```
 
 ### Windows a source refuses
 

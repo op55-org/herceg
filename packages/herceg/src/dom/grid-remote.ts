@@ -152,12 +152,17 @@ export class LoadingRows implements GridExtras {
     return this.#words.instructions(grouped);
   }
 
-  /** The list's estimated length while the source knows it only roughly: "About 300,000 rows." */
+  /**
+   * The list's estimated length while the source knows it only roughly:
+   * "About 300,000 rows." Where an expanded group's list is estimated and
+   * the query's is not, the grid's rows: "About 101,025 rows."
+   */
   summary(): string | null {
     const model = this.#model;
-    const count = model.status.estimate;
+    const { estimate } = model.status;
+    const count = estimate ?? model.estimatedRowCount;
     if (count === null) return null;
-    const of = model.grouped ? "groups" : "rows";
+    const of = estimate !== null && model.grouped ? "groups" : "rows";
     return (
       model.messages.estimate?.({ count, of }) ??
       `About ${count.toLocaleString(model.locale)} ${of}.`

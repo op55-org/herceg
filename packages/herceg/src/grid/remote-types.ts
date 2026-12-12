@@ -49,12 +49,26 @@ export interface List {
    */
   held: boolean;
   attached: boolean;
+  /**
+   * Its length, where known: as a window of it says, or else as its
+   * group's count (`childCounts`) does, until a window of it estimates
+   * the length.
+   */
   total: number | null;
+  /**
+   * Its group's count (`childCounts`) until a window of it gives its total:
+   * a window's total must be it, and the list never shows more rows.
+   */
+  counted: number | null;
   /** How far it has been read while its total is not known: the end of its furthest answer holding rows. */
   frontier: number;
   /** Rows shown before anything is known: as many as the last query's. */
   provisional: number;
-  /** About how many rows (or groups) it has, as its latest answer with an estimate says; null once its total is known. */
+  /**
+   * About how many rows (or groups) it has, as its latest answer with an
+   * estimate says (a list held for a refresh: as many as it showed); null
+   * once its total is known.
+   */
   estimate: number | null;
   /** Rows it holds at least, as a record located in it says. */
   least: number;

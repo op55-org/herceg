@@ -993,6 +993,17 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
   /** Shows or hides the groups below, or the rows, of the group with this key path. */
   abstract setExpanded(key: GroupKey, expanded: boolean): void;
 
+  /**
+   * The keys of the groups expanded now (those `isExpanded` answers true
+   * for), each a fresh array, in the order to expand them again in another
+   * grid: the order they were expanded, a group expanded again last. After a
+   * local model's `expandAll`, its groups in the list's order (a group
+   * before its groups below), but those collapsed since, then those
+   * expanded again since. Reads the expanded groups (after `expandAll`,
+   * every group), never the rows.
+   */
+  abstract expandedKeys(): GroupKey[];
+
   // Viewport
 
   /** Sets the size of the area rows show in (below the header), in CSS pixels. */

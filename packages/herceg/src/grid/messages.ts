@@ -165,7 +165,11 @@ export interface GridMessages {
   readonly queryRefused?: (reason: string) => string;
   /** "The rows changed where they live.": the notice and announcement once the source's snapshot expired. */
   readonly rowsChanged?: string;
-  /** "About 300,000 rows" (or "groups"): the accessible description of a list the source knows only roughly. */
+  /**
+   * "About 300,000 rows" (or "groups", of a grouped query's first level):
+   * the accessible description of a list the source knows only roughly; of
+   * the grid's rows where an expanded group's list is estimated.
+   */
   readonly estimate?: (parts: { readonly count: number; readonly of: "rows" | "groups" }) => string;
   /** "The source decides whether this row is selected": a row's accessible description while a condition selects rows. */
   readonly sourceSelects?: string;

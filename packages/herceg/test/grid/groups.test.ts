@@ -552,6 +552,96 @@ describe("nested grouped grids", () => {
     expect(model.rowCount).toBe(3);
   });
 
+  it("list the groups expanded in the order they were, and after expandAll in the list's order", () => {
+    const { model } = nested();
+    expect(model.expandedKeys()).toEqual([]);
+    model.setExpanded(["us"], true);
+    model.setExpanded(["eu", "api"], true);
+    model.setExpanded(["eu"], true);
+    // Expanded again, last; a group under a collapsed one is still expanded.
+    model.setExpanded(["us"], false);
+    model.setExpanded(["us"], true);
+    model.setExpanded(["eu", "db"], true);
+    model.setExpanded(["eu", "db"], false);
+    const keys = model.expandedKeys();
+    expect(keys).toEqual([["eu", "api"], ["eu"], ["us"]]);
+    // Fresh arrays, which a page may change.
+    (keys[0] as (string | null)[]).push("x");
+    expect(model.expandedKeys()[0]).toEqual(["eu", "api"]);
+    // Expanded in that order in a second grid, the same rows show.
+    const second = nested().model;
+    for (const key of model.expandedKeys()) second.setExpanded(key, true);
+    expect(tree(second)).toEqual(tree(model));
+    model.setExpanded(["eu"], false);
+    expect(model.expandedKeys()).toEqual([["eu", "api"], ["us"]]);
+
+    // After expandAll: every group in the list's order (each before its
+    // groups below, hidden ones too), but those collapsed since, then those
+    // expanded again since.
+    model.expandAll();
+    const all = [
+      ["eu"],
+      ["eu", "web"],
+      ["eu", "api"],
+      ["eu", "db"],
+      ["us"],
+      ["us", "api"],
+      ["us", "web"],
+      [null],
+      [null, "web"],
+    ];
+    expect(model.expandedKeys()).toEqual(all);
+    model.setExpanded(["eu"], false);
+    model.setExpanded(["us", "api"], false);
+    model.setExpanded(["us", "web"], false);
+    model.setExpanded(["us", "web"], true);
+    expect(model.expandedKeys()).toEqual([
+      ["eu", "web"],
+      ["eu", "api"],
+      ["eu", "db"],
+      ["us"],
+      [null],
+      [null, "web"],
+      ["us", "web"],
+    ]);
+    model.setExpanded(["eu"], true);
+    expect(model.expandedKeys().at(-1)).toEqual(["eu"]);
+    // The list's order follows the groups' sort.
+    model.expandAll();
+    model.setGroupSort([{ field: "n", order: "descending" }]);
+    expect(model.expandedKeys().slice(0, 4)).toEqual([
+      ["eu"],
+      ["eu", "web"],
+      ["eu", "api"],
+      ["eu", "db"],
+    ]);
+    model.setGroupSort([{ field: "n", order: "ascending" }]);
+    expect(model.expandedKeys()[0]).toEqual([null]);
+    model.collapseAll();
+    expect(model.expandedKeys()).toEqual([]);
+    // New groups forget the expansion.
+    model.setExpanded(["us"], true);
+    model.setGroups(groupRows(model.data, { by: ["host"], ops: { n: count(), avg: mean("ms") } }));
+    expect(model.expandedKeys()).toEqual([]);
+  });
+
+  it("forget groups expanded again after expandAll once they are gone, as rows stream past", () => {
+    // One row at a time: each step's group replaces the last.
+    const t = regional({ maxRows: 1 });
+    const { model } = nested(t);
+    model.expandAll();
+    for (let step = 0; step < 300; step++) {
+      t.append({ id: [100 + step], region: [`r${step}`], host: ["web"], ms: [1] });
+      model.setExpanded([`r${step}`], false);
+      model.setExpanded([`r${step}`], true);
+    }
+    const keys = model.expandedKeys();
+    expect(keys.length).toBeLessThanOrEqual(64 + 2 * 2);
+    // The group there is, then those expanded again since, the latest last.
+    expect(keys[0]).toEqual(["r299", "web"]);
+    expect(keys.at(-1)).toEqual(["r299"]);
+  });
+
   it("move the focus to the collapsing group above, and between levels with the arrows", () => {
     const { model } = nested();
     model.setExpanded(["eu"], true);

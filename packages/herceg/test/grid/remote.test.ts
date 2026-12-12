@@ -1877,6 +1877,105 @@ describe("grouped remote grids", () => {
     expect(m.message?.text).toMatch(/At most 1 group/);
   });
 
+  it("list the groups expanded in the order they were, reading no rows (Novi's example)", async () => {
+    const GROUPS = [
+      { region: "a", rows: 100_061 },
+      { region: "b", rows: 100_062 },
+      { region: "c", rows: 500_000 },
+      { region: "d", rows: 12 },
+    ];
+    const source: GridSource = {
+      schema: {
+        source: "t",
+        version: "1",
+        fields: { id: "number", region: "category" },
+        key: "id",
+      },
+      async rows(request) {
+        const base = {
+          revision: request.revision,
+          snapshot: "s1",
+          parent: request.parent,
+          offset: request.offset,
+        };
+        if (request.parent.length === 0) {
+          const groups = GROUPS.slice(request.offset, request.offset + request.limit);
+          return {
+            ...base,
+            kind: "groups",
+            length: groups.length,
+            total: GROUPS.length,
+            columns: {
+              region: {
+                codes: Int32Array.from(groups, (_, i) => i),
+                dictionary: groups.map((g) => g.region),
+              },
+              n: Float64Array.from(groups, (g) => g.rows),
+            },
+            rowCounts: Float64Array.from(groups, (g) => g.rows),
+            childCounts: Float64Array.from(groups, (g) => g.rows),
+          };
+        }
+        const index = GROUPS.findIndex((g) => g.region === request.parent[0]);
+        const length = Math.max(0, Math.min(request.limit, GROUPS[index]!.rows - request.offset));
+        return {
+          ...base,
+          kind: "rows",
+          length,
+          total: GROUPS[index]!.rows,
+          columns: {
+            id: Float64Array.from({ length }, (_, i) => index * 1_000_000 + request.offset + i),
+            region: { codes: new Int32Array(length), dictionary: [GROUPS[index]!.region] },
+          },
+        };
+      },
+    };
+    const m = model(source, {
+      query: { group: { by: ["region"], aggregate: [{ op: "count", as: "n" }] } } as never,
+      columns: [{ field: "id" }, { field: "region" }] as never,
+      blockSize: 512,
+    });
+    await settle();
+    for (const key of ["a", "b", "c"]) {
+      m.setExpanded([key], true);
+      await settle();
+    }
+    expect(m.rowCount).toBe(700_127);
+    const rows = vi.spyOn(m, "row");
+    const keys = m.expandedKeys();
+    expect(keys).toEqual([["a"], ["b"], ["c"]]);
+    expect(rows).not.toHaveBeenCalled();
+    // Fresh arrays.
+    (keys[0] as string[]).push("x");
+    expect(m.expandedKeys()[0]).toEqual(["a"]);
+  });
+
+  it("list groups expanded before they load, again last, none after collapseAll or regrouping", async () => {
+    const { source, answerAll } = controlled(300);
+    const m = model(source, { query: GROUP as never });
+    // Before any group loads: kept by key, as `isExpanded` says.
+    m.setExpanded(["web"], true);
+    m.setExpanded(["api"], true);
+    await settle();
+    await answerAll();
+    m.setExpanded(["web"], false);
+    m.setExpanded(["db"], true);
+    m.setExpanded(["web"], true);
+    expect(m.expandedKeys()).toEqual([["api"], ["db"], ["web"]]);
+    // A group the answer lacks stays asked open, and listed.
+    m.setExpanded(["mail"], true);
+    expect(m.isExpanded(["mail"])).toBe(true);
+    expect(m.expandedKeys()).toEqual([["api"], ["db"], ["web"], ["mail"]]);
+    // Kept across a sort, not another grouping.
+    m.setSort([{ field: "ms", order: "descending" }]);
+    expect(m.expandedKeys()).toHaveLength(4);
+    m.collapseAll();
+    expect(m.expandedKeys()).toEqual([]);
+    m.setExpanded(["api"], true);
+    m.setQuery({ group: { by: ["ms"], aggregate: [] } });
+    expect(m.expandedKeys()).toEqual([]);
+  });
+
   it("abort a collapsed group's requests and drop their answers", async () => {
     const { source, pending, answer, answerAll } = controlled(300);
     const m = model(source, { query: GROUP as never });

@@ -414,6 +414,11 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
     return this.#revision.meta ? this.rowCount : null;
   }
 
+  /** Null: a pivot's windows say how many rows it has. */
+  get estimatedRowCount(): number | null {
+    return null;
+  }
+
   /** What the model last said of a command it refused (a range, a row still loading). */
   get message(): RemoteGridMessage | null {
     return this.#message;
@@ -731,6 +736,10 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
 
   isExpanded(): boolean {
     return false;
+  }
+
+  expandedKeys(): GroupKey[] {
+    return [];
   }
 
   setExpanded(): void {

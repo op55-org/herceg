@@ -59,6 +59,25 @@ release may change.
   else the row now at its place, until the user moves the view or the
   focus. A group the new snapshot lacks shows no rows.
 
+- A remote grid's group's list (its rows, or its groups below) is sized as
+  the query's list is: a window of it answering `total: null` with an
+  `estimate` makes its length the estimate, never shorter than the rows
+  read nor longer than the group's `childCounts`, until a window gives the
+  total (or its rows are read up to `childCounts`). `childCounts` stays
+  required and true, and is the list's length until then; the group's
+  row still counts its rows. While a group's list is estimated,
+  `aria-rowcount` and its rows' `aria-setsize` are -1, the description
+  says the grid's rows ("About 101,025 rows"), and
+  `model.estimatedRowCount` holds them (also while the query's list is
+  estimated); a refresh keeps its length until its own windows answer. A
+  source that reads on, refusing windows too far past what it read, keeps
+  a large group's rows within reach.
+
+- Grid models list the groups expanded: `model.expandedKeys()`, local and
+  remote, in the order they were expanded (after a local `expandAll()`,
+  every group in the list's order but those collapsed since, then those
+  expanded again since), reading no rows.
+
 - A remote grid's `status.refused` is of refused windows among the rows it
   renders, and null once none is, so the notice goes as the view moves
   back among rows read.
