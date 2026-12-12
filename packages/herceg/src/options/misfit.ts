@@ -13,23 +13,25 @@ export type Held = Keys | (() => Keys);
 
 /** The options of a function or of settings an option holds. */
 export interface Keys {
+  /** The generated spelling and nested settings, released when the maps below are built. */
+  packed?: { spec: string; held: Held[] } | undefined;
   /** Each option taken, with the settings its value holds (0: none to check); none for a record. */
-  readonly options: ReadonlyMap<string, Held | 0> | undefined;
+  options?: ReadonlyMap<string, Held | 0>;
   /**
    * Options only some forms take (a heatmap's grid and calendar), with a
    * bit for each form taking them; options left out every form takes.
    */
-  readonly forms: ReadonlyMap<string, number> | undefined;
+  forms?: ReadonlyMap<string, number> | undefined;
   /** Of a record, settings by any name (`scales`): what each holds. */
-  readonly each: Held | undefined;
+  readonly each?: Held | undefined;
   /** Of a record, what each item holds where a list is given instead (`fields` as rules). */
-  readonly items: Held | undefined;
+  readonly items?: Held | undefined;
   /**
    * The option telling forms apart (a guide's `type`), and the keys of the
    * forms each of its strings is of; these keys are for other values.
    */
-  readonly tag: string | undefined;
-  readonly tagged: Readonly<Record<string, Held>> | undefined;
+  readonly tag?: string;
+  readonly tagged?: Readonly<Record<string, Held>>;
 }
 
 /**
@@ -38,6 +40,13 @@ export interface Keys {
  * (`labels*`), what each holds, in `held`, in order.
  */
 export function keys(spec: string, ...held: Held[]): Keys {
+  return { packed: { spec, held } };
+}
+
+/** Build a settings object's lookup maps once, only when a chart uses those settings. */
+export function unpack(keys: Keys): Keys {
+  if (!keys.packed) return keys;
+  const { spec, held } = keys.packed;
   const options = new Map<string, Held | 0>();
   const lists = spec.split("|");
   const forms = lists.length > 1 ? new Map<string, number>() : undefined;
@@ -51,26 +60,15 @@ export function keys(spec: string, ...held: Held[]): Keys {
       if (form) forms!.set(name, (forms!.get(name) ?? 0) | (1 << (form - 1)));
     }
   });
-  return {
-    options,
-    forms,
-    each: undefined,
-    items: undefined,
-    tag: undefined,
-    tagged: undefined,
-  };
+  keys.options = options;
+  keys.forms = forms;
+  keys.packed = undefined;
+  return keys;
 }
 
 /** The keys of a record of settings by any name, holding `each`, or a list of `items`. */
 export function record(each: Held | undefined, items?: Held): Keys {
-  return {
-    options: undefined,
-    forms: undefined,
-    each,
-    items,
-    tag: undefined,
-    tagged: undefined,
-  };
+  return { each, items };
 }
 
 /**
@@ -144,13 +142,13 @@ function objectMisfit(
     typeof tag === "string" && Object.hasOwn(given.tagged!, tag)
       ? resolved(given.tagged![tag]!)
       : given;
-  const { options, forms } = keys;
+  const { options, forms } = unpack(keys);
   for (const name in value) {
     if (!Object.hasOwn(value, name) || (value[name] === undefined && !top)) continue;
     const held = options ? options.get(name) : (keys.each ?? 0);
     // Of another form than the tag's (a force layout's `settle` on a circular one).
     if (held === undefined)
-      return keys !== given && given.options?.has(name)
+      return keys !== given && unpack(given).options?.has(name)
         ? { path: [name], keys, with: `${given.tag} ${JSON.stringify(tag)}` }
         : { path: [name], keys };
     if (held === 0) continue;

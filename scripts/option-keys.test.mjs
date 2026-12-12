@@ -14,6 +14,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { unpack } from "../packages/herceg/src/options/misfit.ts";
 import { engineInventory } from "./contracts/inventory.mjs";
 import { root } from "./contracts/source.mjs";
 import {
@@ -65,7 +66,7 @@ test("the shipped keys read back as the settings described, at every depth", asy
   const seen = new Map();
   const compare = (held, at, path) => {
     if (!at) return assert.ok(held === 0 || held === undefined, `${path}: holds settings`);
-    const keys = made(held);
+    const keys = unpack(made(held));
     assert.equal(typeof keys, "object", `${path}: holds no settings`);
     if (seen.get(at) === keys) return;
     seen.set(at, keys);
@@ -107,7 +108,7 @@ test("each function's names are those its keys take at the top", async () => {
   );
   for (const name of exported) {
     const [list] = names[name.replace(/_KEYS$/, "_NAMES")];
-    assert.deepEqual(list.trim().split(" "), [...keys[name].options.keys()].sort(), name);
+    assert.deepEqual(list.trim().split(" "), [...unpack(keys[name]).options.keys()].sort(), name);
   }
   // The chart checks each mark function's options by its name.
   for (const [mark, held] of Object.entries(keys.MARK_KEYS))
@@ -131,6 +132,7 @@ test("the shipped lists take and check what the inventory finds the functions' t
   const made = (held) => (typeof held === "function" ? held() : held);
   // `keys` (shipped) against `options` and their settings (the inventory's), at `path`.
   const compare = (where, path, keys, options, nested = {}) => {
+    unpack(keys);
     for (const option of Object.keys(options))
       if (!keys.options.has(option))
         differences.push(`${where} ${[...path, option].join(".")}: refused`);
@@ -139,7 +141,7 @@ test("the shipped lists take and check what the inventory finds the functions' t
       if (inner === undefined) continue;
       inner = inner === 0 ? undefined : made(inner);
       // Settings by any name, or a list of items beside them.
-      if (inner && !inner.options) inner = made(held.keyed ? inner.each : inner.items);
+      if (inner && !unpack(inner).options) inner = made(held.keyed ? inner.each : inner.items);
       const at = [...path, held.keyed ? `${option}[*]` : option];
       if (!inner) differences.push(`${where} ${at.join(".")}: unchecked`);
       else compare(where, at, inner, held.options, held.nested);

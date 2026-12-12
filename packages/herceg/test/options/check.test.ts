@@ -481,6 +481,19 @@ describe("checkOptions", () => {
   const inner = keys("label");
   const outer = keys("a b*|c|d", inner);
 
+  it("unpacks only the settings in use and shares each lookup across checks", () => {
+    const labels = keys("label");
+    const settings = keys("a b*", labels);
+    expect(settings.options).toBeUndefined();
+    checkOptions("f", { a: 1, b: false }, settings, REFUSAL);
+    expect(labels.options).toBeUndefined();
+    checkOptions("f", { b: { label: 2 } }, settings, REFUSAL);
+    const options = labels.options;
+    expect(options?.has("label")).toBe(true);
+    checkOptions("f", { b: { label: 3 } }, settings, REFUSAL);
+    expect(labels.options).toBe(options);
+  });
+
   it("checks records by any name, and lists of a record's items", () => {
     const named = record(inner);
     expect(() =>
