@@ -80,6 +80,50 @@ describe("what a chart leaves out", () => {
     expect(description).toContain("Not drawn: 1 row missing g.");
   });
 
+  // A whole sorted column, a series' rows of a long table, and positions
+  // tested row by row are each read by a loop of their own; values holding
+  // an infinity are read again by the general one.
+  it.each([
+    ["NaN", Number.NaN, Number.NaN],
+    ["infinities", Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY],
+  ])(
+    "lines: values missing as %s are out of the count, the range, and the last value",
+    (_, a, b) => {
+      const v = [1, a, 3, b, 2, a];
+      const long = table({
+        x: [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5],
+        g: category(v.flatMap(() => ["one", "other"])),
+        v: v.flatMap((y) => [y, 7]),
+      });
+      const cases = [
+        { named: "v", mark: line(table({ x: [0, 1, 2, 3, 4, 5], v }), { x: "x", y: "v" }) },
+        { named: "v", mark: line(table({ x: [5, 0, 4, 1, 3, 2], v }), { x: "x", y: "v" }) },
+        { named: "one", mark: line(long, { x: "x", y: "v", series: "g" }) },
+      ];
+      for (const { named, mark } of cases) {
+        const { report, description } = reported({ marks: [mark] });
+        expect(report.marks[0]!.omissions).toEqual([
+          { reason: "missing-value", unit: "row", count: 3, field: "v" },
+        ]);
+        expect(description).toContain(`${named}: 3 points, from 1 to 3, last 2.`);
+      }
+    },
+  );
+
+  it("lines: a row without a position counts by its place, before its value, infinities and all", () => {
+    // Positions not all finite, and an infinite value: the general reading.
+    const t = table({
+      x: [0, Number.NaN, 2, 3, Number.NaN, 5, 6],
+      v: [3, Number.NaN, Number.NaN, Number.POSITIVE_INFINITY, 5, 7, Number.NaN],
+    });
+    const { report, description } = reported({ marks: [line(t, { x: "x", y: "v" })] });
+    expect(report.marks[0]!.omissions).toEqual([
+      { reason: "missing-value", unit: "row", count: 2, field: "x" },
+      { reason: "missing-value", unit: "row", count: 3, field: "v" },
+    ]);
+    expect(description).toContain("v: 2 points, from 3 to 7, last 7.");
+  });
+
   it("heatmap: a cell's later row replaces the earlier, whose value the key leaves out", () => {
     const cells = table({
       x: category(["p", "p", "q"]),

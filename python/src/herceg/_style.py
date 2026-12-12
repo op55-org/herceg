@@ -129,6 +129,10 @@ def _align_problem(align: Any, keys: tuple[str, ...], label: bool) -> str | None
     return f"expected {listed(aligns)}; received {shown(align)}"
 
 
+#: Options holding values, never styles: a ``map``'s categories, a ``domain``'s.
+_NOT_STYLED = frozenset(("map", "domain"))
+
+
 def vertical_align_problem(
     value: Any, keys: tuple[str, ...], label: tuple[str, ...] | None = None
 ) -> tuple[str, str] | None:
@@ -139,7 +143,8 @@ def vertical_align_problem(
     label (``("label", "style")`` for text), which takes "baseline"; every
     other style refuses it, an ``hg.TextStyle`` too. Dicts, lists, and
     options classes' fields are looked into, a style's own or a role's of
-    one (``style.tick_label``), never a ``map``'s categories."""
+    one (``style.tick_label``), never a ``map``'s categories or a
+    ``domain``'s values, which may be long (a clustermap's rows)."""
     if "style" in keys[-2:] and isinstance(value, (Mapping, TextStyle)):
         own = keys == label
         for key in ("vertical_align", "verticalAlign"):
@@ -149,10 +154,12 @@ def vertical_align_problem(
                 return f".{key}", wrong
     if isinstance(value, Mapping):
         items: list[tuple[str, Any]] = [
-            (str(key), item) for key, item in value.items() if key != "map"
+            (str(key), item) for key, item in value.items() if key not in _NOT_STYLED
         ]
     elif is_dataclass(value) and not isinstance(value, type):
-        items = [(f.name, getattr(value, f.name)) for f in fields(value) if f.name != "map"]
+        items = [
+            (f.name, getattr(value, f.name)) for f in fields(value) if f.name not in _NOT_STYLED
+        ]
     elif isinstance(value, (list, tuple)):
         for i, item in enumerate(value):
             problem = vertical_align_problem(item, keys, label)

@@ -5,6 +5,7 @@ import datetime as dt
 import re
 import xml.etree.ElementTree as ET
 
+import numpy as np
 import pytest
 
 import herceg as hg
@@ -941,6 +942,9 @@ def test_a_category_axis_takes_its_bands_order_from_its_domain():
     drawn = re.findall(r">(North|South|East|West|Central)</text>", chart.to_svg())
     assert drawn == ["West", "Central", "North", "South", "East"]
     assert hg.Scale(domain=("b", "a"))._spec() == {"domain": ["b", "a"]}
+    # Names of a subclass of str (NumPy's) are written as str.
+    written = hg.AxisOptions(domain=np.array(["b", "a"]))._spec()["domain"]
+    assert written == ["b", "a"] and all(type(name) is str for name in written)
     refused = {
         'AxisOptions domain[1]: "a" is listed twice; list each category once': {
             "domain": ["a", "a"]
