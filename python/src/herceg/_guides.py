@@ -86,6 +86,8 @@ _NUMBER = re.compile(r"^([-+( ])?(,)?(?:\.(\d{1,2}))?(~)?([defgs%]?)$")
 _DIRECTIVE = re.compile(r"%(-?)(.?)")
 _NUMBER_DIRECTIVES = "YymdeHIMSLq"
 _NAME_DIRECTIVES = "aAbBpz%"
+#: The types of a domain's categories: their names, and None for the missing one.
+_CATEGORY_TYPES = frozenset((str, type(None)))
 
 
 def _fields(builder: Any) -> dict[str, Any]:
@@ -132,6 +134,10 @@ def position_domain(domain: Any, role: str, kind: str | None) -> list[Any] | Non
                 f"{role}: lists categories, which order an axis of categories; a "
                 f"{shown(kind)} axis takes (low, high), such as (0, 100)"
             )
+        # Checked whole first (a clustermap's axes list every row), then one by
+        # one for what is wrong, or for names of a subclass of str to convert.
+        if set(map(type, values)) <= _CATEGORY_TYPES and len(set(values)) == len(values):
+            return values
         seen: set[str | None] = set()
         for i, value in enumerate(values):
             if not (isinstance(value, str) or value is None):

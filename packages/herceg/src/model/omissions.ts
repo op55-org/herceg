@@ -260,7 +260,7 @@ export function readRows(
   let logLows = 0;
   let logColors = 0;
   let facts: SeriesFacts;
-  if (
+  const plain =
     !accepted &&
     !bandAlong &&
     !bandAcross &&
@@ -272,11 +272,12 @@ export function readRows(
     !logPosition &&
     !logValue &&
     !breaks
-  ) {
-    const read = plainFacts(s, positions, reading.finite === positions);
-    noPosition = read.noPosition;
-    noValue = length - read.count - noPosition;
-    facts = read;
+      ? plainFacts(s, positions, reading.finite === positions)
+      : undefined;
+  if (plain) {
+    noPosition = plain.noPosition;
+    noValue = length - plain.count - noPosition;
+    facts = plain;
   } else {
     let count = 0;
     let min = Infinity;
@@ -368,7 +369,8 @@ const BLOCK = 4096;
 
 /**
  * The facts of rows of numbers on linear axes, the dense case, and how
- * many have no position (`finite`: none can): read in blocks, since one
+ * many have no position (`finite`: none can); undefined where a value is
+ * infinite, which the general reading counts. Read in blocks, since one
  * call looping over a million rows runs in code V8 optimizes in the middle
  * of the loop and throws away on leaving it, every time; and the last
  * found from the end, rather than every row writing it.
@@ -377,7 +379,7 @@ function plainFacts(
   s: Series,
   positions: ArrayLike<number>,
   finite: boolean,
-): SeriesFacts & { noPosition: number } {
+): (SeriesFacts & { noPosition: number }) | undefined {
   const { values, rows, length } = s;
   const read = {
     count: 0,
@@ -396,6 +398,8 @@ function plainFacts(
       from,
       Math.min(length, from + BLOCK),
     );
+  // The extremes take an infinity only where a value is one.
+  if (read.min === -Infinity || read.max === Infinity) return undefined;
   for (let k = length - 1; k >= 0 && read.lastRow < 0; k--) {
     const row = rows === undefined ? k : rows[k]!;
     if (Number.isFinite(values[row]!) && Number.isFinite(positions[row]!))
@@ -404,7 +408,10 @@ function plainFacts(
   return read;
 }
 
-/** Reads rows `from` to `to` into `read`: those with a value and (with `positions`) a position. */
+/**
+ * Reads rows `from` to `to` into `read`: their values' extremes, how many
+ * have a value and (with `positions`) a position, and how many have none.
+ */
 function readPlain(
   read: { count: number; min: number; max: number; noPosition: number },
   values: ArrayLike<number>,
@@ -413,28 +420,37 @@ function readPlain(
   from: number,
   to: number,
 ): void {
-  let count = read.count;
+  // Each row counts until found without a value (NaN) or a position.
+  let count = read.count + to - from;
   let min = read.min;
   let max = read.max;
   let noPosition = read.noPosition;
   // Separate loops, so that rows of positions known finite test their
   // values alone, and a whole column reads them in place: JavaScriptCore
-  // and SpiderMonkey would test `rows` at every row. Each is written as
-  // `scanExtent` is, comparisons leaving out NaN and infinities without a
-  // branch on them (`v - v` is 0 for finite `v`).
+  // and SpiderMonkey would test `rows` at every row. A value takes two
+  // comparisons, as in `scanExtent`: the extremes take infinities too
+  // (`plainFacts` leaves those columns to the general reading), and only
+  // a value past the greatest, or NaN (`!(v <= max)`), is tested again.
+  // Testing every value for a count (`v - v === 0`) cost JavaScriptCore
+  // half again as much as the extremes alone, and so did this rare test
+  // written with `Number.isNaN`.
   if (positions === undefined && rows === undefined)
     for (let k = from; k < to; k++) {
       const v = values[k]!;
-      if (v < min && v > -Infinity) min = v;
-      if (v > max && v < Infinity) max = v;
-      if (v - v === 0) count++;
+      if (v < min) min = v;
+      if (!(v <= max)) {
+        if (v > max) max = v;
+        else count--;
+      }
     }
   else if (positions === undefined)
     for (let k = from; k < to; k++) {
       const v = values[rows![k]!]!;
-      if (v < min && v > -Infinity) min = v;
-      if (v > max && v < Infinity) max = v;
-      if (v - v === 0) count++;
+      if (v < min) min = v;
+      if (!(v <= max)) {
+        if (v > max) max = v;
+        else count--;
+      }
     }
   else
     for (let k = from; k < to; k++) {
@@ -442,12 +458,15 @@ function readPlain(
       const at = positions[row]!;
       if (at - at !== 0) {
         noPosition++;
+        count--;
         continue;
       }
       const v = values[row]!;
-      if (v < min && v > -Infinity) min = v;
-      if (v > max && v < Infinity) max = v;
-      if (v - v === 0) count++;
+      if (v < min) min = v;
+      if (!(v <= max)) {
+        if (v > max) max = v;
+        else count--;
+      }
     }
   read.count = count;
   read.min = min;
