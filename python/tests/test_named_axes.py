@@ -303,3 +303,115 @@ def test_a_widget_refuses_declarations_leaving_marks_on_no_axis_and_sends_nothin
         'widget.update y_axes: the line at marks[0] is on value axis "other", which these '
         "y_axes do not declare; keep it in y_axes, or make a new chart"
     )
+
+
+def test_views_and_limits_of_a_named_axis_are_options_by_name():
+    chart = hg.Chart(
+        MONTHS,
+        y_axes=[hg.NamedYAxis("rate", side="right")],
+        zoom="xy",
+        viewport=hg.Viewport(y_axes={"rate": (0.02, 0.03)}),
+        limits={"x": hg.ViewLimits(), "y_axes": {"rate": hg.ViewLimits(extent=(0, 0.1))}},
+    )
+    chart.line(x="month", y="rate", axis="rate")
+    spec, _ = chart.to_spec()
+    assert spec["viewport"] == {"yAxes": {"rate": [0.02, 0.03]}}
+    assert spec["interaction"]["limits"] == {"x": {}, "yAxes": {"rate": {"extent": [0.0, 0.1]}}}
+    with pytest.raises(hg.ChartError, match=r"limits y_axes: expected a dict; received \["):
+        hg.Chart(MONTHS, limits={"y_axes": [hg.ViewLimits()]}).to_spec()
+    with pytest.raises(hg.ChartError, match=r"limits y_axes rate: expected an hg.ViewLimits"):
+        hg.Chart(MONTHS, limits={"y_axes": {"rate": (0, 1)}}).to_spec()
+    with pytest.raises(hg.ChartError, match=r"Viewport y_axes\['rate'\]"):
+        hg.Chart(MONTHS, viewport=hg.Viewport(y_axes={"rate": "high"})).to_spec()
+
+
+def test_reports_name_views_brushes_pointers_and_labels_of_a_named_axis():
+    from herceg import _events as ev
+
+    # Views: those of y_axes by name, times on those the browser names.
+    when = [1_767_225_600_000, 1_767_312_000_000]
+    view = {"x": None, "y": None, "yRight": None, "yAxes": {"rate": [0.02, 0.03], "at": when}}
+    decoded = ev.decode_viewport({**view, "time": ["at"]})
+    assert decoded.y_axes == {"rate": (0.02, 0.03), "at": tuple(map(ev._time, when, [True] * 2))}
+    assert ev.checked("viewport", {**view, "time": ["at"]})["yAxes"] == view["yAxes"]
+    event = ev.decode_viewport_event(
+        {
+            "viewRevision": 1,
+            "revision": 2,
+            "cause": "wheel",
+            "scales": [
+                {"scale": "rate", "instance": "", "time": False, "panels": [""], "view": [0, 1]}
+            ],
+            "views": [{"panel": "", **view, "time": []}],
+        }
+    )
+    assert event.scales == (hg.ScaleView("rate", "", ("",), (0, 1)),)
+    assert event.views[""].y_axes["rate"] == (0.02, 0.03)
+    # Brushes on a named axis say which, both ways.
+    brush = {"kind": "brush", "x": None, "y": [0.01, 0.02], "lasso": None, "time": []}
+    named = {**brush, "yScale": "rate"}
+    assert ev.decode_selection(named) == hg.BrushSelection(y=(0.01, 0.02), y_scale="rate")
+    assert ev.encode_selection(hg.BrushSelection(y=(0.01, 0.02), y_scale="rate")) == named
+    assert ev.checked("select", named)["yScale"] == "rate"
+    assert not ev.same_values(ev.checked("select", named), ev.checked("select", brush))
+    with pytest.raises(hg.ChartError, match="BrushSelection y_scale: expected the name"):
+        ev.encode_selection(hg.BrushSelection(y=(0, 1), y_scale=""))
+    # Pointers read their place on it; its tick labels are targets.
+    box = {"x": 0, "y": 0, "width": 1, "height": 1}
+    read = ev.decode_input_event(
+        {
+            "cause": "pointer",
+            "revision": 1,
+            "pointer": {
+                "x": 10,
+                "y": 20,
+                "panel": "",
+                "inPlot": True,
+                "values": {"x": 1.5, "yRight": 30, "yAxes": {"rate": 0.02, "due": 1.7e12}},
+                "time": ["due"],
+            },
+            "target": {
+                "kind": "axisLabel",
+                "panel": "",
+                "scale": "rate",
+                "layer": "major",
+                "value": 0.02,
+                "category": None,
+                "text": "2%",
+                "box": box,
+            },
+        }
+    )
+    due = ev._time(1.7e12, True)
+    assert dict(read.pointer.values) == {"x": 1.5, "y_right": 30, "rate": 0.02, "due": due}
+    assert read.target.scale == "rate"
+
+
+def test_a_widget_sets_and_reads_views_of_a_named_axis_by_name():
+    pytest.importorskip("anywidget")
+    widget = novi().widget()
+    sent = []
+    widget.comm.send = lambda data=None, buffers=None, **_: sent.append(data)
+    widget.set_viewport(y_axes={"rate": (0.02, 0.03)})
+    assert sent[-1]["content"]["viewport"] == {"yAxes": {"rate": [0.02, 0.03]}, "time": []}
+    widget.set_viewport(hg.Viewport(y=(0, 9), y_axes={"rate": None}))
+    assert sent[-1]["content"]["viewport"] == {
+        "x": None,
+        "y": [0, 9],
+        "yRight": None,
+        "yAxes": {"rate": None},
+        "time": [],
+    }
+    # What a browser refuses comes back in Python's spelling.
+    errors = []
+    widget.on_error(errors.append)
+    info = {
+        "code": "unknown-reference",
+        "message": 'setViewport yAxes "rate": no mark is drawn on it; drop it',
+        "path": 'yAxes["rate"]',
+    }
+    widget._handle_custom_msg({"type": "error", "request": 1, "error": info, "origin": "A"}, [])
+    assert (str(errors[0]), errors[0].path) == (
+        'widget.set_viewport y_axes["rate"]: no mark is drawn on it; drop it',
+        'y_axes["rate"]',
+    )

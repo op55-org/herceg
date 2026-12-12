@@ -12,9 +12,10 @@ import { placeAt, rowOf } from "../marks/series.ts";
 import { conditionsOf } from "../model/conditions.ts";
 import { GUIDE_KIT } from "../model/guides.ts";
 import type { HighlightKit } from "../model/highlight.ts";
-import { type ChartModel, type ViewChange, viewKey } from "../model/model.ts";
+import type { ChartModel, ViewChange } from "../model/model.ts";
 import type { SelectionOwner } from "../model/selected-rows.ts";
 import type { Life, StateScopes } from "../model/state-scopes.ts";
+import { viewKey } from "../model/value-axes.ts";
 import { CLOUD_POINTS } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
 import type {
@@ -229,7 +230,15 @@ export class ChartState {
    * first scene's are the chart's from its start.
    */
   own(): void {
-    this.#hook()?.reconcile(this.#host.model, this.#lives, FIXED, !this.#built);
+    const { model } = this.#host;
+    const hook = this.#hook();
+    if (hook) hook.reconcile(model, this.#lives, FIXED, !this.#built);
+    // A chart of one panel keeps its value axes of `yAxes` for its life, as it keeps yRight.
+    else
+      for (const { name } of model.config.yAxes ?? []) {
+        const key = viewKey(name, "");
+        if (!this.#lives.has(key)) this.#lives.set(key, { born: 0, mutated: 0 });
+      }
     this.#built = true;
   }
 
@@ -294,12 +303,39 @@ export class ChartState {
       if (this.#reported.get(name) === key) continue;
       const { set } = this.#host;
       if (name === "selection" || name === "visibility") set(name, value, undefined);
-      else
-        for (const [panel, state] of eachPanel(value)) {
-          // A viewport is the whole view: an axis left out is not zoomed.
-          const { x = null, y = null, yRight = null } = (state ?? {}) as ViewState;
-          set(name, name === "viewport" ? { x, y, yRight } : state, panel);
-        }
+      else {
+        const { model, prepare } = this.#host;
+        const declared = model.config.yAxes ?? [];
+        // Which panel draws which value axis of `yAxes` the first frame says;
+        // before it, each panel's view waits for it.
+        const drawn = this.#host.drawnRevision() !== undefined;
+        const views = [...eachPanel(value)].map(([panel, state]) => {
+          if (name !== "viewport") return [panel, state] as const;
+          // A viewport is the whole view: an axis left out is not zoomed,
+          // those of `yAxes` too. Every panel's ranges of those are checked
+          // before any panel's view changes.
+          const { x = null, y = null, yRight = null, yAxes = {} } = (state ?? {}) as ViewState;
+          const check = () => {
+            for (const axis of Object.keys(yAxes))
+              model.instanceOf(
+                axis,
+                drawn ? panel : undefined,
+                "setViewport",
+                drawn && !!yAxes[axis],
+              );
+          };
+          if (drawn) prepare(panel, check);
+          else check();
+          const named = declared.length > 0 && {
+            yAxes: {
+              ...Object.fromEntries(declared.map(({ name: axis }) => [axis, null])),
+              ...yAxes,
+            },
+          };
+          return [panel, { x, y, yRight, ...named }] as const;
+        });
+        for (const [panel, view] of views) set(name, view, panel);
+      }
     }
   }
 
@@ -500,7 +536,13 @@ export class ChartState {
     const all = model.allPanels();
     const shared = model
       .panels()
-      .every((p) => p.xGroup === "" && p.yGroup === "" && p.yRightGroup === "");
+      .every(
+        (p) =>
+          p.xGroup === "" &&
+          p.yGroup === "" &&
+          p.yRightGroup === "" &&
+          [...(p.yAxes?.values() ?? [])].every(({ group }) => group === ""),
+      );
     return shared && all.length === model.panels().length
       ? model.getViewport()
       : {
@@ -557,7 +599,8 @@ export class ChartState {
 function stateKey(state: unknown): string {
   return (
     JSON.stringify(state, (key, value: unknown) =>
-      SETS.has(key) && Array.isArray(value)
+      // Lists of keys, not ranges (a value axis of `yAxes` may be named "items").
+      SETS.has(key) && Array.isArray(value) && typeof value[0] !== "number"
         ? [...new Set(value.map((entry) => JSON.stringify(entry)))].sort()
         : value && typeof value === "object" && !Array.isArray(value)
           ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))

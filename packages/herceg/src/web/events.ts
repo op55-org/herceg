@@ -18,6 +18,7 @@ import type {
 } from "../dom/events.ts";
 import type { Axis, AxisInfo, Chart, ScaleInstance, SelectionOwner } from "../dom/handle.ts";
 import type { ContentRun } from "../marks/tooltip-fields.ts";
+import { scaleOfAxis } from "../marks/value-axis.ts";
 import type { DrawnPanel, Inspection, Viewport, ViewSet } from "../model/model.ts";
 import type { RowSelectionChange } from "../model/row-selection.ts";
 import { ChartError } from "../spec/errors.ts";
@@ -36,8 +37,10 @@ export interface ViewportPayload {
   x: Ends | null;
   y: Ends | null;
   yRight: Ends | null;
-  /** The axes whose values are times, in epoch milliseconds. */
-  time?: Axis[];
+  /** The value axes of the chart's `yAxes`, by name: only where there are any. */
+  yAxes?: Record<string, [number, number] | null>;
+  /** The axes whose values are times, in epoch milliseconds: "x", "y", "yRight", and names of `yAxes`. */
+  time?: string[];
 }
 
 /**
@@ -57,7 +60,9 @@ export interface SelectionPayload {
    * positions refer to: elsewhere they would outline other categories.
    */
   categories?: Categories;
-  time?: Axis[];
+  time?: string[];
+  /** The value axis of `yAxes` its y range and lasso are on (`BrushSelection.yScale`). */
+  yScale?: string;
 }
 
 /** The categories of a selection's x and y axes; null for an axis of other values. */
@@ -68,7 +73,8 @@ type Categories = [(string | null)[] | null, (string | null)[] | null];
  * @experimental
  */
 export interface ScaleInstancePayload {
-  scale: Axis;
+  /** "x", "y", "yRight", or a value axis of `yAxes` by name. */
+  scale: string;
   instance: string;
   /** Whether its values are times, in epoch milliseconds. */
   time: boolean;
@@ -218,7 +224,8 @@ export interface PointerPayload {
   inPlot: boolean;
   values: Pointer["values"];
   categories: Pointer["categories"];
-  time: ("x" | "y" | "yRight")[];
+  /** The axes whose values are times: "x", "y", "yRight", and names of `yAxes`. */
+  time: string[];
 }
 
 /**
@@ -335,6 +342,7 @@ interface Scales {
   x: AxisInfo | undefined;
   y: AxisInfo | undefined;
   yRight?: AxisInfo | undefined;
+  yAxes?: { readonly [name: string]: AxisInfo } | undefined;
 }
 
 const AXES = ["x", "y", "yRight"] as const;
@@ -347,15 +355,42 @@ const AXES = ["x", "y", "yRight"] as const;
  */
 function scalesOf(chart: Chart, panel?: string): Scales {
   const axes = chart.getPanels().filter(({ x }) => x);
-  const found =
-    panel === undefined
-      ? (axes.find(({ x }) => x!.instance === "") ?? axes[0])
-      : axes.find(({ key }) => key === panel);
-  return { x: found?.x, y: found?.y, yRight: found?.yRight };
+  if (panel !== undefined) {
+    const found = axes.find(({ key }) => key === panel);
+    return { x: found?.x, y: found?.y, yRight: found?.yRight, yAxes: found?.yAxes };
+  }
+  const found = axes.find(({ x }) => x!.instance === "") ?? axes[0];
+  // A view without a panel has each value axis of yAxes some panel draws,
+  // not only those of the first: each as the instance panels share, else
+  // the first drawn.
+  // Without a prototype: a name of yAxes may be any string, "__proto__" too.
+  const yAxes: Record<string, AxisInfo> = Object.create(null);
+  for (const { yAxes: named } of axes)
+    for (const name in named) {
+      const had = yAxes[name];
+      if (!had || (had.instance !== "" && named[name]!.instance === "")) yAxes[name] = named[name]!;
+    }
+  return { x: found?.x, y: found?.y, yRight: found?.yRight, yAxes };
 }
 
-const timeAxes = (scales: Scales, axes: readonly Axis[]): Axis[] =>
-  axes.filter((axis) => scales[axis]?.type === "time");
+/** The axes of `axes` holding times, then those of `yAxes`. */
+const timeAxes = (scales: Scales, axes: readonly Axis[]): string[] => [
+  ...axes.filter((axis) => scales[axis]?.type === "time"),
+  ...Object.keys(scales.yAxes ?? {}).filter((name) => scales.yAxes![name]!.type === "time"),
+];
+
+/** What `map` holds for `name` of its own: a name of yAxes may be any string, "constructor" too. */
+const own = <T>(map: { readonly [name: string]: T } | undefined, name: string): T | undefined =>
+  map && Object.hasOwn(map, name) ? map[name] : undefined;
+
+/** Views of the value axes of `yAxes` as JSON, by name, where there are any. */
+function namedViews(
+  views: Viewport["yAxes"],
+): { yAxes: Record<string, [number, number] | null> } | undefined {
+  return (
+    views && { yAxes: Object.fromEntries(Object.entries(views).map(([n, v]) => [n, view(v)])) }
+  );
+}
 
 /** A scale instance as JSON: whether its values are times, rather than its type. */
 function instancePayload({ scale, instance, type, panels }: ScaleInstance): ScaleInstancePayload {
@@ -367,12 +402,17 @@ const view = (range: Range | null): [number, number] | null => range && [range[0
 
 /** A panel's whole view as JSON, naming its axes of times. */
 function panelViewportPayload({ panel, types, ...shown }: PanelViewport): PanelViewportPayload {
+  const named = types.yAxes ?? {};
   return {
     panel,
     x: view(shown.x),
     y: view(shown.y),
     yRight: view(shown.yRight),
-    time: AXES.filter((axis) => types[axis] === "time"),
+    ...namedViews(shown.yAxes),
+    time: [
+      ...AXES.filter((axis) => types[axis] === "time"),
+      ...Object.keys(named).filter((name) => named[name] === "time"),
+    ],
   };
 }
 
@@ -389,7 +429,7 @@ export function viewportEventPayload(event: ChartEvents["viewport"]): ViewportEv
 }
 
 /** What finds an instance again in another mount: its scale, its type, and its name, which its panels' keys make. */
-const identityOf = (scale: Axis, type: AxisInfo["type"], instance: string) =>
+const identityOf = (scale: string, type: AxisInfo["type"], instance: string) =>
   JSON.stringify([scale, type, instance]);
 
 /**
@@ -412,15 +452,15 @@ export function viewportStatePayload(chart: Chart): ViewportStatePayload {
   const panels = chart.getPanels();
   const scales = new Map<string, ScaleStatePayload>();
   const views: PanelViewportPayload[] = [];
+  // Those of `yAxes` after x, y, and yRight, in its order.
+  const order: string[] = [...AXES, ...(model.config.yAxes ?? []).map(({ name }) => name)];
   for (const panel of panels) {
     if (!panel.x) continue;
     const shown = {} as Viewport;
-    for (const axis of AXES) {
-      const info = panel[axis];
-      shown[axis] = info ? model.viewOf(axis, info.instance) : null;
-      if (!info) continue;
-      const key = `${axis} ${info.instance}`;
+    const note = (axis: string, info: AxisInfo) => {
+      const key = JSON.stringify([axis, info.instance]);
       const found = scales.get(key);
+      const at = model.viewOf(axis, info.instance);
       if (found) found.panels.push(panel.key);
       else
         scales.set(key, {
@@ -428,28 +468,47 @@ export function viewportStatePayload(chart: Chart): ViewportStatePayload {
           instance: info.instance,
           time: info.type === "time",
           panels: [panel.key],
-          view: view(shown[axis]),
+          view: view(at),
           identity: identityOf(axis, info.type, info.instance),
         });
+      return at;
+    };
+    for (const axis of AXES) {
+      const info = panel[axis];
+      shown[axis] = info ? note(axis, info) : null;
     }
-    const types = Object.fromEntries(
-      AXES.flatMap((axis) => (panel[axis] ? [[axis, panel[axis].type]] : [])),
-    );
+    const named = panel.yAxes;
+    if (named)
+      shown.yAxes = Object.fromEntries(
+        Object.keys(named).map((name) => [name, note(name, named[name]!)]),
+      );
+    const types: PanelViewport["types"] = {
+      ...Object.fromEntries(
+        AXES.flatMap((axis) => (panel[axis] ? [[axis, panel[axis].type]] : [])),
+      ),
+      ...(named && {
+        yAxes: Object.fromEntries(Object.keys(named).map((n) => [n, named[n]!.type])),
+      }),
+    };
     views.push(panelViewportPayload({ panel: panel.key, ...shown, types }));
   }
   // By scale, then by first panel, as a change of view lists them.
-  const listed = [...scales.values()].sort((a, b) => AXES.indexOf(a.scale) - AXES.indexOf(b.scale));
+  const listed = [...scales.values()].sort(
+    (a, b) => order.indexOf(a.scale) - order.indexOf(b.scale),
+  );
   let shown: Viewport | undefined;
   if (scales.size) {
     // Without a panel, as `getViewport` reads it: along each scale, the
     // instance every panel shares, else the only one.
-    shown = { x: null, y: null, yRight: null };
-    for (const axis of AXES) {
+    const along = (axis: string) => {
       const of = listed.filter(({ scale }) => scale === axis);
       const one =
         of.find(({ instance }) => instance === "") ?? (of.length === 1 ? of[0] : undefined);
-      shown[axis] = one ? model.viewOf(axis, one.instance) : null;
-    }
+      return one ? model.viewOf(axis, one.instance) : null;
+    };
+    shown = { x: along("x"), y: along("y"), yRight: along("yRight") };
+    const names = order.slice(AXES.length).filter((name) => listed.some((at) => at.scale === name));
+    if (names.length) shown.yAxes = Object.fromEntries(names.map((name) => [name, along(name)]));
   } else
     try {
       // A map's or network's plane, without axes beside it.
@@ -522,13 +581,14 @@ function stateViews(state: ViewportStatePayload): Map<string, Range | null> {
     const at = `scales[${i}]`;
     const { scale, identity, view: range } = (entry ?? {}) as Partial<ScaleStatePayload>;
     if (
-      !AXES.includes(scale as Axis) ||
+      typeof scale !== "string" ||
+      !scale ||
       typeof identity !== "string" ||
-      !identifies(identity, scale!)
+      !identifies(identity, scale)
     )
       refuse(
         at,
-        'expected a scale ("x", "y", or "yRight") and its identity; give an entry viewportStatePayload made',
+        'expected a scale ("x", "y", "yRight", or a value axis of yAxes) and its identity; give an entry viewportStatePayload made',
       );
     const ascending =
       range === null ||
@@ -551,7 +611,7 @@ function stateViews(state: ViewportStatePayload): Map<string, Range | null> {
 }
 
 /** Whether `identity` is one `identityOf` made of an instance of `scale`. */
-function identifies(identity: string, scale: Axis): boolean {
+function identifies(identity: string, scale: string): boolean {
   try {
     const [of, type, instance, ...rest] = JSON.parse(identity) as unknown[];
     return of === scale && typeof type === "string" && typeof instance === "string" && !rest.length;
@@ -577,10 +637,13 @@ export function pinPayload(chart: Chart, at: PinTarget | null | undefined): PinP
   // The chart names pinned items by their keys.
   if ("item" in at) return { item: at.item as string, ...panel };
   const axis = at.axis ?? "x";
-  // Along y in a panel of the right axis alone, the value is on that one.
+  // Along y in a panel without y, the value is on its first value axis.
+  const named = panels.find(({ key }) => key === (at.panel ?? "")) ?? panels[0];
   const type =
     axisOf(panels, at.panel, axis) ??
-    (axis === "y" ? axisOf(panels, at.panel, "yRight") : undefined);
+    (axis === "y"
+      ? (axisOf(panels, at.panel, "yRight") ?? Object.values(named?.yAxes ?? {})[0]?.type)
+      : undefined);
   return { value: at.value, axis, time: type === "time", ...panel };
 }
 
@@ -612,7 +675,8 @@ export function itemMovePayload(chart: Chart, event: ChartEvents["itemMove"]): I
   const panel = event.panels?.[0];
   // A rule moves along one axis, which may hold times; a node moves in its plane.
   const along = position && (["x", "y"] as const).filter((axis) => position[axis] !== undefined);
-  const scale = event.axis === "right" ? "yRight" : along?.[0];
+  // A rule on another value axis than y says which: "right", or one of `yAxes`.
+  const scale = along?.[0] === "y" && event.axis ? scaleOfAxis(event.axis) : along?.[0];
   const time =
     along?.length === 1 && axisOf(chart.getPanels(), panel, scale!) === "time" ? along : [];
   return {
@@ -711,6 +775,7 @@ export function viewportPayload(
     x: ends(view.x, scales.x),
     y: ends(view.y, scales.y),
     yRight: ends(view.yRight, scales.yRight),
+    ...namedViews(view.yAxes),
     time: timeAxes(scales, ["x", "y", "yRight"]),
   };
 }
@@ -725,10 +790,13 @@ export function chartViewport(
   panel?: string,
 ): Viewport {
   const scales = scalesOf(chart, panel);
+  const named = payload?.yAxes;
   return {
     x: chartRange(payload?.x ?? null, scales.x),
     y: chartRange(payload?.y ?? null, scales.y),
     yRight: chartRange(payload?.yRight ?? null, scales.yRight),
+    // The value axes of `yAxes` hold numbers and times alone.
+    ...(named && { yAxes: { ...named } }),
   };
 }
 
@@ -758,6 +826,7 @@ export function selectionPayload(
     lasso: selection.lasso?.map(([x, y]) => [x, y]) ?? null,
     ...(categories && { categories: categories as Categories }),
     time: (["x", "y"] as const).filter((axis) => (axis === "x" ? x : y)?.type === "time"),
+    ...(selection.yScale !== undefined && { yScale: selection.yScale }),
   };
 }
 
@@ -776,11 +845,14 @@ export function chartSelection(
     if (JSON.stringify(categoriesOf(chart)) !== JSON.stringify(payload.categories)) return null;
   }
   const scales = scalesOf(chart, payload.panels?.[0]);
+  const { yScale } = payload;
   const x = chartRange(payload.x, scales.x);
-  const y = chartRange(payload.y, scales.y);
+  const y = chartRange(payload.y, yScale === undefined ? scales.y : own(scales.yAxes, yScale));
   if ((payload.x && !x) || (payload.y && !y)) return null;
   const lasso = payload.lasso?.map(([px, py]) => [px, py] as const) ?? null;
-  return x || y || lasso ? { kind: "brush", x, y, lasso } : null;
+  return x || y || lasso
+    ? { kind: "brush", x, y, lasso, ...(yScale !== undefined && { yScale }) }
+    : null;
 }
 
 /**
@@ -803,6 +875,8 @@ function categoriesOf(chart: Chart): Categories | undefined {
 /** What writing events reads of a panel: the types and categories of its axes. */
 type PanelAxes = { readonly key: string } & {
   readonly [axis in Axis]?: Pick<AxisInfo, "type" | "categories"> | undefined;
+} & {
+  readonly yAxes?: { readonly [name: string]: Pick<AxisInfo, "type"> } | undefined;
 };
 
 export function inspectionPayload(
@@ -813,7 +887,14 @@ export function inspectionPayload(
   if (!inspection) return null;
   // The panel's axes, which may differ from other panels'.
   const panel = panels.find(({ key }) => key === inspection.panel) ?? panels[0];
-  const scale = inspection.axis === "item" ? undefined : panel?.[inspection.axis];
+  // A reading along y is of its own value axis: y's, the right y's, or one of yAxes.
+  const read = inspection.axis === "item" ? undefined : inspection.scale;
+  const scale: Pick<AxisInfo, "type" | "categories"> | undefined =
+    inspection.axis === "item"
+      ? undefined
+      : read === undefined || read === "yRight"
+        ? panel?.[read ?? inspection.axis]
+        : own(panel?.yAxes, read);
   const categories = scale?.type === "band" ? scale.categories : undefined;
   return {
     axis: inspection.axis,
@@ -867,7 +948,13 @@ export function inputEventPayload(chart: Chart, event: InputEvent): InputEventPa
   const { pointer, target } = event;
   const drawn = (event as { [FRAME]?: readonly DrawnPanel[] })[FRAME];
   const panels: readonly PanelAxes[] = drawn
-    ? drawn.map(({ key, x, y, yRight, drawsY }) => ({ key, x, y: drawsY ? y : undefined, yRight }))
+    ? drawn.map(({ key, x, y, yRight, drawsY, yAxes }) => ({
+        key,
+        x,
+        y: drawsY ? y : undefined,
+        yRight,
+        yAxes: yAxes && Object.fromEntries([...yAxes].map(([name, { scale }]) => [name, scale])),
+      }))
     : chart.getPanels();
   return {
     pointer: pointer
@@ -876,11 +963,15 @@ export function inputEventPayload(chart: Chart, event: InputEvent): InputEventPa
           y: pointer.y,
           panel: pointer.panel ?? null,
           inPlot: pointer.inPlot,
-          values: { ...pointer.values },
+          values: {
+            ...pointer.values,
+            ...(pointer.values.yAxes && { yAxes: { ...pointer.values.yAxes } }),
+          },
           categories: { ...pointer.categories },
-          time: (["x", "y", "yRight"] as const).filter(
+          time: ["x", "y", "yRight", ...Object.keys(pointer.values.yAxes ?? {})].filter(
             (axis) =>
-              pointer.values[axis] !== undefined && axisOf(panels, pointer.panel, axis) === "time",
+              (pointer.values[axis as Axis] ?? pointer.values.yAxes?.[axis]) !== undefined &&
+              axisOf(panels, pointer.panel, axis) === "time",
           ),
         }
       : null,
@@ -922,7 +1013,7 @@ function targetPayload(target: Target, panels: readonly PanelAxes[]): TargetPayl
         scale: target.scale,
         layer: target.layer,
         value: target.value,
-        time: axisOf(panels, target.panel, target.scale as Axis) === "time",
+        time: axisOf(panels, target.panel, target.scale) === "time",
         category: target.category ?? null,
         text: target.text,
         box: { ...target.box },
@@ -946,9 +1037,12 @@ function targetPayload(target: Target, panels: readonly PanelAxes[]): TargetPayl
 function axisOf(
   panels: readonly PanelAxes[],
   panel: string | undefined,
-  axis: Axis,
+  axis: string,
 ): AxisInfo["type"] | undefined {
-  return (panels.find(({ key }) => key === (panel ?? "")) ?? panels[0])?.[axis]?.type;
+  const at = panels.find(({ key }) => key === (panel ?? "")) ?? panels[0];
+  return axis === "x" || axis === "y" || axis === "yRight"
+    ? at?.[axis]?.type
+    : at?.yAxes?.[axis]?.type;
 }
 
 /** A range's ends as Python reads them: on category axes, labels. */

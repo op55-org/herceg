@@ -18,7 +18,7 @@ import type {
   SegmentGeometry,
   TextGeometry,
 } from "../scene/scene.ts";
-import { type Blend, blend } from "./value-motion.ts";
+import { type Axis, type Blend, blend } from "./value-motion.ts";
 
 type List = SegmentGeometry | RectGeometry | TextGeometry | LabelsGeometry;
 
@@ -51,7 +51,7 @@ export interface MovingList {
   /** A frame's rectangles, for a list of them. */
   rects: Float32Array | undefined;
   /** The y scale the list is on. */
-  side: "y" | "yRight";
+  side: Axis;
 }
 
 /** A raster moving: its cells' colors before and after, and a frame's; and so for its rectangles. */
@@ -132,7 +132,7 @@ export function moveList(
   index: number,
   shown: ShownList,
   mark: List,
-  side: "y" | "yRight",
+  side: Axis,
 ): { moving: MovingList; moves: boolean } | undefined {
   if (shown.of !== mark.kind || shown.count !== countOf(mark)) return undefined;
   const to = pointsOf(mark);

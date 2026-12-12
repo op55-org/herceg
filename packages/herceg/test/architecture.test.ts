@@ -227,6 +227,25 @@ describe("architecture", () => {
     }
   });
 
+  // The interaction controller and value transitions load after a chart's
+  // first chunk; what they use of the chart's own value axes comes in the
+  // kits the chart hands them. Importing the model, or the helpers both
+  // use, would move those into chunks of their own, which compress worse.
+  it("the interaction controller, value transitions, and selected rows import only types of the model and its value axes", () => {
+    const runtime = (file: string) =>
+      [
+        ...readFileSync(file, "utf8").matchAll(
+          /^(?:import|export) (?!type )[^;]*?from "([^"]+)"/gm,
+        ),
+      ].map(([, path]) => resolve(dirname(file), path!));
+    const first = ["model/model.ts", "model/value-axes.ts", "marks/value-axis.ts", "dom/chart.ts"];
+    for (const lazy of ["dom/interaction.ts", "dom/value-transition.ts", "model/selected-rows.ts"])
+      for (const module of first)
+        expect(runtime(join(SRC, lazy)), `${lazy} imports ${module}`).not.toContain(
+          join(SRC, module),
+        );
+  });
+
   // Marks import their drawings, so drawings must load and write SVG without
   // a DOM. Canvas painting reaches the DOM only through the canvas it is
   // handed (rasters fall back to creating a canvas in its document).

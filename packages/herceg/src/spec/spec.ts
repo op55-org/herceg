@@ -1430,6 +1430,8 @@ export interface ViewLimitsSpec {
   x?: ScaleLimitsSpec;
   y?: ScaleLimitsSpec;
   yRight?: ScaleLimitsSpec;
+  /** The value axes of `yAxes`', by name; a subplot's replace the chart's of the names it gives. */
+  yAxes?: { readonly [name: string]: ScaleLimitsSpec };
 }
 
 /**

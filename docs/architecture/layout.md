@@ -557,6 +557,19 @@ Each panel plans its declared axes beside y and yRight
   asking for them are refused with the configuration (`secondGrid`).
 - **Validation.** `guides/named-axes.ts` holds the naming rules the
   compiler and the spec's validator share.
+- **Interaction.** A drawn panel holds its declared axes' scales by name
+  (`DrawnPanel.yAxes`) beside `y`, which is the panel's first value axis
+  (y's, else yRight's, else the first declared it draws; `primaryOf`).
+  Inspection reads each series in its mark's frame; a y gesture inverts
+  one pair of plot pixels through every continuous value scale of the
+  panel and commits them as one view change. Views, limits, and state
+  keep declared axes by name in a nested `yAxes` map, apart from the
+  built-in keys; their view scopes are `JSON.stringify([name, instance])`
+  (`viewKey`). A brush's y is in its first value axis' units, naming it
+  in `yScale` where that is declared; selected rows map it through pixels
+  into each mark's frame. Sync carries that axis' name in y messages, and
+  a receiver whose first value axis differs drops them. Value transitions
+  key motions by scale name (`ByScale`).
 
 ## Clipping
 

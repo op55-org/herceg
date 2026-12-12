@@ -9,7 +9,15 @@
 // nothing: those bars show at once, on the frame's scales.
 
 import type { BarItems, RectGeometry } from "../scene/scene.ts";
-import { type Axis, after, type Blend, before, blend, type ScaleMotion } from "./value-motion.ts";
+import {
+  type Axis,
+  after,
+  type Blend,
+  type ByScale,
+  before,
+  blend,
+  type ScaleMotion,
+} from "./value-motion.ts";
 
 /**
  * One series' bars as drawn, owned: per bar its name, and where it starts
@@ -105,15 +113,15 @@ function indexOf(bars: ShownBars | undefined): {
 /**
  * How `shown` (undefined for a series that came) moves to `mark` (undefined
  * for one that went), on the panel's scales moving as `motions` say, the
- * bars on the y scale `side`; at most `budget` bars a frame. Undefined when
+ * bars on the value axis `side`; at most `budget` bars a frame. Undefined when
  * they cannot: turned the other way, or too many.
  */
 export function moveBars(
   index: number,
   shown: ShownBars | undefined,
   mark: RectGeometry | undefined,
-  motions: Record<Axis, ScaleMotion>,
-  side: "y" | "yRight",
+  motions: ByScale<ScaleMotion>,
+  side: Axis,
   budget: number,
 ): { moving: MovingBars; moves: boolean } | undefined {
   const next = mark?.bars ? copyBars(mark) : undefined;
@@ -121,8 +129,9 @@ export function moveBars(
   const { horizontal } = (next ?? shown)!;
   const place: Axis = horizontal ? side : "x";
   const along: Axis = horizontal ? "x" : side;
-  const value = motions[along];
-  const position = motions[place];
+  // The caller checked the panel has the scale of `side`.
+  const value = motions[along]!;
+  const position = motions[place]!;
   const was = indexOf(shown);
   const is = indexOf(next);
   // Names of row identities match within one table generation only.

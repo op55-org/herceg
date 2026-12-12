@@ -39,11 +39,12 @@ from ._errors import (
     tuplable,
     tupled,
 )
+from ._interaction import Limits
 from ._style import StrokeStyle
 
 if TYPE_CHECKING:
     from ._chart import AxisOptions, Camera, Panel
-    from ._interaction import Binding, Brush, ViewLimits
+    from ._interaction import Binding, Brush
     from ._style import Style, Title
 
 
@@ -481,7 +482,7 @@ class Cell:
         pan: bool | Literal["x", "y", "xy"] | None = None,
         brush: Literal["x", "y", "xy", "lasso"] | Brush | None = None,
         bindings: Sequence[Binding] | None = None,
-        limits: Mapping[str, ViewLimits] | None = None,
+        limits: Limits | None = None,
         rotate: bool | None = None,
         drag: bool | None = None,
     ) -> Panel:

@@ -86,6 +86,11 @@ export interface BrushSelection {
   readonly lasso: readonly (readonly [number, number])[] | null;
   /** The panel it was drawn in, where that panel's scales are not every panel's. */
   readonly panel?: string | undefined;
+  /**
+   * The value axis of the chart's `yAxes` its y range and lasso are on, by
+   * name; absent for y's, or yRight's in a panel drawing no y.
+   */
+  readonly yScale?: string | undefined;
 }
 
 /**
@@ -136,6 +141,8 @@ export interface ViewState {
   readonly x?: readonly [number, number] | null | undefined;
   readonly y?: readonly [number, number] | null | undefined;
   readonly yRight?: readonly [number, number] | null | undefined;
+  /** The value axes of the chart's `yAxes`, by name. */
+  readonly yAxes?: { readonly [name: string]: readonly [number, number] | null } | undefined;
 }
 
 /** The chart's view, or each panel's where panels zoom on their own. */

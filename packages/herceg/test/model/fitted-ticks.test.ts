@@ -31,6 +31,7 @@ import { axisGuide } from "../../src/model/axis-guide.ts";
 import { GUIDE_KIT } from "../../src/model/guides.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
+import { primaryOf, scaleIn } from "../../src/model/value-axes.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
@@ -510,6 +511,8 @@ describe("automatic ticks fitting their labels", () => {
       monotonePolyline,
       measure: estimateText,
       shapeOf,
+      scaleIn,
+      primaryOf,
     };
     const tween = plan(
       shown,

@@ -22,6 +22,7 @@ import { tablesOf, viewOf } from "../marks/layout-mark.ts";
 import { isPair, keepsKey, type Mark, referenceOf, seriesKey } from "../marks/mark.ts";
 import { placeAt, rowOf, xAt } from "../marks/series.ts";
 import type { DrillRoot } from "../marks/tree-data.ts";
+import { scaleOfAxis } from "../marks/value-axis.ts";
 import { planAxis } from "../model/axis.ts";
 import { axisGuide } from "../model/axis-guide.ts";
 import { chartDescription, describeChart } from "../model/describe.ts";
@@ -37,15 +38,14 @@ import {
   type ViewChange,
   type Viewport,
   type ViewSet,
-  viewKey,
 } from "../model/model.ts";
 import type { NavigatorControls } from "../model/navigator.ts";
 import { earliest } from "../model/nearest.ts";
 import type { OmissionReport } from "../model/omissions.ts";
 import type { RowLink, RowSelectionChange } from "../model/row-selection.ts";
-import type { ScaleName } from "../model/scales.ts";
 import type { SelectionOwner } from "../model/selected-rows.ts";
 import { titleText } from "../model/titles.ts";
+import { groupIn, primaryOf, scaleIn, verticalOf, viewKey, withY } from "../model/value-axes.ts";
 import { viewReport } from "../model/view-report.ts";
 import { CHART_NAMES } from "../options/names.ts";
 import { type ChartCheck, REFUSAL, refuseUnknown } from "../options/refuse.ts";
@@ -119,7 +119,10 @@ import {
   type ChannelOf,
   channelsOf,
   join,
+  type NamedY,
+  namedY,
   type SyncMember,
+  yMessage,
 } from "./sync.ts";
 import type { RenderTooltip } from "./tooltip.ts";
 import type { ViewAnimation } from "./transition.ts";
@@ -250,6 +253,13 @@ const NAVIGATION_KEYS = [
 /** What the controller shares with charts (see `InteractionKit`), and anchors with picking. */
 export const KIT: InteractionKit = {
   svgElement,
+  groupIn,
+  primaryOf,
+  scaleIn,
+  verticalOf,
+  viewKey,
+  withY,
+  scaleOfAxis,
   placeAt,
   rowOf,
   earliest,
@@ -445,15 +455,24 @@ export class MountedChart implements Chart, ExportsScene {
    * being shared again. Broadcasts name it as their sender.
    */
   readonly #member: SyncMember = {
-    receive: (channel, value) => {
+    receive: (channel, message) => {
       const spec = this.#channels[channel]!;
       const { group, scale, panel } = spec;
+      // A value on a value axis of `yAxes` comes with its name and type.
+      const named = namedY(message);
+      const value = named ? named.value : message;
       if (channel === "cursor") {
+        if (value !== null && scale === "y" && !takesY(this.#endpoint(spec), named)) return;
         // It shows where the panels sharing the channel's panel's scale are, as drawn then.
         this.#cursor =
           value === null
             ? null
-            : { at: { [scale]: value } as CursorPosition, panel, cause: "sync" };
+            : {
+                at: { [scale]: value } as CursorPosition,
+                panel,
+                cause: "sync",
+                ...(named && { yScale: named.yAxis }),
+              };
         schedule(this.#scheduled);
         return;
       }
@@ -463,12 +482,18 @@ export class MountedChart implements Chart, ExportsScene {
       const later = () => {
         const now = this.#channels[channel];
         if (now?.group === group && now.scale === scale && now.panel === panel)
-          this.#member.receive(channel, value);
+          this.#member.receive(channel, message);
       };
       if (this.#later(panel !== undefined || scale !== "x" || channel === "selection", later)) {
         // Until then, it is what its panel's view is asked to be (`getViewport`),
         // on the axis that frame takes it on, if any.
-        const axis = channel === "viewport" && (scale === "y" ? this.#model.syncedY(panel) : scale);
+        if (channel !== "viewport") return;
+        if (named) {
+          if (this.#model.config.yAxes?.some(({ name }) => name === named.yAxis))
+            this.#asked.push([panel, { yAxes: { [named.yAxis]: value as Range | null } }]);
+          return;
+        }
+        const axis = scale === "y" ? this.#model.syncedY(panel) : scale;
         if (axis) this.#asked.push([panel, { [axis]: value } as ViewChange]);
         return;
       }
@@ -480,14 +505,27 @@ export class MountedChart implements Chart, ExportsScene {
         const at = this.#endpoint(spec);
         if (!at && !this.#early) return;
         if (channel === "selection") {
-          const decoded = this.#decode(value as SharedSelection | null, scale, at);
-          this.#select(decoded, at, false, undefined, "sync");
+          const shared = value as SharedSelection | null;
+          // A selection along y is of one value axis, which this chart's must be: else none of it is taken.
+          const alongY =
+            shared && (scale === "y" ? shared[0] : scale === "xy" && (shared[1] || shared[2]));
+          if (alongY && !takesY(at, named)) return;
+          const decoded = this.#decode(shared, scale, at);
+          this.#select(
+            decoded && named ? { ...decoded, yScale: named.yAxis } : decoded,
+            at,
+            false,
+            undefined,
+            "sync",
+          );
           return;
         }
+        // A view along y is of the panel's first value axis, which must be the one it was shared from.
+        if (scale === "y" && !takesY(at, named)) return;
         this.#settle();
-        const axis = at ? verticalIn(at, scale) : (scale as ScaleName);
+        const axis = at && scale === "y" ? primaryOf(at) : scale;
         this.#changeView(
-          () => this.#model.setView(axis, at?.[`${axis}Group`] ?? "", value as Range | null),
+          () => this.#model.setView(axis, (at && groupIn(at, axis)) ?? "", value as Range | null),
           "sync",
           panel,
         );
@@ -1051,7 +1089,11 @@ export class MountedChart implements Chart, ExportsScene {
 
   /** `setViewport`, as `cause` made it: a method or an option. */
   #setViewport(view: ViewChange, target: PanelTarget, cause: ChangeCause): void {
-    if (this.#later(target.panel !== undefined, () => this.#setViewport(view, target, cause))) {
+    // The first frame draws the value axes of `yAxes` too, which says which panels have them.
+    const named = !!(view as Partial<Viewport> | null)?.yAxes;
+    if (
+      this.#later(target.panel !== undefined || named, () => this.#setViewport(view, target, cause))
+    ) {
       this.#asked.push([target.panel, view]);
       return;
     }
@@ -1113,18 +1155,32 @@ export class MountedChart implements Chart, ExportsScene {
     // Before the first frame draws a chart's panels, a panel's view is
     // the one the calls and synced views waiting for it ask for: theirs,
     // and those of every panel.
-    if (panel !== undefined && this.#early && !this.#known()) {
-      const view: Viewport = { x: null, y: null, yRight: null };
-      for (const [at, change] of this.#asked) {
+    const early = this.#early && this.#asked;
+    const known = this.#known();
+    if (
+      early &&
+      ((panel !== undefined && !known) ||
+        early.some(([, change]) => (change as Partial<Viewport> | null)?.yAxes))
+    ) {
+      const view: Viewport = known
+        ? this.#model.getViewport(panel)
+        : { x: null, y: null, yRight: null };
+      for (const [at, change] of early) {
         // A pair is x; null resets every axis.
         const given = Array.isArray(change)
           ? { x: change as Range }
           : ((change ?? { x: null, y: null, yRight: null }) as Partial<Viewport>);
-        if (at === undefined || at === panel)
+        if (at === undefined || at === panel) {
           for (const scale of SCALES) {
             const range = given[scale];
             if (range !== undefined) view[scale] = range;
           }
+          // Those of `yAxes` asked for, kept until another asks otherwise; null fits them all.
+          const named = view.yAxes;
+          if (change === null && named)
+            view.yAxes = Object.fromEntries(Object.keys(named).map((name) => [name, null]));
+          else if (given.yAxes) view.yAxes = { ...named, ...given.yAxes };
+        }
       }
       return view;
     }
@@ -1194,8 +1250,17 @@ export class MountedChart implements Chart, ExportsScene {
     this.#loadController().catch(() => {});
     schedule(this.#scheduled);
     const channel = this.#channels.cursor;
-    if (options.broadcast !== false && channel?.scale === axis)
-      broadcast("cursor", channel.group, this.#member, value);
+    if (options.broadcast !== false && channel?.scale === axis) {
+      // Along y, it is on the value axis of the channel's panel the chart shares.
+      const at = axis === "y" ? this.#endpoint(channel) : undefined;
+      const y = at && primaryOf(at);
+      broadcast(
+        "cursor",
+        channel.group,
+        this.#member,
+        y ? yMessage(value, y, scaleIn(at, y)?.type) : value,
+      );
+    }
   }
 
   hideCursor({ broadcast: share = true }: CursorOptions = {}): void {
@@ -1285,10 +1350,20 @@ export class MountedChart implements Chart, ExportsScene {
     // What a selection of other instances (an inset's, another facet's) was or is is the chart's alone.
     const shares = (owner: SelectionOwner | null) =>
       !owner?.plane &&
-      owner?.scales.every((scale) => scale.instance === at?.[`${scale.scale}Group`]);
+      owner?.scales.every((scale) => !!at && scale.instance === groupIn(at, scale.scale));
     if (!channel || !at || plane || this.#reports) return;
-    if (shares(this.#owner))
-      broadcast("selection", channel.group, this.#member, this.#encode(channel.scale, at));
+    if (shares(this.#owner)) {
+      // A selection along y says the value axis it is of, where that is one of `yAxes`.
+      const encoded = this.#encode(channel.scale, at);
+      const { yScale } = this.#selection as BrushSelection;
+      const alongY = channel.scale !== "x" && yScale !== undefined;
+      broadcast(
+        "selection",
+        channel.group,
+        this.#member,
+        alongY ? yMessage(encoded, yScale, scaleIn(at, yScale)?.type) : encoded,
+      );
+    }
     // One taking the place of the channel's (items, series, another panel's brush) clears what the charts show.
     else if (shares(was)) broadcast("selection", channel.group, this.#member, null);
   }
@@ -1369,13 +1444,19 @@ export class MountedChart implements Chart, ExportsScene {
     if (!given || !(given.x || given.y || given.lasso)) return [null, null];
     const model = this.#model;
     // A selection is of the scales it has ranges on: a lasso's, both; a y
-    // range of the right y in a panel (or a chart) without a left one.
+    // range of its panel's first value axis (the right y, or one of
+    // `yAxes`, in a panel without a left one), or of the one it names.
+    // Without a panel, y's, else the right y's, else the first of `yAxes` drawn.
     const drawn = [...model.instances.values()].map(({ scale }) => scale);
-    const vertical: ScaleName = (at ? !at.drawsY : drawn.includes("yRight") && !drawn.includes("y"))
-      ? "yRight"
-      : "y";
-    const scales: ScaleName[] = [
-      ...(given.x || given.lasso ? (["x"] as const) : []),
+    const vertical =
+      given.yScale ??
+      (at
+        ? primaryOf(at)
+        : (["y", "yRight", ...(model.config.yAxes ?? []).map(({ name }) => name)].find((scale) =>
+            drawn.includes(scale),
+          ) ?? "y"));
+    const scales = [
+      ...(given.x || given.lasso ? ["x"] : []),
       ...(given.y || given.lasso ? [vertical] : []),
     ];
     // Without a panel, of the instances every panel shares, or the only ones.
@@ -1383,7 +1464,7 @@ export class MountedChart implements Chart, ExportsScene {
       plane ??
       this.#ownerOf(
         scales.map((scale) =>
-          viewKey(scale, at?.[`${scale}Group`] ?? model.instanceOf(scale, undefined, "select")!),
+          viewKey(scale, (at && groupIn(at, scale)) ?? model.instanceOf(scale, at?.key, "select")!),
         ),
       );
     const panel = at ?? model.panels().find(({ key }) => owner.panels.includes(key));
@@ -1394,9 +1475,13 @@ export class MountedChart implements Chart, ExportsScene {
     const next: BrushSelection = {
       kind: "brush",
       x: fit(given.x, panel?.x),
-      y: fit(given.y, panel?.y),
+      y: fit(given.y, scaleIn(panel, vertical)),
       lasso: given.lasso,
       ...(typeof own === "string" && { panel: own }),
+      // One along y on a value axis of `yAxes` names it.
+      ...(scales.includes(vertical) &&
+        vertical !== "y" &&
+        vertical !== "yRight" && { yScale: vertical }),
     };
     return [next, owner];
   }
@@ -1592,25 +1677,28 @@ export class MountedChart implements Chart, ExportsScene {
   }
 
   toPixel(value: number, { panel, axis }: AxisTarget): number | undefined {
-    const scale = scaleIn(this.#panelOf(panel), axis);
+    const scale = this.#scaleIn(panel, axis, "toPixel");
     if (!scale || !Number.isFinite(value) || scale.breaks?.hides(value)) return undefined;
     return finite(scale.map(value));
   }
 
   fromPixel(pixel: number, { panel, axis }: AxisTarget): number | undefined {
-    const scale = scaleIn(this.#panelOf(panel), axis);
+    const scale = this.#scaleIn(panel, axis, "fromPixel");
     return scale && Number.isFinite(pixel) ? finite(scale.invert(pixel)) : undefined;
   }
 
   formatValue(value: number, { panel, axis }: AxisTarget): string | undefined {
     const drawn = this.#panelOf(panel);
-    if (!drawn || !scaleIn(drawn, axis) || !Number.isFinite(value)) return undefined;
+    if (!drawn || !this.#scaleIn(panel, axis, "formatValue") || !Number.isFinite(value))
+      return undefined;
     const model = this.#model;
     // As the panel's tooltips write values: category axes give "" past their categories.
     const format =
-      axis === "yRight"
-        ? model.yRightFormat(drawn.key)
-        : model.formatsOf(undefined, drawn.key)[axis];
+      axis === "x" || axis === "y"
+        ? model.formatsOf(undefined, drawn.key)[axis as "x" | "y"]
+        : axis === "yRight"
+          ? model.yRightFormat(drawn.key)
+          : drawn.yAxes?.get(axis)?.format;
     return format?.(value) || undefined;
   }
 
@@ -1618,6 +1706,18 @@ export class MountedChart implements Chart, ExportsScene {
     // Throws for a panel the chart does not have; without one, the panel under the pixel.
     if (panel !== undefined) this.#panelOf(panel);
     return this.#model.inspect(x, y, mode, panel);
+  }
+
+  /**
+   * The scale of `axis` in the panel of the last frame named `panel` (see
+   * `#panelOf`), none where it has no such axis; throws, as `where`, for a
+   * value axis the chart's `yAxes` does not declare.
+   */
+  #scaleIn(panel: string | undefined, axis: string, where: string): PositionScale | undefined {
+    const drawn = this.#panelOf(panel);
+    if (axis !== "x" && axis !== "y" && axis !== "yRight")
+      this.#model.instanceOf(axis, undefined, where, false);
+    return scaleIn(drawn, axis);
   }
 
   /**
@@ -2158,9 +2258,14 @@ export class MountedChart implements Chart, ExportsScene {
     const panels = this.#model.panels();
     // A drag draws in the panels it would select in, a selection in its own.
     const brush = this.#brush;
-    const keys = brush?.dragging ? this.#controller?.dragged : this.#owner?.panels;
+    const { panels: keys, y } = (brush?.dragging && this.#controller?.dragged) || {
+      panels: this.#owner?.panels,
+      y: verticalOf(this.#owner),
+    };
     brush?.draw(
-      keys ? panels.filter(({ key }) => keys.includes(key)) : panels,
+      (keys ? panels.filter(({ key }) => keys.includes(key)) : panels).map((panel) =>
+        withY(panel, y),
+      ),
       scene.theme,
       this.#selection?.kind === "brush" ? this.#selection : null,
     );
@@ -2249,10 +2354,15 @@ export class MountedChart implements Chart, ExportsScene {
     const channel = this.#channels.viewport;
     const at = channel && this.#endpoint(channel);
     if (!at) return;
-    const scale = verticalIn(at, channel.scale);
-    const key = viewKey(scale, at[`${scale}Group`]);
+    const scale = channel.scale === "x" ? "x" : primaryOf(at);
+    const key = viewKey(scale, groupIn(at, scale)!);
     if (changed.includes(key))
-      broadcast("viewport", channel.group, this.#member, this.#model.views().get(key) ?? null);
+      broadcast(
+        "viewport",
+        channel.group,
+        this.#member,
+        yMessage(this.#model.views().get(key) ?? null, scale, scaleIn(at, scale)?.type),
+      );
   }
 
   /**
@@ -2301,8 +2411,8 @@ export class MountedChart implements Chart, ExportsScene {
   /**
    * The panel whose scales a sync channel's views and selections are of:
    * its `panel`, or the first drawing the instance every panel shares of
-   * the channel's scale (x for both, then y too if one is shared, the
-   * left one before the right one of panels without a left); undefined
+   * the channel's scale (x for both, then y too if one is shared: the
+   * left one before the first value axis of panels without one); undefined
    * while the chart draws none.
    */
   #endpoint({ panel, scale }: ChannelOf): DrawnPanel | undefined {
@@ -2310,11 +2420,7 @@ export class MountedChart implements Chart, ExportsScene {
     if (panel !== undefined) return panels.find(({ key }) => key === panel);
     const along = panels.filter((drawn) => scale === "y" || drawn.xGroup === "");
     const y = (left: boolean) =>
-      along.find(
-        (drawn) =>
-          (left ? drawn.drawsY : !drawn.drawsY && drawn.plans.yRight) &&
-          drawn[left ? "yGroup" : "yRightGroup"] === "",
-      );
+      along.find((drawn) => drawn.drawsY === left && groupIn(drawn, primaryOf(drawn)) === "");
     return scale === "x"
       ? along[0]
       : (y(true) ?? y(false) ?? (scale === "y" ? undefined : along[0]));
@@ -3061,16 +3167,22 @@ export class MountedChart implements Chart, ExportsScene {
       cursorScale: () => this.#channels.cursor?.scale,
       shareCursor: (value, panel) => {
         const channel = this.#channels.cursor;
-        // A channel naming a panel carries the cursor over the panels drawing its scale only.
-        const axis = channel?.scale === "y" ? "yGroup" : "xGroup";
-        const at = channel?.panel === undefined ? panel : this.#endpoint(channel);
-        if (channel)
-          broadcast(
-            "cursor",
-            channel.group,
-            this.#member,
-            at && panel?.[axis] === at[axis] ? value : null,
-          );
+        if (!channel) return;
+        // A channel naming a panel carries the cursor over the panels drawing
+        // its scale only: along y, its first value axis, which the value is on.
+        const at = channel.panel === undefined ? panel : this.#endpoint(channel);
+        const scale = at && channel.scale === "y" ? primaryOf(at) : "x";
+        const same =
+          at &&
+          panel &&
+          (scale === "x" || primaryOf(panel) === scale) &&
+          groupIn(panel, scale) === groupIn(at, scale);
+        broadcast(
+          "cursor",
+          channel.group,
+          this.#member,
+          same && value !== null ? yMessage(value, scale, scaleIn(at, scale)?.type) : null,
+        );
       },
       cursor: () => this.#cursor,
       cause: () => this.#cause,
@@ -3145,6 +3257,8 @@ export class MountedChart implements Chart, ExportsScene {
               monotonePolyline,
               measure: (text: string, font: string) => this.#measure()(text, font),
               shapeOf,
+              scaleIn,
+              primaryOf,
             },
             () => this.#animation,
           ),
@@ -3199,17 +3313,16 @@ export class MountedChart implements Chart, ExportsScene {
 
 /** Two viewports show the same ranges. */
 /** A panel's whole view, with the types of the axes it has. */
-/** The scale of `axis` in panel `drawn`: none for a left y it does not draw. */
-function scaleIn(
-  drawn: DrawnPanel | undefined,
-  axis: AxisTarget["axis"],
-): PositionScale | undefined {
-  return axis === "y" && !drawn?.drawsY ? undefined : drawn?.[axis];
-}
-
-/** The scale a sync channel's `scale` names in panel `at`: y the right one where it draws no left y. */
-function verticalIn(at: DrawnPanel, scale: ChannelOf["scale"]): ScaleName {
-  return scale !== "y" ? "x" : at.drawsY ? "y" : "yRight";
+/**
+ * Whether a value along y synced charts share, of the value axis `named`
+ * names (y or the right y, for none), is one panel `at` takes: on its first
+ * value axis, which must be that one, and of its type.
+ */
+function takesY(at: DrawnPanel | undefined, named: NamedY | undefined): boolean {
+  const first = at && primaryOf(at);
+  return named
+    ? first === named.yAxis && scaleIn(at, first)?.type === named.type
+    : first === undefined || first === "y" || first === "yRight";
 }
 
 /** Whether two selections belong to the same instances and panels. */

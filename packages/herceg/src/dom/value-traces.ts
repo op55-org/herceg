@@ -16,7 +16,7 @@ import type {
   Rect,
   RuleGeometry,
 } from "../scene/scene.ts";
-import { type Blend, blend, type ScaleMotion } from "./value-motion.ts";
+import { type Axis, type Blend, blend, type ScaleMotion } from "./value-motion.ts";
 
 /** What frames build polylines with: the chart's own code (see `Builders`). */
 export interface Lines {
@@ -87,7 +87,7 @@ interface MovingPath {
  * moves, and where zero is on it before and after.
  */
 export interface TraceScale {
-  side: "x" | "y" | "yRight";
+  side: Axis;
   motion: ScaleMotion;
   zero: readonly [number, number];
 }
@@ -346,7 +346,7 @@ export interface MovingRule {
   index: number;
   mark: RuleGeometry;
   /** The scale it moves along: x for a vertical rule. */
-  along: "x" | "y" | "yRight";
+  along: Axis;
   from: ShownRule;
 }
 
@@ -359,7 +359,7 @@ export function moveRule(
   index: number,
   shown: ShownRule,
   mark: RuleGeometry,
-  side: "y" | "yRight",
+  side: Axis,
 ): { moving: MovingRule; moves: boolean } | undefined {
   const vertical = mark.x1 === mark.x2 && shown.x1 === shown.x2;
   const horizontal = mark.y1 === mark.y2 && shown.y1 === shown.y2;

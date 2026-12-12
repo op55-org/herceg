@@ -15,6 +15,8 @@ export function panelInteraction(
   own: PanelInteractionSpec | undefined,
 ): InteractionConfig | undefined {
   if (!own) return chart;
-  const limits = own.limits && { limits: { ...chart?.limits, ...own.limits } };
+  // Limits per scale, those of `yAxes` per name.
+  const named = own.limits?.yAxes && { yAxes: { ...chart?.limits?.yAxes, ...own.limits.yAxes } };
+  const limits = own.limits && { limits: { ...chart?.limits, ...own.limits, ...named } };
   return { ...chart, ...own, ...limits };
 }

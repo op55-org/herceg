@@ -537,8 +537,12 @@ function restorePlanesAndSelection(
   const at =
     panels.find(({ key }) => selectionPanels?.includes(key)) ??
     panels.find(({ x }) => x!.instance === "");
-  // A selection's y range is of the right y axis in panels drawing on it alone.
-  const vertical = (panel: PanelInfo | undefined) => panel && (panel.y ?? panel.yRight);
+  // A selection's y range is of the value axis of `yAxes` it names, else of
+  // the right y axis in panels drawing on it alone.
+  const vertical = (panel: PanelInfo | undefined) =>
+    selection?.yScale !== undefined
+      ? panel?.yAxes?.[selection.yScale]
+      : panel && (panel.y ?? panel.yRight);
   const next = selection &&
     from &&
     at && {
@@ -546,6 +550,7 @@ function restorePlanesAndSelection(
       x: carry(selection.x, from.x, at.x),
       y: carry(selection.y, vertical(from), vertical(at)),
       lasso: selection.lasso,
+      ...(selection.yScale !== undefined && { yScale: selection.yScale }),
     };
   // A selection keeps all its ranges or goes: part of a rectangle is another
   // selection. A lasso's outline cannot follow categories that moved.
@@ -742,7 +747,7 @@ function reportViewport(instance: Instance): void {
       viewportPayload(chart, chart.getViewport({ panel }), true),
     ]),
   ]);
-  const zoomed = Object.values(panels).some(({ x, y, yRight }) => x || y || yRight);
+  const zoomed = Object.values(panels).some(isZoomed);
   const payload = {
     ...state.view,
     ...((instance.plane === "graph" || instance.moves.length > 0) && { epoch: instance.itemEpoch }),
@@ -752,12 +757,16 @@ function reportViewport(instance: Instance): void {
   const encoded = JSON.stringify(payload);
   if (
     encoded === instance.sentViewport ||
-    (instance.sentViewport === "null" && !zoomed && !(view && (view.x || view.y || view.yRight)))
+    (instance.sentViewport === "null" && !zoomed && !(view && isZoomed(view)))
   )
     return;
   instance.sentViewport = encoded;
   instance.component.setStateValue("viewport", payload);
 }
+
+/** Whether a viewport shows a range along any axis, one of `yAxes` too. */
+const isZoomed = ({ x, y, yRight, yAxes }: ViewportPayload) =>
+  !!(x || y || yRight || (yAxes && Object.values(yAxes).some(Boolean)));
 
 /** Current cameras, independent of data epochs; one or a mapping of subplot states. */
 function reportCamera(instance: Instance): void {

@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, fields
-from typing import Any, Literal, TypeVar, get_args
+from typing import Any, Literal, TypedDict, TypeVar, get_args
 
 from ._data import listlike
 from ._derive import Expr, _fields_of, _Kinds, _type
@@ -736,6 +736,9 @@ class ViewLimits:
     end (``True`` takes the defaults; see ``hg.Edge``)::
 
         limits={"x": hg.ViewLimits(extent=(first_loaded, None), edge=True)}
+
+    The chart's value axes of ``y_axes`` take theirs by name under
+    ``"y_axes"``: ``limits={"y_axes": {"rate": hg.ViewLimits(extent=(0, 1))}}``.
     """
 
     _: KW_ONLY
@@ -778,24 +781,49 @@ class ViewLimits:
         return spec
 
 
-def limits_spec(value: Mapping[str, ViewLimits] | None, role: Role) -> dict[str, Any] | None:
-    """The spec of ``limits=``: by scale, "x", "y", or "y_right"."""
+class Limits(TypedDict, total=False):
+    """How far the views of the chart's scales may go (``limits=``), by
+    scale: x's, y's, y_right's, and those of its value axes of ``y_axes`` by
+    name (``{"y_axes": {"rate": hg.ViewLimits(extent=(0, 1))}}``)."""
+
+    x: ViewLimits
+    y: ViewLimits
+    y_right: ViewLimits
+    y_axes: Mapping[str, ViewLimits]
+
+
+def limits_spec(value: Mapping[str, Any] | None, role: Role) -> dict[str, Any] | None:
+    """The spec of ``limits=``: by scale, "x", "y", or "y_right", and those
+    of the chart's value axes of ``y_axes`` by name under "y_axes"
+    (``{"y_axes": {"rate": hg.ViewLimits(extent=(0, 1))}}``)."""
     if value is None:
         return None
     if not isinstance(value, Mapping):
         raise role.error(
-            f'expected a dict of hg.ViewLimits by scale ("x", "y", "y_right"); '
+            f'expected a dict of hg.ViewLimits by scale ("x", "y", "y_right", "y_axes"); '
             f"received {shown(value)}"
         )
+
+    def limits_of(limits: Any, at: Role) -> dict[str, Any]:
+        if not isinstance(limits, ViewLimits):
+            raise at.error(f"expected an hg.ViewLimits; received {type(limits).__name__}")
+        return limits._spec(at)
+
     spec: dict[str, Any] = {}
     for name, limits in value.items():
+        if name == "y_axes":
+            at = role.field(name)
+            if not isinstance(limits, Mapping) or not all(isinstance(n, str) for n in limits):
+                raise at.error(
+                    f"expected a dict of hg.ViewLimits by value axis name; received {shown(limits)}"
+                )
+            spec["yAxes"] = {n: limits_of(each, at.key(n)) for n, each in limits.items()}
+            continue
         if name not in ("x", "y", "y_right"):
-            raise role.error(f'expected the scales "x", "y", or "y_right"; received {shown(name)}')
-        if not isinstance(limits, ViewLimits):
-            raise role.field(name).error(
-                f"expected an hg.ViewLimits; received {type(limits).__name__}"
+            raise role.error(
+                f'expected the scales "x", "y", "y_right", or "y_axes"; received {shown(name)}'
             )
-        spec["yRight" if name == "y_right" else name] = limits._spec(role.field(name))
+        spec["yRight" if name == "y_right" else name] = limits_of(limits, role.field(name))
     return spec
 
 

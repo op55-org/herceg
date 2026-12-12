@@ -27,8 +27,12 @@ export function viewReport(
   plane: PlaneViewChange | undefined,
 ): Pick<ViewReport, "scales" | "views"> {
   const keys = model.allPanels().map(({ key }) => key);
-  const rank = ({ scale, panels: [first] }: ScaleView) =>
-    SCALES.indexOf(scale) * (keys.length + 1) + keys.indexOf(first!) + 1;
+  // Those of `yAxes` after x, y, and yRight, in its order; those it no longer has last.
+  const order: string[] = [...SCALES, ...(model.config.yAxes ?? []).map(({ name }) => name)];
+  const rank = ({ scale, panels: [first] }: ScaleView) => {
+    const at = order.indexOf(scale);
+    return (at < 0 ? order.length : at) * (keys.length + 1) + keys.indexOf(first!) + 1;
+  };
   const views = model.views();
   const scales = [
     ...retired,
@@ -48,7 +52,14 @@ export function viewReport(
 }
 
 function panelViewport(panel: DrawnPanel, view: Viewport): PanelViewport {
-  const { key, x, y, yRight, drawsY } = panel;
-  const types = { x: x.type, ...(drawsY && { y: y.type }), ...(yRight && { yRight: yRight.type }) };
+  const { key, x, y, yRight, drawsY, yAxes } = panel;
+  const types = {
+    x: x.type,
+    ...(drawsY && { y: y.type }),
+    ...(yRight && { yRight: yRight.type }),
+    ...(yAxes && {
+      yAxes: Object.fromEntries([...yAxes].map(([name, { scale }]) => [name, scale.type])),
+    }),
+  };
   return { panel: key, ...view, types };
 }

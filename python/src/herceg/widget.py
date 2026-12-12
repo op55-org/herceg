@@ -528,14 +528,17 @@ class ChartWidget(anywidget.AnyWidget):
         x: Range | None = _UNSET,
         y: Range | None = _UNSET,
         y_right: Range | None = _UNSET,
+        y_axes: Mapping[str, Range | None] = _UNSET,
         panel: str | None = None,
     ) -> None:
         """Zooms the chart in every browser showing it: an ``hg.Viewport``
         sets every axis (None in it fits that axis), an x range as a
         ``(start, end)`` pair sets x, and None fits every axis; or ``x``,
         ``y``, and ``y_right`` set the axes given (None fits one) and keep
-        the others. With ``panel`` (a subplot's id, or a facet panel's key),
-        of the scale instances that panel draws, which the panels sharing
+        the others, and ``y_axes`` those of the chart's value axes of
+        ``y_axes`` it names (``y_axes={"rate": (0.02, 0.03)}``). With
+        ``panel`` (a subplot's id, or a facet panel's key), of the scale
+        instances that panel draws, which the panels sharing
         them follow; without, of those every panel shares (or the only one;
         None without a panel fits every one). A map's or network's subplot's
         plane takes ranges in its units, with its ``panel``.
@@ -547,7 +550,7 @@ class ChartWidget(anywidget.AnyWidget):
         an error (see ``on_error``)."""
         axes = {
             name: given
-            for name, given in (("x", x), ("y", y), ("y_right", y_right))
+            for name, given in (("x", x), ("y", y), ("y_right", y_right), ("y_axes", y_axes))
             if given is not _UNSET
         }
         change = encode_view_change(view, axes, "widget.set_viewport")
@@ -557,7 +560,12 @@ class ChartWidget(anywidget.AnyWidget):
             ranges = axes
             if isinstance(view, Viewport):
                 given = _fields_taken(view)[0]
-                ranges = {"x": given.x, "y": given.y, "y_right": given.y_right}
+                ranges = {
+                    "x": given.x,
+                    "y": given.y,
+                    "y_right": given.y_right,
+                    "y_axes": given.y_axes,
+                }
             elif view is not _UNSET:
                 ranges = {"x": view}
             _check_plane(ranges, "widget.set_viewport", panel)
@@ -1449,9 +1457,11 @@ def _decoded(
 def _check_plane(ranges: Mapping[str, Any], name: str, panel: str | None) -> None:
     """Refuses, naming `name`, a change of a map's or network's plane other
     than in its units: finite numbers along x and y (`ranges`, by axis), and
-    no right y."""
+    no right y or value axes of ``y_axes``."""
     if ranges.get("y_right") is not None:
         raise ChartError(f"{name} y_right: a map or network has no right y axis; drop y_right")
+    if ranges.get("y_axes") is not None:
+        raise ChartError(f"{name} y_axes: a map or network has no value axes; drop y_axes")
     for axis in ("x", "y"):
         ends = ranges.get(axis)
         if ends is not None and not all(_plane_number(end) for end in ends):

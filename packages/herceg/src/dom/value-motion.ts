@@ -10,8 +10,27 @@ import type { PanelPlans } from "../model/model.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { AxisGuide, Panel } from "../scene/scene.ts";
 
-/** The scales of a panel: x, and the left and right y. */
-export type Axis = "x" | "y" | "yRight";
+/** A scale of a panel: x, the left or right y, or a value axis of `yAxes` by name. */
+export type Axis = string;
+
+/**
+ * Something of each scale of a panel, by its name: x's, y's, and yRight's,
+ * and those of the value axes of `yAxes` it draws along. Made without a
+ * prototype (`byScale`), as `yAxes`' names may be anything else.
+ */
+export type ByScale<T> = { readonly x: T; readonly y: T; readonly yRight: T } & {
+  readonly [name: string]: T | undefined;
+};
+
+/** A `ByScale` of x's, y's, and yRight's, to which those of `yAxes` are added. */
+export function byScale<T>(x: T, y: T, yRight: T): { [name: string]: T } & ByScale<T> {
+  return Object.assign(Object.create(null), { x, y, yRight });
+}
+
+/** The plan of scale `axis` in `plans`. */
+export function planIn(plans: PanelPlans, axis: Axis): AxisPlan | undefined {
+  return axis === "x" || axis === "y" || axis === "yRight" ? plans[axis] : plans.named?.get(axis);
+}
 
 /**
  * One scale's domain moving over an unchanged range. Values move evenly
@@ -42,7 +61,7 @@ export interface Blend {
 }
 
 /** A frame's blends of a panel's scales. */
-export type Blends = Record<Axis, Blend>;
+export type Blends = ByScale<Blend>;
 
 /** A scale whose domain stays: band and broken time scales, and right axes neither scene has. */
 const STILL: ScaleMotion = { r0: 0, extent: 1, from: [0, 1], to: [0, 1], log: false, moves: false };
@@ -136,7 +155,7 @@ function remap(
  * frames plan their axes with `planAxis` (the chart's, see `Builders`).
  */
 export interface AxesMotion {
-  motions: Record<Axis, ScaleMotion>;
+  motions: ByScale<ScaleMotion>;
   before: PanelPlans;
   after: PanelPlans;
   planAxis: typeof planAxis;
@@ -153,12 +172,12 @@ export interface AxesMotion {
  */
 export function plannable(motion: AxesMotion): boolean {
   const { motions, before, after } = motion;
-  const follows = (plans: PanelPlans, axis: Axis) => plans.grid === plans[axis];
-  return (["x", "y", "yRight"] as const).every((axis) => {
-    const p = before[axis];
-    const q = after[axis];
+  const follows = (plans: PanelPlans, axis: Axis) => plans.grid === planIn(plans, axis);
+  return Object.keys(motions).every((axis) => {
+    const p = planIn(before, axis);
+    const q = planIn(after, axis);
     if (follows(before, axis) !== follows(after, axis)) return false;
-    if (!motions[axis].moves) return true;
+    if (!motions[axis]!.moves) return true;
     return (
       p?.context !== undefined &&
       q?.context !== undefined &&
@@ -178,13 +197,19 @@ export function plannable(motion: AxesMotion): boolean {
 export function plansAt(motion: AxesMotion, t: number): PanelPlans {
   const { motions, after } = motion;
   const plans = { ...after };
-  for (const axis of ["x", "y", "yRight"] as const) {
-    const plan = after[axis];
-    if (!motions[axis].moves || !plan) continue;
+  let named: Map<string, AxisPlan> | undefined;
+  for (const axis of Object.keys(motions)) {
+    const plan = planIn(after, axis);
+    if (!motions[axis]!.moves || !plan) continue;
     const between = planAt(motion, axis, t);
-    plans[axis] = between;
+    if (axis === "x" || axis === "y" || axis === "yRight") plans[axis] = between;
+    else {
+      named ??= new Map(after.named);
+      named.set(axis, between);
+    }
     if (after.grid === plan) plans.grid = between;
   }
+  if (named) plans.named = named;
   return plans;
 }
 
@@ -202,9 +227,9 @@ export function axesAt(
 ): Pick<Panel, "axes" | "grids"> {
   const { motions, after } = motion;
   const planOf = (axis: Axis): AxisPlan | undefined =>
-    motions[axis]?.moves ? plans[axis] : undefined;
+    motions[axis]?.moves ? planIn(plans, axis) : undefined;
   const axes = panel.axes.map((guide): AxisGuide => {
-    const plan = planOf(guide.scale as Axis);
+    const plan = planOf(guide.scale);
     // Axes without labels (with nothing to label) stay without.
     if (!plan || guide.ticks.length === 0) return guide;
     const ticks = plan.labels.map((label, i) => ({
@@ -218,7 +243,8 @@ export function axesAt(
   const lines = (plan: AxisPlan | undefined, drawn: readonly number[]) =>
     plan && drawn.length > 0 ? plan.ticks.map((tick) => plan.scale.map(tick)) : drawn;
   const gridAxis =
-    after.grid === after.y ? "y" : after.grid === after.yRight ? "yRight" : undefined;
+    after.grid &&
+    Object.keys(motions).find((axis) => axis !== "x" && planIn(after, axis) === after.grid);
   return {
     axes,
     grids: panel.grids.map((batch) => {
@@ -230,9 +256,9 @@ export function axesAt(
 
 /** A moving axis' plan at `t`: its domain, and the part ticks are chosen in, between the scenes'. */
 export function planAt(motion: AxesMotion, axis: Axis, t: number): AxisPlan {
-  const { log } = motion.motions[axis];
-  const before = motion.before[axis]!;
-  const after = motion.after[axis]!;
+  const { log } = motion.motions[axis]!;
+  const before = planIn(motion.before, axis)!;
+  const after = planIn(motion.after, axis)!;
   const between = (p: readonly [number, number], q: readonly [number, number]) => {
     const [a, b] = [linear(p, log), linear(q, log)];
     const ends = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] as const;

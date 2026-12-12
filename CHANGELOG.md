@@ -22,6 +22,23 @@ release may change.
   (`omittedAxes`). Updates, and Python's live updates, refuse declarations
   that leave a mark on an axis they do not declare.
 
+- Value axes of `yAxes` under input: tooltips, keyboard readings, SVG
+  titles, descriptions, and crosshair labels read each value in its own
+  axis' format; y zooms, pans, and brush zooms move every continuous value
+  axis of the panel over the same pixels. `setViewport({ yAxes: { rate:
+  [0.02, 0.03] } })` (Python `set_viewport(y_axes=...)`,
+  `hg.Viewport(y_axes=...)`), `interaction.limits.yAxes` (Python
+  `limits={"y_axes": {...}}`), `getViewport()`, `getPanels()`, viewport
+  and pointer events, the `viewport` state option, and static exports'
+  state take them by name. A brush on a panel whose first value axis is
+  declared names it in `yScale` (Python `y_scale`); brushes and lassos
+  select the rows of every axis' marks. Synced y cursors, views, and
+  brushes carry the axis' name and are ignored by a chart whose first
+  value axis differs. Rules with `axis` set to a declared axis drag along
+  it, and `itemMove`'s `axis` names it. An inspection along y on another
+  value axis than y names it in `scale` (`"yRight"` too). Widgets and the
+  Streamlit component carry all of these.
+
 - Without `yAxes`, an axis asking for grid lines wins over one drawing
   them by default: `yRight.grid: true` draws the right axis' lines where
   `y.grid` is left out or `false`. y's win where both ask, and a panel

@@ -64,6 +64,7 @@ import { rangeNavigator } from "../../src/model/navigator.ts";
 import { panels } from "../../src/model/panels.ts";
 import { rowSelection, type SelectionBinding } from "../../src/model/row-selection.ts";
 import { brushedRows } from "../../src/model/selected-rows.ts";
+import { primaryOf, scaleIn } from "../../src/model/value-axes.ts";
 import { MARK_KEYS } from "../../src/options/keys.ts";
 import { origins } from "../../src/options/refuse.ts";
 import { renderToPDF } from "../../src/pdf.ts";
@@ -2061,6 +2062,8 @@ describe("capabilities: value animation preconditions", () => {
     monotonePolyline,
     measure: estimateText,
     shapeOf,
+    scaleIn,
+    primaryOf,
   };
   it.each(all.filter((c) => !c.still))(
     "$name provides only its documented movable geometry",

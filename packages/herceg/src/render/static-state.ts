@@ -40,10 +40,10 @@ export function drawInState(model: ChartModel, options: ChartConfig, draw: () =>
   if (!viewport && !visibility && drillRoot === undefined) return draw();
   draw();
   for (const [panel, view] of eachPanel(viewport)) {
-    const { x = null, y = null, yRight = null } = (view ?? {}) as ViewState;
+    const { x = null, y = null, yRight = null, yAxes } = (view ?? {}) as ViewState;
     // A map's or network's plane keeps a view of its own, as a chart's does.
     if (model.items?.ownsView(panel)) model.items.setView({ x, y }, panel);
-    else model.applyViews(model.viewChanges({ x, y, yRight }, panel));
+    else model.applyViews(model.viewChanges({ x, y, yRight, ...(yAxes && { yAxes }) }, panel));
   }
   for (const [panel, node] of eachPanel(drillRoot)) {
     if (!model.items) throw new Error("drillRoot: the chart has no tree to drill");

@@ -1316,13 +1316,15 @@ export function compiledAxes(
             {
               ...state,
               plan: (scale, k, pixels, start) =>
-                k === index && (scale === "y" || scale === "yRight")
-                  ? frame[scale]
-                  : state.plan(scale, k, pixels, start),
+                k !== index
+                  ? state.plan(scale, k, pixels, start)
+                  : scale === "y" || scale === "yRight"
+                    ? frame[scale]
+                    : (frame.named?.get(scale) ?? state.plan(scale, k, pixels, start)),
             },
             index,
             plot,
-            { ...frame, own: plans.own, named: plans.named },
+            { ...frame, own: plans.own },
             cuts,
           );
         },

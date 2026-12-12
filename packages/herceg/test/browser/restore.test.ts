@@ -91,7 +91,7 @@ describe("restoreViewportState", () => {
     await refused(
       { scales: [{ view: [0, 1] }] },
       "scales[0]",
-      'restoreViewportState scales[0]: expected a scale ("x", "y", or "yRight") and its identity; give an entry viewportStatePayload made',
+      'restoreViewportState scales[0]: expected a scale ("x", "y", "yRight", or a value axis of yAxes) and its identity; give an entry viewportStatePayload made',
     );
     expect(views).toEqual([]);
   });

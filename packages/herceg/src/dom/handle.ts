@@ -44,9 +44,12 @@ export type Axis = "x" | "y" | "yRight";
 
 export type { ScaleInstance, SelectionOwner };
 
-/** An axis of a panel; `panel` is needed in charts of several panels. */
+/**
+ * An axis of a panel: x, y, yRight, or a value axis of the chart's `yAxes`
+ * by name; `panel` is needed in charts of several panels.
+ */
 export interface AxisTarget extends PanelTarget {
-  axis: Axis;
+  axis: Axis | (string & {});
 }
 
 /** A panel's axis as the last frame drew it. */
@@ -92,6 +95,8 @@ export interface PanelInfo {
   readonly y?: AxisInfo | undefined;
   /** Only in charts with marks on the right axis. */
   readonly yRight?: AxisInfo | undefined;
+  /** The value axes of the chart's `yAxes` the panel draws along, by name: only where it draws any. */
+  readonly yAxes?: { readonly [name: string]: AxisInfo } | undefined;
 }
 
 /**
@@ -161,15 +166,17 @@ export interface Chart {
    */
   update(options: ChartUpdate): boolean;
   /**
-   * Zooms: each axis given (`x`, `y`, `yRight`) shows a range (epoch ms on
-   * time axes), or with null its configured domain or its data; axes left
-   * out keep their view. A pair is an x range, and null resets every axis.
+   * Zooms: each axis given (`x`, `y`, `yRight`, and in `yAxes` the value
+   * axes of the chart's `yAxes` by name) shows a range (epoch ms on time
+   * axes), or with null its configured domain or its data; axes left out
+   * keep their view. A pair is an x range, and null resets every axis.
    * A range is set on the scale instance of `panel` (see `ScaleInstance`),
    * which every panel sharing it follows; without a panel, on the instance
    * every panel shares, or the only one, and a range is refused where
    * panels have instances of their own. Null without a panel resets every
    * instance of the axis. Category axes, and axes `panel` does not have,
-   * refuse ranges; the whole change is checked before any of it is made,
+   * refuse ranges (a value axis of `yAxes` named, even null), as do names
+   * `yAxes` does not declare; the whole change is checked before any of it is made,
    * and reported as one `viewport` event. Maps use projected plane units,
    * networks layout units (y increases downwards); node radii stay in
    * pixels. Facet panels of maps or networks share one view; a map or
@@ -181,7 +188,9 @@ export interface Chart {
   /**
    * What `panel` shows along each axis, null where it is not zoomed or it
    * has no such axis; without a panel, along each axis every panel shares
-   * (or the only instance of), and null along the others. For a map or
+   * (or the only instance of), and null along the others. `yAxes` holds
+   * the value axes of the chart's `yAxes` it draws along (without a panel,
+   * any panel draws), by name, only where there are any. For a map or
    * network subplot, with its `panel`, its plane's.
    */
   getViewport(target?: PanelTarget): Viewport;
@@ -473,7 +482,7 @@ export interface Chart {
 
 /** A snapshot of a panel of the last scene. */
 export function panelInfo(panel: DrawnPanel): PanelInfo {
-  const { key, label, plot, x, y, yGroup, yRight, yRightGroup, drawsY } = panel;
+  const { key, label, plot, x, y, yGroup, yRight, yRightGroup, drawsY, yAxes } = panel;
   return {
     key,
     label,
@@ -482,6 +491,11 @@ export function panelInfo(panel: DrawnPanel): PanelInfo {
     // A panel drawing nothing along the left y axis has no instance of it.
     y: drawsY ? axisInfo(y, yGroup, y.type !== "band") : undefined,
     yRight: yRight && axisInfo(yRight, yRightGroup, yRight.type !== "band"),
+    ...(yAxes && {
+      yAxes: Object.fromEntries(
+        [...yAxes].map(([name, { scale, group }]) => [name, axisInfo(scale, group, true)]),
+      ),
+    }),
   };
 }
 

@@ -34,6 +34,7 @@ live.replace(today)  # replace every row
 live.update(title="CPU, today", theme="dark")
 live.set_viewport((start, end))  # zoom x, keeping y; None fits every axis
 live.set_viewport(hg.Viewport(x=(start, end), y=(0, 100)))
+live.set_viewport(y_axes={"rate": (0.02, 0.03)})  # one value axis of y_axes, the others kept
 live.selection = (start, end)  # brush an x range; None clears it
 ```
 
@@ -62,7 +63,7 @@ live.selection = (start, end)  # brush an x range; None clears it
 
 ```python
 live.selection  # an hg.BrushSelection, hg.ItemSelection, hg.SeriesSelection, or None
-live.get_viewport()  # an hg.Viewport: x, y, y_right, each None when not zoomed
+live.get_viewport()  # an hg.Viewport: x, y, y_right, y_axes, each None when not zoomed
 live.hidden_keys  # what the legends hide
 
 live.on_select(lambda event: print(event.phase, event.selection))
@@ -100,8 +101,8 @@ live.on_pin(lambda pinned: print(pinned))  # clicks with hg.Tooltip(pin="click")
 
 | Value | Holds |
 | --- | --- |
-| `hg.Viewport` | `x`, `y`, `y_right` ranges, None where not zoomed. A pair sets x alone. |
-| `hg.BrushSelection` | Brushed `x` and `y` ranges, a `lasso` outline, and the `panels` it is in. |
+| `hg.Viewport` | `x`, `y`, `y_right` ranges, None where not zoomed, and `y_axes`, the ranges of the chart's [value axes of `y_axes`](../axes-and-legends.md#more-value-axes) by name. A pair sets x alone. |
+| `hg.BrushSelection` | Brushed `x` and `y` ranges, a `lasso` outline, and the `panels` it is in; `y_scale` names the value axis of `y_axes` its y is on, None for y's or y_right's. |
 | `hg.ItemSelection`, `hg.SeriesSelection` | Items or series a click selected (`select="items"` or `"series"`), by their keys; set them by keys or by `hg.ItemReference(mark, item)` and `hg.SeriesReference(mark, series)` naming a mark's `id`, a series of several value columns split by a series column by `hg.SeriesPair(column, value)`, a Sankey diagram's node of rows missing a column's value by `hg.MissingCategory(field=column)`. `chart.reference_of("series", key)` and `live.reference_of("item", key)` read a key as a reference (None for a mark without an `id`). |
 | `hg.SelectEvent` | What `on_select` hears: the `selection`, its `phase` (`"preview"` while a brush moves, then `"commit"` or `"cancel"`), `owner`, and the `basis` to write back on. |
 | `hg.ViewportEvent` | One change of view: `scales` changed, every panel's `views` (by panel key, `""` for one panel), `cause` (`"pointer"`, `"wheel"`, `"keyboard"`, `"api"`, `"sync"`, `"data"`, `"options"`), and `panel`. |

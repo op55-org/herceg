@@ -39,6 +39,7 @@ interface Case {
 }
 
 const AXES = ["x", "y", "yRight"] as const;
+type Axis = (typeof AXES)[number];
 const CAUSES = ["pointer", "wheel", "keyboard", "api", "sync", "data", "options"];
 const PLACEMENTS = ["chart", "subplots", "facets", "insets"];
 const groupOf = (panel: DrawnPanel, axis: (typeof AXES)[number]) =>
@@ -193,17 +194,18 @@ function checkScales(
 ) {
   const order = [...new Set([...before, ...panels].map(({ key }) => key))];
   const place = ({ scale, panels: of }: ScaleViewPayload) =>
-    AXES.indexOf(scale) * order.length + order.indexOf(of[0]!);
+    AXES.indexOf(scale as Axis) * order.length + order.indexOf(of[0]!);
   expect(scales.map(place)).toEqual(scales.map(place).sort((a, b) => a - b));
   for (const entry of scales) {
     expect(keys(entry)).toEqual(["instance", "panels", "scale", "time", "view"]);
     expect(AXES).toContain(entry.scale);
+    const scale = entry.scale as Axis;
     expect(entry.instance).toMatch(/^\$[a-zA-Z]+$/);
     expect(isRange(entry.view)).toBe(true);
     const same = (members: readonly string[] | undefined) =>
       JSON.stringify(members) === JSON.stringify(entry.panels);
-    const current = instancesOf(panels, entry.scale);
-    const previous = instancesOf(before, entry.scale);
+    const current = instancesOf(panels, scale);
+    const previous = instancesOf(before, scale);
     // A placeholder named before is that instance; else the instance drawing
     // the panels now, unless one they drew before is gone and is reported
     // fitted (an instance new since is never reported: it had no view).
@@ -223,7 +225,7 @@ function checkScales(
     const among = now ? panels : before;
     for (const key of entry.panels) {
       const panel = among.find((drawn) => drawn.key === key)!;
-      expect(panel[entry.scale]?.type === "time").toBe(entry.time);
+      expect(panel[scale]?.type === "time").toBe(entry.time);
     }
     // A placeholder of a scale names one of its instances, and another placeholder another.
     const identity = `${entry.scale} ${group}`;

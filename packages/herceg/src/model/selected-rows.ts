@@ -564,6 +564,22 @@ function rowsInRanges(parts: readonly Drawn[], selection: Brushed, out: number[]
 }
 
 /**
+ * `panel` with y the scale of value axis `scale` in it, as `withY`
+ * (model/value-axes.ts) gives it. Charts load this module apart from
+ * themselves, so it reads the panel itself: importing that module here
+ * would split it into a chunk of its own.
+ */
+function ownersY(panel: DrawnPanel, scale: string | undefined): DrawnPanel {
+  const y =
+    scale === undefined || scale === "y"
+      ? undefined
+      : scale === "yRight"
+        ? panel.yRight
+        : panel.yAxes?.get(scale)?.scale;
+  return y && y !== panel.y ? { ...panel, y } : panel;
+}
+
+/**
  * What a brush (a range, a rectangle, or a lasso) of `owner` (every
  * panel's, for null) selects of `table`'s rows; undefined when no mark of
  * the table is drawn in its panels, so its selection stays as it is. A
@@ -600,12 +616,17 @@ export function brushedRows(
   // Summaries' rows are not where their statistics are drawn: lassos, and
   // brushes along their statistics, select none of them (charts refuse
   // such gestures; a selection set through `select` may still be one).
-  const drawn = drawnIn(model, panels, table).filter(
-    ({ mark }) =>
-      !mark.summarizes ||
-      // A 2D histogram's cells place their rows along x and y both.
-      (!selection.lasso && (mark.tooltip === "cell" || !selection[valueAxis(mark)])),
-  );
+  // The brush's y is of its owner's value axis, in each panel drawing it.
+  const vertical = owner?.scales.find(({ scale }) => scale !== "x")?.scale;
+  const on = new Map(panels.map((panel) => [panel, ownersY(panel, vertical)]));
+  const drawn = drawnIn(model, panels, table)
+    .filter(
+      ({ mark }) =>
+        !mark.summarizes ||
+        // A 2D histogram's cells place their rows along x and y both.
+        (!selection.lasso && (mark.tooltip === "cell" || !selection[valueAxis(mark)])),
+    )
+    .map((d) => ({ ...d, panel: on.get(d.panel)! }));
   if (drawn.length === 0) return undefined;
   if (selection.lasso)
     return selectRows(

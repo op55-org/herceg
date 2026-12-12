@@ -716,6 +716,7 @@ const selection: Check = (v, path) => {
         for (const [i, point] of l.entries()) ends(point, `${at}[${i}]`);
       },
       panel: string,
+      yScale: string,
     },
     items: { items: keysOr("item") },
     series: { series: keysOr("series") },
@@ -749,7 +750,16 @@ function scoped(each: Check): Check {
 /** A view (`ViewState`): a range per axis, or null where not zoomed. */
 const view: Check = (v, path) => {
   object(v, path);
-  properties(v as Record<string, unknown>, path, { x: ends, y: ends, yRight: ends });
+  properties(v as Record<string, unknown>, path, {
+    x: ends,
+    y: ends,
+    yRight: ends,
+    yAxes: (axes, at) => {
+      object(axes, at);
+      for (const [name, range] of Object.entries(axes as object))
+        ends(range, `${at}[${JSON.stringify(name)}]`);
+    },
+  });
 };
 
 /** What is hidden (`VisibilityState`). */
@@ -806,6 +816,16 @@ const interactionChecks = {
       x: scaleLimits,
       y: scaleLimits,
       yRight: scaleLimits,
+      // Those of the chart's `yAxes`, by name.
+      yAxes: (named, path) => {
+        object(named, path);
+        for (const [name, limits] of Object.entries(named as Record<string, unknown>)) {
+          const to = `${path}[${JSON.stringify(name)}]`;
+          if (!declaredAxes.includes(name))
+            throw refusal(to, undeclaredProblem(name, declaredAxes), "unknown-reference");
+          scaleLimits(limits, to);
+        }
+      },
     } satisfies ChecksOf<ViewLimitsSpec>);
   },
   rotate: boolean,
