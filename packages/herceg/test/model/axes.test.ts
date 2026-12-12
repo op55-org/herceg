@@ -195,7 +195,7 @@ describe("right y axis", () => {
     expect(loadSpec(spec).config.yRight).toEqual({ title: "b" });
     const bad = { ...spec, marks: [{ type: "line", x: "x", y: "b", axis: "middle" }] };
     expect(() => loadSpec(bad as never)).toThrow(
-      /line axis: unknown value "middle"; use "left" or "right"/,
+      /line axis: unknown value axis "middle"; use "left" or "right", or declare it in yAxes/,
     );
   });
 

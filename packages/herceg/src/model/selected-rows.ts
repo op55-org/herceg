@@ -145,7 +145,14 @@ function drawnIn(model: ChartModel, panels: readonly DrawnPanel[], table?: Table
       const hiddenKeys = frame.hidden;
       for (const series of drawn) {
         // Marks placing rows in a frame or on a scale of the chart's own are read with those scales.
-        const y = mark.bound ? frame.y : model.onRight(series) ? panel.yRight : panel.y;
+        const axis = model.yScaleOf(series);
+        const y = mark.bound
+          ? frame.y
+          : axis === "y"
+            ? panel.y
+            : axis === "yRight"
+              ? panel.yRight
+              : panel.plans.named?.get(axis)?.scale;
         if (!y) continue;
         out.push({
           mark,

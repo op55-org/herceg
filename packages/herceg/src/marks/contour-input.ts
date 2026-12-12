@@ -11,7 +11,7 @@ const MAX_THRESHOLDS = 1000;
  * styles of the other variant.
  */
 export function contourFormError(spec: Record<string, unknown>): string | undefined {
-  if (spec.axis === "right")
+  if (spec.axis !== undefined && spec.axis !== "left")
     return "contour axis: contours draw on the left y axis only; drop axis";
   const bands = spec.variant === "bands";
   const { thresholds } = spec;

@@ -1800,6 +1800,109 @@
         "title": "TypeScript's panels() take the chart's AxisOptions; a panel's refuses a title of parts (`chart panels[0].x.title: a subplot's own axis title is text; give text, or the title of parts on the chart's x`)."
       }
     },
+    "settings NamedYAxisSpec hg.NamedYAxis": {
+      "without": {
+        "place": "A value axis takes only its side, which Python gives beside its name: hg.NamedYAxis(\"rate\", side=\"right\")."
+      },
+      "only": {
+        "side": "The side of place's { side }, as without.place says."
+      },
+      "untyped": {
+        "room": "Python takes a room as pixels or a (least, most) tuple, None for no bound, which it writes as { min, max }."
+      }
+    },
+    "settings NamedYAxisOptions hg.NamedYAxis": {
+      "without": {
+        "place": "As settings NamedYAxisSpec hg.NamedYAxis's."
+      },
+      "only": {
+        "side": "As settings NamedYAxisSpec hg.NamedYAxis's."
+      },
+      "untyped": {
+        "room": "As settings NamedYAxisSpec hg.NamedYAxis's."
+      }
+    },
+    "chart python yAxes title": {
+      "only": {
+        "field": "As chart python x title's.",
+        "series": "As chart python x title's.",
+        "value": "As chart python x title's.",
+        "format": "As chart python x title's.",
+        "style": "As chart python x title's.",
+        "path": "As chart python x title's.",
+        "separator": "As path.",
+        "series_part": "As chart python x title's."
+      }
+    },
+    "chart update yAxes title": {
+      "only": {
+        "field": "As chart python x title's.",
+        "series": "As chart python x title's.",
+        "value": "As chart python x title's.",
+        "format": "As chart python x title's.",
+        "style": "As chart python x title's.",
+        "path": "As chart python x title's.",
+        "separator": "As path.",
+        "series_part": "As chart python x title's."
+      }
+    },
+    "panel typescript yAxes": {
+      "untyped": {
+        "title": "As settings PanelAxisSpec AxisOptions's."
+      }
+    },
+    "panel python yAxes": {
+      "only": {
+        "breaks": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "seams": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "scope": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "repeat": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "place": "As settings PanelAxisSpec hg.AxisOptions's."
+      },
+      "untyped": {
+        "room": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "title": "As settings PanelAxisSpec hg.AxisOptions's."
+      }
+    },
+    "panel hg.Panel yAxes": {
+      "only": {
+        "breaks": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "seams": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "scope": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "repeat": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "place": "As settings PanelAxisSpec hg.AxisOptions's."
+      },
+      "untyped": {
+        "room": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "title": "As settings PanelAxisSpec hg.AxisOptions's."
+      }
+    },
+    "chart python panels yAxes": {
+      "only": {
+        "breaks": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "seams": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "scope": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "repeat": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "place": "As settings PanelAxisSpec hg.AxisOptions's."
+      },
+      "untyped": {
+        "room": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "title": "As settings PanelAxisSpec hg.AxisOptions's."
+      }
+    },
+    "inset python yAxes": {
+      "only": {
+        "breaks": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "seams": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "scope": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "repeat": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "place": "As settings PanelAxisSpec hg.AxisOptions's."
+      },
+      "untyped": {
+        "room": "As settings PanelAxisSpec hg.AxisOptions's.",
+        "title": "As settings PanelAxisSpec hg.AxisOptions's."
+      }
+    },
     "mark line python label": {
       "only": {
         "value": "Python's one hg.LabelPart serves labels' content, series' names, and axes' titles; a name refuses value (`line label[0]: a series' name has no value; use hg.LabelPart(series=True), (field=...), or (label=...)`), as the spec's validator does.",

@@ -316,12 +316,13 @@ describe("axes on other sides", () => {
     expect(() => build({ marks, guides: [axis({ scale: "x" }), axis({ scale: "x" })] })).toThrow(
       'chart guides[1].place.side: scale x has an axis on the bottom already; give this one "top"',
     );
+    // y moved beside yRight stands nearer the plot (named-axes.test.ts).
     expect(() =>
       build({
         marks: [...marks, line(week, { x: "t", y: "v", axis: "right" })],
         guides: [axis({ scale: "y", place: { side: "right" } })],
       }),
-    ).toThrow(/marks with axis: "right" put yRight's axis on the right/);
+    ).not.toThrow();
   });
 });
 
@@ -1696,10 +1697,6 @@ describe("short forms' place and room", () => {
     refused(
       { x: { room: 4 }, guides: [axis({ scale: "x", tick: { length: 6 } })] },
       "chart x.room: its tick marks reach 6 px out from the plot, past the 4 px room; give a room of at least 6 px, or shorter or inward tick marks",
-    );
-    refused(
-      { y: { place: { side: "right" } }, marks: [line(week, { x: "t", y: "v", axis: "right" })] },
-      `chart y.place.side: marks with axis: "right" put yRight's axis on the right; keep y's on the left`,
     );
     // Specs say where, as the spec spells it.
     const spec = (options: object) => () =>

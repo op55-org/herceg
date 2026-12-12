@@ -246,6 +246,21 @@ def _unknown_option(function: Callable[..., Any], name: str, known: set[str]) ->
     return f"{location} {name}: no such option; {hint}"
 
 
+#: A mark's ``axis``: "left" (y's, the default), "right" (y_right's), or
+#: the name of one of the chart's ``y_axes``.
+MarkAxis = Literal["left", "right"] | str
+
+
+def _other_axis(axis: str) -> str:
+    """How refusals of a mark's ``axis`` other than "left" name it and say to
+    drop it: 'right axis; drop axis="right"', or 'value axis "rate"; drop axis'."""
+    return (
+        'right axis; drop axis="right"'
+        if axis == "right"
+        else f"value axis {shown(axis)}; drop axis"
+    )
+
+
 def _dash(value: Dash | None, mark: str) -> str | list[float] | None:
     return dash_spec(value, f"{mark} dash")
 

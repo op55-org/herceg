@@ -63,6 +63,7 @@ const optionProps = {
   x: Object as Option<"x">,
   y: Object as Option<"y">,
   yRight: Object as Option<"yRight">,
+  yAxes: Array as Option<"yAxes">,
   scales: Object as Option<"scales">,
   guides: Array as Option<"guides">,
   facet: Object as Option<"facet">,

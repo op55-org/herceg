@@ -167,6 +167,14 @@ export interface ChartSpec extends StateSpec {
    */
   yRight?: ChartAxisSpec;
   /**
+   * More value axes, each a y scale of its own named `name` with its axis
+   * on one side of the plots: for marks whose `axis` names it, measuring in
+   * other units than y and yRight. On each side, axes stand outward from
+   * the plots in order: y, yRight, then these as listed. In charts with
+   * facets or panels, in every panel drawing such marks.
+   */
+  yAxes?: readonly NamedYAxisSpec[];
+  /**
    * The position scales' settings by name ("x", "y", "yRight"), over the
    * short forms' scale settings (type, domain, nice, zero, scope).
    */
@@ -375,6 +383,12 @@ export interface PanelSpec {
   y?: PanelAxisSpec;
   /** The panel's right y axis, for its marks with `axis: "right"`: the chart's `yRight`, with these settings. */
   yRight?: PanelAxisSpec;
+  /**
+   * The panel's own settings of the chart's `yAxes`, by name: each the
+   * chart's axis of that name, with these settings in its place. Its side
+   * and scope are the chart's.
+   */
+  yAxes?: { readonly [name: string]: PanelAxisSpec };
   /**
    * How the panel answers input: the chart's `interaction`, with these
    * settings in place of its own, one by one; `bindings` replaces the
@@ -970,6 +984,24 @@ export interface ChartAxisSpec extends AxisSpec {
 export interface YAxisSpec extends ChartAxisSpec {
   /** The side its axis goes on: left of the plots by default. */
   place?: { side: "left" | "right" };
+}
+
+/**
+ * A value axis of the chart's `yAxes`: a y scale of its own, named for
+ * marks to give as their `axis`, and its axis on the side of the plots
+ * `place` says.
+ */
+export interface NamedYAxisSpec extends Omit<ChartAxisSpec, "domain" | "order"> {
+  /**
+   * The scale's name, which marks give as their `axis`: any text but "x",
+   * "y", "yRight", "y_right", "left", and "right", and not a name of the
+   * chart's `scales`.
+   */
+  name: string;
+  /** The side of the plots its axis goes on, outward from the axes there before it. */
+  place: { side: "left" | "right" };
+  /** Fixed domain: its two ends (epoch milliseconds on time axes). */
+  domain?: readonly [number, number];
 }
 
 /** The x axis: an axis whose time may leave out spans of time. */
@@ -1692,10 +1724,11 @@ interface MarkBase extends SelectionLooks {
   /** Stable identity, used for legend state and updates. */
   id?: string;
   /**
-   * The y axis the mark's values are on: "left" (the default) or "right",
-   * the chart's `yRight` axis. Category y values stay on the left. @default "left"
+   * The y axis the mark's values are on: "left" (the default), "right",
+   * the chart's `yRight` axis, or the name of one of the chart's `yAxes`.
+   * Category y values stay on the left. @default "left"
    */
-  axis?: "left" | "right";
+  axis?: "left" | "right" | (string & {});
   /**
    * With the chart's `facet`, "repeat" draws all of the mark's rows in every
    * panel instead of splitting them by the facet field.
@@ -3455,7 +3488,10 @@ export type Histogram1DSpec = SeriesBase & {
   /** Bars' edges in their series' color; with `fillOpacity: 0`, outlines only. Bars only. */
   outline?: boolean;
   label?: NameSpec;
-} & ({ x: Field; y?: never; axis?: "left" | "right" } | { y: Field; x?: never; axis?: "left" }) &
+} & (
+    | { x: Field; y?: never; axis?: "left" | "right" | (string & {}) }
+    | { y: Field; x?: never; axis?: "left" }
+  ) &
   // Stacked (with "fill", as shares of each bin), or with `dodge` side by side within each bin.
   ({ stack?: boolean | "fill"; dodge?: false } | { stack?: false; dodge?: boolean });
 

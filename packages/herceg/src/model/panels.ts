@@ -26,14 +26,18 @@ import {
   type AnnotatedPanel,
   across,
   annotations,
+  axisAt,
+  chartAxis,
   checkLayouts,
   type DescribeAnnotation,
   groups,
+  hasValueAxis,
   headerGuides,
   instanceIn,
   type LayoutConfig,
   lowestWithAxes,
   onAxis,
+  ownAxis,
   type PanelAxis,
   PanelBands,
   type PanelChart,
@@ -44,14 +48,12 @@ import {
   type PanelSplitter,
   type ScaleGroups,
   typedGroups,
-  yAxesOf,
 } from "./panel-layout.ts";
 import { PanelLegends, panelVisibility } from "./panel-legends.ts";
 import {
   listedCategories,
   mixedPanels,
   type ScaledConfig,
-  type ScaleName,
   type Scopes,
   scopesOf,
 } from "./scales.ts";
@@ -300,7 +302,10 @@ export class Panels implements PanelLayout {
 
   /** The type subplot `key`'s own settings give its `axis`, if any. */
   typeOf(key: string | undefined, axis: PanelAxis): AxisType | undefined {
-    return this.list.find(({ id }) => id === key)?.[axis]?.type;
+    return ownAxis(
+      this.list.find(({ id }) => id === key),
+      axis,
+    )?.type;
   }
 
   /** The `panels` of a visibility event: by panel, the keys its legend hid and showed there. */
@@ -351,7 +356,7 @@ export class Panels implements PanelLayout {
     return this.groupsOf(scope, axis).every((g) => g === 0);
   }
 
-  mixed(numbers: Mark, categories: Mark, scale: ScaleName): Error {
+  mixed(numbers: Mark, categories: Mark, scale: string): Error {
     return mixedPanels(numbers, categories, scale, panelOf);
   }
 
@@ -466,7 +471,22 @@ export class Panels implements PanelLayout {
     this.#agree("x", marks, scopes.x, options, held);
     this.#agree("y", marks, scopes.y, options, held);
     this.#agree("yRight", marks, scopes.yRight, options, held);
+    for (const { name, scope } of options.yAxes ?? [])
+      this.#agree(name, marks, scope ?? scopes.y, options, held);
     return layouts;
+  }
+
+  /**
+   * Subplot `panel`'s own settings of axis `axis`, and where messages say
+   * they are ("panels[0].yAxes["rate"]"): the guide compiler's, which
+   * imports no layout code.
+   */
+  ownAxis(panel: PanelOptions, axis: PanelAxis): AxisOptions | undefined {
+    return ownAxis(panel, axis);
+  }
+
+  axisAt(panel: PanelOptions, axis: PanelAxis): string {
+    return axisAt(`panels[${this.declared.indexOf(panel)}]`, axis);
   }
 
   /** How messages name panel `i` of `list`: by where the configuration lists it. */
@@ -505,18 +525,26 @@ export class Panels implements PanelLayout {
     held: ReadonlyMap<string, string>,
   ): void {
     if (scope === "panel") return;
-    const chart = options[axis];
+    const chart = chartAxis(options, axis);
     const groupOf = this.groupsOf(scope, axis);
     const first = new Map<number, string>();
     const bounds = new Map<number, [limits: string, at: number]>();
     const x = axis === "x";
-    const name = x ? "an x" : axis === "y" ? "a y" : "a right y";
+    const name = x
+      ? "an x"
+      : axis === "y"
+        ? "a y"
+        : axis === "yRight"
+          ? "a right y"
+          : "the value axis's";
+    // Views of the value axes of `yAxes` have no limits yet.
+    const limited = x || axis === "y" || axis === "yRight";
     this.list.forEach(({ id, interaction }, i) => {
       if (held.has(id)) return;
       const spec = this.panelAxis(axis, i, chart);
       const inPanel = marks.filter(({ spec }) => spec.panel === id || spec.panel === EVERY_PANEL);
       // Panels without the axis (as the chart draws them) have nothing to agree on.
-      if (!x && !yAxesOf(inPanel)[axis === "y" ? "left" : "right"]) return;
+      if (!x && !hasValueAxis(inPanel, axis)) return;
       const drawn = inPanel.filter((mark) => onAxis(mark, axis));
       const type = spec?.type ?? (x ? undefined : typeOf(drawn, "y"));
       const { domain, order, zero, nice, ticks, format, tooltipFormat } = spec ?? {};
@@ -529,10 +557,14 @@ export class Panels implements PanelLayout {
       if (seen === undefined) first.set(groupOf[i]!, policy);
       else if (seen !== policy)
         throw new Error(
-          `${this.path(i)}.${axis}: shares ${name} scale with others but differs in type, domain, order, zero, nice, ticks, format, or tooltipFormat; match them`,
+          `${axisAt(this.path(i), axis)}: shares ${name} scale with others but differs in type, domain, order, zero, nice, ticks, format, or tooltipFormat; match them`,
         );
       const limits = JSON.stringify(
-        panelInteraction(options.interaction, interaction)?.limits?.[axis] ?? null,
+        (limited &&
+          panelInteraction(options.interaction, interaction)?.limits?.[
+            axis as "x" | "y" | "yRight"
+          ]) ??
+          null,
       );
       const bounded = bounds.get(groupOf[i]!);
       if (!bounded) bounds.set(groupOf[i]!, [limits, i]);
@@ -746,8 +778,10 @@ export class Panels implements PanelLayout {
    */
   #draws(axis: "x" | "y", id: string, marks: readonly Mark[]): boolean {
     if (axis === "x") return true;
-    return yAxesOf(marks.filter(({ spec }) => spec.panel === id || spec.panel === EVERY_PANEL))
-      .left;
+    return hasValueAxis(
+      marks.filter(({ spec }) => spec.panel === id || spec.panel === EVERY_PANEL),
+      "y",
+    );
   }
 
   firstOn(axis: PanelAxis, split: PanelSplit): number {
@@ -763,7 +797,7 @@ export class Panels implements PanelLayout {
     index: number,
     chart: AxisOptions | undefined,
   ): AxisOptions | undefined {
-    const own = this.list[index]?.[axis];
+    const own = ownAxis(this.list[index], axis);
     if (!own) return chart;
     if (own.domain === undefined && own.order === undefined) return { ...chart, ...own };
     const { domain: _, order: __, ...rest } = chart ?? {};

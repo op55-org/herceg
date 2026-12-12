@@ -538,7 +538,7 @@ function compile(
       byMark.set(mark, followingText(kit, mark, where, marks, drawings, config, zone, fields));
       return undefined;
     }
-    if (mark.bound) checkPositions(mark, where);
+    if (mark.bound) checkPositions(kit, mark, where);
     // On marks whose `color` is a field or a color, a name both says neither
     // (their series would read it as a field), and one that is neither is a mistake.
     const short = PAINTED.includes(spec.type) ? spec.color : undefined;

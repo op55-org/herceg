@@ -139,8 +139,8 @@ export interface VerticalWaterfallOptions<S extends Schema> extends WaterfallSty
   x: PositionField<S>;
   /** Each step's amount. */
   y: NumberField<S>;
-  /** The y axis the balances are on: "left" (default) or "right", the chart's `yRight`. */
-  axis?: "left" | "right";
+  /** The y axis the balances are on: "left" (default), "right" (`yRight`), or one of `yAxes`. */
+  axis?: string;
 }
 
 /**

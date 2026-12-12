@@ -1,4 +1,6 @@
 // What a histogram spec may combine, checked before a mark is made: by the
+import { otherAxis } from "./value-axis.ts";
+
 // marks, and by spec validation (spec/validate.ts) without them.
 
 /** Options of bars that 2D histograms, whose cells count pairs, have no use for. */
@@ -50,8 +52,8 @@ export function histogramFormError(spec: Record<string, unknown>): string | unde
       return "histogram series: a 2D histogram of x and y counts one distribution; facet by the field instead";
     if (bars)
       return `histogram ${bars}: for bars of x or y; a 2D histogram of both takes none, so drop it`;
-    if (spec.axis === "right")
-      return 'histogram axis: a 2D histogram places cells, on no right axis; drop axis: "right"';
+    if (typeof spec.axis === "string" && spec.axis !== "left")
+      return `histogram axis: a 2D histogram places cells, on no ${otherAxis(spec.axis)}`;
     if (typeof bins === "object" && bins !== null && !Array.isArray(bins) && !("step" in bins)) {
       const extra = Object.keys(bins).find((key) => key !== "x" && key !== "y");
       if (extra !== undefined)
@@ -71,8 +73,8 @@ export function histogramFormError(spec: Record<string, unknown>): string | unde
     return `histogram ${cells}: colors the cells of 2D histograms of x and y; bars take fill`;
   if (perAxisBins(bins))
     return `histogram bins: { x, y } bins both axes of a 2D histogram; give one bin definition for ${spec.x !== undefined ? "x" : "y"}`;
-  if (spec.y !== undefined && spec.axis === "right")
-    return 'histogram axis: horizontal histograms have no right axis; drop axis: "right"';
+  if (spec.y !== undefined && typeof spec.axis === "string" && spec.axis !== "left")
+    return `histogram axis: horizontal histograms have no ${otherAxis(spec.axis)}`;
   for (const name of ["commonNorm", "cumulative", "dodge", "outline"] as const)
     if (spec[name] !== undefined && typeof spec[name] !== "boolean")
       return `histogram ${name}: expected true or false; received ${JSON.stringify(spec[name])}`;

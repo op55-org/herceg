@@ -21,6 +21,7 @@ import type {
 } from "../data/table.ts";
 import { n } from "../draw/markup.ts";
 import { shapesDrawing } from "../draw/shapes.ts";
+import type { MarkAxis } from "../options/mark-axis.ts";
 import { CUSTOM_NAMES } from "../options/names.ts";
 import { made, refuseUnknown } from "../options/refuse.ts";
 import type {
@@ -231,8 +232,8 @@ export interface DataDrawContext<S extends Schema> extends DrawContext {
 interface CustomBase {
   /** A sentence for the chart's text alternative, saying what the mark shows. */
   description?: string;
-  /** The y axis `y` maps to: "left" (default) or "right", the chart's `yRight`. */
-  axis?: "left" | "right";
+  /** The y axis `y` maps to: "left" (default), "right" (`yRight`), or one of `yAxes`. */
+  axis?: MarkAxis;
   /** With the chart's `facet`, draw all rows in every panel instead of splitting them. */
   facet?: "repeat";
   /**
@@ -327,7 +328,7 @@ export interface CustomSpec {
   id?: string;
   /** The field naming each row's item (see `ItemKeyed`). */
   itemKey?: string;
-  axis?: "left" | "right";
+  axis?: MarkAxis;
   zero?: "x" | "y";
   facet?: "repeat";
   clip?: Clip;

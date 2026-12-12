@@ -19,6 +19,7 @@ navigator fit in. For using them, see the [layout](../guide/layout.md) and
 - [Categories per panel](#categories-per-panel)
 - [Layout marks in panels](#layout-marks-in-panels)
 - [Two y axes](#two-y-axes)
+- [More value axes](#more-value-axes)
 - [Clipping](#clipping)
 - [Text](#text)
 - [Themes and styles](#themes-and-styles)
@@ -523,6 +524,39 @@ whatever the data or hidden series, so the layout stays put. In panels,
 the right side is planned by the same planner (`PanelLayout.groups`
 filters by side); a y zoom moves both axes of the panel through the same
 pixels.
+
+## More value axes
+
+A chart's `yAxes` declares further y scales by name; a mark's `axis`
+names one, and the model partitions marks by scale name
+(`scaleOfAxis`) rather than by side, so the left and right axes are the
+scales `y` and `yRight` and each declared axis is the scale of its name.
+Each panel plans its declared axes beside y and yRight
+(`PanelPlans.named`), and marks get frames whose `y` is their scale.
+
+- **Loading.** Declared axes are the guide compiler's
+  (`guides/compile.ts`, `guides/axes.ts`), which loads only for charts
+  with `yAxes`; a chart without them does no added work.
+- **Stacking.** The compiler stacks each side's axes outward in the order
+  y, yRight, then `yAxes` as declared, 6 px apart, and gives the model the
+  room beyond what it counts for y and yRight, per panel (`beside`).
+  Where the plot would be narrower than 48 px, declared axes give way
+  from the last declared: first as the stacks alone estimate, then one at
+  a time while the placement, x's end labels kept, leaves a plot too
+  narrow or the panels' cells cannot hold them (`beside(state,
+  narrowest)`; a placement again in one scene starts from what earlier
+  scenes kept, and a change of view playing keeps the axes it started
+  with). The model reports them (`omittedAxes()`) in its description,
+  caption, and exports' reports.
+- **Identity.** In a chart with `yAxes`, the compiler finds the series
+  each value scale draws (`identify`): an axis of one series takes its
+  name as the default title and its color as the lowest-precedence ink of
+  its labels and title (`styles.ink`).
+- **Grid lines.** One value axis of a panel draws grid lines: y's, unless
+  a declared axis asks for them. With `yAxes`, two value axes of a panel
+  asking for them are refused with the configuration (`secondGrid`).
+- **Validation.** `guides/named-axes.ts` holds the naming rules the
+  compiler and the spec's validator share.
 
 ## Clipping
 

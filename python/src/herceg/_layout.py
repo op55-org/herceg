@@ -474,6 +474,7 @@ class Cell:
         x: AxisOptions | dict[str, Any] | None = None,
         y: AxisOptions | dict[str, Any] | None = None,
         y_right: AxisOptions | dict[str, Any] | None = None,
+        y_axes: Mapping[str, AxisOptions | dict[str, Any]] | None = None,
         camera: Camera | dict[str, Any] | None = None,
         style: Style | dict[str, Any] | None = None,
         zoom: bool | Literal["x", "y", "xy"] | None = None,
@@ -489,7 +490,7 @@ class Cell:
         (``panel.line(...)``). ``id`` names the panel for scale scopes,
         legends, events, and sync, and is ``"panel-1"``, ``"panel-2"``, ...
         by the order panels are made when left out; ``title``, ``x``, ``y``,
-        ``y_right``, ``camera``, ``style``, and how it answers input
+        ``y_right``, ``y_axes``, ``camera``, ``style``, and how it answers input
         (``zoom``, ``pan``, ``brush``, ``bindings``, ``limits``, ``rotate``,
         ``drag``) as ``hg.Panel`` takes them."""
         if isinstance(self._content, _GridNode):
@@ -503,6 +504,7 @@ class Cell:
             x=x,
             y=y,
             y_right=y_right,
+            y_axes=y_axes,
             camera=camera,
             style=style,
             zoom=zoom,

@@ -4,6 +4,7 @@ import { segmentDrawing } from "../draw/segments.ts";
 import type { Breaks } from "../lod/m4.ts";
 import { clearDomain } from "../model/clearance.ts";
 import type { Tally } from "../model/omissions.ts";
+import type { MarkAxis } from "../options/mark-axis.ts";
 import { RUG_NAMES } from "../options/names.ts";
 import { made, refuseUnknown } from "../options/refuse.ts";
 import type { SegmentGeometry } from "../scene/scene.ts";
@@ -42,6 +43,7 @@ import { boxOf, clipBox, distanceToCut, paintedLater } from "./shapes.ts";
 import { refuseValues } from "./still.ts";
 import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
 import { unionExtent } from "./trace.ts";
+import { otherAxis } from "./value-axis.ts";
 
 interface RugStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
   series?: CategoryField<S>;
@@ -59,7 +61,7 @@ interface RugStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
   label?: SeriesName<S>;
   /** `false` leaves the mark out of the chart's legends. */
   legend?: false;
-  axis?: "left" | "right";
+  axis?: MarkAxis;
   facet?: "repeat";
   /**
    * What the mark's drawing is cut to: "plot", "chart", or false for
@@ -124,8 +126,8 @@ export class RugMark implements Mark<Frozen<RugSpec>> {
       throw new TypeError(
         `rug side: expected "${sides.join('" or "')}"; received ${JSON.stringify(spec.side)}`,
       );
-    if (this.tooltip === "y" && spec.axis === "right")
-      throw new TypeError('rug axis: a y rug has no right axis; drop axis: "right"');
+    if (this.tooltip === "y" && spec.axis !== undefined && spec.axis !== "left")
+      throw new TypeError(`rug axis: a y rug has no ${otherAxis(spec.axis)}`);
     if (spec.length !== undefined && !(Number.isFinite(spec.length) && spec.length > 0))
       throw new TypeError(`rug length: expected a positive number; received ${spec.length}`);
     if (

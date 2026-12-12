@@ -14,23 +14,39 @@ export { PDF_KEYS, SNAPSHOT_KEYS } from "./keys.ts";
 /**
  * Refuses what a chart's options do not take, by name and at every depth,
  * and what the options of its marks not checked yet do not take (see
- * refuse.ts `origins`), naming the function that made each.
+ * refuse.ts `origins`), naming the function that made each; and marks'
+ * axes naming no value axis of `whole`, the chart's options as they would
+ * be whole (an update's `options` merged into the chart's), whichever of
+ * marks and `yAxes` the options hold.
  */
-export function checkChart(where: string, options: object, refusal: Refusal): void {
+export function checkChart(
+  where: string,
+  options: object,
+  refusal: Refusal,
+  whole: object = options,
+): void {
   refusal.refuseUnknown(where, options, refusal.chart);
   checkOptions(where, options, CHART_KEYS, refusal);
+  checkAxes(whole, refusal);
   const { marks } = options as { marks?: unknown };
   if (!Array.isArray(marks)) return;
   for (const mark of marks) {
-    const spec = mark?.spec as { type: string; axis?: unknown } | undefined;
-    if (spec) {
-      const problem = markAxisProblem(spec.axis);
-      if (problem) throw refusal.invalid(spec.type, "axis", problem);
-    }
     const origin = refusal.origins.get(mark);
     if (!origin) continue;
     checkOptions(origin[0], origin[1], MARK_KEYS[origin[0]]!, refusal, origin[2]);
     refusal.origins.delete(mark);
+  }
+}
+
+/** Refuses a mark's axis naming no value axis the chart has: y's, yRight's, or one of its `yAxes`. */
+function checkAxes(options: object, refusal: Refusal): void {
+  const { marks, yAxes } = options as { marks?: unknown; yAxes?: unknown };
+  if (!Array.isArray(marks)) return;
+  const declared = Array.isArray(yAxes) ? yAxes.map((axis) => String(axis?.name)) : [];
+  for (const mark of marks) {
+    const spec = mark?.spec as { type: string; axis?: unknown } | undefined;
+    const problem = spec && markAxisProblem(spec.axis, declared);
+    if (problem) throw refusal.invalid(spec.type, "axis", problem[1], problem[0]);
   }
 }
 

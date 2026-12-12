@@ -21,6 +21,7 @@ import {
 } from "../format/format.ts";
 import { shareFormatter } from "../format/share.ts";
 import { fromWall, toWall } from "../format/zone.ts";
+import type { ChartAxisOptions } from "../guides/options.ts";
 import { aligned } from "../layout/place.ts";
 import {
   centeredLines,
@@ -37,10 +38,12 @@ import {
   wrapText,
 } from "../layout/text.ts";
 import { mapValue } from "../lod/m4.ts";
-import type { BandList, Mark } from "../marks/mark.ts";
+import { isLayoutMark } from "../marks/layout-mark.ts";
+import { type BandList, type Mark, usesY } from "../marks/mark.ts";
 import type { Series } from "../marks/series.ts";
 import type { TooltipWriters } from "../marks/tooltip-fields.ts";
 import { domainExtent, unionExtent } from "../marks/trace.ts";
+import { scaleOfAxis } from "../marks/value-axis.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { chooseInterval, timeTicks, weekOrigin } from "../scale/time.ts";
 import { strokeKey } from "../scene/grid.ts";
@@ -79,6 +82,7 @@ import type { clearDomain, DomainFit } from "./clearance.ts";
 import type { CompiledFeatures, DisplayCode, FeatureCompiler } from "./features.ts";
 import type { MarkSeries } from "./inspect.ts";
 import {
+  EDGE,
   entryOf,
   type LegendContent,
   type LegendFlow,
@@ -88,7 +92,7 @@ import {
 } from "./legend.ts";
 import type { ChartConfig, PanelPlans } from "./model.ts";
 import type { MarkOmissions } from "./omissions.ts";
-import type { PanelSplit } from "./panel-layout.ts";
+import type { PanelSplit, YLabelRoom } from "./panel-layout.ts";
 import { type ScaleName, unsuitedDomain } from "./scales.ts";
 import type { ChartStyles } from "./styles.ts";
 
@@ -176,6 +180,10 @@ export const GUIDE_KIT = {
   tickCountOf,
   tooltipFormatter,
   alignsTickLabels,
+  scaleOfAxis,
+  usesY,
+  isLayoutMark,
+  EDGE,
 };
 
 export type GuideKit = typeof GUIDE_KIT;
@@ -201,7 +209,7 @@ export interface CompiledGuides {
    * than a count and Intl options. `panel` identifies the subplot whose
    * axis settings it reads, in the layout's order, for error paths.
    */
-  context(context: AxisContext, scale: ScaleName, panel?: number): AxisContext;
+  context(context: AxisContext, scale: string, panel?: number): AxisContext;
   /**
    * Orders what each of `panels` paints by zIndex (`Panel.paint`; see
    * scene/paint.ts), keeping a panel's order while its values stay.
@@ -213,6 +221,18 @@ export interface CompiledGuides {
    * "\n"), its axis on its default side, which the model lays out again for.
    */
   readonly axes?: CompiledAxes | undefined;
+  /**
+   * Identifies each value axis with one data series, from the chart's
+   * series `base`: writes its tick labels and title in the series' color
+   * where its marks paint it alike (`styles.ink`), and titles the axes of
+   * `yAxes` that give no title. It gives what titles y's or yRight's:
+   * their settings, titled with their series' label where they give no
+   * title ("" gives none). Only charts with `yAxes` ask.
+   */
+  identify(
+    base: readonly MarkSeries[],
+    styles: ChartStyles,
+  ): (options: ChartAxisOptions | undefined, scale: string) => ChartAxisOptions | undefined;
   /**
    * The texts of the bands of the band axis along `axis`, from their keys
    * and labels: as the display of the fields marks place in bands there
@@ -380,25 +400,48 @@ export interface CompiledAxes {
    */
   ends(plan: AxisPlan, state: AxesState, i: number): [number, number] | undefined;
   /**
+   * Whether axes stack along y on a side (axes of `yAxes`, or y's moved
+   * beside yRight's): only then do they read the room the model keeps for
+   * y's and yRight's labels (`AxesState.rooms`).
+   */
+  readonly stacked: boolean;
+  /**
    * Pixels they take beside the plots, beyond the default y axes', once y
    * is planned: the most for every panel (margins), and each panel's own
    * (`lefts`, `rights`: within its room where it has one, else as its
    * labels reach; the most where it labels none); and which panels draw
-   * an axis on the right of their plot.
+   * an axis on the right of their plot (and with stacks of value axes,
+   * which on the left: `before`).
+   *
+   * Given the `narrowest` plot a placement with the last of these left,
+   * where it is narrower than they keep, the same with one more value axis
+   * of `yAxes` given way; undefined where none is to give. `held`: a change
+   * of view playing keeps the axes the last scene drew, as it keeps its margins.
    */
-  beside(state: AxesState): {
-    left: number;
-    right: number;
-    lefts: readonly number[];
-    rights: readonly number[];
-    after: readonly boolean[];
-  };
+  beside(
+    state: AxesState,
+    narrowest?: number,
+    held?: boolean,
+  ):
+    | {
+        left: number;
+        right: number;
+        lefts: readonly number[];
+        rights: readonly number[];
+        before?: readonly boolean[];
+        after: readonly boolean[];
+      }
+    | undefined;
+  /** The value axes of `yAxes` the last scene's width left out, by name in its order (see `beside`). */
+  omitted(): string[];
+  /** What the description and the caption say of `omitted`: one sentence, or none. */
+  omittedText(): string | undefined;
   /**
    * How the axis on `scale`'s default side writes panel `i`'s tick labels:
    * a paint for each of its layers that writes them (none where the guides
    * list it with no labels); undefined where the guides do not list it.
    */
-  tickLabels(scale: ScaleName, i: number, styles: ChartStyles): readonly TextPaint[] | undefined;
+  tickLabels(scale: string, i: number, styles: ChartStyles): readonly TextPaint[] | undefined;
   /**
    * Where an axis the guides list draws `scale`'s plan (on its default
    * side, or with none there, the first listed): whether its neighbouring
@@ -410,7 +453,7 @@ export interface CompiledAxes {
    * where the model draws the plan's labels (see `AxisContext.meets`).
    */
   labelsMeet(
-    scale: ScaleName,
+    scale: string,
     panels: readonly number[],
     state: AxesState,
     plotAt?: (i: number) => number,
@@ -490,6 +533,14 @@ export interface AxesState {
   readonly headers: boolean;
   /** Which panels label x below them, and the left and right y beside them. */
   readonly labeled: Readonly<Record<ScaleName, readonly boolean[]>>;
+  /** Which panels label each value axis of `yAxes` the chart's marks place values on, by scale. */
+  readonly named?: readonly { axis: string; labeled: readonly boolean[] }[] | undefined;
+  /**
+   * Once y is planned, the room the model keeps beside the plots for the
+   * left and right y labels and titles, which the guides' axes stack
+   * beyond; given where they stack (`CompiledAxes.stacked`).
+   */
+  readonly rooms?: readonly [YLabelRoom, YLabelRoom] | undefined;
   /** Which panels draw marks along the left y axis, shown or not. */
   readonly drawsY: readonly boolean[];
   /** Pixels the model keeps below the plots for the x axis' tick marks and labels, its title apart. */
@@ -560,7 +611,8 @@ export function needsGuides(config: ChartConfig): boolean {
   return (
     // Field displays write axes' text; position scales, the short forms'
     // and the chart's own, are planned there; and the omission caption.
-    !!(config.fields || config.guides || config.omissionCaption) ||
+    // The value axes of `yAxes` are checked, placed, and drawn there.
+    !!(config.fields || config.guides || config.omissionCaption || config.yAxes?.length) ||
     alignsTickLabels(config) ||
     // Marks painted out of their order, and on scales of the chart's own.
     (config.marks as readonly Mark[]).some(

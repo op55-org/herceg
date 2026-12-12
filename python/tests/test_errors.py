@@ -358,6 +358,11 @@ SLOTS: dict[str, tuple[str, Any, dict[str, Any]]] = {
         lambda o: hg.Chart(DATA, panels=[o]).line(x="t", y="v", panel="a"),
         {"id": "a"},
     ),
+    "NamedYAxis": (
+        "y_axes[0]",
+        lambda o: hg.Chart(DATA, y_axes=[o]).line(x="t", y="v", axis="rate"),
+        {"name": "rate", "side": "right"},
+    ),
     "Projection": (
         "projection",
         lambda o: hg.Chart(DATA, projection=o).geopoint("t", "v"),

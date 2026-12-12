@@ -825,8 +825,8 @@ class DataPosition:
     """A value on an axis' scale (a number, a datetime, or a category's
     value), or with ``field`` each row's value of a column, then moved
     ``offset`` pixels. ``scale`` names the scale (``"x"``, ``"y"``,
-    ``"y_right"``, or a position scale of the chart's own ``scales``; the
-    axis' own by default)."""
+    ``"y_right"``, the value axis of ``y_axes`` the mark is on, or a position
+    scale of the chart's own ``scales``; the axis' own by default)."""
 
     value: Any = None
     _: KW_ONLY

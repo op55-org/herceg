@@ -16,6 +16,7 @@ import type {
   FormatSpec,
   IdentityScaleSpec,
   LegendGuideSpec,
+  NamedYAxisSpec,
   OrdinalScaleSpec,
   PanelSpec,
   ScaleSpec,
@@ -93,16 +94,19 @@ export type AxisOptions = Omit<AxisSpec, keyof Functions> & Functions;
 export type ChartAxisOptions = Omit<ChartAxisSpec, keyof Functions> & Functions;
 /** The chart's `y`: a scale with its axis, on the left of the plots or with `place` on their right. */
 export type YAxisOptions = Omit<YAxisSpec, keyof Functions> & Functions;
+/** One of the chart's `yAxes`: a value axis of its own, named for marks to give as their `axis`. */
+export type NamedYAxisOptions = Omit<NamedYAxisSpec, keyof Functions> & Functions;
 /** The chart's `x`, without its breaks (built with `timeBreaks`). */
 export type XAxisOptions = Omit<XAxisSpec, keyof Functions | "breaks"> & Functions;
 /** A position scale's settings in the chart's `scales`. */
 export type ScaleOptions = Omit<ScaleSpec, "tooltipFormat"> & Pick<Functions, "tooltipFormat">;
 
 /** One of `panels`, with axes whose ticks and formats may be functions. */
-export type PanelOptions = Omit<PanelSpec, "x" | "y" | "yRight"> & {
+export type PanelOptions = Omit<PanelSpec, "x" | "y" | "yRight" | "yAxes"> & {
   x?: AxisOptions;
   y?: AxisOptions;
   yRight?: AxisOptions;
+  yAxes?: { readonly [name: string]: AxisOptions };
 };
 
 /** A layer of a colorbar's ticks. */

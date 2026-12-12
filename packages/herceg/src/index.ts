@@ -161,6 +161,7 @@ export {
   type GuideOptions,
   type LegendGuideOptions,
   legend,
+  type NamedYAxisOptions,
   type PanelOptions,
   type ScaleOptions,
   type Scales,

@@ -8,6 +8,7 @@ import { formed, intlOptions } from "../format/patterns.ts";
 import type { Mark } from "../marks/mark.ts";
 import type { AxisContext } from "../model/axis.ts";
 import type { CompiledAxes, CompiledGuides, GuideCompiler, GuideKit } from "../model/guides.ts";
+import type { MarkSeries } from "../model/inspect.ts";
 import type { ChartConfig } from "../model/model.ts";
 import type { ScaleName } from "../model/scales.ts";
 import type { AxisTitleSpec } from "../spec/encoding.ts";
@@ -16,6 +17,7 @@ import { rowsOrder } from "./band-order.ts";
 import { layCaption } from "./caption.ts";
 import type { GuideFields } from "./fields.ts";
 import { compiledLegends, plannedLegends } from "./legends.ts";
+import { axisNameProblem, CHART_KEYS, chartKeyProblem, undeclaredProblem } from "./named-axes.ts";
 import type { AxisOptions, Format } from "./options.ts";
 import { axisPadding } from "./padding.ts";
 import { type PaintPlan, planPanels } from "./paint.ts";
@@ -50,6 +52,13 @@ function checkSettings(kit: GuideKit, config: ChartConfig): void {
       boxes.includes(panel.id)
         ? []
         : SCALES.map((name): [string, object | undefined] => [`panels[${i}].${name}`, panel[name]]),
+    ),
+    ...(config.yAxes ?? []).map((axis, k): [string, object | undefined] => [`yAxes[${k}]`, axis]),
+    ...(config.panels?.declared ?? []).flatMap((panel) =>
+      Object.entries(panel.yAxes ?? {}).map(([name, axis]): [string, object | undefined] => [
+        config.panels!.axisAt(panel, name),
+        axis,
+      ]),
     ),
   ];
   // Well formed first, as the validator checks a spec before what it
@@ -151,13 +160,17 @@ function checkSettings(kit: GuideKit, config: ChartConfig): void {
   config.guides?.forEach((guide, i) => {
     if (guide.type === "legend") return;
     const at = `guides[${i}]`;
-    if (guide.type === "axis" && !SCALES.includes(guide.scale as ScaleName)) {
+    if (
+      guide.type === "axis" &&
+      !SCALES.includes(guide.scale as ScaleName) &&
+      !config.yAxes?.some(({ name }) => name === guide.scale)
+    ) {
       const named = config.scales?.[guide.scale];
       if (!["linear", "log", "time"].includes(named?.type as string) || "range" in named!)
         throw new kit.ChartError({
           code: "unknown-reference",
           path: `${at}.scale`,
-          message: `chart ${at}.scale: the chart has no position scale "${guide.scale}"; name x, y, yRight, or one of its scales of type "linear", "log", or "time"`,
+          message: `chart ${at}.scale: the chart has no position scale "${guide.scale}"; name x, y, yRight, a value axis of its yAxes, or one of its scales of type "linear", "log", or "time"`,
         });
       // Grid lines follow x and y.
       if (guide.grid !== undefined && guide.grid !== false)
@@ -203,12 +216,19 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
     }
   };
   for (const scale of SCALES) note(config[scale], scale);
-  config.panels?.declared.forEach((panel, i) => {
-    for (const scale of SCALES) {
-      note(panel[scale], `panels[${i}].${scale}`);
-      if (typeof panel[scale]?.title === "object")
+  checkDeclarations(kit, config);
+  config.yAxes?.forEach((axis, k) => {
+    note(axis, `yAxes[${k}]`);
+  });
+  config.panels?.declared.forEach((panel) => {
+    const names = [...SCALES, ...(config.yAxes?.map(({ name }) => name) ?? [])];
+    for (const scale of names) {
+      const own = config.panels!.ownAxis(panel, scale);
+      const at = config.panels!.axisAt(panel, scale);
+      note(own, at);
+      if (typeof own?.title === "object")
         throw new Error(
-          `chart panels[${i}].${scale}.title: a subplot's own axis title is text; give text, or the title of parts on the chart's ${scale}`,
+          `chart ${at}.title: a subplot's own axis title is text; give text, or the title of parts on the chart's ${scale === "x" || scale === "y" || scale === "yRight" ? scale : `value axis ${JSON.stringify(scale)}`}`,
         );
     }
   });
@@ -231,14 +251,49 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
   const shown =
     config.fields &&
     displays?.chartFieldsOf(config.fields, kit, config.locale, config.timeZone ?? "local");
-  const fields = shown && displays!.guideFields(config, shown);
+  const fields = shown && displays!.guideFields(config, shown, kit.scaleOfAxis);
   let read = titled(config, fields);
   // Listed axes: each scale's on its default side read as its short form.
   config.guides?.forEach((guide, i) => {
     note(guide, `guides[${i}]`);
   });
-  const listed = listedAxes(read, kit.alignsTickLabels(read));
+  // The titles the value axes of `yAxes` take where they give none: their
+  // one data series' label, else their name (see `identify`).
+  const defaults = new Map<string, string>();
+  const listed = listedAxes(read, kit.alignsTickLabels(read), defaults);
   read = { ...read, ...listed.read };
+  // One value axis of a panel draws its grid lines, as the guides leave
+  // the settings, and a subplot's own settings choose.
+  const named = read.yAxes;
+  if (named?.length) {
+    const names = ["y", "yRight", ...named.map(({ name }) => name)];
+    const chart = (axis: string): readonly [AxisOptions | undefined, string] => {
+      const k = named.findIndex(({ name }) => name === axis);
+      const at = listed.grids.get(axis)?.slice("chart ".length);
+      return k < 0 ? [read[axis as "y" | "yRight"], at ?? axis] : [named[k], at ?? `yAxes[${k}]`];
+    };
+    const refuse = (second: readonly [string, string] | undefined) => {
+      if (second)
+        throw new kit.ChartError({
+          code: "invalid-option",
+          path: second[0],
+          message: `chart ${second[1]}`,
+        });
+    };
+    const marks = config.marks as readonly Mark[];
+    const panels = config.panels;
+    if (!panels) refuse(secondGrid(kit, marks, names, chart));
+    else
+      panels.list.forEach((panel, i) => {
+        const inPanel = marks.filter(({ spec }) => spec.panel === panel.id || spec.panel === "*");
+        const settings = (axis: string) => {
+          const [spec, at] = chart(axis);
+          const own = panels.ownAxis(panel, axis)?.grid !== undefined;
+          return [panels.panelAxis(axis, i, spec), own ? panels.axisAt(panel, axis) : at] as const;
+        };
+        refuse(secondGrid(kit, inPanel, names, settings, ` of panel ${JSON.stringify(panel.id)}`));
+      });
+  }
   // The scales whose tick labels have been written in lines, which plain axes lay out as listed ones.
   const lined = new Set<string>();
   let axes: CompiledAxes | undefined;
@@ -258,7 +313,10 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
   const sourceOf = (scale: string, panel: number | undefined): AxisSource | undefined => {
     const panels = config.panels;
     return panels && panel !== undefined
-      ? { path: `${panels.path(panel)}.${scale}`, spec: panels.list[panel]?.[scale as ScaleName] }
+      ? {
+          path: panels.axisAt(panels.list[panel]!, scale),
+          spec: panels.ownAxis(panels.list[panel]!, scale),
+        }
       : undefined;
   };
   const context = (asked: AxisContext, scale: string, panel?: number): AxisContext => {
@@ -368,8 +426,37 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
     paint: (panels) => planPanels(panels, plans),
     // Before any are listed or written in lines, the model's axes are all there are.
     get axes() {
-      if (listed.listed || lined.size > 0) axes ??= compiledAxes(kit, listed.axes, lined);
+      if (listed.listed || lined.size > 0 || read.yAxes)
+        axes ??= compiledAxes(kit, listed.axes, lined);
       return axes;
+    },
+    identify: (base, styles) => {
+      // A contrast theme's axis text, and a theme coloring it, keep their colors.
+      const { theme } = read;
+      const style = typeof theme === "object" ? theme.style : undefined;
+      const found = identities(
+        kit,
+        base,
+        !(typeof theme === "string" ? theme : theme?.extends)?.startsWith("high-contrast") &&
+          style?.tickLabel?.color === undefined &&
+          style?.axisTitle?.color === undefined,
+      );
+      defaults.clear();
+      for (const { name } of read.yAxes ?? []) defaults.set(name, found.get(name)?.label ?? name);
+      // y and yRight moved off their sides take their series' labels as the model's axes do.
+      for (const scale of ["y", "yRight"]) {
+        const label = found.get(scale)?.label;
+        if (label !== undefined) defaults.set(scale, label);
+      }
+      const inks = new Map<string, string>();
+      for (const [scale, { ink }] of found) if (ink) inks.set(scale, ink);
+      styles.ink(inks);
+      return (options, scale) => {
+        const label = found.get(scale)?.label;
+        return label === undefined || options?.title !== undefined
+          ? options
+          : { ...options, title: label };
+      };
     },
     legends: legends && compiledLegends(kit, legends),
     caption: config.omissionCaption
@@ -402,8 +489,160 @@ function titled(config: ChartConfig, fields: GuideFields | undefined): ChartConf
       : axis;
   const read = { ...config };
   for (const scale of SCALES) if (config[scale]) read[scale] = text(config[scale]) as never;
+  read.yAxes &&= read.yAxes.map(text);
   read.guides &&= read.guides.map((guide) => (guide.type === "axis" ? text(guide) : guide));
   return read;
+}
+
+/**
+ * Checks the chart's value axes of `yAxes`, which only a whole chart can:
+ * a list of `{ name, place: { side } }`, each name its own (not a scale's
+ * of `scales`, nor one x, y, and yRight answer to), measuring numbers or
+ * times; and subplots' settings of them, which name declared ones and
+ * leave their place and scope to the chart's.
+ */
+function checkDeclarations(kit: GuideKit, config: ChartConfig): void {
+  const { yAxes } = config;
+  const refuse = (
+    path: string,
+    problem: string,
+    code: "invalid-option" | "unknown-reference" = "invalid-option",
+  ): never => {
+    throw new kit.ChartError({ code, path, message: `chart ${path}: ${problem}` });
+  };
+  const received = (value: unknown) =>
+    typeof value === "string"
+      ? JSON.stringify(value)
+      : Array.isArray(value)
+        ? "a list"
+        : String(value);
+  if (yAxes !== undefined && !Array.isArray(yAxes))
+    refuse(
+      "yAxes",
+      `expected a list of value axes, such as [{ name: "rate", place: { side: "right" } }]; received ${received(yAxes)}`,
+    );
+  const before = new Map<string, [at: number, side: string]>();
+  yAxes?.forEach((axis, k) => {
+    const at = `yAxes[${k}]`;
+    if (typeof axis !== "object" || axis === null || Array.isArray(axis))
+      refuse(
+        at,
+        `expected a value axis, such as { name: "rate", place: { side: "right" } }; received ${received(axis)}`,
+      );
+    const { name, place, type } = axis;
+    if (typeof name !== "string" || name === "")
+      refuse(`${at}.name`, `expected a name of text, such as "rate"; received ${received(name)}`);
+    const problem = axisNameProblem(name, before, config.scales);
+    if (problem) refuse(`${at}.name`, problem);
+    if (typeof place !== "object" || place === null)
+      refuse(
+        `${at}.place`,
+        `expected { side: "left" } or { side: "right" }; received ${received(place)}`,
+      );
+    const { side } = place as { side?: unknown };
+    if (side !== "left" && side !== "right")
+      refuse(
+        `${at}.place.side`,
+        `a value axis goes on the left or the right; received ${received(side)}`,
+      );
+    if (type !== undefined && type !== "linear" && type !== "log" && type !== "time")
+      refuse(`${at}.type`, `expected "linear", "log", or "time"; received ${received(type)}`);
+    before.set(name, [k, side as string]);
+  });
+  // Only charts whose marks may place values along y have value axes.
+  if (yAxes?.length && config.marks.length > 0 && config.marks.every(kit.isLayoutMark))
+    refuse("yAxes", `a chart of ${config.marks[0]!.spec.type} marks has no value axes; drop yAxes`);
+  const declared = [...before.keys()];
+  config.panels?.declared.forEach((panel) => {
+    for (const [name, axis] of Object.entries(panel.yAxes ?? {})) {
+      const at = config.panels!.axisAt(panel, name);
+      const k = before.get(name)?.[0];
+      if (k === undefined) refuse(at, undeclaredProblem(name, declared), "unknown-reference");
+      for (const key of CHART_KEYS)
+        if ((axis as Record<string, unknown> | undefined)?.[key] !== undefined)
+          refuse(`${at}.${key}`, chartKeyProblem(key, k!));
+    }
+  });
+}
+
+/**
+ * The second of value axes `axes` asking for grid lines (`grid` true or an
+ * object) among those `marks` place values on (y where none places values
+ * along y), as `settings` gives each one's settings and where they are set:
+ * where it asks, and a message naming the first, which draws them.
+ */
+function secondGrid(
+  kit: GuideKit,
+  marks: readonly Mark[],
+  axes: readonly string[],
+  settings: (axis: string) => readonly [AxisOptions | undefined, string],
+  panel = "",
+): readonly [at: string, message: string] | undefined {
+  const on = new Set(marks.filter(kit.usesY).map((mark) => kit.scaleOfAxis(mark.spec.axis)));
+  if (on.size === 0) on.add("y");
+  let first: string | undefined;
+  for (const axis of axes) {
+    if (!on.has(axis)) continue;
+    const [spec, at] = settings(axis);
+    if (spec?.grid !== true && typeof spec?.grid !== "object") continue;
+    if (first)
+      return [
+        `${at}.grid`,
+        `${at}.grid: ${first === "y" ? "y" : `value axis ${JSON.stringify(first)}`} draws the grid lines${panel} already; set grid on one value axis`,
+      ];
+    first = axis;
+  }
+  return undefined;
+}
+
+/** Marks whose series only annotate a value axis: they leave its data series to identify it. */
+const ANNOTATIONS = new Set(["rule", "text", "region", "rug"]);
+
+/**
+ * What identifies each value axis with one data series, by scale name,
+ * where its marks (annotations aside) draw one identity, whatever their
+ * series' visibility: its label, and, where `inked`, its color where its
+ * marks paint every row alike and agree on it.
+ */
+function identities(
+  kit: GuideKit,
+  base: readonly MarkSeries[],
+  inked: boolean,
+): Map<string, { label: string; ink?: string }> {
+  const seen = new Map<string, { key: string; label: string; ink: string | undefined } | null>();
+  for (const { mark, series } of base) {
+    if (ANNOTATIONS.has(mark.spec.type) || mark.tooltip === "y" || !kit.usesY(mark)) continue;
+    const scale = kit.scaleOfAxis(mark.spec.axis);
+    const { encode, colors, colorDomain, color } = mark.spec as {
+      encode?: unknown;
+      colors?: unknown;
+      colorDomain?: unknown;
+      color?: unknown;
+    };
+    // Paint alike in every row: no encoding, ramp, channel, or color field.
+    const uniform =
+      inked &&
+      encode === undefined &&
+      colors === undefined &&
+      colorDomain === undefined &&
+      (color === undefined || (typeof color === "string" && !mark.table?.has(color)));
+    for (const s of series) {
+      const key = s.entry ?? s.key;
+      const ink = uniform && typeof s.color === "string" ? s.color : undefined;
+      const one = seen.get(scale);
+      if (one === undefined) seen.set(scale, { key, label: s.label, ink });
+      else if (one && one.key !== key) seen.set(scale, null);
+      else if (one && one.ink !== ink) one.ink = undefined;
+    }
+  }
+  const found = new Map<string, { label: string; ink?: string }>();
+  for (const [scale, one] of seen)
+    if (one)
+      found.set(
+        scale,
+        one.ink === undefined ? { label: one.label } : { label: one.label, ink: one.ink },
+      );
+  return found;
 }
 
 interface AxisSource {
@@ -425,6 +664,8 @@ function settingPath(
 ): string {
   const of = (settings: unknown) => (settings as Record<string, unknown> | undefined)?.[key];
   if (source && of(source.spec) !== undefined) return `${source.path}.${key}`;
+  const at = config.yAxes?.findIndex(({ name }) => name === scale) ?? -1;
+  if (at >= 0) return `yAxes[${at}].${key}`;
   return of(config.scales?.[scale]) !== undefined || !SCALES.includes(scale as ScaleName)
     ? `${scalePath(scale)}.${key}`
     : `${scale}.${key}`;

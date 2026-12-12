@@ -14,6 +14,7 @@ import type {
   AxisOptions,
   ChartAxisOptions,
   GuideOptions,
+  NamedYAxisOptions,
   Scales,
   XAxisOptions,
   YAxisOptions,
@@ -69,6 +70,7 @@ import { offAxis, standsOn } from "../marks/row-bindings.ts";
 import type { Series } from "../marks/series.ts";
 import type { TooltipWriters } from "../marks/tooltip-fields.ts";
 import { domainExtent, unionExtent } from "../marks/trace.ts";
+import { scaleOfAxis } from "../marks/value-axis.ts";
 import type { TimeBreaks } from "../scale/breaks.ts";
 import { drawingScale, type PositionScale } from "../scale/scale.ts";
 import { WEEKDAY_NAMES, WEEKDAYS } from "../scale/time.ts";
@@ -211,6 +213,7 @@ export type ChartConfig = Omit<
   | "x"
   | "y"
   | "yRight"
+  | "yAxes"
   | "scales"
   | "guides"
   | "navigator"
@@ -231,6 +234,8 @@ export type ChartConfig = Omit<
   x?: XAxisConfig | undefined;
   y?: YAxisOptions | undefined;
   yRight?: ChartAxisOptions | undefined;
+  /** Value axes of their own, for marks whose `axis` names one (see `ChartSpec.yAxes`). */
+  yAxes?: readonly NamedYAxisOptions[] | undefined;
   /** The position scales' settings by name, over the short forms' (see `ChartSpec.scales`). */
   scales?: Scales | undefined;
   /** Axes, legends, and colorbars (see `ChartSpec.guides`). */
@@ -455,6 +460,18 @@ export interface PanelPlans {
   grid: AxisPlan | false | undefined;
   /** The position scales of the chart's own. */
   own?: OwnScales | undefined;
+  /** The plans of the value axes of `yAxes` the chart's marks place values on, by name. */
+  named?: ReadonlyMap<string, AxisPlan> | undefined;
+}
+
+/**
+ * A value axis of `yAxes` the chart's marks place values on: its settings,
+ * its place in the list, and which panels draw along it.
+ */
+interface NamedAxis {
+  readonly options: NamedYAxisOptions;
+  readonly at: number;
+  readonly drawsIn: readonly boolean[];
 }
 
 /**
@@ -597,6 +614,8 @@ export type ChangeCause = "pointer" | "wheel" | "keyboard" | "api" | "sync" | "d
 type Refusal = readonly [asked: number, plot: number, along: "wide" | "tall"];
 /** No floors: what a chart lays out with once it refuses its group's. */
 const NO_FLOORS: readonly number[] = Object.freeze([0, 0, 0, 0]);
+/** The value axes of `yAxes` of a chart with none, which its scenes share rather than allocate. */
+const NO_AXES: readonly never[] = Object.freeze([]);
 
 /** The position scales, in the order events list their instances. */
 export const SCALES = ["x", "y", "yRight"] as const;
@@ -796,6 +815,8 @@ export class ChartModel {
   #right = 0;
   #columnGap = 0;
   #layoutKey = "";
+  /** The value axes of `yAxes` the last scene's width left out, by name, one a line. */
+  #yieldedKey = "";
   /**
    * The margins the chart's alignment group asks for, by side (left, right,
    * top, bottom; 0 for sides it does not line up): the chart sets them
@@ -1389,9 +1410,16 @@ export class ChartModel {
     this.#transition = domains;
   }
 
-  /** Which of the chart's panels share a scale (see `PanelLayout.scopes`): all of them without panels. */
-  #scope(axis: ScaleName): ScaleScope {
-    return this.#panels?.scopes(this.#config)[axis] ?? "chart";
+  /**
+   * Which of the chart's panels share a scale (see `PanelLayout.scopes`):
+   * all of them without panels; a value axis of `yAxes` as its `scope`
+   * says, else as y.
+   */
+  #scope(axis: string): ScaleScope {
+    const scopes = this.#panels?.scopes(this.#config);
+    if (!scopes) return "chart";
+    if (axis === "x" || axis === "y" || axis === "yRight") return scopes[axis];
+    return this.#config.yAxes?.find(({ name }) => name === axis)?.scope ?? scopes.y;
   }
 
   /** What lays the chart out in panels, if anything does. */
@@ -1404,7 +1432,7 @@ export class ChartModel {
   }
 
   /** An axis' context, with how the guide compiler plans its ticks where it does. */
-  #axisContext(context: AxisContext, scale: ScaleName, panel?: number): AxisContext {
+  #axisContext(context: AxisContext, scale: string, panel?: number): AxisContext {
     return this.#compiled?.context(context, scale, panel) ?? context;
   }
 
@@ -1455,22 +1483,23 @@ export class ChartModel {
 
   /**
    * The type of a scale every panel shares, from its declared type and
-   * domain (`declared`, the chart's by default) and the marks of `among` on
-   * its side: a categorical channel gives a band scale, a time field a time scale.
+   * domain (`declared`, the chart's by default, at `path` for messages) and
+   * the marks of `among` on its side: a categorical channel gives a band
+   * scale, a time field a time scale.
    */
   #sharedType(
-    axis: ScaleName,
+    axis: string,
     among: readonly Mark[] = this.#marks,
-    declared: Pick<AxisSpec, "type" | "domain"> | undefined = this.#config[axis],
+    declared: Pick<AxisSpec, "type" | "domain"> | undefined = this.#config[axis as ScaleName],
+    path?: string,
   ): AxisType {
-    // The y axes take the marks on their side.
-    const marks = among.filter(
-      (mark) => axis === "x" || (sideOf(mark) === "right") === (axis === "yRight"),
-    );
+    // The value axes take the marks on their scale.
+    const marks = among.filter((mark) => axis === "x" || scaleOf(mark) === axis);
     // In subplots, marks drawn in one panel name it in errors.
     const layout = this.#panels;
     return instanceType(marks, declared, {
       scale: axis,
+      path,
       mixed: layout?.mixed && ((numbers, categories) => layout.mixed!(numbers, categories, axis)),
     });
   }
@@ -2000,11 +2029,13 @@ export class ChartModel {
    * last drew it.
    */
   #readCaption(): CaptionRead {
+    const layers = this.#layerText(true);
+    const axes = this.#compiled?.axes?.omittedText();
     const read = {
       at: 0,
       sentences: this.omissionText(true),
       marks: this.omissions(),
-      layers: this.#layerText(true),
+      layers: axes ? [axes, ...layers] : layers,
     };
     // Only live charts read the page's clock (static output may have none).
     if (this.captionHold > 0) this.#captionRead = { ...read, at: performance.now() };
@@ -2032,8 +2063,21 @@ export class ChartModel {
       },
       (mark, field) => this.fieldLabel(field, indexOf(mark)),
     );
+    // The value axes of `yAxes` left out for width, as one sentence.
+    const axes = this.#compiled?.axes?.omittedText();
+    if (axes) sentences.push(axes);
     sentences.push(...this.#layerText(caption));
     return sentences;
+  }
+
+  /**
+   * The value axes of `yAxes`, by name in its order, the last scene was
+   * too narrow to draw (their scales and series stay; see
+   * `CompiledAxes.beside`). Exports' reports list them
+   * (`OmissionReport.omittedAxes`).
+   */
+  omittedAxes(): string[] {
+    return this.#compiled?.axes?.omitted() ?? [];
   }
 
   /**
@@ -2318,20 +2362,38 @@ export class ChartModel {
         series.length > 0 && offAxis(mark.bound, "x") && !offAxis(mark.bound, "y"),
     );
     const byX = xGroups && xContexts.some(({ type }) => type !== "band") && xGroups;
-    // Each y axis is for the marks on its side: the left one's, or with
-    // `axis: "right"` the right one's. A panel has a y axis when one of its
-    // marks places values along it, and the left one also without a right
-    // one (as `yAxesOf` says to the panels' groups and their agreement).
-    const onSide = (among: readonly MarkSeries[], right: boolean) =>
-      among.filter(({ mark }) => (sideOf(mark) === "right") === right);
-    const placesY = (i: number, right: boolean) =>
+    // Each value axis is for the marks whose `axis` names its scale: y's,
+    // yRight's (`axis: "right"`), or one of `yAxes`'. A panel has a value
+    // axis when one of its marks places values along it, and y's also
+    // without another (as `hasValueAxis` says to the panels' groups and
+    // their agreement). Which marks are on which axis is structural: what
+    // is hidden or holds no rows leaves it alone.
+    const onScale = (among: readonly MarkSeries[], scale: string) =>
+      among.filter(({ mark }) => scaleOf(mark) === scale);
+    const placesY = (i: number, scale: string) =>
       split.panels[i]!.some(
         ({ mark }, m) =>
-          (sideOf(mark) === "right") === right && usesY(mark) && split.members?.[i]?.[m] !== false,
+          scaleOf(mark) === scale && usesY(mark) && split.members?.[i]?.[m] !== false,
       );
-    const rightIn = split.keys.map((_, i) => axesIn(i) && placesY(i, true));
-    const leftIn = split.keys.map((_, i) => axesIn(i) && (!rightIn[i] || placesY(i, false)));
+    const rightIn = split.keys.map((_, i) => axesIn(i) && placesY(i, "yRight"));
+    // The value axes of the chart's own its marks place values on, in
+    // `yAxes`' order. Charts without `yAxes` keep to y and yRight below,
+    // with no lookup by name.
+    const extras: readonly NamedAxis[] = config.yAxes?.length
+      ? config.yAxes.flatMap((options, at) => {
+          const drawsIn = split.keys.map((_, i) => axesIn(i) && placesY(i, options.name));
+          return drawsIn.includes(true) ? [{ options, at, drawsIn }] : [];
+        })
+      : NO_AXES;
+    const leftIn = split.keys.map(
+      (_, i) =>
+        axesIn(i) &&
+        (!(rightIn[i] || (extras.length > 0 && extras.some(({ drawsIn }) => drawsIn[i]))) ||
+          placesY(i, "y")),
+    );
     const rightUsed = rightIn.includes(true);
+    // Whether a value axis other than y's draws: yRight's, or one of `yAxes`.
+    const otherData = rightUsed || extras.length > 0;
 
     // Vertical layout depends only on fonts, titles, and the legends.
     // One legend per distinct scale or key: marks sharing a scale share one.
@@ -2364,40 +2426,59 @@ export class ChartModel {
       });
     });
     const showY = config.y?.show ?? true;
-    // Whether panel `i` may show y labels on a side: marks drawn there, and
-    // its settings showing the axis. Only styles drawn are read.
-    const showsY = (axis: "y" | "yRight", i: number) =>
-      (axis === "y" ? showY && leftIn[i]! : rightIn[i]!) &&
-      (layout ? layout.panelAxis(axis, i, config[axis]) : config[axis])?.show !== false;
+    // Charts with `yAxes` identify each value axis with its one data series,
+    // where it has one: titled with its label where the axis gives no title
+    // ("" gives none), and written in its color under the chart's styles
+    // (guides/compile.ts, `identify`).
+    const titled = config.yAxes?.length ? this.#compiled?.identify(base, styles) : undefined;
+    const yOptions = titled ? titled(config.y, "y") : config.y;
+    const rightOptions = titled ? titled(config.yRight, "yRight") : config.yRight;
+    // The value axes of `yAxes` drawn, by name, where there are any.
+    const named =
+      extras.length > 0 ? new Map(extras.map((extra) => [extra.options.name, extra])) : undefined;
+    /** The chart's settings of the value axis of scale `scale`. */
+    const optionsOf = (scale: string): ChartAxisOptions | undefined =>
+      scale === "y" ? yOptions : scale === "yRight" ? rightOptions : named?.get(scale)?.options;
+    /** Which panels draw the value axis of scale `scale`. */
+    const drawsOn = (scale: string) =>
+      scale === "y" ? leftIn : scale === "yRight" ? rightIn : named!.get(scale)!.drawsIn;
+    // Whether panel `i` may show the labels of the value axis of `axis`:
+    // marks drawn on it, and its settings showing the axis. Only styles
+    // drawn are read.
+    const showsY = (axis: string, i: number) =>
+      (axis === "y" ? showY && leftIn[i]! : drawsOn(axis)[i]!) &&
+      (layout ? layout.panelAxis(axis, i, optionsOf(axis)) : optionsOf(axis))?.show !== false;
     /**
-     * A side's y scale (`right`, or the left) across the panels: which
-     * share each instance of it, and which of those label it. Panels share
-     * one instance unless the side's scope gives each panel, row, or column
-     * its own; subplots always have groups, to read each panel's own
-     * settings, as long as the scale is not one category axis every panel
-     * shares. Panels show their own labels unless their scale is their
-     * row's: then beside the row's first panel on the left, its last on
-     * the right, unless repeat is "all".
+     * The value axis of scale `axis` (on the plots' right with `right`)
+     * across the panels: which share each instance of it, and which of
+     * those label it. Panels share one instance unless the scale's scope
+     * gives each panel, row, or column its own; subplots always have
+     * groups, to read each panel's own settings, as long as the scale is
+     * not one category axis every panel shares. Panels show their own
+     * labels unless their scale is their row's: then beside the row's first
+     * panel on the left, its last on the right, unless repeat is "all".
+     * `path` says where one of `yAxes` is set, for messages.
      */
-    const sideY = (right: boolean) => {
-      const axis: "y" | "yRight" = right ? "yRight" : "y";
+    const sideY = (axis: string, right: boolean, path?: string) => {
+      const options = optionsOf(axis);
       const scope = this.#scope(axis);
       // A scale every panel shares has one type, from all their marks and
-      // the settings of the first panel drawing on its side, which the
-      // others agree with; insets have their own.
+      // the settings of the first panel drawing on it, which the others
+      // agree with; insets have their own.
       const shared =
         scope === "chart" && !config.panels?.insets
           ? this.#sharedType(
               axis,
               marks.map(({ mark }) => mark),
               layout
-                ? layout.panelAxis(axis, layout.firstOn?.(axis, split) ?? 0, config[axis])
-                : config[axis],
+                ? layout.panelAxis(axis, layout.firstOn?.(axis, split) ?? 0, options)
+                : options,
+              path,
             )
           : undefined;
       const groups =
         (config.panels && shared !== "band") || scope !== "chart"
-          ? layout!.groups(scope, split, columns, axis, config[axis])
+          ? layout!.groups(scope, split, columns, axis, options)
           : undefined;
       const groupOf = groups?.groupOf ?? new Array<number>(panelCount).fill(0);
       // Whether every panel that may labels its own (see `PanelPlacement.labels`).
@@ -2405,10 +2486,10 @@ export class ChartModel {
         config.panels !== undefined ||
         scope === "panel" ||
         scope === "column" ||
-        config[axis]?.repeat === "all";
+        options?.repeat === "all";
       const eligible = panelIndexes.map((i) => showsY(axis, i));
       const labeled =
-        placement?.labels("y", right, groupOf, eligible, config[axis]?.repeat, own) ?? eligible;
+        placement?.labels("y", right, groupOf, eligible, options?.repeat, own) ?? eligible;
       return {
         axis,
         groupOf,
@@ -2420,23 +2501,22 @@ export class ChartModel {
          * panel's settings, of the type its own panels' marks give.
          */
         plan: () => {
-          const drawsAxis = right ? rightIn : leftIn;
+          const draws = drawsOn(axis);
           // Each instance's name: "" for the one every panel shares (insets aside).
           const keys = groups
             ? groups.keys.map((key, g) => (scope === "chart" && !g ? "" : key))
             : [""];
-          // What each group draws on this side, and its axis.
-          const drawnOn = groups?.drawn ?? [onSide(marks, right)];
-          const unfitted = (groups?.axes ?? [{ type: shared!, spec: config[axis] }]).map(
-            (scale, g) =>
-              this.#axisContext({ ...scale, zone, weekStart, locale }, axis, groups?.first[g]),
+          // What each group draws on this axis, and its axis.
+          const drawnOn = groups?.drawn ?? [onScale(marks, axis)];
+          const unfitted = (groups?.axes ?? [{ type: shared!, spec: options }]).map((scale, g) =>
+            this.#axisContext({ ...scale, zone, weekStart, locale }, axis, groups?.first[g]),
           );
           // Each group is planned over its shortest row with the axis, so what
           // marks draw past their values (points, bar labels) fits in every row;
           // a group of panels drawing layout marks only has nothing to fit.
           const heights = unfitted.map(() => Number.POSITIVE_INFINITY);
           groupOf.forEach((g, i) => {
-            if (drawsAxis[i]) heights[g] = Math.min(heights[g]!, plotHs[i]!);
+            if (draws[i]) heights[g] = Math.min(heights[g]!, plotHs[i]!);
           });
           const heightOf = (g: number) => (heights[g]! < Infinity ? heights[g]! : plotHeight);
           // Group `g`'s context, its labels fitting as the panels `drawing` its
@@ -2469,13 +2549,15 @@ export class ChartModel {
               return;
             }
             const parts = crossed
-              ? crossed[g]!.map(([h, those]) => part(onSide(those, right), h))
+              ? crossed[g]!.map(([h, those]) => part(onScale(those, axis), h))
               : [part(among, 0)];
             // A group's own type: a subplot's log or time axis.
             const { type: own, spec } = contexts[g]!;
-            // A change of view playing draws its own range (only in charts of one panel).
-            const playing = (!groups && shown?.[axis]) || undefined;
-            const view = playing ?? this.#viewAs(axis, keys[g]!, own);
+            // A change of view playing draws its own range (only in charts of
+            // one panel; the value axes of `yAxes`, which have a `path`, have
+            // no views yet).
+            const playing = (!groups && !path && shown?.[axis as "y" | "yRight"]) || undefined;
+            const view = playing ?? this.#viewAs(axis as ScaleName, keys[g]!, own);
             const ends = domainEnds(spec?.domain);
             const fixed = view ? oriented(view, ends, among, "y") : ends;
             const source = playing ? "drawn" : fixed ? "set" : "fit";
@@ -2486,7 +2568,7 @@ export class ChartModel {
             const base = usableDomain(fixed ?? extent, own);
             // Where its ticks go: a change of view playing says; else a lone instant fitted.
             const ticks = playing
-              ? shown?.ticks?.[axis]
+              ? shown?.ticks?.[axis as "y" | "yRight"]
               : fixed
                 ? undefined
                 : loneInstant(extent, own);
@@ -2530,9 +2612,17 @@ export class ChartModel {
         },
       };
     };
-    const leftSide = sideY(false);
-    const rightSide = rightUsed ? sideY(true) : undefined;
-    const ySides = [leftSide, rightSide];
+    const leftSide = sideY("y", false);
+    const rightSide = rightUsed ? sideY("yRight", true) : undefined;
+    const extraSides =
+      extras.length > 0
+        ? extras.map(({ options, at }) =>
+            sideY(options.name, options.place?.side === "right", `chart yAxes[${at}]`),
+          )
+        : NO_AXES;
+    const ySides = extras.length > 0 ? [leftSide, rightSide, ...extraSides] : [leftSide, rightSide];
+    // The plans of the value axes of `yAxes`, once planned (below).
+    let extraY: readonly ReturnType<(typeof leftSide)["plan"]>[] = NO_AXES;
     // How far y labels reach past their end ticks: half their box, or half
     // their text. Boxes reaching further than the half of the base text the
     // spacing has always kept get room for it (`yOver`).
@@ -2558,7 +2648,7 @@ export class ChartModel {
       entries,
       [...parts.values()],
       measure,
-      showY || rightUsed,
+      showY || otherData,
       yOver,
       base,
       split,
@@ -2607,10 +2697,19 @@ export class ChartModel {
     const guided = this.#compiled?.axes;
     const xLabeled = split.keys.map((_, i) => labelsX(i));
     // Each panel's instance of a scale an axis shows: a scale of the
-    // chart's own's, else x's or the left y's.
+    // chart's own's, else x's or the value axis' (y's for others).
     const groupOf = (scale: string, along: "x" | "y") =>
-      ownScales?.groupOf(scale) ?? (along === "x" ? xGroupAt : leftSide.groupOf);
-    const axesState = (y: boolean[], yRight: boolean[]): AxesState => ({
+      ownScales?.groupOf(scale) ??
+      (along === "x"
+        ? xGroupAt
+        : (
+            (scale === "yRight"
+              ? rightSide
+              : extras.length > 0
+                ? extraSides.find((side) => side.axis === scale)
+                : undefined) ?? leftSide
+          ).groupOf);
+    const axesState = (y: boolean[], yRight: boolean[], rooms?: AxesState["rooms"]): AxesState => ({
       measure,
       xRoom: xLabels + xLineHeight,
       xLabelLines: xLineHeight,
@@ -2623,6 +2722,8 @@ export class ChartModel {
       columns,
       headers: header + columnHeader > 0,
       labeled: { x: xLabeled, y, yRight },
+      named: extraSides,
+      rooms,
       drawsY: leftIn,
       ...(placement?.cells && {
         cells: placement.cells(
@@ -2634,9 +2735,21 @@ export class ChartModel {
         ),
       }),
       plan: (scale, i, pixels, start) => {
-        if (scale !== "x" && scale !== "y" && scale !== "yRight")
-          return ownScales?.plan(scale, i, pixels || plotHs[i]!, !!pixels, start);
-        if (scale !== "x") return (scale === "y" ? leftY : rightY)?.plans[i];
+        if (scale !== "x") {
+          // A scale of the chart's own may be planned before the value
+          // axes are (for axes along x, `across`), when `extraY` is empty.
+          const side =
+            scale === "y"
+              ? leftY
+              : scale === "yRight"
+                ? rightY
+                : extraY.length > 0
+                  ? extraY.find(({ axis }) => axis === scale)
+                  : undefined;
+          return side
+            ? side.plans[i]
+            : ownScales?.plan(scale, i, pixels || plotHs[i]!, !!pixels, start);
+        }
         const h = xGroupAt[i]!;
         const context = xContexts[h]!;
         return context.type === "band"
@@ -2653,7 +2766,7 @@ export class ChartModel {
      * count (see `AxisContext.meets`).
      */
     const meetsIn = (
-      axis: ScaleName,
+      axis: string,
       panels: readonly number[],
       labeled: (i: number) => boolean,
       plotAt?: (i: number) => number,
@@ -2809,7 +2922,7 @@ export class ChartModel {
     const tickCount = (spec: AxisOptions | undefined, size: number) =>
       tickCountOf({ spec } as AxisContext, size, false);
     /** How panel `i`'s axis of scale `axis` writes its tick labels. */
-    const tickPaint = (axis: ScaleName, i: number) => styles.axisText("tickLabel", axis, i);
+    const tickPaint = (axis: string, i: number) => styles.axisText("tickLabel", axis, i);
     /**
      * A continuous axis over `range` (`pixels` long) from `base`, found as
      * `source` says, with `count` ticks. Domains and views set are shown as
@@ -2907,17 +3020,18 @@ export class ChartModel {
     };
     const leftY = leftSide.plan();
     const rightY = rightSide?.plan();
+    if (extras.length > 0) extraY = extraSides.map((side) => side.plan());
     // Whether the left axis has anything to label: a band axis may have no bands.
     const leftData =
       !leftY.contexts.every(({ type }) => type === "band") || (bands.y?.keys.length ?? 0) > 0;
-    if (!(leftData || rightUsed)) xHas.fill(false);
-    const hasData = xHas.includes(true) || ((leftData || rightUsed) && offX);
+    if (!(leftData || otherData)) xHas.fill(false);
+    const hasData = xHas.includes(true) || ((leftData || otherData) && offX);
     /** Names the scale panel `i` shares on a side: "" when every panel does. */
     const groupKey = (side: typeof leftY, i: number) => side.keys[side.groupOf[i]!]!;
     // Subplots show, title, and grid each panel's y axes as its own settings
     // say; other charts title the chart's once.
-    const panelAxis = (i: number, axis: "y" | "yRight" = "y") =>
-      layout ? layout.panelAxis(axis, i, config[axis]) : config[axis];
+    const panelAxis = (i: number, axis = "y") =>
+      layout ? layout.panelAxis(axis, i, optionsOf(axis)) : optionsOf(axis);
     /**
      * Where a side's y labels go: beside each row's first panel on the left
      * and its last on the right, or beside every panel when panels have
@@ -2972,8 +3086,14 @@ export class ChartModel {
     // Panels that all draw layout marks, or marks on the right only, label no left axis.
     const leftLabels = yLabels(leftY);
     const rightLabels = yLabels(rightY);
-    const placing = guided && axesState(leftLabels.labeled, rightLabels.labeled);
-    const beside = placing && guided.beside(placing);
+    const placing =
+      guided &&
+      axesState(
+        leftLabels.labeled,
+        rightLabels.labeled,
+        guided.stacked ? [leftLabels, rightLabels] : undefined,
+      );
+    let beside = placing && guided.beside(placing, undefined, frozen);
     this.#layoutKey = layoutKey;
     // Each panel's plot from left to right, and where x plans start (the
     // leftmost plot's left edge).
@@ -3099,20 +3219,22 @@ export class ChartModel {
     // must not squeeze the plots away.
     const edgeRoom = Math.floor(width / 4);
     const widens = hasData && (showX || !!placing);
-    // What the right y labels and the guides' axes there take beside the plots.
-    const rightRoom = rightLabels.room + (beside?.right ?? 0);
     const kept = { left: this.#left, right: this.#right, columnGap: this.#columnGap };
     // Panels from left to right at `across`, an alignment group's floors (or
     // none): the margins to keep, what the chart needs with floors, and how
     // wide its narrowest plot would be.
+    // Value axes giving way, or drawn again, change what the plots stand
+    // between: margins across start anew rather than grow.
+    const yielded = () => (placing && extras.length > 0 ? guided.omitted().join("\n") : "");
     const placeAcross = (across: readonly number[] | undefined) => {
+      const keepX = keep === "grow" && yielded() !== this.#yieldedKey ? "reset" : keep;
       const placedX = placement?.horizontal({
         width,
         head,
         sides: [leftLabels, rightLabels],
         beside,
         kept,
-        keep,
+        keep: keepX,
         floors: across && [across[0]!, across[1]!],
         labels: (i) => {
           const room: [number, number] = [0, 0];
@@ -3149,12 +3271,13 @@ export class ChartModel {
         (leftLabels.room && leftLabels.title) +
         (head.auto("left") ? EDGE : 0) +
         (beside?.left ?? 0);
+      const rightRoom = rightLabels.room + (beside?.right ?? 0);
       let to =
         head.right +
         (rightRoom && rightRoom + rightLabels.title) +
         (head.auto("right") ? (rightRoom ? EDGE : 12) : 0);
       if (frozen) [from, to] = [kept.left, kept.right];
-      else if (sameLayout) [from, to] = [Math.max(from, kept.left), Math.max(to, kept.right)];
+      else if (keepX === "grow") [from, to] = [Math.max(from, kept.left), Math.max(to, kept.right)];
       const own = [from, to];
       if (across)
         [from, to] = [Math.ceil(Math.max(from, across[0]!)), Math.ceil(Math.max(to, across[1]!))];
@@ -3203,7 +3326,32 @@ export class ChartModel {
         narrowest: width - from - to,
       };
     };
-    const { margins, needX, narrowest } = holding("wide", () => placeAcross(floors));
+    const { margins, needX, narrowest } = holding("wide", () => {
+      for (;;) {
+        let placed: ReturnType<typeof placeAcross> | undefined;
+        let failed: unknown;
+        try {
+          placed = placeAcross(floors);
+        } catch (error) {
+          failed = error;
+        }
+        // Stacked value axes give way, one at a time, where x's end labels
+        // leave a plot too narrow or the panels' cells cannot hold them.
+        const fewer =
+          placing &&
+          extras.length > 0 &&
+          !frozen &&
+          (placed || (failed instanceof ChartError && failed.code === "layout-failed")) &&
+          guided.beside(placing, placed ? Math.min(...plotWs) : 0);
+        if (!fewer) {
+          if (placed) return placed;
+          throw failed;
+        }
+        beside = fewer;
+      }
+    });
+    // What the right y labels and the guides' axes there take beside the plots.
+    const rightRoom = rightLabels.room + (beside?.right ?? 0);
     // Floors whose margins, with the chart's own, leave a plot under 10
     // pixels are refused, as are those its panels cannot hold.
     if (floors && narrowest < 10) this.#refused = [width - narrowest, narrowest, "wide"];
@@ -3211,6 +3359,7 @@ export class ChartModel {
       this.#left = margins.left;
       this.#right = margins.right;
       this.#columnGap = margins.columnGap;
+      this.#yieldedKey = yielded();
     }
     if (this.alignFloors) {
       const drawnX = [
@@ -3352,7 +3501,12 @@ export class ChartModel {
       }
       return format;
     };
-    const rightSet = new Set(onSide(marks, true).map(({ mark }) => mark));
+    const rightSet = new Set(onScale(marks, "yRight").map(({ mark }) => mark));
+    /** How panel `i` writes the values of `mark` along y where it is on one of `yAxes`. */
+    const namedFormat = (mark: Mark, i: number) => {
+      const side = extraY.find(({ axis }) => axis === scaleOf(mark));
+      return side && { formats: { y: formatOf(i, side) } };
+    };
 
     // Each x scale's title goes once, under the last panel labeled with it
     // (in a layout of cells, under each labeled panel's own labels): under
@@ -3487,7 +3641,9 @@ export class ChartModel {
       // the guides' axes there, its y titles (below), and what its layout
       // puts there. Marks' labels outside the plot stand GAP past it.
       const beyond = [
-        plot.x - (leftLabels.labeled[i] ? leftLabels.reach[i]! + (beside?.lefts[i] ?? 0) : 0),
+        plot.x -
+          (leftLabels.labeled[i] ? leftLabels.reach[i]! : 0) -
+          (leftLabels.labeled[i] || beside?.before?.[i] ? (beside?.lefts[i] ?? 0) : 0),
         plot.x +
           plot.width +
           (rightLabels.labeled[i] ? rightLabels.reach[i]! : 0) +
@@ -3528,11 +3684,47 @@ export class ChartModel {
         axes.push(yAxis(right ? "right" : "left", i, plot, plan, labels.labelsOf(i), title, at));
       }
       placement?.aside?.(i, plot, beyond);
-      // Horizontal grid lines follow the left axis, or the right one where
-      // the left is unused, as a subplot's own settings say.
-      const gridAt = leftIn[i]
-        ? !leftY.banded(i) && (panelAxis(i)?.grid ?? true) && yAt
-        : rightAt && (panelAxis(i, "yRight")?.grid ?? true) && rightAt;
+      // The plans of the value axes of `yAxes` the panel draws along.
+      const namedAt =
+        extraY.length > 0
+          ? new Map(
+              extraY.flatMap(({ axis, plans }, k) =>
+                extras[k]!.drawsIn[i] ? [[axis, plans[i]!]] : [],
+              ),
+            )
+          : undefined;
+      // Horizontal grid lines follow one value axis, as a subplot's own
+      // settings say: the first whose settings ask for them (grid true or
+      // an object; with `yAxes`, the configuration has refused a second),
+      // else the panel's first (y, or the right one or one of `yAxes` where
+      // it draws none along y) unless its grid is false.
+      const yGrid = leftIn[i] ? panelAxis(i)?.grid : undefined;
+      const rightGrid = rightAt ? panelAxis(i, "yRight")?.grid : undefined;
+      let gridAxis: string | undefined = asksGrid(yGrid)
+        ? "y"
+        : asksGrid(rightGrid)
+          ? "yRight"
+          : undefined;
+      if (namedAt)
+        gridAxis ??= [...namedAt.keys()].find((axis) => asksGrid(panelAxis(i, axis)?.grid));
+      if (gridAxis === undefined) {
+        const first = leftIn[i] ? "y" : rightAt ? "yRight" : namedAt?.keys().next().value;
+        const grid =
+          first === "y"
+            ? yGrid
+            : first === "yRight"
+              ? rightGrid
+              : first !== undefined && panelAxis(i, first)?.grid;
+        if (grid !== false) gridAxis = first;
+      }
+      const gridAt =
+        gridAxis === "y"
+          ? !leftY.banded(i) && yAt
+          : gridAxis === "yRight"
+            ? rightAt
+            : gridAxis
+              ? namedAt!.get(gridAxis)
+              : undefined;
 
       const plotPaint = styles.plot(i);
       const panelGroups = groupsIn(key);
@@ -3567,10 +3759,15 @@ export class ChartModel {
         highlighted: this.layoutHighlight ?? this.layoutLooks,
         ...this.#pools(i),
       };
-      // Marks on the right axis draw with its scale.
+      // Marks on the right axis, or on one of `yAxes`, draw with its scale.
       const rightFrame: Frame | undefined = rightAt && { ...frame, y: rightAt.scale };
+      const namedFrames =
+        extraY.length > 0
+          ? new Map(extraY.map(({ axis, plans }) => [axis, { ...frame, y: plans[i]!.scale }]))
+          : undefined;
       const frameOf = (mark: Mark) => {
-        let own = (sideOf(mark) === "right" && rightFrame) || frame;
+        const scale = scaleOf(mark);
+        let own = (scale === "yRight" ? rightFrame : namedFrames?.get(scale)) ?? frame;
         // Marks of every panel follow the chart's visibility, which panels'
         // legends leave alone, and share the panel's bands.
         if (mark.spec.panel === "*") own = { ...own, hidden };
@@ -3658,6 +3855,8 @@ export class ChartModel {
                 ...entry,
                 index: this.#positions[index]!,
                 frame: drawn[drawnIndex++]!.frame,
+                // Values on one of `yAxes` are written as it writes them.
+                ...(extras.length > 0 && namedFormat(entry.mark, i)),
                 ...(ownScales &&
                   entry.mark.bound && {
                     formats: ownScales.formats(entry.mark, i, plot, formatNumbers),
@@ -3692,7 +3891,7 @@ export class ChartModel {
         yRightGroup: rightAt ? groupKey(rightY!, i) : "",
         drawsY: leftIn[i]!,
         inspector,
-        plans: { x: xAt, y: yAt, yRight: rightAt, grid: gridAt },
+        plans: { x: xAt, y: yAt, yRight: rightAt, grid: gridAt, named: namedAt },
         ...(placing && {
           listed: guided.moving(axes, placing, i, plot, {
             x: xAt,
@@ -3700,6 +3899,7 @@ export class ChartModel {
             yRight: rightAt,
             grid: gridAt,
             own: ownScales,
+            named: namedAt,
           }),
         }),
       });
@@ -3715,13 +3915,12 @@ export class ChartModel {
           paint: styles.axisStroke("grid", "x", i),
         });
       if (hasData && gridAt) {
-        const axis = leftIn[i] ? "y" : "yRight";
         grids.push({
           key: "y",
-          zIndex: gridZ(panelAxis(i, axis)),
+          zIndex: gridZ(panelAxis(i, gridAxis)),
           along: "y",
           at: gridAt.ticks.map((t) => gridAt.scale.map(t)),
-          paint: styles.axisStroke("grid", axis, i),
+          paint: styles.axisStroke("grid", gridAxis!, i),
         });
       }
       // An axis is fitted where the scales of the chart's own that the
@@ -3763,6 +3962,7 @@ export class ChartModel {
               yRight: rightAt,
               grid: gridAt,
               own: ownScales,
+              named: namedAt,
             })
           : axes,
         marks: geometry,
@@ -4448,10 +4648,10 @@ export class ChartModel {
     return this.#viewOf(undefined, panel)?.inspector.formatRight;
   }
 
-  /** Whether a series of the last scene is on the right y axis. */
-  onRight(series: Series): boolean {
+  /** The value axis a series of the last scene is on: "y", "yRight", or one of `yAxes` by name. */
+  yScaleOf(series: Series): string {
     const mark = this.markOf(series);
-    return mark !== undefined && sideOf(mark) === "right";
+    return mark ? scaleOf(mark) : "y";
   }
 
   /** The chart's bands as of the last scene, which band indices in series name. */
@@ -4975,8 +5175,14 @@ function keyedBy(config: ChartConfig): boolean {
   return (config.animation as AnimationSpec | undefined)?.values === true;
 }
 
-function sideOf(mark: Mark): "left" | "right" {
-  return mark.spec.axis === "right" ? "right" : "left";
+/** Whether an axis' `grid` setting asks for grid lines (true or an object) rather than taking its default. */
+function asksGrid(grid: unknown): boolean {
+  return grid === true || typeof grid === "object";
+}
+
+/** The scale a mark places its y values on: "y", "yRight", or one of the chart's `yAxes`. */
+function scaleOf(mark: Mark): string {
+  return scaleOfAxis(mark.spec.axis);
 }
 
 /**
@@ -5026,8 +5232,10 @@ function validate(config: ChartConfig): [Mark[], LayoutMark[], number[]] {
   for (const mark of marks) {
     // The right axis measures values; marks placed along y belong on the left
     // (marks of cells refuse it themselves).
-    if (sideOf(mark) === "right" && mark.tooltip === "y")
-      throw new Error(`${mark.spec.type} axis: marks along y cannot use the right axis; drop axis`);
+    if (scaleOf(mark) !== "y" && mark.tooltip === "y")
+      throw new Error(
+        `${mark.spec.type} axis: marks along y cannot use the ${mark.spec.axis === "right" ? "right axis" : `value axis ${JSON.stringify(mark.spec.axis)}`}; drop axis`,
+      );
   }
   const maxLines = typeof config.title === "object" ? config.title.maxLines : undefined;
   if (maxLines !== undefined)

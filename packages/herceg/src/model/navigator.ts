@@ -23,6 +23,7 @@ import type { Frame, Mark } from "../marks/mark.ts";
 import { offAxis, standsOn } from "../marks/row-bindings.ts";
 import { rowOf, type Series, visibleRange } from "../marks/series.ts";
 import { domainExtent, unionExtent } from "../marks/trace.ts";
+import { scaleOfAxis } from "../marks/value-axis.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { GridBatch } from "../scene/paint.ts";
 import {
@@ -696,10 +697,17 @@ function overview(
     style: { ...frame.theme.style, line: { strokeWidth: 1 }, bar: { radius: 0 } },
   };
   const layout = config.facet ?? config.panels;
-  // The y scale of a panel's marks on a side is its group's, whose panels
-  // agree on its settings.
-  const groupOf = (right: boolean, at: number) =>
-    `${right} ${right ? sources[at]!.yRightGroup : sources[at]!.yGroup}`;
+  // The y scale of a panel's marks on a value axis is its group's, whose
+  // panels agree on its settings (the value axes of `yAxes` taking y's
+  // groups, keyed with their name whole: a name may hold a space).
+  const groupOf = (axis: string, at: number) => {
+    const { yGroup, yRightGroup } = sources[at]!;
+    return axis === "y"
+      ? `y ${yGroup}`
+      : axis === "yRight"
+        ? `yRight ${yRightGroup}`
+        : JSON.stringify([axis, yGroup]);
+  };
   const groups = new Map<string, { y: PositionScale; seen: Set<Series> }>();
   const frameOf = (d: Drawn) => drawnFrame(sources, d);
   // The strip's labels keep apart as a panel's do, in groups of its own,
@@ -713,20 +721,29 @@ function overview(
   for (const drawnMark of drawn) {
     const { at, entry } = drawnMark;
     const { mark, series, index } = entry;
-    const right = mark.spec.axis === "right";
-    const group = groupOf(right, at);
+    const axis = scaleOfAxis(mark.spec.axis);
+    const group = groupOf(axis, at);
     let found = groups.get(group);
     if (!found) {
-      const axis = right ? "yRight" : "y";
       const { inspector } = sources[at]!;
       // Each mark's series as its panel shows or hides them.
       const among = drawn.flatMap((other) =>
-        (other.entry.mark.spec.axis === "right") === right && groupOf(right, other.at) === group
+        groupOf(scaleOfAxis(other.entry.mark.spec.axis), other.at) === group
           ? [{ ...other.entry, hidden: frameOf(other).hidden }]
           : [],
       );
-      const type = (right ? inspector.rightFrame : inspector.frame)?.y.type ?? "linear";
-      const spec = layout ? layout.panelAxis(axis, sources[at]!.index, config[axis]) : config[axis];
+      const type =
+        (axis === "y"
+          ? inspector.frame
+          : axis === "yRight"
+            ? inspector.rightFrame
+            : frameOf(drawnMark)
+        )?.y.type ?? "linear";
+      const chart =
+        axis === "y" || axis === "yRight"
+          ? config[axis]
+          : config.yAxes?.find(({ name }) => name === axis);
+      const spec = layout ? layout.panelAxis(axis, sources[at]!.index, chart) : chart;
       found = {
         y: yScale(among, type, rail, strip, spec, context, frame.features),
         seen: new Set(),

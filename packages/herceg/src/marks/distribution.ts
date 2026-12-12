@@ -15,6 +15,7 @@ import {
 import { clearDomain } from "../model/clearance.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { Tally } from "../model/omissions.ts";
+import type { MarkAxis } from "../options/mark-axis.ts";
 import type { Geometry, Rect } from "../scene/scene.ts";
 import type { BoxenSpec, BoxPlotSpec, Clip, Dodge, Frozen, ViolinSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
@@ -65,8 +66,8 @@ export type DistributionOptions<S extends Schema> = (
   | {
       x: CategoryField<S>;
       y: NumericField<S>;
-      /** The y axis the values are on: "left" (default) or "right". */
-      axis?: "left" | "right";
+      /** The y axis the values are on: "left" (default), "right" (`yRight`), or one of `yAxes`. */
+      axis?: MarkAxis;
     }
   | {
       x: NumericField<S>;

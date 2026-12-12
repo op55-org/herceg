@@ -372,8 +372,8 @@ createChart(element, {
   y: { title: "ms" },
   yRight: { title: "requests/s" },
 });
-// @ts-expect-error marks go on the left or right axis
-line(traffic, { x: "time", y: "requests", axis: "top" });
+// @ts-expect-error a mark's axis is "left", "right", or a name of the chart's yAxes
+line(traffic, { x: "time", y: "requests", axis: 2 });
 const regionalTraffic = table({
   time: time(timestamps),
   latency: latencies,

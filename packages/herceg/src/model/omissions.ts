@@ -104,6 +104,12 @@ export type OmissionReport = Readonly<{
    * each once however many panels show it; absent where it left out none.
    */
   omittedLayers?: readonly OmittedLayer[];
+  /**
+   * The value axes of `yAxes`, by name, the chart was too narrow to draw
+   * beside its plots: their scales and series stay, only their axes give
+   * way. Absent where it drew them all.
+   */
+  omittedAxes?: readonly string[];
 }>;
 
 /**

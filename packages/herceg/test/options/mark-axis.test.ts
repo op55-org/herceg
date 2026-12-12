@@ -54,8 +54,17 @@ function make(type: keyof typeof cases, axis: unknown): hg.ChartMark {
     ? (builders[type] as (options: unknown) => hg.ChartMark)(options)
     : builder(data, options);
 }
-const message = (type: string, value: unknown) =>
-  `${type} axis: unknown value ${typeof value === "string" ? JSON.stringify(value) : String(value)}; use "left" or "right"`;
+/** How a mark's `axis` naming no value axis of a chart without `yAxes` is refused. */
+const refusal = (type: string, value: unknown) =>
+  typeof value === "string" && value !== ""
+    ? {
+        code: "unknown-reference",
+        message: `${type} axis: unknown value axis ${JSON.stringify(value)}; use "left" or "right", or declare it in yAxes`,
+      }
+    : {
+        code: "invalid-option",
+        message: `${type} axis: unknown value ${typeof value === "string" ? JSON.stringify(value) : String(value)}; use "left" or "right"`,
+      };
 
 contractTest("mark.axis.unknown.options", () => {
   // Keep this exhaustive when another builder starts taking axis.
@@ -70,10 +79,9 @@ contractTest("mark.axis.unknown.options", () => {
       for (let attempt = 0; attempt < 2; attempt++)
         expect(() => hg.renderToSVG({ ...size, marks: [mark] }), type).toThrow(
           expect.objectContaining({
-            code: "invalid-option",
+            ...refusal(type, value),
             phase: "validate",
             path: "axis",
-            message: message(type, value),
           }),
         );
     }
@@ -87,23 +95,32 @@ contractTest("mark.axis.unknown.spec", () => {
       type,
     ).toThrow(
       expect.objectContaining({
-        code: "invalid-option",
+        ...refusal(type, "right2"),
         phase: "validate",
         path: "marks[0].axis",
-        message: message(type, "right2"),
       }),
     );
   }
 });
 
-it("Novi's line refuses right2 and keeps both existing axes", () => {
+it("Novi's line refuses right2 until yAxes declares it, and keeps both existing axes", () => {
   const months = hg.table({ month: ["Jan", "Feb"], rate: [1, 2] });
-  const mark = hg.line(months, { x: "month", y: "rate", axis: "right2" } as never);
-  expect(() => hg.renderToSVG({ ...size, marks: [mark] })).toThrow(message("line", "right2"));
-  for (const type of Object.keys(cases) as (keyof typeof cases)[])
+  const mark = hg.line(months, { x: "month", y: "rate", axis: "right2" });
+  expect(() => hg.renderToSVG({ ...size, marks: [mark] })).toThrow(
+    refusal("line", "right2").message,
+  );
+  const yAxes = [{ name: "right2", place: { side: "right" } }] as const;
+  for (const type of Object.keys(cases) as (keyof typeof cases)[]) {
     for (const axis of [undefined, "left", "right"])
       expect(
         () => hg.renderToSVG({ ...size, marks: [make(type, axis)] }),
         `${type} ${axis}`,
       ).not.toThrow();
+    // Marks that place values along y take a declared axis.
+    if (type !== "rug" && type !== "histogram")
+      expect(
+        () => hg.renderToSVG({ ...size, yAxes, marks: [make(type, "right2")] }),
+        `${type} right2`,
+      ).not.toThrow();
+  }
 });

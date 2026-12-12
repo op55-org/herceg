@@ -5,7 +5,12 @@
 import type { MarkRows } from "../data/row-view.ts";
 import type { Table } from "../data/table.ts";
 import { type Appearance, appearance, unordered } from "../guides/band-order.ts";
-import type { AxisOptions, ChartAxisOptions } from "../guides/options.ts";
+import type {
+  AxisOptions,
+  ChartAxisOptions,
+  NamedYAxisOptions,
+  PanelOptions,
+} from "../guides/options.ts";
 import type { Align } from "../layout/place.ts";
 import { centeredLines, fitText, type MeasureText, textHeight, textItem } from "../layout/text.ts";
 import type { Breaks } from "../lod/m4.ts";
@@ -28,6 +33,7 @@ import {
   usesY,
 } from "../marks/mark.ts";
 import { type BandPlaces, rowOf, type Series } from "../marks/series.ts";
+import { scaleOfAxis } from "../marks/value-axis.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { HeaderGuide, Panel, Rect } from "../scene/scene.ts";
 import { ChartError, type ChartErrorCode } from "../spec/errors.ts";
@@ -367,6 +373,7 @@ export type LayoutOptions = Pick<ChartSpec, "inspection" | "tooltip"> & {
   x?: (ChartAxisOptions & Pick<XAxisSpec, "seams">) | undefined;
   y?: ChartAxisOptions | undefined;
   yRight?: ChartAxisOptions | undefined;
+  yAxes?: readonly NamedYAxisOptions[] | undefined;
 };
 
 /** The chart options a layout checks, and those its layout marks are drawn with (a map's projection and street map). */
@@ -439,7 +446,7 @@ export interface VerticalPlacing {
    */
   readonly styles: ChartStyles;
   readonly ySides: readonly (
-    | { readonly axis: "y" | "yRight"; readonly labeled: readonly boolean[] }
+    | { readonly axis: string; readonly labeled: readonly boolean[] }
     | undefined
   )[];
   /**
@@ -807,7 +814,7 @@ export interface PanelLayout {
     path: string,
   ): number[];
   /** In subplots, the error for numbers sharing scale `scale` with another mark's categories (see `mixedPanels`). */
-  mixed?(numbers: Mark, categories: Mark, scale: ScaleName): Error;
+  mixed?(numbers: Mark, categories: Mark, scale: string): Error;
   splitter(): PanelSplitter;
   /**
    * Where `split`'s panels go and the room their headers take: a line of
@@ -922,27 +929,55 @@ export function annotations(
   return [...marks.flatMap((mark) => (alone.has(mark) ? [] : describe(mark))), ...named];
 }
 
-/** A panel's axes: x, and the left and right y. */
-export type PanelAxis = "x" | "y" | "yRight";
+/**
+ * A panel's axes by their scale's name: "x", and its value axes, "y",
+ * "yRight", and those of the chart's `yAxes`.
+ */
+export type PanelAxis = string;
 
 /**
- * The y axes a panel drawing `marks` has, as the model gives them: the
- * right one when a mark with `axis: "right"` places values along y, and the
- * left one unless every mark that does is on the right.
+ * Whether a panel drawing `marks` has the value axis of scale `scale`, as
+ * the model gives it: where a mark places values on it (its `axis`), and
+ * for y also where none places values on another.
  */
-export function yAxesOf(marks: readonly Mark[]): { left: boolean; right: boolean } {
-  let [left, right] = [false, false];
+export function hasValueAxis(marks: readonly Mark[], scale: string): boolean {
+  let other = false;
   for (const mark of marks) {
     if (!usesY(mark)) continue;
-    if (mark.spec.axis === "right") right = true;
-    else left = true;
+    if (scaleOfAxis(mark.spec.axis) === scale) return true;
+    other = true;
   }
-  return { left: left || !right, right };
+  return scale === "y" && !other;
 }
 
-/** Whether a mark is on the side of y axis `axis`: every mark is along x. */
+/** The chart's settings of axis `axis`: its x, y, or yRight, or the entry of its `yAxes` so named. */
+export function chartAxis(config: LayoutOptions, axis: PanelAxis): ChartAxisOptions | undefined {
+  return axis === "x" || axis === "y" || axis === "yRight"
+    ? config[axis]
+    : config.yAxes?.find(({ name }) => name === axis);
+}
+
+/**
+ * A subplot's own settings of axis `axis`: its x, y, or yRight, or those
+ * its `yAxes` give the value axis of `yAxes` so named (own keys only: a
+ * name may be "constructor").
+ */
+export function ownAxis(panel: PanelOptions | undefined, axis: PanelAxis): AxisOptions | undefined {
+  if (axis === "x" || axis === "y" || axis === "yRight") return panel?.[axis];
+  const named = panel?.yAxes;
+  return named && Object.hasOwn(named, axis) ? named[axis] : undefined;
+}
+
+/** Where messages say subplot settings at `at` set axis `axis`: "panels[0].y", or "panels[0].yAxes["rate"]". */
+export function axisAt(at: string, axis: PanelAxis): string {
+  return axis === "x" || axis === "y" || axis === "yRight"
+    ? `${at}.${axis}`
+    : `${at}.yAxes[${JSON.stringify(axis)}]`;
+}
+
+/** Whether a mark places its values along axis `axis`: every mark is along x, and on the value axis its `axis` names. */
 export function onAxis(mark: Mark, axis: PanelAxis): boolean {
-  return axis === "x" || (mark.spec.axis === "right") === (axis === "yRight");
+  return axis === "x" || scaleOfAxis(mark.spec.axis) === axis;
 }
 
 /** Groups of panels sharing a scale, with each group's axis: its settings and type. */
@@ -977,19 +1012,18 @@ export function groups(groupOf: number[], split: PanelSplit, axis: PanelAxis): P
   const drawn = drawnBy(split, groupOf, axis) as MarkSeries[][];
   const members: (string | number)[][] = drawn.map(() => []);
   const first = drawn.map(() => -1);
-  const right = axis === "yRight";
   groupOf.forEach((g, i) => {
     members[g]!.push(split.keys[i]!);
     if (first[g]! >= 0 || split.items?.[i]) return;
     // A y group's settings are its first panel's that has the axis.
     if (axis !== "x") {
       const drawn = split.panels[i]!.flatMap(({ mark }, m) => (drawsAt(split, i, m) ? mark : []));
-      if (!yAxesOf(drawn)[right ? "right" : "left"]) return;
+      if (!hasValueAxis(drawn, axis)) return;
     }
     first[g] = i;
   });
-  // Categories are on the left axis only.
-  const lists = right ? undefined : split.bands?.[axis];
+  // Categories are on x and the left axis only.
+  const lists = axis === "x" || axis === "y" ? split.bands?.[axis] : undefined;
   return {
     groupOf,
     first: first.map((at, g) => (at < 0 ? groupOf.indexOf(g) : at)),

@@ -10,6 +10,7 @@ import { clearDomain } from "../model/clearance.ts";
 import type { PointChannel, PointChannels, PointLooks } from "../model/features.ts";
 import type { LegendPart } from "../model/legend.ts";
 import { type Nearest, settle } from "../model/nearest.ts";
+import type { MarkAxis } from "../options/mark-axis.ts";
 import { POINT_NAMES } from "../options/names.ts";
 import { made, refuseUnknown } from "../options/refuse.ts";
 import {
@@ -162,8 +163,11 @@ export function pointSizeForm(spec: {
 export type PointOptions<S extends Schema> = PointStyle<S> & PointSize<S>;
 
 interface PointStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
-  /** The y axis the values are on: "left" (default) or "right", the chart's `yRight`. */
-  axis?: "left" | "right";
+  /**
+   * The y axis the values are on: "left" (default), "right" (the chart's
+   * `yRight`), or the name of one of the chart's `yAxes`.
+   */
+  axis?: MarkAxis;
   /** With the chart's `facet`, draw all rows in every panel instead of splitting them. */
   facet?: "repeat";
   /**
