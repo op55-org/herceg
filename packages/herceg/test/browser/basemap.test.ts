@@ -192,6 +192,16 @@ describe("a mounted chart with a basemap", () => {
       const link = box.querySelector("a")!;
       expect([link.href, link.target, link.rel]).toEqual([CREDIT, "_blank", "noopener noreferrer"]);
       // On a canvas: the cell under each shop is the one Web Mercator puts there.
+      // Every tile asked for has arrived first, or a slow one would read as
+      // the canvas asking again.
+      await expect
+        .poll(
+          () =>
+            new Set(requests("light/")).size >=
+            new Set(asked.map(({ url }) => new URL(url).pathname)).size,
+          { timeout: 5000 },
+        )
+        .toBe(true);
       const before = requests().length;
       chart.update({ renderer: "canvas" });
       chart.render();
