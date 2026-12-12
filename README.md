@@ -126,8 +126,8 @@ Bundle size of a line chart, minified and gzipped, from
 
 | Library | Line chart, gzip KiB |
 | --- | ---: |
-| Herceg | 79.8, plus 25.9 loaded after the first frame |
-| Herceg with React, Vue, or Svelte | 82.5 to 83.2, plus 25.9 |
+| Herceg | 86.3, plus 35.8 loaded after the first frame |
+| Herceg with React, Vue, or Svelte | 89.3 to 90.0, plus 35.8 |
 | Chart.js | 63.7 |
 | TanStack Charts | 44.4 |
 | uPlot | 22.5 |

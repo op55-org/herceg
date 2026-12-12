@@ -42,19 +42,19 @@ violin, and layout-mark performance has not been compared.
 
 | Area | Herceg | ECharts | TanStack Charts | Chart.js | Plotly |
 | --- | --- | --- | --- | --- | --- |
-| Initial render | Measured. 0.56 ms for 4 × 200 line points (uPlot 0.39), 1.9 ms for 10 × 5,000, 4.9 ms for 1M (uPlot 5.6), 29 ms for 10M (uPlot 42). Scatter 2.1 ms at 10k points, 15 ms at 1M with WebGL; heatmaps 1.3 ms at 100 × 100, 11 ms at 500 × 500. | Measured. Canvas; fast for small charts, ~135 ms for a 1M-point line with `minmax` sampling. Scatter and heatmap series render progressively: a 500x500 heatmap shows its first frame after ~63 ms and completes after ~9 s. | Measured. Fast small SVG charts; cost grows with rows because every row becomes a scene node (~0.72 s for 1M points on Canvas); its Canvas host draws nothing, axes included, for 200,000 or more scatter points and 500 × 500 heatmap cells, and reports no error, so the suite's screenshot check records those incorrect. | Measured. Fast for small and medium charts; min-max decimation makes 1M points cheap once the `{x, y}` objects exist. | Measured. Slowest small charts; SVG scatter is expensive at 10k points, WebGL traces handle large data. |
-| Incremental update | Measured. Tables append, drop, replace ranges, and reset in place; the chart redraws once on the next frame. Replacing 10 × 5,000 line points takes 1.1 ms (uPlot 0.9), 1M points 3.5 ms (uPlot 5.5), 10k scatter points 1.7 ms, 100 × 100 heatmap cells 0.6 ms. | Measured. `setOption` re-processes the series; no rolling-window append. | Measured. Updates rebuild the definition and scene. | Measured. Mutate arrays and `update('none')`; cheap. | Measured. `extendTraces` with `maxPoints` gives a documented rolling window, but each tick costs ~18–29 ms here (~270 ms in a million-point window). |
-| Streaming | Measured. 1.1 ms a tick for 15 series × 3,000 points (uPlot 0.8); 1.3 ms per 10,000-point tick into a million-point window (uPlot 5.3), as min/max indexes follow the rows. Keeps the display's rate in every paced scenario. Rolling windows through `maxRows`; ordered tables merge late rows into place (about 4 ms a tick in Node for ten series at 10 Hz in a 180,000-row window, one row in 150 late, lines and a stack redrawn with their gaps). | Measured. ~10 ms per tick for 15 series x 3,000 points; keeps up with 100 Hz ingestion for one chart but drops frames for a 10-chart dashboard at 10 Hz. | Measured. ~30 ms per tick; at 60–100 Hz ingestion only ~32–33 updates per second get through. | Measured. ~3.1 ms per tick; keeps up in every paced scenario. | Measured. ~18 ms per tick; ~51 updates per second at 100 Hz, ~6 Hz for the 10-chart dashboard. |
-| Memory | Measured (Chrome). Retained heap 0.32 MB for 1M points (uPlot 0.18) and 6.3 MB for the ten-chart dashboard (uPlot 3.4, whose paths live outside the heap). Counted in full, the renderer grows 6.5, 21, and 35 MB for 1M points, the dashboard, and 100 small charts (uPlot 6.0, 31, 38). | Measured (Chrome). ~240 MB retained heap for 1M points (internal storage plus per-point structures); the renderer grows ~265 MB on a first mount. Dashboard ~115 MB heap, renderer ~135 MB. | Measured (Chrome). ~600 MB retained heap for 1M points (row objects, Dates, scene nodes); the renderer grows ~660 MB on a first mount. Dashboard ~275 MB heap, renderer ~315 MB. | Measured (Chrome). ~49 MB retained heap for 1M points (one `{x, y}` object per point); the renderer grows ~59 MB on a first mount. Dashboard ~58 MB heap, renderer ~80 MB; 100 small charts ~72 MB of GPU canvas memory. | Measured (Chrome). ~110 MB retained heap for 1M points with WebGL; a first mount grows the renderer ~130 MB, with ~137 MB of GPU memory. A 1001 × 1001 surface keeps ~1.4 MB on repeated mounts but 343 MB of heap on the first. |
-| Bundle size (line chart, gzip) | Measured. 77.7 KiB for a line chart with tooltip, events, selections, and brushing, plus a 25.9 KiB interaction controller and the check of nested options loaded after the first frame. Each mark brings its own drawing code; WebGL, animation, crosshair labels, PDF, grids, and specs load or bundle only when used. | Measured. ~167 KiB tree-shaken, ~371 KiB full. | Measured. ~44 KiB including `d3-scale` for time. | Measured. ~64 KiB with time scale and date adapter. | Measured. ~391 KiB basic bundle, ~1.4 MiB full. |
+| Initial render | Measured. 0.89 ms for 4 × 200 line points (uPlot 0.41), 2.4 ms for 10 × 5,000 (uPlot 2.1), 4.2 ms for 1M (uPlot 5.6), 27 ms for 10M (uPlot 42). Scatter 2.1 ms at 10k points, 14 ms at 1M with WebGL; heatmaps 1.5 ms at 100 × 100, 11 ms at 500 × 500. | Measured. Canvas; fast for small charts, ~130 ms for a 1M-point line with `minmax` sampling. Scatter and heatmap series render progressively: a 500x500 heatmap shows its first frame after ~63 ms and completes after ~9 s. | Measured. Fast small SVG charts; cost grows with rows because every row becomes a scene node (~0.76 s for 1M points on Canvas); its Canvas host draws nothing, axes included, for 200,000 or more scatter points and 500 × 500 heatmap cells, and reports no error, so the suite's screenshot check records those incorrect. | Measured. Fast for small and medium charts; min-max decimation makes 1M points cheap once the `{x, y}` objects exist. | Measured. Slowest small charts; SVG scatter is expensive at 10k points, WebGL traces handle large data. |
+| Incremental update | Measured. Tables append, drop, replace ranges, and reset in place; the chart redraws once on the next frame. Replacing 10 × 5,000 line points takes 1.1 ms (uPlot 1.0), 1M points 3.3 ms (uPlot 4.8), 10k scatter points 1.6 ms, 100 × 100 heatmap cells 0.7 ms. | Measured. `setOption` re-processes the series; no rolling-window append. | Measured. Updates rebuild the definition and scene. | Measured. Mutate arrays and `update('none')`; cheap. | Measured. `extendTraces` with `maxPoints` gives a documented rolling window, but each tick costs ~18–28 ms here (~260 ms in a million-point window). |
+| Streaming | Measured. 1.1 ms a tick for 15 series × 3,000 points (uPlot 0.8); 1.3 ms per 10,000-point tick into a million-point window (uPlot 5.3), as min/max indexes follow the rows. Keeps the display's rate in every paced scenario. Rolling windows through `maxRows`; ordered tables merge late rows into place (about 4 ms a tick in Node for ten series at 10 Hz in a 180,000-row window, one row in 150 late, lines and a stack redrawn with their gaps). | Measured. ~10 ms per tick for 15 series x 3,000 points; nearly keeps up with 100 Hz ingestion for one chart (~96 updates a second) but drops frames for a 10-chart dashboard at 10 Hz. | Measured. ~30 ms per tick; at 60–100 Hz ingestion only ~32–33 updates per second get through. | Measured. ~3.0 ms per tick; keeps up in every paced scenario. | Measured. ~18 ms per tick; ~54 updates per second at 100 Hz, ~6 Hz for the 10-chart dashboard. |
+| Memory | Measured (Chrome). Retained heap 0.32 MB for 1M points (uPlot 0.18) and 6.2 MB for the ten-chart dashboard (uPlot 3.3, whose paths live outside the heap). Counted in full, the renderer grows 7.2, 21, and 35 MB for 1M points, the dashboard, and 100 small charts (uPlot 6.0, 31, 39). | Measured (Chrome). ~240 MB retained heap for 1M points (internal storage plus per-point structures); the renderer grows ~255 MB on a first mount. Dashboard ~115 MB heap, renderer ~135 MB. | Measured (Chrome). ~600 MB retained heap for 1M points (row objects, Dates, scene nodes); the renderer grows ~660 MB on a first mount. Dashboard ~275 MB heap, renderer ~320 MB. | Measured (Chrome). ~49 MB retained heap for 1M points (one `{x, y}` object per point); the renderer grows ~61 MB on a first mount. Dashboard ~58 MB heap, renderer ~82 MB; 100 small charts ~72 MB of GPU canvas memory. | Measured (Chrome). ~110 MB retained heap for 1M points with WebGL; a first mount grows the renderer ~130 MB, with ~137 MB of GPU memory. A 1001 × 1001 surface keeps ~1.4 MB on repeated mounts but 343 MB of heap on the first. |
+| Bundle size (line chart, gzip) | Measured. 86.3 KiB for a line chart with tooltip, events, selections, and brushing, plus 35.8 KiB loaded after the first frame: a 28.5 KiB interaction controller and the check of nested options. Each mark brings its own drawing code; WebGL, animation, crosshair labels, PDF, grids, and specs load or bundle only when used. | Measured. ~167 KiB tree-shaken, ~371 KiB full. | Measured. ~44 KiB including `d3-scale` for time. | Measured. ~64 KiB with time scale and date adapter. | Measured. ~391 KiB basic bundle, ~1.4 MiB full. |
 | Line | Line, step, and monotone curves; several y fields or a series field; gaps by missing values, distance, or calendar; log and time axes; lines along y; level of detail for large series; labels following series. Areas stacked, banded, or as streamgraphs. | Documented. Time axes, sampling, area fill, step lines. | Documented. `lineY`/`lineX`, gaps, curves. | Documented. Line, stepped, filled; decimation plugin. | Documented. `scatter`/`scattergl` lines, rich hover. |
 | Stacked areas and bars | Fields or a series field stacked by row, positive up and negative down; `fill`, `center`, and `wiggle` offsets with inside-out order; a series missing a row counts as zero or is interpolated; `support: "intersection"` stops the stack where any series has no data, and a series' `continuity` breaks break the stack. `where` on a stack picks its series from a table of more (a condition on the series field) or leaves rows out, which break the whole stack. Streaming restacks only what appended, dropped, and late rows touch. | Documented. `stack` groups series, with `stackStrategy` and `stackOrder`; series match by category, or by data index on time and value axes (so they must share x in order); a missing value is skipped rather than filled. | Documented. `areaY` stacks implicitly at repeated x by series (`z`), with `stack()` layouts for order, offset (diverging, normalize, center, wiggle), and reversal; a missing position and series pair counts as zero for the layout without a point of its own, so each area is drawn through its own rows. | Documented. `stacked: true` on the value scale stacks datasets matched by their index-scale value; filled lines (`fill: "stack"` or `"-1"`) run through each dataset's own points, so a dataset missing an x adds nothing there and its fill joins its neighbors (from its source, 4.5). | Documented. `stackgroup` on scatter traces with `stackgaps` "infer zero" (the default) or "interpolate" (constant beyond a trace's ends), `groupnorm` for fraction or percent stacks, and orientation; bars with `barmode: "stack"` or "relative". |
-| Scatter | Measured. Every point drawn; WebGL from 100,000 points: 1M points mount in 15 ms and zoom in 3.8 ms to the frame (Plotly 7.1). Size, color, opacity, and shape by field; jitter and beeswarms on category axes; hover through a spatial index. | Documented. `large` mode for big scatter. | Documented. `dot` mark; one scene node per point. | Documented. Scatter/bubble. | Documented. SVG and WebGL scatter. |
-| Heatmap | Measured. One image for large grids: 1.3 ms for 100 × 100, 11 ms for 500 × 500 (Plotly 26); in SVG and PDF, a rectangle per cell up to 4,096 cells. Cells on zoomable number and time axes, in bands, or between bin edges; calendars by week or month; rows sharing a cell reduced; colorbars. Appends, drops, and edits repaint only the cells they touch, and a canvas is sent only those pixels. | Documented. Heatmap series on a Cartesian grid of two category axes (its development build refuses others), on a matrix, on maps, or on a calendar coordinate system. | Documented. `cell` mark with a D3 color scale. | No built-in heatmap (third-party `chartjs-chart-matrix`). | Documented. Heatmap traces rendered as an image, at cell coordinates (`x` and `y`, or `x0` and `dx`) on zoomable number, date, or category axes, with `xgap` / `ygap`. |
-| Candlestick | Measured. Hollow rising and filled falling candles, or OHLC bars: 0.9 ms for 200 candles, 6.1 ms for 100,000, merged per pixel column without losing extremes. Volume is a subplot sharing x. | Measured. Built-in `candlestick` series: ~2.0 ms for 200 candles; its `large` mode draws high-low lines without bodies, ~49 ms for 100,000. | No built-in candlestick. | No built-in candlestick (third-party `chartjs-chart-financial`, not measured). | Measured. Built-in `candlestick` and `ohlc` traces, drawing every candle: ~3.5 ms for 200, ~670 ms for 100,000. |
+| Scatter | Measured. Every point drawn; WebGL from 100,000 points: 1M points mount in 14 ms and zoom in 3.4 ms to the frame (Plotly 7.5). Size, color, opacity, and shape by field; jitter and beeswarms on category axes; hover through a spatial index. | Documented. `large` mode for big scatter. | Documented. `dot` mark; one scene node per point. | Documented. Scatter/bubble. | Documented. SVG and WebGL scatter. |
+| Heatmap | Measured. One image for large grids: 1.5 ms for 100 × 100, 11 ms for 500 × 500 (Plotly 29); in SVG and PDF, a rectangle per cell up to 4,096 cells. Cells on zoomable number and time axes, in bands, or between bin edges; calendars by week or month; rows sharing a cell reduced; colorbars. Appends, drops, and edits repaint only the cells they touch, and a canvas is sent only those pixels. | Documented. Heatmap series on a Cartesian grid of two category axes (its development build refuses others), on a matrix, on maps, or on a calendar coordinate system. | Documented. `cell` mark with a D3 color scale. | No built-in heatmap (third-party `chartjs-chart-matrix`). | Documented. Heatmap traces rendered as an image, at cell coordinates (`x` and `y`, or `x0` and `dx`) on zoomable number, date, or category axes, with `xgap` / `ygap`. |
+| Candlestick | Measured. Hollow rising and filled falling candles, or OHLC bars: 0.9 ms for 200 candles, 5.7 ms for 100,000, merged per pixel column without losing extremes. Volume is a subplot sharing x. | Measured. Built-in `candlestick` series: ~1.9 ms for 200 candles; its `large` mode draws high-low lines without bodies, ~49 ms for 100,000. | No built-in candlestick. | No built-in candlestick (third-party `chartjs-chart-financial`, not measured). | Measured. Built-in `candlestick` and `ohlc` traces, drawing every candle: ~3.4 ms for 200, ~650 ms for 100,000. |
 | Financial charts | Time axes that leave out nights, weekends, and holidays in any time zone; crosshair labels on the axes; a range navigator over the whole x axis with keyboard sliders; price and volume subplots sharing x. No drawing tools. | Documented. Axis breaks (6.0) as explicit start and end spans, listed one by one (its candlestick examples use a category axis of trading days instead); `axisPointer` labels on the axes; OHLC through a custom series; a `dataZoom` slider with a series shadow, no documented keyboard operation. | No candlesticks, axis breaks, axis pointer labels, or range navigator documented. | Documented. The `timeseries` scale spreads data points equidistant, which closes gaps between them (not breaks of time); candlesticks and OHLC bars only through the third-party `chartjs-chart-financial`; no axis labels at the crosshair; no range navigator (`chartjs-plugin-zoom` zooms and pans without an overview). | Documented. `rangebreaks` by weekday or hour pattern, or by values; `candlestick` and `ohlc` traces; spike lines without axis labels; a `rangeslider` drawing the traces again, shown by default under candlesticks; no documented keyboard operation. |
 | Waterfall | Not measured. A `waterfall` mark: relative, absolute, and total steps (`measure`); one running total per facet panel, carried before a zoom cuts it; rising, falling, and total colors with a key; connectors; labels of the step, the total, or both; either orientation; tooltips and the keyboard read each step and the total after it. Refused on log axes, across time breaks, and with panel-specific rows order (balances follow chart band order); one row per position. | Documented. No waterfall series; the documented example stacks a transparent placeholder bar series under the visible steps, its totals computed by hand. | No built-in waterfall. | Documented. No waterfall chart; floating bars (`[start, end]` values) draw one from totals computed by hand. | Documented. A `waterfall` trace: `measure` relative, absolute, or total, connectors, increasing, decreasing, and totals colors, either orientation. |
-| Histogram | Measured. Round, calendar, or fixed bins; overlaid, stacked, filled, or dodged series; counts, percent, probability, or density; cumulative; per-panel counts in facets. 0.98 ms for 10,000 values and 11.6 ms for 1M (Plotly 3.8 and 65). | No built-in histogram (bin with a dataset transform or by hand). | No built-in histogram. | No built-in histogram. | Measured. `histogram` trace with automatic or fixed bins and many normalizations: ~3.8 ms for 10,000 values, ~65 ms for 1,000,000. |
+| Histogram | Measured. Round, calendar, or fixed bins; overlaid, stacked, filled, or dodged series; counts, percent, probability, or density; cumulative; per-panel counts in facets. 0.74 ms for 10,000 values and 9.2 ms for 1M (Plotly 3.4 and 66). | No built-in histogram (bin with a dataset transform or by hand). | No built-in histogram. | No built-in histogram. | Measured. `histogram` trace with automatic or fixed bins and many normalizations: ~3.4 ms for 10,000 values, ~66 ms for 1,000,000. |
 | Contours and 2D histograms | Measured in Node only. Contour lines, or disjoint bands with holes, over grids and matrices: ten thresholds of a smooth 1,000 × 1,000 grid in ~14 ms, kept so recoloring and zooming only project. 2D histograms count rows in bins. No contour labels or smoothing. | Not built in: no contour series (ECharts-GL's surface draws wireframes, not contour lines), and 2D histograms are heatmaps of counts binned by hand (ecStat's histogram transform is one-dimensional). | Not implemented. | Not implemented (no built-in heatmap; contours need a plugin or a custom chart). | Documented. `contour` (filled, lines, labels, smoothing), `histogram2d` with several aggregates and normalizations, and `histogram2dcontour`; Plotly Express `density_heatmap` and `density_contour`. Not measured here. |
 | Pie and donut | Slices summing a value or counting rows, largest first, labels with leader lines beside the pie, legend toggling, keyboard reading, and selected shares; in facets and subplots. No labels inside slices or rose layouts. Not benchmarked. | Documented. `pie` series with `radius` for donuts, `roseType`, label lines, selected offsets, start angle, and many label layouts. | Documented. `pie` in `@tanstack/charts/polar`, with radial arcs and bars. | Documented. `pie` and `doughnut` chart types; labels inside or outside need a plugin. | Documented. `pie` trace with `hole`, `textposition` inside or outside, pulled slices, and subplot domains for several pies. |
 | Box plot | Raw values or precomputed boxes, either orientation, grouped by series; Tukey, range, or IQR-multiple whiskers; notches; outliers shown or hidden; letter-value (boxen) plots. Not benchmarked. | Documented. `boxplot` series over precomputed summaries, or the `boxplot` dataset transform; outliers as a separate scatter series. | Documented. `boxX`, `boxY`, and `boxRows` with a summary transform (quartiles, Tukey whiskers, outliers). | No built-in box plot (`@sgratzl/chartjs-chart-boxplot` plugin). | Documented. `box` trace computing statistics from raw values, with notches, means, standard deviations, and points; `violin` traces. |
@@ -68,8 +68,8 @@ violin, and layout-mark performance has not been compared.
 | Geographic maps | Regions and points on Equal Earth, Natural Earth, Mercator, equirectangular, or conic equal-area projections, from GeoJSON, GeoPandas, or Shapely as packed geometry; zoom, pan, and lasso; a pan frame of 200 detailed regions ~0.6 ms (one-off). No base maps or globes. | Documented. `map` series and the `geo` component over GeoJSON or SVG registered with `registerMap`, colored through `visualMap`; `scatter`, `effectScatter`, `lines`, and `heatmap` series on geo coordinates; `roam` zoom and pan, region labels and emphasis, and a `projection` of `project`/`unproject` functions (or a d3-geo projection stream). No bundled base maps. | Documented. `geoShape` in the opt-in `@tanstack/charts/geo` entry draws GeoJSON (polygons, lines, and points sized by a value) through any d3-geo projection factory fitted to the plot, including globes, with sphere and graticule layers; boundaries are the application's own GeoJSON. | No built-in maps (the `chartjs-chart-geo` plugin adds choropleth and bubble map charts). | Documented. `choropleth` and `scattergeo` traces with built-in base maps (countries, US states) and `locationmode`, or GeoJSON with `locations` and `featureidkey`; many projections (including orthographic and Albers USA), `fitbounds`, zoom and pan; tile-based maps (`choroplethmap`, `scattermap`) as well. |
 | 3D charts | Measured. Points, lines, and height-field surfaces with orthographic or perspective cameras; WebGL from 20,000 points or 10,000 cells, CPU and vector export below. Turning a million-cell surface takes ~0.4 ms of JavaScript at 60 fps (Plotly ~61 ms, 15 fps). No meshes. | Documented. ECharts-GL, a separate package: 3D scatter, bars, lines, surfaces (also parametric), polygons, maps, and globes in WebGL with realistic shading, in several `grid3D` viewports; no vector export of 3D. Not measured. | Not implemented. | Not implemented (no 3D chart types). | Documented. WebGL scenes with a camera per subplot: `scatter3d`, `surface`, `mesh3d`, `cone`, `streamtube`, `isosurface`, `volume`; static export rasterizes them. Measured: as fast as Herceg's GPU path at 100,000 cells turned every frame, slower at a million. |
 | Data preparation | Derived tables in specs, TypeScript, and Python: filter, calculate, bin, aggregate, rolling windows, and sort, computed in the browser and kept current as sources stream (~15 ms to filter 1M rows, ~10 µs to follow a 100-row append). Row views (which every series mark draws, from TypeScript, specs, and Python), groups, and pivots. No joins. | Documented. `dataset.transform` with filter, sort, and registered external transforms (ecStat for regression and clustering). | Data is prepared by the application. | Data is prepared by the application. | Documented. Plotly.js `transforms` (filter, groupby, aggregate, sort) are deprecated; Plotly Express prepares data in pandas. |
-| Data grid | Measured. A virtualized grid over typed columns: 100k × 20 mounts in ~9 ms (TanStack ~86, AG Grid ~75 with row objects), sorts in ~18 ms (~80–89), keeps ~2.7 MB of heap (~55, ~28). Grouped rows, pivots, headings over columns, a totals row that follows appends and rolling windows (100k rows: a 10 Hz append's tick to its frame ~11 ms, AG Grid's ~25 with totals kept by adapter code), pinned columns, remote data, selection events with their cause (pointer, keyboard, API, or another writer of the channel) apart from row and cell click events naming rows by identity; every format form and field displays in the grid; conditional formatting through the encodings charts use (thresholds, gradients, labels' colors, conditions, rank tests; cells, rows, group rows, pivot cells); links, bars, chips, and symbols in cells, sparklines of another table's rows by key (a 1,000-row grid over a million series rows mounts in ~18–19 ms, TanStack Table's ~7.5–8.4; ten appends a second show in ~20–21 ms, its ~17–18; the index 4 bytes a series row), and custom renderers with control and composite keyboard modes; React, Vue, and Svelte components as cells (`@herceg/react/grid`, `@herceg/vue/grid`, `@herceg/svelte/grid`), mounting 3.1–54 times faster than TanStack Table's React cells, vertical scroll steps as fast at 100k rows (6.3–7.9 ms against 7.4, within the spreads) and ~1.8–3.3 ms slower at 1M, diagonal ones as fast; CSV and TSV export of what the grid shows (a million rows of 20 columns in ~3.7 s, in tasks of at most ~9 ms; AG Grid Community's CSV export ~5.4 s in one task) and copy of selected rows. ~68 KiB gzip. | Documented. No data grid; the toolbox's `dataView` shows (and lets users edit) the chart's data as text. | No data grid; TanStack Table and TanStack Virtual are separate libraries, compared in [Grids](#grids). | No data grid. | Documented. `table` trace with cell values, formats, fills, and column order; no sorting or selection documented. |
-| Interaction | Measured (Chrome). Hover 0.6–2.5 ms with moves 70 ms apart on a partly busy machine (uPlot 1.2–1.4), 2.3 ms in a sweep of moves every 8 ms (uPlot 1.7); zoom steps 0.7 ms over 1M line points and 1.4 ms over 10M; 3.8 ms over 1M WebGL points. Pan, zoom, brushes (moved, resized, and cleared, previewed while dragged) and lassos, click selection of items or series with selected and unselected looks, legends that select or hide, tooltips pinned by a click with links and buttons inside, tooltip rows written from styled parts of each point's row (`tooltip.content`, in specs and Python too), a range item's tooltip headed by its own parts (`tooltip.heading`) or rows without a heading, a reading's total of each series mark's points (`tooltip.total`), a tree node's levels as one part (`{ path: true }`), the pointer cursor wherever the chart's click acts or over the items a click listener declares (`interaction.clickable`), rules dragged to a new value (previewed, then kept or refused by the application), gesture bindings, view limits, keyboard navigation and range selection; selection, view, visibility, and drill root as state options with conditional writes. Hover, click, and context-menu events carry the pointer's axis values and the item (a tree's node with its path), axis label, legend entry, or plot under it, picked as drawn; `hover` reports every move, read before the frame draws, so what its listeners change draws with the move (the nearest stroke or point within reach, inside overlapping strokes the one whose centre line is nearest, down to the first fill under the pointer); a clicked item also says what it stands for: what it groups by (a bin, a cell, a slice, a bar's position and series), its rows' condition, that condition on the table its data was derived from, and its rows by identity. Inspection reads each series by a policy (`snap`, `within`). Hover latency with picking not yet measured against the others. | Measured: hover ~2.0–5.0 ms; zoom ~6.0 ms over 1M line points, ~51 ms over 10M. Documented: `dataZoom`, a brush component (rectangles, polygons, ranges) linking series of one chart, and an event API. | Measured: hover ~3.2–88 ms (over 10 x 5,000 points its readout fails the check); zoom ~59 ms over 1M line points; the tab crashes at 10M. Documented: controls bound to application state (`keyedSelection`, `brushX`, `zoomX`, cursors); linking charts is the application's. | Measured: hover ~0.7–6.8 ms; zoom steps ~1.5 ms over a 1M-point line, ~5.3 ms over 10M points. Documented. `onClick`/`onHover` callbacks; zoom, pan, and drag-to-zoom through `chartjs-plugin-zoom`; no selection of data. | Measured: hover ~5–9 ms, ~435 ms over 1M points; zoom ~0.8–0.9 ms to the frame over 1M and 10M points, its WebGL drawing done ~3.2 and ~14 ms after each step. Documented: box and lasso selection and events; linking is the application's. |
+| Data grid | Measured. A virtualized grid over typed columns: 100k × 20 mounts in ~9 ms (TanStack ~86, AG Grid ~75 with row objects), sorts in ~18 ms (~80–89), keeps ~2.7 MB of heap (~55, ~28). Grouped rows, pivots, headings over columns, a totals row that follows appends and rolling windows (100k rows: a 10 Hz append's tick to its frame ~11 ms, AG Grid's ~25 with totals kept by adapter code), pinned columns, remote data, selection events with their cause (pointer, keyboard, API, or another writer of the channel) apart from row and cell click events naming rows by identity; every format form and field displays in the grid; conditional formatting through the encodings charts use (thresholds, gradients, labels' colors, conditions, rank tests; cells, rows, group rows, pivot cells); links, bars, chips, and symbols in cells, sparklines of another table's rows by key (a 1,000-row grid over a million series rows mounts in ~18–19 ms, TanStack Table's ~7.5–8.4; ten appends a second show in ~20–21 ms, its ~17–18; the index 4 bytes a series row), and custom renderers with control and composite keyboard modes; React, Vue, and Svelte components as cells (`@herceg/react/grid`, `@herceg/vue/grid`, `@herceg/svelte/grid`), mounting 3.1–54 times faster than TanStack Table's React cells, vertical scroll steps as fast at 100k rows (6.3–7.9 ms against 7.4, within the spreads) and ~1.8–3.3 ms slower at 1M, diagonal ones as fast; CSV and TSV export of what the grid shows (a million rows of 20 columns in ~3.7 s, in tasks of at most ~9 ms; AG Grid Community's CSV export ~5.4 s in one task) and copy of selected rows. ~71 KiB gzip. | Documented. No data grid; the toolbox's `dataView` shows (and lets users edit) the chart's data as text. | No data grid; TanStack Table and TanStack Virtual are separate libraries, compared in [Grids](#grids). | No data grid. | Documented. `table` trace with cell values, formats, fills, and column order; no sorting or selection documented. |
+| Interaction | Measured (Chrome). Hover 1.8–2.7 ms with moves 70 ms apart on a partly busy machine (uPlot 1.5–2.2), 2.5 ms in a sweep of moves every 8 ms (uPlot 1.8); zoom steps 0.8 ms over 1M line points and 1.5 ms over 10M; 3.4 ms over 1M WebGL points. Pan, zoom, brushes (moved, resized, and cleared, previewed while dragged) and lassos, click selection of items or series with selected and unselected looks, legends that select or hide, tooltips pinned by a click with links and buttons inside, tooltip rows written from styled parts of each point's row (`tooltip.content`, in specs and Python too), a range item's tooltip headed by its own parts (`tooltip.heading`) or rows without a heading, a reading's total of each series mark's points (`tooltip.total`), a tree node's levels as one part (`{ path: true }`), the pointer cursor wherever the chart's click acts or over the items a click listener declares (`interaction.clickable`), rules dragged to a new value (previewed, then kept or refused by the application), gesture bindings, view limits, keyboard navigation and range selection; selection, view, visibility, and drill root as state options with conditional writes. Hover, click, and context-menu events carry the pointer's axis values and the item (a tree's node with its path), axis label, legend entry, or plot under it, picked as drawn; `hover` reports every move, read before the frame draws, so what its listeners change draws with the move (the nearest stroke or point within reach, inside overlapping strokes the one whose centre line is nearest, down to the first fill under the pointer); a clicked item also says what it stands for: what it groups by (a bin, a cell, a slice, a bar's position and series), its rows' condition, that condition on the table its data was derived from, and its rows by identity. Inspection reads each series by a policy (`snap`, `within`). Hover latency with picking not yet measured against the others. | Measured: hover ~2.0–5.0 ms; zoom ~6.0 ms over 1M line points, ~51 ms over 10M. Documented: `dataZoom`, a brush component (rectangles, polygons, ranges) linking series of one chart, and an event API. | Measured: hover ~3.2–88 ms (over 10 x 5,000 points its readout fails the check); zoom ~59 ms over 1M line points; the tab crashes at 10M. Documented: controls bound to application state (`keyedSelection`, `brushX`, `zoomX`, cursors); linking charts is the application's. | Measured: hover ~0.7–6.8 ms; zoom steps ~1.5 ms over a 1M-point line, ~5.3 ms over 10M points. Documented. `onClick`/`onHover` callbacks; zoom, pan, and drag-to-zoom through `chartjs-plugin-zoom`; no selection of data. | Measured: hover ~5–9 ms, ~435 ms over 1M points; zoom ~0.8–0.9 ms to the frame over 1M and 10M points, its WebGL drawing done ~3.2 and ~14 ms after each step. Documented: box and lasso selection and events; linking is the application's. |
 | Embedding in scrolling pages | The vertical wheel scrolls the page; Ctrl/⌘ with the wheel and pinches zoom. Gesture bindings change any of it, alike in every chart family, with `touch-action` following. View limits and `edge` events load history as the reader pans. A hover while the controller loads shows in ~20 ms. | Documented. `dataZoom` of type inside zooms on the wheel by default (`zoomOnMouseWheel`: `true`, `false`, `"shift"`, `"ctrl"`, or `"alt"`), with `moveOnMouseWheel`, `moveOnMouseMove`, and `preventDefaultMouseMove`; spans limited by `minSpan`/`maxSpan` and `minValueSpan`/`maxValueSpan`; `datazoom` events, no edge event. | Documented. `zoomX` takes the wheel only once the plot has the focus by default; `wheelActivation: "modifier"` takes Ctrl or ⌘ with the wheel at once, `"always"` every wheel; an `extent` clamps the domain, and changes are proposals the application applies. | Documented. Through `chartjs-plugin-zoom`: wheel zoom optionally behind a modifier key (`wheel.modifierKey`), pan behind one, and `limits` per scale (`min`, `max`, `minRange`); `onZoom`/`onPan` callbacks, no edge event. | Documented. `scrollZoom` is off for 2D axes by default (on for 3D, geo, and maps); `fixedrange` freezes an axis, `minallowed`/`maxallowed` bound ranges; `plotly_relayout` events, no edge event. |
 | Synced charts | `sync` shares cursor, view, and selection by group and channel; values travel as data (categories by name); snapping for charts at other frequencies; `showCursor` from application code; across separate copies of the engine and sandboxed notebook frames. | Documented. `echarts.connect(group)` links charts' tooltips and axis pointers, data zoom, and legend selections, matched by series and data index. | Documented. A shared `createChartCursor` controller syncs focus cursors by value (`match: "x"` or `"y"`); views and selections are linked through application state. | Documented. None built in; plugins or application code. | Documented. None built in: applications forward `plotly_hover` and `plotly_relayout` events (`Fx.hover`, `relayout`); Dash callbacks in Python. |
 | Animation | Opt-in: axes move to views asked for; with `values`, bars (changing places by key or category, entering past the axis' end), labels (counting), slices, sunbursts (drills too), points (by row or key), lines, areas, lists, cells, and custom marks (their `draw` again over their declared fields' values between) move with their axes, and a change arriving meanwhile moves on from the frame drawn. Three easings, d3's cubic-out (default), linear, and cubic-in-out; no springs or per-mark timing. Streams, large scenes, slow frames, and reduced motion show changes at once. ~0.6–2.8 ms of JavaScript a frame (100 to 2,000 bars). | Documented. On by default: entrances, update transitions (500 ms), and `universalTransition` morphing; series over 2,000 items do not animate. Checked: when values grow the y axis, new ticks show at once while shared labels slide. | Not verified here. | Documented. On by default (1,000 ms): updates animate per property, with modes for show, hide, and resize. Checked: when values grow the y axis, it takes its new ticks at once while bars move over the second, so a bar part way does not read on the axis. | Documented. Off by default: `Plotly.animate` with frames and a `transition` (duration, easing) for data and layout, and `layout.transition` for `Plotly.react` updates. |
@@ -78,12 +78,12 @@ violin, and layout-mark performance has not been compared.
 | Axes, legends, and colorbars | Ticks by count, calendar step, values, or function, automatic ones at the finest interval their labels fit (each digit judged as its widest, so a streamed axis keeps its interval) and none finer than a step or calendar unit asked for (`finest`: whole numbers, weeks, months, quarters), weeks starting on any weekday (`weekStart`); category axes in a listed order (`domain`) or the rows' (`order: "rows"`, ranking bars over a view sorted by value); Intl, d3-like, and strftime formats, durations ("1m 6s"), SI and binary prefixes, and text around numbers; calendar labels on time axes whose first label says its year and day ("Feb 2024 · Mar · Apr", as Plotly's date axes do, and quarters, where asked for, as "Q1 2025 · Q2"); tick layers, label rows, rotation, and overlap rules; end labels at the chart's edge widen the margin or are left out (`ends: "hide"`); log axes tick and label as d3's (every digit of short spans, labels on the leading digits that fit the count); axes on any side; legends in columns or rows with custom entries, listing or leaving out any key by its mark and channel (`include`, `exclude`: a map's size key alone), with opt-in `maxShare` to omit a legend beside the whole chart and its track when it exceeds a share of the remaining chart span (series visibility and external controls are retained); colorbars, of linear and log color ramps (`colorType: "log"`). Field displays (`fields`) name fields and write their values once for axes, legends, series' names, tooltips, labels, gauges, layout marks' names and amounts, grid columns and pivots, and the text alternative, and color values by thresholds and mapping colors (marks colored by the field without a scale, gauges' bands, tooltip swatches, a legend key of the steps, rules and bands at the steps), much as ECharts' piecewise `visualMap` and Plotly's gauge `steps` do for one chart, and link each value to a URL made of its row's values, drawn in pinned tooltips and grid cells; grid cells draw the colors through their looks (`encode: { fill: { field } }`), and bar cells take a field's bounds. Chart titles wrap to the chart's width in at most `maxLines` lines. Value axes beyond y and yRight (`yAxes`) stack outward on either side, each its own scale, titled and colored by its one series; a chart too narrow for them gives them up from the last declared and says so in its description, caption, and reports; tooltips, the keyboard, zoom, pan, brushes, sync, value transitions, and dragged rules read and move each in its own units, and the React, Vue, Svelte, and Python surfaces carry their views and brushes by name. Horizontal bars have one value axis, and x one axis per side. | Documented. Several axes per side with `offset`; ticks, minor ticks, `minInterval` (1 for whole numbers, milliseconds on time axes), label formatters and rotation, `hideOverlap`; times in local time or UTC only. Several legends, scrolling legends, custom icons; continuous `visualMap` (with filtering handles) and piecewise color guides. | Documented. A registry of named scales; several axes per side stack outward. `axis.ticks` (count, spacing, values, a format function), tick label rotation and collision thinning. One `colorLegend` per chart from the color scale: swatches, a sampled ramp, or bins; hidden from the accessibility tree; `interactiveColorLegend` toggles series. | Documented. Scales by id with `position`; `ticks.stepSize`, `ticks.precision` (0 for whole numbers), `maxTicksLimit`, `callback` labels, `autoSkip`, rotation limits, time `unit`, `minUnit`, and `displayFormats` through a date adapter, major ticks. One legend plugin per chart (`generateLabels`, `filter`, `position`); no colorbar without a plugin. | Documented. `dtick`, `tickvals`, d3 `tickformat` with format stops by zoom, minor ticks, angles; overlaying and free-floating axes. Several legends; a colorbar per trace or a shared `coloraxis` across subplots. |
 | Themes | Light, dark, and high-contrast themes on surfaces of their own, and `auto`; 10 color tokens and role styles for 14 roles, which axes, legends, and subplots restyle; CSS variables with static fallbacks. | Documented. 36 bundled themes (`echarts/theme`), registered JSON themes, and an online theme builder; `setTheme` switches at runtime. Colors are canvas color strings, so the app reads CSS variables itself. | Documented. Styled through `--ts-chart-*` CSS custom properties, resolved for canvas painting; follows `prefers-color-scheme` and forced colors and re-renders when the theme changes. | Documented. Global and per-chart defaults (`Chart.defaults.color`, `borderColor`, `font`); no built-in dark or high-contrast theme; the app reads CSS variables and updates charts. | Documented. Python ships named templates (`plotly_white`, `plotly_dark`, `ggplot2`, `seaborn`, `simple_white`, ...); plotly.js takes a template object in `layout.template`. No CSS variables. |
 | TypeScript | Field options are typed from the table schema: a category field passed as a numeric encoding is a compile error. Compile-time tests guard this. | Documented. Large option types; tree-shaken `ComposeOption` types. | Documented. Fields and callbacks inferred from row types. | Documented. Typed configuration generics. | Community `@types/plotly.js`, not first-party. |
-| React | Measured. First-party `@herceg/react`: marks typed against the table; no element per data point; data updates bypass React. State props (selection, viewport, visibility, drill root) that reports written back cannot loop. Mounting and streaming are within noise (mount medians up to ~0.5 ms apart through 1M points, ~2.5 ms at 10M); hover, which never renders React, differs either way with the CPU's idle state; ~2.8 KiB gzip over a line chart. | Community wrappers (for example `echarts-for-react`). | First-party adapters for React and other frameworks. | Community `react-chartjs-2`. | `react-plotly.js`. |
-| Vue and Svelte | First-party `@herceg/vue` and `@herceg/svelte`, typed in templates by vue-tsc and svelte-check; no component per data point; data updates bypass the framework; state through `v-model:*` and `bind:*`. ~3.1 and ~3.5 KiB gzip over a line chart; runtime cost not measured. | Community `vue-echarts`; Svelte wrappers not verified here. | First-party Vue and Svelte adapters (`@tanstack/charts/vue`, `@tanstack/charts/svelte`). | Community `vue-chartjs`; Svelte wrappers not verified here. | No first-party Vue or Svelte component. |
+| React | Measured. First-party `@herceg/react`: marks typed against the table; no element per data point; data updates bypass React. State props (selection, viewport, visibility, drill root) that reports written back cannot loop. Mounting and streaming are within noise (mount medians up to ~0.5 ms apart through 1M points, ~2.5 ms at 10M); hover, which never renders React, differs either way with the CPU's idle state; ~2.9 KiB gzip over a line chart. | Community wrappers (for example `echarts-for-react`). | First-party adapters for React and other frameworks. | Community `react-chartjs-2`. | `react-plotly.js`. |
+| Vue and Svelte | First-party `@herceg/vue` and `@herceg/svelte`, typed in templates by vue-tsc and svelte-check; no component per data point; data updates bypass the framework; state through `v-model:*` and `bind:*`. ~3.4 and ~3.6 KiB gzip over a line chart; runtime cost not measured. | Community `vue-echarts`; Svelte wrappers not verified here. | First-party Vue and Svelte adapters (`@tanstack/charts/vue`, `@tanstack/charts/svelte`). | Community `vue-chartjs`; Svelte wrappers not verified here. | No first-party Vue or Svelte component. |
 | Python | First-party: one-call helpers and a chainable `hg.Chart` for pandas, Polars, PyArrow, and NumPy; columns travel as binary buffers. Notebooks, HTML, SVG, PNG, JPEG, WebP, PDF, live widgets, Streamlit (returning selections, clicks, and rows), and web pages. | Community `pyecharts`; community `streamlit-echarts` for Streamlit. | None. | None. | First-class Plotly Python and Plotly Express; Streamlit's built-in `st.plotly_chart` returns point, box, and lasso selections. |
 | Statistical charts | `herceg.express`: Seaborn-named functions computing statistics in NumPy (bootstrap intervals matching Seaborn's for a seed; polynomial, logistic, robust, and lowess fits; densities; letter values; clustering) and drawing interactive charts; `hx.recompute` reuses unchanged groups' work. | Documented. The `ecStat` extension (regression, histogram, clustering) and dataset transforms; no Seaborn-like API. | None. | None (community plugins for box plots and others). | Documented. Plotly Express: `histogram` with marginals, `ecdf`, `box`, `violin`, `strip`, `density_heatmap` and `density_contour`, OLS and lowess `trendline`s (statsmodels), and `scatter_matrix`; figure factory dendrograms. No bootstrap intervals or clustermap. |
 | Notebooks | Static output works offline in an isolated frame. Live widgets (anywidget) take appends, replacements, and option changes as binary messages and report brushes, views, hovers, clicks, row selections, drills, and node moves to Python callbacks. | Community `pyecharts` renders notebook HTML; no first-party widget. | None. | None. | Documented. `fig.show()` in notebooks and `go.FigureWidget` (anywidget-based since Plotly.py 6), which updates traces from Python and calls Python on click, hover, and selection. |
-| Web pages | `herceg.web`: pages load the engine once (203 KiB gzip in two files with the series and annotation marks, other marks by family as charts need them; cached immutably) and each chart is a fragment, or a route returning a binary payload; strict CSP; DOM events to the page; a Flask helper. Ten 200-point fragments are 49 KB of HTML (`to_html`: 17 MB). | Documented. A JavaScript library: a page loads it once and calls `echarts.init(element).setOption(options)` per chart in its own script; `renderToSVGString` renders on a server. Community `pyecharts` writes chart HTML, also for Flask and Django templates, loading ECharts from a CDN; no binary data path or DOM events beyond its JavaScript API. | A JavaScript library for an application's own pages; no server-side format or Python helper. | A JavaScript library: a page loads it once and creates each chart in script; no server-side format or Python helper. | Documented. `to_html(include_plotlyjs="cdn", full_html=False)` writes a `<div>` and an inline script per chart, data inline (a strict CSP needs a nonce added by hand); events in page scripts. Dash is a framework of its own with Python callbacks. |
+| Web pages | `herceg.web`: pages load the engine once (216 KiB gzip in two files with the series and annotation marks, other marks by family as charts need them; cached immutably) and each chart is a fragment, or a route returning a binary payload; strict CSP; DOM events to the page; a Flask helper. Ten 200-point fragments are 49 KB of HTML (`to_html`: 17 MB). | Documented. A JavaScript library: a page loads it once and calls `echarts.init(element).setOption(options)` per chart in its own script; `renderToSVGString` renders on a server. Community `pyecharts` writes chart HTML, also for Flask and Django templates, loading ECharts from a CDN; no binary data path or DOM events beyond its JavaScript API. | A JavaScript library for an application's own pages; no server-side format or Python helper. | A JavaScript library: a page loads it once and creates each chart in script; no server-side format or Python helper. | Documented. `to_html(include_plotlyjs="cdn", full_html=False)` writes a `<div>` and an inline script per chart, data inline (a strict CSP needs a nonce added by hand); events in page scripts. Dash is a framework of its own with Python callbacks. |
 | Accessibility | Focusable figure with a generated summary of what was drawn, ending with the rows left out and why (also an optional visible caption and `getOmissions()`), arrow-key navigation through every series in screen order announced in a live region (`i` reads every series at the cursor), selections announced alike for clicks and keys, legend buttons, keyboard range selection, SVG `desc`, tagged PDF. axe-core audits and accessibility trees checked in Chrome, Firefox, and WebKit; not yet tried with screen readers. | Documented. `aria` option generates descriptions; decal patterns. | Documented. Required accessible name, keyboard focus navigation. | Canvas only; the application supplies fallback content. | Limited; no keyboard navigation of data. |
 | Export | A mounted chart as shown, or options without a DOM: SVG and PDF anywhere; PNG, JPEG, and WebP at a size and dpi in browsers and Python; supplied fonts for identical layout and Unicode PDF; multi-page PDF reports; each export can return what its charts left out. SVG titles carry live tooltip text for bars, points, line and area observations, heatmap cells, pie sectors, funnel stages, statistical and layout marks, and map points and regions, up to 5,000 targets. Map items are listed with click keys, rows, and projected boxes cut to the plot. No raster images in Node. | Documented. PNG/SVG from the browser, server-side SVG strings; no built-in PDF. | Documented. Static SVG, SSR, browser raster export. | PNG via `toBase64Image`; no built-in PDF. | Documented. PNG/SVG/JPEG/WebP; Kaleido for Python, which also writes PDF. |
 | Server rendering | `renderToSnapshot` writes a chart's SVG without a DOM, deterministically; `hydrateChart` and the adapters adopt it without drawing again; Python `to_snapshot`. Tested with React, Vue, and Svelte hydration, without mismatch warnings. Not benchmarked. | Documented. `ssr: true` with `renderToSVGString()` writes SVG on a server; in the browser a 1.3 KiB gzip client (`echarts/ssr/client`) reports `click`, `mouseover`, and `mouseout` on it with series and data indexes; tooltips and zoom need the chart created again in the browser, which draws anew. | Documented. Its framework adapters render the accessible SVG on the server at `initialWidth` and adopt and reconcile it on mount, with ids kept stable through hydration (`useId`); Canvas marks emit shells that paint after mount. | None: Canvas in the browser only. | None: plotly.js needs a DOM; servers write static images (Kaleido) or HTML that renders in the browser. |
@@ -92,11 +92,11 @@ violin, and layout-mark performance has not been compared.
 ## Environment
 
 <!-- results:environment -->
-- Date: 2026-12-10, commit 7ecbea3c
+- Date: 2026-12-12, commit 3616e131
 - Machine: Apple M6, 12 cores, 32 GB, Darwin 27.0.0
-- Browser: Chrome 158.0.8127.108 through Playwright 1.63.0 (installed Google Chrome), GPU ANGLE (Apple, ANGLE Metal Renderer: Apple M6, Unspecified Version), headed, idle frames every 17.1 ms
+- Browser: Chrome 158.0.8127.108 through Playwright 1.63.0 (installed Google Chrome), GPU ANGLE (Apple, ANGLE Metal Renderer: Apple M6, Unspecified Version), headed, idle frames every 17.7 ms
 - Viewport 1280x1400, device pixel ratio 2
-- Libraries: herceg 0.1.0 (7ecbea3c), echarts 6.1.0, chartjs 4.5.1, plotly 4.1.2, tanstack 1.0.0, uplot 1.6.32
+- Libraries: herceg 0.1.0 (3616e131), echarts 6.1.0, chartjs 4.5.1, plotly 4.1.2, tanstack 1.0.0, uplot 1.6.32
 - Renderers (normal / large config): herceg: auto (svg below 4,000 drawn points, canvas above; 3D charts on WebGL from 20,000 points or 10,000 surface cells) / auto; echarts: canvas / canvas (sampling: minmax, large: true); chartjs: canvas / canvas (parsing: false, min-max decimation); plotly: svg / webgl (scattergl); tanstack: svg / canvas (mountCanvasChart); uplot: canvas / canvas
 <!-- /results:environment -->
 
@@ -130,7 +130,10 @@ framework's runtime out, as an application already ships it.
   mark adds, and `herceg-react-line-hydrated` what hydrating a server
   snapshot adds to the React line chart.
   `herceg-lineage` is a bar of row groups following a selection of their
-  source's rows. `herceg-grid`, `herceg-grid-pivot`, and
+  source's rows. `herceg-geo` puts points on a map, and
+  `herceg-geo-tiles` puts them over a street map, whose tile code is an
+  optional chunk, loaded when a map has tiles. `herceg-grid`,
+  `herceg-grid-pivot`, and
   `herceg-grid-remote` mount grids, also through each adapter
   (`herceg-react-grid` and the others), `herceg-grid-remote-pivot` a
   remote pivot, and `herceg-grid-memory` a remote grid over
@@ -143,7 +146,7 @@ framework's runtime out, as an application already ships it.
   `herceg-pdf-document` (a two-chart A4 report), `herceg-spec-pdf` (one
   buffered spec), and `herceg-image` export; `herceg-web` is the page
   script `herceg.web` serves, split into chunks as the other entries are
-  (Python's build serves it in two files, 203 KiB gzip), and `herceg-web-heatmap`,
+  (Python's build serves it in two files, 216 KiB gzip), and `herceg-web-heatmap`,
   `herceg-web-segment`, and `herceg-web-dashboard` add the mark families
   those pages load. None has a counterpart among the other
   libraries' entries.
@@ -158,18 +161,20 @@ framework's runtime out, as an application already ships it.
   `getOmissions()`. Each mark brings its own drawing code, and facets,
   breaks, row selections, and hydration come only with the functions that
   make them.
-- **What the controller carries.** Of the controller's 25.9 KiB, pinned
-  tooltips and dragged rules take about 4.5 KiB, keyboard stops and
-  announcements in screen order about 3.3 KiB, picking and
-  inspection about 2.8 KiB, and selecting by pointer and keys about
-  1.3 KiB; the rest is tooltips, the pointer, the wheel, and keys.
+- **What loads after the first frame.** Of the interaction controller's
+  28.5 KiB, pinned tooltips and dragged rules take about 4.5 KiB,
+  keyboard stops and announcements in screen order about 3.3 KiB, picking
+  and inspection about 2.8 KiB, selecting by pointer and keys about
+  1.3 KiB, and clickable items about 1.1 KiB; the rest is tooltips, the
+  pointer, the wheel, and keys. The check of options, 7.3 KiB, is mostly
+  the list of the options each function takes (about 6.2 KiB).
 - **A first hover while the controller loads**, a trusted move as
-  `createChart` returns, shows its tooltip ~20 ms after the move (~21 ms
+  `createChart` returns, shows its tooltip ~20 ms after the move (~3 ms
   with the chunks cached), and ~106 ms with 100 ms of network latency,
   one round trip for the controller's chunk. Without that latency, a move
-  asked for 10 ms after mounting reaches the page ~18–20 ms after it (the
+  asked for 10 ms after mounting reaches the page ~19–24 ms after it (the
   runner's dispatch included), when the controller has loaded, and moves
-  asked for 10 to 100 ms after show their tooltips in ~2.7–3.3 ms (`npm
+  asked for 10 to 100 ms after show their tooltips in ~2.6–3.1 ms (`npm
   run bench:first-hover`, `benchmarks/results/first-hover.json`).
 
 <!-- results:size -->
@@ -179,46 +184,50 @@ framework's runtime out, as an application already ships it.
 | chartjs-line | 4.5.1 | 196.4 | 63.7 | 56.0 | - | - | - |
 | echarts-full | 6.1.0 | 1107.9 | 370.5 | 302.3 | - | - | - |
 | echarts-line | 6.1.0 | 490.7 | 166.8 | 142.7 | - | - | - |
-| herceg-area | 0.1.0 (dacbe0c9) | 238.2 | 92.6 | 82.0 | - | 25.9 | 196.8 |
-| herceg-bar | 0.1.0 (dacbe0c9) | 246.2 | 97.3 | 86.2 | - | 25.9 | 195.0 |
-| herceg-contour | 0.1.0 (dacbe0c9) | 222.4 | 87.6 | 77.7 | - | 25.9 | 192.9 |
-| herceg-fields | 0.1.0 (dacbe0c9) | 24.5 | 9.4 | 8.6 | - | - | - |
-| herceg-grid-export | 0.1.0 (dacbe0c9) | 196.4 | 71.6 | 63.6 | - | - | - |
-| herceg-grid-fields | 0.1.0 (dacbe0c9) | 189.2 | 68.7 | 61.1 | - | - | - |
-| herceg-grid-pivot | 0.1.0 (dacbe0c9) | 247.8 | 88.3 | 78.2 | - | - | - |
-| herceg-grid-presentation | unknown | 192.4 | 69.8 | 62.2 | - | - | - |
-| herceg-grid-remote | 0.1.0 (dacbe0c9) | 185.2 | 64.4 | 57.9 | - | - | 1.8 |
-| herceg-grid-sparklines | 0.1.0 (dacbe0c9) | 204.9 | 74.5 | 66.1 | - | - | - |
-| herceg-grid | 0.1.0 (dacbe0c9) | 189.1 | 68.6 | 61.1 | - | - | - |
-| herceg-heatmap | 0.1.0 (dacbe0c9) | 232.4 | 91.0 | 80.7 | - | 25.9 | 198.8 |
-| herceg-image | 0.1.0 (dacbe0c9) | 433.0 | 173.3 | 154.9 | - | - | 3.2 |
-| herceg-line-fields | 0.1.0 (dacbe0c9) | 203.1 | 79.8 | 71.0 | - | 25.9 | 196.8 |
-| herceg-line | 0.1.0 (dacbe0c9) | 203.1 | 79.8 | 70.9 | - | 25.9 | 196.8 |
-| herceg-lineage | 0.1.0 (dacbe0c9) | 399.5 | 153.0 | 134.4 | - | 25.9 | 184.6 |
-| herceg-pdf-document | 0.1.0 (dacbe0c9) | 449.4 | 178.8 | 159.7 | - | - | 3.2 |
-| herceg-pdf-fonts | 0.1.0 (dacbe0c9) | 472.5 | 188.0 | 167.5 | - | - | 3.2 |
-| herceg-pdf | 0.1.0 (dacbe0c9) | 449.3 | 178.8 | 159.6 | - | - | 3.2 |
-| herceg-pivot | 0.1.0 (dacbe0c9) | 78.1 | 26.6 | 24.1 | - | - | - |
-| herceg-react-grid-pivot | 0.1.0 (dacbe0c9) | 249.4 | 88.8 | 78.7 | - | - | - |
-| herceg-react-grid-remote | 0.1.0 (dacbe0c9) | 189.9 | 66.2 | 59.6 | - | - | 1.8 |
-| herceg-react-grid | 0.1.0 (dacbe0c9) | 193.8 | 70.3 | 62.7 | - | - | - |
-| herceg-react-line-hydrated | 0.1.0 (dacbe0c9) | 215.2 | 84.9 | 75.2 | - | 25.9 | 196.8 |
-| herceg-react-line | 0.1.0 (dacbe0c9) | 210.0 | 82.5 | 73.3 | - | 25.9 | 196.8 |
-| herceg-scatter | 0.1.0 (dacbe0c9) | 229.0 | 90.6 | 80.2 | - | 25.9 | 195.2 |
-| herceg-segment | 0.1.0 (dacbe0c9) | 234.0 | 92.9 | 82.5 | - | 25.9 | 190.1 |
-| herceg-spec-pdf | 0.1.0 (dacbe0c9) | 1518.7 | 574.7 | 481.7 | - | - | 13.0 |
-| herceg-svelte-grid-pivot | 0.1.0 (dacbe0c9) | 250.0 | 89.0 | 78.9 | - | - | - |
-| herceg-svelte-grid-remote | 0.1.0 (dacbe0c9) | 191.1 | 66.5 | 59.8 | - | - | 1.8 |
-| herceg-svelte-grid | 0.1.0 (dacbe0c9) | 195.0 | 70.7 | 62.9 | - | - | - |
-| herceg-svelte-line | 0.1.0 (dacbe0c9) | 212.1 | 83.2 | 74.0 | - | 25.9 | 196.8 |
-| herceg-vue-grid-pivot | 0.1.0 (dacbe0c9) | 249.8 | 88.9 | 78.8 | - | - | - |
-| herceg-vue-grid-remote | 0.1.0 (dacbe0c9) | 191.4 | 66.7 | 60.0 | - | - | 1.8 |
-| herceg-vue-grid | 0.1.0 (dacbe0c9) | 195.2 | 70.8 | 63.1 | - | - | - |
-| herceg-vue-line | 0.1.0 (dacbe0c9) | 211.0 | 82.8 | 73.6 | - | 25.9 | 196.8 |
-| herceg-web-dashboard | 0.1.0 (dacbe0c9) | 839.6 | 331.9 | 297.0 | - | 24.5 | 379.9 |
-| herceg-web-heatmap | 0.1.0 (dacbe0c9) | 647.6 | 256.7 | 230.0 | - | 24.4 | 454.1 |
-| herceg-web-segment | 0.1.0 (dacbe0c9) | 620.1 | 247.0 | 221.2 | - | 24.4 | 463.9 |
-| herceg-web | 0.1.0 (dacbe0c9) | 576.6 | 228.2 | 204.1 | - | 24.4 | 482.5 |
+| herceg-area | 0.1.0 (3616e131) | 254.7 | 99.3 | 87.7 | - | 35.8 | 207.6 |
+| herceg-bar | 0.1.0 (3616e131) | 263.4 | 104.4 | 92.3 | - | 35.8 | 205.8 |
+| herceg-contour | 0.1.0 (3616e131) | 238.5 | 94.1 | 83.4 | - | 35.8 | 203.6 |
+| herceg-fields | 0.1.0 (3616e131) | 25.0 | 9.6 | 8.8 | - | - | - |
+| herceg-geo-tiles | 0.1.0 (3616e131) | 288.1 | 113.7 | 100.4 | - | 35.8 | 202.0 |
+| herceg-geo | 0.1.0 (3616e131) | 288.0 | 113.7 | 100.4 | - | 35.8 | 202.0 |
+| herceg-grid-export | 0.1.0 (3616e131) | 203.0 | 74.4 | 66.1 | - | - | - |
+| herceg-grid-fields | 0.1.0 (3616e131) | 195.5 | 71.4 | 63.6 | - | - | - |
+| herceg-grid-memory | 0.1.0 (3616e131) | 307.9 | 110.0 | 98.3 | - | - | 3.7 |
+| herceg-grid-pivot | 0.1.0 (3616e131) | 254.4 | 91.0 | 80.7 | - | - | - |
+| herceg-grid-presentation | unknown | 198.8 | 72.6 | 64.6 | - | - | - |
+| herceg-grid-remote-pivot | 0.1.0 (3616e131) | 181.0 | 64.3 | 57.7 | - | - | 3.8 |
+| herceg-grid-remote | 0.1.0 (3616e131) | 213.5 | 74.9 | 66.9 | - | - | 6.3 |
+| herceg-grid-sparklines | 0.1.0 (3616e131) | 211.7 | 77.4 | 68.7 | - | - | - |
+| herceg-grid | 0.1.0 (3616e131) | 195.4 | 71.4 | 63.6 | - | - | - |
+| herceg-heatmap | 0.1.0 (3616e131) | 249.3 | 97.9 | 86.7 | - | 35.8 | 209.5 |
+| herceg-image | 0.1.0 (3616e131) | 491.8 | 195.0 | 174.2 | - | - | 3.2 |
+| herceg-line-fields | 0.1.0 (3616e131) | 219.3 | 86.4 | 76.8 | - | 35.8 | 207.6 |
+| herceg-line | 0.1.0 (3616e131) | 219.3 | 86.3 | 76.6 | - | 35.8 | 207.6 |
+| herceg-lineage | 0.1.0 (3616e131) | 420.0 | 161.5 | 141.5 | - | 35.8 | 193.8 |
+| herceg-pdf-document | 0.1.0 (3616e131) | 508.9 | 200.9 | 179.2 | - | - | 3.2 |
+| herceg-pdf-fonts | 0.1.0 (3616e131) | 532.0 | 210.0 | 186.9 | - | - | 3.2 |
+| herceg-pdf | 0.1.0 (3616e131) | 508.8 | 200.9 | 179.2 | - | - | 3.2 |
+| herceg-pivot | 0.1.0 (3616e131) | 81.6 | 28.1 | 25.4 | - | - | - |
+| herceg-react-grid-pivot | 0.1.0 (3616e131) | 256.0 | 91.6 | 81.3 | - | - | - |
+| herceg-react-grid-remote | 0.1.0 (3616e131) | 218.3 | 76.8 | 68.5 | - | - | 6.3 |
+| herceg-react-grid | 0.1.0 (3616e131) | 200.2 | 73.1 | 65.3 | - | - | - |
+| herceg-react-line-hydrated | 0.1.0 (3616e131) | 231.9 | 91.6 | 81.1 | - | 35.8 | 207.6 |
+| herceg-react-line | 0.1.0 (3616e131) | 226.6 | 89.3 | 79.1 | - | 35.8 | 207.6 |
+| herceg-scatter | 0.1.0 (3616e131) | 245.2 | 97.2 | 85.9 | - | 35.8 | 205.9 |
+| herceg-segment | 0.1.0 (3616e131) | 250.1 | 99.6 | 88.4 | - | 35.8 | 200.7 |
+| herceg-spec-pdf | 0.1.0 (3616e131) | 1599.0 | 604.7 | 508.0 | - | - | 18.8 |
+| herceg-svelte-grid-pivot | 0.1.0 (3616e131) | 256.6 | 91.8 | 81.4 | - | - | - |
+| herceg-svelte-grid-remote | 0.1.0 (3616e131) | 219.5 | 77.1 | 68.7 | - | - | 6.3 |
+| herceg-svelte-grid | 0.1.0 (3616e131) | 201.4 | 73.5 | 65.4 | - | - | - |
+| herceg-svelte-line | 0.1.0 (3616e131) | 228.7 | 90.0 | 79.7 | - | 35.8 | 207.6 |
+| herceg-vue-grid-pivot | 0.1.0 (3616e131) | 256.3 | 91.7 | 81.4 | - | - | - |
+| herceg-vue-grid-remote | 0.1.0 (3616e131) | 219.8 | 77.3 | 68.9 | - | - | 6.3 |
+| herceg-vue-grid | 0.1.0 (3616e131) | 201.6 | 73.6 | 65.6 | - | - | - |
+| herceg-vue-line | 0.1.0 (3616e131) | 227.9 | 89.7 | 79.6 | - | 35.8 | 207.6 |
+| herceg-web-dashboard | 0.1.0 (3616e131) | 881.8 | 348.6 | 311.6 | - | 33.0 | 396.0 |
+| herceg-web-heatmap | 0.1.0 (3616e131) | 686.2 | 272.1 | 243.4 | - | 33.0 | 471.5 |
+| herceg-web-segment | 0.1.0 (3616e131) | 658.2 | 262.1 | 234.5 | - | 33.0 | 481.6 |
+| herceg-web | 0.1.0 (3616e131) | 614.5 | 243.2 | 217.3 | - | 33.0 | 500.3 |
 | plotly-basic | 4.1.2 | 1184.3 | 391.4 | 325.2 | - | - | - |
 | plotly-full | 4.1.2 | 4699.6 | 1432.7 | 1084.5 | - | - | - |
 | tanstack-line | 1.0.0 | 125.5 | 44.4 | 39.4 | - | - | - |
@@ -239,23 +248,23 @@ much lower than the time to complete rendering.
 <!-- results:init -->
 | Scenario (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| line-small-init (4 series x 200 points) | 0.56 ± 0.09 | 1.49 ± 0.26 | 1.49 ± 0.17 | 2.71 ± 0.20 | 1.10 ± 0.11 | 0.39 ± 0.07 |
-| line-medium-init (10 series x 5,000 points) | 1.90 ± 0.19 | 10.9 ± 0.61 | 5.08 ± 0.38 | 20.5 ± 1.34 | 34.4 ± 0.80 | 2.01 ± 0.09 |
-| line-large-init (1 series x 1,000,000 points) | 4.89 ± 0.47 | 135 ± 9.83 | 15.0 ± 0.47 | 292 ± 4.66 | 722 ± 22.3 | 5.62 ± 0.03 |
-| area-medium-init (3 filled series x 5,000 points) | 1.22 ± 0.18 | 4.65 ± 0.58 | 2.94 ± 0.29 | 8.80 ± 0.52 | 13.8 ± 0.73 | 0.85 ± 0.09 |
-| bar-small-init (12 categories x 3 series) | 0.57 ± 0.09 | 0.95 ± 0.15 | 0.66 ± 0.08 | 2.35 ± 0.22 | 0.56 ± 0.12 | n/a |
-| bar-medium-init (100 categories x 4 series) | 1.28 ± 0.15 | 2.23 ± 0.16 | 1.68 ± 0.18 | 7.07 ± 0.39 | 2.48 ± 0.23 | n/a |
-| scatter-medium-init (10,000 points) | 2.06 ± 0.39 | 80.4 ± 2.26 (first frame 5.11) | 3.95 ± 0.56 | 73.6 ± 2.86 | 27.3 ± 2.45 | n/a |
-| scatter-large-init (200,000 points) | 3.93 ± 0.16 | 50.5 ± 6.68 (first frame 33.5) | 65.7 ± 7.50 | 43.2 ± 4.01 | incorrect | n/a |
-| heatmap-medium-init (100 x 100 cells) | 1.28 ± 0.23 | 26.2 ± 2.60 (first frame 5.07) | n/a | 3.21 ± 0.12 | 38.3 ± 3.15 | n/a |
-| heatmap-large-init (500 x 500 cells) | 10.9 ± 0.35 | 8975 ± 70.2 (first frame 63.0) | n/a | 25.5 ± 2.19 | incorrect | n/a |
-| candlestick-small-init (200 candles, each drawn by every library) | 0.87 ± 0.18 | 2.03 ± 0.30 | n/a | 3.45 ± 0.22 | n/a | n/a |
-| candlestick-large-init (100,000 candles; each library's large-data strategy) | 6.12 ± 0.12 | 49.2 ± 3.99 (first frame 37.5) | n/a | 672 ± 27.0 | n/a | n/a |
-| bubble-medium-init (10,000 points sized and colored by two fields) | 3.09 ± 0.17 | 61.4 ± 1.10 (first frame 5.50) | 58.8 ± 0.93 | 96.5 ± 3.56 | n/a | n/a |
-| histogram-medium-init (10,000 values in bins 5 wide from 25, x from 25 to 175) | 0.98 ± 0.19 | n/a | n/a | 3.76 ± 0.10 | n/a | n/a |
-| histogram-large-init (1,000,000 values in bins 5 wide from 25, x from 25 to 175) | 11.6 ± 2.24 | n/a | n/a | 65.3 ± 3.70 | n/a | n/a |
-| line-massive-init (1 series x 10,000,000 points) | 29.4 ± 1.36 | 2053 ± 159 | 254 ± 10.9 | 2690 ± 26.7 | error | 42.2 ± 1.30 |
-| scatter-massive-init (1,000,000 points) | 15.2 ± 0.95 | 280 ± 10.7 (first frame 162) | 398 ± 14.0 | 170 ± 3.57 | incorrect | n/a |
+| line-small-init (4 series x 200 points) | 0.89 ± 0.18 | 1.44 ± 0.26 | 1.33 ± 0.09 | 2.67 ± 0.29 | 1.26 ± 0.09 | 0.41 ± 0.08 |
+| line-medium-init (10 series x 5,000 points) | 2.39 ± 0.13 | 12.7 ± 0.98 | 5.11 ± 0.34 | 19.7 ± 0.88 | 34.2 ± 1.17 | 2.14 ± 0.10 |
+| line-large-init (1 series x 1,000,000 points) | 4.23 ± 0.16 | 130 ± 4.60 | 15.5 ± 1.55 | 298 ± 5.49 | 764 ± 45.9 | 5.58 ± 0.18 |
+| area-medium-init (3 filled series x 5,000 points) | 1.15 ± 0.21 | 4.68 ± 0.46 | 2.96 ± 0.27 | 8.64 ± 0.40 | 13.6 ± 0.51 | 0.98 ± 0.12 |
+| bar-small-init (12 categories x 3 series) | 0.59 ± 0.14 | 1.03 ± 0.21 | 0.71 ± 0.16 | 2.32 ± 0.14 | 0.48 ± 0.05 | n/a |
+| bar-medium-init (100 categories x 4 series) | 1.17 ± 0.16 | 2.40 ± 0.37 | 1.69 ± 0.16 | 6.28 ± 0.31 | 2.59 ± 0.20 | n/a |
+| scatter-medium-init (10,000 points) | 2.13 ± 0.26 | 55.1 ± 1.63 (first frame 5.00) | 3.95 ± 0.50 | 72.4 ± 2.46 | 28.2 ± 3.68 | n/a |
+| scatter-large-init (200,000 points) | 3.93 ± 0.26 | 51.5 ± 2.85 (first frame 34.8) | 63.9 ± 4.29 | 43.6 ± 4.24 | incorrect | n/a |
+| heatmap-medium-init (100 x 100 cells) | 1.45 ± 0.21 | 24.7 ± 1.79 (first frame 5.18) | n/a | 2.93 ± 0.33 | 36.5 ± 2.47 | n/a |
+| heatmap-large-init (500 x 500 cells) | 11.1 ± 0.28 | 8710 ± 222 (first frame 63.5) | n/a | 28.7 ± 1.88 | incorrect | n/a |
+| candlestick-small-init (200 candles, each drawn by every library) | 0.91 ± 0.16 | 1.87 ± 0.20 | n/a | 3.35 ± 0.16 | n/a | n/a |
+| candlestick-large-init (100,000 candles; each library's large-data strategy) | 5.72 ± 0.31 | 49.0 ± 4.33 (first frame 36.1) | n/a | 645 ± 15.3 | n/a | n/a |
+| bubble-medium-init (10,000 points sized and colored by two fields) | 3.10 ± 0.17 | 61.5 ± 0.95 (first frame 6.14) | 58.4 ± 0.51 | 99.4 ± 2.80 | n/a | n/a |
+| histogram-medium-init (10,000 values in bins 5 wide from 25, x from 25 to 175) | 0.74 ± 0.10 | n/a | n/a | 3.38 ± 0.32 | n/a | n/a |
+| histogram-large-init (1,000,000 values in bins 5 wide from 25, x from 25 to 175) | 9.15 ± 0.42 | n/a | n/a | 66.4 ± 3.21 | n/a | n/a |
+| line-massive-init (1 series x 10,000,000 points) | 26.6 ± 1.62 | 2003 ± 140 | 236 ± 11.0 | 2647 ± 34.8 | error | 42.1 ± 1.49 |
+| scatter-massive-init (1,000,000 points) | 13.6 ± 0.82 | 260 ± 10.4 (first frame 136) | 389 ± 3.11 | 164 ± 5.06 | incorrect | n/a |
 <!-- /results:init -->
 
 ## Full data replacement
@@ -263,11 +272,11 @@ much lower than the time to complete rendering.
 <!-- results:update -->
 | Scenario (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| line-medium-update (replace 10 x 5,000 points) | 1.07 ± 0.10 | 11.8 ± 0.73 | 3.54 ± 0.19 | 18.0 ± 0.26 | 33.2 ± 0.85 | 0.91 ± 0.08 |
-| line-large-update (replace 1,000,000 points) | 3.49 ± 0.01 | 162 ± 4.43 | 11.3 ± 1.81 | 268 ± 4.38 | 719 ± 40.2 | 5.52 ± 0.50 |
-| bar-medium-update (replace 100 x 4 bars) | 0.73 ± 0.08 | 1.59 ± 0.14 | 1.32 ± 0.12 | 4.88 ± 0.31 | 2.49 ± 0.20 | n/a |
-| scatter-medium-update (replace 10,000 points) | 1.66 ± 0.14 | 63.7 ± 1.16 (first frame 6.34) | 3.33 ± 0.21 | 65.0 ± 0.62 | 43.2 ± 2.40 | n/a |
-| heatmap-medium-update (replace 100 x 100 cells) | 0.65 ± 0.11 | 24.3 ± 1.90 (first frame 4.43) | n/a | 3.50 ± 0.50 | 43.6 ± 1.48 | n/a |
+| line-medium-update (replace 10 x 5,000 points) | 1.14 ± 0.13 | 11.8 ± 1.26 | 3.64 ± 0.25 | 18.0 ± 0.24 | 33.3 ± 0.81 | 0.99 ± 0.15 |
+| line-large-update (replace 1,000,000 points) | 3.26 ± 0.08 | 161 ± 5.80 | 12.9 ± 0.90 | 263 ± 3.39 | 686 ± 11.1 | 4.84 ± 0.07 |
+| bar-medium-update (replace 100 x 4 bars) | 0.63 ± 0.09 | 1.66 ± 0.12 | 1.28 ± 0.09 | 4.84 ± 0.26 | 2.36 ± 0.13 | n/a |
+| scatter-medium-update (replace 10,000 points) | 1.60 ± 0.17 | 58.4 ± 2.42 (first frame 6.53) | 3.45 ± 0.16 | 60.5 ± 0.91 | 41.1 ± 2.19 | n/a |
+| heatmap-medium-update (replace 100 x 100 cells) | 0.74 ± 0.11 | 23.9 ± 1.23 (first frame 4.41) | n/a | 2.99 ± 0.26 | 43.3 ± 1.56 | n/a |
 <!-- /results:update -->
 
 ## Streaming
@@ -281,9 +290,9 @@ live-data path: `setOption` (ECharts), array mutation plus `update('none')`
 <!-- results:stream -->
 | Scenario (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| stream-dashboard-chart (15 series, 3,000-point window, +1 point per tick) | 1.12 ± 0.08 | 9.99 ± 0.35 | 3.06 ± 0.18 | 18.5 ± 0.30 | 29.8 ± 0.67 | 0.80 ± 0.04 |
-| stream-large (1 series, 100,000-point window, +100 points per tick) | 0.69 ± 0.08 | 16.7 ± 1.47 | 2.53 ± 0.09 | 28.8 ± 0.39; WebGL done 32.6 ± 0.40 | 54.0 ± 1.15 | 0.86 ± 0.05 |
-| stream-massive (1 series, 1,000,000-point window, +10,000 points per tick) | 1.32 ± 0.11 | 154 ± 1.86 | 17.7 ± 0.25 | 271 ± 2.73; WebGL done 285 ± 2.40 | 657 ± 46.0 | 5.28 ± 0.07 |
+| stream-dashboard-chart (15 series, 3,000-point window, +1 point per tick) | 1.12 ± 0.07 | 9.84 ± 0.31 | 3.04 ± 0.16 | 18.1 ± 0.32 | 28.8 ± 0.33 | 0.77 ± 0.03 |
+| stream-large (1 series, 100,000-point window, +100 points per tick) | 0.74 ± 0.09 | 16.6 ± 1.53 | 2.50 ± 0.10 | 28.4 ± 0.59; WebGL done 32.5 ± 0.33 | 53.3 ± 0.96 | 0.86 ± 0.04 |
+| stream-massive (1 series, 1,000,000-point window, +10,000 points per tick) | 1.28 ± 0.09 | 152 ± 1.66 | 17.4 ± 0.10 | 263 ± 2.36; WebGL done 279 ± 2.66 | 641 ± 31.1 | 5.28 ± 0.08 |
 <!-- /results:stream -->
 
 ### Paced ingestion
@@ -297,12 +306,12 @@ ingestion rate drops below the target.
 <!-- results:ingest -->
 | Scenario (frame interval p50 / p95 / p99, dropped frames, achieved ingest rate) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| ingest-chart-10hz (15 series, 3,000-point window, +1 point at 10 Hz) | 16.7 / 17.6 / 17.6 ms, 0 dropped, 10 Hz | 16.7 / 17.4 / 17.6 ms, 0 dropped, 10 Hz | 16.7 / 17.5 / 17.6 ms, 0 dropped, 10 Hz | 16.7 / 17.6 / 17.6 ms, 1 dropped, 10 Hz | 16.7 / 17.5 / 17.7 ms, 2.5 dropped, 10 Hz | 16.7 / 17.5 / 17.6 ms, 0 dropped, 10 Hz |
-| ingest-chart-60hz (15 series, 3,000-point window, +1 point at 60 Hz) | 16.7 / 17.6 / 17.6 ms, 0 dropped, 62 Hz | 16.7 / 17.5 / 17.7 ms, 0 dropped, 62 Hz | 16.7 / 17.5 / 17.6 ms, 0 dropped, 62 Hz | 16.7 / 33.3 / 34.0 ms, 36.5 dropped, 52 Hz | 33.3 / 34.3 / 50.0 ms, 138 dropped, 32 Hz | 16.7 / 17.5 / 17.6 ms, 0 dropped, 62 Hz |
-| ingest-chart-100hz (15 series, 3,000-point window, +1 point at 100 Hz) | 16.7 / 17.4 / 17.6 ms, 0 dropped, 100 Hz | 16.7 / 17.5 / 17.6 ms, 0 dropped, 100 Hz | 16.7 / 17.4 / 17.6 ms, 0 dropped, 100 Hz | 16.7 / 33.3 / 34.1 ms, 45.5 dropped, 51 Hz | 33.3 / 34.2 / 34.3 ms, 133.5 dropped, 33 Hz | 16.7 / 17.3 / 17.6 ms, 0 dropped, 100 Hz |
-| ingest-large-100hz (1 series, 100,000-point window, +10 points at 100 Hz) | 16.7 / 17.5 / 17.6 ms, 0 dropped, 100 Hz | 16.7 / 17.3 / 17.6 ms, 0 dropped, 61 Hz | 16.7 / 17.5 / 17.6 ms, 0 dropped, 100 Hz | 33.3 / 34.1 / 34.3 ms, 130 dropped, 34 Hz | 50.0 / 67.4 / 83.0 ms, 212 dropped, 18 Hz | 16.7 / 17.4 / 17.6 ms, 0 dropped, 100 Hz |
-| ingest-dashboard-10hz (10 charts x 15 series x 3,000 points, +1 point per series at 10 Hz) | 16.7 / 17.6 / 17.7 ms, 0.5 dropped, 10 Hz | 100 / 117 / 117 ms, 244.5 dropped, 10 Hz | 16.7 / 17.6 / 17.6 ms, 2 dropped, 10 Hz | 167 / 183 / 183 ms, 267.5 dropped, 6 Hz | 300 / 350 / 368 ms, 282.5 dropped, 3 Hz | 16.7 / 17.6 / 17.6 ms, 0 dropped, 10 Hz |
-| ingest-chart-60hz-60s (15 series, 3,000-point window, +1 point at 60 Hz for 60 s) | 16.7 / 17.4 / 17.6 ms, 0 dropped, 62 Hz | 16.7 / 17.3 / 17.6 ms, 0 dropped, 62 Hz | 16.7 / 17.3 / 17.6 ms, 0 dropped, 62 Hz | 16.7 / 33.3 / 33.9 ms, 493 dropped, 52 Hz | 33.3 / 34.2 / 50.0 ms, 1653 dropped, 32 Hz | 16.7 / 17.5 / 17.6 ms, 0 dropped, 62 Hz |
+| ingest-chart-10hz (15 series, 3,000-point window, +1 point at 10 Hz) | 16.7 / 17.1 / 17.5 ms, 0 dropped, 10 Hz | 16.7 / 17.1 / 17.6 ms, 0.5 dropped, 10 Hz | 16.7 / 17.0 / 17.5 ms, 0 dropped, 10 Hz | 16.7 / 16.7 / 17.6 ms, 1 dropped, 10 Hz | 16.7 / 16.7 / 17.5 ms, 2 dropped, 10 Hz | 16.7 / 17.2 / 17.6 ms, 0 dropped, 10 Hz |
+| ingest-chart-60hz (15 series, 3,000-point window, +1 point at 60 Hz) | 16.7 / 17.4 / 17.6 ms, 0 dropped, 62 Hz | 16.7 / 17.1 / 17.6 ms, 0 dropped, 62 Hz | 16.7 / 17.1 / 17.6 ms, 0 dropped, 62 Hz | 16.7 / 33.3 / 33.3 ms, 30.5 dropped, 53 Hz | 33.3 / 33.4 / 44.1 ms, 132 dropped, 33 Hz | 16.7 / 17.3 / 17.6 ms, 0 dropped, 62 Hz |
+| ingest-chart-100hz (15 series, 3,000-point window, +1 point at 100 Hz) | 16.7 / 17.3 / 17.6 ms, 0 dropped, 100 Hz | 16.7 / 16.7 / 17.5 ms, 0 dropped, 96 Hz | 16.7 / 17.1 / 17.4 ms, 0 dropped, 100 Hz | 16.7 / 33.3 / 33.4 ms, 27.5 dropped, 54 Hz | 33.3 / 33.3 / 44.3 ms, 132 dropped, 33 Hz | 16.7 / 17.3 / 17.6 ms, 0 dropped, 100 Hz |
+| ingest-large-100hz (1 series, 100,000-point window, +10 points at 100 Hz) | 16.7 / 17.2 / 17.5 ms, 0 dropped, 100 Hz | 16.7 / 16.7 / 17.5 ms, 0 dropped, 61 Hz | 16.7 / 16.9 / 17.4 ms, 0 dropped, 100 Hz | 33.3 / 33.3 / 34.1 ms, 127.5 dropped, 34 Hz | 50.0 / 66.7 / 83.3 ms, 210 dropped, 18 Hz | 16.7 / 17.3 / 17.6 ms, 0 dropped, 100 Hz |
+| ingest-dashboard-10hz (10 charts x 15 series x 3,000 points, +1 point per series at 10 Hz) | 16.7 / 17.2 / 17.5 ms, 0.5 dropped, 10 Hz | 16.7 / 100.0 / 100 ms, 181 dropped, 10 Hz | 16.7 / 17.4 / 17.7 ms, 1.5 dropped, 10 Hz | 167 / 183 / 183 ms, 269 dropped, 6 Hz | 300 / 350 / 400 ms, 285 dropped, 3 Hz | 16.7 / 17.2 / 17.5 ms, 0 dropped, 10 Hz |
+| ingest-chart-60hz-60s (15 series, 3,000-point window, +1 point at 60 Hz for 60 s) | 16.7 / 17.3 / 17.6 ms, 0 dropped, 62 Hz | 16.7 / 16.8 / 17.5 ms, 0 dropped, 62 Hz | 16.7 / 17.0 / 17.5 ms, 0 dropped, 62 Hz | 16.7 / 33.3 / 33.3 ms, 382 dropped, 54 Hz | 33.3 / 33.6 / 50.0 ms, 1632 dropped, 33 Hz | 16.7 / 17.1 / 17.6 ms, 0 dropped, 62 Hz |
 <!-- /results:ingest -->
 
 ## Interaction
@@ -327,7 +336,7 @@ Frame timings end with the frame's main-thread work; GPU drawing,
 rasterization, and compositing come after, for every library. Where a page
 draws with WebGL, a second run in a fresh page times the same steps until
 the GPU has finished its WebGL drawing too ("WebGL done"). Plotly's line
-zooms show the difference: ~0.9 ms to the frame at 10M points, ~14 ms
+zooms show the difference: ~0.9 ms to the frame at 10M points, ~13 ms
 until its GPU has drawn the step, so in a sequence of steps its display
 falls behind with no sign of it in the frame timings. Herceg and the other
 libraries draw lines on 2D canvases, whose GPU rasterization no timing here
@@ -336,12 +345,11 @@ includes (see `benchmarks/README.md`, "WebGL drawing finished").
 A sweep of moves every 8 ms for 60 s over the 10 x 5,000-point chart, with
 the display's refresh on (`hover-trace-line-medium-60s`, in
 `benchmarks/results/browser.json`), keeps the CPU awake: a move shows its
-item in a median 2.3 ms for Herceg, 1.7 ms for uPlot, 0.8 ms for Chart.js,
-3.1 ms for ECharts, and 8.6 ms for Plotly; the p95s (Herceg 5.8 ms,
-uPlot 4.4, Chart.js 6.7) were measured during other processes' bursts of
-work.
+item in a median 2.5 ms for Herceg, 1.8 ms for uPlot, 2.8 ms for Chart.js,
+3.5 ms for ECharts, and 11 ms for Plotly, with p95s of 3.1 ms (Herceg),
+3.1 (uPlot), and 3.4 (Chart.js).
 Herceg's, uPlot's, and Chart.js's frames show the latest move every time,
-ECharts' 88% of the time and Plotly's 7%; TanStack's readout fails the check as below. The
+ECharts' 89% of the time and Plotly's 1%; TanStack's readout fails the check as below. The
 contour rows of the zoom table (`zoom-contour-*`) are Herceg's alone, as no
 other library's adapter draws contours: a 2000 x 2000 field's lines or
 bands zoomed in eight halvings and back out (`benchmarks/README.md`,
@@ -350,23 +358,23 @@ bands zoomed in eight halvings and back out (`benchmarks/README.md`,
 <!-- results:interaction -->
 | Scenario (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| hover-line-medium (pointer moves over 10 x 5,000 points) | 2.51 ± 0.30 | 2.39 ± 0.10 | 0.73 ± 0.05 | 8.86 ± 1.99 | incorrect | 1.25 ± 0.60 |
-| hover-line-large (pointer moves over 1,000,000 points) | 1.79 ± 0.17 | 4.95 ± 0.27 | 2.05 ± 0.32 | 435 ± 182; WebGL done 441 ± 180 | 88.3 ± 1.38 | 1.36 ± 0.12 |
-| hover-scatter-medium (pointer moves over 10,000 points) | 0.59 ± 0.19 | 2.04 ± 0.61 | 6.77 ± 0.95 | 5.13 ± 1.20 | 3.23 ± 0.34 | n/a |
+| hover-line-medium (pointer moves over 10 x 5,000 points) | 2.69 ± 0.13 | 11.7 ± 0.50 | 3.55 ± 0.32 | 10.9 ± 0.40 | incorrect | 2.22 ± 0.12 |
+| hover-line-large (pointer moves over 1,000,000 points) | 1.84 ± 0.18 | 4.67 ± 0.35 | 1.89 ± 0.25 | 439 ± 182; WebGL done 436 ± 181 | 87.6 ± 1.37 | 1.45 ± 0.13 |
+| hover-scatter-medium (pointer moves over 10,000 points) | 1.80 ± 0.07 | 6.94 ± 0.83 | 7.48 ± 0.31 | 18.1 ± 1.18 | 15.2 ± 1.25 | n/a |
 
 | Scenario (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| zoom-line-large (x ranges of 50%, 10%, and 1% of 1,000,000 points, panning) | 0.72 ± 0.28 | 5.95 ± 0.35 | 1.46 ± 0.25 | 0.75 ± 0.12; WebGL done 3.20 ± 0.73 | 58.8 ± 51.6 | 0.84 ± 0.54 |
-| zoom-line-massive (x ranges of 50%, 10%, and 1% of 10,000,000 points, panning) | 1.37 ± 0.62 | 50.5 ± 1.81 | 5.33 ± 3.60 | 0.91 ± 0.17; WebGL done 13.6 ± 1.65 | error | 5.13 ± 4.17 |
-| zoom-scatter-massive (x ranges of 50%, 10%, and 1% of 1,000,000 points, panning) | 3.78 ± 0.09; WebGL done 7.10 ± 1.62 | 23.9 ± 15.2 | 173 ± 13.9 | 7.11 ± 0.13; WebGL done 9.63 ± 1.48 | 178 ± 152 | n/a |
-| zoom-contour-lines (contour lines of a noisy field on a 2,000 x 2,000 grid at 12 levels, 8 zoom steps in and out) | 4.94 ± 3.10 | n/a | n/a | n/a | n/a | n/a |
-| zoom-contour-lines-uneven (contour lines of a noisy field on unevenly spaced positions at 12 levels, 8 zoom steps in and out) | 6.17 ± 3.97 | n/a | n/a | n/a | n/a | n/a |
-| zoom-contour-bands (contour bands of a noisy field on a 2,000 x 2,000 grid at 12 levels, 8 zoom steps in and out) | 13.3 ± 9.30 | n/a | n/a | n/a | n/a | n/a |
-| zoom-contour-bands-uneven (contour bands of a noisy field on unevenly spaced positions at 12 levels, 8 zoom steps in and out) | 13.6 ± 9.73 | n/a | n/a | n/a | n/a | n/a |
+| zoom-line-large (x ranges of 50%, 10%, and 1% of 1,000,000 points, panning) | 0.77 ± 0.31 | 5.80 ± 0.47 | 1.46 ± 0.33 | 0.86 ± 0.13; WebGL done 3.01 ± 0.58 | 55.5 ± 49.3 | 0.83 ± 0.57 |
+| zoom-line-massive (x ranges of 50%, 10%, and 1% of 10,000,000 points, panning) | 1.48 ± 0.55 | 49.4 ± 2.38 | 4.92 ± 3.17 | 0.90 ± 0.16; WebGL done 12.8 ± 1.82 | error | 4.71 ± 3.83 |
+| zoom-scatter-massive (x ranges of 50%, 10%, and 1% of 1,000,000 points, panning) | 3.40 ± 0.15; WebGL done 6.24 ± 1.07 | 25.3 ± 16.6 | 178 ± 21.8 | 7.51 ± 0.23; WebGL done 9.45 ± 1.30 | 180 ± 151 | n/a |
+| zoom-contour-lines (contour lines of a noisy field on a 2,000 x 2,000 grid at 12 levels, 8 zoom steps in and out) | 4.81 ± 3.22 | n/a | n/a | n/a | n/a | n/a |
+| zoom-contour-lines-uneven (contour lines of a noisy field on unevenly spaced positions at 12 levels, 8 zoom steps in and out) | 5.30 ± 3.37 | n/a | n/a | n/a | n/a | n/a |
+| zoom-contour-bands (contour bands of a noisy field on a 2,000 x 2,000 grid at 12 levels, 8 zoom steps in and out) | 13.4 ± 9.48 | n/a | n/a | n/a | n/a | n/a |
+| zoom-contour-bands-uneven (contour bands of a noisy field on unevenly spaced positions at 12 levels, 8 zoom steps in and out) | 13.5 ± 9.68 | n/a | n/a | n/a | n/a | n/a |
 
 | Scenario (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| resize-line-medium (resize 800x400 <-> 600x300) | 1.25 ± 0.17 | 3.16 ± 0.29 | 6.39 ± 3.24 | 8.95 ± 0.48 | 33.0 ± 0.61 | 1.66 ± 0.33 |
+| resize-line-medium (resize 800x400 <-> 600x300) | 1.30 ± 0.13 | 3.25 ± 0.30 | 6.37 ± 3.14 | 8.80 ± 0.44 | 32.2 ± 1.36 | 1.18 ± 0.23 |
 <!-- /results:interaction -->
 
 ## Linked selections
@@ -448,11 +456,11 @@ Ten 600x250 line charts, each with 15 series of 3,000 points (450,000 points).
 <!-- results:dashboard -->
 | Mount all charts (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| dashboard (10 charts x 15 series x 3,000 points) | 15.9 ± 1.09 | 78.5 ± 4.48 | 42.3 ± 0.98 | 170 ± 2.94 | 323 ± 2.62 | 14.4 ± 1.03 |
+| dashboard (10 charts x 15 series x 3,000 points) | 18.8 ± 1.34 | 80.7 ± 2.85 | 43.3 ± 1.55 | 170 ± 1.50 | 308 ± 3.31 | 14.9 ± 1.17 |
 
 | Refresh all charts (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| dashboard (10 charts x 15 series x 3,000 points) | 10.3 ± 0.40 | 102 ± 1.41 | 33.3 ± 2.32 | 169 ± 2.14 | 320 ± 14.7 | 10.3 ± 1.20 |
+| dashboard (10 charts x 15 series x 3,000 points) | 11.2 ± 0.20 | 94.1 ± 0.91 | 33.2 ± 2.74 | 168 ± 0.68 | 309 ± 7.86 | 8.84 ± 0.34 |
 <!-- /results:dashboard -->
 
 ## Memory
@@ -477,31 +485,31 @@ either way, so it is shown but not compared. `benchmarks/README.md`
 | Scenario | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | memory-line-large (1 chart, 1,000,000 points; source 16 MB) | 0.3 MB heap, 5.1 MB canvas, 30 nodes | 243 MB heap, 5.1 MB canvas, 4 nodes | 49 MB heap, 5.1 MB canvas, 3 nodes | 111 MB heap, 15 MB canvas, 135 nodes | 600 MB heap, 26 MB canvas, 8 nodes | 0.2 MB heap, 5.1 MB canvas, 24 nodes |
-| memory-dashboard (10 charts x 15 series x 3,000 points; source 3.9 MB) | 6.3 MB heap, 24 MB canvas, 708 nodes | 115 MB heap, 24 MB canvas, 40 nodes | 58 MB heap, 24 MB canvas, 30 nodes | 49 MB heap, 0.0 MB canvas, 2257 nodes | 274 MB heap, 0.0 MB canvas, 814 nodes | 3.4 MB heap, 24 MB canvas, 1080 nodes |
-| memory-small-100 (100 charts x 2 series x 100 points; source 0.3 MB) | 9.8 MB heap, 0.0 MB canvas, 3037 nodes | 24 MB heap, 72 MB canvas, 400 nodes | 31 MB heap, 72 MB canvas, 300 nodes | 32 MB heap, 0.0 MB canvas, 13061 nodes | 23 MB heap, 0.0 MB canvas, 2274 nodes | 11 MB heap, 72 MB canvas, 3000 nodes |
+| memory-dashboard (10 charts x 15 series x 3,000 points; source 3.9 MB) | 6.2 MB heap, 24 MB canvas, 708 nodes | 115 MB heap, 24 MB canvas, 40 nodes | 58 MB heap, 24 MB canvas, 30 nodes | 49 MB heap, 0.0 MB canvas, 2257 nodes | 274 MB heap, 0.0 MB canvas, 814 nodes | 3.3 MB heap, 24 MB canvas, 1080 nodes |
+| memory-small-100 (100 charts x 2 series x 100 points; source 0.3 MB) | 10 MB heap, 0.0 MB canvas, 3037 nodes | 24 MB heap, 72 MB canvas, 400 nodes | 31 MB heap, 72 MB canvas, 300 nodes | 32 MB heap, 0.0 MB canvas, 13061 nodes | 23 MB heap, 0.0 MB canvas, 2274 nodes | 11 MB heap, 72 MB canvas, 3000 nodes |
 
 | First mount in a fresh page (heap; renderer footprint, median ± MAD; GPU memory attributed to the page; GPU process footprint, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| memory-line-large (1 chart, 1,000,000 points; source 16 MB) | 1.0 MB heap, 6.5 ± 0.1 MB renderer, 14 MB GPU (canvas 5.1, tiles 9.0); GPU process 9.1 ± 3.7 MB | 244 MB heap, 265 ± 0.3 MB renderer, 5.1 MB GPU (canvas 5.1); GPU process 0.2 ± 0.3 MB | 49 MB heap, 59 ± 0.4 MB renderer, 5.1 MB GPU (canvas 5.1); GPU process 0.4 ± 0.7 MB | 108 MB heap, 132 ± 0.8 MB renderer, 137 MB GPU (WebGL 122, tiles 14); GPU process 175 ± 4.7 MB | 600 MB heap, 657 ± 0.0 MB renderer, 26 MB GPU (canvas 26); GPU process 151 ± 1.9 MB | 0.6 MB heap, 6.0 ± 0.1 MB renderer, 12 MB GPU (canvas 5.1, tiles 7.2); GPU process 13 ± 0.3 MB |
-| memory-dashboard (10 charts x 15 series x 3,000 points; source 3.9 MB) | 8.3 MB heap, 21 ± 0.3 MB renderer, 49 MB GPU (canvas 24, tiles 25); GPU process 49 ± 1.1 MB | 117 MB heap, 135 ± 0.7 MB renderer, 24 MB GPU (canvas 24); GPU process 19 ± 1.8 MB | 58 MB heap, 80 ± 0.8 MB renderer, 24 MB GPU (canvas 24); GPU process 19 ± 4.1 MB | 51 MB heap, 71 ± 0.1 MB renderer, 58 MB GPU (tiles 58); GPU process 58 ± 2.3 MB | 274 MB heap, 316 ± 1.5 MB renderer, 58 MB GPU (tiles 58); GPU process 58 ± 1.8 MB | 3.6 MB heap, 31 ± 0.2 MB renderer, 89 MB GPU (canvas 24, tiles 65); GPU process 91 ± 5.3 MB |
-| memory-small-100 (100 charts x 2 series x 100 points; source 0.3 MB) | 12 MB heap, 35 ± 0.1 MB renderer, 94 MB GPU (tiles 94); GPU process 93 ± 1.7 MB | 26 MB heap, 51 ± 0.9 MB renderer, 72 MB GPU (canvas 72); GPU process 74 ± 3.5 MB | 32 MB heap, 60 ± 0.6 MB renderer, 72 MB GPU (canvas 72); GPU process 76 ± 0.0 MB | 35 MB heap, 63 ± 0.5 MB renderer, 87 MB GPU (tiles 87); GPU process 88 ± 5.0 MB | 23 MB heap, 43 ± 0.0 MB renderer, 94 MB GPU (tiles 94); GPU process 99 ± 2.7 MB | 12 MB heap, 38 ± 0.0 MB renderer, 144 MB GPU (canvas 72, tiles 72); GPU process 144 ± 0.4 MB |
+| memory-line-large (1 chart, 1,000,000 points; source 16 MB) | 1.4 MB heap, 7.2 ± 0.0 MB renderer, 14 MB GPU (canvas 5.1, tiles 9.0); GPU process 10 ± 1.3 MB | 244 MB heap, 255 ± 0.7 MB renderer, 5.1 MB GPU (canvas 5.1); GPU process 0.7 ± 0.8 MB | 49 MB heap, 61 ± 0.1 MB renderer, 5.1 MB GPU (canvas 5.1); GPU process 0.6 ± 1.1 MB | 108 MB heap, 132 ± 0.0 MB renderer, 137 MB GPU (WebGL 122, tiles 14); GPU process 176 ± 0.6 MB | 600 MB heap, 657 ± 0.8 MB renderer, 26 MB GPU (canvas 26); GPU process 32 ± 0.9 MB | 0.4 MB heap, 6.0 ± 0.0 MB renderer, 12 MB GPU (canvas 5.1, tiles 7.2); GPU process 12 ± 0.8 MB |
+| memory-dashboard (10 charts x 15 series x 3,000 points; source 3.9 MB) | 8.5 MB heap, 21 ± 0.3 MB renderer, 49 MB GPU (canvas 24, tiles 25); GPU process 48 ± 0.0 MB | 117 MB heap, 135 ± 1.5 MB renderer, 24 MB GPU (canvas 24); GPU process 12 ± 4.9 MB | 58 MB heap, 82 ± 0.0 MB renderer, 24 MB GPU (canvas 24); GPU process 19 ± 1.3 MB | 51 MB heap, 69 ± 1.0 MB renderer, 58 MB GPU (tiles 58); GPU process 55 ± 2.3 MB | 274 MB heap, 319 ± 0.8 MB renderer, 58 MB GPU (tiles 58); GPU process 55 ± 0.2 MB | 3.6 MB heap, 31 ± 0.2 MB renderer, 89 MB GPU (canvas 24, tiles 65); GPU process 81 ± 1.6 MB |
+| memory-small-100 (100 charts x 2 series x 100 points; source 0.3 MB) | 12 MB heap, 35 ± 0.1 MB renderer, 87 MB GPU (tiles 87); GPU process 84 ± 7.2 MB | 26 MB heap, 48 ± 0.2 MB renderer, 72 MB GPU (canvas 72); GPU process 63 ± 7.1 MB | 32 MB heap, 59 ± 1.0 MB renderer, 72 MB GPU (canvas 72); GPU process 70 ± 3.2 MB | 35 MB heap, 62 ± 0.0 MB renderer, 94 MB GPU (tiles 94); GPU process 90 ± 4.6 MB | 23 MB heap, 43 ± 0.3 MB renderer, 87 MB GPU (tiles 87); GPU process 89 ± 0.4 MB | 12 MB heap, 39 ± 0.3 MB renderer, 144 MB GPU (canvas 72, tiles 72); GPU process 153 ± 1.0 MB |
 <!-- /results:memory -->
 
 Counted in full, Herceg's renderer grows least in every scenario but the
-million-point line, where uPlot's grows ~0.5 MB less; on the GPU, ECharts and
+million-point line, where uPlot's grows ~1.2 MB less; on the GPU, ECharts and
 Chart.js, which draw everything into their canvases, take the least
 everywhere:
 
-- One million points: the renderer grows ~6.5 MB for Herceg and ~6.0 MB for
-  uPlot, against ~59 MB for Chart.js, ~132 MB for
-  Plotly (plus ~137 MB of GPU memory, ~122 MB of it WebGL buffers), ~265 MB
+- One million points: the renderer grows ~7.2 MB for Herceg and ~6.0 MB for
+  uPlot, against ~61 MB for Chart.js, ~132 MB for
+  Plotly (plus ~137 MB of GPU memory, ~122 MB of it WebGL buffers), ~255 MB
   for ECharts, and ~660 MB for TanStack Charts. On the GPU, Herceg takes
   ~14 MB (the canvas's 5.1 and ~9 MB of compositor tiles for its SVG axes)
   and uPlot ~12 MB, against ~5.1 MB of canvas for ECharts and Chart.js.
-  Herceg's first mount keeps ~1.0 MB of heap, more than the 0.32 MB of
+  Herceg's first mount keeps ~1.4 MB of heap, more than the 0.32 MB of
   later mounts.
 - The ten-chart dashboard: uPlot's retained heap is about half Herceg's
-  (~3.4 against ~6.3 MB), but its renderer grows more (~31 against ~21 MB),
+  (~3.3 against ~6.2 MB), but its renderer grows more (~31 against ~21 MB),
   as its `Path2D` paths are native memory, and Chrome attributes ~89 MB of
   GPU memory to its page against ~49 MB for Herceg's. Herceg's ~49 MB is the
   same 24 MB of canvases as ECharts' and Chart.js's (their whole GPU
@@ -509,11 +517,11 @@ everywhere:
   over its canvas, is composited as a layer of the chart's size and takes
   one 1216 x 512 px tile, however little of it the axes and legend cover.
   Plotly and TanStack Charts, drawing SVG, take ~58 MB of tiles each,
-  and their renderers grow ~71 and ~316 MB.
-- 100 small charts: Herceg's SVG charts take ~94 MB of compositor tiles on
-  the GPU (TanStack Charts' ~94 MB, Plotly's ~87 MB), against ~72 MB of
+  and their renderers grow ~69 and ~319 MB.
+- 100 small charts: Herceg's SVG charts take ~87 MB of compositor tiles on
+  the GPU (TanStack Charts' ~87 MB, Plotly's ~94 MB), against ~72 MB of
   canvas resources for ECharts and Chart.js and ~144 MB of canvas and tiles
-  for uPlot; renderers grow ~35 MB (Herceg) to ~63 MB (Plotly).
+  for uPlot; renderers grow ~35 MB (Herceg) to ~62 MB (Plotly).
 
 ## 3D charts
 
@@ -1002,31 +1010,31 @@ after 0, 20, or 100 ms:
 
 | Median over 40 jumps or 3 traces | Herceg 0 ms | 20 ms | 100 ms | AG Grid 0 ms | 20 ms | 100 ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Jump to every row in view loaded, ms | 57 | 91 | 165 | 57 | 78 | 168 |
-| The same with `settleDelay` 0, ms | 3.2 | 37.8 | 118.2 | 6.0 | 38.8 | 112.8 |
+| Jump to every row in view loaded, ms | 68 | 93 | 174 | 69 | 88 | 168 |
+| The same with `settleDelay` 0, ms | 12.8 | 32.0 | 120.7 | 10.4 | 40.5 | 125.9 |
 | Requests per jump | 2 | 2 | 2 | 1 | 1 | 1 |
 | Requests per second, 100 rows/s | 0.5 | 0.5 | 0.5 | 0.5 | 0.5 | 0.5 |
-| Requests per second, 1,000 rows/s | 7.5 | 7.4 | 7.4 | 7.4 | 7.5 | 8.0 |
-| Frames with rows not loaded, 1,000 rows/s | 0% | 0% | 0% | 31% | 42% | 95% |
-| The same with `settleDelay` 0 | 0% | 0% | 0% | 0% | 5% | 68% |
+| Requests per second, 1,000 rows/s | 7.5 | 7.5 | 7.5 | 7.5 | 7.5 | 8.0 |
+| Frames with rows not loaded, 1,000 rows/s | 0% | 0% | 0% | 30% | 42% | 95% |
+| The same with `settleDelay` 0 | 0% | 0% | 0% | 0% | 4% | 69% |
 
-- 2026-12-11, commit 7ecbea3c; Apple M6, 12 cores, 32 GB, Darwin 27.0.0; Chrome 158.0.8127.108, headed, viewport 1280x720; herceg 0.1.0 (7ecbea3c), ag-grid-community 36.2.0; raw results in `benchmarks/results/grid-remote.json`. Other processes used about two cores on average during the run (see [Environment](#environment)).
-- Memory, after mounting and jumping to 50 places: Herceg retains 1.4 MiB of heap (46 KiB of it the blocks cached, 191 DOM nodes), AG Grid 3.5 MiB (300 DOM nodes); destroyed and mounted again, each round leaves a median of 49 KiB (Herceg) and 110 KiB (AG Grid), within the run-to-run swing of a few hundred KiB.
+- 2026-12-12, commit 3616e131; Apple M6, 12 cores, 32 GB, Darwin 27.0.0; Chrome 158.0.8127.108, headed, viewport 1280x720; herceg 0.1.0 (3616e131), ag-grid-community 36.2.0; raw results in `benchmarks/results/grid-remote.json`. The machine was otherwise quiet (other processes used about 6% of a core on average), which lengthens short timings against a busy machine (see [Environment](#environment)); a run under about two cores of other work had both grids' 0 ms jumps at ~57 ms.
+- Memory, after mounting and jumping to 50 places: Herceg retains 1.5 MiB of heap (46 KiB of it the blocks cached, 193 DOM nodes), AG Grid 3.4 MiB (300 DOM nodes); destroyed and mounted again, each round leaves a median of 66 KiB (Herceg) and 189 KiB (AG Grid), within the run-to-run swing of a few hundred KiB.
 
 Herceg and AG Grid take about the same time to show rows after a jump at
-0 and 100 ms of latency, and Herceg ~12 ms longer at 20 ms: the latency
+0 ms of latency, and Herceg ~5–6 ms longer at 20 and 100 ms: the latency
 and the 50 ms both wait for scrolling to settle (with `settleDelay` 0,
-~3.2 ms against ~6.0 ms at 0 ms latency, and the latency plus about a
-frame otherwise). They make the same
+~13 ms against ~10 ms at 0 ms latency, and the latency plus one or two
+frames otherwise). They make the same
 requests a second while scrolling. Scrolling
 fast, Herceg asks for the block ahead before it comes into view, so no
 frame showed rows still loading at 1,000 rows a second even at 100 ms,
 where AG Grid, which asks for the blocks of the rows it renders, showed
-placeholders in 95% of frames (68% without its debounce, which delays every
+placeholders in 95% of frames (69% without its debounce, which delays every
 block it loads); on a jump that block costs Herceg a second request, where
 AG Grid makes one. Ten million rows cost either grid about what one screen
-of them does: Herceg holds 46 KiB of rows in its cache and ~1.4 MiB of
-heap in all, AG Grid ~3.5 MiB. Grouped queries, focus restoration, and selections
+of them does: Herceg holds 46 KiB of rows in its cache and ~1.5 MiB of
+heap in all, AG Grid ~3.4 MiB. Grouped queries, focus restoration, and selections
 are not compared (AG Grid's server-side model, which has them, is
 Enterprise).
 
@@ -1481,16 +1489,16 @@ function and `to_spec()`, "recompute" `hx.recompute` of a chart and
 
 | Workload | herceg.express | Reference |
 | --- | --- | --- |
-| Bootstrap, 1,000 means of 100,000 values (compute) | ~195 ms, 3.1 MiB | Seaborn's `bootstrap`: ~280 ms, 2.3 MiB |
-| Bootstrap, 1,000 medians of 100,000 values (compute) | ~765 ms, 4.6 MiB | Seaborn's `bootstrap`: ~850 ms, 2.3 MiB |
-| Bootstrap, 1,000 means of 1,000 values in 20 units (compute) | ~11 ms | Seaborn's structured `bootstrap`: ~32 ms |
-| `barplot`, 100,000 rows, 4 groups, 95% CI (chart) | ~225 ms | — |
-| `lineplot`, 1,000 x values of 10 rows, 95% CI (chart; recompute after one more x value) | ~55 ms; ~4 ms | — |
-| Logistic fit and 95% band, 1,000 rows, 1,000 resamples (compute) | ~160 ms | Seaborn with statsmodels' GLM: ~640 ms |
-| Robust fit and 95% band, 1,000 rows, 1,000 resamples (compute) | ~310 ms | Seaborn with statsmodels' RLM: ~1.2 s |
-| `pairplot`, 10,000 rows x 5 columns, series (chart; SVG) | ~28 ms; SVG ~49 ms more | — |
-| `clustermap`, 500 x 50 (chart, SciPy's linkage) | ~3.9 ms | — |
-| Average linkage, 500 x 50, the NumPy fallback (compute) | ~67 ms, 10 MiB | SciPy's `linkage`: well under ~3.9 ms (inside the chart time above) |
+| Bootstrap, 1,000 means of 100,000 values (compute) | ~190 ms, 3.1 MiB | Seaborn's `bootstrap`: ~280 ms, 2.3 MiB |
+| Bootstrap, 1,000 medians of 100,000 values (compute) | ~755 ms, 4.6 MiB | Seaborn's `bootstrap`: ~855 ms, 2.3 MiB |
+| Bootstrap, 1,000 means of 1,000 values in 20 units (compute) | ~10 ms | Seaborn's structured `bootstrap`: ~32 ms |
+| `barplot`, 100,000 rows, 4 groups, 95% CI (chart) | ~215 ms | — |
+| `lineplot`, 1,000 x values of 10 rows, 95% CI (chart; recompute after one more x value) | ~53 ms; ~4 ms | — |
+| Logistic fit and 95% band, 1,000 rows, 1,000 resamples (compute) | ~155 ms | Seaborn with statsmodels' GLM: ~650 ms |
+| Robust fit and 95% band, 1,000 rows, 1,000 resamples (compute) | ~300 ms | Seaborn with statsmodels' RLM: ~1.2 s |
+| `pairplot`, 10,000 rows x 5 columns, series (chart; SVG) | ~28 ms; SVG ~52 ms more | — |
+| `clustermap`, 500 x 50 (chart, SciPy's linkage) | ~3.7 ms | — |
+| Average linkage, 500 x 50, the NumPy fallback (compute) | ~70 ms, 10 MiB | SciPy's `linkage`: well under ~3.7 ms (inside the chart time above) |
 | Lowess, 10,000 rows, `delta=0` (compute; Seaborn's default) | ~0.8 s | statsmodels: ~1.2 s |
 | Lowess, 10,000 rows, `delta` 1% of the x range (compute) | ~10 ms | statsmodels: ~13 ms |
 
@@ -1848,88 +1856,88 @@ differences smaller than a frame (the idle cadence below) are noise. Compare
 libraries within these tables, not with the Chrome tables above, which
 disable the frame rate limit. Times to WebGL drawing finished are taken as
 in Chrome, and wait for a frame too, so they move with frame alignment
-(Plotly's 10M-point zoom: ~17 ms to the frame, ~18 ms to its drawing
+(Plotly's 10M-point zoom: ~15 ms to the frame, ~20 ms to its drawing
 finished). Memory, heap or process, is not measured (both need Chrome's
 DevTools protocol; see `benchmarks/README.md`), nor are long frames.
 
 <!-- results:webkit -->
-- Date: 2026-12-11, commit 7ecbea3c
+- Date: 2026-12-12, commit 3616e131
 - Machine: Apple M6, 12 cores, 32 GB, Darwin 27.0.0
 - Browser: WebKit 26.6 through Playwright 1.63.0 (webkit revision 2359), GPU Apple GPU, headless, idle frames every 16.7 ms
 - Viewport 1280x1400, device pixel ratio 2
-- Libraries: herceg 0.1.0 (7ecbea3c), echarts 6.1.0, chartjs 4.5.1, plotly 4.1.2, tanstack 1.0.0, uplot 1.6.32
+- Libraries: herceg 0.1.0 (3616e131), echarts 6.1.0, chartjs 4.5.1, plotly 4.1.2, tanstack 1.0.0, uplot 1.6.32
 - Renderers (normal / large config): herceg: auto (svg below 4,000 drawn points, canvas above; 3D charts on WebGL from 20,000 points or 10,000 surface cells) / auto; echarts: canvas / canvas (sampling: minmax, large: true); chartjs: canvas / canvas (parsing: false, min-max decimation); plotly: svg / webgl (scattergl); tanstack: svg / canvas (mountCanvasChart); uplot: canvas / canvas
 
 | Scenario (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| line-small-init (4 series x 200 points) | 17.8 ± 0.30 | 15.9 ± 0.68 | 14.9 ± 0.67 | 16.9 ± 0.07 | 16.9 ± 0.31 | 16.7 ± 0.23 |
-| line-medium-init (10 series x 5,000 points) | 16.9 ± 0.07 | 14.9 ± 0.56 | 16.7 ± 0.03 | 31.4 ± 0.26 | 33.9 ± 2.44 | 16.8 ± 0.10 |
-| line-large-init (1 series x 1,000,000 points) | 16.8 ± 0.08 | 76.0 ± 2.56 | 11.7 ± 0.58 | 312 ± 3.18 | 631 ± 43.0 | 16.6 ± 0.12 |
-| area-medium-init (3 filled series x 5,000 points) | 16.8 ± 0.11 | 16.7 ± 0.18 | 15.7 ± 0.16 | 17.2 ± 0.34 | 17.5 ± 0.50 | 16.8 ± 0.05 |
-| bar-small-init (12 categories x 3 series) | 17.4 ± 0.14 | 15.6 ± 0.74 | 15.1 ± 0.52 | 16.8 ± 0.07 | 16.9 ± 0.19 | n/a |
-| bar-medium-init (100 categories x 4 series) | 16.8 ± 0.36 | 16.7 ± 0.04 | 15.7 ± 0.20 | 16.9 ± 0.04 | 16.9 ± 0.04 | n/a |
-| scatter-medium-init (10,000 points) | 16.8 ± 0.03 | 392 ± 16.4 (first frame 17.4) | 15.8 ± 0.13 | 67.6 ± 2.36 | 33.0 ± 0.79 | n/a |
-| scatter-large-init (200,000 points) | 17.2 ± 0.32 | 99.9 ± 16.1 (first frame 22.2) | 54.5 ± 1.00 | 48.0 ± 3.82 | 221 ± 7.70 | n/a |
-| heatmap-medium-init (100 x 100 cells) | 16.8 ± 0.05 | 233 ± 65.2 (first frame 17.7) | n/a | 16.7 ± 0.02 | 41.6 ± 0.88 | n/a |
-| heatmap-large-init (500 x 500 cells) | 16.8 ± 0.28 | 10718 ± 216 (first frame 45.8) | n/a | 110 ± 1.20 | incorrect | n/a |
-| candlestick-small-init (200 candles, each drawn by every library) | 17.0 ± 0.10 | 16.7 ± 0.03 | n/a | 17.3 ± 0.07 | n/a | n/a |
-| candlestick-large-init (100,000 candles; each library's large-data strategy) | 16.7 ± 0.54 | 151 ± 17.5 (first frame 32.4) | n/a | 857 ± 17.9 | n/a | n/a |
-| bubble-medium-init (10,000 points sized and colored by two fields) | 16.8 ± 0.04 | 410 ± 0.63 (first frame 17.4) | 46.2 ± 0.52 | 84.2 ± 1.37 | n/a | n/a |
-| histogram-medium-init (10,000 values in bins 5 wide from 25, x from 25 to 175) | 16.8 ± 0.12 | n/a | n/a | 16.8 ± 0.05 | n/a | n/a |
-| histogram-large-init (1,000,000 values in bins 5 wide from 25, x from 25 to 175) | 17.0 ± 0.18 | n/a | n/a | 68.3 ± 1.66 | n/a | n/a |
-| line-massive-init (1 series x 10,000,000 points) | 20.8 ± 1.26 | 891 ± 35.2 | 77.8 ± 3.34 | 3233 ± 121 | 12330 ± 3445 | 66.9 ± 0.88 |
-| scatter-massive-init (1,000,000 points) | 17.2 ± 0.04 | 404 ± 19.6 (first frame 78.3) | 329 ± 4.46 | 168 ± 4.66 | incorrect | n/a |
+| line-small-init (4 series x 200 points) | 17.4 ± 0.47 | 15.3 ± 1.14 | 15.6 ± 0.36 | 16.9 ± 0.16 | 17.2 ± 0.31 | 16.9 ± 0.15 |
+| line-medium-init (10 series x 5,000 points) | 16.9 ± 0.06 | 14.8 ± 0.65 | 15.3 ± 0.09 | 30.3 ± 0.21 | 33.8 ± 1.03 | 16.8 ± 0.03 |
+| line-large-init (1 series x 1,000,000 points) | 16.8 ± 0.08 | 73.8 ± 2.50 | 12.3 ± 0.06 | 306 ± 10.7 | 606 ± 45.3 | 16.7 ± 0.02 |
+| area-medium-init (3 filled series x 5,000 points) | 16.9 ± 0.09 | 15.5 ± 0.15 | 15.3 ± 0.13 | 17.4 ± 0.04 | 17.2 ± 0.19 | 16.7 ± 0.18 |
+| bar-small-init (12 categories x 3 series) | 17.4 ± 0.13 | 13.5 ± 0.71 | 14.8 ± 0.49 | 16.8 ± 0.06 | 17.0 ± 0.17 | n/a |
+| bar-medium-init (100 categories x 4 series) | 17.0 ± 0.21 | 16.7 ± 0.04 | 15.8 ± 0.17 | 16.9 ± 0.01 | 17.1 ± 0.07 | n/a |
+| scatter-medium-init (10,000 points) | 16.8 ± 0.07 | 409 ± 0.26 (first frame 17.2) | 15.6 ± 0.15 | 67.1 ± 1.30 | 32.6 ± 0.36 | n/a |
+| scatter-large-init (200,000 points) | 17.3 ± 0.20 | 105 ± 16.9 (first frame 23.7) | 53.0 ± 1.32 | 45.5 ± 4.14 | 204 ± 11.1 | n/a |
+| heatmap-medium-init (100 x 100 cells) | 16.8 ± 0.30 | 389 ± 8.93 (first frame 16.4) | n/a | 16.7 ± 0.03 | 44.2 ± 2.69 | n/a |
+| heatmap-large-init (500 x 500 cells) | 16.8 ± 0.20 | 11046 ± 329 (first frame 42.1) | n/a | 110 ± 3.70 | incorrect | n/a |
+| candlestick-small-init (200 candles, each drawn by every library) | 17.0 ± 0.47 | 16.7 ± 0.07 | n/a | 17.3 ± 0.06 | n/a | n/a |
+| candlestick-large-init (100,000 candles; each library's large-data strategy) | 17.1 ± 0.02 | 249 ± 46.5 (first frame 52.4) | n/a | 837 ± 19.9 | n/a | n/a |
+| bubble-medium-init (10,000 points sized and colored by two fields) | 16.8 ± 0.02 | 393 ± 0.64 (first frame 18.4) | 46.4 ± 0.43 | 83.4 ± 1.60 | n/a | n/a |
+| histogram-medium-init (10,000 values in bins 5 wide from 25, x from 25 to 175) | 17.2 ± 0.23 | n/a | n/a | 16.8 ± 0.02 | n/a | n/a |
+| histogram-large-init (1,000,000 values in bins 5 wide from 25, x from 25 to 175) | 17.3 ± 0.16 | n/a | n/a | 62.6 ± 1.12 | n/a | n/a |
+| line-massive-init (1 series x 10,000,000 points) | 18.3 ± 0.20 | 743 ± 35.3 | 106 ± 6.30 | 3119 ± 245 | 10231 ± 1127 | 59.9 ± 1.22 |
+| scatter-massive-init (1,000,000 points) | 17.2 ± 0.06 | 386 ± 34.8 (first frame 78.2) | 323 ± 4.64 | 157 ± 4.06 | incorrect | n/a |
 
 | Scenario (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| line-medium-update (replace 10 x 5,000 points) | 16.8 ± 0.67 | 16.6 ± 0.13 | 16.6 ± 0.10 | 31.7 ± 0.54 | 36.0 ± 3.66 | 16.7 ± 0.13 |
-| line-large-update (replace 1,000,000 points) | 16.6 ± 1.06 | 89.7 ± 2.14 | 16.4 ± 0.28 | 343 ± 6.68 | 588 ± 16.5 | 16.4 ± 0.38 |
-| bar-medium-update (replace 100 x 4 bars) | 16.7 ± 0.24 | 16.6 ± 0.04 | 16.7 ± 0.09 | 16.6 ± 0.11 | 16.7 ± 0.10 | n/a |
-| scatter-medium-update (replace 10,000 points) | 16.6 ± 0.16 | 400 ± 1.15 (first frame 7.86) | 16.7 ± 0.06 | 61.4 ± 1.14 | 50.0 ± 0.79 | n/a |
-| heatmap-medium-update (replace 100 x 100 cells) | 16.5 ± 0.47 | 374 ± 24.0 (first frame 14.0) | n/a | 16.6 ± 0.10 | 60.1 ± 1.40 | n/a |
+| line-medium-update (replace 10 x 5,000 points) | 16.8 ± 0.17 | 16.7 ± 0.02 | 16.7 ± 0.02 | 31.0 ± 0.31 | 33.7 ± 3.28 | 16.6 ± 0.09 |
+| line-large-update (replace 1,000,000 points) | 16.6 ± 0.18 | 91.4 ± 4.32 | 16.5 ± 0.18 | 343 ± 4.42 | 606 ± 45.6 | 16.5 ± 0.34 |
+| bar-medium-update (replace 100 x 4 bars) | 16.7 ± 0.38 | 16.6 ± 0.05 | 16.7 ± 0.06 | 16.6 ± 0.08 | 16.7 ± 0.08 | n/a |
+| scatter-medium-update (replace 10,000 points) | 16.6 ± 0.16 | 400 ± 0.28 (first frame 7.98) | 16.6 ± 0.08 | 59.5 ± 0.16 | 48.5 ± 1.28 | n/a |
+| heatmap-medium-update (replace 100 x 100 cells) | 16.7 ± 0.15 | 384 ± 1.48 (first frame 14.1) | n/a | 16.6 ± 0.05 | 55.4 ± 0.88 | n/a |
 
 | Scenario (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| stream-dashboard-chart (15 series, 3,000-point window, +1 point per tick) | 16.7 ± 0.27 | 16.7 ± 0.11 | 16.6 ± 0.10 | 28.9 ± 1.83 | 29.8 ± 3.23 | 16.7 ± 0.10 |
-| stream-large (1 series, 100,000-point window, +100 points per tick) | 16.7 ± 0.24 | 16.6 ± 0.20 | 16.7 ± 0.28 | 38.8 ± 1.30; WebGL done 41.1 ± 0.80 | 49.8 ± 1.49 | 16.6 ± 0.25 |
-| stream-massive (1 series, 1,000,000-point window, +10,000 points per tick) | 16.7 ± 0.40 | 111 ± 3.30 | 16.7 ± 0.12 | 353 ± 9.87; WebGL done 353 ± 9.29 | 663 ± 65.7 | 16.7 ± 0.06 |
+| stream-dashboard-chart (15 series, 3,000-point window, +1 point per tick) | 16.7 ± 0.38 | 16.7 ± 0.09 | 16.6 ± 0.13 | 28.9 ± 2.03 | 29.0 ± 2.89 | 16.7 ± 0.08 |
+| stream-large (1 series, 100,000-point window, +100 points per tick) | 16.6 ± 0.22 | 16.6 ± 0.12 | 16.7 ± 0.19 | 34.2 ± 0.56; WebGL done 36.2 ± 0.47 | 49.6 ± 1.61 | 16.7 ± 0.13 |
+| stream-massive (1 series, 1,000,000-point window, +10,000 points per tick) | 16.6 ± 0.59 | 111 ± 3.01 | 16.7 ± 0.10 | 333 ± 8.51; WebGL done 348 ± 3.04 | 619 ± 25.2 | 16.7 ± 0.04 |
 
 | Scenario (frame interval p50 / p95 / p99, dropped frames, achieved ingest rate) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| ingest-chart-10hz (15 series, 3,000-point window, +1 point at 10 Hz) | 16.7 / 17.4 / 17.7 ms, 0.5 dropped, 9 Hz | 16.7 / 18.6 / 22.9 ms, 0 dropped, 9 Hz | 16.7 / 17.6 / 20.1 ms, 0 dropped, 9 Hz | 16.7 / 37.3 / 42.3 ms, 53.5 dropped, 9 Hz | 16.7 / 35.4 / 39.6 ms, 44 dropped, 9 Hz | 16.7 / 17.5 / 19.6 ms, 0 dropped, 9 Hz |
-| ingest-chart-60hz (15 series, 3,000-point window, +1 point at 60 Hz) | 16.7 / 17.5 / 17.7 ms, 0 dropped, 50 Hz | 16.7 / 20.3 / 21.2 ms, 1 dropped, 50 Hz | 16.7 / 20.2 / 21.2 ms, 1 dropped, 50 Hz | 25.9 / 30.1 / 32.4 ms, 162.5 dropped, 38 Hz | 27.4 / 31.0 / 34.3 ms, 179.5 dropped, 36 Hz | 16.7 / 20.0 / 20.8 ms, 1.5 dropped, 50 Hz |
-| ingest-chart-100hz (15 series, 3,000-point window, +1 point at 100 Hz) | 16.7 / 17.6 / 18.2 ms, 0 dropped, 80 Hz | 15.9 / 22.5 / 23.1 ms, 1 dropped, 83 Hz | 16.7 / 20.5 / 21.1 ms, 0 dropped, 83 Hz | 26.5 / 30.8 / 33.1 ms, 170.5 dropped, 37 Hz | 27.7 / 31.4 / 35.0 ms, 176.5 dropped, 35 Hz | 16.7 / 20.2 / 21.0 ms, 1.5 dropped, 83 Hz |
-| ingest-large-100hz (1 series, 100,000-point window, +10 points at 100 Hz) | 16.7 / 17.5 / 17.6 ms, 0 dropped, 83 Hz | 12.1 / 36.2 / 37.4 ms, 44 dropped, 82 Hz | 16.7 / 19.8 / 20.5 ms, 0 dropped, 83 Hz | 34.1 / 37.6 / 40.1 ms, 147.5 dropped, 29 Hz | 94.1 / 105 / 105 ms, 250.5 dropped, 21 Hz | 16.7 / 20.1 / 21.0 ms, 0 dropped, 83 Hz |
-| ingest-dashboard-10hz (10 charts x 15 series x 3,000 points, +1 point per series at 10 Hz) | 16.7 / 35.1 / 37.1 ms, 49 dropped, 9 Hz | 16.6 / 65.0 / 69.3 ms, 130.5 dropped, 9 Hz | 16.7 / 43.3 / 47.8 ms, 68 dropped, 9 Hz | 241 / 256 / 262 ms, 284.5 dropped, 4 Hz | 300 / 377 / 468 ms, 285 dropped, 3 Hz | 16.7 / 40.8 / 46.4 ms, 58.5 dropped, 9 Hz |
-| ingest-chart-60hz-60s (15 series, 3,000-point window, +1 point at 60 Hz for 60 s) | 16.7 / 17.5 / 17.6 ms, 0 dropped, 50 Hz | 16.7 / 20.4 / 21.0 ms, 3 dropped, 50 Hz | 16.7 / 20.1 / 21.0 ms, 0 dropped, 50 Hz | 28.0 / 32.8 / 34.4 ms, 2104 dropped, 35 Hz | 28.7 / 33.9 / 39.0 ms, 2058 dropped, 34 Hz | 16.7 / 20.1 / 20.9 ms, 0 dropped, 50 Hz |
+| ingest-chart-10hz (15 series, 3,000-point window, +1 point at 10 Hz) | 16.7 / 17.3 / 18.6 ms, 0 dropped, 9 Hz | 16.7 / 39.0 / 44.7 ms, 56 dropped, 9 Hz | 16.7 / 28.8 / 32.7 ms, 24 dropped, 9 Hz | 16.7 / 40.8 / 45.6 ms, 60 dropped, 9 Hz | 16.7 / 38.1 / 43.4 ms, 55.5 dropped, 9 Hz | 16.7 / 23.3 / 28.1 ms, 10.5 dropped, 9 Hz |
+| ingest-chart-60hz (15 series, 3,000-point window, +1 point at 60 Hz) | 16.7 / 17.1 / 17.6 ms, 0 dropped, 50 Hz | 16.7 / 20.1 / 20.9 ms, 1.5 dropped, 50 Hz | 16.7 / 20.6 / 21.2 ms, 1 dropped, 50 Hz | 25.4 / 29.7 / 30.3 ms, 138 dropped, 39 Hz | 27.1 / 31.0 / 32.4 ms, 179 dropped, 36 Hz | 16.7 / 20.2 / 20.8 ms, 3 dropped, 50 Hz |
+| ingest-chart-100hz (15 series, 3,000-point window, +1 point at 100 Hz) | 16.7 / 17.7 / 17.7 ms, 0 dropped, 73 Hz | 16.1 / 22.3 / 23.1 ms, 0.5 dropped, 83 Hz | 16.7 / 21.2 / 22.0 ms, 0.5 dropped, 83 Hz | 25.5 / 29.8 / 31.1 ms, 139 dropped, 39 Hz | 27.3 / 31.0 / 32.6 ms, 178.5 dropped, 36 Hz | 16.7 / 20.7 / 21.6 ms, 2 dropped, 83 Hz |
+| ingest-large-100hz (1 series, 100,000-point window, +10 points at 100 Hz) | 16.7 / 17.5 / 17.6 ms, 0 dropped, 75 Hz | 12.1 / 36.0 / 37.0 ms, 24.5 dropped, 82 Hz | 16.7 / 20.9 / 21.9 ms, 0 dropped, 83 Hz | 33.1 / 35.3 / 37.2 ms, 152 dropped, 30 Hz | 92.8 / 100 / 102 ms, 250.5 dropped, 21 Hz | 16.7 / 20.5 / 21.7 ms, 0 dropped, 83 Hz |
+| ingest-dashboard-10hz (10 charts x 15 series x 3,000 points, +1 point per series at 10 Hz) | 16.7 / 37.6 / 39.9 ms, 50 dropped, 9 Hz | 16.7 / 66.8 / 69.9 ms, 132 dropped, 9 Hz | 16.7 / 44.0 / 48.8 ms, 69.5 dropped, 9 Hz | 228 / 237 / 238 ms, 285.5 dropped, 4 Hz | 294 / 417 / 494 ms, 288.5 dropped, 3 Hz | 16.7 / 44.0 / 48.4 ms, 68.5 dropped, 9 Hz |
+| ingest-chart-60hz-60s (15 series, 3,000-point window, +1 point at 60 Hz for 60 s) | 16.7 / 17.3 / 17.6 ms, 0 dropped, 50 Hz | 16.7 / 20.2 / 21.0 ms, 2 dropped, 50 Hz | 16.7 / 20.3 / 21.2 ms, 1 dropped, 50 Hz | 26.6 / 31.2 / 32.4 ms, 2066 dropped, 37 Hz | 27.1 / 31.4 / 32.8 ms, 2170 dropped, 36 Hz | 16.7 / 20.2 / 20.9 ms, 0 dropped, 50 Hz |
 
 | Scenario (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| hover-line-medium (pointer moves over 10 x 5,000 points) | 0.98 ± 0.06 | 10.9 ± 0.19 | 6.71 ± 0.48 | 6.01 ± 2.90 | incorrect | 3.76 ± 0.30 |
-| hover-line-large (pointer moves over 1,000,000 points) | 1.24 ± 0.36 | 10.6 ± 0.79 | 0.95 ± 0.05 | 473 ± 192; WebGL done 457 ± 186 | 89.0 ± 3.46 | 1.26 ± 0.11 |
-| hover-scatter-medium (pointer moves over 10,000 points) | 1.60 ± 0.64 | 11.5 ± 1.70 | 3.46 ± 1.00 | 2.62 ± 0.32 | 10.8 ± 4.82 | n/a |
+| hover-line-medium (pointer moves over 10 x 5,000 points) | 4.47 ± 0.23 | 14.6 ± 2.42 | 7.02 ± 0.38 | 14.5 ± 0.49 | incorrect | 3.64 ± 0.18 |
+| hover-line-large (pointer moves over 1,000,000 points) | 2.91 ± 0.27 | 8.33 ± 0.47 | 3.30 ± 0.27 | 456 ± 189; WebGL done 456 ± 190 | 86.4 ± 3.55 | 2.07 ± 0.13 |
+| hover-scatter-medium (pointer moves over 10,000 points) | 2.59 ± 0.16 | 24.7 ± 1.26 | 9.10 ± 0.22 | 8.63 ± 0.68 | 15.5 ± 0.44 | n/a |
 
 | Scenario (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| zoom-line-large (x ranges of 50%, 10%, and 1% of 1,000,000 points, panning) | 16.4 ± 0.69 | 16.7 ± 0.12 | 16.7 ± 0.17 | 16.5 ± 0.22; WebGL done 16.2 ± 1.46 | 50.8 ± 45.4 | 16.7 ± 0.08 |
-| zoom-line-massive (x ranges of 50%, 10%, and 1% of 10,000,000 points, panning) | 16.2 ± 0.46 | 16.6 ± 1.24 | 16.4 ± 4.96 | 16.6 ± 2.12; WebGL done 18.0 ± 4.92 | 658 ± 593 | 11.8 ± 4.82 |
-| zoom-scatter-massive (x ranges of 50%, 10%, and 1% of 1,000,000 points, panning) | 16.6 ± 0.40; WebGL done 16.4 ± 1.98 | 63.1 ± 44.6 | 129 ± 11.6 | 16.5 ± 0.10; WebGL done 14.7 ± 3.84 | 185 ± 75.2 | n/a |
-| zoom-contour-lines (contour lines of a noisy field on a 2,000 x 2,000 grid at 12 levels, 8 zoom steps in and out) | 21.5 ± 9.94 | n/a | n/a | n/a | n/a | n/a |
-| zoom-contour-lines-uneven (contour lines of a noisy field on unevenly spaced positions at 12 levels, 8 zoom steps in and out) | 21.6 ± 9.25 | n/a | n/a | n/a | n/a | n/a |
-| zoom-contour-bands (contour bands of a noisy field on a 2,000 x 2,000 grid at 12 levels, 8 zoom steps in and out) | 107 ± 81.4 | n/a | n/a | n/a | n/a | n/a |
-| zoom-contour-bands-uneven (contour bands of a noisy field on unevenly spaced positions at 12 levels, 8 zoom steps in and out) | 90.9 ± 68.1 | n/a | n/a | n/a | n/a | n/a |
+| zoom-line-large (x ranges of 50%, 10%, and 1% of 1,000,000 points, panning) | 16.4 ± 0.56 | 16.6 ± 0.12 | 16.7 ± 0.10 | 16.6 ± 0.17; WebGL done 16.3 ± 1.58 | 54.7 ± 47.4 | 16.7 ± 0.24 |
+| zoom-line-massive (x ranges of 50%, 10%, and 1% of 10,000,000 points, panning) | 16.1 ± 0.36 | 16.6 ± 0.20 | 16.6 ± 3.42 | 15.0 ± 1.48; WebGL done 20.2 ± 6.84 | 634 ± 569 | 12.2 ± 5.36 |
+| zoom-scatter-massive (x ranges of 50%, 10%, and 1% of 1,000,000 points, panning) | 16.7 ± 0.50; WebGL done 15.9 ± 3.06 | 63.3 ± 45.0 | 135 ± 15.0 | 16.6 ± 0.10; WebGL done 14.6 ± 3.68 | 177 ± 74.2 | n/a |
+| zoom-contour-lines (contour lines of a noisy field on a 2,000 x 2,000 grid at 12 levels, 8 zoom steps in and out) | 21.9 ± 10.3 | n/a | n/a | n/a | n/a | n/a |
+| zoom-contour-lines-uneven (contour lines of a noisy field on unevenly spaced positions at 12 levels, 8 zoom steps in and out) | 21.4 ± 10.1 | n/a | n/a | n/a | n/a | n/a |
+| zoom-contour-bands (contour bands of a noisy field on a 2,000 x 2,000 grid at 12 levels, 8 zoom steps in and out) | 86.0 ± 64.1 | n/a | n/a | n/a | n/a | n/a |
+| zoom-contour-bands-uneven (contour bands of a noisy field on unevenly spaced positions at 12 levels, 8 zoom steps in and out) | 94.1 ± 69.9 | n/a | n/a | n/a | n/a | n/a |
 
 | Scenario (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| resize-line-medium (resize 800x400 <-> 600x300) | 16.5 ± 0.46 | 16.9 ± 0.69 | 25.0 ± 13.0 | 18.6 ± 1.28 | 34.0 ± 2.52 | 16.6 ± 0.42 |
+| resize-line-medium (resize 800x400 <-> 600x300) | 16.5 ± 0.49 | 16.7 ± 0.56 | 24.9 ± 12.8 | 17.7 ± 1.58 | 33.4 ± 3.16 | 16.6 ± 0.06 |
 
 | Mount all charts (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| dashboard (10 charts x 15 series x 3,000 points) | 31.5 ± 1.32 | 61.9 ± 5.72 | 39.3 ± 4.22 | 223 ± 10.7 | 283 ± 13.1 | 28.0 ± 0.34 |
+| dashboard (10 charts x 15 series x 3,000 points) | 29.5 ± 1.30 | 59.5 ± 3.44 | 37.3 ± 2.68 | 240 ± 7.42 | 303 ± 4.70 | 27.7 ± 0.40 |
 
 | Refresh all charts (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| dashboard (10 charts x 15 series x 3,000 points) | 25.1 ± 0.44 | 64.8 ± 7.64 | 38.6 ± 2.84 | 248 ± 12.3 | 339 ± 28.3 | 21.1 ± 0.30 |
+| dashboard (10 charts x 15 series x 3,000 points) | 25.1 ± 1.60 | 62.9 ± 5.80 | 37.2 ± 1.04 | 239 ± 16.0 | 322 ± 20.0 | 20.5 ± 0.48 |
 <!-- /results:webkit -->
 
 </details>
@@ -1948,131 +1956,127 @@ animation frames, so ingestion results omit `longFrames`. Compare libraries
 within these tables rather than with Chrome's.
 
 <!-- results:firefox -->
-- Date: 2026-12-10, commit 7ecbea3c
+- Date: 2026-12-12, commit 3616e131
 - Machine: Apple M6, 12 cores, 32 GB, Darwin 27.0.0
-- Browser: Firefox 155.0 through Playwright 1.63.0 (firefox revision 1543), GPU Apple M1, or similar, headed, idle frames every 0.02 ms
+- Browser: Firefox 155.0 through Playwright 1.63.0 (firefox revision 1543), GPU Apple M1, or similar, headed, idle frames every 0.00 ms
 - Viewport 1280x1400, device pixel ratio 2
-- Libraries: herceg 0.1.0 (7ecbea3c), echarts 6.1.0, chartjs 4.5.1, plotly 4.1.2, tanstack 1.0.0, uplot 1.6.32
+- Libraries: herceg 0.1.0 (3616e131), echarts 6.1.0, chartjs 4.5.1, plotly 4.1.2, tanstack 1.0.0, uplot 1.6.32
 - Renderers (normal / large config): herceg: auto (svg below 4,000 drawn points, canvas above; 3D charts on WebGL from 20,000 points or 10,000 surface cells) / auto; echarts: canvas / canvas (sampling: minmax, large: true); chartjs: canvas / canvas (parsing: false, min-max decimation); plotly: svg / webgl (scattergl); tanstack: svg / canvas (mountCanvasChart); uplot: canvas / canvas
 
 | Scenario (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| line-small-init (4 series x 200 points) | 2.52 ± 0.29 | 3.57 ± 0.60 | 3.09 ± 0.39 | 6.75 ± 0.67 | 2.58 ± 0.36 | 1.87 ± 0.15 |
-| line-medium-init (10 series x 5,000 points) | 5.36 ± 0.53 | 21.0 ± 2.17 | 11.4 ± 0.94 | 34.9 ± 5.32 | 54.8 ± 1.86 | 4.14 ± 0.34 |
-| line-large-init (1 series x 1,000,000 points) | 11.4 ± 0.72 | 124 ± 2.50 | 13.1 ± 1.92 | 380 ± 1.84 | 1145 ± 24.9 | 8.18 ± 0.50 |
-| area-medium-init (3 filled series x 5,000 points) | 3.39 ± 0.38 | 10.8 ± 1.21 | 6.47 ± 0.51 | 21.1 ± 1.26 | 18.3 ± 1.91 | 1.99 ± 0.26 |
-| bar-small-init (12 categories x 3 series) | 2.02 ± 0.37 | 4.25 ± 1.27 | 2.00 ± 0.34 | 6.35 ± 0.53 | 1.71 ± 0.21 | n/a |
-| bar-medium-init (100 categories x 4 series) | 3.55 ± 0.25 | 4.21 ± 0.44 | 3.69 ± 0.58 | 15.4 ± 0.27 | 6.08 ± 0.43 | n/a |
-| scatter-medium-init (10,000 points) | 3.15 ± 0.17 | 83.8 ± 2.79 (first frame 8.11) | 16.2 ± 0.56 | 124 ± 0.30 | 42.5 ± 2.45 | n/a |
-| scatter-large-init (200,000 points) | 11.2 ± 0.10 | 140 ± 24.1 (first frame 32.7) | 188 ± 8.42 | 71.3 ± 6.34 | 296 ± 19.7 | n/a |
-| heatmap-medium-init (100 x 100 cells) | 3.23 ± 0.29 | 38.4 ± 2.81 (first frame 8.63) | n/a | 7.71 ± 1.24 | 66.0 ± 5.10 | n/a |
-| heatmap-large-init (500 x 500 cells) | 19.5 ± 0.48 | 15114 ± 63.5 (first frame 50.8) | n/a | 39.6 ± 2.26 | incorrect | n/a |
-| candlestick-small-init (200 candles, each drawn by every library) | 1.90 ± 0.24 | 6.78 ± 1.09 | n/a | 8.52 ± 1.09 | n/a | n/a |
-| candlestick-large-init (100,000 candles; each library's large-data strategy) | 12.5 ± 0.76 | 69.3 ± 16.4 (first frame 53.8) | n/a | 1149 ± 7.88 | n/a | n/a |
-| bubble-medium-init (10,000 points sized and colored by two fields) | 42.6 ± 5.40 | 95.9 ± 2.77 (first frame 9.02) | 53.6 ± 0.74 | 150 ± 0.42 | n/a | n/a |
-| histogram-medium-init (10,000 values in bins 5 wide from 25, x from 25 to 175) | 2.08 ± 0.37 | n/a | n/a | 8.52 ± 0.36 | n/a | n/a |
-| histogram-large-init (1,000,000 values in bins 5 wide from 25, x from 25 to 175) | 10.8 ± 0.20 | n/a | n/a | 80.2 ± 3.86 | n/a | n/a |
-| line-massive-init (1 series x 10,000,000 points) | 43.9 ± 1.20 | 1387 ± 18.3 | 198 ± 83.4 | 3500 ± 36.3 | error | 60.1 ± 2.30 |
-| scatter-massive-init (1,000,000 points) | 25.9 ± 1.36 | 702 ± 4.50 (first frame 128) | 1050 ± 46.6 | 212 ± 1.60 | 1700 ± 2.92 | n/a |
+| line-small-init (4 series x 200 points) | 2.61 ± 0.29 | 3.65 ± 1.00 | 3.23 ± 0.39 | 7.13 ± 0.52 | 2.45 ± 0.37 | 1.39 ± 0.13 |
+| line-medium-init (10 series x 5,000 points) | 5.43 ± 0.32 | 16.9 ± 1.10 | 11.4 ± 1.15 | 33.8 ± 4.54 | 50.0 ± 2.62 | 4.03 ± 0.37 |
+| line-large-init (1 series x 1,000,000 points) | 10.7 ± 0.50 | 121 ± 8.54 | 18.6 ± 2.38 | 374 ± 2.28 | 1107 ± 33.6 | 7.84 ± 0.52 |
+| area-medium-init (3 filled series x 5,000 points) | 3.04 ± 0.30 | 10.8 ± 1.27 | 6.38 ± 0.62 | 21.1 ± 1.12 | 17.8 ± 1.69 | 1.90 ± 0.18 |
+| bar-small-init (12 categories x 3 series) | 2.22 ± 0.53 | 3.27 ± 0.63 | 2.06 ± 0.21 | 6.06 ± 0.51 | 1.62 ± 0.14 | n/a |
+| bar-medium-init (100 categories x 4 series) | 3.70 ± 0.36 | 3.60 ± 0.57 | 3.40 ± 0.26 | 14.7 ± 0.47 | 5.77 ± 0.45 | n/a |
+| scatter-medium-init (10,000 points) | 3.13 ± 0.43 | 82.4 ± 1.78 (first frame 8.03) | 15.7 ± 0.18 | 121 ± 0.45 | 41.7 ± 0.93 | n/a |
+| scatter-large-init (200,000 points) | 10.6 ± 0.58 | 127 ± 6.06 (first frame 32.9) | 185 ± 1.40 | 69.7 ± 7.38 | 306 ± 21.6 | n/a |
+| heatmap-medium-init (100 x 100 cells) | 3.37 ± 0.61 | 37.0 ± 3.16 (first frame 8.40) | n/a | 7.37 ± 0.59 | 55.1 ± 0.89 | n/a |
+| heatmap-large-init (500 x 500 cells) | 18.5 ± 0.50 | 14790 ± 385 (first frame 48.5) | n/a | 38.3 ± 1.54 | incorrect | n/a |
+| candlestick-small-init (200 candles, each drawn by every library) | 1.93 ± 0.24 | 5.11 ± 0.58 | n/a | 9.74 ± 0.38 | n/a | n/a |
+| candlestick-large-init (100,000 candles; each library's large-data strategy) | 13.0 ± 0.28 | 72.7 ± 16.8 (first frame 55.7) | n/a | 1141 ± 9.30 | n/a | n/a |
+| bubble-medium-init (10,000 points sized and colored by two fields) | 40.9 ± 5.74 | 94.2 ± 1.62 (first frame 8.16) | 53.0 ± 0.43 | 149 ± 1.88 | n/a | n/a |
+| histogram-medium-init (10,000 values in bins 5 wide from 25, x from 25 to 175) | 1.72 ± 0.12 | n/a | n/a | 8.46 ± 0.43 | n/a | n/a |
+| histogram-large-init (1,000,000 values in bins 5 wide from 25, x from 25 to 175) | 11.0 ± 0.60 | n/a | n/a | 79.0 ± 6.90 | n/a | n/a |
+| line-massive-init (1 series x 10,000,000 points) | 39.3 ± 1.34 | 1364 ± 4.94 | 187 ± 85.5 | 3480 ± 6.02 | error | 40.9 ± 0.36 |
+| scatter-massive-init (1,000,000 points) | 26.3 ± 1.16 | 703 ± 3.22 (first frame 132) | 1008 ± 32.6 | 205 ± 3.38 | 1586 ± 46.1 | n/a |
 
 | Scenario (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| line-medium-update (replace 10 x 5,000 points) | 4.02 ± 0.40 | 15.1 ± 3.01 | 6.37 ± 0.23 | 29.7 ± 1.14 | 50.5 ± 2.46 | 3.47 ± 0.26 |
-| line-large-update (replace 1,000,000 points) | 8.26 ± 0.26 | 148 ± 1.40 | 16.0 ± 2.76 | 345 ± 1.74 | 1067 ± 9.40 | 7.18 ± 0.42 |
-| bar-medium-update (replace 100 x 4 bars) | 1.60 ± 0.19 | 2.46 ± 0.28 | 2.37 ± 0.31 | 12.8 ± 0.61 | 6.32 ± 0.32 | n/a |
-| scatter-medium-update (replace 10,000 points) | 2.26 ± 0.29 | 82.2 ± 2.86 (first frame 7.90) | 16.1 ± 1.18 | 123 ± 3.23 | 62.0 ± 1.26 | n/a |
-| heatmap-medium-update (replace 100 x 100 cells) | 1.59 ± 0.30 | 35.2 ± 2.21 (first frame 8.34) | n/a | 7.03 ± 0.38 | 71.6 ± 0.93 | n/a |
+| line-medium-update (replace 10 x 5,000 points) | 4.05 ± 0.55 | 15.3 ± 3.02 | 4.03 ± 0.18 | 29.1 ± 1.45 | 50.8 ± 2.39 | 3.44 ± 0.13 |
+| line-large-update (replace 1,000,000 points) | 7.92 ± 0.26 | 149 ± 0.26 | 20.0 ± 6.34 | 342 ± 1.26 | 1057 ± 9.60 | 6.84 ± 0.14 |
+| bar-medium-update (replace 100 x 4 bars) | 1.71 ± 0.35 | 4.34 ± 0.53 | 2.47 ± 0.21 | 12.7 ± 0.52 | 6.37 ± 0.42 | n/a |
+| scatter-medium-update (replace 10,000 points) | 2.41 ± 0.21 | 77.6 ± 2.18 (first frame 8.65) | 15.4 ± 0.24 | 117 ± 0.35 | 56.0 ± 1.81 | n/a |
+| heatmap-medium-update (replace 100 x 100 cells) | 1.19 ± 0.14 | 34.7 ± 2.42 (first frame 6.97) | n/a | 6.72 ± 0.68 | 69.7 ± 1.05 | n/a |
 
 | Scenario (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| stream-dashboard-chart (15 series, 3,000-point window, +1 point per tick) | 5.00 ± 0.54 | 8.18 ± 0.24 | 4.75 ± 0.65 | 30.2 ± 1.67 | 44.7 ± 2.16 | 4.20 ± 0.30 |
-| stream-large (1 series, 100,000-point window, +100 points per tick) | 2.44 ± 0.31 | 15.0 ± 1.48 | 2.15 ± 0.16 | 37.5 ± 1.29; WebGL done 42.9 ± 1.19 | 82.1 ± 5.03 | 1.22 ± 0.08 |
-| stream-massive (1 series, 1,000,000-point window, +10,000 points per tick) | 2.41 ± 0.51 | 155 ± 9.81 | 5.13 ± 0.23 | 349 ± 2.79; WebGL done 365 ± 3.18 | 1121 ± 83.1 | 7.75 ± 0.25 |
+| stream-dashboard-chart (15 series, 3,000-point window, +1 point per tick) | 4.44 ± 0.56 | 8.05 ± 0.25 | 4.37 ± 0.37 | 29.3 ± 1.28 | 42.6 ± 1.74 | 4.14 ± 0.34 |
+| stream-large (1 series, 100,000-point window, +100 points per tick) | 2.36 ± 0.42 | 13.8 ± 0.52 | 2.22 ± 0.25 | 36.5 ± 0.83; WebGL done 42.6 ± 1.10 | 77.4 ± 2.33 | 1.26 ± 0.09 |
+| stream-massive (1 series, 1,000,000-point window, +10,000 points per tick) | 2.34 ± 0.44 | 139 ± 2.79 | 4.86 ± 0.24 | 341 ± 1.76; WebGL done 356 ± 3.40 | 1004 ± 28.7 | 5.40 ± 0.04 |
 
 | Scenario (frame interval p50 / p95 / p99, dropped frames, achieved ingest rate) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| ingest-chart-10hz (15 series, 3,000-point window, +1 point at 10 Hz) | 16.7 / 17.6 / 17.6 ms, 1 dropped, 9 Hz | 16.7 / 33.3 / 34.2 ms, 31.5 dropped, 9 Hz | 16.7 / 17.6 / 33.3 ms, 7.5 dropped, 9 Hz | 16.7 / 33.3 / 34.1 ms, 36.5 dropped, 9 Hz | 16.7 / 50.0 / 50.4 ms, 67 dropped, 10 Hz | 16.7 / 17.6 / 17.6 ms, 1 dropped, 9 Hz |
-| ingest-chart-60hz (15 series, 3,000-point window, +1 point at 60 Hz) | 16.7 / 17.4 / 17.6 ms, 0 dropped, 54 Hz | 16.7 / 17.5 / 17.7 ms, 0 dropped, 58 Hz | 16.7 / 17.3 / 17.6 ms, 0 dropped, 55 Hz | 83.3 / 84.1 / 100 ms, 237.5 dropped, 36 Hz | 83.3 / 83.9 / 100 ms, 237.5 dropped, 24 Hz | 16.7 / 17.4 / 17.6 ms, 0 dropped, 53 Hz |
-| ingest-chart-100hz (15 series, 3,000-point window, +1 point at 100 Hz) | 16.7 / 17.4 / 17.6 ms, 0 dropped, 84 Hz | 16.7 / 27.6 / 58.9 ms, 25.5 dropped, 89 Hz | 16.7 / 17.4 / 33.3 ms, 6 dropped, 88 Hz | 83.3 / 100 / 101 ms, 239 dropped, 35 Hz | 83.3 / 100 / 101 ms, 238.5 dropped, 24 Hz | 16.7 / 17.4 / 17.6 ms, 0 dropped, 85 Hz |
-| ingest-large-100hz (1 series, 100,000-point window, +10 points at 100 Hz) | 16.7 / 17.5 / 17.6 ms, 0 dropped, 84 Hz | 66.8 / 83.7 / 84.3 ms, 229.5 dropped, 67 Hz | 16.7 / 17.5 / 17.6 ms, 0 dropped, 87 Hz | 83.2 / 99.4 / 117 ms, 236.5 dropped, 25 Hz | 83.3 / 100 / 113 ms, 242 dropped, 12 Hz | 16.7 / 17.5 / 17.6 ms, 0 dropped, 85 Hz |
-| ingest-dashboard-10hz (10 charts x 15 series x 3,000 points, +1 point per series at 10 Hz) | 16.7 / 17.4 / 17.6 ms, 1 dropped, 9 Hz | 16.7 / 100 / 100 ms, 198.5 dropped, 9 Hz | 16.7 / 34.1 / 50.0 ms, 61 dropped, 9 Hz | 283 / 327 / 333 ms, 282.5 dropped, 3 Hz | 475 / 545 / 578 ms, 295 dropped, 2 Hz | 16.7 / 17.1 / 17.7 ms, 2.5 dropped, 9 Hz |
-| ingest-chart-60hz-60s (15 series, 3,000-point window, +1 point at 60 Hz for 60 s) | 16.7 / 17.4 / 17.6 ms, 7 dropped, 53 Hz | 16.7 / 17.5 / 33.3 ms, 87 dropped, 56 Hz | 16.7 / 17.4 / 17.6 ms, 25 dropped, 54 Hz | 83.3 / 100 / 101 ms, 2910 dropped, 34 Hz | 83.3 / 100 / 117 ms, 2888 dropped, 24 Hz | 16.7 / 17.3 / 17.6 ms, 0 dropped, 53 Hz |
+| ingest-chart-10hz (15 series, 3,000-point window, +1 point at 10 Hz) | 16.7 / 17.2 / 17.6 ms, 1 dropped, 9 Hz | 16.7 / 33.3 / 47.3 ms, 45 dropped, 9 Hz | 16.7 / 17.4 / 33.3 ms, 9 dropped, 9 Hz | 16.7 / 33.3 / 33.3 ms, 40 dropped, 9 Hz | 16.7 / 50.0 / 50.0 ms, 63 dropped, 9 Hz | 16.7 / 17.3 / 17.6 ms, 1 dropped, 9 Hz |
+| ingest-chart-60hz (15 series, 3,000-point window, +1 point at 60 Hz) | 16.7 / 17.0 / 17.6 ms, 0 dropped, 51 Hz | 16.7 / 17.1 / 17.5 ms, 1 dropped, 56 Hz | 16.7 / 17.0 / 17.5 ms, 0 dropped, 54 Hz | 83.3 / 84.0 / 100 ms, 235.5 dropped, 36 Hz | 83.3 / 83.3 / 84.1 ms, 236 dropped, 25 Hz | 16.7 / 17.1 / 17.6 ms, 0 dropped, 53 Hz |
+| ingest-chart-100hz (15 series, 3,000-point window, +1 point at 100 Hz) | 16.7 / 16.7 / 17.3 ms, 0 dropped, 82 Hz | 16.7 / 17.1 / 17.6 ms, 0.5 dropped, 93 Hz | 16.7 / 17.3 / 17.5 ms, 0 dropped, 89 Hz | 83.3 / 83.3 / 100 ms, 237 dropped, 36 Hz | 83.3 / 83.3 / 83.4 ms, 235.5 dropped, 25 Hz | 16.7 / 17.3 / 17.6 ms, 0 dropped, 85 Hz |
+| ingest-large-100hz (1 series, 100,000-point window, +10 points at 100 Hz) | 16.7 / 17.2 / 17.6 ms, 0 dropped, 81 Hz | 66.7 / 83.4 / 83.9 ms, 226.5 dropped, 72 Hz | 16.7 / 17.3 / 17.5 ms, 0 dropped, 88 Hz | 66.7 / 83.3 / 83.4 ms, 231 dropped, 27 Hz | 83.3 / 100.0 / 100 ms, 239.5 dropped, 12 Hz | 16.7 / 17.4 / 17.6 ms, 0 dropped, 86 Hz |
+| ingest-dashboard-10hz (10 charts x 15 series x 3,000 points, +1 point per series at 10 Hz) | 16.7 / 16.7 / 17.5 ms, 1.5 dropped, 9 Hz | 16.7 / 83.3 / 108 ms, 176.5 dropped, 9 Hz | 16.7 / 33.3 / 50.0 ms, 57.5 dropped, 9 Hz | 250 / 267 / 275 ms, 280.5 dropped, 4 Hz | 433 / 471 / 483 ms, 289 dropped, 2 Hz | 16.7 / 33.3 / 33.3 ms, 18 dropped, 9 Hz |
+| ingest-chart-60hz-60s (15 series, 3,000-point window, +1 point at 60 Hz for 60 s) | 16.7 / 16.9 / 17.6 ms, 0 dropped, 52 Hz | 16.7 / 17.0 / 17.5 ms, 2 dropped, 56 Hz | 16.7 / 17.0 / 17.6 ms, 0 dropped, 54 Hz | 83.3 / 100 / 100 ms, 2886 dropped, 35 Hz | 83.3 / 83.3 / 100 ms, 2848 dropped, 25 Hz | 16.7 / 17.1 / 17.5 ms, 0 dropped, 53 Hz |
 
 | Scenario (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| hover-line-medium (pointer moves over 10 x 5,000 points) | 2.93 ± 0.79 | 3.63 ± 0.57 | 1.74 ± 0.72 | 7.32 ± 0.46 | incorrect | 1.25 ± 0.73 |
-| hover-line-large (pointer moves over 1,000,000 points) | 2.63 ± 0.21 | 1.20 ± 0.13 | 2.49 ± 0.40 | 564 ± 231; WebGL done 579 ± 262 | 125 ± 1.31 | 0.30 ± 0.04 |
-| hover-scatter-medium (pointer moves over 10,000 points) | 0.93 ± 0.32 | 4.49 ± 1.09 | 7.59 ± 2.97 | 18.8 ± 0.29 | 9.66 ± 1.90 | n/a |
+| hover-line-medium (pointer moves over 10 x 5,000 points) | 3.56 ± 0.27 | 14.3 ± 0.57 | 4.89 ± 0.23 | 21.1 ± 0.47 | incorrect | 2.27 ± 0.11 |
+| hover-line-large (pointer moves over 1,000,000 points) | 2.28 ± 0.44 | 5.54 ± 0.35 | 2.35 ± 0.23 | 552 ± 230; WebGL done 556 ± 230 | 126 ± 1.36 | 1.52 ± 0.08 |
+| hover-scatter-medium (pointer moves over 10,000 points) | 2.26 ± 0.14 | 16.8 ± 1.04 | 14.0 ± 0.30 | 28.1 ± 0.61 | 25.6 ± 1.49 | n/a |
 
 | Scenario (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| zoom-line-large (x ranges of 50%, 10%, and 1% of 1,000,000 points, panning) | 2.61 ± 0.43 | 3.58 ± 0.85 | 3.10 ± 0.87 | 1.54 ± 0.25; WebGL done 4.51 ± 0.88 | 120 ± 34.8 | 2.90 ± 1.73 |
-| zoom-line-massive (x ranges of 50%, 10%, and 1% of 10,000,000 points, panning) | 2.58 ± 0.40 | 42.5 ± 28.6 | 5.64 ± 3.76 | 1.90 ± 0.46; WebGL done 17.2 ± 2.96 | error | 4.60 ± 3.78 |
-| zoom-scatter-massive (x ranges of 50%, 10%, and 1% of 1,000,000 points, panning) | 10.2 ± 0.92; WebGL done 9.84 ± 0.56 | 107 ± 91.3 | 270 ± 62.4 | 12.2 ± 0.80; WebGL done 16.0 ± 1.46 | 834 ± 283 | n/a |
-| zoom-contour-lines (contour lines of a noisy field on a 2,000 x 2,000 grid at 12 levels, 8 zoom steps in and out) | 86.7 ± 74.8 | n/a | n/a | n/a | n/a | n/a |
-| zoom-contour-lines-uneven (contour lines of a noisy field on unevenly spaced positions at 12 levels, 8 zoom steps in and out) | 90.1 ± 79.8 | n/a | n/a | n/a | n/a | n/a |
-| zoom-contour-bands (contour bands of a noisy field on a 2,000 x 2,000 grid at 12 levels, 8 zoom steps in and out) | 62.4 ± 45.4 | n/a | n/a | n/a | n/a | n/a |
-| zoom-contour-bands-uneven (contour bands of a noisy field on unevenly spaced positions at 12 levels, 8 zoom steps in and out) | 64.2 ± 44.7 | n/a | n/a | n/a | n/a | n/a |
+| zoom-line-large (x ranges of 50%, 10%, and 1% of 1,000,000 points, panning) | 2.42 ± 0.38 | 2.92 ± 0.70 | 2.91 ± 0.71 | 1.49 ± 0.23; WebGL done 4.42 ± 0.91 | 120 ± 38.9 | 2.83 ± 1.60 |
+| zoom-line-massive (x ranges of 50%, 10%, and 1% of 10,000,000 points, panning) | 2.16 ± 0.36 | 42.7 ± 28.2 | 5.14 ± 3.48 | 1.72 ± 0.24; WebGL done 13.9 ± 1.54 | error | 4.54 ± 3.78 |
+| zoom-scatter-massive (x ranges of 50%, 10%, and 1% of 1,000,000 points, panning) | 10.0 ± 0.74; WebGL done 10.4 ± 0.52 | 102 ± 90.5 | 243 ± 41.7 | 10.4 ± 0.34; WebGL done 13.3 ± 1.36 | 838 ± 266 | n/a |
+| zoom-contour-lines (contour lines of a noisy field on a 2,000 x 2,000 grid at 12 levels, 8 zoom steps in and out) | 84.9 ± 73.3 | n/a | n/a | n/a | n/a | n/a |
+| zoom-contour-lines-uneven (contour lines of a noisy field on unevenly spaced positions at 12 levels, 8 zoom steps in and out) | 89.4 ± 79.0 | n/a | n/a | n/a | n/a | n/a |
+| zoom-contour-bands (contour bands of a noisy field on a 2,000 x 2,000 grid at 12 levels, 8 zoom steps in and out) | 59.4 ± 42.4 | n/a | n/a | n/a | n/a | n/a |
+| zoom-contour-bands-uneven (contour bands of a noisy field on unevenly spaced positions at 12 levels, 8 zoom steps in and out) | 59.9 ± 42.3 | n/a | n/a | n/a | n/a | n/a |
 
 | Scenario (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| resize-line-medium (resize 800x400 <-> 600x300) | 3.78 ± 1.00 | 5.28 ± 0.38 | 6.16 ± 0.44 | 17.8 ± 2.84 | 49.6 ± 1.82 | 3.29 ± 0.44 |
+| resize-line-medium (resize 800x400 <-> 600x300) | 3.79 ± 0.81 | 5.47 ± 0.42 | 6.28 ± 0.22 | 16.9 ± 1.36 | 48.5 ± 1.64 | 3.12 ± 0.55 |
 
 | Mount all charts (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| dashboard (10 charts x 15 series x 3,000 points) | 38.8 ± 0.90 | 91.0 ± 12.2 | 60.6 ± 5.34 | 298 ± 13.7 | 513 ± 39.4 | 32.0 ± 1.10 |
+| dashboard (10 charts x 15 series x 3,000 points) | 37.9 ± 0.86 | 79.8 ± 5.30 | 55.1 ± 6.48 | 269 ± 12.4 | 459 ± 27.3 | 31.6 ± 1.38 |
 
 | Refresh all charts (ms, median ± MAD) | herceg | echarts | chartjs | plotly | tanstack | uplot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| dashboard (10 charts x 15 series x 3,000 points) | 20.6 ± 3.96 | 93.8 ± 14.1 | 44.9 ± 8.60 | 279 ± 10.3 | 488 ± 38.6 | 23.0 ± 1.06 |
+| dashboard (10 charts x 15 series x 3,000 points) | 19.9 ± 2.42 | 85.9 ± 2.32 | 36.1 ± 2.72 | 254 ± 2.04 | 471 ± 35.6 | 23.1 ± 0.72 |
 <!-- /results:firefox -->
 
 In Firefox, Herceg mounts most charts fastest: 1M-point scatters in ~26 ms
-(Plotly ~210 ms), 500 x 500 heatmaps in ~19 ms (Plotly ~40 ms), and
-100,000 candles in ~12.5 ms (ECharts ~69 ms); 10M-point lines take ~44 ms
-(uPlot ~60 ms, in a run that overlapped other processes' work). uPlot
-mounts line charts faster (1M points in ~8.2 ms against ~11 ms), and
-Herceg's bubbles take ~43 ms, against ~3 ms in Chrome (Chart.js ~54 ms).
-Small charts cost Herceg more there than in Chrome: 4 x 200 points take
-~2.5 ms (uPlot ~1.9 ms, TanStack Charts ~2.6 ms) and 12 x 3 bars ~2.0 ms
-(TanStack Charts ~1.7 ms, Chart.js ~2.0 ms). On the 15-series, 3,000-point
-chart a streamed tick takes ~5.0 ms (uPlot ~4.2 ms, Chart.js ~4.8 ms,
-ECharts ~8 ms) and replacing 10 x 5,000 points ~4.0 ms (uPlot ~3.5 ms).
-Paced ingestion into it drops no frames at 60 and 100 Hz, with ~54 and ~84
-appends a second getting through (uPlot ~53 and ~85, Chart.js ~55 and ~88,
-ECharts ~58 and ~89), and the ten-chart dashboard at 10 Hz drops 1 frame
-in five seconds at ~9.5 updates a second (uPlot 2 to 3 over two runs,
-Chart.js ~61, ECharts ~199). Refreshing all ten charts' data at once is
-fastest in Herceg and uPlot (~21 and ~23 ms, within the spreads; Chart.js
-~45 ms), and one-series windows stream well (~2.4 ms a tick at 100,000
-points, uPlot ~1.2 ms; ~2.4 ms at a million, the fastest, in a run that
-overlapped other processes' work). Other processes' work overlapped most
-of these runs, which can shorten hover times (see
-[Environment](#environment)):
-hover over a 1M-point line takes ~2.6 ms (uPlot ~0.3 ms, Chart.js
-~2.5 ms), and over 10 x 5,000 points ~2.9 ms (uPlot ~1.3 ms). Scatter
-hover (~0.9 ms) is fastest, and zooming 1M scatter points takes ~10 ms
-(Plotly ~12 ms, ~16 ms until its WebGL drawing finishes). Over 60
-seconds, ingestion at 60 Hz drops no frames for uPlot, 7 for Herceg, 25
-for Chart.js, and 87 for ECharts, in a run that other processes' bursts of
-work overlapped; with the pointer moving every 8 ms each move is shown
-~0.9 ms later (uPlot ~1.6 ms, Chart.js ~1.1 ms, ECharts ~3.9 ms; Plotly
-~8.8 ms, showing the latest move in 46% of frames).
+(Plotly ~205 ms), 500 x 500 heatmaps in ~18.5 ms (Plotly ~38 ms), and
+100,000 candles in ~13 ms (ECharts ~73 ms); 10M-point lines take ~39 ms
+(uPlot ~41 ms). uPlot mounts line charts faster (1M points in ~7.8 ms
+against ~10.7 ms), and Herceg's bubbles take ~41 ms, against ~3 ms in
+Chrome (Chart.js ~53 ms). Small charts cost Herceg more there than in
+Chrome: 4 x 200 points take ~2.6 ms (uPlot ~1.4 ms, TanStack Charts
+~2.5 ms) and 12 x 3 bars ~2.2 ms (TanStack Charts ~1.6 ms, Chart.js
+~2.1 ms). On the 15-series, 3,000-point chart a streamed tick takes
+~4.4 ms (uPlot ~4.1 ms, Chart.js ~4.4 ms, ECharts ~8 ms) and replacing
+10 x 5,000 points ~4.1 ms (uPlot ~3.4 ms). Paced ingestion into it drops
+no frames at 60 and 100 Hz, with ~51 and ~82 appends a second getting
+through (uPlot ~53 and ~85, Chart.js ~54 and ~89, ECharts ~56 and ~93),
+and the ten-chart dashboard at 10 Hz drops 1 to 2 frames in five seconds
+at ~9.4 updates a second (uPlot ~18, Chart.js ~58, ECharts ~177).
+Refreshing all ten charts' data at once is fastest in Herceg and uPlot
+(~20 and ~23 ms, at the edge of the spreads; Chart.js ~36 ms), and
+one-series windows stream well (~2.4 ms a tick at 100,000 points, uPlot
+~1.3 ms; ~2.3 ms at a million, the fastest). Hover over a 1M-point line
+takes ~2.3 ms (uPlot ~1.5 ms, Chart.js ~2.4 ms), and over 10 x 5,000
+points ~3.6 ms (uPlot ~2.3 ms). Scatter hover (~2.3 ms) is fastest, and
+zooming 1M scatter points takes ~10 ms (Plotly ~10 ms, ~13 ms until its
+WebGL drawing finishes). Over 60 seconds, ingestion at 60 Hz drops no
+frames for Herceg, uPlot, and Chart.js and 2 for ECharts; with the pointer
+moving every 8 ms each move is shown ~2.8 ms later (uPlot ~1.9 ms,
+Chart.js ~4.4 ms, ECharts ~9.0 ms; Plotly ~14 ms, showing the latest
+move in 32% of frames).
 uPlot leads on line hover and drops at most a frame in every paced
-scenario but the dashboard (2 to 3 dropped), with ~53 and ~85 appends a
+scenario but the dashboard (~18 dropped), with ~53 and ~85 appends a
 second getting through into the 15-series chart at 60 and 100 Hz. Chart.js
-streams that chart in ~4.8 ms and drops no frames at 60 Hz and 1 to 11 at
-100 Hz over two runs (~55 and ~88 appends a second), but takes ~0.19 s for
-200,000 scatter points and ~1 s for a million. ECharts streams that chart
-in ~8 ms and shows progressive first frames early, but completes a
-500 x 500 heatmap after ~15 s and drops ~230 frames ingesting 10 points at
-100 Hz into a 100,000-point window. Plotly's line zoom frames come in
-~1.5–1.9 ms (Herceg ~2.6 ms, uPlot ~2.9–4.6 ms), but its WebGL drawing
-finishes ~4.5 and ~17 ms after each step at 1M and 10M points; it takes
-over half a second per hover over 1M points and gets ~35 updates a second
-through at 60 and 100 Hz. TanStack Charts is the slowest in most scenarios
-and fails on 10M-point lines; its 500 x 500 heatmap and its readout over
-10 x 5,000 points are recorded incorrect, as in Chrome.
+streams that chart in ~4.4 ms and drops no frames at 60 and 100 Hz (~54 and ~89
+appends a second), but takes ~0.19 s for 200,000 scatter points and ~1 s
+for a million. ECharts streams that chart in ~8 ms and shows progressive
+first frames early, but completes a 500 x 500 heatmap after ~15 s and
+drops ~227 frames ingesting 10 points at 100 Hz into a 100,000-point
+window. Plotly's line zoom frames come in ~1.5–1.7 ms (Herceg
+~2.2–2.4 ms, uPlot ~2.8–4.5 ms), but its WebGL drawing finishes ~4.4 and
+~14 ms after each step at 1M and 10M points; it takes over half a second
+per hover over 1M points and gets ~36 updates a second through at 60 and
+100 Hz. TanStack Charts is the slowest in most scenarios and fails on
+10M-point lines; its 500 x 500 heatmap and its readout over 10 x 5,000
+points are recorded incorrect, as in Chrome.
 
 </details>
 
@@ -2082,39 +2086,39 @@ and fails on 10M-point lines; its 500 x 500 heatmap and its readout over
   in place, so retained memory for 1M points is a fraction of a megabyte, and
   it keeps up with every paced ingestion scenario. Herceg nearly matches its
   memory for large series (~0.32 MB vs ~0.18 MB of retained heap at 1M
-  points; renderer growth ~6.5 MB vs ~6.0 MB on a first mount) and matches
+  points; renderer growth ~7.2 MB vs ~6.0 MB on a first mount) and matches
   its pacing under streaming, mounts large line charts a little faster (1M
-  points: ~4.9 ms vs ~5.6 ms; 10M: ~29 ms vs ~42 ms), replaces them faster
-  (~3.5 ms vs ~5.5 ms), streams a million-point window faster (~1.3 ms vs
-  ~5.3 ms a tick), has the lower median zooming into 10M points
-  (~1.4 ms vs ~5.1 ms, within uPlot's spread of ± 4.2 ms), and refreshes
-  the ten-chart dashboard as fast (~10 ms each). uPlot has lower medians
-  on small charts (~0.4 ms vs ~0.6 ms for 4 x 200 points, at the edge of
-  the combined spreads) and on mounting the ten-chart dashboard (~14 ms vs
-  ~16 ms, within them), and is ahead on streaming the 15-series chart
-  (~0.8 ms vs ~1.1 ms a tick), on hover (~1.2 ms vs ~2.5 ms over
-  10 x 5,000 points, ~1.4 ms vs ~1.8 ms over 1M), and on the dashboard's
-  retained heap (~3.4 MB vs ~6.3 MB for ten charts). Counted in full it is behind there: its paths are
+  points: ~4.2 ms vs ~5.6 ms; 10M: ~27 ms vs ~42 ms), replaces them faster
+  (~3.3 ms vs ~4.8 ms), streams a million-point window faster (~1.3 ms vs
+  ~5.3 ms a tick), and has the lower median zooming into 10M points
+  (~1.5 ms vs ~4.7 ms, within uPlot's spread of ± 3.8 ms). uPlot is faster
+  on small and medium line charts (~0.4 ms vs ~0.9 ms for 4 x 200 points,
+  ~2.1 ms vs ~2.4 ms for 10 x 5,000), on mounting and refreshing the
+  ten-chart dashboard (~15 ms vs ~19 ms and ~8.8 ms vs ~11 ms), and on
+  streaming the 15-series chart (~0.8 ms vs ~1.1 ms a tick), has lower
+  hover medians (~2.2 ms vs ~2.7 ms over 10 x 5,000 points, ~1.5 ms vs
+  ~1.8 ms over 1M), and retains less heap for the dashboard (~3.3 MB vs
+  ~6.2 MB for ten charts). Counted in full it is behind there: its paths are
   browser `Path2D` objects outside the heap, and on a first mount its
   renderer grows ~31 MB against Herceg's ~21 MB, with ~89 MB of GPU memory
   against ~49 MB.
 - Scatter from typed columns: at 10,000 points the libraries that render in
   one pass (Herceg ~2.1 ms on Canvas, Chart.js ~4.0 ms) are far ahead of
-  ECharts and Plotly (~74–80 ms). Large point series are where GPU rendering
+  ECharts and Plotly (~55–72 ms). Large point series are where GPU rendering
   pays: Herceg's WebGL path mounts 200,000 points in ~3.9 ms and 1M in
-  ~15 ms (uploading the data each time; the GPU finishes a few milliseconds
-  after the measured frame), against ~170 ms for Plotly's WebGL `scattergl`,
-  ~280 ms for ECharts, and ~400 ms for Chart.js at 1M; TanStack Charts'
+  ~14 ms (uploading the data each time; the GPU finishes a few milliseconds
+  after the measured frame), against ~165 ms for Plotly's WebGL `scattergl`,
+  ~260 ms for ECharts, and ~390 ms for Chart.js at 1M; TanStack Charts'
   Canvas host draws nothing, axes included, from 200,000 points on, so its
-  mounts there are recorded incorrect. Zooming 1M points takes ~3.8 ms to
-  the frame in Herceg and ~7.1 ms in Plotly, whose data both stay on the
-  GPU (~7.1 and ~9.6 ms until their WebGL drawing finishes), against
-  ~24 ms for ECharts and ~173–178 ms for Chart.js and TanStack Charts
+  mounts there are recorded incorrect. Zooming 1M points takes ~3.4 ms to
+  the frame in Herceg and ~7.5 ms in Plotly, whose data both stay on the
+  GPU (~6.2 and ~9.5 ms until their WebGL drawing finishes), against
+  ~25 ms for ECharts and ~178–180 ms for Chart.js and TanStack Charts
   (whose zoom steps are timed though its canvas shows no points).
 - Heatmaps drawn as one image scale with cell count at a few bytes per cell:
-  500 x 500 cells take ~11 ms in Herceg and ~26 ms in Plotly, against
+  500 x 500 cells take ~11 ms in Herceg and ~29 ms in Plotly, against
   ~9 s for ECharts to complete its progressive render. TanStack Charts
-  draws a scene node per cell (~38 ms for 100 x 100 in SVG); its Canvas
+  draws a scene node per cell (~37 ms for 100 x 100 in SVG); its Canvas
   host draws nothing at 500 x 500, axes included, so it is recorded
   incorrect there.
 - Of the comparison libraries, only Plotly draws contours and 2D histograms
@@ -2135,41 +2139,39 @@ and fails on 10M-point lines; its 500 x 500 heatmap and its readout over
   million-row brush followed by a histogram and a box plot takes ~10 ms a
   step in Node.
 - Massive data separates the libraries that keep data in typed arrays.
-  Mounting a 10M-point line takes ~29 ms in Herceg and ~42 ms in uPlot,
-  ~254 ms in Chart.js (its samples run from ~224 to ~372 ms), ~2.1 s in
-  ECharts, and ~2.7 s in Plotly; TanStack Charts
+  Mounting a 10M-point line takes ~27 ms in Herceg and ~42 ms in uPlot,
+  ~236 ms in Chart.js (its samples run from ~219 to ~327 ms), ~2.0 s in
+  ECharts, and ~2.6 s in Plotly; TanStack Charts
   runs out of memory (its tab crashes). Zooming into 10M points takes
-  ~1.4 ms to the frame in Herceg, whose min/max index answers each pixel
+  ~1.5 ms to the frame in Herceg, whose min/max index answers each pixel
   column without rescanning, and ~0.9 ms in Plotly, whose WebGL traces keep
   data on the GPU and do not rescale y, but Plotly's GPU finishes drawing
-  each step ~14 ms after it starts (Herceg's 2D canvas rasterization is not
-  in its timing either); ~5.1–5.3 ms in uPlot and Chart.js, and ~51 ms in
+  each step ~13 ms after it starts (Herceg's 2D canvas rasterization is not
+  in its timing either); ~4.7–4.9 ms in uPlot and Chart.js, and ~49 ms in
   ECharts.
-- Bars at these sizes (up to 400 bars) take 0.6–7.1 ms in every library;
+- Bars at these sizes (up to 400 bars) take 0.5–6.3 ms in every library;
   differences are not noticeable to users.
 - In WebKit, where every timing includes waiting for the display's next
   frame, the picture holds: Herceg shows every scenario but contour zooms
-  and 10M-point line mounts in about one frame (16–18 ms; the ten-chart
-  dashboard in ~31 ms to mount and ~25 ms to refresh, uPlot ~28 and
-  ~21 ms), including 1M-point scatters, where ECharts, Plotly, and TanStack
-  Charts take hundreds of milliseconds to seconds; 10M-point lines take
-  ~21 ms, in a run that overlapped other processes' work. Hover is within
+  in about one frame (16–18 ms, 10M-point line mounts included; the
+  ten-chart dashboard in ~30 ms to mount and ~25 ms to refresh, uPlot ~28
+  and ~21 ms), including 1M-point scatters, where ECharts, Plotly, and
+  TanStack Charts take hundreds of milliseconds to seconds. Hover is within
   a few milliseconds for Herceg, uPlot, and Chart.js. Ingesting into ten
-  charts at 10 Hz drops frames in every library (~49 for Herceg, ~58 for
-  uPlot, ~68 for Chart.js, ~131 for ECharts, over 280 for Plotly and
-  TanStack Charts). Into one chart at 100 Hz, in a run that overlapped
-  other processes' work, Herceg drops no frames, and
-  its timer gets ~80 appends a second through, against ~83 for uPlot,
+  charts at 10 Hz drops frames in every library (~50 for Herceg, ~69 for
+  uPlot and Chart.js, ~132 for ECharts, over 280 for Plotly and TanStack
+  Charts). Into one chart at 100 Hz, Herceg drops no frames, but its timer
+  gets only ~73 appends a second through, against ~83 for uPlot,
   Chart.js, and ECharts.
 - In Firefox, Herceg mounts most charts fastest and refreshes the ten-chart
-  dashboard about as fast as uPlot (~21 ms against ~23 ms, within the
-  spreads). Its 15-series chart takes ~5.0 ms per streamed tick (uPlot
-  ~4.2 ms, Chart.js ~4.8 ms), and paced ingestion into it drops at most
-  a frame in five seconds (none at 60 and 100 Hz) and 7 in 60 s at 60 Hz.
-  Its widest gaps there are line charts (4 x 200 points in ~2.5 ms, uPlot
-  ~1.9 ms; 1M points in ~11 ms, uPlot ~8.2 ms), streaming a 100,000-point
-  window (~2.4 ms; uPlot ~1.2 ms), and line hover (~2.6 ms over 1M points
-  and ~2.9 ms over 10 x 5,000; uPlot ~0.3 and ~1.3 ms); see
+  dashboard about as fast as uPlot (~20 ms against ~23 ms, at the edge of
+  the spreads). Its 15-series chart takes ~4.4 ms per streamed tick (uPlot
+  ~4.1 ms, Chart.js ~4.4 ms), and paced ingestion into it drops at most
+  two frames in five seconds (none at 60 and 100 Hz) and none in 60 s at
+  60 Hz. Its widest gaps there are line charts (4 x 200 points in ~2.6 ms,
+  uPlot ~1.4 ms; 1M points in ~10.7 ms, uPlot ~7.8 ms), streaming a
+  100,000-point window (~2.4 ms; uPlot ~1.3 ms), and line hover (~2.3 ms
+  over 1M points and ~3.6 ms over 10 x 5,000; uPlot ~1.5 and ~2.3 ms); see
   [Firefox](#other-browsers).
 - Going through `@herceg/react` costs little because React only describes
   the chart: mounting medians differ by up to ~0.5 ms through 1M points
@@ -2180,8 +2182,8 @@ and fails on 10M-point lines; its 500 x 500 heatmap and its readout over
 - Small charts rendered as SVG avoid canvas backing stores entirely: Herceg's
   100 small charts use ~10 MB of heap and no canvas memory, while the Canvas
   libraries need ~72 MB of canvas pixels for the same charts. On the GPU,
-  Chrome attributes ~94 MB of compositor tiles to Herceg's page (as to
-  TanStack Charts'; ~87 MB to Plotly's), against ~72 MB of canvas resources for
+  Chrome attributes ~87 MB of compositor tiles to Herceg's page (as to
+  TanStack Charts'; ~94 MB to Plotly's), against ~72 MB of canvas resources for
   ECharts and Chart.js and ~144 MB of canvas and tiles for uPlot.
 - The median of repeated mounts can hide a first mount's cost: Plotly's
   million-cell surface keeps ~1.4 MB of heap on later mounts in a page but
