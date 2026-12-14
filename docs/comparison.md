@@ -46,7 +46,7 @@ violin, and layout-mark performance has not been compared.
 | Incremental update | Measured. Tables append, drop, replace ranges, and reset in place; the chart redraws once on the next frame. Replacing 10 × 5,000 line points takes 1.1 ms (uPlot 1.0), 1M points 3.3 ms (uPlot 4.8), 10k scatter points 1.6 ms, 100 × 100 heatmap cells 0.7 ms. | Measured. `setOption` re-processes the series; no rolling-window append. | Measured. Updates rebuild the definition and scene. | Measured. Mutate arrays and `update('none')`; cheap. | Measured. `extendTraces` with `maxPoints` gives a documented rolling window, but each tick costs ~18–28 ms here (~260 ms in a million-point window). |
 | Streaming | Measured. 1.1 ms a tick for 15 series × 3,000 points (uPlot 0.8); 1.3 ms per 10,000-point tick into a million-point window (uPlot 5.3), as min/max indexes follow the rows. Keeps the display's rate in every paced scenario. Rolling windows through `maxRows`; ordered tables merge late rows into place (about 4 ms a tick in Node for ten series at 10 Hz in a 180,000-row window, one row in 150 late, lines and a stack redrawn with their gaps). | Measured. ~10 ms per tick for 15 series x 3,000 points; nearly keeps up with 100 Hz ingestion for one chart (~96 updates a second) but drops frames for a 10-chart dashboard at 10 Hz. | Measured. ~30 ms per tick; at 60–100 Hz ingestion only ~32–33 updates per second get through. | Measured. ~3.0 ms per tick; keeps up in every paced scenario. | Measured. ~18 ms per tick; ~54 updates per second at 100 Hz, ~6 Hz for the 10-chart dashboard. |
 | Memory | Measured (Chrome). Retained heap 0.32 MB for 1M points (uPlot 0.18) and 6.2 MB for the ten-chart dashboard (uPlot 3.3, whose paths live outside the heap). Counted in full, the renderer grows 7.2, 21, and 35 MB for 1M points, the dashboard, and 100 small charts (uPlot 6.0, 31, 39). | Measured (Chrome). ~240 MB retained heap for 1M points (internal storage plus per-point structures); the renderer grows ~255 MB on a first mount. Dashboard ~115 MB heap, renderer ~135 MB. | Measured (Chrome). ~600 MB retained heap for 1M points (row objects, Dates, scene nodes); the renderer grows ~660 MB on a first mount. Dashboard ~275 MB heap, renderer ~320 MB. | Measured (Chrome). ~49 MB retained heap for 1M points (one `{x, y}` object per point); the renderer grows ~61 MB on a first mount. Dashboard ~58 MB heap, renderer ~82 MB; 100 small charts ~72 MB of GPU canvas memory. | Measured (Chrome). ~110 MB retained heap for 1M points with WebGL; a first mount grows the renderer ~130 MB, with ~137 MB of GPU memory. A 1001 × 1001 surface keeps ~1.4 MB on repeated mounts but 343 MB of heap on the first. |
-| Bundle size (line chart, gzip) | Measured. 86.3 KiB for a line chart with tooltip, events, selections, and brushing, plus 35.8 KiB loaded after the first frame: a 28.5 KiB interaction controller and the check of nested options. Each mark brings its own drawing code; WebGL, animation, crosshair labels, PDF, grids, and specs load or bundle only when used. | Measured. ~167 KiB tree-shaken, ~371 KiB full. | Measured. ~44 KiB including `d3-scale` for time. | Measured. ~64 KiB with time scale and date adapter. | Measured. ~391 KiB basic bundle, ~1.4 MiB full. |
+| Bundle size (line chart, gzip) | Measured. 87.2 KiB for a line chart with tooltip, events, selections, and brushing, plus 35.8 KiB loaded after the first frame: a 28.5 KiB interaction controller and the check of nested options. Each mark brings its own drawing code; WebGL, animation, crosshair labels, PDF, grids, and specs load or bundle only when used. | Measured. ~167 KiB tree-shaken, ~371 KiB full. | Measured. ~44 KiB including `d3-scale` for time. | Measured. ~64 KiB with time scale and date adapter. | Measured. ~391 KiB basic bundle, ~1.4 MiB full. |
 | Line | Line, step, and monotone curves; several y fields or a series field; gaps by missing values, distance, or calendar; log and time axes; lines along y; level of detail for large series; labels following series. Areas stacked, banded, or as streamgraphs. | Documented. Time axes, sampling, area fill, step lines. | Documented. `lineY`/`lineX`, gaps, curves. | Documented. Line, stepped, filled; decimation plugin. | Documented. `scatter`/`scattergl` lines, rich hover. |
 | Stacked areas and bars | Fields or a series field stacked by row, positive up and negative down; `fill`, `center`, and `wiggle` offsets with inside-out order; a series missing a row counts as zero or is interpolated; `support: "intersection"` stops the stack where any series has no data, and a series' `continuity` breaks break the stack. `where` on a stack picks its series from a table of more (a condition on the series field) or leaves rows out, which break the whole stack. Streaming restacks only what appended, dropped, and late rows touch. | Documented. `stack` groups series, with `stackStrategy` and `stackOrder`; series match by category, or by data index on time and value axes (so they must share x in order); a missing value is skipped rather than filled. | Documented. `areaY` stacks implicitly at repeated x by series (`z`), with `stack()` layouts for order, offset (diverging, normalize, center, wiggle), and reversal; a missing position and series pair counts as zero for the layout without a point of its own, so each area is drawn through its own rows. | Documented. `stacked: true` on the value scale stacks datasets matched by their index-scale value; filled lines (`fill: "stack"` or `"-1"`) run through each dataset's own points, so a dataset missing an x adds nothing there and its fill joins its neighbors (from its source, 4.5). | Documented. `stackgroup` on scatter traces with `stackgaps` "infer zero" (the default) or "interpolate" (constant beyond a trace's ends), `groupnorm` for fraction or percent stacks, and orientation; bars with `barmode: "stack"` or "relative". |
 | Scatter | Measured. Every point drawn; WebGL from 100,000 points: 1M points mount in 14 ms and zoom in 3.4 ms to the frame (Plotly 7.5). Size, color, opacity, and shape by field; jitter and beeswarms on category axes; hover through a spatial index. | Documented. `large` mode for big scatter. | Documented. `dot` mark; one scene node per point. | Documented. Scatter/bubble. | Documented. SVG and WebGL scatter. |
@@ -186,50 +186,50 @@ framework's runtime out, as an application already ships it.
 | chartjs-line | 4.5.1 | 196.4 | 63.7 | 56.0 | - | - | - |
 | echarts-full | 6.1.0 | 1107.9 | 370.5 | 302.3 | - | - | - |
 | echarts-line | 6.1.0 | 490.7 | 166.8 | 142.7 | - | - | - |
-| herceg-area | 0.1.0 (3616e131) | 254.7 | 99.3 | 87.7 | - | 35.8 | 207.6 |
-| herceg-bar | 0.1.0 (3616e131) | 263.4 | 104.4 | 92.3 | - | 35.8 | 205.8 |
-| herceg-contour | 0.1.0 (3616e131) | 238.5 | 94.1 | 83.4 | - | 35.8 | 203.6 |
-| herceg-fields | 0.1.0 (3616e131) | 25.0 | 9.6 | 8.8 | - | - | - |
-| herceg-geo-tiles | 0.1.0 (3616e131) | 288.1 | 113.7 | 100.4 | - | 35.8 | 202.0 |
-| herceg-geo | 0.1.0 (3616e131) | 288.0 | 113.7 | 100.4 | - | 35.8 | 202.0 |
-| herceg-grid-export | 0.1.0 (3616e131) | 203.0 | 74.4 | 66.1 | - | - | - |
-| herceg-grid-fields | 0.1.0 (3616e131) | 195.5 | 71.4 | 63.6 | - | - | - |
-| herceg-grid-memory | 0.1.0 (3616e131) | 307.9 | 110.0 | 98.3 | - | - | 3.7 |
-| herceg-grid-pivot | 0.1.0 (3616e131) | 254.4 | 91.0 | 80.7 | - | - | - |
-| herceg-grid-presentation | unknown | 198.8 | 72.6 | 64.6 | - | - | - |
-| herceg-grid-remote-pivot | 0.1.0 (3616e131) | 181.0 | 64.3 | 57.7 | - | - | 3.8 |
-| herceg-grid-remote | 0.1.0 (3616e131) | 213.5 | 74.9 | 66.9 | - | - | 6.3 |
-| herceg-grid-sparklines | 0.1.0 (3616e131) | 211.7 | 77.4 | 68.7 | - | - | - |
-| herceg-grid | 0.1.0 (3616e131) | 195.4 | 71.4 | 63.6 | - | - | - |
-| herceg-heatmap | 0.1.0 (3616e131) | 249.3 | 97.9 | 86.7 | - | 35.8 | 209.5 |
-| herceg-image | 0.1.0 (3616e131) | 491.8 | 195.0 | 174.2 | - | - | 3.2 |
-| herceg-line-fields | 0.1.0 (3616e131) | 219.3 | 86.4 | 76.8 | - | 35.8 | 207.6 |
-| herceg-line | 0.1.0 (3616e131) | 219.3 | 86.3 | 76.6 | - | 35.8 | 207.6 |
-| herceg-lineage | 0.1.0 (3616e131) | 420.0 | 161.5 | 141.5 | - | 35.8 | 193.8 |
-| herceg-pdf-document | 0.1.0 (3616e131) | 508.9 | 200.9 | 179.2 | - | - | 3.2 |
-| herceg-pdf-fonts | 0.1.0 (3616e131) | 532.0 | 210.0 | 186.9 | - | - | 3.2 |
-| herceg-pdf | 0.1.0 (3616e131) | 508.8 | 200.9 | 179.2 | - | - | 3.2 |
-| herceg-pivot | 0.1.0 (3616e131) | 81.6 | 28.1 | 25.4 | - | - | - |
-| herceg-react-grid-pivot | 0.1.0 (3616e131) | 256.0 | 91.6 | 81.3 | - | - | - |
-| herceg-react-grid-remote | 0.1.0 (3616e131) | 218.3 | 76.8 | 68.5 | - | - | 6.3 |
-| herceg-react-grid | 0.1.0 (3616e131) | 200.2 | 73.1 | 65.3 | - | - | - |
-| herceg-react-line-hydrated | 0.1.0 (3616e131) | 231.9 | 91.6 | 81.1 | - | 35.8 | 207.6 |
-| herceg-react-line | 0.1.0 (3616e131) | 226.6 | 89.3 | 79.1 | - | 35.8 | 207.6 |
-| herceg-scatter | 0.1.0 (3616e131) | 245.2 | 97.2 | 85.9 | - | 35.8 | 205.9 |
-| herceg-segment | 0.1.0 (3616e131) | 250.1 | 99.6 | 88.4 | - | 35.8 | 200.7 |
-| herceg-spec-pdf | 0.1.0 (3616e131) | 1599.0 | 604.7 | 508.0 | - | - | 18.8 |
-| herceg-svelte-grid-pivot | 0.1.0 (3616e131) | 256.6 | 91.8 | 81.4 | - | - | - |
-| herceg-svelte-grid-remote | 0.1.0 (3616e131) | 219.5 | 77.1 | 68.7 | - | - | 6.3 |
-| herceg-svelte-grid | 0.1.0 (3616e131) | 201.4 | 73.5 | 65.4 | - | - | - |
-| herceg-svelte-line | 0.1.0 (3616e131) | 228.7 | 90.0 | 79.7 | - | 35.8 | 207.6 |
-| herceg-vue-grid-pivot | 0.1.0 (3616e131) | 256.3 | 91.7 | 81.4 | - | - | - |
-| herceg-vue-grid-remote | 0.1.0 (3616e131) | 219.8 | 77.3 | 68.9 | - | - | 6.3 |
-| herceg-vue-grid | 0.1.0 (3616e131) | 201.6 | 73.6 | 65.6 | - | - | - |
-| herceg-vue-line | 0.1.0 (3616e131) | 227.9 | 89.7 | 79.6 | - | 35.8 | 207.6 |
-| herceg-web-dashboard | 0.1.0 (3616e131) | 881.8 | 348.6 | 311.6 | - | 33.0 | 396.0 |
-| herceg-web-heatmap | 0.1.0 (3616e131) | 686.2 | 272.1 | 243.4 | - | 33.0 | 471.5 |
-| herceg-web-segment | 0.1.0 (3616e131) | 658.2 | 262.1 | 234.5 | - | 33.0 | 481.6 |
-| herceg-web | 0.1.0 (3616e131) | 614.5 | 243.2 | 217.3 | - | 33.0 | 500.3 |
+| herceg-area | 0.1.0 (b78bcd57) | 256.5 | 100.1 | 88.4 | - | 35.8 | 208.4 |
+| herceg-bar | 0.1.0 (b78bcd57) | 265.2 | 105.2 | 92.8 | - | 35.8 | 206.6 |
+| herceg-contour | 0.1.0 (b78bcd57) | 240.3 | 95.0 | 84.3 | - | 35.8 | 204.5 |
+| herceg-fields | 0.1.0 (b78bcd57) | 25.0 | 9.6 | 8.8 | - | - | - |
+| herceg-geo-tiles | 0.1.0 (b78bcd57) | 291.6 | 115.3 | 102.0 | - | 35.8 | 203.0 |
+| herceg-geo | 0.1.0 (b78bcd57) | 291.5 | 115.3 | 101.8 | - | 35.8 | 203.0 |
+| herceg-grid-export | 0.1.0 (b78bcd57) | 203.1 | 74.5 | 66.2 | - | - | - |
+| herceg-grid-fields | 0.1.0 (b78bcd57) | 195.6 | 71.5 | 63.8 | - | - | - |
+| herceg-grid-memory | 0.1.0 (b78bcd57) | 308.0 | 110.1 | 98.5 | - | - | 3.7 |
+| herceg-grid-pivot | 0.1.0 (b78bcd57) | 254.5 | 91.2 | 80.8 | - | - | - |
+| herceg-grid-presentation | unknown | 198.9 | 72.7 | 64.8 | - | - | - |
+| herceg-grid-remote-pivot | 0.1.0 (b78bcd57) | 181.1 | 64.4 | 57.7 | - | - | 3.8 |
+| herceg-grid-remote | 0.1.0 (b78bcd57) | 213.6 | 74.9 | 66.9 | - | - | 6.3 |
+| herceg-grid-sparklines | 0.1.0 (b78bcd57) | 211.8 | 77.5 | 68.9 | - | - | - |
+| herceg-grid | 0.1.0 (b78bcd57) | 195.5 | 71.5 | 63.7 | - | - | - |
+| herceg-heatmap | 0.1.0 (b78bcd57) | 251.1 | 98.7 | 87.5 | - | 35.8 | 210.4 |
+| herceg-image | 0.1.0 (b78bcd57) | 493.0 | 195.6 | 174.8 | - | - | 3.2 |
+| herceg-line-fields | 0.1.0 (b78bcd57) | 221.2 | 87.2 | 77.4 | - | 35.8 | 208.4 |
+| herceg-line | 0.1.0 (b78bcd57) | 221.1 | 87.2 | 77.5 | - | 35.8 | 208.4 |
+| herceg-lineage | 0.1.0 (b78bcd57) | 421.8 | 162.3 | 142.4 | - | 35.8 | 194.6 |
+| herceg-pdf-document | 0.1.0 (b78bcd57) | 510.1 | 201.5 | 179.8 | - | - | 3.2 |
+| herceg-pdf-fonts | 0.1.0 (b78bcd57) | 533.2 | 210.6 | 187.5 | - | - | 3.2 |
+| herceg-pdf | 0.1.0 (b78bcd57) | 510.0 | 201.5 | 179.7 | - | - | 3.2 |
+| herceg-pivot | 0.1.0 (b78bcd57) | 81.6 | 28.1 | 25.4 | - | - | - |
+| herceg-react-grid-pivot | 0.1.0 (b78bcd57) | 256.1 | 91.7 | 81.4 | - | - | - |
+| herceg-react-grid-remote | 0.1.0 (b78bcd57) | 218.3 | 76.8 | 68.5 | - | - | 6.3 |
+| herceg-react-grid | 0.1.0 (b78bcd57) | 200.2 | 73.2 | 65.3 | - | - | - |
+| herceg-react-line-hydrated | 0.1.0 (b78bcd57) | 233.7 | 92.4 | 81.8 | - | 35.8 | 208.4 |
+| herceg-react-line | 0.1.0 (b78bcd57) | 228.5 | 90.1 | 79.9 | - | 35.8 | 208.4 |
+| herceg-scatter | 0.1.0 (b78bcd57) | 247.0 | 97.9 | 86.7 | - | 35.8 | 206.8 |
+| herceg-segment | 0.1.0 (b78bcd57) | 251.9 | 100.3 | 89.0 | - | 35.8 | 201.6 |
+| herceg-spec-pdf | 0.1.0 (b78bcd57) | 1602.4 | 606.3 | 509.1 | - | - | 18.9 |
+| herceg-svelte-grid-pivot | 0.1.0 (b78bcd57) | 256.6 | 91.9 | 81.5 | - | - | - |
+| herceg-svelte-grid-remote | 0.1.0 (b78bcd57) | 219.5 | 77.1 | 68.7 | - | - | 6.3 |
+| herceg-svelte-grid | 0.1.0 (b78bcd57) | 201.5 | 73.6 | 65.5 | - | - | - |
+| herceg-svelte-line | 0.1.0 (b78bcd57) | 230.6 | 90.8 | 80.5 | - | 35.8 | 208.4 |
+| herceg-vue-grid-pivot | 0.1.0 (b78bcd57) | 256.4 | 91.8 | 81.5 | - | - | - |
+| herceg-vue-grid-remote | 0.1.0 (b78bcd57) | 219.8 | 77.3 | 68.9 | - | - | 6.3 |
+| herceg-vue-grid | 0.1.0 (b78bcd57) | 201.7 | 73.7 | 65.7 | - | - | - |
+| herceg-vue-line | 0.1.0 (b78bcd57) | 229.7 | 90.5 | 80.2 | - | 35.8 | 208.4 |
+| herceg-web-dashboard | 0.1.0 (b78bcd57) | 884.4 | 349.8 | 312.7 | - | 33.1 | 397.7 |
+| herceg-web-heatmap | 0.1.0 (b78bcd57) | 688.3 | 273.0 | 244.3 | - | 33.0 | 473.5 |
+| herceg-web-segment | 0.1.0 (b78bcd57) | 660.3 | 263.0 | 235.4 | - | 33.0 | 483.6 |
+| herceg-web | 0.1.0 (b78bcd57) | 616.6 | 244.1 | 218.2 | - | 33.0 | 502.3 |
 | plotly-basic | 4.1.2 | 1184.3 | 391.4 | 325.2 | - | - | - |
 | plotly-full | 4.1.2 | 4699.6 | 1432.7 | 1084.5 | - | - | - |
 | tanstack-line | 1.0.0 | 125.5 | 44.4 | 39.4 | - | - | - |
