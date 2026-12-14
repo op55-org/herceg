@@ -40,6 +40,10 @@ export class LazyUnderlay implements MountedUnderlay {
     }
   }
 
+  resume(): void {
+    this.#layer?.resume();
+  }
+
   frame(scene: Scene, canvas: boolean): void {
     this.#layer?.frame(scene, canvas);
   }

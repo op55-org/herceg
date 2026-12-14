@@ -370,7 +370,10 @@ export class Controls implements ChartControls {
     const view = this.#view(panel);
     if (!view) return;
     const { zoom, plane } = view;
-    const next = Math.min(Math.max(zoom, MAX_ZOOM), Math.max(Math.min(zoom, 1), zoom * by));
+    const next = Math.min(
+      Math.max(zoom, MAX_ZOOM),
+      Math.max(Math.min(zoom, plane.minZoom ?? 1), zoom * by),
+    );
     if (next === zoom) return;
     const factor = zoom / next;
     const [left, right] = plane.x.range;

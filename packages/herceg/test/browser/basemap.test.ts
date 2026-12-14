@@ -11,9 +11,9 @@ import { fromGeoJSON } from "../../src/data/geojson.ts";
 import { table } from "../../src/data/table.ts";
 import { type ChartOptions, createChart, forgetChecks } from "../../src/dom/chart.ts";
 import type { Chart } from "../../src/dom/handle.ts";
-import { DID_NOT_LOAD } from "../../src/dom/tile-layer.ts";
 import { Toolbar } from "../../src/dom/toolbar.ts";
 import { Tooltip } from "../../src/dom/tooltip.ts";
+import { DID_NOT_LOAD } from "../../src/geo/basemap.ts";
 import { renderToImage } from "../../src/image.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
@@ -386,7 +386,9 @@ describe("a mounted chart with a basemap", () => {
         timeout: 5000,
       })
       .toBe(true);
-    // The credit stays readable on the dark surface.
+    // The credit stays below the plot and readable on the dark surface.
+    const { plot } = modelOf(chart).items!.panels[0]!;
+    expect(credit(chart)!.offsetTop).toBeCloseTo(plot.y + plot.height, 0);
     const { color, backgroundColor } = getComputedStyle(credit(chart)!);
     expect(color).not.toBe(backgroundColor);
   });
@@ -493,6 +495,8 @@ describe("a mounted chart with a basemap", () => {
       chart.on("error", ({ error }) => heard.push(error));
       await chart.ready;
       await expect.poll(() => credit(chart)?.textContent, { timeout: 5000 }).toBe(DID_NOT_LOAD);
+      const { plot } = modelOf(chart).items!.panels[0]!;
+      expect(credit(chart)!.offsetTop).toBeCloseTo(plot.y + plot.height, 0);
       expect(errors.map(({ code, phase, path }) => [code, phase, path])).toEqual([
         ["load-failed", "load", "basemap.tiles"],
       ]);
@@ -793,6 +797,7 @@ describe("a mounted chart with a basemap", () => {
     );
     await chart.ready;
     await expect.poll(() => credit(chart)?.textContent, { timeout: 5000 }).toBe(DID_NOT_LOAD);
+    expect(getComputedStyle(credit(chart)!).visibility).toBe("visible");
     // Too short for the notice, not for the credit; and dark, whose tiles load.
     chart.root.parentElement!.style.height = "48px";
     chart.update({ theme: "dark" });
@@ -939,7 +944,7 @@ describe("a mounted chart with a basemap", () => {
     toolbar.dispose();
   });
 
-  it("reuses images across repeated worlds within the image and placement budgets", async () => {
+  it("places one world of images even when several would fit", async () => {
     const errors: ChartError[] = [];
     const chart = mount(
       {
@@ -955,8 +960,7 @@ describe("a mounted chart with a basemap", () => {
         timeout: 5000,
       })
       .toBe(64);
-    expect(svgTiles(chart).length).toBeGreaterThan(128);
-    expect(svgTiles(chart).length).toBeLessThanOrEqual(512);
+    expect(svgTiles(chart)).toHaveLength(64);
     expect(errors).toEqual([]);
   });
 

@@ -132,7 +132,9 @@ framework's runtime out, as an application already ships it.
   `herceg-lineage` is a bar of row groups following a selection of their
   source's rows. `herceg-geo` puts points on a map, and
   `herceg-geo-tiles` puts them over a street map, whose tile code is an
-  optional chunk, loaded when a map has tiles. `herceg-grid`,
+  optional chunk, loaded when a map has tiles. The map fits one world
+  above the credit and pauses requests outside the viewport, under a
+  dialog marked with `setCovered`, and in a hidden document. `herceg-grid`,
   `herceg-grid-pivot`, and
   `herceg-grid-remote` mount grids, also through each adapter
   (`herceg-react-grid` and the others), `herceg-grid-remote-pivot` a

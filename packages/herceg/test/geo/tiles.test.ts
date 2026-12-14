@@ -82,8 +82,6 @@ describe("tile plans", () => {
     expect(plan).toMatchObject({ z: 0, density: "", side: 256, limited: false });
     expect(plan.tiles).toEqual([
       { z: 0, x: 0, y: 0, column: 0, url: "/t/0/0/0.png", rect: box(172, 72, 256, 256) },
-      { z: 0, x: 0, y: 0, column: -1, url: "/t/0/0/0.png", rect: box(-84, 72, 256, 256) },
-      { z: 0, x: 0, y: 0, column: 1, url: "/t/0/0/0.png", rect: box(428, 72, 256, 256) },
     ]);
   });
 
@@ -105,14 +103,19 @@ describe("tile plans", () => {
     expect(planTiles(map, [box(0, 600, 512, 200)]).tiles).toEqual([]);
   });
 
-  it("repeat the world's columns beside it, west of the antimeridian too", () => {
-    const map = base(512, { at: [256, 256] });
-    const west = planTiles(map, [box(-256, 0, 256, 256)]);
-    expect(west.tiles).toEqual([
-      { z: 1, x: 1, y: 0, column: -1, url: "/t/1/1/0.png", rect: box(-256, 0, 256, 256) },
-    ]);
-    const far = planTiles(map, [box(-512 * 1000 - 256, 0, 10, 10)]);
-    expect(far.tiles.map(({ x, column }) => [x, column])).toEqual([[1, -2001]]);
+  it("stop at both edges of the world, including with a different central meridian", () => {
+    for (const center of [0, 27, -30, 180]) {
+      const map = base(512, { at: [256, 256], center });
+      const sides = [box(-256, 0, 256, 256), box(512, 0, 256, 256)];
+      expect(planTiles(map, sides).tiles).toEqual([]);
+      const plan = planTiles(map, [box(-5000, 0, 10000, 256)]);
+      expect([plan.west, plan.east]).toEqual([0, 512]);
+      expect(plan.tiles).toHaveLength(center % 180 ? 3 : 2);
+      for (const { rect } of plan.tiles) {
+        expect(rect.x).toBeLessThan(512);
+        expect(rect.x + rect.width).toBeGreaterThan(0);
+      }
+    }
   });
 
   it("put the last column and the first side by side at a central meridian of 180°", () => {
@@ -224,7 +227,7 @@ describe("tile plans", () => {
     expect(planTiles(small, [box(0, 0, 8, 8)])).toMatchObject({ z: 4, tiles: [], limited: true });
   });
 
-  it("choose subdomains by column and row, the same for every copy of the world", () => {
+  it("choose subdomains by column and row", () => {
     const map = {
       ...base(512, { at: [256, 256] }),
       source: source({
@@ -245,18 +248,18 @@ describe("tile plans", () => {
     expect([plan.density, plan.tiles[0]!.url]).toEqual(["", "/dark/1/0/0.png"]);
   });
 
-  it("count repeated worlds as placements sharing images, before placing either", () => {
-    const map = base(40, { at: [20, 20], source: source({ minZoom: 3, maxZoom: 3 }) });
+  it("count split columns as placements sharing images, before placing either", () => {
+    const map = base(40, { at: [20, 20], center: 20, source: source({ minZoom: 3, maxZoom: 3 }) });
     const cuts = [box(-15, 0, 60, 40), box(30, 0, 75, 40)];
     const plan = planTiles(map, cuts, { limit: 512, imageLimit: 64 });
     expect(plan.limited).toBe(false);
-    expect(plan.tiles.length).toBe(192);
+    expect(plan.tiles.length).toBe(72);
     expect(new Set(plan.tiles.map(({ url }) => url)).size).toBe(64);
     expect(planTiles(map, cuts, { limit: 512, imageLimit: 63 })).toMatchObject({
       tiles: [],
       limited: true,
     });
-    expect(planTiles(map, cuts, { limit: 128, imageLimit: 64 })).toMatchObject({
+    expect(planTiles(map, cuts, { limit: 71, imageLimit: 64 })).toMatchObject({
       tiles: [],
       limited: true,
     });
@@ -313,7 +316,7 @@ describe("tile plans", () => {
     for (const pixelRatio of [1, 1.25, 2, 3])
       for (const sign of [-1, 1])
         for (const map of [
-          base(13, { at: [sign * 1e13, 6.5] }),
+          base(4e13, { at: [sign * 1e13, 0] }),
           base(4e13, { at: [0, sign * 1e13] }),
         ]) {
           const plan = planTiles(map, [rect], { pixelRatio });
@@ -338,7 +341,7 @@ describe("tile plans", () => {
     const near = work(base(1e15));
     expect(near.plan).toMatchObject({ z: 22, limited: false });
     expect(near.plan.tiles.length).toBeLessThanOrEqual(1);
-    // A world of a millionth of a pixel at level 0 repeats past any limit.
+    // A world of a millionth of a pixel at level 0 is too small to draw.
     const far = work(base(1e-6));
     expect(far.plan).toMatchObject({ z: 0, tiles: [], limited: true });
     // A world view whose source starts at level 22 would need trillions.

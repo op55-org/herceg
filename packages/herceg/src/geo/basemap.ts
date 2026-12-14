@@ -8,6 +8,9 @@
 import { closest } from "../options/closest.ts";
 import type { BasemapReferrerPolicy, BasemapSpec } from "../spec/spec.ts";
 
+/** What a panel whose tiles did not come shows in place of the credit. */
+export const DID_NOT_LOAD = "Base map did not load.";
+
 /** A basemap's settings, checked, with their defaults: what maps draw tiles from. */
 export interface TileSource {
   readonly tiles: string;

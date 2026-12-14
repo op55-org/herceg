@@ -150,10 +150,6 @@ async function rings(page: Page, id: string) {
   return {
     pixels,
     shops: whole.map(({ x0, y0, x1, y1 }) => ({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 })),
-    /** Rings whose top something covers: the middles their lowest arcs say (outer radius 7.5). */
-    covered: found
-      .filter((one) => !whole.includes(one))
-      .map(({ x0, x1, y1 }) => ({ x: (x0 + x1) / 2, y: y1 - 7 })),
     page: (x: number, y: number) => ({ x: box.x + x, y: box.y + y }),
   };
 }
@@ -209,6 +205,36 @@ describe.each(engines)("a street map under a page policy in %s", (engine) => {
   });
   afterAll(async () => {
     await browser?.close();
+  });
+
+  it("clips a rotated world's split tile at both edges in SVG and Canvas", async () => {
+    const page = await open(browser, "/novi");
+    await mount(page, "map", { basemap: source(), width: 800, height: 280 });
+    expect(
+      await update(page, "map", {
+        projection: { type: "mercator", fit: "world", centralMeridian: 90 },
+      }),
+    ).toBe(true);
+    // The world fits once across the middle. The split z=0 image's
+    // uncut edges would show tile colors outside it, on both sides.
+    for (const renderer of ["svg", "canvas"]) {
+      expect(await update(page, "map", { renderer })).toBe(true);
+      await expect
+        .poll(
+          async () => {
+            const { pixels } = await rings(page, "map");
+            const ground = pixels.at(100, 125);
+            return [265, 315, 505, 555].map((x) =>
+              pixels.at(x, 125).some((value, i) => value !== ground[i]),
+            );
+          },
+          { timeout: 5000 },
+        )
+        .toEqual([false, true, true, false]);
+    }
+    expect(await errors(page, "map")).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+    await page.context().close();
   });
 
   it("draws Novi's shops over the tiles Web Mercator puts there, through every change, reporting nothing", async () => {
@@ -412,15 +438,17 @@ describe.each(engines)("a street map under a page policy in %s", (engine) => {
       other.x + other.width > box!.x &&
       other.y < box!.y + box!.height &&
       other.y + other.height > box!.y;
+    // Both shops are whole, even the southern one beside the credit.
+    const found = await rings(page, "map");
+    expect(found.shops).toHaveLength(2);
+    const south = found.shops.sort((a, b) => b.y - a.y)[0]!;
+    const second = found.page(south.x, south.y);
+    expect(second.y + 7.5).toBeLessThanOrEqual(box!.y);
     // The toolbar, shown with the pointer over the chart.
     await page.mouse.move(box!.x + 10, box!.y - 30);
     await expect.poll(() => page.evaluate(() => window.maps.toolbar("map"))).not.toBeNull();
     expect(overlaps(await page.evaluate(() => window.maps.toolbar("map")))).toBe(false);
-    // A tooltip at the southern shop, which the credit covers in a chart this narrow.
-    const found = await rings(page, "map");
-    expect(found.shops).toHaveLength(1);
-    expect(found.covered).toHaveLength(1);
-    const second = found.page(found.covered[0]!.x, found.covered[0]!.y);
+    // The southern shop's tooltip.
     await page.mouse.move(second.x, second.y);
     await expect
       .poll(() => page.evaluate(() => window.maps.tooltip("map")), { timeout: 5000 })
@@ -455,7 +483,9 @@ describe.each(engines)("a street map under a page policy in %s", (engine) => {
     await mount(page, "line", { plain: true, width: 400, height: 300 });
     await page.waitForTimeout(300);
     // The tile layer is its own chunk, which neither chart loaded.
-    const layer = [...server.files].find(([, text]) => text.includes(DID_NOT_LOAD))?.[0];
+    const layer = [...server.files].find(([, text]) =>
+      text.includes("street-map tiles could not be loaded"),
+    )?.[0];
     expect(layer).toBeDefined();
     expect(server.scripts.slice(scripts)).not.toContain(layer);
     expect(tiles.requests.slice(since)).toEqual([]);

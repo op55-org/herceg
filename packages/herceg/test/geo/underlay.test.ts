@@ -28,6 +28,7 @@ function harness() {
   });
   const host: UnderlayHost = {
     root: {} as Element,
+    visible: () => true,
     repaint: vi.fn(),
     invalidate: vi.fn(),
     report: vi.fn(),
@@ -35,6 +36,7 @@ function harness() {
     onFacesLoaded: vi.fn(() => () => {}),
   };
   const layer = {
+    resume: vi.fn(),
     frame: vi.fn(),
     paint: vi.fn(),
     group: vi.fn(),
@@ -67,6 +69,8 @@ describe("a map's lazy underlay", () => {
     await pending[0]!.promise;
     expect(underlay).toHaveBeenCalledExactlyOnceWith(host);
     expect(host.invalidate).toHaveBeenCalledTimes(1);
+    manager.resume();
+    expect(layer.resume).toHaveBeenCalledTimes(1);
     manager.frame(mapped, true);
     expect(layer.frame).toHaveBeenCalledExactlyOnceWith(mapped, true);
     const context = {} as CanvasRenderingContext2D;

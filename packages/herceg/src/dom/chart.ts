@@ -2438,17 +2438,39 @@ export class MountedChart implements Chart, ExportsScene {
     schedule(this.#scheduled);
   }
 
-  #setVisible(visible: boolean) {
+  // The synchronous first frame can precede the observer's first answer.
+  // An underlay must wait for that answer before requesting anything.
+  #inView = typeof IntersectionObserver === "undefined";
+  #covered = false;
+
+  setCovered(covered: boolean): void {
+    if (this.#destroyed || this.#covered === covered) return;
+    this.#covered = covered;
+    this.#setVisible(this.#inView);
+  }
+
+  #setVisible(inView: boolean) {
+    this.#inView = inView;
+    const visible = inView && !this.#covered;
     this.#scheduled.visible = visible;
+    // Replan the current view before resuming any pending tile loads.
+    if (visible) this.#underlay?.resume();
     // A chart scrolled away shows the view asked for when it returns.
     if (!visible) this.#settle();
     if (visible && (this.#dirty || this.#pageChanged || this.#alignAsked || this.#repaint))
       schedule(this.#scheduled);
   }
 
+  /** Automatic follow-up frames wait offscreen as scheduled ones do.
+   * A chart waiting for its first frame must still settle readiness. */
+  #loaded(): void {
+    if (this.#scheduled.visible || !this.#drawn) this.#flush();
+    else this.#ready();
+  }
+
   /**
    * Loads the compilers the configuration waits for, and draws once they
-   * are here: `loading` settles with that frame on screen, or rejects when
+   * are here and the chart is in view. The load rejects when
    * one cannot load or refuses the configuration, and the chart draws
    * nothing more until an update loads them or needs them no more.
    */
@@ -2499,7 +2521,7 @@ export class MountedChart implements Chart, ExportsScene {
       this.#loadCompilers();
       if (this.#compiling) return this.#compiling;
       this.#invalidate();
-      this.#flush();
+      this.#loaded();
     }, fail("load"));
     // Reported as it fails; `loading` rejects for those who ask.
     compiling.catch(() => {});
@@ -2763,11 +2785,10 @@ export class MountedChart implements Chart, ExportsScene {
         this.#clouds = painter ?? null;
         this.#cloudsFor |= parts;
         this.#cloudsLoading = undefined;
-        // Draw at once, so `loading` settles with the points on screen; a
-        // scene that needs another part meanwhile loads it, which `loading`
-        // waits for too.
+        // Draw at once in view. A scene that needs another part
+        // meanwhile loads it, which `loading` waits for too.
         this.#dirty = true;
-        this.#flush();
+        this.#loaded();
         return this.#cloudsLoading;
       });
   }
@@ -2810,6 +2831,7 @@ export class MountedChart implements Chart, ExportsScene {
       .find((panel) => panel.basemap)
       ?.basemap?.underlay({
         root: this.root,
+        visible: () => this.#inView && !this.#covered,
         repaint: () => {
           this.#repaint = true;
           schedule(this.#scheduled);

@@ -5,6 +5,7 @@
 import type { Underlay } from "../../packages/herceg/src/scene/underlay.ts";
 
 export class TileLayer implements Underlay {
+  resume() {}
   frame() {}
   paint() {}
   group() {

@@ -26,6 +26,7 @@ function harness(limits: TileLimits = { loading: 6, images: 128, bytes: 1e9 }) {
       };
     },
     {
+      visible: () => true,
       ready: (url) => events.push(`ready ${url}`),
       failed: (url) => events.push(`failed ${url}`),
       stopped: (template) => events.push(`stopped ${template === LIGHT ? "light" : "dark"}`),

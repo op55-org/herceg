@@ -205,13 +205,24 @@ none and is reported (`layout-failed` at `basemap`). The chart loads the
 code drawing tiles (about 5 KB compressed) the first time it draws a map
 with a street map; other charts never load it.
 
-**The credit** is HTML over each map's lower left corner, in the theme's
-text on its surface (black on white or white on black where those
-contrast less than 4.5:1). Its link opens the `url` in a new tab, without
-the opener or the referrer, like every link Herceg writes, and Tab
-reaches it; presses on it do not pan the map. Tooltips and the toolbar
-move off it. A plot too small for the credit shows no tiles there, and
-says so once (`layout-failed` at `basemap.attribution`).
+**One world.** The map shows each place once. A world fit centers the
+world in the plot, with the plot's background on either side when the
+plot is wider. You can zoom out from a local fit to the whole world.
+Panning stops before the world leaves the plot. With the default central
+meridian, a view across the antimeridian shows the two edges of the world
+apart. Set `centralMeridian: 180` to put the antimeridian in the middle
+and the split at Greenwich.
+
+**The credit** wraps in a strip below each map's plot. Herceg fits the
+marks, a box or the world to the space above it. Panels without a street
+map have no strip. If there is too little room for the whole credit and
+a usable plot, the panel shows its marks without tiles and the chart
+reports `layout-failed` at `basemap.attribution` once.
+
+The credit uses the theme's text on its surface (black on white or white
+on black where those contrast less than 4.5:1). Tab reaches the link.
+It opens the `url` in a new tab without the opener or the referrer.
+Presses on it do not pan the map.
 
 **Failures.** The marks draw on the plot's own background whatever the
 tiles do. Tiles that do not load (a server down, a CORS refusal, a page
@@ -226,11 +237,25 @@ server is not asked again at every pan; changing the
 `basemap` starts afresh. The code drawing tiles failing to load is
 reported as `load-failed` at `basemap`.
 
-**Tile servers.** A tile server's terms come with its tiles: show the
-credit it asks for (`attribution` is required, and is drawn over every
-map), keep within its usage policy, and prefer your own server or a
-commercial one for heavy use. Tiles are images, requested as the page
-requests images:
+**Tile servers.** Give the full credit the server asks for in
+`attribution`. Follow the server's usage policy and prefer your own server
+or a commercial one for heavy use.
+
+Herceg requests tiles only while the chart is in the viewport and the
+document is visible. A page can also tell the chart when a dialog or
+another element covers it, which the browser's intersection observer
+cannot tell. As [outside the viewport](large-data.md), scheduled draws
+and new tile requests wait until the chart is visible again. Requests
+already sent finish and their tiles stay cached. When the chart returns,
+it requests only the tiles of the current view, nearest the middle first.
+
+```ts
+chart.setCovered(true);
+dialog.showModal();
+dialog.addEventListener("close", () => chart.setCovered(false), { once: true });
+```
+
+Tiles load as images under the page's policies.
 
 - `crossOrigin: "anonymous"` (the default) asks for CORS without
   credentials, which the server must allow
@@ -257,7 +282,9 @@ requests images:
 
 **Exports.** Static exports (`renderToSVG`, `renderToImage`, `renderToPDF`,
 `chart.toSVG()` and `toPNG()`, specs' and Python's) draw the chart without
-its tiles and fetch nothing. Their reports say so once per chart, whatever
+its tiles and fetch nothing. They keep the credit's strip empty so that
+the marks stay in the same places at the same size and text metrics.
+Their reports say so once per chart, whatever
 its panels or rows: `omittedLayers: ["basemap"]` beside the marks'
 omissions (Python `report.omitted_layers == ("basemap",)`); charts without
 a base map report no `omittedLayers`. The description adds "Base map
@@ -288,7 +315,8 @@ hg.Chart(countries, zoom=True, brush="lasso",
   or ⌘ (trackpad pinch) zooms at the pointer, a drag pans, double-click or
   0 shows the whole map, Shift+arrows pan, plus and minus zoom, and a
   toolbar does all of it. `pan: true` pans without zooming. Zoom runs from
-  the whole map to 256 times its scale.
+  the opening fit (the whole world for the lower limit of a street map)
+  to 256 times the opening scale.
 - **The view** is the chart's viewport: x and y ranges of the projection's
   plane (Earth radii, x east, y north). A box shows whole, centered; a
   range along one axis keeps the other's middle; null fits the map.

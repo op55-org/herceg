@@ -21,6 +21,8 @@ export type TileLoader<T> = (url: string, done: (image: T | undefined) => void) 
 
 /** What the cache tells its owner, as it happens. */
 export interface TileEvents {
+  /** Check again when a load finishes: the view may have gone since the frame. */
+  visible(): boolean;
   /** A tile is ready to draw. */
   ready(url: string): void;
   /** A tile failed. */
@@ -138,6 +140,7 @@ export class TileCache<T> {
 
   /** Starts loading what the last demand asks for, in its order, as the limits allow. */
   start(): void {
+    if (!this.#events.visible()) return;
     const queued = [...this.#entries.values()]
       .filter((entry) => entry.state === "queued")
       .sort((a, b) => a.order - b.order);

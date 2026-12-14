@@ -75,7 +75,7 @@ describe("a chart's basemap", () => {
       return [...points(scene).coords];
     };
     expect(projectionOf({ marks: [shopsMark()], basemap })).toEqual(
-      projectionOf({ marks: [shopsMark()], projection: "mercator" }),
+      projectionOf({ marks: [shopsMark()], basemap, projection: "mercator" }),
     );
     expect(projectionOf({ marks: [shopsMark()], basemap })).not.toEqual(
       projectionOf({ marks: [shopsMark()] }),

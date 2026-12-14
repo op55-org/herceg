@@ -16,6 +16,8 @@ import type { TileSource } from "./basemap.ts";
 /** A map panel's street map as drawn: its source, and the plane as the panel shows it. */
 export interface MapBase {
   readonly source: TileSource;
+  /** The room left above the credit and the strip it takes. Without room for both, no tiles. */
+  readonly credit?: { plot: Rect; strip: Rect; size: number } | undefined;
   /**
    * Makes the lazy underlay of a mounted chart, which loads tiles only
    * while its frames contain maps. Static output never calls it.
@@ -42,7 +44,7 @@ export interface TileOptions {
    * (`limited`). @default 512
    */
   readonly limit?: number | undefined;
-  /** The most distinct images, shared by repeated world copies; unlimited by default. */
+  /** The most distinct images. The two parts of a split column share one image. */
   readonly imageLimit?: number | undefined;
   /**
    * The level to place tiles of, within the source's, in place of the one
@@ -60,8 +62,8 @@ export interface PlacedTile {
   /** The row, from 0 (the north) to 2^z − 1. */
   readonly y: number;
   /**
-   * The column as placed: `x` plus a multiple of 2^z where the view shows
-   * the world again beside itself (the same image, drawn there too).
+   * The column relative to the antimeridian. A different central meridian
+   * may split one column between the two edges of the projected world.
    */
   readonly column: number;
   readonly url: string;
@@ -82,6 +84,9 @@ export interface TilePlan {
   readonly density: "" | "@2x";
   /** The side a tile is drawn at, in CSS pixels, before edges are put on device pixels. */
   readonly side: number;
+  /** The two edges of the projected world. Clip a split column here. */
+  readonly west: number;
+  readonly east: number;
   /** Nearest the middle of the rectangles first. */
   readonly tiles: readonly PlacedTile[];
   /**
@@ -128,10 +133,14 @@ export function planTiles(
   const chosen = options.z !== undefined;
   let z = chosen ? clampLevel(options.z!, base) : tileLevel(base, options);
   const world = 2 * Math.PI * k;
+  const west = snapped(x0, -1, world / 2, ratio);
+  const east = snapped(x0, 1, world / 2, ratio);
   const plan = (tiles: readonly PlacedTile[], limited: boolean): TilePlan => ({
     z,
     template,
     density,
+    west,
+    east,
     side: world / 2 ** z,
     tiles,
     limited,
@@ -139,14 +148,17 @@ export function planTiles(
   // The world's top left corner, in CSS pixels.
   const left = x0 - k * (Math.PI + (center * Math.PI) / 180);
   const top = y0 - k * Math.PI;
-  if (!(world > 0 && Number.isFinite(world + left + top))) return plan([], true);
+  if (
+    !(world > 0 && Number.isFinite(world + left + top)) ||
+    Math.abs(left) * ratio * Number.EPSILON > 0.5
+  )
+    return plan([], true);
   // A level whose tiles in view are past the limit, or below a device
   // pixel, gives way to the next one down.
-  let ranges = rangesAt(z, world / 2 ** z, left, top, ratio, rects, limit, options.imageLimit);
-  while (!ranges && !chosen && z > source.minZoom) {
-    z--;
-    ranges = rangesAt(z, world / 2 ** z, left, top, ratio, rects, limit, options.imageLimit);
-  }
+  const rangesFor = (z: number) =>
+    rangesAt(z, world / 2 ** z, left, top, west, east, ratio, rects, limit, options.imageLimit);
+  let ranges = rangesFor(z);
+  while (!ranges && !chosen && z > source.minZoom) ranges = rangesFor(--z);
   if (!ranges) return plan([], true);
   const n = 2 ** z;
   const side = world / n;
@@ -226,7 +238,7 @@ type Ranges = (readonly [number, number, number, number])[];
 /**
  * The columns and rows of level `z`'s tiles (`side` pixels a side, the
  * world from `left`, `top`) that cover each of `rects` as drawn, their
- * edges on device pixels: rows within the world, columns repeating it.
+ * edges on device pixels: rows and columns within a single world.
  * Undefined where they come to more than `limit` tiles, where a tile is
  * below a device pixel, or to indexes past those doubles count exactly.
  */
@@ -235,6 +247,8 @@ function rangesAt(
   side: number,
   left: number,
   top: number,
+  west: number,
+  east: number,
   ratio: number,
   rects: readonly Rect[],
   limit: number,
@@ -246,7 +260,12 @@ function rangesAt(
   let count = 0;
   for (const { x, y, width, height } of rects) {
     if (!(width > 0 && height > 0)) continue;
-    const columns = covering(x, x + width, left, side, ratio);
+    // The projection cuts at ±180° from its central meridian. Beyond
+    // either edge, as beyond the Mercator latitudes, show the background.
+    const from = Math.max(west, x);
+    const to = Math.min(east, x + width);
+    if (from >= to) continue;
+    const columns = covering(from, to, left, side, ratio);
     const rows = covering(y, y + height, top, side, ratio);
     if (!(columns && rows)) return undefined;
     const [c0, c1] = columns;
@@ -268,8 +287,8 @@ function rangesAt(
   }
   // Rectangles may share tiles: what counts is how many are placed.
   if (count > limit && cellsOf(ranges) > limit) return undefined;
-  // Wrap the ranges into one world before counting images. Repeated
-  // placements share their image; count both ceilings before allocating.
+  // Count a tile split between the two edges only once for the image
+  // budget, even if several rectangles show one part of it.
   if (imageLimit !== undefined) {
     const wrapped: Ranges = [];
     for (const [c0, c1, r0, r1] of ranges) {

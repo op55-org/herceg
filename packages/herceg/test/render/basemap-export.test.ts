@@ -199,14 +199,18 @@ describe("static exports of a chart with a basemap", () => {
     expect(reached).toEqual([]);
   });
 
-  it("are the same as a Mercator map's but for the sentence saying so", () => {
+  it("leave the live credit's strip empty, keeping the marks above it", () => {
     const options = { idPrefix: "m" };
     const svg = renderToSVG(tiled(), options);
     const mercator = renderToSVG(
       { ...size, marks: [shopsMark()], projection: "mercator" },
       options,
     );
-    expect(svg.replace(" Base map omitted.", "")).toBe(mercator);
+    expect(svg).not.toContain(basemap.attribution.text);
+    const ys = (text: string) =>
+      [...text.matchAll(/cy="([\d.]+)"/g)].map((match) => Number(match[1]));
+    expect(ys(svg)).toHaveLength(2);
+    expect(Math.max(...ys(svg))).toBeLessThan(Math.max(...ys(mercator)));
   });
 
   it("of specs report it too, and charts without one report as before", () => {

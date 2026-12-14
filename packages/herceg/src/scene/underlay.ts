@@ -13,6 +13,8 @@ import type { Panel, plotCuts, Scene } from "./scene.ts";
 export interface UnderlayHost {
   /** The chart's root, which the underlay's HTML (a credit) goes in. */
   readonly root: Element;
+  /** Whether the chart is in view and uncovered. */
+  visible(): boolean;
   /** Paints the scene on screen again, as it is: tiles came in (Canvas). */
   repaint(): void;
   /** Draws the chart again: the screen's density changed. */
@@ -31,11 +33,13 @@ export interface UnderlayHost {
 
 /** A chart's underlay, made the first time a scene asks for it. */
 export interface Underlay {
+  /** The chart is visible again. Resume from the next frame's view. */
+  resume(): void;
   /**
    * Plans what `scene` shows under its panels, before it is painted (on a
    * `canvas`, or in SVG): what is ready is painted with it, and what is not
-   * is asked for after the frame. It notes the room its HTML takes over the
-   * plots in `scene.reserved`.
+   * is asked for after the frame. It notes the strips for its HTML below
+   * the plots in `scene.reserved`.
    */
   frame(scene: Scene, canvas: boolean): void;
   /** Paints `panel`'s part on the canvas, after its plot's background. */
@@ -57,6 +61,7 @@ export interface Underlay {
  * chunk, though only maps with a street map use it (as `HeatmapKit`).
  */
 export interface TileKit {
+  readonly DID_NOT_LOAD: string;
   readonly ChartError: typeof ChartError;
   readonly plotCuts: typeof plotCuts;
   readonly surface: typeof surface;

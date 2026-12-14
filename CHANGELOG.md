@@ -34,7 +34,9 @@ as a portable JSON spec. Custom drawing code stays in the application.
   [pies, trees, Sankey diagrams, and networks](docs/guide/hierarchy-and-flow.md),
   [maps](docs/guide/maps.md), and [3D charts](docs/guide/three-dimensional.md).
   [Street maps](docs/guide/maps.md#street-maps) draw credited XYZ tiles
-  under Web Mercator layers, with dark and high-density variants.
+  under Web Mercator layers, with dark and high-density variants. Each
+  map fits above its credit. New tile requests wait while the chart is
+  offscreen or covered (`chart.setCovered(true)`) or its document is hidden.
 - **Composition.** [Group marks side by side](docs/guide/marks.md#marks-sharing-a-band)
   with `dodge`, split [several value fields by a series field](docs/guide/marks.md#value-fields-split-by-a-series-field)
   and name each pair, or read a mark's [typed inputs](docs/guide/marks.md#reading-a-marks-inputs).
@@ -107,7 +109,9 @@ release without a deprecation period. See the full [Stability table](docs/compat
 ### Known limits
 
 [Support varies by mark](docs/guide/support.md). Static exports omit
-street tiles and report the omission. A narrow chart may omit named axes
+street tiles and report the omission, leaving the credit's strip empty.
+Street maps show one world. With the default central meridian, places
+across the antimeridian appear at opposite edges. A narrow chart may omit named axes
 and report their names. SVG tooltip titles have a 5,000-target limit
 and exclude 3D charts, custom marks, and merged candles. Grids and
 pivots are unavailable in Python. See the limits for

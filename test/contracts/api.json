@@ -363,6 +363,7 @@
         "on": "The widget's listeners are its on_* methods (see events python).",
         "loading": "Loading code is the browser's.",
         "ready": "Loading code is the browser's.",
+        "setCovered": "Only the mounting page knows when a dialog covers a chart.",
         "render": "Drawing frames is the browser's.",
         "toSVG": "Exports are Chart's: Chart.to_svg().",
         "toPNG": "Exports are Chart's: Chart.to_png().",

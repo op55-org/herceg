@@ -918,7 +918,7 @@ export class ItemViews {
     let vertices = 0;
     for (const item of panel.marks) vertices += item.draw.size(item);
     const { theme } = frame;
-    const guides = [...header.guides, ...(header.inside?.(plot) ?? [])];
+    const guides = [...header.guides, ...(header.inside?.(panel.plot) ?? [])];
     return { width, height, pixelRatio, theme, panels: [panel], guides, vertices };
   }
 
@@ -990,7 +990,6 @@ export class ItemViews {
     decorations: readonly Decoration[] = [],
     gaps?: { row?: number | undefined; column?: number | undefined },
   ): Panel {
-    const { plot } = panel;
     const state = this.#state(key);
     const model = this.#model;
     const camera = state.camera?.current;
@@ -1003,7 +1002,7 @@ export class ItemViews {
       owner: model,
       drillable: !!model.config.interaction?.zoom,
       id,
-      bounds: plot,
+      bounds: panel.plot,
       rows,
       layerRows,
       fitRows,
@@ -1017,6 +1016,7 @@ export class ItemViews {
       viewport: this.transitionViews?.get(key) ?? state.view,
       camera,
     });
+    const plot = laid.basemap?.credit?.plot ?? panel.plot;
     // Hidden whole (a map or a 3D box with every layer), it draws nothing,
     // laid out still so that its view and state stay; one of some layers
     // hidden leaves them out itself.
@@ -1056,6 +1056,7 @@ export class ItemViews {
     });
     this.#views.push({
       ...panel,
+      plot,
       items: true,
       result,
       camera,
@@ -1689,6 +1690,15 @@ export class ItemViews {
         x: change.x === undefined ? was.x : ascending(change.x),
         y: change.y === undefined ? was.y : ascending(change.y),
       };
+      // A street map stops at the world. Report and retain the ranges
+      // actually shown, so the next drag starts at the limit too.
+      if (owner.result.basemap && (next.x || next.y)) {
+        const held = owner.result.plane!.view(next);
+        if (held.limited) {
+          if (next.x) next.x = held.x;
+          if (next.y) next.y = held.y;
+        }
+      }
       if (same(next.x, was.x) && same(next.y, was.y)) continue;
       state.view = next;
       const [x, y] = this.#plane(owner.state);
