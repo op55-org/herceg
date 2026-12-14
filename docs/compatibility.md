@@ -49,7 +49,7 @@ Experimental in 0.1:
 | --- | --- |
 | TypeScript | `custom` and its types (`CustomMark`, `CustomOptions`, `CustomDataOptions`, `CustomSeries`, `CustomSpec`, `DrawContext`, `DataDrawContext`, `ShapeStyle`, `TextShapeStyle`); `lineage`, `SelectionLineage`, and `InspectedCoverage`; `carryNodePositions` (`herceg/spec`); `PIVOT_LIMITS` (`herceg/pivot`); the entries `herceg/grid/remote`, `herceg/grid/memory`, `herceg/grid/conformance`, and `herceg/web` |
 | Adapters | `Custom`, and each adapter's `/grid/remote` entry (`RemoteGrid`) |
-| Python | `herceg.express`; `herceg.web`; `herceg.flask` with its template globals (`herceg_assets`, `herceg_chart`); `hg.Coverage`, `hg.CoverageMeasure` |
+| Python | `herceg.express`; `herceg.widget` (`Chart.widget()` and `ChartWidget`); `herceg.web`; `herceg.flask` with its template globals (`herceg_assets`, `herceg_chart`); `hg.Coverage`, `hg.CoverageMeasure` |
 | Formats | Page fragments' markup and DOM events, with `herceg/web` (see [Other formats](#other-formats)) |
 
 An experimental entry's or module's own names are experimental; a name it
@@ -57,6 +57,17 @@ shares with a stable entry keeps that entry's label (the grid cells,
 export, and grid events `herceg/grid/remote` exports, as `herceg/grid`
 does). `npm run contracts` holds the labels in the code to this list
 (`test/contracts/experimental.json`).
+
+### Stability across surfaces in 0.1
+
+| Surface | Label and scope |
+| --- | --- |
+| [Chart options](guide/getting-started.md#chart-options), marks, [guides](guide/axes-and-legends.md), and [field displays](guide/fields.md) | Stable, including named value axes and their state, week starts and quarters, tick floors, legend limits and exclusions, label priorities, expected missing values, and [street maps](guide/maps.md#street-maps) |
+| [Interaction](guide/interaction.md) and [data](guide/data.md) | Stable, including clickable rules, item references to missing categories, calendar bucket expressions, and the axis names in events and selections |
+| [Reports and exports](guide/export.md) | Stable, including omission queries, omitted axes and layers, SVG titles, and the items and unlisted marks an SVG export reports |
+| [Adapters](guide/frameworks.md) and [Python builders](guide/python/README.md) | Stable for the chart features above, including the adapters' `hostAttrs` and Python's option and state records. Express functions keep their module's experimental label |
+| [Grids](guide/grids.md) | Stable in `herceg/grid`, including messages, group checkboxes, expanded keys, and the digits custom cells can read. The [remote entries](guide/grids.md#remote-grids) own the experimental source and query APIs, including remote pivots, named aggregates, grouping, exact digits on the wire, estimates, refusals, and snapshot refresh |
+| [Live charts](guide/python/notebooks-and-streamlit.md#live-charts) and [page fragments](guide/export.md#payloads-and-page-fragments) | Experimental for widget and fragment integration, including live option updates, setting named views, and forwarding events. The chart spec and the records those integrations carry keep their own promises. Private messages and state are [outside the promise](#outside-the-promise) |
 
 The spec has no experimental parts: a spec feature is either promised or
 not in the spec. Lineage is experimental as TypeScript names, but a spec's
@@ -335,6 +346,13 @@ construction, versioned in its own right, or diagnostics:
     keys, and selected rows;
   - the spec contracts' drawing and refusal cases, and what Python's
     `to_spec()` wrote for those that draw;
+  - named value axes and their views, limits and brushes, clickable
+    items and network tables, a Sankey flow between two missing categories,
+    street layers omitted from exports, week buckets across a clock change,
+    quarter ticks and line breaks, legend exclusions and space limits,
+    overlapping labels, and expected missing values. The charts needing
+    typed data, several tables, helpers, or live selections are paired in
+    `scripts/compat-charts.mjs` and `python/tests/compat_charts.py`;
   - views by channels, groups (a level too), and totals, over channels
     made after the specs loaded;
   - omitted options (`omissionCaption`, `includeMissingCategory`, and
@@ -355,7 +373,8 @@ construction, versioned in its own right, or diagnostics:
   payload and checks what it means
   (`packages/herceg/test/compat/replay.test.ts`). The browser suite
   reads, keys, and selects the rows' charts in three engines, and resolves
-  the references of the specs' selections
+  selection and viewport references, including a named axis'
+  viewport and brush and a Sankey flow between missing categories
   (`packages/herceg/test/browser/compat.test.ts`). The Python suite holds
   the specs, and what the builders write for the same charts now, to the
   JSON Schema (`python/tests/test_compat.py`). A refusal stays one, with

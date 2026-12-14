@@ -24,6 +24,7 @@ from ._chart import (
     _mark_axis_problem,
     _method,
     assemble_spec,
+    check_axis_limits,
     check_layout_options,
     columns_spec,
     spec_options,
@@ -76,6 +77,7 @@ class LiveChart:
         # value axes an update declared, which its marks must be on.
         if "y_axes" in self.overrides:
             self._check_axes(self._options)
+        check_axis_limits(self._options, self._layout.get("panels", ()), "Chart")
         for index, mark in enumerate(self._marks):
             moved = self.rules.get(mark["id"]) if mark["type"] == "rule" and "id" in mark else None
             if moved and _movable(mark, moved[0]):
@@ -405,6 +407,8 @@ class LiveChart:
         options = self._spec_options(settings)
         if "y_axes" in changes:
             self._check_axes(options)
+        if "limits" in changes or "y_axes" in changes:
+            check_axis_limits(options, self._layout.get("panels", ()), "widget.update")
         if "fields" in changes:
             self._check_links(settings)
         if "clickable" in changes:

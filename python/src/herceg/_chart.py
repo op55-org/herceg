@@ -2037,6 +2037,7 @@ class Chart:
             self._ordered_specs(),
         )
         _check_axes(spec)
+        check_axis_limits(spec, spec.get("panels", ()), "Chart")
         check_band_orders(spec)
         self._check_waterfall_orders(spec)
         _check_legend_keys(spec)
@@ -2245,7 +2246,9 @@ class Chart:
                 )
 
     def widget(self) -> ChartWidget:
-        """A live notebook widget of this chart: Python can update it after display,
+        """Experimental: may change in a minor release without a deprecation period.
+
+        A live notebook widget of this chart: Python can update it after display,
         and it reports zooming, brushing, hovering, and clicks back. Its view
         (``viewport``) is of the x scale its panels share; subplots with x
         scales of their own have a view each (``panel_viewports``), and facet
@@ -4696,7 +4699,8 @@ def check_layout_options(
         if projection is not None and projection["type"] != "mercator":
             raise ChartError(
                 "Chart projection: a basemap's tiles are drawn in Web Mercator; set "
-                'projection to "mercator" (or leave it out), or drop basemap'
+                'projection to "mercator" (or leave it out), or drop basemap',
+                code="unsupported",
             )
     if settings.get("drag") and not any(mark["type"] == "graph" for mark in layouts):
         raise ChartError(
@@ -5533,6 +5537,32 @@ def _check_colorbars(spec: Mapping[str, Any]) -> None:
             'name the mark, as hg.ScaleRef(mark=..., channel="color")',
             path=f"guides[{i}].scale",
         )
+
+
+def check_axis_limits(
+    options: Mapping[str, Any], panels: Sequence[Mapping[str, Any]], owner: str
+) -> None:
+    """Check chart and panel limits against the same declarations, including
+    when a live chart replaces its axes but keeps the panels."""
+    if not panels and not (options.get("interaction") or {}).get("limits"):
+        return
+    declared = {axis["name"] for axis in options.get("yAxes") or ()}
+
+    def check(settings: Mapping[str, Any], prefix: str) -> None:
+        limits = (settings.get("interaction") or {}).get("limits") or {}
+        for name in limits.get("yAxes") or ():
+            if name not in declared:
+                path = key_path(f"{prefix}limits.y_axes", name)
+                raise ChartError(
+                    f"{owner} {path}: the chart declares no value axis {shown(name)} in y_axes; "
+                    "declare it in y_axes or remove its limits",
+                    code="unknown-reference",
+                    path=path,
+                )
+
+    check(options, "")
+    for i, panel in enumerate(panels):
+        check(panel, f"panels[{i}].")
 
 
 def _check_axes(spec: Mapping[str, Any]) -> None:

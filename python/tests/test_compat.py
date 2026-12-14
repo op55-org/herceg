@@ -10,6 +10,7 @@ from typing import Any
 
 import jsonschema
 import pytest
+from compat_charts import examples
 
 import herceg as hg
 from herceg import web
@@ -40,15 +41,20 @@ def built(value: Any) -> Any:
 
 
 PYTHON = read("python.json")
+EXAMPLES = examples()
 
 
 @pytest.mark.parametrize("item", PYTHON["items"], ids=lambda item: item["name"])
 def test_builders_write_covered_specs_of_version_1(item):
     # What 0.1.0 wrote loads in the engine (replay.test.ts); what Python writes
     # now for the same charts may differ, but stays a covered version 1 spec.
-    chart = hg.Chart(PYTHON["data"], **built(item["builder"].get("chart", {})))
-    for call in item["builder"]["calls"]:
-        getattr(chart, call["method"])(**built(call["args"]))
+    builder = item["builder"]
+    if isinstance(builder, str):
+        chart = EXAMPLES[builder]
+    else:
+        chart = hg.Chart(PYTHON["data"], **built(builder.get("chart", {})))
+        for call in builder["calls"]:
+            getattr(chart, call["method"])(**built(call["args"]))
     spec, _ = chart.to_spec()
     assert spec["version"] == item["spec"]["version"] == 1
     assert spec["generator"] == {"name": "herceg", "version": hg.__version__, "language": "python"}

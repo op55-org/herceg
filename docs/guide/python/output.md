@@ -28,7 +28,8 @@ chart.widget()  # a live notebook chart
 ```
 
 - HTML and notebook output embed the engine (about 1.6 MiB, 630 KiB
-  gzipped), so they work offline. For a page of several charts, use
+  gzipped), so they work offline. [Street maps](../maps.md#street-maps)
+  need access to their tile service. For a page of several charts, use
   [`herceg.web`](#web-pages), which loads the engine once.
 - `save` picks the format by extension (`.html`, `.svg`, `.png`, `.jpg`,
   `.jpeg`, `.webp`, `.pdf`).

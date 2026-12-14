@@ -277,6 +277,32 @@ def test_live_updates_refuse_declarations_leaving_marks_or_subplots_on_no_axis()
     )
 
 
+def test_live_limits_must_keep_a_declared_value_axis():
+    from herceg._live import LiveChart
+
+    limits = {"y_axes": {"rate": hg.ViewLimits(extent=(0, 1))}}
+    live = LiveChart(hg.Chart(MONTHS).line(x="month", y="orders"))
+    before = live.to_spec()
+    with pytest.raises(hg.ChartError) as error:
+        live.update({"limits": limits})
+    assert (error.value.code, error.value.path) == ("unknown-reference", "limits.y_axes.rate")
+    assert live.to_spec() == before
+    axes = [hg.NamedYAxis("rate", side="right")]
+    live.update({"limits": limits, "y_axes": axes})
+    live.update({"limits": None, "y_axes": []})
+
+    chart = hg.Chart(MONTHS, y_axes=axes, panels=[hg.Panel("a", limits=limits)])
+    chart.line(x="month", y="orders", panel="a")
+    live = LiveChart(chart)
+    before = live.to_spec()
+    with pytest.raises(hg.ChartError) as error:
+        live.update({"y_axes": []})
+    assert error.value.path == "panels[0].limits.y_axes.rate"
+    assert live.to_spec() == before
+    with pytest.raises(hg.ChartError, match="no value axis"):
+        LiveChart(chart, {"y_axes": []})
+
+
 def test_a_widget_refuses_declarations_leaving_marks_on_no_axis_and_sends_nothing():
     pytest.importorskip("anywidget")
     from herceg._live import LiveChart

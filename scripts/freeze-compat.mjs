@@ -20,6 +20,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { encodePayload } from "../packages/herceg/src/web/payload.ts";
+import { examples } from "./compat-charts.mjs";
 import { root } from "./temp-project.mjs";
 
 const replace = process.argv.includes("--replace");
@@ -241,6 +242,9 @@ const contracts = CONTRACTS.cases.map((c) => ({
       ? { draws: true, ...(c.legend && { legend: c.legend }) }
       : { refused: { code: c.code, ...(c.path && { path: c.path }), stage: c.stage } },
 }));
+
+for (const [contract, { name, spec, expect }] of Object.entries(examples))
+  contracts.push({ contract, name, spec, expect: { draws: true, ...expect } });
 
 // ---- Omitted options (defaults.json): a spec without one, with its default, and with another value.
 
@@ -1097,6 +1101,26 @@ const pythonSpecs = made.python.map(({ name, spec, buffers }, i) => ({
   ...(drawn[i].legend && { legend: drawn[i].legend }),
 }));
 
+assert.deepEqual(Object.keys(made.examples).sort(), Object.keys(examples).sort());
+for (const [contract, { name, spec, expect }] of Object.entries(examples)) {
+  const written = made.examples[contract];
+  // The same options and marks on columns encoded as buffers. A derived
+  // table still names its inputs and carries its steps in the spec.
+  for (const [key, value] of Object.entries(spec)) {
+    if (key !== "data") assert.deepEqual(written.spec[key], value, `${name}: ${key}`);
+    else
+      for (const [table, source] of Object.entries(value))
+        if (source.transform) assert.deepEqual(written.spec.data[table], source, name);
+  }
+  pythonSpecs.push({
+    name,
+    contract,
+    builder: contract,
+    ...written,
+    expect: { draws: true, ...expect },
+  });
+}
+
 // ---- The page's DOM events, from Chromium, on a page holding the frozen fragment.
 
 /** A host whose payload is a spec of a later version, which this release refuses. */
@@ -1202,12 +1226,12 @@ const FILES = {
   "contracts.json": {
     promised: true,
     about:
-      "The spec contracts' cases (packages/herceg/test/fixtures/contracts.json), each a spec with its data: drawn (with the legend's labels where given), or refused with a code, a path, and the stage (load: loadSpec throws; draw: drawing the loaded chart does). valid says whether the shipped JSON Schema takes the spec. A valid spec refused as unsupported may draw in a later release; every other refusal stays.",
+      "The spec contracts and the charts of scripts/compat-charts.mjs, each a spec with its data: drawn (with the legend's labels where given), or refused with a code, a path, and the stage (load: loadSpec throws; draw: drawing the loaded chart does). weeks lists calculated bucket starts in epoch milliseconds, omittedLayers the layers an export omits, itemRows the rows named by each item key. valid says whether the shipped JSON Schema takes the spec. A valid spec refused as unsupported may draw in a later release; every other refusal stays.",
   },
   "python.json": {
     promised: true,
     about:
-      "What Python's to_spec() wrote for each drawing contract case with a builder: the chart's data (data), then the builder's options for hg.Chart and its methods' calls (an object with \"hg\" is that class of herceg's, made with \"args\"), and the spec and buffers (base64) it wrote. Each loads with its buffers and draws, with the legend's labels where given. Python wrote them; what later releases write for these charts may differ.",
+      "What Python's to_spec() wrote for each drawing contract case with a builder: the chart's data (data), then the builder's options for hg.Chart and its methods' calls (an object with \"hg\" is that class of herceg's, made with \"args\"), and the spec and buffers (base64) it wrote. A string builder names a chart of python/tests/compat_charts.py, with its own data and the expectations of contracts.json. Each loads with its buffers and draws, with the legend's labels where given. Python wrote them; what later releases write for these charts may differ.",
   },
   "cross-filter.json": {
     promised: true,

@@ -16,10 +16,14 @@ chart that Python keeps updating and that reports what the user does;
 A chart as a cell's value displays in Jupyter, JupyterLab, and VS Code;
 `chart.show()` displays it, or opens a browser tab outside notebooks. Each
 chart shows in an isolated frame with the Herceg bundle embedded, so it
-works offline. Static outputs [sync](../interaction.md#sync) with each
+works offline. [Street maps](../maps.md#street-maps) need access to
+their tile service. Static outputs [sync](../interaction.md#sync) with each
 other across frames. They report nothing to Python.
 
 ## Live charts
+
+The widget integration is [experimental in 0.1](../../compatibility.md#stability).
+The portable spec it displays has the same promise as any other chart.
 
 `chart.widget()` runs on [anywidget](https://anywidget.dev), in
 JupyterLab, Jupyter Notebook 7, VS Code, and Colab (`pip install
@@ -34,10 +38,12 @@ live.replace(today)  # replace every row
 live.update(title="CPU, today", theme="dark")
 live.set_viewport((start, end))  # zoom x, keeping y; None fits every axis
 live.set_viewport(hg.Viewport(x=(start, end), y=(0, 100)))
-live.set_viewport(y_axes={"rate": (0.02, 0.03)})  # one value axis of y_axes, the others kept
 live.selection = (start, end)  # brush an x range; None clears it
 ```
 
+- For a chart declaring a [named value axis](../axes-and-legends.md#more-value-axes)
+  called `rate`, `live.set_viewport(y_axes={"rate": (0.02, 0.03)})` sets
+  its view and keeps the others.
 - `append` takes a table like the chart's data, or one row as a mapping;
   `replace` a table. Rows need every column the chart reads, with the same
   kinds. Only new rows travel, as binary buffers, and the chart redraws

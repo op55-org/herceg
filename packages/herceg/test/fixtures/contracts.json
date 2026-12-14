@@ -5679,6 +5679,1055 @@
           }
         ]
       }
+    },
+    {
+      "contract": "legend.map.exclude",
+      "name": "a map without its size key or inspection, keeping the series key",
+      "spec": {
+        "legend": { "exclude": [{ "mark": "cities", "channel": "size" }], "maxShare": 0.5 },
+        "marks": [
+          {
+            "type": "geopoint",
+            "longitude": "t",
+            "latitude": "v",
+            "id": "cities",
+            "series": "region",
+            "size": "w",
+            "inspect": false
+          }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "legend": {
+            "hg": "LegendOptions",
+            "args": {
+              "exclude": [{ "hg": "ScaleRef", "args": { "mark": "cities", "channel": "size" } }],
+              "max_share": 0.5
+            }
+          }
+        },
+        "calls": [
+          {
+            "method": "geopoint",
+            "args": {
+              "longitude": "t",
+              "latitude": "v",
+              "id": "cities",
+              "series": "region",
+              "size": "w",
+              "inspect": false
+            }
+          }
+        ]
+      },
+      "legend": ["eu", "us"]
+    },
+    {
+      "contract": "legend.map.guide",
+      "name": "only the explicit legend, listing a map layer except its size key",
+      "spec": {
+        "legend": false,
+        "guides": [
+          {
+            "type": "legend",
+            "include": [{ "mark": "cities" }],
+            "exclude": [{ "mark": "cities", "channel": "size" }],
+            "maxShare": 0.5
+          }
+        ],
+        "marks": [
+          {
+            "type": "geopoint",
+            "longitude": "t",
+            "latitude": "v",
+            "id": "cities",
+            "series": "region",
+            "size": "w",
+            "inspect": false
+          }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "legend": false,
+          "guides": [
+            {
+              "hg": "legend",
+              "args": {
+                "include": [{ "hg": "MarkRef", "args": { "mark": "cities" } }],
+                "exclude": [{ "hg": "ScaleRef", "args": { "mark": "cities", "channel": "size" } }],
+                "max_share": 0.5
+              }
+            }
+          ]
+        },
+        "calls": [
+          {
+            "method": "geopoint",
+            "args": {
+              "longitude": "t",
+              "latitude": "v",
+              "id": "cities",
+              "series": "region",
+              "size": "w",
+              "inspect": false
+            }
+          }
+        ]
+      },
+      "legend": ["eu", "us"]
+    },
+    {
+      "contract": "legend.map.hidden",
+      "name": "a map with no automatic keys",
+      "spec": {
+        "legend": false,
+        "marks": [
+          {
+            "type": "geopoint",
+            "longitude": "t",
+            "latitude": "v",
+            "id": "cities",
+            "series": "region",
+            "size": "w",
+            "inspect": false
+          }
+        ]
+      },
+      "builder": {
+        "chart": { "legend": false },
+        "calls": [
+          {
+            "method": "geopoint",
+            "args": {
+              "longitude": "t",
+              "latitude": "v",
+              "id": "cities",
+              "series": "region",
+              "size": "w",
+              "inspect": false
+            }
+          }
+        ]
+      },
+      "legend": []
+    },
+    {
+      "contract": "legend.share.omitted",
+      "name": "a legend too tall for its share of the chart",
+      "spec": {
+        "legend": { "maxShare": 0.01 },
+        "marks": [{ "type": "line", "x": "t", "y": "v", "series": "region" }]
+      },
+      "builder": {
+        "chart": { "legend": { "hg": "LegendOptions", "args": { "max_share": 0.01 } } },
+        "calls": [{ "method": "line", "args": { "x": "t", "y": "v", "series": "region" } }]
+      },
+      "legend": []
+    },
+    {
+      "contract": "legend.share.room",
+      "name": "a legend with both room and a maximum share",
+      "spec": {
+        "legend": { "maxShare": 0.4, "room": 50 },
+        "marks": [{ "type": "line", "x": "t", "y": "v" }]
+      },
+      "builder": {
+        "chart": { "legend": { "max_share": 0.4, "room": 50 } },
+        "calls": [{ "method": "line", "args": { "x": "t", "y": "v" } }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "legend.maxShare",
+      "message": "cannot be combined with room",
+      "python": "cannot be combined with room",
+      "builder_spec": false,
+      "python_path": "legend.max_share"
+    },
+    {
+      "contract": "legend.exclude.malformed",
+      "name": "a legend excluding a scale without a name",
+      "spec": {
+        "legend": { "exclude": [{ "scale": 3 }] },
+        "marks": [{ "type": "line", "x": "t", "y": "v" }]
+      },
+      "builder": {
+        "chart": { "legend": { "exclude": [{ "scale": 3 }] } },
+        "calls": [{ "method": "line", "args": { "x": "t", "y": "v" } }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "legend.exclude[0].scale",
+      "message": "expected a string",
+      "python": "expected a name",
+      "builder_spec": false
+    },
+    {
+      "contract": "fields.expected.switch",
+      "name": "expected missing values must be a switch",
+      "spec": {
+        "fields": [{ "match": "gap", "expectMissing": 1 }],
+        "marks": [{ "type": "line", "x": "t", "y": "v" }]
+      },
+      "builder": {
+        "chart": {
+          "fields": [{ "hg": "FieldDisplay", "args": { "match": "gap", "expect_missing": 1 } }]
+        },
+        "calls": [{ "method": "line", "args": { "x": "t", "y": "v" } }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "fields[0].expectMissing",
+      "message": "expected true or false",
+      "python": "expected True or False",
+      "builder_spec": false,
+      "python_path": "expect_missing"
+    },
+    {
+      "contract": "bar.labels.empty-group",
+      "name": "an empty overlap group on a bar label",
+      "spec": {
+        "marks": [{ "type": "bar", "x": "region", "y": "v", "labels": { "overlapGroup": "" } }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "marks[0].labels.overlapGroup",
+      "message": "expected a group's name"
+    },
+    {
+      "contract": "bar.labels.non-numeric-priority",
+      "name": "a bar label with a priority other than a number",
+      "spec": {
+        "marks": [{ "type": "bar", "x": "region", "y": "v", "labels": { "priority": "first" } }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "marks[0].labels.priority",
+      "message": "expected a finite number"
+    },
+    {
+      "contract": "interaction.clickable.every",
+      "name": "every picked item clickable",
+      "spec": {
+        "interaction": { "clickable": true },
+        "marks": [{ "type": "line", "x": "t", "y": "v" }]
+      },
+      "builder": {
+        "chart": { "clickable": true },
+        "calls": [{ "method": "line", "args": { "x": "t", "y": "v" } }]
+      }
+    },
+    {
+      "contract": "interaction.clickable.pair",
+      "name": "clickable items by series pair and by row condition",
+      "spec": {
+        "interaction": {
+          "clickable": [
+            { "mark": "sales", "series": { "field": "v", "value": "eu" } },
+            { "mark": "sales", "where": [">", ["field", "w"], 2] }
+          ]
+        },
+        "marks": [{ "type": "line", "x": "t", "y": ["v", "w"], "id": "sales", "series": "region" }]
+      },
+      "builder": {
+        "chart": {
+          "clickable": [
+            {
+              "hg": "Clickable",
+              "args": {
+                "mark": "sales",
+                "series": { "hg": "SeriesPair", "args": { "field": "v", "value": "eu" } }
+              }
+            },
+            {
+              "hg": "Clickable",
+              "args": {
+                "mark": "sales",
+                "where": { "hg": "Expr", "args": { "json": [">", ["field", "w"], 2] } }
+              }
+            }
+          ]
+        },
+        "calls": [
+          {
+            "method": "line",
+            "args": { "x": "t", "y": ["v", "w"], "id": "sales", "series": "region" }
+          }
+        ]
+      }
+    },
+    {
+      "contract": "interaction.clickable.unknown",
+      "name": "a click rule naming an absent mark",
+      "spec": {
+        "interaction": { "clickable": [{ "mark": "sales" }] },
+        "marks": [{ "type": "line", "x": "t", "y": "v" }]
+      },
+      "builder": {
+        "chart": { "clickable": [{ "hg": "Clickable", "args": { "mark": "sales" } }] },
+        "calls": [{ "method": "line", "args": { "x": "t", "y": "v" } }]
+      },
+      "code": "unknown-reference",
+      "stage": "load",
+      "path": "interaction.clickable[0].mark",
+      "message": "no mark has id \"sales\"",
+      "python": "no mark has id \"sales\"",
+      "builder_spec": false,
+      "python_path": "clickable[0].mark"
+    },
+    {
+      "contract": "interaction.clickable.network-table",
+      "name": "a network click condition without a table",
+      "spec": {
+        "interaction": { "clickable": [{ "mark": "net", "where": [">", ["field", "v"], 1] }] },
+        "marks": [{ "type": "graph", "id": "net", "source": "region", "target": "zone" }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "interaction.clickable[0].table",
+      "message": "where reads its nodes or its links"
+    },
+    {
+      "contract": "selection.item.missing-field",
+      "name": "a missing category without a field name",
+      "spec": {
+        "selection": {
+          "kind": "items",
+          "items": [{ "mark": "flows", "item": [{ "missing": 1 }] }]
+        },
+        "marks": [{ "type": "sankey", "id": "flows", "source": "region", "target": "zone" }]
+      },
+      "builder": {
+        "chart": {
+          "selection": {
+            "hg": "ItemSelection",
+            "args": {
+              "items": [
+                {
+                  "hg": "ItemReference",
+                  "args": {
+                    "mark": "flows",
+                    "item": [{ "hg": "MissingCategory", "args": { "field": 1 } }]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "calls": [
+          { "method": "sankey", "args": { "id": "flows", "source": "region", "target": "zone" } }
+        ]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "selection.items[0].item[0].missing",
+      "message": "expected a string",
+      "python": "expected a name, a number",
+      "builder_spec": false,
+      "python_path": "selection.items[0].item[0]"
+    },
+    {
+      "contract": "axis.named.view",
+      "name": "a named value axis with its own view, limits, guide and coordinate",
+      "spec": {
+        "yAxes": [
+          {
+            "name": "rate",
+            "place": { "side": "right" },
+            "type": "linear",
+            "domain": [0, 5],
+            "title": "Rate",
+            "nice": false,
+            "zero": true,
+            "grid": true,
+            "ticks": { "count": 4, "finest": 1 },
+            "format": { "number": ".0f" },
+            "tooltipFormat": { "number": ".2f" },
+            "show": true,
+            "scope": "chart",
+            "repeat": "all",
+            "room": 64,
+            "style": { "tickLabel": { "color": "#555" } }
+          }
+        ],
+        "guides": [{ "type": "axis", "scale": "rate", "line": true }],
+        "interaction": {
+          "zoom": "y",
+          "brush": "y",
+          "limits": { "yAxes": { "rate": { "extent": [0, 5] } } }
+        },
+        "viewport": { "yAxes": { "rate": [1, 4] } },
+        "marks": [
+          { "type": "line", "x": "t", "y": { "field": "v", "scale": "rate" }, "axis": "rate" }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "y_axes": [
+            {
+              "hg": "NamedYAxis",
+              "args": {
+                "name": "rate",
+                "side": "right",
+                "type": "linear",
+                "domain": [0, 5],
+                "title": "Rate",
+                "nice": false,
+                "zero": true,
+                "grid": true,
+                "ticks": { "hg": "Ticks", "args": { "count": 4, "finest": 1 } },
+                "format": { "hg": "Format", "args": { "number": ".0f" } },
+                "tooltip_format": { "hg": "Format", "args": { "number": ".2f" } },
+                "show": true,
+                "scope": "chart",
+                "repeat": "all",
+                "room": 64,
+                "style": {
+                  "hg": "Style",
+                  "args": { "tick_label": { "hg": "TextStyle", "args": { "color": "#555" } } }
+                }
+              }
+            }
+          ],
+          "guides": [{ "hg": "axis", "args": { "scale": "rate", "line": true } }],
+          "zoom": "y",
+          "brush": "y",
+          "limits": { "y_axes": { "rate": { "hg": "ViewLimits", "args": { "extent": [0, 5] } } } },
+          "viewport": { "hg": "Viewport", "args": { "y_axes": { "rate": [1, 4] } } }
+        },
+        "calls": [
+          {
+            "method": "line",
+            "args": {
+              "x": "t",
+              "y": { "hg": "DataPosition", "args": { "field": "v", "scale": "rate" } },
+              "axis": "rate"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "contract": "axis.named.panel",
+      "name": "a subplot with its own settings and limits on a declared axis",
+      "spec": {
+        "yAxes": [{ "name": "rate", "place": { "side": "right" }, "padding": 0.1 }],
+        "panels": [
+          {
+            "id": "a",
+            "yAxes": { "rate": { "title": "Local rate" } },
+            "interaction": { "limits": { "yAxes": { "rate": { "extent": [0, 5] } } } }
+          }
+        ],
+        "marks": [{ "type": "line", "x": "t", "y": "v", "axis": "rate", "panel": "a" }]
+      },
+      "builder": {
+        "chart": {
+          "y_axes": [
+            { "hg": "NamedYAxis", "args": { "name": "rate", "side": "right", "padding": 0.1 } }
+          ],
+          "panels": [
+            {
+              "hg": "Panel",
+              "args": {
+                "id": "a",
+                "y_axes": { "rate": { "hg": "AxisOptions", "args": { "title": "Local rate" } } },
+                "limits": {
+                  "y_axes": { "rate": { "hg": "ViewLimits", "args": { "extent": [0, 5] } } }
+                }
+              }
+            }
+          ]
+        },
+        "calls": [
+          { "method": "line", "args": { "x": "t", "y": "v", "axis": "rate", "panel": "a" } }
+        ]
+      }
+    },
+    {
+      "contract": "axis.named.histogram",
+      "name": "a histogram counting on a declared axis",
+      "spec": {
+        "yAxes": [{ "name": "rate", "place": { "side": "right" } }],
+        "marks": [{ "type": "histogram", "x": "v", "axis": "rate" }]
+      },
+      "builder": {
+        "chart": {
+          "y_axes": [{ "hg": "NamedYAxis", "args": { "name": "rate", "side": "right" } }]
+        },
+        "calls": [{ "method": "histogram", "args": { "x": "v", "axis": "rate" } }]
+      }
+    },
+    {
+      "contract": "axis.named.unknown",
+      "name": "a mark naming an undeclared value axis",
+      "spec": { "marks": [{ "type": "line", "x": "t", "y": "v", "axis": "rate" }] },
+      "builder": {
+        "calls": [{ "method": "line", "args": { "x": "t", "y": "v", "axis": "rate" } }]
+      },
+      "code": "unknown-reference",
+      "stage": "load",
+      "path": "marks[0].axis",
+      "message": "unknown value axis \"rate\"",
+      "python": "unknown value axis \"rate\"",
+      "builder_spec": false
+    },
+    {
+      "contract": "axis.named.duplicate",
+      "name": "two declarations of the same value axis",
+      "spec": {
+        "yAxes": [
+          { "name": "rate", "place": { "side": "right" } },
+          { "name": "rate", "place": { "side": "right" } }
+        ],
+        "marks": [{ "type": "line", "x": "t", "y": "v", "axis": "rate" }]
+      },
+      "builder": {
+        "chart": {
+          "y_axes": [
+            { "hg": "NamedYAxis", "args": { "name": "rate", "side": "right" } },
+            { "hg": "NamedYAxis", "args": { "name": "rate", "side": "right" } }
+          ]
+        },
+        "calls": [{ "method": "line", "args": { "x": "t", "y": "v", "axis": "rate" } }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "yAxes[1].name",
+      "message": "is declared at yAxes[0] already",
+      "python": "is declared at y_axes[0] already",
+      "builder_spec": false,
+      "python_path": "y_axes[1].name"
+    },
+    {
+      "contract": "axis.named.placement",
+      "name": "a named axis placed above the plot",
+      "spec": {
+        "yAxes": [{ "name": "rate", "place": { "side": "top" } }],
+        "marks": [{ "type": "line", "x": "t", "y": "v", "axis": "rate" }]
+      },
+      "builder": {
+        "chart": { "y_axes": [{ "hg": "NamedYAxis", "args": { "name": "rate", "side": "top" } }] },
+        "calls": [{ "method": "line", "args": { "x": "t", "y": "v", "axis": "rate" } }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "yAxes[0].place.side",
+      "message": "a value axis goes on the left or the right",
+      "python": "a value axis goes on the left or the right",
+      "builder_spec": false,
+      "python_path": "side"
+    },
+    {
+      "contract": "axis.named.panel-unknown",
+      "name": "a subplot overriding an undeclared axis",
+      "spec": {
+        "panels": [{ "id": "a", "yAxes": { "rate": { "title": "Local rate" } } }],
+        "marks": [{ "type": "line", "x": "t", "y": "v", "panel": "a" }]
+      },
+      "builder": {
+        "chart": {
+          "panels": [
+            {
+              "hg": "Panel",
+              "args": {
+                "id": "a",
+                "y_axes": { "rate": { "hg": "AxisOptions", "args": { "title": "Local rate" } } }
+              }
+            }
+          ]
+        },
+        "calls": [{ "method": "line", "args": { "x": "t", "y": "v", "panel": "a" } }]
+      },
+      "code": "unknown-reference",
+      "stage": "load",
+      "path": "panels[0].yAxes[\"rate\"]",
+      "message": "the chart declares no value axis \"rate\"",
+      "python": "the chart declares no value axis \"rate\"",
+      "builder_spec": false,
+      "python_path": "panels[0].y_axes.rate"
+    },
+    {
+      "contract": "axis.named.limits-unknown",
+      "name": "limits on an undeclared value axis",
+      "spec": {
+        "interaction": { "limits": { "yAxes": { "rate": { "extent": [0, 5] } } } },
+        "marks": [{ "type": "line", "x": "t", "y": "v" }]
+      },
+      "builder": {
+        "chart": {
+          "limits": { "y_axes": { "rate": { "hg": "ViewLimits", "args": { "extent": [0, 5] } } } }
+        },
+        "calls": [{ "method": "line", "args": { "x": "t", "y": "v" } }]
+      },
+      "code": "unknown-reference",
+      "stage": "load",
+      "path": "interaction.limits.yAxes[\"rate\"]",
+      "message": "the chart declares no value axis \"rate\"",
+      "python": "the chart declares no value axis \"rate\"",
+      "builder_spec": false,
+      "python_path": "limits.y_axes.rate"
+    },
+    {
+      "contract": "axis.named.view-range",
+      "name": "a viewport with a missing range end",
+      "spec": {
+        "yAxes": [{ "name": "rate", "place": { "side": "right" } }],
+        "viewport": { "yAxes": { "rate": [1] } },
+        "marks": [{ "type": "line", "x": "t", "y": "v", "axis": "rate" }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "viewport.yAxes[\"rate\"]",
+      "message": "expected"
+    },
+    {
+      "contract": "axis.named.brush-name",
+      "name": "a brush whose value scale is not a name",
+      "spec": {
+        "yAxes": [{ "name": "rate", "place": { "side": "right" } }],
+        "selection": { "kind": "brush", "x": null, "y": [2, 3], "lasso": null, "yScale": 1 },
+        "marks": [{ "type": "line", "x": "t", "y": "v", "axis": "rate" }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "selection.yScale",
+      "message": "expected a string"
+    },
+    {
+      "contract": "calendar.weekday",
+      "name": "an unknown first weekday",
+      "spec": { "weekStart": "sunday", "marks": [{ "type": "line", "x": "t", "y": "v" }] },
+      "builder": {
+        "chart": { "week_start": "sunday" },
+        "calls": [{ "method": "line", "args": { "x": "t", "y": "v" } }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "weekStart",
+      "message": "\"sun\"",
+      "python": "\"sun\"",
+      "builder_spec": false,
+      "python_path": "week_start"
+    },
+    {
+      "contract": "calendar.quarter.fiscal",
+      "name": "a calendar quarter with a fiscal start",
+      "spec": {
+        "x": { "type": "time", "ticks": { "every": "quarter", "fiscal": { "start": 4 } } },
+        "marks": [{ "type": "line", "x": "t", "y": "v" }]
+      },
+      "builder": {
+        "chart": {
+          "x": {
+            "hg": "AxisOptions",
+            "args": {
+              "type": "time",
+              "ticks": {
+                "hg": "Ticks",
+                "args": { "every": "quarter", "fiscal": { "hg": "Fiscal", "args": { "start": 4 } } }
+              }
+            }
+          }
+        },
+        "calls": [{ "method": "line", "args": { "x": "t", "y": "v" } }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "x.ticks.fiscal",
+      "message": "quarters start in January",
+      "python": "quarters start in January",
+      "builder_spec": false,
+      "python_path": "fiscal"
+    },
+    {
+      "contract": "calendar.quarter.floor",
+      "name": "quarter ticks on a number axis",
+      "spec": {
+        "x": { "type": "linear", "ticks": { "finest": "quarter" } },
+        "marks": [{ "type": "line", "x": "t", "y": "v" }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "x.ticks.finest",
+      "message": "number"
+    },
+    {
+      "contract": "calendar.bucket.unit",
+      "name": "an unknown calendar bucket",
+      "spec": {
+        "data": {
+          "raw": { "columns": { "t": [0, 1], "v": [2, 3] } },
+          "daily": {
+            "source": "raw",
+            "transform": [
+              { "calculate": ["bucket", ["field", "t"], "days", "UTC", "mon"], "as": "day" }
+            ]
+          }
+        },
+        "marks": [{ "type": "line", "x": "t", "y": "v", "data": "daily" }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "data.daily",
+      "message": "expected a unit"
+    },
+    {
+      "contract": "map.inspection.switch",
+      "name": "a map point layer with a non-boolean inspection switch",
+      "spec": {
+        "marks": [
+          { "type": "geopoint", "longitude": "t", "latitude": "v", "id": "cities", "inspect": "no" }
+        ]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "marks[0].inspect",
+      "message": "expected true or false"
+    },
+    {
+      "contract": "basemap.no-layer",
+      "name": "a street map with no map mark",
+      "spec": {
+        "basemap": { "tiles": "/streets/{z}/{x}/{y}.png", "attribution": { "text": "Atlas" } },
+        "marks": [{ "type": "line", "x": "t", "y": "v" }]
+      },
+      "builder": {
+        "chart": {
+          "basemap": {
+            "hg": "Basemap",
+            "args": { "tiles": "/streets/{z}/{x}/{y}.png", "attribution": { "text": "Atlas" } }
+          }
+        },
+        "calls": [{ "method": "line", "args": { "x": "t", "y": "v" } }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "basemap",
+      "message": "a street map goes under maps",
+      "python": "a street map goes under maps",
+      "builder_spec": false
+    },
+    {
+      "contract": "basemap.projection",
+      "name": "street tiles under a non-Mercator map",
+      "spec": {
+        "basemap": { "tiles": "/streets/{z}/{x}/{y}.png", "attribution": { "text": "Atlas" } },
+        "projection": "equal-earth",
+        "marks": [{ "type": "geopoint", "longitude": "t", "latitude": "v", "id": "cities" }]
+      },
+      "builder": {
+        "chart": {
+          "basemap": {
+            "hg": "Basemap",
+            "args": { "tiles": "/streets/{z}/{x}/{y}.png", "attribution": { "text": "Atlas" } }
+          },
+          "projection": "equal-earth"
+        },
+        "calls": [
+          { "method": "geopoint", "args": { "longitude": "t", "latitude": "v", "id": "cities" } }
+        ]
+      },
+      "code": "unsupported",
+      "stage": "load",
+      "path": "projection",
+      "message": "Mercator",
+      "python": "Mercator",
+      "builder_spec": false
+    },
+    {
+      "contract": "basemap.template",
+      "name": "a tile address missing its row",
+      "spec": {
+        "basemap": { "tiles": "/streets/{z}/{x}.png", "attribution": { "text": "Atlas" } },
+        "marks": [{ "type": "geopoint", "longitude": "t", "latitude": "v", "id": "cities" }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "basemap.tiles",
+      "message": "lacks {y}"
+    },
+    {
+      "contract": "basemap.credit",
+      "name": "a street map without credit text",
+      "spec": {
+        "basemap": { "tiles": "/streets/{z}/{x}/{y}.png", "attribution": { "text": "" } },
+        "marks": [{ "type": "geopoint", "longitude": "t", "latitude": "v", "id": "cities" }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "basemap.attribution.text",
+      "message": "text"
+    },
+    {
+      "contract": "basemap.zoom",
+      "name": "a reversed zoom range",
+      "spec": {
+        "basemap": {
+          "tiles": "/streets/{z}/{x}/{y}.png",
+          "attribution": { "text": "Atlas" },
+          "minZoom": 10,
+          "maxZoom": 5
+        },
+        "marks": [{ "type": "geopoint", "longitude": "t", "latitude": "v", "id": "cities" }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "basemap.maxZoom",
+      "message": "minZoom"
+    },
+    {
+      "contract": "basemap.subdomains",
+      "name": "tile subdomains with no placeholder",
+      "spec": {
+        "basemap": {
+          "tiles": "/streets/{z}/{x}/{y}.png",
+          "attribution": { "text": "Atlas" },
+          "subdomains": ["a"]
+        },
+        "marks": [{ "type": "geopoint", "longitude": "t", "latitude": "v", "id": "cities" }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "basemap.subdomains",
+      "message": "{s}"
+    },
+    {
+      "contract": "basemap.cors",
+      "name": "an unknown tile CORS mode",
+      "spec": {
+        "basemap": {
+          "tiles": "/streets/{z}/{x}/{y}.png",
+          "attribution": { "text": "Atlas" },
+          "crossOrigin": "all"
+        },
+        "marks": [{ "type": "geopoint", "longitude": "t", "latitude": "v", "id": "cities" }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "basemap.crossOrigin",
+      "message": "anonymous"
+    },
+    {
+      "contract": "basemap.tile-size",
+      "name": "an unsupported tile size",
+      "spec": {
+        "basemap": {
+          "tiles": "/streets/{z}/{x}/{y}.png",
+          "attribution": { "text": "Atlas" },
+          "tileSize": 128
+        },
+        "marks": [{ "type": "geopoint", "longitude": "t", "latitude": "v", "id": "cities" }]
+      },
+      "builder": {
+        "chart": {
+          "basemap": {
+            "tiles": "/streets/{z}/{x}/{y}.png",
+            "attribution": { "text": "Atlas" },
+            "tile_size": 128
+          }
+        },
+        "calls": [
+          { "method": "geopoint", "args": { "longitude": "t", "latitude": "v", "id": "cities" } }
+        ]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "basemap.tileSize",
+      "message": "expected 256 or 512",
+      "python": "256",
+      "builder_spec": false,
+      "python_path": "basemap.tile_size"
+    },
+    {
+      "contract": "basemap.dark-template",
+      "name": "a dark tile address without its column",
+      "spec": {
+        "basemap": {
+          "tiles": "/streets/{z}/{x}/{y}.png",
+          "attribution": { "text": "Atlas" },
+          "darkTiles": "/{z}/{y}"
+        },
+        "marks": [{ "type": "geopoint", "longitude": "t", "latitude": "v", "id": "cities" }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "basemap.darkTiles",
+      "message": "lacks {x}"
+    },
+    {
+      "contract": "basemap.referrer",
+      "name": "an unknown tile referrer policy",
+      "spec": {
+        "basemap": {
+          "tiles": "/streets/{z}/{x}/{y}.png",
+          "attribution": { "text": "Atlas" },
+          "referrerPolicy": "never"
+        },
+        "marks": [{ "type": "geopoint", "longitude": "t", "latitude": "v", "id": "cities" }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "basemap.referrerPolicy",
+      "message": "expected a referrer policy"
+    },
+    {
+      "contract": "basemap.credit-url",
+      "name": "an attribution link with the wrong scheme",
+      "spec": {
+        "basemap": {
+          "tiles": "/streets/{z}/{x}/{y}.png",
+          "attribution": { "text": "Atlas", "url": "file:///credit" }
+        },
+        "marks": [{ "type": "geopoint", "longitude": "t", "latitude": "v", "id": "cities" }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "basemap.attribution.url",
+      "message": "expected an http"
+    },
+    {
+      "contract": "map.shape.inspection",
+      "name": "a map shape layer with a non-boolean inspection switch",
+      "spec": { "marks": [{ "type": "geoshape", "geometry": "area", "inspect": 0 }] },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "marks[0].inspect",
+      "message": "expected true or false"
+    },
+    {
+      "contract": "axis.named.panel-limits",
+      "name": "subplot limits on an undeclared value axis",
+      "spec": {
+        "panels": [
+          { "id": "a", "interaction": { "limits": { "yAxes": { "rate": { "extent": [0, 5] } } } } }
+        ],
+        "marks": [{ "type": "line", "x": "t", "y": "v", "panel": "a" }]
+      },
+      "builder": {
+        "chart": {
+          "panels": [
+            {
+              "hg": "Panel",
+              "args": {
+                "id": "a",
+                "limits": {
+                  "y_axes": { "rate": { "hg": "ViewLimits", "args": { "extent": [0, 5] } } }
+                }
+              }
+            }
+          ]
+        },
+        "calls": [{ "method": "line", "args": { "x": "t", "y": "v", "panel": "a" } }]
+      },
+      "code": "unknown-reference",
+      "stage": "load",
+      "path": "panels[0].interaction.limits.yAxes[\"rate\"]",
+      "message": "the chart declares no value axis \"rate\"",
+      "python": "the chart declares no value axis \"rate\"",
+      "builder_spec": false,
+      "python_path": "panels[0].limits.y_axes.rate"
+    },
+    {
+      "contract": "axis.formats.readings",
+      "name": "separate tick and reading formats on an axis and a position scale",
+      "spec": {
+        "y": { "format": { "number": ".0f" }, "tooltipFormat": { "number": ".2f" } },
+        "scales": { "depth": { "type": "linear", "tooltipFormat": { "number": ".3f" } } },
+        "guides": [{ "type": "axis", "scale": "depth", "place": { "side": "right" } }],
+        "marks": [
+          { "type": "line", "x": "t", "y": "v" },
+          { "type": "point", "x": "t", "y": { "field": "w", "scale": "depth" } }
+        ]
+      },
+      "builder": {
+        "chart": {
+          "y": {
+            "hg": "AxisOptions",
+            "args": {
+              "format": { "hg": "Format", "args": { "number": ".0f" } },
+              "tooltip_format": { "hg": "Format", "args": { "number": ".2f" } }
+            }
+          },
+          "scales": {
+            "depth": {
+              "hg": "Scale",
+              "args": {
+                "type": "linear",
+                "tooltip_format": { "hg": "Format", "args": { "number": ".3f" } }
+              }
+            }
+          },
+          "guides": [
+            {
+              "hg": "axis",
+              "args": { "scale": "depth", "place": { "hg": "Place", "args": { "side": "right" } } }
+            }
+          ]
+        },
+        "calls": [
+          { "method": "line", "args": { "x": "t", "y": "v" } },
+          {
+            "method": "point",
+            "args": {
+              "x": "t",
+              "y": { "hg": "DataPosition", "args": { "field": "w", "scale": "depth" } }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "contract": "colorbar.floor",
+      "name": "a colorbar limited to whole-number ticks",
+      "spec": {
+        "guides": [{ "type": "colorbar", "ticks": { "finest": 1 } }],
+        "marks": [{ "type": "point", "x": "t", "y": "v", "color": "v" }]
+      },
+      "builder": {
+        "chart": {
+          "guides": [
+            { "hg": "colorbar", "args": { "ticks": { "hg": "Ticks", "args": { "finest": 1 } } } }
+          ]
+        },
+        "calls": [{ "method": "point", "args": { "x": "t", "y": "v", "color": "v" } }]
+      }
+    },
+    {
+      "contract": "axis.named.horizontal",
+      "name": "a horizontal histogram on a declared y axis",
+      "spec": {
+        "yAxes": [{ "name": "rate", "place": { "side": "right" } }],
+        "marks": [{ "type": "histogram", "y": "v", "axis": "rate" }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "marks[0]",
+      "message": "horizontal histogram"
+    },
+    {
+      "contract": "axis.unknown-setting",
+      "name": "a misspelled axis option",
+      "spec": {
+        "y": { "tooltipForamt": { "number": ".2f" } },
+        "marks": [{ "type": "line", "x": "t", "y": "v" }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "y.tooltipForamt",
+      "message": "tooltipFormat"
+    },
+    {
+      "contract": "calendar.quarter.break",
+      "name": "an unknown calendar break",
+      "spec": {
+        "marks": [{ "type": "line", "x": "t", "y": "v", "continuity": { "breakBy": "quarters" } }]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "marks[0].continuity.breakBy",
+      "message": "quarter"
     }
   ],
   "exports": [
