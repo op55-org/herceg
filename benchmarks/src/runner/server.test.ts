@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { afterAll, describe, expect, it } from "vitest";
 import { type PageServer, serve } from "./server.ts";
 
@@ -34,6 +35,26 @@ describe("page server", () => {
     expect(script.headers.get("content-type")).toBe("text/javascript");
     expect((await fetch(`${server.origin}/../secret`)).status).toBe(404);
     expect(server.requests.slice(0, 2)).toEqual(["/herceg.html", "/a.js"]);
+  });
+
+  it("sends precompressed bodies through the same link with their encoded lengths", async () => {
+    const gzip = new Map([
+      ["/app.html", gzipSync(page("app"))],
+      ["/app.js", gzipSync(Buffer.alloc(20_000, 97))],
+    ]);
+    const server = await serve(directory, page, {
+      gzip,
+      throttle: { latencyMs: 1, bitsPerSecond: 800_000 },
+    });
+    servers.push(server);
+    for (const [path, encoded] of gzip) {
+      const response = await fetch(server.origin + path);
+      expect(response.headers.get("content-encoding")).toBe("gzip");
+      expect(response.headers.get("content-length")).toBe(String(encoded.length));
+      const html = path.endsWith(".html");
+      expect(response.headers.get("cache-control")).toBe(html ? "no-store" : "max-age=3600");
+      expect(await response.text()).toBe(html ? page("app") : "a".repeat(20_000));
+    }
   });
 
   it("delays every response by the throttle's latency and shares its bandwidth among bodies", async () => {

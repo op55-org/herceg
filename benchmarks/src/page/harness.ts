@@ -36,7 +36,6 @@ import {
 } from "./fixtures.ts";
 import { nextFrame, refreshInterval } from "./frames.ts";
 import { nextArrival } from "./input.ts";
-import { type LoadResult, runLoad } from "./load.ts";
 import { runIngest, runOrbit, startTrace, type Trace } from "./paced.ts";
 import { decode, pixelsWrong } from "./pixels.ts";
 import {
@@ -200,8 +199,6 @@ export interface Bench {
 declare global {
   interface Window {
     bench: Bench;
-    /** A load run's result, set when the page was opened to run one (load.ts). */
-    benchLoad?: LoadResult | { error: string; incorrect: boolean };
   }
 }
 
@@ -397,7 +394,6 @@ async function operateOnce(s: Scenario): Promise<void> {
 }
 
 export function installHarness(adapter: Adapter): void {
-  const evaluated = performance.now();
   const bench: Bench = {
     id: adapter.id,
     renderer: adapter.renderer,
@@ -540,18 +536,4 @@ export function installHarness(adapter: Adapter): void {
     gpu: gpuName,
   };
   window.bench = bench;
-  // Opened to time a load: the scenario is in the address, so no driver call stands between.
-  const load = new URLSearchParams(location.search).get("load");
-  if (load)
-    runLoad(adapter, JSON.parse(atob(load)) as Scenario, evaluated).then(
-      (result) => {
-        window.benchLoad = result;
-      },
-      (error: Error) => {
-        window.benchLoad = {
-          error: `${error.name}: ${error.message}`,
-          incorrect: error instanceof Incorrect,
-        };
-      },
-    );
 }

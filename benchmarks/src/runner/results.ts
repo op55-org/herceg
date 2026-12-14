@@ -57,3 +57,30 @@ export function withPasses(
   }
   return { result: { ...main, metrics } };
 }
+
+interface LoadRun {
+  complete: boolean;
+  scenarios: Record<string, { load?: boolean }>;
+  libraries: object;
+  results: { scenario: string; library: string }[];
+}
+
+/** A startup-only rerun may replace a full suite's table only if it covers every cell. */
+export function coversLoads(run: LoadRun, suite: LoadRun): boolean {
+  if (!run.complete) return false;
+  const ids = Object.keys(suite.scenarios).filter((id) => suite.scenarios[id]?.load);
+  const libraries = Object.keys(suite.libraries);
+  return (
+    ids.length > 0 &&
+    libraries.length > 0 &&
+    ids.every(
+      (id) =>
+        run.scenarios[id]?.load &&
+        libraries.every(
+          (library) =>
+            Object.hasOwn(run.libraries, library) &&
+            run.results.some((row) => row.scenario === id && row.library === library),
+        ),
+    )
+  );
+}

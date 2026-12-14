@@ -17,21 +17,37 @@ import {
   type PointData,
   type SeriesData,
 } from "../datasets.ts";
-import type { Adapter, ChartHandle, ChartOptions, Drawn, SeriesShown } from "../page/adapter.ts";
+import type {
+  Adapter,
+  ChartHandle,
+  ChartKind,
+  ChartOptions,
+  Drawn,
+  SeriesShown,
+} from "../page/adapter.ts";
 import { clientPoint, color, FALL, RISE, readoutText } from "../page/adapter.ts";
 
-echarts.use([
-  LineChart,
-  BarChart,
-  ScatterChart,
-  HeatmapChart,
-  CandlestickChart,
-  GridComponent,
-  TooltipComponent,
-  VisualMapComponent,
-  DataZoomComponent,
-  CanvasRenderer,
-]);
+if (import.meta.loadChart === "line")
+  echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer]);
+else if (import.meta.loadChart === "bar")
+  echarts.use([BarChart, GridComponent, TooltipComponent, CanvasRenderer]);
+else if (import.meta.loadChart === "scatter")
+  echarts.use([ScatterChart, GridComponent, TooltipComponent, CanvasRenderer]);
+else if (import.meta.loadChart === "heatmap")
+  echarts.use([HeatmapChart, GridComponent, TooltipComponent, VisualMapComponent, CanvasRenderer]);
+else
+  echarts.use([
+    LineChart,
+    BarChart,
+    ScatterChart,
+    HeatmapChart,
+    CandlestickChart,
+    GridComponent,
+    TooltipComponent,
+    VisualMapComponent,
+    DataZoomComponent,
+    CanvasRenderer,
+  ]);
 
 // ECharts' documented shape for time series is [x, y] pairs per point.
 function seriesPairs(data: SeriesData): [number, number][][] {
@@ -352,89 +368,97 @@ function extent(values: Float64Array): [number, number] {
   return [min, max];
 }
 
+export const lineChart = /* @__PURE__ */ lineKind(false);
+
+export const barChart: ChartKind<CategoryData> = {
+  prepare: prepareBar,
+  create(container, data, options) {
+    return mount<CategoryData>(
+      container,
+      options,
+      {
+        ...base(options, "axis"),
+        xAxis: { type: "category", data: data.categories },
+        yAxis: { type: "value" },
+        series: prepareBar(data).map((values, s) => ({
+          type: "bar",
+          name: data.series[s]!.name,
+          data: values,
+          color: color(s),
+        })),
+      },
+      (next) => ({ series: prepareBar(next).map((values) => ({ data: values })) }),
+      ITEMS.value,
+    );
+  },
+};
+
+export const scatterChart: ChartKind<PointData> = {
+  prepare: scatterPairs,
+  create(container, data, options) {
+    const chart = mount<PointData>(
+      container,
+      options,
+      {
+        ...base(options, "item"),
+        xAxis: { type: "value", scale: true },
+        yAxis: { type: "value", scale: true },
+        dataZoom: options.zoom ? [{ type: "inside" as const, xAxisIndex: 0 }] : undefined,
+        series: [
+          {
+            type: "scatter",
+            data: scatterPairs(data),
+            symbolSize: 3,
+            color: color(0),
+            // Documented setting for large scatter data.
+            large: options.large,
+          },
+        ],
+      },
+      (next) => ({ series: [{ data: scatterPairs(next) }] }),
+      ITEMS.pair,
+    );
+    return {
+      ...chart,
+      setViewport(x0, x1) {
+        chart.track(() =>
+          chart.chart.dispatchAction({ type: "dataZoom", startValue: x0, endValue: x1 }),
+        );
+      },
+    };
+  },
+};
+
+export const heatmapChart: ChartKind<GridData> = {
+  prepare: heatmapTriples,
+  create(container, data, options) {
+    const [min, max] = extent(data.values);
+    return mount<GridData>(
+      container,
+      options,
+      {
+        ...base(options, "item"),
+        xAxis: { type: "category", data: Array.from({ length: data.columns }, (_, i) => i) },
+        yAxis: { type: "category", data: Array.from({ length: data.rows }, (_, i) => i) },
+        visualMap: { min, max, show: false, inRange: { color: ["#f7fbff", "#08306b"] } },
+        series: [{ type: "heatmap", data: heatmapTriples(data) }],
+      },
+      (next) => ({ series: [{ data: heatmapTriples(next) }] }),
+      ITEMS.cell,
+    );
+  },
+};
+
 export const adapter: Adapter = {
   id: "echarts",
   verification:
     "the chart's rendered event (after each frame zrender draws): the grid's rectangle, the axes' extents, series 0's raw data; the tooltip element's text before paint, and the item from updateAxisPointer and mouseover events",
   renderer: { normal: "canvas", large: "canvas (sampling: minmax, large: true)" },
-  line: lineKind(false),
-  area: lineKind(true),
-  bar: {
-    prepare: prepareBar,
-    create(container, data, options) {
-      return mount<CategoryData>(
-        container,
-        options,
-        {
-          ...base(options, "axis"),
-          xAxis: { type: "category", data: data.categories },
-          yAxis: { type: "value" },
-          series: prepareBar(data).map((values, s) => ({
-            type: "bar",
-            name: data.series[s]!.name,
-            data: values,
-            color: color(s),
-          })),
-        },
-        (next) => ({ series: prepareBar(next).map((values) => ({ data: values })) }),
-        ITEMS.value,
-      );
-    },
-  },
-  scatter: {
-    prepare: scatterPairs,
-    create(container, data, options) {
-      const chart = mount<PointData>(
-        container,
-        options,
-        {
-          ...base(options, "item"),
-          xAxis: { type: "value", scale: true },
-          yAxis: { type: "value", scale: true },
-          dataZoom: options.zoom ? [{ type: "inside" as const, xAxisIndex: 0 }] : undefined,
-          series: [
-            {
-              type: "scatter",
-              data: scatterPairs(data),
-              symbolSize: 3,
-              color: color(0),
-              // Documented setting for large scatter data.
-              large: options.large,
-            },
-          ],
-        },
-        (next) => ({ series: [{ data: scatterPairs(next) }] }),
-        ITEMS.pair,
-      );
-      return {
-        ...chart,
-        setViewport(x0, x1) {
-          chart.track(() =>
-            chart.chart.dispatchAction({ type: "dataZoom", startValue: x0, endValue: x1 }),
-          );
-        },
-      };
-    },
-  },
-  heatmap: {
-    prepare: heatmapTriples,
-    create(container, data, options) {
-      const [min, max] = extent(data.values);
-      return mount<GridData>(
-        container,
-        options,
-        {
-          ...base(options, "item"),
-          xAxis: { type: "category", data: Array.from({ length: data.columns }, (_, i) => i) },
-          yAxis: { type: "category", data: Array.from({ length: data.rows }, (_, i) => i) },
-          visualMap: { min, max, show: false, inRange: { color: ["#f7fbff", "#08306b"] } },
-          series: [{ type: "heatmap", data: heatmapTriples(data) }],
-        },
-        (next) => ({ series: [{ data: heatmapTriples(next) }] }),
-        ITEMS.cell,
-      );
-    },
-  },
+  line: lineChart,
+  area: /* @__PURE__ */ lineKind(true),
+  bar: barChart,
+  scatter: scatterChart,
+  heatmap: heatmapChart,
   candlestick: {
     prepare: candleRows,
     create(container, data, options) {

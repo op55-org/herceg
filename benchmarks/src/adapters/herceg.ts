@@ -161,7 +161,7 @@ export function appendTo(
   if (source.length > keep) source.dropFirst(source.length - keep);
 }
 
-function lineKind(fill: boolean): ChartKind<SeriesData> {
+function lineKind(mark: typeof line | typeof area): ChartKind<SeriesData> {
   return {
     prepare: seriesTable,
     create(
@@ -177,7 +177,7 @@ function lineKind(fill: boolean): ChartKind<SeriesData> {
           width: options.width,
           height: options.height,
           tooltip: options.tooltip,
-          marks: [fill ? area(source, { x: "t", y: fields }) : line(source, { x: "t", y: fields })],
+          marks: [mark(source, { x: "t", y: fields })],
         }),
       );
       return {
@@ -207,6 +207,7 @@ export function pixelOf(chart: Chart, x: number, y: number): Point {
 function common(
   chart: Chart,
   series: () => SeriesShown,
+  largePoints = false,
 ): Pick<ChartHandle<unknown>, "pixelOf" | "resize" | "drawn" | "destroy" | "rendered"> {
   return {
     drawn: observe(chart, series),
@@ -215,8 +216,9 @@ function common(
       chart.update({ width, height });
     },
     destroy: () => chart.destroy(),
-    // Large point series wait for the GPU painter, which loads on demand.
-    rendered: () => chart.loading,
+    // Only large point series wait for the GPU painter. chart.loading also
+    // includes interaction and validation, which do not gate the first draw.
+    rendered: () => (largePoints ? chart.loading : undefined),
   };
 }
 
@@ -277,6 +279,72 @@ function gridColumns(data: GridData) {
   return { c, r, v: data.values };
 }
 
+export const lineChart = /* @__PURE__ */ lineKind(line);
+
+export const barChart: ChartKind<CategoryData> = {
+  prepare: (data) => table(barColumns(data)),
+  create(container, data, options) {
+    const source = table(barColumns(data));
+    const fields = data.series.map((_, i) => `s${i}`);
+    const chart = watched(
+      createChart(container, {
+        ...REFUSALS,
+        width: options.width,
+        height: options.height,
+        tooltip: options.tooltip,
+        marks: [bar(source, { x: "category", y: fields })],
+      }),
+    );
+    return {
+      ...common(chart, () => seriesIn(source, undefined, "s0")),
+      setData: (next) => source.reset(barColumns(next)),
+    };
+  },
+};
+
+export const scatterChart: ChartKind<PointData> = {
+  prepare: (data) => table({ x: data.x, y: data.y }),
+  create(container, data, options) {
+    const source = table({ x: data.x, y: data.y });
+    const chart = watched(
+      createChart(container, {
+        ...REFUSALS,
+        width: options.width,
+        height: options.height,
+        tooltip: options.tooltip,
+        marks: [point(source, { x: "x", y: "y", radius: 1.5 })],
+      }),
+    );
+    return {
+      ...common(chart, () => seriesIn(source, "x", "y"), options.large),
+      setData: (next: PointData) => source.reset({ x: next.x, y: next.y }),
+      setViewport: (x0, x1) => chart.setViewport([x0, x1]),
+    };
+  },
+};
+
+export const heatmapChart: ChartKind<GridData> = {
+  prepare: (data) => table(gridColumns(data)),
+  create(container, data, options) {
+    const source = table(gridColumns(data));
+    const chart = watched(
+      createChart(container, {
+        ...REFUSALS,
+        width: options.width,
+        height: options.height,
+        tooltip: options.tooltip,
+        // Same ramp and no color legend, as configured for the other libraries.
+        legend: false,
+        marks: [heatmap(source, { x: "c", y: "r", color: "v", colors: ["#f7fbff", "#08306b"] })],
+      }),
+    );
+    return {
+      ...common(chart, () => seriesIn(source, undefined, "v")),
+      setData: (next) => source.reset(gridColumns(next)),
+    };
+  },
+};
+
 export const adapter: Adapter = {
   id: "herceg",
   verification:
@@ -286,69 +354,11 @@ export const adapter: Adapter = {
       "auto (svg below 4,000 drawn points, canvas above; 3D charts on WebGL from 20,000 points or 10,000 surface cells)",
     large: "auto",
   },
-  line: lineKind(false),
-  area: lineKind(true),
-  bar: {
-    prepare: (data) => table(barColumns(data)),
-    create(container, data, options) {
-      const source = table(barColumns(data));
-      const fields = data.series.map((_, i) => `s${i}`);
-      const chart = watched(
-        createChart(container, {
-          ...REFUSALS,
-          width: options.width,
-          height: options.height,
-          tooltip: options.tooltip,
-          marks: [bar(source, { x: "category", y: fields })],
-        }),
-      );
-      return {
-        ...common(chart, () => seriesIn(source, undefined, "s0")),
-        setData: (next) => source.reset(barColumns(next)),
-      };
-    },
-  },
-  scatter: {
-    prepare: (data) => table({ x: data.x, y: data.y }),
-    create(container, data, options) {
-      const source = table({ x: data.x, y: data.y });
-      const chart = watched(
-        createChart(container, {
-          ...REFUSALS,
-          width: options.width,
-          height: options.height,
-          tooltip: options.tooltip,
-          marks: [point(source, { x: "x", y: "y", radius: 1.5 })],
-        }),
-      );
-      return {
-        ...common(chart, () => seriesIn(source, "x", "y")),
-        setData: (next: PointData) => source.reset({ x: next.x, y: next.y }),
-        setViewport: (x0, x1) => chart.setViewport([x0, x1]),
-      };
-    },
-  },
-  heatmap: {
-    prepare: (data) => table(gridColumns(data)),
-    create(container, data, options) {
-      const source = table(gridColumns(data));
-      const chart = watched(
-        createChart(container, {
-          ...REFUSALS,
-          width: options.width,
-          height: options.height,
-          tooltip: options.tooltip,
-          // Same ramp and no color legend, as configured for the other libraries.
-          legend: false,
-          marks: [heatmap(source, { x: "c", y: "r", color: "v", colors: ["#f7fbff", "#08306b"] })],
-        }),
-      );
-      return {
-        ...common(chart, () => seriesIn(source, undefined, "v")),
-        setData: (next) => source.reset(gridColumns(next)),
-      };
-    },
-  },
+  line: lineChart,
+  area: /* @__PURE__ */ lineKind(area),
+  bar: barChart,
+  scatter: scatterChart,
+  heatmap: heatmapChart,
   candlestick: {
     prepare: (data) => table(candleColumns(data)),
     create(container, data, options) {
@@ -414,7 +424,7 @@ export const adapter: Adapter = {
         }),
       );
       return {
-        ...common(chart, () => seriesIn(source, "x", "y")),
+        ...common(chart, () => seriesIn(source, "x", "y"), options.large),
         setData: (next) => source.reset(bubbleColumns(next)),
       };
     },

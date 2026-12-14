@@ -7,7 +7,14 @@ import { tooltip } from "@tanstack/charts/tooltip";
 import { interpolateRgb } from "d3-interpolate";
 import { scaleSequential, scaleUtc } from "d3-scale";
 import type { CategoryData, GridData, PointData, SeriesData } from "../datasets.ts";
-import type { Adapter, ChartHandle, ChartOptions, Drawn, SeriesShown } from "../page/adapter.ts";
+import type {
+  Adapter,
+  ChartHandle,
+  ChartKind,
+  ChartOptions,
+  Drawn,
+  SeriesShown,
+} from "../page/adapter.ts";
 import { clientPoint, color, PALETTE, readoutText, rollArray } from "../page/adapter.ts";
 
 // TanStack marks consume row objects; one row per point. Its temporal scales
@@ -39,9 +46,10 @@ function mount(container: HTMLElement, definition: Definition, options: ChartOpt
     },
   };
   // Canvas is TanStack's opt-in renderer for dense data.
-  const host = options.large
-    ? mountCanvasChart(container, hostOptions)
-    : mountChart(container, hostOptions);
+  const host =
+    !import.meta.loadChart && options.large
+      ? mountCanvasChart(container, hostOptions)
+      : mountChart(container, hostOptions);
   return {
     update(next: Definition) {
       hostOptions.definition = next;
@@ -255,7 +263,7 @@ function lineDefinition(
   const shown = window ? rows.map((series) => visibleRows(series, ...window)) : rows;
   return defineChart({
     marks: shown.map((series, s) =>
-      fill
+      !import.meta.loadChart && fill
         ? areaY(series, { x: "t", y2: "v", y1: 0, fill: color(s), fillOpacity: 0.25 })
         : lineY(series, { x: "t", y: "v", stroke: color(s), strokeWidth: 1.5 }),
     ),
@@ -388,49 +396,57 @@ function heatmapDefinition(rows: CellRow[], data: GridData, options: ChartOption
   }) as Definition;
 }
 
+export const lineChart = /* @__PURE__ */ lineKind(false);
+
+export const barChart: ChartKind<CategoryData> = {
+  prepare: barRows,
+  create(container, data, options) {
+    const host = mount(container, barDefinition(barRows(data), data, options), options);
+    return handle<CategoryData>(
+      container,
+      host,
+      (next) => barDefinition(barRows(next), next, options),
+      "category",
+    );
+  },
+};
+
+export const scatterChart: ChartKind<PointData> = {
+  prepare: scatterRows,
+  create(container, data, options) {
+    let rows = scatterRows(data);
+    const host = mount(container, scatterDefinition(rows, options), options);
+    return {
+      ...handle<PointData>(container, host, (next) => {
+        rows = scatterRows(next);
+        return scatterDefinition(rows, options);
+      }),
+      setViewport: (x0, x1) => host.update(scatterDefinition(rows, options, [x0, x1])),
+    };
+  },
+};
+
+export const heatmapChart: ChartKind<GridData> = {
+  prepare: cellRows,
+  create(container, data, options) {
+    const host = mount(container, heatmapDefinition(cellRows(data), data, options), options);
+    return handle<GridData>(
+      container,
+      host,
+      (next) => heatmapDefinition(cellRows(next), next, options),
+      "cell",
+    );
+  },
+};
+
 export const adapter: Adapter = {
   id: "tanstack",
   verification:
     "the host's scene (the renderer's output, new on each render) read before paint, a new scene counting as a draw: size, plot bounds, scale domains, the first mark's points and their count; the tooltip element's text (TanStack names no point index)",
   renderer: { normal: "svg", large: "canvas (mountCanvasChart)" },
-  line: lineKind(false),
-  area: lineKind(true),
-  bar: {
-    prepare: barRows,
-    create(container, data, options) {
-      const host = mount(container, barDefinition(barRows(data), data, options), options);
-      return handle<CategoryData>(
-        container,
-        host,
-        (next) => barDefinition(barRows(next), next, options),
-        "category",
-      );
-    },
-  },
-  scatter: {
-    prepare: scatterRows,
-    create(container, data, options) {
-      let rows = scatterRows(data);
-      const host = mount(container, scatterDefinition(rows, options), options);
-      return {
-        ...handle<PointData>(container, host, (next) => {
-          rows = scatterRows(next);
-          return scatterDefinition(rows, options);
-        }),
-        setViewport: (x0, x1) => host.update(scatterDefinition(rows, options, [x0, x1])),
-      };
-    },
-  },
-  heatmap: {
-    prepare: cellRows,
-    create(container, data, options) {
-      const host = mount(container, heatmapDefinition(cellRows(data), data, options), options);
-      return handle<GridData>(
-        container,
-        host,
-        (next) => heatmapDefinition(cellRows(next), next, options),
-        "cell",
-      );
-    },
-  },
+  line: lineChart,
+  area: /* @__PURE__ */ lineKind(true),
+  bar: barChart,
+  scatter: scatterChart,
+  heatmap: heatmapChart,
 };

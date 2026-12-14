@@ -5,10 +5,11 @@
 // through a throttled server (runner/run.ts, "Loads").
 
 import type { Scenario } from "../scenarios/index.ts";
-import type { Adapter } from "./adapter.ts";
-import { mounted } from "./expect.ts";
-import { box, kindFor, makeData, optionsFor } from "./fixtures.ts";
-import { verifiedOperation } from "./verify.ts";
+import type { ChartKind } from "./adapter.ts";
+import { type ChartData, mounted } from "./expect.ts";
+import { box, makeData, optionsFor } from "./fixtures.ts";
+import { decode, pixelsWrong } from "./pixels.ts";
+import { Incorrect, verifiedOperation } from "./verify.ts";
 
 /** What a load took, in ms since navigation started (`performance.timeOrigin`). */
 export interface LoadResult {
@@ -20,22 +21,47 @@ export interface LoadResult {
   fixture: number;
   /** `create` to the first frame showing the chart. */
   createToFrame: number;
-  /** What the page fetched: per resource, bytes on the wire (0 from the cache) and decoded. */
+  /** Browser Resource Timing entries available when the frame finished. */
   resources: {
     name: string;
+    startTime: number;
+    responseEnd: number;
     transferSize: number;
     encodedBodySize: number;
     decodedBodySize: number;
   }[];
 }
 
-export async function runLoad(
-  adapter: Adapter,
+declare global {
+  interface Window {
+    checkLoad(shot: string): Promise<string | undefined>;
+    benchLoad?: LoadResult | { error: string; incorrect: boolean };
+  }
+}
+
+/** With no scenario the visit primes the asset cache without drawing a chart. */
+export function installLoad(kind: ChartKind<ChartData>): void {
+  const evaluated = performance.now();
+  const load = new URLSearchParams(location.search).get("load");
+  if (load)
+    runLoad(kind, JSON.parse(atob(load)) as Scenario, evaluated).then(
+      (result) => {
+        window.benchLoad = result;
+      },
+      (error: Error) => {
+        window.benchLoad = {
+          error: `${error.name}: ${error.message}`,
+          incorrect: error instanceof Incorrect,
+        };
+      },
+    );
+}
+
+async function runLoad(
+  kind: ChartKind<ChartData>,
   s: Scenario,
   evaluated: number,
 ): Promise<LoadResult> {
-  const kind = kindFor(adapter, s);
-  if (!kind) throw new Error(`${adapter.id} has no built-in ${s.chart} chart`);
   const fixtureStart = performance.now();
   const data = makeData(s, 1);
   const fixture = performance.now() - fixtureStart;
@@ -52,6 +78,16 @@ export async function runLoad(
     },
     () => handle?.rendered?.(),
   );
+  // Check the single-kind bundle itself, after the frame has been timed.
+  window.checkLoad = async (shot) => {
+    const { pixel } = await decode(shot);
+    return pixelsWrong(pixel, handle!.drawn(), s.chart, s.series, data, {
+      left: 0,
+      top: 0,
+      width: options.width,
+      height: options.height,
+    });
+  };
   const entries = [
     ...performance.getEntriesByType("navigation"),
     ...performance.getEntriesByType("resource"),
@@ -63,6 +99,8 @@ export async function runLoad(
     createToFrame: verified.time,
     resources: entries.map((entry) => ({
       name: new URL(entry.name).pathname,
+      startTime: entry.startTime,
+      responseEnd: entry.responseEnd,
       transferSize: entry.transferSize,
       encodedBodySize: entry.encodedBodySize,
       decodedBodySize: entry.decodedBodySize,

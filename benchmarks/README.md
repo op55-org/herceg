@@ -71,11 +71,12 @@ state, the heap), so add new areas at the end and do not reorder them.
 Each library gets its own production bundle (esbuild, minified,
 `NODE_ENV=production`, Vue's production flags, Svelte components compiled
 with `svelte/compiler`) containing the harness and that library's adapter,
-so a page never loads two chart libraries. The bundle runs the input
-listeners (`src/page/input.ts`) and the WebGL tracking
+so a page never loads two chart libraries. For the scenarios' own timings
+the bundle runs the input listeners (`src/page/input.ts`) and the WebGL tracking
 (`src/page/webgl.ts`) before any library code. Every scenario runs in a
 fresh page. Pages are served with `no-store`, their scripts and styles
 cacheable for an hour (they do not change within a run).
+[Page loads](#page-loads) use separate bundles.
 
 ### Browser
 
@@ -424,15 +425,68 @@ frame (`...CreateToFrame`), and the bytes transferred (`...TransferBytes`):
   way, sent in 16 KB chunks (Chrome's "Slow 4G" profile, applied by the
   server so it is the same in every browser and on a phone).
 
-The page's bundle holds the harness and the library's whole adapter (every
-chart type it draws), so transfer sizes are the benchmark page's, not an
-application's; `npm run bench:size` measures the libraries' own bytes.
-The scenarios' own timings are the warm case: the page loaded, the
-library's code run through the warmup iterations. Where the browser
-reports transfer sizes, each load is checked to have been what its case
-says (cold and latency loads fetched the scripts and styles, warm-asset
-loads took them from the cache) and fails otherwise; each row keeps its
-cases' first resources with their bytes on the wire (`loads`).
+The site's first chart and a further mount on an already loaded page
+answer different questions. The scenarios' own timings still run the
+whole adapter, after warmup. For the three load cases esbuild bundles
+the same adapter's `create` and drawing checks for just that chart kind,
+plus the fixture generator and the frame and screenshot checks. The
+first cold sample also passes the screenshot check **after** timing.
+Every page draws with the same options, including tooltips, that the
+warm scenario uses. Unsupported charts stay unsupported.
+
+Each library gets the imports an application needs for that chart.
+Chart.js registers just its controller, elements, scales and tooltip,
+with the date adapter for time series. ECharts registers that series,
+grid, tooltip, Canvas and (for heatmaps) the visual map. TanStack uses
+its SVG path. Plotly Basic covers lines, bars and scatter, while heatmaps
+use Plotly Cartesian. uPlot includes its stylesheet. Herceg imports
+the mark it draws. The frame check waits for progressive
+rendering to finish. Interaction or validation code can
+still be loading when a chart first shows. For input at that point see
+[First hover](#first-hover).
+
+As in a production web build, the pages use minified ES modules and
+code splitting. The HTML preloads the entry's static imports, transitively,
+so the browser can request them together. Dynamic imports stay dynamic.
+Every file is gzipped separately at level 9 before timing. The throttle
+paces the compressed bodies. This keeps compression time out of the
+measurement and charges the same per-response latency and shared
+bandwidth to every page.
+
+A cached visit navigates the same tab to a new document after the first
+one loaded and evaluated the bundle without drawing. This avoids racing
+the teardown of another tab and allows the browser to reuse compiled
+code as well as response bodies. The server checks
+that the HTML was fetched on each measured visit and every static script
+and style was fetched on a cold or throttled visit and reused on a cached
+one. A failed cache check leaves the warm scenario intact and the load
+results out, with the reason in `fullCostReason`.
+
+`...TransferBytes` counts the actual HTML, static script and stylesheet
+response bodies the server sent, including any duplicate transfers, plus
+dynamic imports that Resource Timing shows finished by the frame. It
+excludes headers and transfers still in flight. For example, Herceg
+starts a full option check during mount. Its code may arrive before the
+frame locally or still be in flight on Slow 4G. The chart draws without
+waiting for it. Each case keeps its first sample's Resource Timing entries
+in `loads`. Browsers can count headers differently and omit cached
+entries. Use `npm run bench:size` for the library apart from the page and
+for deferred and optional chunks. `...Evaluated` runs from navigation
+through evaluation, including transfer and compilation. The fixture and
+container come between evaluation and `...CreateToFrame`.
+
+To refresh only these tables without replacing the other scenarios, run
+the following from the repository root. For each browser the report
+uses the newer complete run covering the same libraries and load
+scenarios from `results/browser*.json` and `results/startup*.json`.
+
+```sh
+cases=line-small-init,line-medium-init,bar-small-init,scatter-medium-init,heatmap-medium-init
+npm run bench -- --scenario "$cases" --out results/startup.json
+npm run bench -- --scenario "$cases" --browser firefox --out results/startup-firefox.json
+npm run bench -- --scenario "$cases" --browser webkit --headless --out results/startup-webkit.json
+npm run bench:report
+```
 
 ### Sustained runs
 

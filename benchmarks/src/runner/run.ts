@@ -37,6 +37,7 @@ import {
 import { COMPARED, commit, machine, PACKAGES, packageVersion, RUNTIMES } from "./environment.ts";
 import { DEVICE_SCALE_FACTOR, HOVER_SPACING_MS, hoverOnce, VIEWPORT } from "./hover.ts";
 import { type Driver, driverFor, type Engine } from "./input.ts";
+import { buildLoadPage, type LoadPage, plotlyBundle, visitLoad } from "./load.ts";
 import { orderSeed, schedule } from "./order.ts";
 import { CHART_RATIOS, ratios } from "./ratios.ts";
 import { notMounted, type Status, statusOf, withPasses } from "./results.ts";
@@ -138,7 +139,7 @@ interface ResultRow {
   fullCostReason?: string;
   metrics: Record<string, Metric & { summary: Summary }>;
   distributions?: PageResult["distributions"];
-  /** Per load case, what its first sample fetched: each resource's bytes on the wire (0 from the cache). */
+  /** Resource Timing entries available at the first sample's verified frame in each case. */
   loads?: Partial<Record<LoadCase, LoadResult["resources"]>>;
 }
 
@@ -362,9 +363,11 @@ async function runCheck(page: Page, driver: Driver, s: Scenario): Promise<PageRe
 
 async function main() {
   for (const library of libraries) await buildPage(library);
-  const pages = await serve();
+  const gzip = new Map<string, Buffer>();
+  const loadPages = new Map<string, LoadPage>();
+  const pages = await serve({ gzip });
   // The latency case's assets come through a throttled connection of their own.
-  const slow = scenarios.some((s) => s.load) ? await serve({ throttle: SLOW_4G }) : undefined;
+  const slow = scenarios.some((s) => s.load) ? await serve({ throttle: SLOW_4G, gzip }) : undefined;
   const launch = async (realtime: boolean) => {
     const headless = args.headless;
     let browser: Browser;
@@ -382,6 +385,17 @@ async function main() {
       browser = await chromium.launch({ channel: "chrome", headless, args: chromeArgs });
     }
     const context = await browser.newContext(contextOptions);
+    // Headed Firefox on macOS can exit during the pause after building a
+    // load page if the last window closed. Keep a blank tab in the suite
+    // context. Each measured visit still gets its own context and cache.
+    if (
+      slow &&
+      !realtime &&
+      browserName === "firefox" &&
+      !headless &&
+      process.platform === "darwin"
+    )
+      await context.newPage();
     return { browser, context };
   };
   let latency = await launch(false);
@@ -523,55 +537,9 @@ async function main() {
   };
 
   /**
-   * One load of the page to the chart's first verified frame, in a context
-   * of its own: `cold` with nothing cached, `warmAsset` after an earlier
-   * visit cached its assets, `latency` cold through the throttled server.
-   * Fails when the cache did not do what the case says (where the browser
-   * reports transfer sizes), and reports a load whose chart never showed.
-   */
-  const loadOnce = async (
-    library: string,
-    s: Scenario,
-    loadCase: LoadCase,
-  ): Promise<LoadResult | { incorrect: string }> => {
-    const context = await latency.browser.newContext(contextOptions);
-    try {
-      const origin = loadCase === "latency" ? slow!.origin : pages.origin;
-      const url = `${origin}/${library}.html`;
-      if (loadCase === "warmAsset") {
-        const visit = await context.newPage();
-        await visit.goto(url);
-        await visit.waitForFunction(() => window.bench !== undefined);
-        await visit.close();
-      }
-      const page = await context.newPage();
-      await page.goto(`${url}?load=${Buffer.from(JSON.stringify(s)).toString("base64")}`);
-      await page.waitForFunction(() => window.benchLoad !== undefined, undefined, {
-        timeout: (s.timeout ?? 600) * 1000,
-      });
-      const result = await page.evaluate(() => window.benchLoad!);
-      if ("error" in result) {
-        if (result.incorrect) return { incorrect: result.error };
-        throw new Error(result.error);
-      }
-      // The page itself is never cached; a browser reporting 0 for it reports no sizes.
-      const reports = result.resources.some((r) => r.name.endsWith(".html") && r.transferSize > 0);
-      const assets = result.resources.filter((r) => /\.(js|css)$/.test(r.name));
-      const cached = assets.filter((r) => r.transferSize === 0).map((r) => r.name);
-      if (reports && loadCase !== "warmAsset" && cached.length > 0)
-        throw new Error(`${loadCase} load: ${cached.join(", ")} came from the cache`);
-      if (reports && loadCase === "warmAsset" && cached.length < assets.length)
-        throw new Error("warmAsset load: the assets were fetched again, not taken from the cache");
-      return result;
-    } finally {
-      await bounded(context.close());
-    }
-  };
-
-  /**
    * The load cases' metrics and, per case, its first sample's resources. A
    * case that fails ends the loads: as incorrect when its chart never
-   * showed, otherwise with the reason and only the cases that finished.
+   * showed, otherwise with the reason. A partial set is never reported.
    */
   const runLoads = async (
     library: string,
@@ -586,9 +554,29 @@ async function main() {
         taken[name] ??= { unit, samples: [] };
         taken[name]!.samples.push(value);
       };
+      const { browser } = latency;
       const result = await limited(s, async () => {
+        // Building is part of the supplementary pass. A missing import or
+        // compression failure must leave the verified warm result intact.
+        const key = `${library}-${s.chart}`;
+        let loadPage = loadPages.get(key);
+        if (!loadPage) {
+          loadPage = await buildLoadPage(library, s, gzip);
+          loadPages.set(key, loadPage);
+          await new Promise((resolve) => setTimeout(resolve, AFTER_CHECK_MS));
+        }
         for (let i = 0; i < (s.loadSamples ?? 1); i++) {
-          const load = await loadOnce(library, s, loadCase);
+          const server = loadCase === "latency" ? slow! : pages;
+          const context = await browser.newContext(contextOptions);
+          const visit =
+            loadCase === "warmAsset"
+              ? "warmAsset"
+              : loadCase === "cold" && i === 0
+                ? "check"
+                : "cold";
+          const load = await visitLoad(context, server, loadPage, s, visit).finally(() =>
+            bounded(context.close()),
+          );
           if ("incorrect" in load)
             return { supported: false, incorrect: true, reason: load.incorrect, metrics: {} };
           resources[loadCase] ??= load.resources;
@@ -596,11 +584,7 @@ async function main() {
           push(`${loadCase}Evaluated`, "ms", load.evaluated);
           push(`${loadCase}Fixture`, "ms", load.fixture);
           push(`${loadCase}CreateToFrame`, "ms", load.createToFrame);
-          push(
-            `${loadCase}TransferBytes`,
-            "bytes",
-            load.resources.reduce((sum, resource) => sum + resource.transferSize, 0),
-          );
+          push(`${loadCase}TransferBytes`, "bytes", load.transferBytes);
         }
         return { supported: true, metrics: {} };
       });
@@ -760,7 +744,9 @@ function writeResults(run: {
         : "not measured: after a forced GC this browser keeps freed memory in its process, and it attributes no GPU memory to a page",
       webglDone:
         "second run of each frame-timed scenario in a fresh page: operation start until the verified frame and then a 1-pixel readPixels on every live WebGL context the page created (waits for their GPU work); 2D canvas and compositor rasterization on the GPU are not waited for",
-      loads: `scenarios with load cases: navigation start to the first verified frame, a new browser context per sample: cold (empty cache), warmAsset (after one earlier visit in that context), latency (cold through the server's throttle: ${SLOW_4G.latencyMs} ms before each response, ${SLOW_4G.bitsPerSecond / 1e6} Mbit/s shared by response bodies)`,
+      loadPage:
+        "Single-kind esbuild ESM bundles, static module preloads, gzip level 9. Plotly Basic for line, bar and scatter, Cartesian for heatmap. TransferBytes counts HTML, static JS and CSS response bodies, plus dynamic imports completed by the frame.",
+      loads: `Navigation start to the first verified frame, a new browser context per sample: cold (empty cache), warmAsset (after one earlier visit in that context), latency (cold through the server's throttle: ${SLOW_4G.latencyMs} ms before each response, ${SLOW_4G.bitsPerSecond / 1e6} Mbit/s shared by response bodies)`,
       sampleScale,
     },
     order: run.order,
@@ -788,7 +774,12 @@ function writeResults(run: {
           renderer: renderers[id],
           verification: verification[id],
           runtime: Object.fromEntries(
-            (RUNTIMES[id] ?? []).map((name) => [name, packageVersion(name)]),
+            [
+              ...(RUNTIMES[id] ?? []),
+              ...(id === "plotly"
+                ? new Set(scenarios.filter((s) => s.load).map(plotlyBundle))
+                : []),
+            ].map((name) => [name, packageVersion(name)]),
           ),
         },
       ]),

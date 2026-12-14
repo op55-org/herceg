@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PageResult } from "../page/timed.ts";
-import { statusOf, withPasses } from "./results.ts";
+import { coversLoads, statusOf, withPasses } from "./results.ts";
 
 const ms = (...samples: number[]) => ({ unit: "ms" as const, samples });
 const measured = (metrics: PageResult["metrics"]): PageResult => ({ supported: true, metrics });
@@ -45,5 +45,36 @@ describe("rows with extra passes", () => {
     const first = main();
     withPasses(first, [measured({ retainedBytes: ms(510) })]);
     expect(first.metrics.retainedBytes!.samples).toEqual([500]);
+  });
+});
+
+describe("refreshing the startup report", () => {
+  const run = {
+    complete: true,
+    libraries: { herceg: {}, uplot: {} },
+    scenarios: { line: { load: true }, bar: { load: true }, stream: {} },
+    results: ["line", "bar", "stream"].flatMap((scenario) =>
+      ["herceg", "uplot"].map((library) => ({ scenario, library })),
+    ),
+  };
+
+  it("accepts a rerun limited to the load scenarios", () => {
+    expect(
+      coversLoads(
+        {
+          ...run,
+          scenarios: { line: { load: true }, bar: { load: true } },
+          results: run.results.slice(0, 4),
+        },
+        run,
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects interrupted runs, filtered libraries, missing scenarios and missing rows", () => {
+    expect(coversLoads({ ...run, complete: false }, run)).toBe(false);
+    expect(coversLoads({ ...run, libraries: { herceg: {} } }, run)).toBe(false);
+    expect(coversLoads({ ...run, scenarios: { line: { load: true } } }, run)).toBe(false);
+    expect(coversLoads({ ...run, results: run.results.slice(1) }, run)).toBe(false);
   });
 });

@@ -77,6 +77,9 @@ export async function buildPage(
     stdin: {
       contents: [
         ...(first ?? []).map((module) => `import "${module}";`),
+        ...(suite === "charts" && library === "chartjs"
+          ? ['import "chartjs-adapter-date-fns";']
+          : []),
         `import { adapter } from "${adapters}/${library}";`,
         `import { ${install} } from "${harness}";`,
         `${install}(adapter);`,
@@ -93,6 +96,7 @@ export async function buildPage(
     // Vue's flags as an application's build sets them (Vite's defaults).
     define: {
       "process.env.NODE_ENV": '"production"',
+      "import.meta.loadChart": "undefined",
       __VUE_OPTIONS_API__: "true",
       __VUE_PROD_DEVTOOLS__: "false",
       __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: "false",
@@ -104,17 +108,23 @@ export async function buildPage(
   });
 }
 
-function page(library: string): string {
-  const css = existsSync(join(OUT, `${library}.css`))
-    ? `<link rel="stylesheet" href="/${library}.css">`
-    : "";
+export function page(
+  library: string,
+  style = existsSync(join(OUT, `${library}.css`)),
+  links = "",
+): string {
+  const css = style ? `<link rel="stylesheet" href="/${library}.css">` : "";
+  // The entry goes first so its transfer can overlap the round trip for
+  // smaller preloads even when connections per origin are limited.
   return `<!doctype html>
-<html><head><meta charset="utf-8">${css}
+<html><head><meta charset="utf-8">${css}<script type="module" src="/${library}.js"></script>${links}
 <style>body{margin:0;font:14px system-ui,sans-serif}#stage{line-height:0}</style>
-</head><body><div id="stage"></div><script type="module" src="/${library}.js"></script></body></html>`;
+</head><body><div id="stage"></div></body></html>`;
 }
 
 /** Serves the built pages (`/<library>.html`) and their assets; see server.ts. */
-export function serve(options: { throttle?: Throttle; host?: string } = {}): Promise<PageServer> {
+export function serve(
+  options: { throttle?: Throttle; host?: string; gzip?: ReadonlyMap<string, Buffer> } = {},
+): Promise<PageServer> {
   return servePages(OUT, page, options);
 }

@@ -42,9 +42,11 @@ const CHUNK = 16 * 1024;
 function throttled(throttle: Throttle, link: { freeAt: number }) {
   return (response: ServerResponse, status: number, headers: object, body: Buffer) => {
     setTimeout(() => {
+      if (response.destroyed) return;
       response.writeHead(status, headers as Record<string, string>);
       let offset = 0;
       const next = () => {
+        if (response.destroyed) return;
         if (offset >= body.length) {
           response.end();
           return;
@@ -80,7 +82,7 @@ export interface PageServer {
 export function serve(
   directory: string,
   page: (name: string) => string,
-  options: { throttle?: Throttle; host?: string } = {},
+  options: { throttle?: Throttle; host?: string; gzip?: ReadonlyMap<string, Buffer> } = {},
 ): Promise<PageServer> {
   const requests: string[] = [];
   const link = { freeAt: 0 };
@@ -94,6 +96,24 @@ export function serve(
     const path = new URL(request.url ?? "/", "http://localhost").pathname;
     requests.push(path);
     const html = /^\/([\w-]+)\.html$/.exec(path);
+    // Precompressed at build time, so neither run order nor compression
+    // time affects a sample. Pace the bytes actually sent on the link.
+    const gzip = options.gzip?.get(path);
+    if (gzip) {
+      send(
+        response,
+        200,
+        {
+          "content-type": TYPES[extname(path)],
+          "content-encoding": "gzip",
+          "content-length": gzip.length,
+          "cache-control": html ? "no-store" : "max-age=3600",
+          ...ISOLATION,
+        },
+        gzip,
+      );
+      return;
+    }
     if (html) {
       send(
         response,
