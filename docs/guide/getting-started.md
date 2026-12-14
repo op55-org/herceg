@@ -232,7 +232,13 @@ which leave them out.
 | `errorMode` | Behavior |
 | --- | --- |
 | `"inline"` (default) | `createChart` and `update` do not throw. A chart that drew nothing shows a box of its size saying "Chart could not be rendered" and why; a refused update keeps the last frame under a banner (`update` returns false); a frame that fails on new data shows the box until data that draws arrives. Each is an alert read out as it appears. |
-| `"throw"` | Nothing is shown: `createChart` and `update` throw what they refuse; later failures go to `onError` and `error` listeners. Adapters throw in render, for error boundaries. |
+| `"throw"` | The chart shows no error box. `createChart` and `update` throw what they refuse. Later failures go to `onError` and `error` listeners. Adapters throw fatal errors in render for error boundaries. |
+
+In JavaScript, `ChartError.fatal` says whether the error prevents the
+requested chart or frame from drawing. If the chart draws on, for example
+when a street map's tiles fail to load, `fatal` is false. Both modes report
+these errors to `onError` and `"error"` listeners and keep the chart visible.
+This flag belongs to the live error and is absent from `errorInfo(error)`.
 
 Each failure is reported once: to `onError`, to `"error"` listeners, or,
 with neither, to the console. Exports (`toSVG`, `toPNG`) throw what keeps a

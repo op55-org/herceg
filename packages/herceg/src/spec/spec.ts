@@ -171,7 +171,9 @@ export interface ChartSpec extends StateSpec {
    * on one side of the plots: for marks whose `axis` names it, measuring in
    * other units than y and yRight. On each side, axes stand outward from
    * the plots in order: y, yRight, then these as listed. In charts with
-   * facets or panels, in every panel drawing such marks.
+   * facets or panels, in every panel drawing such marks. To keep 48 px for
+   * the plot where possible, these axes give way in reverse order, then
+   * yRight and y. Reports name them as marks do.
    */
   yAxes?: readonly NamedYAxisSpec[];
   /**
@@ -514,6 +516,13 @@ export interface BasemapSpec {
    * them larger. @integer @minimum 0 @maximum 30 @default 22
    */
   maxZoom?: number;
+  /**
+   * The closest opening fit to data or a box, in whole tile levels between
+   * minZoom and maxZoom. A level spans tileSize × 2^level CSS pixels per
+   * world. Leaves later zooming and the service's levels unchanged.
+   * @integer @minimum 0 @maximum 30
+   */
+  fitMaxZoom?: number;
   /**
    * The subdomains `{s}` takes, each a single DNS label: needed when the
    * templates have `{s}`, refused otherwise.
@@ -1230,7 +1239,8 @@ export interface InteractionSpec {
   /**
    * The buttons the controls of trees, maps, networks, and 3D charts show
    * while the pointer or focus is in the chart (drill out, zoom, pan, turn,
-   * reset); `false` shows none. Their keys and gestures stay. @default true
+   * reset). A row wider than the chart becomes a menu. If its button
+   * cannot fit or this is `false`, only keys and gestures stay. @default true
    */
   toolbar?: boolean;
 }

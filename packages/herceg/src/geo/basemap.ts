@@ -20,6 +20,7 @@ export interface TileSource {
   readonly tileSize: 256 | 512;
   readonly minZoom: number;
   readonly maxZoom: number;
+  readonly fitMaxZoom?: number | undefined;
   readonly subdomains: readonly string[];
   readonly referrerPolicy: BasemapReferrerPolicy | undefined;
   readonly crossOrigin: "anonymous" | "use-credentials" | null;
@@ -38,6 +39,7 @@ const KEYS = [
   "tileSize",
   "minZoom",
   "maxZoom",
+  "fitMaxZoom",
   "subdomains",
   "referrerPolicy",
   "crossOrigin",
@@ -121,6 +123,7 @@ export function tileSource(spec: BasemapSpec): TileSource {
     tileSize: spec.tileSize ?? 256,
     minZoom: spec.minZoom ?? 0,
     maxZoom: spec.maxZoom ?? 22,
+    fitMaxZoom: spec.fitMaxZoom,
     subdomains: Object.freeze([...(spec.subdomains ?? [])]),
     referrerPolicy: spec.referrerPolicy,
     crossOrigin: spec.crossOrigin === undefined ? "anonymous" : spec.crossOrigin,
@@ -184,7 +187,7 @@ function checkBasemap(value: unknown, path: string, unknown: UnknownSetting | un
       `expected the credit's text, such as "© OpenStreetMap contributors"; received ${describe(credit.text, true)}`,
     );
   if (credit.url !== undefined) checkAddress(credit.url, `${path}.attribution.url`, true);
-  const { tileSize, minZoom, maxZoom, referrerPolicy, crossOrigin } = spec;
+  const { tileSize, minZoom, maxZoom, fitMaxZoom, referrerPolicy, crossOrigin } = spec;
   if (tileSize !== undefined && tileSize !== 256 && tileSize !== 512)
     throw new Refused(
       `${path}.tileSize`,
@@ -193,6 +196,7 @@ function checkBasemap(value: unknown, path: string, unknown: UnknownSetting | un
   for (const [key, level] of [
     ["minZoom", minZoom],
     ["maxZoom", maxZoom],
+    ["fitMaxZoom", fitMaxZoom],
   ] as const)
     if (
       level !== undefined &&
@@ -202,12 +206,19 @@ function checkBasemap(value: unknown, path: string, unknown: UnknownSetting | un
         `${path}.${key}`,
         `expected a whole level from 0 to ${MOST_ZOOM}; received ${describe(level, true)}`,
       );
-  if (((minZoom as number | undefined) ?? 0) > ((maxZoom as number | undefined) ?? 22))
+  const low = (minZoom as number | undefined) ?? 0;
+  const high = (maxZoom as number | undefined) ?? 22;
+  if (low > high)
     throw new Refused(
       `${path}.${maxZoom === undefined ? "minZoom" : "maxZoom"}`,
       maxZoom === undefined
         ? `${minZoom} is above the default maxZoom, 22; give maxZoom too`
         : `expected minZoom (${minZoom ?? 0}) or more; received ${maxZoom}`,
+    );
+  if (typeof fitMaxZoom === "number" && (fitMaxZoom < low || fitMaxZoom > high))
+    throw new Refused(
+      `${path}.fitMaxZoom`,
+      `${fitMaxZoom} is outside the tile range; use a level from minZoom (${low}) to maxZoom (${high})`,
     );
   if (referrerPolicy !== undefined && !POLICIES.includes(referrerPolicy as BasemapReferrerPolicy))
     throw new Refused(

@@ -115,7 +115,7 @@ export class Controls implements ChartControls {
         this.#toolbars.set(state, toolbar);
       }
       toolbar.style(scene.theme);
-      if (state !== "") toolbar.place(plot, scene.width, scene.height);
+      toolbar.place(state === "" ? undefined : plot, scene.width, scene.height);
       toolbar.shown = toolbars(this.#host) && this.#host.model.items?.drillRoot(key)?.key != null;
     }
     this.#placeCrumbs(trees, scene);

@@ -113,6 +113,9 @@ export type Compilers = readonly [
   writers?: TooltipWriters | undefined,
 ];
 
+/** Plot width in CSS pixels below which value axes give way. */
+export const LEAST_PLOT = 48;
+
 /**
  * What the guide compiler and the feature compiler use of the chart's own
  * code, handed to them rather than imported: a module both the chart and a
@@ -122,6 +125,7 @@ export type Compilers = readonly [
  * compilers use.
  */
 export const GUIDE_KIT = {
+  LEAST_PLOT,
   loaded: LOADED,
   textItemMarkup,
   surface,
@@ -415,13 +419,13 @@ export interface CompiledAxes {
    *
    * Given the `narrowest` plot a placement with the last of these left,
    * where it is narrower than they keep, the same with one more value axis
-   * of `yAxes` given way; undefined where none is to give. `held`: a change
-   * of view playing keeps the axes the last scene drew, as it keeps its margins.
+   * of `yAxes` given way, undefined where none is to give. A view in
+   * motion or a caption being laid out keeps the omissions in `held`.
    */
   beside(
     state: AxesState,
     narrowest?: number,
-    held?: boolean,
+    held?: readonly string[],
   ):
     | {
         left: number;
@@ -434,8 +438,8 @@ export interface CompiledAxes {
     | undefined;
   /** The value axes of `yAxes` the last scene's width left out, by name in its order (see `beside`). */
   omitted(): string[];
-  /** What the description and the caption say of `omitted`: one sentence, or none. */
-  omittedText(): string | undefined;
+  /** Whether y is drawn on the right, even with no automatic axis on the left. */
+  movedY(state: AxesState, value: (i: number) => boolean): boolean;
   /**
    * How the axis on `scale`'s default side writes panel `i`'s tick labels:
    * a paint for each of its layers that writes them (none where the guides
@@ -543,6 +547,8 @@ export interface AxesState {
   readonly rooms?: readonly [YLabelRoom, YLabelRoom] | undefined;
   /** Which panels draw marks along the left y axis, shown or not. */
   readonly drawsY: readonly boolean[];
+  /** Omit y even where a guide moved its axis to the right. */
+  omitLeft?: (i: number) => boolean;
   /** Pixels the model keeps below the plots for the x axis' tick marks and labels, its title apart. */
   readonly xRoom: number;
   /** Of those, the labels' lines: one, or category labels' several. */

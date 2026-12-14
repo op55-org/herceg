@@ -90,7 +90,13 @@ export function checkOmissionParity(): void {
         if (error instanceof ChartError && error.code === "layout-failed") continue;
         throw error;
       }
-      expect(drawn, `SVG at ${width} x ${height}`).toEqual(report);
+      // Axis names depend on width. Check the full report at that size
+      // and keep comparing the counts and layer omissions across sizes.
+      const { omittedAxes, ...rest } = drawn;
+      const { omittedAxes: original, ...expected } = report;
+      expect(rest, `SVG at ${width} x ${height}`).toEqual(expected);
+      if (omittedAxes || original)
+        expect(omittedAxes).toEqual(omissions({ ...options, width, height }).omittedAxes);
       compared++;
     }
     expect(compared, "sizes compared").toBeGreaterThanOrEqual(2);

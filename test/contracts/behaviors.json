@@ -110,6 +110,7 @@
     "basemap.export.python": "python",
     "basemap.failure": "herceg-browser",
     "basemap.failure.web": "herceg-browser",
+    "basemap.fit": "herceg-unit",
     "basemap.live": "herceg-browser",
     "basemap.live.view": "herceg-browser",
     "basemap.python": "python",

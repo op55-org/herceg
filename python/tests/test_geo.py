@@ -445,6 +445,7 @@ def test_street_maps_go_under_maps_and_false_asks_for_tiles_without_cors():
         tile_size=512,
         min_zoom=2,
         max_zoom=17,
+        fit_max_zoom=12,
         subdomains=["a", "b"],
         referrer_policy="no-referrer",
         cross_origin=False,
@@ -456,11 +457,23 @@ def test_street_maps_go_under_maps_and_false_asks_for_tiles_without_cors():
         "tileSize": 512,
         "minZoom": 2,
         "maxZoom": 17,
+        "fitMaxZoom": 12,
         "subdomains": ["a", "b"],
         "referrerPolicy": "no-referrer",
         # False is JSON's null: tiles asked for without CORS, which canvas exports cannot read.
         "crossOrigin": None,
     }
+    for level in (1, 18, 3.5, True):
+        with pytest.raises(hg.ChartError, match="Basemap fit_max_zoom:"):
+            basemap(
+                {
+                    "tiles": OSM,
+                    "attribution": CREDIT,
+                    "min_zoom": 2,
+                    "max_zoom": 17,
+                    "fit_max_zoom": level,
+                }
+            )
     # None leaves an option to the chart: anonymous CORS requests.
     assert basemap(hg.Basemap(tiles=OSM, attribution={"text": "© OSM"})) == {
         "tiles": OSM,

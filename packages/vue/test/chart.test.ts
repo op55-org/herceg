@@ -450,6 +450,32 @@ describe("<Chart>", () => {
     expect(filled()[0]!.getAttribute("d")).not.toBe(before);
   });
 
+  for (const errorMode of ["inline", "throw"] as const)
+    it(`keeps the point when the credit cannot fit in ${errorMode} mode`, async () => {
+      const places = table({ lon: [2], lat: [49] });
+      const basemap = {
+        tiles: "/tiles/{z}/{x}/{y}.png",
+        attribution: { text: "Local map credit" },
+      };
+      const errors: ChartError[] = [];
+      const hear = (error: ChartError) => errors.push(error);
+      mount(
+        `<Chart :width="120" :height="30" renderer="svg" :error-mode="errorMode" :basemap="basemap" @error="hear">
+           <GeoPoint :data="places" longitude="lon" latitude="lat" />
+         </Chart>`,
+        () => ({ places, basemap, hear, errorMode }),
+      );
+      await expect.poll(() => errors.length).toBe(1);
+      await frame();
+      expect(errors[0]).toMatchObject({
+        code: "layout-failed",
+        path: "basemap.attribution",
+        fatal: false,
+      });
+      expect(host.querySelectorAll("circle")).toHaveLength(1);
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+    });
+
   contractTest(
     "basemap.vue",
     async () => {
@@ -462,7 +488,7 @@ describe("<Chart>", () => {
       const errors: string[] = [];
       const failed = (error: ChartError) => errors.push(error.path!);
       mount(
-        `<Chart :basemap="basemap" @error="failed">
+        `<Chart error-mode="throw" :basemap="basemap" @error="failed">
           <GeoPoint :data="places" longitude="lon" latitude="lat" />
         </Chart>`,
         () => ({ places, basemap, failed }),

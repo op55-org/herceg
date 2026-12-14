@@ -95,6 +95,22 @@ def test_the_chart_draws_three_axes_and_reports_one_it_is_too_narrow_for():
     assert narrow.reports[0].omitted_axes == ("rate",)
     assert ">0.032<" not in narrow.output
     assert novi().to_svg(report=True).reports[0].omitted_axes == ()
+    assert novi(width=100).omissions().omitted_axes == ("rate", "right", "left")
+
+
+def test_axes_omitted_for_width_agree_before_and_after_laying_out_a_caption():
+    chart = hg.Chart(
+        {"x": [1, 2], "a": [0, 1001], "b": [0.31, 0.41]},
+        width=110,
+        height=100,
+        legend=False,
+        omission_caption=True,
+    )
+    chart.line(x="x", y="a")
+    chart.line(x="x", y="b", axis="right")
+    report = chart.omissions()
+    assert report.omitted_axes == ("right",)
+    assert chart.to_svg(report=True).reports == (report,)
 
 
 def test_a_guide_refines_a_declared_axis_and_a_coordinate_names_the_axis_its_mark_is_on():

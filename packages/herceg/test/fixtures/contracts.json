@@ -6478,6 +6478,63 @@
       "message": "minZoom"
     },
     {
+      "contract": "basemap.fit-max-zoom",
+      "name": "a street map fitted no closer than level four",
+      "spec": {
+        "basemap": {
+          "tiles": "/streets/{z}/{x}/{y}.png",
+          "attribution": { "text": "Atlas" },
+          "fitMaxZoom": 4
+        },
+        "marks": [{ "type": "geopoint", "longitude": "t", "latitude": "v", "id": "cities" }]
+      },
+      "builder": {
+        "chart": {
+          "basemap": {
+            "tiles": "/streets/{z}/{x}/{y}.png",
+            "attribution": { "text": "Atlas" },
+            "fit_max_zoom": 4
+          }
+        },
+        "calls": [
+          { "method": "geopoint", "args": { "longitude": "t", "latitude": "v", "id": "cities" } }
+        ]
+      }
+    },
+    {
+      "contract": "basemap.fit-max-zoom.range",
+      "name": "a street map fitted beyond its highest tile level",
+      "spec": {
+        "basemap": {
+          "tiles": "/streets/{z}/{x}/{y}.png",
+          "attribution": { "text": "Atlas" },
+          "maxZoom": 12,
+          "fitMaxZoom": 13
+        },
+        "marks": [{ "type": "geopoint", "longitude": "t", "latitude": "v", "id": "cities" }]
+      },
+      "builder": {
+        "chart": {
+          "basemap": {
+            "tiles": "/streets/{z}/{x}/{y}.png",
+            "attribution": { "text": "Atlas" },
+            "max_zoom": 12,
+            "fit_max_zoom": 13
+          }
+        },
+        "calls": [
+          { "method": "geopoint", "args": { "longitude": "t", "latitude": "v", "id": "cities" } }
+        ]
+      },
+      "code": "invalid-option",
+      "stage": "load",
+      "path": "basemap.fitMaxZoom",
+      "message": "maxZoom (12)",
+      "python": "max_zoom (12)",
+      "builder_spec": false,
+      "python_path": "basemap.fit_max_zoom"
+    },
+    {
       "contract": "basemap.subdomains",
       "name": "tile subdomains with no placeholder",
       "spec": {

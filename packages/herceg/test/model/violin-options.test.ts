@@ -44,7 +44,8 @@ function extent(path: Polyline, axis: number, run = 0) {
 
 describe("violin options", () => {
   // Full SVGs captured from the HEAD revision recorded in the fixture, before these options;
-  // the log boundary's again when log axes took d3's ticks (its violins drawn as before).
+  // The log boundary was recaptured for d3 ticks, and the vertical failed
+  // density when its 2,500 px of y labels began giving way to the plot.
   it.each(legacyViolins.cases)(
     "preserves legacy SVG for $name (horizontal $horizontal)",
     (legacy) => {

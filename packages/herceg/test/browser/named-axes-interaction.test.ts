@@ -162,6 +162,43 @@ describe("reading Novi's chart", () => {
     "writes each value in its own axis' format, read with the keyboard",
   );
 
+  it("keeps each omitted axis' format for the pointer and keyboard, and names it in the caption and description", async () => {
+    const chart = await mount(
+      novi({
+        width: 100,
+        height: 400,
+        omissionCaption: true,
+        yRight: { tooltipFormat: { number: ".1f", suffix: " pcs" } },
+        yAxes: [novi().yAxes![1]!],
+        marks: [
+          novi().marks[0]!,
+          line(months, { x: "month", y: "orders", axis: "right" }),
+          novi().marks[2]!,
+        ],
+      }),
+    );
+    expect(chart.getOmissions()?.omittedAxes).toEqual(["rate", "right", "left"]);
+    const message = 'Value axes "rate", "right" and "left" omitted for width.';
+    expect(
+      document.getElementById(chart.root.getAttribute("aria-describedby")!)?.textContent,
+    ).toContain(message);
+    const caption = [...chart.root.querySelectorAll("svg text")]
+      .map((t) => t.textContent)
+      .join(" ");
+    expect(caption).toContain(message);
+    pointer(chart, "pointermove", ...within(chart, "", 0.12, 0.5));
+    chart.render();
+    expect(tooltipRows(chart)).toEqual(["Jan", "revenue$48,200", "orders38.0 pcs", "rate2.1%"]);
+    chart.root.focus();
+    const read = [];
+    for (const name of ["ArrowRight", "ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp", "ArrowUp"]) {
+      key(chart, name);
+      await frame();
+      read.push(said(chart));
+    }
+    for (const value of ["$48,200", "38.0 pcs", "2.1%"]) expect(read.join("\n")).toContain(value);
+  });
+
   it("names the rate's axis of a tick label clicked there", async () => {
     const chart = await mount(novi());
     const clicks = heard(chart, "click");

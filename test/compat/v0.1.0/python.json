@@ -2681,6 +2681,32 @@
       "buffers": ["AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
     },
     {
+      "name": "a street map fitted no closer than level four",
+      "contract": "basemap.fit-max-zoom",
+      "builder": {
+        "chart": {
+          "basemap": {"tiles":"/streets/{z}/{x}/{y}.png","attribution":{"text":"Atlas"},"fit_max_zoom":4}
+        },
+        "calls": [{"method":"geopoint","args":{"longitude":"t","latitude":"v","id":"cities"}}]
+      },
+      "spec": {
+        "version": 1,
+        "generator": {"name":"herceg","version":"0.1.0","language":"python"},
+        "tooltip": true,
+        "basemap": {"tiles":"/streets/{z}/{x}/{y}.png","attribution":{"text":"Atlas"},"fitMaxZoom":4},
+        "data": {
+          "data": {
+            "columns": {
+              "t": {"type":"number","dtype":"float64","buffer":0},
+              "v": {"type":"number","dtype":"float64","buffer":1}
+            }
+          }
+        },
+        "marks": [{"type":"geopoint","longitude":"t","latitude":"v","id":"cities","data":"data"}]
+      },
+      "buffers": ["AAAAAAAAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEA=","AAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEA="]
+    },
+    {
       "name": "separate tick and reading formats on an axis and a position scale",
       "contract": "axis.formats.readings",
       "builder": {

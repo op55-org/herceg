@@ -78,8 +78,10 @@ for supported marks and the 5,000-target limit.
   and `--hg-anchor-slide-x` and `-y` tell your CSS the side used and how
   far it slid), and hidden out of view, rendered through a portal with
   your app's context.
-- **Errors** show in the chart's place, or with `errorMode="throw"` are
+- **Fatal errors** show in the chart's place, or with `errorMode="throw"` are
   thrown in render for an error boundary.
+  If the chart draws on, such as when map tiles fail, `onError` receives
+  the error with `fatal: false` in either mode.
 - **Omissions before mounting**: `omissions(options)` from `herceg` reports
   what a chart's marks leave out from the same options built with
   herceg's mark functions (`bar(table, { ... })`), before `<Chart>`

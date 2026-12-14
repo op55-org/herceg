@@ -6,6 +6,7 @@ docs/contributing.md, "Contracts"): lowercase words joined by dots."""
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 
 import pytest
 
@@ -58,7 +59,9 @@ def omission_parity(monkeypatch: pytest.MonkeyPatch) -> None:
                 if error.code == "layout-failed":
                     continue
                 raise
-            assert other.reports == (report,), f"SVG at {size}"
+            # Width can change which axes fit. All counts and layers stay the same.
+            (sized,) = other.reports
+            assert replace(sized, omitted_axes=report.omitted_axes) == report, f"SVG at {size}"
             drawn += 1
         assert drawn >= 2
         return result

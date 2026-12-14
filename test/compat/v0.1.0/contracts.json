@@ -4007,6 +4007,57 @@
       "valid": true
     },
     {
+      "name": "a street map fitted no closer than level four",
+      "contract": "basemap.fit-max-zoom",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "basemap": {"tiles":"/streets/{z}/{x}/{y}.png","attribution":{"text":"Atlas"},"fitMaxZoom":4},
+        "marks": [{"type":"geopoint","longitude":"t","latitude":"v","id":"cities"}]
+      },
+      "expect": {"draws":true},
+      "valid": true
+    },
+    {
+      "name": "a street map fitted beyond its highest tile level",
+      "contract": "basemap.fit-max-zoom.range",
+      "spec": {
+        "data": {
+          "data": {
+            "columns": {
+              "t": [0,1,2,3],
+              "v": [1,2,3,4],
+              "w": [4,3,2,1],
+              "region": ["eu","eu","us","us"],
+              "paint": ["#d62728","#1f77b4","#d62728","#1f77b4"],
+              "zone": ["a",null,"a",null],
+              "gap": [1,null,3,4]
+            }
+          }
+        },
+        "basemap": {
+          "tiles": "/streets/{z}/{x}/{y}.png",
+          "attribution": {"text":"Atlas"},
+          "maxZoom": 12,
+          "fitMaxZoom": 13
+        },
+        "marks": [{"type":"geopoint","longitude":"t","latitude":"v","id":"cities"}]
+      },
+      "expect": {"refused":{"code":"invalid-option","path":"basemap.fitMaxZoom","stage":"load"}},
+      "valid": true
+    },
+    {
       "name": "tile subdomains with no placeholder",
       "contract": "basemap.subdomains",
       "spec": {

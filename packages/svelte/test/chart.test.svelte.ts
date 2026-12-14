@@ -7,6 +7,7 @@ import {
   facet,
   fromMatrix,
   geometry,
+  geopoint,
   type Chart as HercegChart,
   line,
   panels,
@@ -25,6 +26,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EXPORT_SCENE, type ExportsScene } from "../../herceg/src/render/export-scene.ts";
 import { clickItem, missingEnds } from "../../herceg/test/browser/helpers.ts";
 import { contractTest } from "../../herceg/test/helpers/contracts.ts";
+import { Chart } from "../src/index.ts";
 import Annotations from "./Annotations.svelte";
 import Bands from "./Bands.svelte";
 import Bound from "./Bound.svelte";
@@ -353,6 +355,35 @@ describe("<Chart>", () => {
     expect(host.querySelectorAll('svg g[clip-path] g[stroke-width="1"] circle')).toHaveLength(1);
   });
 
+  for (const errorMode of ["inline", "throw"] as const)
+    it(`keeps the point when the credit cannot fit in ${errorMode} mode`, async () => {
+      const places = table({ lon: [2], lat: [49] });
+      const basemap = {
+        tiles: "/tiles/{z}/{x}/{y}.png",
+        attribution: { text: "Local map credit" },
+      };
+      const errors: ChartError[] = [];
+      const hear = (error: ChartError) => errors.push(error);
+      render(Chart, {
+        width: 120,
+        height: 30,
+        renderer: "svg" as const,
+        errorMode,
+        basemap,
+        onerror: hear,
+        marks: [geopoint(places, { longitude: "lon", latitude: "lat" })],
+      });
+      await expect.poll(() => errors.length).toBe(1);
+      await frame();
+      expect(errors[0]).toMatchObject({
+        code: "layout-failed",
+        path: "basemap.attribution",
+        fatal: false,
+      });
+      expect(host.querySelectorAll("circle")).toHaveLength(1);
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+    });
+
   contractTest(
     "basemap.svelte",
     async () => {
@@ -375,7 +406,7 @@ describe("<Chart>", () => {
           }),
         }),
         places: table({ lon: [5], lat: [5] }),
-        options: { basemap, onerror } as Record<string, unknown>,
+        options: { basemap, onerror, errorMode: "throw" } as Record<string, unknown>,
       });
       render(Maps, props);
       const notice = () =>

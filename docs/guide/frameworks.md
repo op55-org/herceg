@@ -598,8 +598,11 @@ A refused mark or prop, code that fails to load, or a frame that fails on
 new data shows in the chart's place as the engine shows it
 ([Errors](getting-started.md#when-a-chart-cannot-draw)), and the error
 event hears of each `ChartError`. With `errorMode="throw"` (Vue
-`error-mode="throw"`), the chart shows nothing and throws in render, for
-the framework's error handling:
+`error-mode="throw"`), the adapter throws in render only when the error
+prevents the requested chart or frame from drawing (`error.fatal`). If a
+layer fails and the chart draws on, `onError` (Vue `@error`, Svelte
+`onerror`) hears the error in either mode and the chart stays visible.
+These examples send fatal errors to the framework's error handler.
 
 ```tsx
 // React: an error boundary

@@ -25,6 +25,8 @@ as a portable JSON spec. Custom drawing code stays in the application.
   and optional entries such as `herceg/pdf` and `herceg/grid`, or the Python
   package `herceg`. The [React, Vue, and Svelte adapters](docs/guide/frameworks.md)
   take chart options as props and `hostAttrs` for extra HTML attributes.
+  In throw mode adapters throw only errors that prevent drawing
+  (`ChartError.fatal`). Layer failures still reach error handlers.
   Unknown options are refused with a suggested spelling where possible.
   Charts and grids support [content security policies](docs/guide/getting-started.md#content-security-policies)
   that block inline styles.
@@ -35,8 +37,10 @@ as a portable JSON spec. Custom drawing code stays in the application.
   [maps](docs/guide/maps.md), and [3D charts](docs/guide/three-dimensional.md).
   [Street maps](docs/guide/maps.md#street-maps) draw credited XYZ tiles
   under Web Mercator layers, with dark and high-density variants. Each
-  map fits above its credit. New tile requests wait while the chart is
-  offscreen or covered (`chart.setCovered(true)`) or its document is hidden.
+  map fits above its credit. `basemap.fitMaxZoom` (Python `fit_max_zoom`)
+  limits how close a data or box fit can open. New tile requests wait while
+  the chart is offscreen or covered (`chart.setCovered(true)`) or its
+  document is hidden.
 - **Composition.** [Group marks side by side](docs/guide/marks.md#marks-sharing-a-band)
   with `dodge`, split [several value fields by a series field](docs/guide/marks.md#value-fields-split-by-a-series-field)
   and name each pair, or read a mark's [typed inputs](docs/guide/marks.md#reading-a-marks-inputs).
@@ -51,6 +55,8 @@ as a portable JSON spec. Custom drawing code stays in the application.
   wrapped titles, and [named value axes](docs/guide/axes-and-legends.md#more-value-axes)
   (`yAxes`, Python `y_axes`) on either side, with their own formats,
   subplot settings, view limits, and synchronized zoom and brushing.
+  To keep 48 px for the plot where possible, declared axes give way in
+  reverse order, then the right and left axes. Reports name each omitted axis.
 - **Axes and legends.** [Order bands](docs/guide/axes-and-legends.md#how-bands-are-ordered)
   by a list or by row, set the [finest automatic tick step](docs/guide/axes-and-legends.md#how-fine-automatic-ticks-go),
   or use [weeks and quarters](docs/guide/axes-and-legends.md#weeks-and-quarters)
@@ -64,7 +70,8 @@ as a portable JSON spec. Custom drawing code stays in the application.
   use `tooltipFormat` or the field's format independently of tick labels.
   Automatic share labels distinguish tiny shares from zero.
 - **Interaction.** [Zoom, pan, brushes, lassos, selections, synced cursors,
-  events, and animation](docs/guide/interaction.md). Tooltips can show a
+  events, and animation](docs/guide/interaction.md). Toolbars collapse to a
+  keyboard-accessible menu in narrow charts. Tooltips can show a
   row's name alone. Declare [clickable items](docs/guide/interaction.md#what-a-click-does)
   to give pointer and keyboard users a cue when a click listener acts.
 - **Accessibility.** [Keyboard reading](docs/guide/accessibility.md)

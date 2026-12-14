@@ -2,12 +2,15 @@
 // their `axis`, each a scale of its own with its axis stacked outward on
 // its side.
 import { describe, expect, it } from "vitest";
+import { category, time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { guideCompiler } from "../../src/guides/compile.ts";
 import { axis as axisGuide } from "../../src/guides/options.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { grid } from "../../src/layout.ts";
 import { bar } from "../../src/marks/bar.ts";
+import { geopoint } from "../../src/marks/geopoint.ts";
+import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
@@ -16,6 +19,7 @@ import { facet } from "../../src/model/facet.ts";
 import { type AxesState, GUIDE_KIT, type GuideCompiler } from "../../src/model/guides.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
+import { omissions } from "../../src/render/omissions.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { AxisGuide, LineGeometry, Scene } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
@@ -264,6 +268,82 @@ describe("named value axes", () => {
     expect(narrow.model.omittedAxes()).toEqual([]);
   });
 
+  it("keep a declared axis after refusing group margins with a caption", () => {
+    const data = table({ x: [1, 2], y: [1, null], rate: [0.1, 0.2] });
+    const { model } = build(
+      novi({
+        marks: [line(data, { x: "x", y: "y" }), line(data, { x: "x", y: "rate", axis: "rate" })],
+        omissionCaption: true,
+      }),
+    );
+    model.alignFloors = [330, 330, 0, 0];
+    const scene = model.scene(estimateText);
+    expect(model.aligned?.refused).toBeDefined();
+    expect(scene.guides.some((guide) => guide.kind === "caption")).toBe(true);
+    expect(model.omittedAxes()).toEqual([]);
+    expect(axisOf(scene, "rate")).toBeDefined();
+  });
+
+  it("keep a categorical y position axis for points and heatmaps", () => {
+    const data = table({ x: [1, 2], y: category(["North Coast", "South Coast"]), v: [1, 2] });
+    for (const mark of [
+      point(data, { x: "x", y: "y" }),
+      heatmap(data, { x: "x", y: "y", color: "v" }),
+    ]) {
+      const { model, scene } = build({ marks: [mark], legend: false }, 100, 300);
+      expect(model.omittedAxes()).toEqual([]);
+      expect(axisOf(scene, "y")?.ticks).toHaveLength(2);
+    }
+  });
+
+  it("keep the caption and axes stable when the caption changes which ticks fit", () => {
+    const data = table({ x: [1, 2], a: [0, 1001], b: [0.31, 0.41] });
+    const options = {
+      width: 110,
+      height: 100,
+      locale: "en-US",
+      legend: false,
+      omissionCaption: true,
+      marks: [line(data, { x: "x", y: "a" }), line(data, { x: "x", y: "b", axis: "right" })],
+    };
+    const { model, scene } = build(options, options.width, options.height);
+    for (let i = 0; i < 3; i++) {
+      const next = model.scene(estimateText);
+      expect(next.panels[0]!.plot).toEqual(scene.panels[0]!.plot);
+      expect(axisOf(next, "yRight")).toBeUndefined();
+      expect(next.guides.some((guide) => guide.kind === "caption")).toBe(true);
+      expect(model.omittedAxes()).toEqual(["right"]);
+    }
+    const report = omissions(options);
+    expect(report.omittedAxes).toEqual(["right"]);
+    const svg = renderToSVG(options, { report: true });
+    expect(svg.reports).toEqual([report]);
+    expect(svg.output).toContain("Value axis &#34;right&#34; omitted for width.");
+  });
+
+  it("clear the last axis omissions when a layout mark replaces the chart", () => {
+    const { model } = build({ marks: [line(months, { x: "month", y: "revenue" })] }, 80);
+    expect(model.omittedAxes()).toEqual(["left"]);
+    model.update({
+      marks: [geopoint(table({ lon: [1], lat: [2] }), { longitude: "lon", latitude: "lat" })],
+    });
+    model.scene(estimateText);
+    expect(model.omittedAxes()).toEqual([]);
+    expect(describeChart(model)).not.toContain("omitted for width");
+  });
+
+  it("refresh the live caption on resize while streaming counts are held", () => {
+    const { model } = build(novi({ omissionCaption: true }));
+    model.captionHold = 1000;
+    const caption = (width: number) => {
+      model.setSize(width, 400);
+      return model.scene(estimateText).guides.some((guide) => guide.kind === "caption");
+    };
+    expect(caption(640)).toBe(false);
+    expect(caption(120)).toBe(true);
+    expect(caption(640)).toBe(false);
+  });
+
   it("give way where x's end labels leave the plot too narrow, in one panel and in subplots", () => {
     const regions = table({
       region: ["North Atlantic coast", "Central plains", "Pacific northwest"],
@@ -301,6 +381,98 @@ describe("named value axes", () => {
       const { model, scene } = build(config, width);
       expect(model.omittedAxes()).toEqual(omitted);
       expect(Math.min(...scene.panels.map(({ plot }) => plot.width))).toBeGreaterThanOrEqual(48);
+    }
+  });
+
+  it("give up the shared axes after the declared axes for each kind of x", () => {
+    for (const x of [category(["A", "B"]), time([1700000000000, 1700001000000]), [1, 2]]) {
+      const data = table({ x, revenue: [200000, 600000], orders: [200, 400], rate: [0.3, 0.5] });
+      const options: ChartConfig = {
+        yAxes: [
+          {
+            name: "Conversion",
+            place: { side: "right" },
+            title: "",
+            zero: true,
+            format: { number: ".1%" },
+            tooltipFormat: { number: ".1%" },
+          },
+        ],
+        y: { zero: true, title: "" },
+        yRight: { zero: true, title: "" },
+        marks: [
+          bar(data, { x: "x", y: "revenue", dodge: true }),
+          bar(data, { x: "x", y: "orders", axis: "right", dodge: true }),
+          bar(data, { x: "x", y: "rate", axis: "Conversion", dodge: true }),
+        ],
+      };
+      for (const [width, omitted] of [
+        [180, ["Conversion"]],
+        [150, ["Conversion", "right"]],
+        [120, ["Conversion", "right", "left"]],
+      ] as const) {
+        const { output, items, reports } = renderToSVG(
+          { ...options, width, height: 300, locale: "en-US", timeZone: "UTC" },
+          { report: "items", tooltip: "title" },
+        );
+        const plot = Number(output.match(/<clipPath[^>]*><rect[^>]*width="([^"]+)"/)?.[1]);
+        expect(plot).toBeGreaterThanOrEqual(48);
+        expect(reports[0]!.omittedAxes).toEqual(omitted);
+        expect(items).toHaveLength(6);
+        expect(output).toContain("30.0%");
+      }
+    }
+  });
+
+  it("give way in subplots and without declared axes, keeping horizontal bars as they are", () => {
+    const config = {
+      panels: panels([{ id: "a" }, { id: "b" }], grid({ columns: 2 })),
+      marks: ["a", "b"].flatMap((panel) => [
+        bar(months, { x: "month", y: "revenue", panel }),
+        line(months, { x: "month", y: "orders", panel, axis: "right" }),
+      ]),
+    };
+    const { model, scene } = build(config, 180);
+    expect(model.omittedAxes()).toEqual(["right", "left"]);
+    for (const panel of scene.panels) {
+      expect(panel.plot.width).toBeGreaterThanOrEqual(48);
+      expect(panel.axes.map((axis) => axis.scale)).toEqual(["x"]);
+    }
+    const tiny = build({ marks: [bar(months, { x: "month", y: "revenue" })] }, 40);
+    expect(tiny.model.omittedAxes()).toEqual(["left"]);
+    expect(tiny.scene.panels[0]!.plot.width).toBeLessThan(48);
+    expect(
+      build(
+        { marks: [bar(months, { y: "month", x: "revenue", orient: "y" })] },
+        80,
+      ).model.omittedAxes(),
+    ).toEqual([]);
+  });
+
+  it("keep position labels in a horizontal subplot when another loses its value axis", () => {
+    const { model, scene } = build(
+      {
+        panels: panels([{ id: "a" }, { id: "b" }], grid({ columns: 2 })),
+        marks: [
+          bar(months, { x: "month", y: "revenue", panel: "a" }),
+          bar(months, { x: "revenue", y: "month", orient: "y", panel: "b" }),
+        ],
+      },
+      220,
+    );
+    expect(model.omittedAxes()).toEqual(["left"]);
+    expect(axisOf(scene, "y", 0)).toBeUndefined();
+    expect(axisOf(scene, "y", 1)?.ticks.map((tick) => tick.label)).toContain("Jan");
+    for (const panel of scene.panels) expect(panel.plot.width).toBeGreaterThanOrEqual(48);
+  });
+
+  it("omit a moved or mirrored y axis under its mark's name", () => {
+    const moved = axisGuide({ scale: "y", place: { side: "right" } });
+    for (const guides of [[moved], [axisGuide({ scale: "y" }), moved]]) {
+      const { model, scene } = build(novi({ guides }), 100);
+      expect(model.omittedAxes()).toEqual(["rate", "right", "left"]);
+      expect(axisOf(scene, "y")).toBeUndefined();
+      expect(scene.panels[0]!.plot.width).toBeGreaterThanOrEqual(48);
     }
   });
 
@@ -578,7 +750,7 @@ describe("named value axes", () => {
         const axes = compiled.axes!;
         const { beside, omitted } = axes;
         Object.assign(axes, {
-          beside: (state: AxesState, narrowest?: number, held?: boolean) => {
+          beside: (state: AxesState, narrowest?: number, held?: readonly string[]) => {
             seen.rooms.push(state.rooms);
             return beside.call(axes, state, narrowest, held);
           },
