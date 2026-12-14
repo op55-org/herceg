@@ -115,12 +115,13 @@ export class Legend {
       this.#entries.delete(key);
     }
     // An empty group would still be announced.
-    this.element.hidden = !legends.some((legend) => legend.entries.length > 0);
+    const empty = !legends.some((legend) => legend.entries.length > 0);
+    if (this.element.hidden !== empty) this.element.hidden = empty;
     const document = this.element.ownerDocument;
     let previous: Element | null = null;
-    for (const legend of legends)
+    for (const legend of legends) {
+      const labelStyle = labelStyles(legend);
       for (const item of legend.entries) {
-        const labelStyle = labelStyles(legend);
         const id = entryId(legend, item);
         let entry = this.#entries.get(id);
         if (!entry) {
@@ -153,6 +154,7 @@ export class Legend {
         if (button !== expected) this.element.insertBefore(button, expected);
         previous = button;
       }
+    }
   }
 }
 

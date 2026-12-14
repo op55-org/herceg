@@ -199,28 +199,32 @@ function m4Columns(
     let highValue = lowValue;
     let low = k;
     let high = k;
-    // A millionth of a column left of the edge, verified to map to c.
-    const edge = xOrigin + (c + 1 - xo) / xf;
-    let safe = edge - (1e-6 / xf + Math.abs(edge) * 1e-15);
-    if (!(Math.floor(xo + (safe - xOrigin) * xf) === c)) safe = Number.NEGATIVE_INFINITY;
     k++;
-    for (; k < end; k++) {
-      const xv = x[k]!;
-      // Next column, or an x the scale cannot place (NaN fails `<`).
-      if (!(xv < safe) && (!Number.isFinite(xv) || Math.floor(xo + (xv - xOrigin) * xf) !== c))
-        break;
-      const value = y[k]!;
-      // NaN fails both comparisons, so only then is it tested for.
-      if (value < lowValue) {
-        if (value === Number.NEGATIVE_INFINITY) break;
-        low = k;
-        lowValue = value;
-      } else if (value > highValue) {
-        if (value === Number.POSITIVE_INFINITY) break;
-        high = k;
-        highValue = value;
-      } else if (Number.isNaN(value)) {
-        break;
+    // The first and last always survive. Only search for extremes if
+    // the column can have a third point, two past the first on sorted x.
+    if (k + 1 < end && Math.floor(xo + (x[k + 1]! - xOrigin) * xf) === c) {
+      // A millionth of a column left of the edge, verified to map to c.
+      const edge = xOrigin + (c + 1 - xo) / xf;
+      let safe = edge - (1e-6 / xf + Math.abs(edge) * 1e-15);
+      if (!(Math.floor(xo + (safe - xOrigin) * xf) === c)) safe = Number.NEGATIVE_INFINITY;
+      for (; k < end; k++) {
+        const xv = x[k]!;
+        // Next column, or an x the scale cannot place (NaN fails `<`).
+        if (!(xv < safe) && (!Number.isFinite(xv) || Math.floor(xo + (xv - xOrigin) * xf) !== c))
+          break;
+        const value = y[k]!;
+        // NaN fails both comparisons, so only then is it tested for.
+        if (value < lowValue) {
+          if (value === Number.NEGATIVE_INFINITY) break;
+          low = k;
+          lowValue = value;
+        } else if (value > highValue) {
+          if (value === Number.POSITIVE_INFINITY) break;
+          high = k;
+          highValue = value;
+        } else if (Number.isNaN(value)) {
+          break;
+        }
       }
     }
     // Points from k on start the next column, or are a gap that the outer
