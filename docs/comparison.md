@@ -246,93 +246,129 @@ from navigation through script evaluation (including download and
 compilation), then chart creation through the frame. Making the data and
 container falls between them. The medians need not add up.
 
-On the small line chart Herceg transfers less than Plotly and more than
-uPlot, TanStack Charts and Chart.js. That matters most on Slow 4G. Local
-visits also pay for the first layout and draw, even with cached assets.
+On the small line chart Herceg transfers less than ECharts and Plotly and
+more than uPlot, TanStack Charts and Chart.js. That matters most on Slow
+4G, where Herceg comes fourth of six in every engine. Cold local visits
+put Herceg behind uPlot, TanStack Charts and Chart.js in Chrome and
+Firefox, and close to them in WebKit. Its first chart creation takes
+longer than later ones (cold "create to frame" against the warm
+[initial render](#initial-render)), as the code runs for the first time.
+Local visits also pay for the first layout and draw, even with cached assets.
 A frame can precede interaction readiness. See the [first hover measurements](../benchmarks/README.md#first-hover)
 for input while code loads and the [page load method](../benchmarks/README.md#page-loads)
 for cache checks and what each bundle includes.
 
 <!-- results:startup -->
-### Chrome 158.0.8127.108 (2026-12-12, 3616e131)
+### Chrome 158.0.8127.108 (2026-12-14, 14a79c05)
 
-Earlier harness, with every chart kind bundled together and no compression. KiB uses the browser's transfer estimates.
-
-| Scenario · library | Cold | Cached assets | Slow 4G | To evaluation (cold) | Create to frame (cold) | Cold KiB |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| line-small-init · herceg | 54.8 ± 1.21 | 83.6 ± 11.2 | 6618 ± 2.27 | 34.1 ± 0.18 | 20.0 ± 0.99 | 1223.3 |
-| line-small-init · echarts | 60.3 ± 0.50 | 71.1 ± 5.47 | 3673 ± 3.13 | 27.1 ± 0.83 | 32.6 ± 0.40 | 647.8 |
-| line-small-init · chartjs | 36.3 ± 1.10 | 47.1 ± 1.39 | 1659 ± 0.86 | 17.9 ± 0.26 | 18.0 ± 1.44 | 259.6 |
-| line-small-init · plotly | 420 ± 12.8 | 440 ± 20.9 | 25046 ± 14.7 | 400 ± 11.5 | 18.4 ± 0.33 | 4743.9 |
-| line-small-init · tanstack | 26.1 ± 1.39 | 37.0 ± 2.38 | 1439 ± 1.30 | 16.2 ± 0.57 | 9.28 ± 0.46 | 218.2 |
-| line-small-init · uplot | 27.1 ± 0.10 | 41.4 ± 3.59 | 774 ± 0.34 | 19.5 ± 0.71 | 7.03 ± 0.44 | 88.4 |
-| line-medium-init · herceg | 63.7 ± 0.59 | 75.2 ± 9.83 | 6618 ± 1.95 | 33.9 ± 1.48 | 26.2 ± 0.86 | 1223.3 |
-| line-medium-init · echarts | 75.3 ± 1.81 | 94.0 ± 3.60 | 3685 ± 1.31 | 26.1 ± 0.08 | 45.4 ± 0.96 | 647.8 |
-| line-medium-init · chartjs | 47.4 ± 1.39 | 61.5 ± 10.1 | 1671 ± 0.80 | 16.6 ± 1.22 | 27.0 ± 1.76 | 259.6 |
-| line-medium-init · plotly | 447 ± 2.77 | 421 ± 3.35 | 25034 ± 2.89 | 403 ± 2.17 | 41.7 ± 0.94 | 4743.9 |
-| line-medium-init · tanstack | 75.2 ± 4.39 | 95.3 ± 4.91 | 1484 ± 0.95 | 15.4 ± 0.19 | 56.3 ± 3.41 | 218.2 |
-| line-medium-init · uplot | 33.0 ± 0.93 | 48.7 ± 4.59 | 779 ± 0.54 | 19.6 ± 0.20 | 11.1 ± 0.40 | 88.4 |
-| bar-small-init · herceg | 57.9 ± 0.78 | 65.4 ± 13.6 | 6621 ± 5.19 | 35.6 ± 0.28 | 21.6 ± 2.24 | 1223.3 |
-| bar-small-init · echarts | 45.2 ± 2.06 | 65.4 ± 2.96 | 3695 ± 2.93 | 26.6 ± 0.78 | 18.4 ± 0.63 | 647.8 |
-| bar-small-init · chartjs | 33.8 ± 1.76 | 41.1 ± 1.58 | 1658 ± 0.43 | 17.5 ± 0.82 | 15.9 ± 0.16 | 259.6 |
-| bar-small-init · plotly | 431 ± 16.5 | 414 ± 7.94 | 25031 ± 3.66 | 414 ± 18.2 | 18.0 ± 0.37 | 4743.9 |
-| bar-small-init · tanstack | 23.2 ± 0.61 | 28.3 ± 6.72 | 1436 ± 1.02 | 15.9 ± 0.50 | 7.09 ± 0.14 | 218.2 |
-| bar-small-init · uplot | n/a | n/a | n/a | n/a | n/a | n/a |
-| scatter-medium-init · herceg | 59.6 ± 0.43 | 71.1 ± 9.41 | 6623 ± 3.53 | 35.0 ± 0.98 | 21.7 ± 0.26 | 1223.3 |
-| scatter-medium-init · echarts | 135 ± 9.08 | 156 ± 5.43 | 3734 ± 2.22 | 26.7 ± 0.53 | 106 ± 8.78 | 647.8 |
-| scatter-medium-init · chartjs | 36.7 ± 1.42 | 43.3 ± 2.56 | 1663 ± 1.70 | 16.7 ± 0.30 | 19.3 ± 0.80 | 259.6 |
-| scatter-medium-init · plotly | 499 ± 0.42 | 465 ± 0.38 | 25077 ± 3.90 | 401 ± 0.95 | 96.6 ± 0.64 | 4743.9 |
-| scatter-medium-init · tanstack | 68.9 ± 3.88 | 78.0 ± 9.32 | 1477 ± 1.66 | 15.8 ± 1.01 | 51.5 ± 2.00 | 218.2 |
-| scatter-medium-init · uplot | n/a | n/a | n/a | n/a | n/a | n/a |
-| heatmap-medium-init · herceg | 57.8 ± 1.47 | 83.2 ± 3.48 | 6622 ± 2.19 | 34.4 ± 0.93 | 22.6 ± 0.60 | 1223.3 |
-| heatmap-medium-init · echarts | 90.4 ± 1.89 | 111 ± 12.3 | 3695 ± 0.86 | 25.6 ± 0.53 | 65.9 ± 2.90 | 647.8 |
-| heatmap-medium-init · chartjs | n/a | n/a | n/a | n/a | n/a | n/a |
-| heatmap-medium-init · plotly | 419 ± 4.35 | 399 ± 5.70 | 25007 ± 3.85 | 396 ± 4.93 | 21.8 ± 0.66 | 4743.9 |
-| heatmap-medium-init · tanstack | 81.4 ± 2.50 | 94.7 ± 5.48 | 1492 ± 1.15 | 14.7 ± 0.49 | 65.3 ± 2.42 | 218.2 |
-| heatmap-medium-init · uplot | n/a | n/a | n/a | n/a | n/a | n/a |
-
-### Firefox 155.0 (2026-12-12, 3616e131)
-
-Earlier harness, with every chart kind bundled together and no compression. KiB uses the browser's transfer estimates.
+One chart kind per page, gzip. KiB counts response bodies, including dynamic imports completed by the frame.
 
 | Scenario · library | Cold | Cached assets | Slow 4G | To evaluation (cold) | Create to frame (cold) | Cold KiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| line-small-init · herceg | 180 ± 4.02 | 181 ± 3.72 | 6698 ± 1.16 | 165 ± 0.36 | 10.3 ± 0.82 | 1223.3 |
-| line-small-init · echarts | 153 ± 1.72 | 151 ± 1.64 | 3727 ± 2.58 | 129 ± 1.92 | 23.6 ± 0.26 | 647.8 |
-| line-small-init · chartjs | 125 ± 0.60 | 123 ± 0.50 | 1718 ± 3.50 | 105 ± 0.60 | 18.3 ± 0.08 | 259.6 |
-| line-small-init · plotly | 276 ± 2.64 | 274 ± 3.70 | 24854 ± 3.28 | 261 ± 0.94 | 15.3 ± 0.44 | 4743.9 |
-| line-small-init · tanstack | 118 ± 2.70 | 118 ± 1.72 | 1501 ± 2.46 | 100 ± 1.80 | 16.0 ± 0.28 | 218.2 |
-| line-small-init · uplot | 108 ± 0.38 | 109 ± 0.68 | 834 ± 1.52 | 99.3 ± 0.60 | 7.84 ± 0.14 | 88.4 |
-| line-medium-init · herceg | 185 ± 3.44 | 186 ± 1.84 | 6702 ± 1.66 | 168 ± 2.26 | 13.1 ± 0.22 | 1223.3 |
-| line-medium-init · echarts | 171 ± 0.28 | 171 ± 3.38 | 3741 ± 7.30 | 126 ± 1.66 | 43.6 ± 0.98 | 647.8 |
-| line-medium-init · chartjs | 135 ± 1.22 | 135 ± 0.84 | 1724 ± 5.50 | 104 ± 0.28 | 28.0 ± 0.28 | 259.6 |
-| line-medium-init · plotly | 298 ± 2.70 | 301 ± 3.70 | 24883 ± 3.78 | 252 ± 1.90 | 43.3 ± 0.24 | 4743.9 |
-| line-medium-init · tanstack | 192 ± 1.22 | 200 ± 4.84 | 1558 ± 1.58 | 100 ± 1.86 | 89.6 ± 3.18 | 218.2 |
-| line-medium-init · uplot | 115 ± 0.86 | 115 ± 1.54 | 832 ± 2.22 | 97.8 ± 0.86 | 12.8 ± 0.44 | 88.4 |
-| bar-small-init · herceg | 179 ± 1.22 | 186 ± 4.74 | 6704 ± 6.64 | 169 ± 1.52 | 9.56 ± 0.24 | 1223.6 |
-| bar-small-init · echarts | 148 ± 0.72 | 147 ± 1.02 | 3721 ± 0.52 | 127 ± 0.92 | 20.7 ± 0.22 | 647.8 |
-| bar-small-init · chartjs | 120 ± 2.40 | 118 ± 1.54 | 1713 ± 5.04 | 106 ± 2.10 | 13.5 ± 0.22 | 259.6 |
-| bar-small-init · plotly | 270 ± 1.36 | 272 ± 4.08 | 24853 ± 4.22 | 256 ± 1.24 | 13.8 ± 0.14 | 4743.9 |
-| bar-small-init · tanstack | 114 ± 0.54 | 112 ± 3.68 | 1496 ± 0.52 | 99.9 ± 0.56 | 12.6 ± 0.38 | 218.2 |
+| line-small-init · herceg | 44.0 ± 2.38 | 35.8 ± 0.38 | 806 ± 0.41 | 15.5 ± 0.77 | 27.6 ± 1.67 | 99.1 |
+| line-small-init · echarts | 59.6 ± 1.17 | 46.9 ± 1.54 | 1230 ± 0.15 | 22.9 ± 0.31 | 36.1 ± 1.09 | 172.5 |
+| line-small-init · chartjs | 36.6 ± 1.67 | 28.1 ± 1.03 | 687 ± 1.12 | 15.0 ± 0.73 | 21.3 ± 0.70 | 69.3 |
+| line-small-init · plotly | 98.2 ± 2.27 | 32.4 ± 3.48 | 2422 ± 0.75 | 75.7 ± 2.04 | 22.0 ± 0.30 | 397.5 |
+| line-small-init · tanstack | 28.4 ± 1.79 | 18.1 ± 0.73 | 580 ± 0.30 | 13.0 ± 1.08 | 13.4 ± 0.91 | 50.1 |
+| line-small-init · uplot | 30.4 ± 1.52 | 13.8 ± 0.52 | 472 ± 0.46 | 18.9 ± 1.33 | 10.8 ± 0.20 | 28.3 |
+| line-medium-init · herceg | 49.4 ± 1.39 | 39.1 ± 1.02 | 813 ± 1.13 | 15.3 ± 0.45 | 30.6 ± 1.74 | 99.1 |
+| line-medium-init · echarts | 77.1 ± 4.03 | 76.2 ± 4.22 | 1253 ± 0.08 | 23.0 ± 0.20 | 51.4 ± 3.38 | 172.5 |
+| line-medium-init · chartjs | 47.9 ± 0.92 | 38.6 ± 2.05 | 697 ± 0.59 | 15.1 ± 0.05 | 30.4 ± 0.16 | 69.3 |
+| line-medium-init · plotly | 122 ± 2.74 | 62.4 ± 1.53 | 2444 ± 1.48 | 75.5 ± 1.55 | 44.3 ± 0.77 | 397.5 |
+| line-medium-init · tanstack | 77.7 ± 2.23 | 69.1 ± 1.07 | 629 ± 0.24 | 13.2 ± 0.23 | 61.2 ± 1.50 | 50.1 |
+| line-medium-init · uplot | 35.7 ± 0.29 | 19.5 ± 2.02 | 477 ± 0.77 | 18.8 ± 0.47 | 13.9 ± 0.35 | 28.3 |
+| bar-small-init · herceg | 44.0 ± 1.06 | 31.8 ± 1.84 | 897 ± 0.19 | 16.5 ± 0.20 | 27.1 ± 0.66 | 117.0 |
+| bar-small-init · echarts | 46.3 ± 0.49 | 34.3 ± 0.70 | 1210 ± 1.78 | 22.7 ± 0.92 | 22.2 ± 0.89 | 170.2 |
+| bar-small-init · chartjs | 32.1 ± 0.80 | 22.7 ± 0.80 | 620 ± 0.85 | 13.6 ± 0.26 | 17.9 ± 1.02 | 56.9 |
+| bar-small-init · plotly | 98.1 ± 0.83 | 27.6 ± 0.06 | 2420 ± 3.42 | 76.5 ± 0.44 | 22.4 ± 0.53 | 397.4 |
+| bar-small-init · tanstack | 24.3 ± 0.98 | 13.7 ± 0.12 | 553 ± 0.41 | 12.5 ± 0.52 | 11.0 ± 0.18 | 45.2 |
 | bar-small-init · uplot | n/a | n/a | n/a | n/a | n/a | n/a |
-| scatter-medium-init · herceg | 177 ± 1.50 | 181 ± 1.70 | 6698 ± 0.66 | 164 ± 1.48 | 10.8 ± 0.10 | 1223.6 |
-| scatter-medium-init · echarts | 317 ± 6.04 | 328 ± 4.22 | 3845 ± 6.54 | 121 ± 2.92 | 196 ± 6.56 | 648.1 |
-| scatter-medium-init · chartjs | 127 ± 0.52 | 130 ± 0.70 | 1727 ± 10.8 | 103 ± 0.50 | 22.0 ± 0.12 | 259.6 |
-| scatter-medium-init · plotly | 391 ± 2.82 | 397 ± 3.66 | 24972 ± 1.86 | 253 ± 1.78 | 138 ± 1.02 | 4743.9 |
-| scatter-medium-init · tanstack | 189 ± 4.76 | 191 ± 2.12 | 1548 ± 3.80 | 101 ± 1.68 | 87.8 ± 3.38 | 218.2 |
+| scatter-medium-init · herceg | 46.5 ± 1.93 | 39.0 ± 0.85 | 866 ± 1.63 | 16.3 ± 0.34 | 29.5 ± 1.98 | 109.9 |
+| scatter-medium-init · echarts | 137 ± 3.29 | 140 ± 6.09 | 1272 ± 6.41 | 21.6 ± 1.39 | 111 ± 5.56 | 166.1 |
+| scatter-medium-init · chartjs | 40.7 ± 0.51 | 29.5 ± 1.60 | 615 ± 1.36 | 14.7 ± 0.68 | 24.5 ± 1.10 | 54.5 |
+| scatter-medium-init · plotly | 169 ± 2.37 | 131 ± 8.54 | 2495 ± 1.30 | 72.8 ± 2.03 | 95.4 ± 1.34 | 397.5 |
+| scatter-medium-init · tanstack | 70.7 ± 1.49 | 57.1 ± 0.80 | 570 ± 1.09 | 11.8 ± 0.76 | 54.9 ± 3.90 | 40.3 |
 | scatter-medium-init · uplot | n/a | n/a | n/a | n/a | n/a | n/a |
-| heatmap-medium-init · herceg | 179 ± 1.84 | 186 ± 3.68 | 6698 ± 1.86 | 165 ± 1.70 | 12.6 ± 0.28 | 1223.6 |
-| heatmap-medium-init · echarts | 227 ± 2.16 | 234 ± 3.40 | 3778 ± 4.72 | 124 ± 0.82 | 105 ± 2.50 | 648.1 |
+| heatmap-medium-init · herceg | 44.8 ± 1.25 | 35.4 ± 2.31 | 869 ± 1.47 | 16.4 ± 0.52 | 28.0 ± 1.24 | 110.6 |
+| heatmap-medium-init · echarts | 93.4 ± 1.25 | 82.8 ± 1.11 | 1289 ± 4.16 | 22.7 ± 0.70 | 70.7 ± 1.12 | 175.8 |
 | heatmap-medium-init · chartjs | n/a | n/a | n/a | n/a | n/a | n/a |
-| heatmap-medium-init · plotly | 269 ± 4.00 | 273 ± 0.70 | 24850 ± 3.50 | 255 ± 3.50 | 13.7 ± 0.20 | 4743.9 |
-| heatmap-medium-init · tanstack | 205 ± 3.92 | 205 ± 2.88 | 1560 ± 3.82 | 98.7 ± 7.38 | 104 ± 1.52 | 218.2 |
+| heatmap-medium-init · plotly | 178 ± 2.97 | 51.7 ± 1.58 | 2989 ± 2.16 | 153 ± 2.68 | 24.5 ± 0.15 | 494.2 |
+| heatmap-medium-init · tanstack | 83.9 ± 2.34 | 75.3 ± 0.27 | 620 ± 2.21 | 12.8 ± 0.53 | 71.6 ± 2.09 | 47.0 |
 | heatmap-medium-init · uplot | n/a | n/a | n/a | n/a | n/a | n/a |
 
-### WebKit 26.6 (2026-12-12, 3616e131)
+### Firefox 155.0 (2026-12-14, 14a79c05)
 
-Earlier harness, with every chart kind bundled together and no compression. KiB uses the browser's transfer estimates.
+One chart kind per page, gzip. KiB counts response bodies, including dynamic imports completed by the frame.
 
-No verified page loads. See the load failures in the raw results.
+| Scenario · library | Cold | Cached assets | Slow 4G | To evaluation (cold) | Create to frame (cold) | Cold KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| line-small-init · herceg | 134 ± 2.08 | 42.2 ± 0.42 | 858 ± 2.98 | 116 ± 2.14 | 16.0 ± 0.60 | 91.7 |
+| line-small-init · echarts | 154 ± 5.40 | 62.6 ± 1.88 | 1289 ± 5.00 | 129 ± 4.34 | 23.9 ± 2.02 | 172.5 |
+| line-small-init · chartjs | 127 ± 2.56 | 40.8 ± 1.00 | 741 ± 0.78 | 106 ± 2.28 | 19.3 ± 0.56 | 69.3 |
+| line-small-init · plotly | 180 ± 4.60 | 91.7 ± 2.18 | 2461 ± 3.56 | 162 ± 2.38 | 17.9 ± 1.80 | 397.5 |
+| line-small-init · tanstack | 121 ± 2.68 | 37.1 ± 0.90 | 638 ± 1.14 | 103 ± 1.76 | 18.3 ± 0.66 | 50.1 |
+| line-small-init · uplot | 117 ± 1.30 | 22.6 ± 0.74 | 521 ± 3.18 | 108 ± 1.32 | 8.54 ± 0.18 | 28.3 |
+| line-medium-init · herceg | 139 ± 1.36 | 48.3 ± 1.12 | 863 ± 1.52 | 115 ± 1.52 | 20.2 ± 0.42 | 91.7 |
+| line-medium-init · echarts | 170 ± 4.82 | 80.9 ± 0.20 | 1297 ± 5.02 | 130 ± 1.10 | 39.9 ± 1.94 | 172.5 |
+| line-medium-init · chartjs | 145 ± 1.90 | 54.5 ± 1.30 | 750 ± 3.20 | 112 ± 0.74 | 30.6 ± 1.10 | 69.3 |
+| line-medium-init · plotly | 221 ± 4.00 | 134 ± 2.08 | 2488 ± 2.34 | 167 ± 2.14 | 49.1 ± 1.26 | 397.5 |
+| line-medium-init · tanstack | 199 ± 0.26 | 125 ± 1.56 | 693 ± 3.10 | 104 ± 1.26 | 92.3 ± 0.78 | 50.1 |
+| line-medium-init · uplot | 128 ± 2.90 | 31.7 ± 1.46 | 549 ± 4.60 | 111 ± 2.50 | 13.4 ± 0.32 | 28.3 |
+| bar-small-init · herceg | 140 ± 7.46 | 45.5 ± 2.32 | 948 ± 1.40 | 124 ± 7.14 | 14.5 ± 0.70 | 109.7 |
+| bar-small-init · echarts | 152 ± 3.64 | 60.9 ± 3.04 | 1276 ± 3.52 | 130 ± 3.38 | 21.3 ± 0.50 | 170.2 |
+| bar-small-init · chartjs | 123 ± 0.42 | 34.2 ± 1.54 | 676 ± 4.76 | 107 ± 1.62 | 14.8 ± 0.76 | 56.9 |
+| bar-small-init · plotly | 179 ± 8.10 | 89.6 ± 2.12 | 2460 ± 1.90 | 164 ± 8.72 | 14.4 ± 0.82 | 397.4 |
+| bar-small-init · tanstack | 118 ± 1.68 | 31.3 ± 0.84 | 613 ± 0.14 | 103 ± 1.68 | 14.2 ± 0.22 | 45.2 |
+| bar-small-init · uplot | n/a | n/a | n/a | n/a | n/a | n/a |
+| scatter-medium-init · herceg | 136 ± 1.00 | 46.2 ± 1.26 | 914 ± 1.40 | 119 ± 0.44 | 15.5 ± 0.12 | 102.5 |
+| scatter-medium-init · echarts | 345 ± 6.70 | 256 ± 14.9 | 1375 ± 12.7 | 118 ± 6.20 | 209 ± 13.1 | 166.1 |
+| scatter-medium-init · chartjs | 132 ± 0.22 | 44.5 ± 1.08 | 669 ± 2.58 | 106 ± 0.64 | 23.3 ± 0.68 | 54.5 |
+| scatter-medium-init · plotly | 308 ± 2.96 | 300 ± 3.70 | 2605 ± 23.0 | 162 ± 4.44 | 144 ± 2.30 | 397.5 |
+| scatter-medium-init · tanstack | 189 ± 5.42 | 108 ± 1.44 | 640 ± 3.56 | 102 ± 2.40 | 85.7 ± 2.00 | 40.3 |
+| scatter-medium-init · uplot | n/a | n/a | n/a | n/a | n/a | n/a |
+| heatmap-medium-init · herceg | 137 ± 3.58 | 46.9 ± 0.26 | 918 ± 1.76 | 117 ± 2.00 | 18.2 ± 0.40 | 103.2 |
+| heatmap-medium-init · echarts | 237 ± 7.24 | 168 ± 1.96 | 1362 ± 4.10 | 129 ± 1.28 | 109 ± 1.52 | 175.8 |
+| heatmap-medium-init · chartjs | n/a | n/a | n/a | n/a | n/a | n/a |
+| heatmap-medium-init · plotly | 191 ± 3.06 | 107 ± 1.24 | 2959 ± 1.52 | 177 ± 2.54 | 13.8 ± 0.16 | 494.2 |
+| heatmap-medium-init · tanstack | 215 ± 2.96 | 135 ± 1.98 | 697 ± 3.04 | 106 ± 4.18 | 111 ± 1.14 | 47.0 |
+| heatmap-medium-init · uplot | n/a | n/a | n/a | n/a | n/a | n/a |
+
+### WebKit 26.6 (2026-12-14, 14a79c05)
+
+One chart kind per page, gzip. KiB counts response bodies, including dynamic imports completed by the frame.
+
+| Scenario · library | Cold | Cached assets | Slow 4G | To evaluation (cold) | Create to frame (cold) | Cold KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| line-small-init · herceg | 122 ± 0.30 | 22.6 ± 0.10 | 892 ± 0.28 | 105 ± 0.20 | 16.2 ± 0.16 | 99.1 |
+| line-small-init · echarts | 135 ± 0.36 | 33.3 ± 0.22 | 1322 ± 0.50 | 109 ± 0.14 | 25.0 ± 0.30 | 172.5 |
+| line-small-init · chartjs | 119 ± 0.86 | 17.1 ± 0.04 | 774 ± 0.68 | 106 ± 0.82 | 11.8 ± 0.04 | 69.3 |
+| line-small-init · plotly | 150 ± 1.62 | 39.0 ± 0.86 | 2495 ± 2.94 | 127 ± 1.36 | 22.2 ± 0.34 | 397.5 |
+| line-small-init · tanstack | 115 ± 4.28 | 20.0 ± 0.80 | 678 ± 0.14 | 104 ± 1.76 | 8.34 ± 0.58 | 50.1 |
+| line-small-init · uplot | 123 ± 2.32 | 12.4 ± 1.22 | 563 ± 3.34 | 110 ± 1.58 | 7.34 ± 0.94 | 28.3 |
+| line-medium-init · herceg | 135 ± 1.92 | 30.1 ± 0.28 | 903 ± 2.32 | 111 ± 1.62 | 20.8 ± 0.14 | 99.1 |
+| line-medium-init · echarts | 159 ± 2.02 | 49.8 ± 1.56 | 1346 ± 3.06 | 117 ± 1.78 | 39.1 ± 0.16 | 172.5 |
+| line-medium-init · chartjs | 123 ± 0.30 | 25.2 ± 0.02 | 783 ± 1.36 | 103 ± 0.28 | 17.9 ± 0.04 | 69.3 |
+| line-medium-init · plotly | 180 ± 1.00 | 74.1 ± 0.84 | 2522 ± 2.78 | 124 ± 0.98 | 53.8 ± 0.16 | 397.5 |
+| line-medium-init · tanstack | 166 ± 0.44 | 59.3 ± 0.88 | 722 ± 3.86 | 108 ± 2.00 | 54.6 ± 1.10 | 50.1 |
+| line-medium-init · uplot | 115 ± 0.64 | 15.9 ± 0.02 | 562 ± 0.28 | 102 ± 0.02 | 10.3 ± 0.58 | 28.3 |
+| bar-small-init · herceg | 125 ± 0.50 | 22.4 ± 0.26 | 985 ± 0.10 | 109 ± 0.22 | 15.7 ± 0.14 | 117.0 |
+| bar-small-init · echarts | 130 ± 1.18 | 26.2 ± 0.18 | 1304 ± 1.38 | 112 ± 0.78 | 18.3 ± 0.64 | 170.2 |
+| bar-small-init · chartjs | 112 ± 0.26 | 20.7 ± 0.48 | 710 ± 0.88 | 102 ± 0.32 | 9.52 ± 0.04 | 56.9 |
+| bar-small-init · plotly | 152 ± 2.12 | 36.1 ± 0.24 | 2487 ± 3.88 | 129 ± 4.20 | 20.1 ± 0.22 | 397.4 |
+| bar-small-init · tanstack | 111 ± 1.28 | 10.5 ± 0.02 | 643 ± 0.50 | 103 ± 0.14 | 7.22 ± 0.72 | 45.2 |
+| bar-small-init · uplot | n/a | n/a | n/a | n/a | n/a | n/a |
+| scatter-medium-init · herceg | 138 ± 1.10 | 27.8 ± 0.20 | 968 ± 1.48 | 116 ± 0.46 | 19.8 ± 0.24 | 109.9 |
+| scatter-medium-init · echarts | 525 ± 3.76 | 417 ± 2.26 | 1694 ± 0.94 | 120 ± 0.12 | 403 ± 3.90 | 166.1 |
+| scatter-medium-init · chartjs | 138 ± 2.44 | 22.8 ± 0.80 | 704 ± 1.06 | 120 ± 2.14 | 15.9 ± 0.22 | 54.5 |
+| scatter-medium-init · plotly | 220 ± 0.72 | 113 ± 0.48 | 2560 ± 0.52 | 122 ± 0.34 | 96.3 ± 0.40 | 397.5 |
+| scatter-medium-init · tanstack | 172 ± 7.10 | 57.1 ± 0.88 | 669 ± 0.94 | 118 ± 6.48 | 50.8 ± 1.34 | 40.3 |
+| scatter-medium-init · uplot | n/a | n/a | n/a | n/a | n/a | n/a |
+| heatmap-medium-init · herceg | 125 ± 1.54 | 24.3 ± 0.08 | 953 ± 0.48 | 107 ± 1.16 | 17.1 ± 0.12 | 110.6 |
+| heatmap-medium-init · echarts | 375 ± 10.1 | 267 ± 12.9 | 1563 ± 10.8 | 112 ± 2.00 | 265 ± 7.22 | 175.8 |
+| heatmap-medium-init · chartjs | n/a | n/a | n/a | n/a | n/a | n/a |
+| heatmap-medium-init · plotly | 166 ± 0.58 | 49.1 ± 0.84 | 2995 ± 2.16 | 136 ± 0.34 | 30.0 ± 0.16 | 494.2 |
+| heatmap-medium-init · tanstack | 167 ± 0.18 | 69.8 ± 0.50 | 708 ± 2.06 | 101 ± 1.28 | 64.3 ± 0.36 | 47.0 |
+| heatmap-medium-init · uplot | n/a | n/a | n/a | n/a | n/a | n/a |
 <!-- /results:startup -->
 
 ## Initial render
