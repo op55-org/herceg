@@ -668,9 +668,11 @@ intermediate points shortens the path, so dash patterns can shift.
   left out without ending a run; columns are columns of time shown.
 - **Cost.** The reduction scans the visible index range (found by binary
   search) every frame: O(visible points), about 0.8 ms per million
-  (`npm run bench:core`). On linear scales, x is compared with a threshold
-  just left of each column's right edge instead of being mapped; points at
-  or past it get the exact test, and because the floating-point mapping
+  (`npm run bench:core`). For whole columns on linear scales, looking two
+  rows ahead can rule out a third point in a pixel column. One or two
+  points are always kept, so they need no search for extremes. In denser
+  runs the scan compares x with a threshold just left of each column's
+  right edge. Points at or past it get the exact test. Since the mapping
   never decreases, the result equals mapping every point. Long-format
   series scan through their rows with a loop of their own
   (`lod/m4-rows.ts`, loaded with the grouping); log scales and other row

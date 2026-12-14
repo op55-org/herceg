@@ -41,7 +41,7 @@ the exception that switches on geometry kinds (see
 | Renderer | Output | Notes |
 | --- | --- | --- |
 | `renderSvg` | A standalone SVG document | Server, export, tests. |
-| `SvgLayer` | Retained SVG DOM | Keeps each geometry's nodes by key. Drawings that describe themselves as elements (lines, areas, bars, opaque points, rasters) update attribute by attribute, several times cheaper than reparsing; others (translucent points, rules, text) are a group rewritten when its markup hash changes. Axes and grid are rebuilt only when their markup changes. Bars and points are one `path` per series. |
+| `SvgLayer` | Retained SVG DOM | Keeps each geometry's nodes by key. Drawings that describe themselves as elements (lines, areas, bars, opaque points, rasters) update attribute by attribute, several times cheaper than reparsing; others (translucent points, rules, text) are a group rewritten when its markup hash changes. The grid and guides stay in place while their markup is unchanged. When a moving axis changes only text x positions and tick paths, the layer can update those attributes in place too. Bars and points are one `path` per series. |
 | `paintCanvas` | Canvas 2D at the device pixel ratio | Point drawings hand clouds, and 3D faces their batches, to the WebGL painter when loaded. |
 | `renderPdf` | A PDF page or document | See [PDF](export.md#pdf). |
 

@@ -150,6 +150,7 @@ export class SvgLayer {
   /** Hashes of the markup the under and guides groups hold. */
   #underHash: number;
   #guidesHash: number;
+  #fixedGuides: number | undefined;
   /** Axes, title, and color legend. */
   readonly #guides: SVGGElement;
   readonly #panels: Map<string, PanelNodes>;
@@ -265,7 +266,24 @@ export class SvgLayer {
     const markup = guidesMarkup(scene, this.#id, { legend: false, unkerned: options.unkerned });
     const guidesHash = hash(markup);
     if (guidesHash !== this.#guidesHash) {
-      this.#guides.innerHTML = markup;
+      // A moving time axis often changes only label positions and tick
+      // paths. Keep the text nodes (and their layout) while everything
+      // else in the markup matches. Only text and segment paths have
+      // these leading attributes; other paths force a full replacement.
+      const positions: string[] = [];
+      const fixed = hash(
+        markup.replace(/<(text x|path d)="([^"&]*)"/g, (_, key, value) => {
+          positions.push(value);
+          return `<${key}=""`;
+        }),
+      );
+      const nodes = fixed === this.#fixedGuides && this.#guides.querySelectorAll("text,path");
+      if (nodes && nodes.length === positions.length)
+        nodes.forEach((node, i) => {
+          set(node, node.localName === "text" ? "x" : "d", positions[i]!);
+        });
+      else this.#guides.innerHTML = markup;
+      this.#fixedGuides = fixed;
       this.#guidesHash = guidesHash;
     }
   }

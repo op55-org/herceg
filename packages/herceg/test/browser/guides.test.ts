@@ -86,6 +86,60 @@ describe("charts with planned guides", () => {
   });
 });
 
+describe("streaming axes", () => {
+  for (const renderer of ["canvas", "svg"] as const)
+    it(`moves ticks in place and keeps the ${renderer} chart's axes like a fresh export`, async () => {
+      const t = Array.from({ length: 100 }, (_, i) => i + 1);
+      const rows = table(
+        { t, a: t.map((i) => i % 5), b: t.map((i) => 100 + (i % 10)) },
+        { maxRows: t.length },
+      );
+      const chart = createChart(host, {
+        renderer,
+        animation: false,
+        marks: [line(rows, { x: "t", y: ["a", "b"] })],
+        x: { ticks: { values: [20, 40, 60, 80, 100] } },
+      });
+      await chart.loading;
+      const axes = "g[font-variant]";
+      const drawn = () => chart.root.querySelector(axes)!;
+      let next = 101;
+      const advance = async () => {
+        rows.append({ t: [next++], a: [3], b: [104] });
+        await chart.loading;
+        await new Promise(requestAnimationFrame);
+        const fresh = new DOMParser().parseFromString(chart.toSVG(), "image/svg+xml");
+        expect(drawn().isEqualNode(fresh.querySelector(axes))).toBe(true);
+      };
+      const label = drawn().querySelector("text")!;
+      const ticks = drawn().querySelector("path")!;
+      const x = label.getAttribute("x");
+      const path = ticks.getAttribute("d");
+      await advance();
+      expect(drawn().querySelector("text")).toBe(label);
+      expect(drawn().querySelector("path")).toBe(ticks);
+      expect(label.getAttribute("x")).not.toBe(x);
+      expect(ticks.getAttribute("d")).not.toBe(path);
+      chart.update({ width: 480, height: 260 });
+      await advance();
+      chart.update({ theme: "dark" });
+      await advance();
+      chart.update({ theme: { style: { tickLabel: { color: "#c00" } } } });
+      await advance();
+      chart.setViewport({ x: [25, 75] });
+      await advance();
+      chart.setVisibility(chart.getLegend()[1]!.key, false);
+      await advance();
+      chart.update({
+        x: { ticks: { values: [35, 55] }, format: { number: ".0f", suffix: "\nunits" } },
+      });
+      await advance();
+      chart.setViewport({ x: [26, 76] });
+      await advance();
+      chart.destroy();
+    });
+});
+
 describe("legends with settings in the browser", () => {
   const values = table({ t: [0, 1, 2], a: [1, 2, 3], b: [3, 2, 1] });
   const buttons = () => [...host.querySelectorAll<HTMLButtonElement>("button")];

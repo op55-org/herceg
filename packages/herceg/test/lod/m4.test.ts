@@ -61,6 +61,37 @@ describe("m4", () => {
     }
   });
 
+  it("keeps the same positions as point-by-point reduction across sparse and crowded columns", () => {
+    // Singletons, pairs and longer groups trade places as the window moves.
+    const x = Float64Array.from({ length: 257 }, (_, i) => Math.floor(i / 2) + (i % 2) * 0.25);
+    const y = x.map((_, i) => (i % 17 === 0 ? Number.NaN : (i * 7) % 11));
+    const rows = Uint32Array.from(x, (_, i) => i);
+    for (const ratio of [1, 1.25, 2]) {
+      for (let start = 0; start < 12; start++) {
+        const mapping = { ...identity, origin: x[start]!, factor: 0.58, offset: 3.5 };
+        const kept = (subset?: Uint32Array) => {
+          const out: (number | null)[] = [];
+          m4(
+            x,
+            y,
+            start,
+            start + 240,
+            mapping,
+            identity,
+            ratio,
+            {
+              push: (_, __, position) => out.push(position),
+              break: () => out.push(null),
+            },
+            subset,
+          );
+          return out;
+        };
+        expect(kept()).toEqual(kept(rows));
+      }
+    }
+  });
+
   it("matches point-by-point reduction at extreme magnitudes", () => {
     const compare = (xs: number[], ys: number[], xMap: Mapping, ratio: number) => {
       const x = Float64Array.from(xs);

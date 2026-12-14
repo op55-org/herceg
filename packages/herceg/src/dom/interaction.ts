@@ -479,6 +479,11 @@ function stroked(element: SVGElement, { stroke, strokeWidth, opacity, dash }: St
   else element.removeAttribute("stroke-dasharray");
 }
 
+/** Idle charts draw again as data arrives, with their cursor already hidden. */
+function hide(element: SVGElement): void {
+  if (element.getAttribute("visibility") !== "hidden") element.setAttribute("visibility", "hidden");
+}
+
 export class Interaction {
   readonly #host: InteractionHost;
   readonly #kit: InteractionKit;
@@ -2397,12 +2402,12 @@ export class Interaction {
     // panels' readings take the next boxes.
     let tipped = +(!!own && !this.#pin && !tips.has(active!));
     if (tipped) this.#tooltip.hide();
-    this.#outline.setAttribute("visibility", "hidden");
-    this.#ring.setAttribute("visibility", "hidden");
+    hide(this.#outline);
+    hide(this.#ring);
     const bounds = { width: scene.width, height: scene.height, avoid: scene.reserved };
     for (const [i, line] of lines.entries()) {
       const inspection = drawn[i];
-      if (!inspection || inspection.axis === "item") line.setAttribute("visibility", "hidden");
+      if (!inspection || inspection.axis === "item") hide(line);
       if (!inspection) continue;
       const keyed = !this.#pointer && (inspection === active || inspection === cue);
       // What the pointer draws in a panel stays off the insets over it.
