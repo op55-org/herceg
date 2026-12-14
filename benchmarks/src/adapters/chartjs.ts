@@ -14,7 +14,6 @@ import {
   TimeScale,
   Tooltip,
 } from "chart.js";
-import "chartjs-adapter-date-fns";
 import {
   type BubbleData,
   bubbleColor,
@@ -23,24 +22,32 @@ import {
   type PointData,
   type SeriesData,
 } from "../datasets.ts";
-import type { Adapter, ChartHandle, ChartOptions, Drawn } from "../page/adapter.ts";
+import type { Adapter, ChartHandle, ChartKind, ChartOptions, Drawn } from "../page/adapter.ts";
 import { clientPoint, color } from "../page/adapter.ts";
 
-Chart.register(
-  LineController,
-  BarController,
-  BubbleController,
-  ScatterController,
-  LineElement,
-  BarElement,
-  PointElement,
-  LinearScale,
-  CategoryScale,
-  TimeScale,
-  Tooltip,
-  Filler,
-  Decimation,
-);
+// The entry imports the date adapter only for pages with a time scale.
+if (import.meta.loadChart === "line")
+  Chart.register(LineController, LineElement, PointElement, LinearScale, TimeScale, Tooltip);
+else if (import.meta.loadChart === "bar")
+  Chart.register(BarController, BarElement, LinearScale, CategoryScale, Tooltip);
+else if (import.meta.loadChart === "scatter")
+  Chart.register(ScatterController, PointElement, LinearScale, Tooltip);
+else
+  Chart.register(
+    LineController,
+    BarController,
+    BubbleController,
+    ScatterController,
+    LineElement,
+    BarElement,
+    PointElement,
+    LinearScale,
+    CategoryScale,
+    TimeScale,
+    Tooltip,
+    Filler,
+    Decimation,
+  );
 
 type XY = { x: number; y: number };
 
@@ -285,77 +292,83 @@ function bubblePoints(data: BubbleData): {
   return { points, colors };
 }
 
+export const lineChart = /* @__PURE__ */ lineKind(false);
+
+export const barChart: ChartKind<CategoryData> = {
+  prepare: prepareBar,
+  create(container, data, options) {
+    const chart = new Chart(canvasIn(container, options), {
+      type: "bar",
+      data: {
+        labels: data.categories,
+        datasets: prepareBar(data).map((values, s) => ({
+          label: data.series[s]!.name,
+          data: values,
+          backgroundColor: color(s),
+        })),
+      },
+      options: {
+        ...common(options),
+        interaction: { mode: "index", intersect: false },
+        plugins: { tooltip: { enabled: options.tooltip } },
+      },
+    });
+    return handle<CategoryData>(chart, (next) => {
+      prepareBar(next).forEach((values, s) => {
+        chart.data.datasets[s]!.data = values;
+      });
+      chart.update("none");
+    });
+  },
+};
+
+export const scatterChart: ChartKind<PointData> = {
+  prepare: scatterPoints,
+  create(container, data, options) {
+    // Scatter x values are unsorted, so `parsing: false` / `normalized`
+    // (which assume sorted data) must stay off.
+    const chart = new Chart(canvasIn(container, options), {
+      type: "scatter",
+      data: {
+        datasets: [
+          {
+            data: scatterPoints(data),
+            pointRadius: 1.5,
+            backgroundColor: color(0),
+            borderWidth: 0,
+          },
+        ],
+      },
+      options: {
+        ...common(options),
+        interaction: { mode: "nearest", intersect: false },
+        plugins: { tooltip: { enabled: options.tooltip } },
+      },
+    });
+    return {
+      ...handle<PointData>(chart, (next) => {
+        chart.data.datasets[0]!.data = scatterPoints(next);
+        chart.update("none");
+      }),
+      setViewport(x0, x1) {
+        const x = chart.options.scales!.x!;
+        x.min = x0;
+        x.max = x1;
+        chart.update("none");
+      },
+    };
+  },
+};
+
 export const adapter: Adapter = {
   id: "chartjs",
   verification:
     "after each of the chart's draws (its draw method, wrapped): size, chart area, scales, series 0's items, and the tooltip's text and series 0's point as drawn on the canvas",
   renderer: { normal: "canvas", large: "canvas (parsing: false, min-max decimation)" },
-  line: lineKind(false),
-  area: lineKind(true),
-  bar: {
-    prepare: prepareBar,
-    create(container, data, options) {
-      const chart = new Chart(canvasIn(container, options), {
-        type: "bar",
-        data: {
-          labels: data.categories,
-          datasets: prepareBar(data).map((values, s) => ({
-            label: data.series[s]!.name,
-            data: values,
-            backgroundColor: color(s),
-          })),
-        },
-        options: {
-          ...common(options),
-          interaction: { mode: "index", intersect: false },
-          plugins: { tooltip: { enabled: options.tooltip } },
-        },
-      });
-      return handle<CategoryData>(chart, (next) => {
-        prepareBar(next).forEach((values, s) => {
-          chart.data.datasets[s]!.data = values;
-        });
-        chart.update("none");
-      });
-    },
-  },
-  scatter: {
-    prepare: scatterPoints,
-    create(container, data, options) {
-      // Scatter x values are unsorted, so `parsing: false` / `normalized`
-      // (which assume sorted data) must stay off.
-      const chart = new Chart(canvasIn(container, options), {
-        type: "scatter",
-        data: {
-          datasets: [
-            {
-              data: scatterPoints(data),
-              pointRadius: 1.5,
-              backgroundColor: color(0),
-              borderWidth: 0,
-            },
-          ],
-        },
-        options: {
-          ...common(options),
-          interaction: { mode: "nearest", intersect: false },
-          plugins: { tooltip: { enabled: options.tooltip } },
-        },
-      });
-      return {
-        ...handle<PointData>(chart, (next) => {
-          chart.data.datasets[0]!.data = scatterPoints(next);
-          chart.update("none");
-        }),
-        setViewport(x0, x1) {
-          const x = chart.options.scales!.x!;
-          x.min = x0;
-          x.max = x1;
-          chart.update("none");
-        },
-      };
-    },
-  },
+  line: lineChart,
+  area: /* @__PURE__ */ lineKind(true),
+  bar: barChart,
+  scatter: scatterChart,
   bubble: {
     prepare: bubblePoints,
     create(container, data, options) {

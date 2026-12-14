@@ -63,7 +63,11 @@ export default defineConfig({
         extends: true,
         test: {
           name: "driver",
-          include: ["src/runner/input.test.ts", "src/runner/frames.test.ts"],
+          include: [
+            "src/runner/input.test.ts",
+            "src/runner/frames.test.ts",
+            "src/runner/load.test.ts",
+          ],
           environment: "node",
           testTimeout: 60_000,
         },

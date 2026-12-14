@@ -10,7 +10,7 @@ import { appendTo, columnsOf, observe, pixelOf, seriesIn, seriesTable } from "./
 // resizing go through React props (rendered synchronously with flushSync, as
 // a resize handler would); data replacement and streaming change the table
 // directly, which is the adapter's documented path for live data.
-function lineKind(fill: boolean): ChartKind<SeriesData> {
+function lineKind(Mark: typeof Line | typeof Area): ChartKind<SeriesData> {
   return {
     prepare: seriesTable,
     create(container: HTMLElement, data: SeriesData, options: ChartOptions) {
@@ -18,7 +18,6 @@ function lineKind(fill: boolean): ChartKind<SeriesData> {
       const fields = data.names;
       const ref: { current: HercegChart | null } = { current: null };
       const root = createRoot(container);
-      const Mark = fill ? Area : Line;
       const render = (width: number, height: number) =>
         flushSync(() =>
           root.render(
@@ -45,10 +44,12 @@ function lineKind(fill: boolean): ChartKind<SeriesData> {
   };
 }
 
+export const lineChart = /* @__PURE__ */ lineKind(Line);
+
 export const adapter: Adapter = {
   id: "herceg-react",
   verification: "as herceg's, on the chart <Chart> made",
   renderer: { normal: "auto, through <Chart>", large: "auto, through <Chart>" },
-  line: lineKind(false),
-  area: lineKind(true),
+  line: lineChart,
+  area: /* @__PURE__ */ lineKind(Area),
 };

@@ -12,7 +12,14 @@ import {
   type SeriesData,
   type SurfaceData,
 } from "../datasets.ts";
-import type { Adapter, ChartHandle, ChartOptions, Drawn, SeriesShown } from "../page/adapter.ts";
+import type {
+  Adapter,
+  ChartHandle,
+  ChartKind,
+  ChartOptions,
+  Drawn,
+  SeriesShown,
+} from "../page/adapter.ts";
 import { clientPoint, color, FALL, RISE, readoutText } from "../page/adapter.ts";
 
 type Root = Plotly.PlotlyHTMLElement;
@@ -420,61 +427,69 @@ function camera3d(root: Root, after: (call: () => Promise<unknown>) => Promise<v
     );
 }
 
+export const lineChart = /* @__PURE__ */ lineKind(false);
+
+export const barChart: ChartKind<CategoryData> = {
+  prepare: barTraces,
+  async create(container, data, options) {
+    const plotLayout = layout(options, { barmode: "group" });
+    const root = await mount(container, barTraces(data), plotLayout, options);
+    return handle<CategoryData>(
+      root,
+      (next) => Plotly.react(root, barTraces(next), plotLayout, config(options)),
+      plotLayout,
+      SERIES.values,
+    );
+  },
+};
+
+export const scatterChart: ChartKind<PointData> = {
+  prepare: scatterTraces,
+  async create(container, data, options) {
+    const plotLayout = layout(options, { hovermode: options.tooltip ? "closest" : false });
+    const root = await mount(container, scatterTraces(data, options), plotLayout, options);
+    const base = handle<PointData>(
+      root,
+      (next) => Plotly.react(root, scatterTraces(next, options), plotLayout, config(options)),
+      plotLayout,
+      SERIES.xy,
+    );
+    return {
+      ...base,
+      async setViewport(x0, x1) {
+        await base.after(() => Plotly.relayout(root, { "xaxis.range": [x0, x1] }));
+      },
+    };
+  },
+};
+
+export const heatmapChart: ChartKind<GridData> = {
+  prepare: heatmapTraces,
+  async create(container, data, options) {
+    const plotLayout = layout(options, { hovermode: options.tooltip ? "closest" : false });
+    const root = await mount(container, heatmapTraces(data), plotLayout, options);
+    return handle<GridData>(
+      root,
+      (next) => Plotly.react(root, heatmapTraces(next), plotLayout, config(options)),
+      plotLayout,
+      SERIES.grid,
+    );
+  },
+};
+
 export const adapter: Adapter = {
   id: "plotly",
   verification:
     "after each Plotly call's promise resolves (Plotly has drawn) and at plotly_afterplot: the layout's size, plot area, axis ranges, series 0's trace, the 3D camera; the hover layer's SVG text before paint, with the point from plotly_hover",
   renderer: { normal: "svg", large: "webgl (scattergl)" },
-  line: lineKind(false),
+  line: lineChart,
   area: {
     prepare: (data, options) => lineTraces(data, options, true),
     create: (container, data, options) => lineKind(true).create(container, data, options),
   },
-  bar: {
-    prepare: barTraces,
-    async create(container, data, options) {
-      const plotLayout = layout(options, { barmode: "group" });
-      const root = await mount(container, barTraces(data), plotLayout, options);
-      return handle<CategoryData>(
-        root,
-        (next) => Plotly.react(root, barTraces(next), plotLayout, config(options)),
-        plotLayout,
-        SERIES.values,
-      );
-    },
-  },
-  scatter: {
-    prepare: scatterTraces,
-    async create(container, data, options) {
-      const plotLayout = layout(options, { hovermode: options.tooltip ? "closest" : false });
-      const root = await mount(container, scatterTraces(data, options), plotLayout, options);
-      const base = handle<PointData>(
-        root,
-        (next) => Plotly.react(root, scatterTraces(next, options), plotLayout, config(options)),
-        plotLayout,
-        SERIES.xy,
-      );
-      return {
-        ...base,
-        async setViewport(x0, x1) {
-          await base.after(() => Plotly.relayout(root, { "xaxis.range": [x0, x1] }));
-        },
-      };
-    },
-  },
-  heatmap: {
-    prepare: heatmapTraces,
-    async create(container, data, options) {
-      const plotLayout = layout(options, { hovermode: options.tooltip ? "closest" : false });
-      const root = await mount(container, heatmapTraces(data), plotLayout, options);
-      return handle<GridData>(
-        root,
-        (next) => Plotly.react(root, heatmapTraces(next), plotLayout, config(options)),
-        plotLayout,
-        SERIES.grid,
-      );
-    },
-  },
+  bar: barChart,
+  scatter: scatterChart,
+  heatmap: heatmapChart,
   candlestick: {
     prepare: candleTraces,
     async create(container, data, options) {

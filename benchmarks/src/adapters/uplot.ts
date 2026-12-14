@@ -117,12 +117,14 @@ function lineKind(fill: boolean) {
   };
 }
 
+export const lineChart = /* @__PURE__ */ lineKind(false);
+
 export const adapter: Adapter = {
   id: "uplot",
   verification:
     "the draw hook (after each redraw): size, scales, series 0's data; the plot element's place and the live legend's text for series 0 before paint, with the cursor's index",
   renderer: { normal: "canvas", large: "canvas" },
-  line: lineKind(false),
-  area: lineKind(true),
+  line: lineChart,
+  area: /* @__PURE__ */ lineKind(true),
   // Grouped bars, scatter, and heatmaps need uPlot plugins or custom path builders.
 };

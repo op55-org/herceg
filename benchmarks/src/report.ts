@@ -7,6 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gridSection } from "./grid/report.ts";
 import { ROOT } from "./runner/build.ts";
+import { coversLoads, type Status } from "./runner/results.ts";
 
 interface Summary {
   n?: number;
@@ -17,12 +18,15 @@ interface Summary {
 interface Row {
   scenario: string;
   library: string;
+  status?: Status;
   supported: boolean;
   reason?: string;
   fullCostReason?: string;
   metrics: Record<string, { unit: string; summary: Summary }>;
 }
 interface BrowserResults {
+  complete: boolean;
+  method: { loadPage?: string };
   date: string;
   commit: { sha: string; dirty: boolean };
   environment: Record<string, unknown> & { viewport: { width: number; height: number } };
@@ -34,7 +38,7 @@ interface BrowserResults {
       runtime?: Record<string, string>;
     }
   >;
-  scenarios: Record<string, { description: string; large: boolean }>;
+  scenarios: Record<string, { description: string; large: boolean; load?: boolean }>;
   results: Row[];
 }
 interface SizeResults {
@@ -67,9 +71,9 @@ const kib = (bytes: number) => (bytes / 1024).toFixed(1);
  * result failed its check, or the library has no such chart.
  */
 const unmeasured = (row: Row | undefined) =>
-  row?.reason?.startsWith("error")
+  row?.status === "error" || row?.reason?.startsWith("error")
     ? "error"
-    : row?.reason?.startsWith("incorrect")
+    : row?.status === "incorrect" || row?.reason?.startsWith("incorrect")
       ? "incorrect"
       : "n/a";
 
@@ -136,6 +140,71 @@ function timingTable(scenarios: string[], metric: string, results = browser): st
     }),
   ]);
   return table(["Scenario (ms, median ± MAD)", ...libraries], rows);
+}
+
+/** The three page loads share one row. Split the cold visit at script evaluation and creation. */
+function startupTable(results: BrowserResults): string {
+  const rows: string[][] = [];
+  const times = [
+    "coldLoadToFrame",
+    "warmAssetLoadToFrame",
+    "latencyLoadToFrame",
+    "coldEvaluated",
+    "coldCreateToFrame",
+  ];
+  for (const [id, scenario] of Object.entries(results.scenarios)) {
+    if (!scenario.load) continue;
+    for (const library of Object.keys(results.libraries)) {
+      const row = find(id, library, results);
+      const missing = row && !row.supported ? unmeasured(row) : row?.fullCostReason ? "error" : "—";
+      const bytes = row?.metrics.coldTransferBytes?.summary;
+      rows.push([
+        `${id} · ${library}`,
+        ...times.map((key) => {
+          const time = row?.metrics[key]?.summary;
+          return time ? plusMinus(time) : missing;
+        }),
+        bytes ? kib(bytes.median) : missing,
+      ]);
+    }
+  }
+  return table(
+    [
+      "Scenario · library",
+      "Cold",
+      "Cached assets",
+      "Slow 4G",
+      "To evaluation (cold)",
+      "Create to frame (cold)",
+      "Cold KiB",
+    ],
+    rows,
+  );
+}
+
+/** A filtered rerun can refresh startup independently without replacing the rest of a suite. */
+function startupSection(suffix: string): string {
+  const runs = ["browser", "startup"]
+    .map((suite) => join(RESULTS, `${suite}${suffix}.json`))
+    .filter((path) => existsSync(path))
+    .map((path): BrowserResults => JSON.parse(readFileSync(path, "utf8")));
+  const results = runs
+    .filter((run) => coversLoads(run, runs[0]!))
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  if (!results) return "";
+  const { environment: env, commit, date } = results;
+  const label = `### ${env.browser} (${date.slice(0, 10)}, ${commit.sha}${commit.dirty ? ", dirty" : ""})`;
+  const method = results.method.loadPage
+    ? "One chart kind per page, gzip. KiB counts response bodies, including dynamic imports completed by the frame."
+    : "Earlier harness, with every chart kind bundled together and no compression. KiB uses the browser's transfer estimates.";
+  const measured = results.results.some((row) => row.metrics.coldLoadToFrame);
+  return [
+    label,
+    method,
+    measured
+      ? startupTable(results)
+      : "No verified page loads. See the load failures in the raw results.",
+  ].join("\n\n");
 }
 
 /** Turning a 3D chart every frame with vsync on: frame intervals and frames that missed the refresh. */
@@ -413,6 +482,7 @@ const ids = Object.keys(browser.scenarios);
 const sections: Record<string, string> = {
   environment: environment(),
   size: sizeTable(),
+  startup: ["", "-firefox", "-webkit"].map(startupSection).filter(Boolean).join("\n\n"),
   init: timingTable(
     ids.filter((id) => id.endsWith("-init")),
     "timeToFrame",

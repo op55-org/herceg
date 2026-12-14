@@ -24,7 +24,7 @@ bench:report`.
 - [Summary](#summary)
 - [Environment](#environment)
 - [Bundle size](#bundle-size)
-- [Initial render](#initial-render), [Full data replacement](#full-data-replacement), [Streaming](#streaming)
+- [Page startup](#page-startup), [Initial render](#initial-render), [Full data replacement](#full-data-replacement), [Streaming](#streaming)
 - [Interaction](#interaction), [Linked selections](#linked-selections), [Dashboard](#dashboard), [Memory](#memory)
 - [3D charts](#3d-charts), [Networks](#networks), [Grids](#grids)
 - [React integration](#react-integration), [Statistical charts](#statistical-charts)
@@ -42,7 +42,7 @@ violin, and layout-mark performance has not been compared.
 
 | Area | Herceg | ECharts | TanStack Charts | Chart.js | Plotly |
 | --- | --- | --- | --- | --- | --- |
-| Initial render | Measured. 0.89 ms for 4 × 200 line points (uPlot 0.41), 2.4 ms for 10 × 5,000 (uPlot 2.1), 4.2 ms for 1M (uPlot 5.6), 27 ms for 10M (uPlot 42). Scatter 2.1 ms at 10k points, 14 ms at 1M with WebGL; heatmaps 1.5 ms at 100 × 100, 11 ms at 500 × 500. | Measured. Canvas; fast for small charts, ~130 ms for a 1M-point line with `minmax` sampling. Scatter and heatmap series render progressively: a 500x500 heatmap shows its first frame after ~63 ms and completes after ~9 s. | Measured. Fast small SVG charts; cost grows with rows because every row becomes a scene node (~0.76 s for 1M points on Canvas); its Canvas host draws nothing, axes included, for 200,000 or more scatter points and 500 × 500 heatmap cells, and reports no error, so the suite's screenshot check records those incorrect. | Measured. Fast for small and medium charts; min-max decimation makes 1M points cheap once the `{x, y}` objects exist. | Measured. Slowest small charts; SVG scatter is expensive at 10k points, WebGL traces handle large data. |
+| Initial render | Measured after warmup. A [fresh page](#page-startup) also pays for download, script evaluation and first use. 0.89 ms for 4 × 200 line points (uPlot 0.41), 2.4 ms for 10 × 5,000 (uPlot 2.1), 4.2 ms for 1M (uPlot 5.6), 27 ms for 10M (uPlot 42). Scatter 2.1 ms at 10k points, 14 ms at 1M with WebGL; heatmaps 1.5 ms at 100 × 100, 11 ms at 500 × 500. | Measured. Canvas; fast for small charts, ~130 ms for a 1M-point line with `minmax` sampling. Scatter and heatmap series render progressively: a 500x500 heatmap shows its first frame after ~63 ms and completes after ~9 s. | Measured. Fast small SVG charts; cost grows with rows because every row becomes a scene node (~0.76 s for 1M points on Canvas); its Canvas host draws nothing, axes included, for 200,000 or more scatter points and 500 × 500 heatmap cells, and reports no error, so the suite's screenshot check records those incorrect. | Measured. Fast for small and medium charts; min-max decimation makes 1M points cheap once the `{x, y}` objects exist. | Measured. Slowest small charts; SVG scatter is expensive at 10k points, WebGL traces handle large data. |
 | Incremental update | Measured. Tables append, drop, replace ranges, and reset in place; the chart redraws once on the next frame. Replacing 10 × 5,000 line points takes 1.1 ms (uPlot 1.0), 1M points 3.3 ms (uPlot 4.8), 10k scatter points 1.6 ms, 100 × 100 heatmap cells 0.7 ms. | Measured. `setOption` re-processes the series; no rolling-window append. | Measured. Updates rebuild the definition and scene. | Measured. Mutate arrays and `update('none')`; cheap. | Measured. `extendTraces` with `maxPoints` gives a documented rolling window, but each tick costs ~18–28 ms here (~260 ms in a million-point window). |
 | Streaming | Measured. 1.1 ms a tick for 15 series × 3,000 points (uPlot 0.8); 1.3 ms per 10,000-point tick into a million-point window (uPlot 5.3), as min/max indexes follow the rows. Keeps the display's rate in every paced scenario. Rolling windows through `maxRows`; ordered tables merge late rows into place (about 4 ms a tick in Node for ten series at 10 Hz in a 180,000-row window, one row in 150 late, lines and a stack redrawn with their gaps). | Measured. ~10 ms per tick for 15 series x 3,000 points; nearly keeps up with 100 Hz ingestion for one chart (~96 updates a second) but drops frames for a 10-chart dashboard at 10 Hz. | Measured. ~30 ms per tick; at 60–100 Hz ingestion only ~32–33 updates per second get through. | Measured. ~3.0 ms per tick; keeps up in every paced scenario. | Measured. ~18 ms per tick; ~54 updates per second at 100 Hz, ~6 Hz for the 10-chart dashboard. |
 | Memory | Measured (Chrome). Retained heap 0.32 MB for 1M points (uPlot 0.18) and 6.2 MB for the ten-chart dashboard (uPlot 3.3, whose paths live outside the heap). Counted in full, the renderer grows 7.2, 21, and 35 MB for 1M points, the dashboard, and 100 small charts (uPlot 6.0, 31, 39). | Measured (Chrome). ~240 MB retained heap for 1M points (internal storage plus per-point structures); the renderer grows ~255 MB on a first mount. Dashboard ~115 MB heap, renderer ~135 MB. | Measured (Chrome). ~600 MB retained heap for 1M points (row objects, Dates, scene nodes); the renderer grows ~660 MB on a first mount. Dashboard ~275 MB heap, renderer ~320 MB. | Measured (Chrome). ~49 MB retained heap for 1M points (one `{x, y}` object per point); the renderer grows ~61 MB on a first mount. Dashboard ~58 MB heap, renderer ~82 MB; 100 small charts ~72 MB of GPU canvas memory. | Measured (Chrome). ~110 MB retained heap for 1M points with WebGL; a first mount grows the renderer ~130 MB, with ~137 MB of GPU memory. A 1001 × 1001 surface keeps ~1.4 MB on repeated mounts but 343 MB of heap on the first. |
@@ -236,9 +236,108 @@ framework's runtime out, as an application already ships it.
 | uplot | 1.6.32 | 50.9 | 22.5 | 20.4 | 0.7 | - | - |
 <!-- /results:size -->
 
+## Page startup
+
+How long does a visitor wait for a chart? The first three columns measure
+navigation to the first verified frame, with an empty cache, with scripts
+and styles cached, and with an empty cache on simulated Slow 4G. Times are
+in ms, median ± median absolute deviation. The cold breakdown gives time
+from navigation through script evaluation (including download and
+compilation), then chart creation through the frame. Making the data and
+container falls between them. The medians need not add up.
+
+On the small line chart Herceg transfers less than Plotly and more than
+uPlot, TanStack Charts and Chart.js. That matters most on Slow 4G. Local
+visits also pay for the first layout and draw, even with cached assets.
+A frame can precede interaction readiness. See the [first hover measurements](../benchmarks/README.md#first-hover)
+for input while code loads and the [page load method](../benchmarks/README.md#page-loads)
+for cache checks and what each bundle includes.
+
+<!-- results:startup -->
+### Chrome 158.0.8127.108 (2026-12-12, 3616e131)
+
+Earlier harness, with every chart kind bundled together and no compression. KiB uses the browser's transfer estimates.
+
+| Scenario · library | Cold | Cached assets | Slow 4G | To evaluation (cold) | Create to frame (cold) | Cold KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| line-small-init · herceg | 54.8 ± 1.21 | 83.6 ± 11.2 | 6618 ± 2.27 | 34.1 ± 0.18 | 20.0 ± 0.99 | 1223.3 |
+| line-small-init · echarts | 60.3 ± 0.50 | 71.1 ± 5.47 | 3673 ± 3.13 | 27.1 ± 0.83 | 32.6 ± 0.40 | 647.8 |
+| line-small-init · chartjs | 36.3 ± 1.10 | 47.1 ± 1.39 | 1659 ± 0.86 | 17.9 ± 0.26 | 18.0 ± 1.44 | 259.6 |
+| line-small-init · plotly | 420 ± 12.8 | 440 ± 20.9 | 25046 ± 14.7 | 400 ± 11.5 | 18.4 ± 0.33 | 4743.9 |
+| line-small-init · tanstack | 26.1 ± 1.39 | 37.0 ± 2.38 | 1439 ± 1.30 | 16.2 ± 0.57 | 9.28 ± 0.46 | 218.2 |
+| line-small-init · uplot | 27.1 ± 0.10 | 41.4 ± 3.59 | 774 ± 0.34 | 19.5 ± 0.71 | 7.03 ± 0.44 | 88.4 |
+| line-medium-init · herceg | 63.7 ± 0.59 | 75.2 ± 9.83 | 6618 ± 1.95 | 33.9 ± 1.48 | 26.2 ± 0.86 | 1223.3 |
+| line-medium-init · echarts | 75.3 ± 1.81 | 94.0 ± 3.60 | 3685 ± 1.31 | 26.1 ± 0.08 | 45.4 ± 0.96 | 647.8 |
+| line-medium-init · chartjs | 47.4 ± 1.39 | 61.5 ± 10.1 | 1671 ± 0.80 | 16.6 ± 1.22 | 27.0 ± 1.76 | 259.6 |
+| line-medium-init · plotly | 447 ± 2.77 | 421 ± 3.35 | 25034 ± 2.89 | 403 ± 2.17 | 41.7 ± 0.94 | 4743.9 |
+| line-medium-init · tanstack | 75.2 ± 4.39 | 95.3 ± 4.91 | 1484 ± 0.95 | 15.4 ± 0.19 | 56.3 ± 3.41 | 218.2 |
+| line-medium-init · uplot | 33.0 ± 0.93 | 48.7 ± 4.59 | 779 ± 0.54 | 19.6 ± 0.20 | 11.1 ± 0.40 | 88.4 |
+| bar-small-init · herceg | 57.9 ± 0.78 | 65.4 ± 13.6 | 6621 ± 5.19 | 35.6 ± 0.28 | 21.6 ± 2.24 | 1223.3 |
+| bar-small-init · echarts | 45.2 ± 2.06 | 65.4 ± 2.96 | 3695 ± 2.93 | 26.6 ± 0.78 | 18.4 ± 0.63 | 647.8 |
+| bar-small-init · chartjs | 33.8 ± 1.76 | 41.1 ± 1.58 | 1658 ± 0.43 | 17.5 ± 0.82 | 15.9 ± 0.16 | 259.6 |
+| bar-small-init · plotly | 431 ± 16.5 | 414 ± 7.94 | 25031 ± 3.66 | 414 ± 18.2 | 18.0 ± 0.37 | 4743.9 |
+| bar-small-init · tanstack | 23.2 ± 0.61 | 28.3 ± 6.72 | 1436 ± 1.02 | 15.9 ± 0.50 | 7.09 ± 0.14 | 218.2 |
+| bar-small-init · uplot | n/a | n/a | n/a | n/a | n/a | n/a |
+| scatter-medium-init · herceg | 59.6 ± 0.43 | 71.1 ± 9.41 | 6623 ± 3.53 | 35.0 ± 0.98 | 21.7 ± 0.26 | 1223.3 |
+| scatter-medium-init · echarts | 135 ± 9.08 | 156 ± 5.43 | 3734 ± 2.22 | 26.7 ± 0.53 | 106 ± 8.78 | 647.8 |
+| scatter-medium-init · chartjs | 36.7 ± 1.42 | 43.3 ± 2.56 | 1663 ± 1.70 | 16.7 ± 0.30 | 19.3 ± 0.80 | 259.6 |
+| scatter-medium-init · plotly | 499 ± 0.42 | 465 ± 0.38 | 25077 ± 3.90 | 401 ± 0.95 | 96.6 ± 0.64 | 4743.9 |
+| scatter-medium-init · tanstack | 68.9 ± 3.88 | 78.0 ± 9.32 | 1477 ± 1.66 | 15.8 ± 1.01 | 51.5 ± 2.00 | 218.2 |
+| scatter-medium-init · uplot | n/a | n/a | n/a | n/a | n/a | n/a |
+| heatmap-medium-init · herceg | 57.8 ± 1.47 | 83.2 ± 3.48 | 6622 ± 2.19 | 34.4 ± 0.93 | 22.6 ± 0.60 | 1223.3 |
+| heatmap-medium-init · echarts | 90.4 ± 1.89 | 111 ± 12.3 | 3695 ± 0.86 | 25.6 ± 0.53 | 65.9 ± 2.90 | 647.8 |
+| heatmap-medium-init · chartjs | n/a | n/a | n/a | n/a | n/a | n/a |
+| heatmap-medium-init · plotly | 419 ± 4.35 | 399 ± 5.70 | 25007 ± 3.85 | 396 ± 4.93 | 21.8 ± 0.66 | 4743.9 |
+| heatmap-medium-init · tanstack | 81.4 ± 2.50 | 94.7 ± 5.48 | 1492 ± 1.15 | 14.7 ± 0.49 | 65.3 ± 2.42 | 218.2 |
+| heatmap-medium-init · uplot | n/a | n/a | n/a | n/a | n/a | n/a |
+
+### Firefox 155.0 (2026-12-12, 3616e131)
+
+Earlier harness, with every chart kind bundled together and no compression. KiB uses the browser's transfer estimates.
+
+| Scenario · library | Cold | Cached assets | Slow 4G | To evaluation (cold) | Create to frame (cold) | Cold KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| line-small-init · herceg | 180 ± 4.02 | 181 ± 3.72 | 6698 ± 1.16 | 165 ± 0.36 | 10.3 ± 0.82 | 1223.3 |
+| line-small-init · echarts | 153 ± 1.72 | 151 ± 1.64 | 3727 ± 2.58 | 129 ± 1.92 | 23.6 ± 0.26 | 647.8 |
+| line-small-init · chartjs | 125 ± 0.60 | 123 ± 0.50 | 1718 ± 3.50 | 105 ± 0.60 | 18.3 ± 0.08 | 259.6 |
+| line-small-init · plotly | 276 ± 2.64 | 274 ± 3.70 | 24854 ± 3.28 | 261 ± 0.94 | 15.3 ± 0.44 | 4743.9 |
+| line-small-init · tanstack | 118 ± 2.70 | 118 ± 1.72 | 1501 ± 2.46 | 100 ± 1.80 | 16.0 ± 0.28 | 218.2 |
+| line-small-init · uplot | 108 ± 0.38 | 109 ± 0.68 | 834 ± 1.52 | 99.3 ± 0.60 | 7.84 ± 0.14 | 88.4 |
+| line-medium-init · herceg | 185 ± 3.44 | 186 ± 1.84 | 6702 ± 1.66 | 168 ± 2.26 | 13.1 ± 0.22 | 1223.3 |
+| line-medium-init · echarts | 171 ± 0.28 | 171 ± 3.38 | 3741 ± 7.30 | 126 ± 1.66 | 43.6 ± 0.98 | 647.8 |
+| line-medium-init · chartjs | 135 ± 1.22 | 135 ± 0.84 | 1724 ± 5.50 | 104 ± 0.28 | 28.0 ± 0.28 | 259.6 |
+| line-medium-init · plotly | 298 ± 2.70 | 301 ± 3.70 | 24883 ± 3.78 | 252 ± 1.90 | 43.3 ± 0.24 | 4743.9 |
+| line-medium-init · tanstack | 192 ± 1.22 | 200 ± 4.84 | 1558 ± 1.58 | 100 ± 1.86 | 89.6 ± 3.18 | 218.2 |
+| line-medium-init · uplot | 115 ± 0.86 | 115 ± 1.54 | 832 ± 2.22 | 97.8 ± 0.86 | 12.8 ± 0.44 | 88.4 |
+| bar-small-init · herceg | 179 ± 1.22 | 186 ± 4.74 | 6704 ± 6.64 | 169 ± 1.52 | 9.56 ± 0.24 | 1223.6 |
+| bar-small-init · echarts | 148 ± 0.72 | 147 ± 1.02 | 3721 ± 0.52 | 127 ± 0.92 | 20.7 ± 0.22 | 647.8 |
+| bar-small-init · chartjs | 120 ± 2.40 | 118 ± 1.54 | 1713 ± 5.04 | 106 ± 2.10 | 13.5 ± 0.22 | 259.6 |
+| bar-small-init · plotly | 270 ± 1.36 | 272 ± 4.08 | 24853 ± 4.22 | 256 ± 1.24 | 13.8 ± 0.14 | 4743.9 |
+| bar-small-init · tanstack | 114 ± 0.54 | 112 ± 3.68 | 1496 ± 0.52 | 99.9 ± 0.56 | 12.6 ± 0.38 | 218.2 |
+| bar-small-init · uplot | n/a | n/a | n/a | n/a | n/a | n/a |
+| scatter-medium-init · herceg | 177 ± 1.50 | 181 ± 1.70 | 6698 ± 0.66 | 164 ± 1.48 | 10.8 ± 0.10 | 1223.6 |
+| scatter-medium-init · echarts | 317 ± 6.04 | 328 ± 4.22 | 3845 ± 6.54 | 121 ± 2.92 | 196 ± 6.56 | 648.1 |
+| scatter-medium-init · chartjs | 127 ± 0.52 | 130 ± 0.70 | 1727 ± 10.8 | 103 ± 0.50 | 22.0 ± 0.12 | 259.6 |
+| scatter-medium-init · plotly | 391 ± 2.82 | 397 ± 3.66 | 24972 ± 1.86 | 253 ± 1.78 | 138 ± 1.02 | 4743.9 |
+| scatter-medium-init · tanstack | 189 ± 4.76 | 191 ± 2.12 | 1548 ± 3.80 | 101 ± 1.68 | 87.8 ± 3.38 | 218.2 |
+| scatter-medium-init · uplot | n/a | n/a | n/a | n/a | n/a | n/a |
+| heatmap-medium-init · herceg | 179 ± 1.84 | 186 ± 3.68 | 6698 ± 1.86 | 165 ± 1.70 | 12.6 ± 0.28 | 1223.6 |
+| heatmap-medium-init · echarts | 227 ± 2.16 | 234 ± 3.40 | 3778 ± 4.72 | 124 ± 0.82 | 105 ± 2.50 | 648.1 |
+| heatmap-medium-init · chartjs | n/a | n/a | n/a | n/a | n/a | n/a |
+| heatmap-medium-init · plotly | 269 ± 4.00 | 273 ± 0.70 | 24850 ± 3.50 | 255 ± 3.50 | 13.7 ± 0.20 | 4743.9 |
+| heatmap-medium-init · tanstack | 205 ± 3.92 | 205 ± 2.88 | 1560 ± 3.82 | 98.7 ± 7.38 | 104 ± 1.52 | 218.2 |
+| heatmap-medium-init · uplot | n/a | n/a | n/a | n/a | n/a | n/a |
+
+### WebKit 26.6 (2026-12-12, 3616e131)
+
+Earlier harness, with every chart kind bundled together and no compression. KiB uses the browser's transfer estimates.
+
+No verified page loads. See the load failures in the raw results.
+<!-- /results:startup -->
+
 ## Initial render
 
-Time from calling the library until rendering is complete and the next frame
+After page load and warmup, time from calling the library until rendering is complete and the next frame
 has been produced. Libraries that need a different input format convert the
 shared typed-array dataset inside the timed operation, as an application with
 columnar data would. Scenarios marked large use each library's documented
