@@ -166,6 +166,7 @@ the same chart in a page, a notebook, or Streamlit draws the tiles.
 | `attribution` | Required: `{ text, url? }`, the credit shown with the tiles. |
 | `tileSize` | 256 (default) or 512 pixels. |
 | `minZoom`, `maxZoom` | The tile levels the server has, 0 and 22 unless given (at most 30). |
+| `fitMaxZoom` | Closest opening fit to data or a box, a whole level between `minZoom` and `maxZoom` inclusive. |
 | `subdomains` | Names for `{s}`, such as `["a", "b", "c"]`; required with `{s}`. |
 | `referrerPolicy` | The referrer policy of tile requests (the browser's unless given). Some tile servers ask for one: [OpenStreetMap's tile policy](https://operations.osmfoundation.org/policies/tiles/), for instance, needs a referrer. |
 | `crossOrigin` | `"anonymous"` (default), `"use-credentials"`, or `null`: no CORS request, for tile servers that send no CORS headers (see below). |
@@ -191,6 +192,13 @@ Python takes the same settings in snake_case (`hg.Basemap(tiles=...,
 dark_tiles=..., cross_origin=...)`, or a mapping of them) and writes
 `crossOrigin: null` as `cross_origin=False`: `None` leaves an option out
 everywhere in Herceg's Python API, which here means `"anonymous"`.
+
+For a cluster of shops a few streets apart, set `fitMaxZoom: 12` in `basemap`
+(Python `fit_max_zoom=12`) to open no closer than level 12 around the
+fitted view's center in Web Mercator. At that level a world spans
+`tileSize × 2¹²` CSS pixels, independent of screen density. Wider fits
+and `fit: "world"` stay as they are. You can still zoom in. Leave the
+setting out for the full data or box fit.
 
 **Drawing.** Each frame, every map panel shows the tiles of the level
 its zoom and the screen's density call for (`{r}` tiles at a density of
@@ -257,8 +265,14 @@ dialog.addEventListener("close", () => chart.setCovered(false), { once: true });
 
 Tiles load as images under the page's policies.
 
-- `crossOrigin: "anonymous"` (the default) asks for CORS without
-  credentials, which the server must allow
+Both `null` and `"use-credentials"` can send cookies to another origin
+when cookie policy permits it, even `SameSite=Strict` cookies on another
+port of the same host and scheme. `"anonymous"` sends cookies only to
+the page's own origin, including for tile paths on that origin. If users
+provide tile addresses, keep `"anonymous"` and reject the page's own origin.
+
+- `crossOrigin: "anonymous"` (the default) asks other origins for CORS
+  without credentials, which the server must allow
   (`Access-Control-Allow-Origin`); a server sending no CORS headers then
   fails as above. `null` asks without CORS: such tiles draw, in SVG and on
   Canvas, but leave a Canvas chart's canvas unreadable to the page's

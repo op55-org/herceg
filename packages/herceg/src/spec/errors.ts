@@ -65,6 +65,9 @@ const phased = new WeakSet<ChartError>();
 
 /** A chart error as the engine throws and reports it: an `Error` with `ChartErrorInfo`. */
 export class ChartError extends Error implements ChartErrorInfo {
+  /** Whether this error prevents the requested chart or frame from drawing.
+   * False for a report from a chart that draws on, such as a missing tile layer. */
+  fatal = true;
   declare readonly code: ChartErrorCode;
   /** Where the chart met the error, unless it was made knowing (a layout's). */
   declare phase: ChartErrorPhase;

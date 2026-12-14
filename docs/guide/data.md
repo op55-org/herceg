@@ -272,6 +272,9 @@ The report has an entry per mark, in the order of `marks`, named by the
 mark's `id` or else its index, with an empty list for a mark that left
 nothing out. `revision` is the chart's revision drawn (0 from static
 options). Counts of different units or marks do not add up to anything.
+The report names [value axes](axes-and-legends.md#more-value-axes) left
+out for width in `omittedAxes` (Python `omitted_axes`), by their declared
+names or `"right"` and `"left"`.
 An export's and `omissions(options)`' report also lists what it drew none
 of besides: `omittedLayers: ["basemap"]` for a chart with a [street
 map](maps.md#street-maps), whose tiles no static export draws (Python
@@ -279,8 +282,8 @@ map](maps.md#street-maps), whose tiles no static export draws (Python
 
 **Before drawing**, `omissions(options)` from `herceg` returns the report
 of a chart's options without mounting or exporting the chart: what
-`renderToSVG(options, { report: true })` returns at any size the chart
-can be drawn at, with `revision` 0. It takes the options a chart mounts or
+`renderToSVG(options, { report: true })` returns at the same size,
+with `revision` 0. It takes the options a chart mounts or
 exports with, a loaded spec's too (`loadSpec(spec).config`), and the
 state static export draws (`visibility`, `viewport`, `drillRoot`,
 `rowSelection`). Use it to write notices beside a chart before its first
@@ -303,10 +306,10 @@ It costs an export's layout without writing the export: it builds the
 chart's scene once, or twice with state options (`visibility`,
 `viewport`, `drillRoot`) as an export does, with its text estimated,
 needing no page and no fonts, at the options' `width` and `height`, else
-640 by 320. No count depends on that size, but a chart whose subplots do
-not fit it is refused as its export would be; give the size it will be
-drawn at. `fonts`, a brush's `selection`, and `omissionCaption` change
-nothing counted and are ignored.
+640 by 320. Width can change `omittedAxes`. Counts stay the same.
+Give the size the chart will be drawn at. As with an export, the chart
+refuses a size its subplots cannot fit. A caption can affect which axes
+fit. The report ignores `fonts` and a brush's `selection`.
 
 **What counts.** A mark's rows after the choices that decide what is
 shown: filters, a row view's query, a line's or area's `where` and

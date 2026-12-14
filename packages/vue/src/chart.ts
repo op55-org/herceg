@@ -470,7 +470,7 @@ export const Chart = defineComponent({
     const thrown = shallowRef<ChartError | null>(null);
     const onError = (error: ChartError) => {
       emit("error", error);
-      if (props.errorMode === "throw") thrown.value = error;
+      if (error.fatal && props.errorMode === "throw") thrown.value = error;
     };
     /** What the tooltip is at, for `TooltipContent`. */
     const shown = shallowRef<Shown | null>(null);

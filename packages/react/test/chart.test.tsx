@@ -1,4 +1,5 @@
 import {
+  type ChartError,
   col,
   custom,
   facet,
@@ -621,6 +622,40 @@ describe("<Chart>", () => {
     await frame();
   });
 
+  for (const errorMode of ["inline", "throw"] as const)
+    it(`keeps the point when the credit cannot fit in ${errorMode} mode`, async () => {
+      const places = table({ lon: [2], lat: [49] });
+      const basemap = {
+        tiles: "/tiles/{z}/{x}/{y}.png",
+        attribution: { text: "Local map credit" },
+      };
+      const errors: ChartError[] = [];
+      const hear = (error: ChartError) => errors.push(error);
+      act(() =>
+        root.render(
+          <Chart
+            width={120}
+            height={30}
+            renderer="svg"
+            errorMode={errorMode}
+            basemap={basemap}
+            onError={hear}
+          >
+            <GeoPoint data={places} longitude="lon" latitude="lat" />
+          </Chart>,
+        ),
+      );
+      await expect.poll(() => errors.length).toBe(1);
+      await frame();
+      expect(errors[0]).toMatchObject({
+        code: "layout-failed",
+        path: "basemap.attribution",
+        fatal: false,
+      });
+      expect(host.querySelectorAll("circle")).toHaveLength(1);
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+    });
+
   contractTest(
     "basemap.react",
     async () => {
@@ -632,7 +667,11 @@ describe("<Chart>", () => {
       };
       const errors: string[] = [];
       const map = (base: typeof basemap | undefined) => (
-        <Chart {...(base && { basemap: base })} onError={(error) => errors.push(error.path!)}>
+        <Chart
+          errorMode="throw"
+          {...(base && { basemap: base })}
+          onError={(error) => errors.push(error.path!)}
+        >
           <GeoPoint data={places} longitude="lon" latitude="lat" />
         </Chart>
       );

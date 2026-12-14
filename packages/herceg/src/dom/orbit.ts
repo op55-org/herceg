@@ -135,7 +135,7 @@ export class Controls implements ChartControls {
       }
       toolbar.element.setAttribute("aria-label", name);
       toolbar.shown = toolbars(this.#host);
-      if (state !== "") toolbar.place(plot, scene.width, scene.height);
+      toolbar.place(state === "" ? undefined : plot, scene.width, scene.height);
       toolbar.style(scene.theme);
     }
   }

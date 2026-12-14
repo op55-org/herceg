@@ -134,7 +134,7 @@
   /** The chart's `onError`: stable, so options compare equal across updates. */
   const report = (error: ChartError) => {
     onerror?.(error);
-    if (untrack(() => options.errorMode) === "throw") thrown = error;
+    if (error.fatal && untrack(() => options.errorMode) === "throw") thrown = error;
   };
   /** What says why the last marks were refused, and of which error. */
   let refusal: { element: HTMLElement; message: string } | undefined;

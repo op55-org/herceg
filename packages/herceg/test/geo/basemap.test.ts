@@ -254,6 +254,17 @@ describe("a basemap's settings", () => {
     );
   });
 
+  it("keep the closest opening fit inside the service's levels, including the defaults", () => {
+    for (const fitMaxZoom of [null, 2.5, "2", -1, 23])
+      expect(problem(valid({ fitMaxZoom }))).toMatch(/^basemap\.fitMaxZoom:/);
+    for (const fitMaxZoom of [2, 4])
+      expect(problem(valid({ minZoom: 2, maxZoom: 4, fitMaxZoom }))).toBeUndefined();
+    for (const fitMaxZoom of [1, 5])
+      expect(problem(valid({ minZoom: 2, maxZoom: 4, fitMaxZoom }))).toBe(
+        `basemap.fitMaxZoom: ${fitMaxZoom} is outside the tile range; use a level from minZoom (2) to maxZoom (4)`,
+      );
+  });
+
   it("take referrer policies and CORS modes as HTML has them", () => {
     expect(problem(valid({ referrerPolicy: "never" }))).toBe(
       'basemap.referrerPolicy: expected a referrer policy, such as "strict-origin-when-cross-origin"; received "never"',

@@ -64,7 +64,7 @@ describe("automatic padding", () => {
     // A plot less than twice as wide as the room asked keeps the data's domain.
     const big = point(rows, { x: "t", y: "v", radius: 12 });
     expect(xScale(build({ marks: [big] }, 400).model)!.domain[0]).toBeLessThan(0);
-    expect(xScale(build({ marks: [big] }, 80).model)!.domain).toEqual([0, 10]);
+    expect(xScale(build({ marks: [big] }, 40).model)!.domain).toEqual([0, 10]);
   });
 });
 

@@ -618,8 +618,8 @@ class NamedYAxis:
     its labels and title in the series' color unless its ``style`` says
     otherwise; y's and y_right's take their series' label and color so
     too. Where the chart is too narrow for every axis, these give way, the
-    last listed first: their scales and series stay, and exports report
-    them (``OmissionReport.omitted_axes``).
+    last listed first, then the right and left axes. Their scales and
+    series stay, and exports report them (``OmissionReport.omitted_axes``).
     """
 
     name: str
@@ -872,9 +872,10 @@ class Basemap:
     themes instead. ``attribution`` is the credit the tiles' licence asks
     for, ``{"text": ..., "url": ...}``, shown below the plot. ``tile_size``
     is 256 or 512 pixels; ``min_zoom`` and ``max_zoom`` the levels the
-    service has. ``referrer_policy`` is the referrer tiles are requested
-    with (the browser's default when left out); some services, such as
-    OpenStreetMap's, ask for one.
+    service has. ``fit_max_zoom`` caps the opening data or box fit at a
+    level in that range without limiting later zooms. ``referrer_policy``
+    sets the referrer sent with tiles (the browser's default when left out).
+    Some services, such as OpenStreetMap's, ask for one.
 
     ``cross_origin`` is how tiles are requested across origins:
     ``"anonymous"`` (the default: CORS without credentials, which the
@@ -892,6 +893,7 @@ class Basemap:
     tile_size: Literal[256, 512] | None = None
     min_zoom: int | None = None
     max_zoom: int | None = None
+    fit_max_zoom: int | None = None
     subdomains: Sequence[str] | None = None
     referrer_policy: ReferrerPolicy | None = None
     cross_origin: Literal["anonymous", "use-credentials", False] | None = None
@@ -925,7 +927,7 @@ class Basemap:
             raise ChartError(
                 f"Basemap tile_size: expected 256 or 512; received {shown(self.tile_size)}"
             )
-        for name in ("min_zoom", "max_zoom"):
+        for name in ("min_zoom", "max_zoom", "fit_max_zoom"):
             value = getattr(self, name)
             if value is not None and not (
                 isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 30
@@ -933,6 +935,13 @@ class Basemap:
                 raise ChartError(
                     f"Basemap {name}: expected a whole level from 0 to 30; received {shown(value)}"
                 )
+        low = self.min_zoom or 0
+        high = self.max_zoom if self.max_zoom is not None else 22
+        if self.fit_max_zoom is not None and not low <= self.fit_max_zoom <= high:
+            raise ChartError(
+                f"Basemap fit_max_zoom: {self.fit_max_zoom} is outside the tile range; "
+                f"use a level from min_zoom ({low}) to max_zoom ({high})"
+            )
         subdomains = None
         if self.subdomains is not None:
             if (
@@ -962,6 +971,7 @@ class Basemap:
             "tileSize": self.tile_size,
             "minZoom": self.min_zoom,
             "maxZoom": self.max_zoom,
+            "fitMaxZoom": self.fit_max_zoom,
             "subdomains": subdomains,
             "referrerPolicy": self.referrer_policy,
         }
@@ -2394,8 +2404,9 @@ class Chart:
 
     def omissions(self) -> OmissionReport:
         """What the chart's marks leave out (``hg.OmissionReport``), before it is
-        drawn: the report ``to_svg(report=True)`` returns at any size the chart
-        can be drawn at, revision 0, with an entry per mark in order.
+        drawn. This is the report ``to_svg(report=True)`` returns at the same
+        size, revision 0, with an entry per mark in order. Width can affect
+        ``omitted_axes``. The mark counts stay the same.
 
         Requires the ``export`` extra. Herceg's engine builds the chart's scene
         as an export does, at the chart's size (640 by 320 when it has none)

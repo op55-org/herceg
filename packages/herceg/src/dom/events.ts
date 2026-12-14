@@ -348,9 +348,8 @@ export interface ChartEvents {
    */
   render: { revision: number };
   /**
-   * Something kept the chart from drawing: options it refused, code it
-   * could not load, a frame that failed (see `ChartOptions.errorMode`).
-   * Once per change of options or data; the next change tries again.
+   * A chart error, including a nonfatal report while the chart draws.
+   * See `ChartError.fatal` and `ChartOptions.errorMode`.
    */
   error: { error: ChartError };
 }

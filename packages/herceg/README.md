@@ -90,8 +90,9 @@ SVG, omission reports, listed items with their click keys, rows and boxes,
 and `unlisted`: marks it cannot list in each panel, with a reason such as
 `"crowded-bars"`. An empty `unlisted` means the account is complete.
 `omissions(options)` returns what the marks leave out before a chart
-mounts or exports, the report SVG export gives at any size, without
-writing the SVG.
+mounts or exports, the report SVG export gives at the same size, without
+writing the SVG. Its `omittedAxes` names value axes left out for width,
+including `"right"` and `"left"`.
 
 ## Entry points
 
@@ -125,6 +126,9 @@ preserving series visibility and external controls. See [legend options](https:/
 To leave one key out and keep the rest, name it as `include` does:
 `legend: { exclude: [{ mark: "cities", channel: "size" }] }` drops a map's
 size key.
+
+On street maps, `basemap.fitMaxZoom` can limit the opening fit to a tile
+level without limiting later zooms.
 
 ## Documentation
 

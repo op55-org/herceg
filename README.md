@@ -34,7 +34,8 @@ whose data is large or changes often.
   description, in an optional caption, and in exports' reports; a field
   display can give rows missing a category a band, series, and legend
   entry of their own, or say a field's missing values are expected, so
-  that they are not counted.
+  that they are not counted. Narrow charts report value axes omitted
+  to leave room for the plot.
 - **Large data.** Level-of-detail reduction for lines and areas, Canvas for
   dense marks, and WebGL for large point clouds, networks, and 3D, chosen
   per chart.

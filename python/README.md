@@ -99,7 +99,8 @@ drops a map's size key.
   the axes or placed by a pie's or treemap's items; value axes beyond
   y and y_right (`y_axes=[hg.NamedYAxis("rate", side="right")]`); small
   multiples, subplots, and insets; separate charts lining up their plots
-  (`align="ops"`).
+  (`align="ops"`). Street maps accept `hg.Basemap(..., fit_max_zoom=12)`
+  to limit the opening fit without limiting later zooms.
 - **Data** travels as binary columns beside the chart's portable spec, not
   as JSON lists or Python objects per value. `hg.derive` filters and
   aggregates in the browser, `hg.row_view` filters and sorts rows for series
@@ -110,7 +111,8 @@ drops a map's size key.
   Flask, Django, and FastAPI pages. Exports report what each chart left
   out (`to_svg(report=True)`), `chart.omissions()` reports it before
   anything is drawn, and `omission_caption=True` writes it under the
-  plot. `to_svg(tooltip="title")` gives the items of every mark but
+  plot. `omitted_axes` names value axes left out for width, including
+  `"right"` and `"left"`. `to_svg(tooltip="title")` gives the items of every mark but
   3D and custom marks (statistical marks, hexbins, contours, trees,
   Sankey diagrams, networks, gauges, and radars too) native tooltips, up
   to 5,000 targets; `to_svg(report="items")` lists the

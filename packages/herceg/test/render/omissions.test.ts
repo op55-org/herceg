@@ -56,15 +56,17 @@ describe("omissions", () => {
           },
         ],
       });
-      // The same at any size, from tiny to large.
+      // The counts stay the same. The tiny chart also omits its left axis.
       for (const [width, height] of [
         [60, 40],
         [300, 200],
         [2000, 1200],
-      ] as const)
-        expect(renderToSVG({ ...options, width, height }, { report: true }).reports).toEqual([
-          report,
-        ]);
+      ] as const) {
+        const sized = { ...options, width, height };
+        const expected = width === 60 ? { ...report, omittedAxes: ["left"] } : report;
+        expect(omissions(sized)).toEqual(expected);
+        expect(renderToSVG(sized, { report: true }).reports).toEqual([expected]);
+      }
       expect(svg.renderSvg).toHaveBeenCalledTimes(3);
     },
     "is the report an export returns, revision 0, without writing the export",

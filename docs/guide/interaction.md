@@ -876,7 +876,11 @@ no cursor.
 
 **Controls' buttons.** Trees that drill, maps, networks, and 3D charts show
 a toolbar of buttons (drill out, zoom, pan, turn, reset) while the pointer
-or focus is in the chart. `interaction: { toolbar: false }` shows none;
+or focus is in the chart. If the row is wider than the chart, one button
+opens a scrolling menu inside the chart. Enter, Space or Down opens it.
+Up and Down move between actions, Escape returns to the button and Tab
+leaves the menu. If even the button cannot fit, the toolbar stays hidden.
+`interaction: { toolbar: false }` also hides the toolbar. In both cases
 the keys and gestures stay (a drilled tree still goes up on its middle,
 Backspace, and 0). It is the chart's: panels take no `toolbar` of their
 own.

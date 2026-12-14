@@ -129,8 +129,8 @@ export interface ChartProps
   /** The chart drew a frame of its data: its panels and pixel mapping describe it, for overlays. */
   onrender?: ChartListener<"render"> | undefined;
   /**
-   * Something kept the chart from drawing: options or mark components it
-   * refused, code it could not load, a frame that failed. With
+   * Hears nonfatal errors (such as missing tiles) in both modes.
+   * For errors that prevent the requested frame from drawing, with
    * `errorMode="inline"` (the default) the chart also shows it in its
    * place; with "throw", it is thrown, for the nearest `<svelte:boundary>`.
    */

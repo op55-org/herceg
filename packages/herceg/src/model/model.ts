@@ -137,6 +137,7 @@ import {
   type Compilers,
   GUIDE_KIT,
   type GuideCompiler,
+  LEAST_PLOT,
   LOADED,
   type MarkRoom,
   type MovingAxes,
@@ -842,8 +843,8 @@ export class ChartModel {
   #right = 0;
   #columnGap = 0;
   #layoutKey = "";
-  /** The value axes of `yAxes` the last scene's width left out, by name, one a line. */
-  #yieldedKey = "";
+  /** Value axes the last scene's width left out, as marks name them. */
+  #yielded: readonly string[] = NO_AXES;
   /**
    * The margins the chart's alignment group asks for, by side (left, right,
    * top, bottom; 0 for sides it does not line up): the chart sets them
@@ -2032,13 +2033,20 @@ export class ChartModel {
     this.#epoch++;
     this.aligned = undefined;
     this.#laidAnew = false;
-    const draw = () => {
-      if (!this.alignFloors) return this.#readings.in(page, () => this.#sceneOf(measure, clouds));
-      const kept = [this.#left, this.#right, this.#columnGap, this.#layoutKey] as const;
+    const draw = (caption = false) => {
+      const build = () => this.#sceneOf(measure, clouds, { caption });
+      if (!this.alignFloors) return this.#readings.in(page, build);
+      const kept = [
+        this.#left,
+        this.#right,
+        this.#columnGap,
+        this.#layoutKey,
+        this.#yielded,
+      ] as const;
       this.#refused = undefined;
       let scene: Scene | undefined;
       try {
-        scene = this.#readings.in(page, () => this.#sceneOf(measure, clouds));
+        scene = this.#readings.in(page, build);
       } catch (error) {
         if (!this.#refused) throw error;
       }
@@ -2048,11 +2056,11 @@ export class ChartModel {
       const refused = this.#refused;
       if (!refused) return scene!;
       // A rejected attempt must not become the retry's grow-only history.
-      [this.#left, this.#right, this.#columnGap, this.#layoutKey] = kept;
+      [this.#left, this.#right, this.#columnGap, this.#layoutKey, this.#yielded] = kept;
       const floors = this.alignFloors;
       this.alignFloors = NO_FLOORS;
       try {
-        const scene = this.#readings.in(page, () => this.#sceneOf(measure, clouds));
+        const scene = this.#readings.in(page, build);
         this.aligned!.refused = refused;
         return scene;
       } finally {
@@ -2061,10 +2069,10 @@ export class ChartModel {
     };
     let scene = draw();
     const lay = this.#config.omissionCaption && this.#compiled?.caption;
-    if (lay) {
-      // What the marks left out does not depend on the room they have, so
-      // the caption laid out for this scene's is the next scene's too: once
-      // it takes other room than the scene kept, the scene is drawn again.
+    // A caption can change y ticks and their widths. When it takes new
+    // room, retain the axes already omitted and remeasure the caption
+    // only if another axis gave way. Each retry omits at least one more.
+    while (lay) {
       const caption = this.#caption;
       const known = this.#captionRead;
       const held =
@@ -2084,12 +2092,15 @@ export class ChartModel {
       if (laid.height !== caption.room) {
         caption.room = laid.height;
         this.#layoutKey = "";
-        scene = draw();
+        const omitted = this.#yielded.length;
+        scene = draw(true);
+        if (this.#yielded.length > omitted) continue;
       }
       if (laid.height > 0) {
         const [x, y] = caption.at;
         scene.guides.push({ kind: "caption", key: "omissions", items: laid.items(x, y) });
       }
+      break;
     }
     // Series and items a stream left behind let go of what they stood for.
     this.hidden.prune();
@@ -2113,7 +2124,7 @@ export class ChartModel {
    */
   #readCaption(): CaptionRead {
     const layers = this.#layerText(true);
-    const axes = this.#compiled?.axes?.omittedText();
+    const axes = this.#omittedText();
     const read = {
       at: 0,
       sentences: this.omissionText(true),
@@ -2146,21 +2157,24 @@ export class ChartModel {
       },
       (mark, field) => this.fieldLabel(field, indexOf(mark)),
     );
-    // The value axes of `yAxes` left out for width, as one sentence.
-    const axes = this.#compiled?.axes?.omittedText();
+    // The value axes left out for width, as one sentence.
+    const axes = this.#omittedText();
     if (axes) sentences.push(axes);
     sentences.push(...this.#layerText(caption));
     return sentences;
   }
 
-  /**
-   * The value axes of `yAxes`, by name in its order, the last scene was
-   * too narrow to draw (their scales and series stay; see
-   * `CompiledAxes.beside`). Exports' reports list them
-   * (`OmissionReport.omittedAxes`).
-   */
+  /** Value axes omitted for width, as marks name them. Their scales and series stay. */
   omittedAxes(): string[] {
-    return this.#compiled?.axes?.omitted() ?? [];
+    return this.#yielded.slice();
+  }
+
+  #omittedText() {
+    if (!this.#yielded.length) return undefined;
+    const names = this.#yielded.map((name) => JSON.stringify(name));
+    const listed =
+      names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+    return `Value ${names.length > 1 ? "axes" : "axis"} ${listed} omitted for width.`;
   }
 
   /**
@@ -2199,11 +2213,18 @@ export class ChartModel {
   #sceneOf(
     measure: MeasureText,
     clouds: boolean,
-    again: { axes?: boolean; legends?: number; labels?: boolean; insets?: number } = {},
+    again: {
+      axes?: boolean;
+      legends?: number;
+      labels?: boolean;
+      insets?: number;
+      caption?: boolean;
+    } = {},
   ): Scene {
     const config = this.#config;
     const layout = this.#panels;
     if (!layout && this.#layouts.length > 0) {
+      this.#yielded = NO_AXES;
       // Layout marks' items read the compiler's scales too.
       this.#featured?.update(this.#theme, this.#slot, this.#readings.color);
       return this.#layoutScene(measure, clouds);
@@ -3177,7 +3198,39 @@ export class ChartModel {
         rightLabels.labeled,
         guided.stacked ? [leftLabels, rightLabels] : undefined,
       );
-    let beside = placing && guided.beside(placing, undefined, frozen);
+    // Yield a whole axis, leaving the scale and its reading format intact.
+    // A change of view in progress keeps the axes of its destination.
+    const hide = (right: boolean) => {
+      const labels = right ? rightLabels : leftLabels;
+      // Band axes and horizontal marks' y axes label positions. Subplots
+      // can place those beside a panel with vertical value axes.
+      const value = (i: number) =>
+        right
+          ? !rightY!.banded(i)
+          : !leftY.banded(i) &&
+            !split.panels[i]!.some(
+              ({ mark }, m) => mark.along === "y" && split.members?.[i]?.[m] !== false,
+            );
+      const shown = labels.labeled.some((l, i) => l && value(i));
+      if (!shown && (right || !placing || !guided.movedY(placing, value))) return false;
+      labels.labeled.forEach((l, i) => {
+        if (l && value(i)) labels.labeled[i] = false;
+      });
+      if (placing && !right) placing.omitLeft = value;
+      Object.assign(labels, yLabels(right ? rightY : leftY));
+      return true;
+    };
+    // Restoring an axis just because its own caption made the plot
+    // shorter would make the caption appear and disappear each frame.
+    const held =
+      frozen || again.caption || (sameLayout && this.#caption.room > 0 && !!config.omissionCaption);
+    if (held) {
+      if (this.#yielded.includes("right")) hide(true);
+      if (this.#yielded.includes("left")) hide(false);
+    }
+    let beside = placing && guided.beside(placing, undefined, held ? this.#yielded : undefined);
+    const declared = () => (placing && extras.length > 0 ? guided.omitted() : NO_AXES);
+    let yielded = held ? this.#yielded : declared();
     this.#layoutKey = layoutKey;
     // Each panel's plot from left to right, and where x plans start (the
     // leftmost plot's left edge).
@@ -3309,9 +3362,12 @@ export class ChartModel {
     // wide its narrowest plot would be.
     // Value axes giving way, or drawn again, change what the plots stand
     // between: margins across start anew rather than grow.
-    const yielded = () => (placing && extras.length > 0 ? guided.omitted().join("\n") : "");
+    const axesChanged = () =>
+      yielded !== this.#yielded &&
+      (yielded.length !== this.#yielded.length ||
+        yielded.some((name, i) => name !== this.#yielded[i]));
     const placeAcross = (across: readonly number[] | undefined) => {
-      const keepX = keep === "grow" && yielded() !== this.#yieldedKey ? "reset" : keep;
+      const keepX = keep === "grow" && axesChanged() ? "reset" : keep;
       const placedX = placement?.horizontal({
         width,
         head,
@@ -3419,19 +3475,33 @@ export class ChartModel {
         } catch (error) {
           failed = error;
         }
-        // Stacked value axes give way, one at a time, where x's end labels
-        // leave a plot too narrow or the panels' cells cannot hold them.
-        const fewer =
-          placing &&
-          extras.length > 0 &&
-          !frozen &&
-          (placed || (failed instanceof ChartError && failed.code === "layout-failed")) &&
-          guided.beside(placing, placed ? Math.min(...plotWs) : 0);
-        if (!fewer) {
-          if (placed) return placed;
+        // Retry only while an axis could give the narrowest plot more room.
+        // The declared axes go first, then the shared right and left axes.
+        if (!placed && !(failed instanceof ChartError && failed.code === "layout-failed"))
           throw failed;
+        const narrowest = placed ? Math.min(...plotWs) : 0;
+        if (!frozen && narrowest < LEAST_PLOT) {
+          const fewer = placing && extras.length > 0 && guided.beside(placing, narrowest);
+          if (fewer) {
+            beside = fewer;
+            yielded = declared();
+            continue;
+          }
+          // Refuse impossible group margins before dropping a shared axis
+          // that would fit with the chart's own margins.
+          if ((!placed || placed.narrowest < 10) && floors?.some(Boolean)) {
+            if (placed) return placed;
+            throw failed;
+          }
+          const omitted = hide(true) ? "right" : hide(false) ? "left" : undefined;
+          if (omitted) {
+            yielded = [...yielded, omitted];
+            beside = placing && guided.beside(placing, undefined, yielded);
+            continue;
+          }
         }
-        beside = fewer;
+        if (placed) return placed;
+        throw failed;
       }
     });
     // What the right y labels and the guides' axes there take beside the plots.
@@ -3443,7 +3513,9 @@ export class ChartModel {
       this.#left = margins.left;
       this.#right = margins.right;
       this.#columnGap = margins.columnGap;
-      this.#yieldedKey = yielded();
+      // A resize changes the axes now, even while a stream's counts are held.
+      if (this.#captionRead && axesChanged()) this.#captionRead = undefined;
+      this.#yielded = yielded;
     }
     if (this.alignFloors) {
       const drawnX = [

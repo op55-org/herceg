@@ -12,21 +12,21 @@ import { drawStatic } from "./static.ts";
 /**
  * What the marks of `options` leave out, before a chart mounts or exports
  * (`OmissionReport`, revision 0): the report `renderToSVG(options, {
- * report: true })` returns at any size the chart can be drawn at, with the
+ * report: true })` returns at the same size, with the
  * state static export draws (`visibility`, `viewport`, `drillRoot`,
  * `rowSelection`). It builds the chart's scene as an export does, its
  * text estimated, once (twice with state options, as an export draws
  * them), and writes no output: it needs no page and no fonts. The scene is
  * laid out at the options' `width` and `height`, else 640 x 320 CSS
- * pixels, a spec's own: the size changes nothing counted, but a chart
- * refuses a size its subplots do not fit. `fonts`, a brush's `selection`,
- * and `omissionCaption` change nothing counted and are ignored, so the
+ * pixels. Size can change omittedAxes, never mark counts. A chart
+ * refuses a size its subplots do not fit. The caption can affect which axes
+ * fit. `fonts` and a brush's `selection` are ignored, so the
  * options a chart mounts or exports with serve as they are, and so do a
  * loaded spec's (`loadSpec(spec).config`).
  */
 export function omissions(options: ChartOptions): OmissionReport {
   checkChart("omissions", options, REFUSAL);
-  const { width = 640, height = 320, fonts, selection, omissionCaption, ...config } = options;
+  const { width = 640, height = 320, fonts, selection, ...config } = options;
   for (const [key, value] of [
     ["width", width],
     ["height", height],

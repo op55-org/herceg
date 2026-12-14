@@ -120,6 +120,44 @@ describe("static exports of a chart with a basemap", () => {
     "draw the marks without tiles and report the base once, before and after drawing",
   );
 
+  contractTest(
+    "basemap.fit",
+    () => {
+      const shops = table({ lon: [18.54, 18.542, 18.545], lat: [42.44, 42.441, 42.442] });
+      const draw = (fitMaxZoom?: number) => {
+        const { output } = renderToSVG(
+          {
+            width: 958,
+            height: 454,
+            projection: { type: "mercator", fit: "data" },
+            basemap: { ...basemap, ...(fitMaxZoom === undefined ? {} : { fitMaxZoom }) },
+            marks: [geopoint(shops, { longitude: "lon", latitude: "lat", radius: 4 })],
+          },
+          { report: true },
+        );
+        const points = [...output.matchAll(/<circle cx="([^"]+)" cy="([^"]+)"/g)];
+        expect(points).toHaveLength(3);
+        const center = [1, 2].map((i) => (Number(points[0]![i]) + Number(points[2]![i])) / 2);
+        return { center, span: Number(points[2]![1]) - Number(points[0]![1]) };
+      };
+      const automatic = draw();
+      const town = draw(12);
+      expect(automatic.span).toBeGreaterThan(700);
+      expect(town.center).toEqual(automatic.center);
+      expect(town.span).toBeCloseTo((0.005 / 360) * 256 * 2 ** 12, 0);
+      expect(draw(19)).toEqual(automatic);
+    },
+    "open a close cluster at the requested level around its projected midpoint",
+  );
+
+  it("accept the three image policies and refuse omit at the option", () => {
+    for (const crossOrigin of ["anonymous", "use-credentials", null] as const)
+      expect(renderToSVG(tiled({ basemap: { ...basemap, crossOrigin } }))).toContain("<circle");
+    expect(() =>
+      renderToSVG(tiled({ basemap: { ...basemap, crossOrigin: "omit" as never } })),
+    ).toThrow(expect.objectContaining({ code: "invalid-option", path: "basemap.crossOrigin" }));
+  });
+
   it("report the base once per chart, whatever its panels, layers, and rows", () => {
     const report = (options: object) => renderToSVG(options as never, { report: true }).reports;
     const once = [{ omittedLayers: ["basemap"] }];

@@ -148,8 +148,8 @@ export interface ChartProps
   /** The chart drew a frame of its data: its panels and pixel mapping describe it, for overlays. */
   onRender?: ChartListener<"render"> | undefined;
   /**
-   * Something kept the chart from drawing: options or mark elements it
-   * refused, code it could not load, a frame that failed. With
+   * Hears nonfatal errors (such as missing tiles) in both modes.
+   * For errors that prevent the requested frame from drawing, with
    * `errorMode="inline"` (the default) the chart also shows it in its
    * place; with "throw", it is thrown in render, for an error boundary.
    */
@@ -450,7 +450,7 @@ function useFailures(
   return useMemo(() => {
     const report = (error: ChartError) => {
       latest.current.onError?.(error);
-      if (latest.current.mode === "throw") setThrown(error);
+      if (error.fatal && latest.current.mode === "throw") setThrown(error);
     };
     const show = (
       refused: ChartError | undefined,

@@ -155,7 +155,7 @@ export interface ChartOptions extends ChartConfig {
    * a first frame's.
    */
   errorMode?: "inline" | "throw" | undefined;
-  /** Called with what keeps the chart from drawing, as "error" listeners are. */
+  /** Hears errors, including nonfatal reports while the chart draws, as "error" listeners do. */
   onError?: ((error: ChartError) => void) | undefined;
 }
 
@@ -688,7 +688,7 @@ export class MountedChart implements Chart, ExportsScene {
       this.#model = model({ marks: [] });
     }
     // What the model's lazy code draws otherwise than asked is told, drawing on.
-    this.#model.report = (error) => this.#report(chartError(error, "compile"), true);
+    this.#model.report = (error) => this.#report(chartError(error, "compile"));
     // The caption reads what marks left out as the description does (see `#describe`).
     this.#model.captionHold = 1000;
     // It draws its layers (a street map's tiles), saying only what does not draw.
@@ -1000,7 +1000,7 @@ export class MountedChart implements Chart, ExportsScene {
         // shown. What it took waits for the next try (an update's, or an
         // export's). Keep the queue: an export may already have drained it.
         this.#checking = undefined;
-        this.#report(chartError(error, "load"));
+        this.#report(chartError(error, "load"), "unready");
       },
     );
   }
@@ -1025,7 +1025,7 @@ export class MountedChart implements Chart, ExportsScene {
     if (refused !== undefined)
       try {
         checkFully("", this.#options, REFUSAL);
-        this.#report(chartError(refused, "validate"), true);
+        this.#report(chartError(refused, "validate"));
       } catch (error) {
         // A verdict of its own, which what an update was refused for does not hide.
         this.#content++;
@@ -2060,17 +2060,19 @@ export class MountedChart implements Chart, ExportsScene {
         () => {},
       );
     }
-    if (!reported) this.#report(failure);
+    if (!reported) this.#report(failure, "failed");
   }
 
   /**
-   * Tells of `failure`: rejects `ready` if no frame drew (unless the chart
-   * draws on, `drawing`), then `onError`, "error" listeners, or the console.
+   * Only a failed frame is fatal. An unavailable check or controller can
+   * reject `ready` while the chart still draws, unlike a layer report
+   * ("drawing"), which also leaves `ready` alone.
    */
-  #report(failure: ChartError, drawing = false): void {
+  #report(failure: ChartError, state: "failed" | "unready" | "drawing" = "drawing"): void {
     // A chart destroyed (a component unmounted) tells no one of what it no longer draws.
     if (this.#destroyed) return;
-    if (!drawing) {
+    failure.fatal = state === "failed";
+    if (state !== "drawing") {
       this.#settleReady?.[1](failure);
       this.#settleReady = undefined;
     }
@@ -2559,7 +2561,7 @@ export class MountedChart implements Chart, ExportsScene {
     // The group hears what the layout took, and of floors it refused, once an epoch.
     const laid = this.#model.aligned;
     const refusal = aligned && laid && aligned.report(laid);
-    if (refusal) this.#report(refusal, true);
+    if (refusal) this.#report(refusal);
     return scene;
   }
 
@@ -2837,7 +2839,7 @@ export class MountedChart implements Chart, ExportsScene {
           schedule(this.#scheduled);
         },
         invalidate: () => this.#invalidate(false),
-        report: (error) => this.#report(error, true),
+        report: (error) => this.#report(error),
         onFacesLoaded: (changed) => onFacesLoaded(this.root.ownerDocument, changed),
         note: (layers) => {
           this.#model.liveLayers = layers;
@@ -3093,14 +3095,14 @@ export class MountedChart implements Chart, ExportsScene {
         if (!this.#destroyed && !this.#controller) this.#attach(module);
         // What attaching started to load (crosshair labels, tooltip content) is part of it.
         await Promise.all(this.#controller?.loading ?? []).catch((error: unknown) => {
-          this.#report(chartError(error, "load"));
+          this.#report(chartError(error, "load"), "unready");
           throw error;
         });
       },
       (error: unknown) => {
         // The chart still draws and answers, without input: said, not shown.
         this.#stopHolding();
-        this.#report(chartError(error, "load"));
+        this.#report(chartError(error, "load"), "unready");
         throw error;
       },
     );
@@ -3161,7 +3163,7 @@ export class MountedChart implements Chart, ExportsScene {
       drawnRevision: () => this.#shown,
       count: () => ++this.#revision,
       schedule: () => schedule(this.#scheduled),
-      report: (error, phase) => this.#report(chartError(error, phase)),
+      report: (error, phase) => this.#report(chartError(error, phase), "unready"),
       invalidate: () => this.#invalidate(false),
       finishFrame: () => this.#finishFrame(false),
       stale: () => this.#panelsChanged,
@@ -3249,7 +3251,7 @@ export class MountedChart implements Chart, ExportsScene {
           new ViewAnimation(
             this.#model,
             this.root.ownerDocument.defaultView,
-            (error) => this.#report(error, true),
+            (error) => this.#report(error),
             ChartError,
           ),
       )

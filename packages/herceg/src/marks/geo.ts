@@ -273,12 +273,11 @@ export class GeoMap implements LayoutMark {
     const plan = this.plan(fitRows);
     const { fit } = this.projection;
     let box: ArrayLike<number> | undefined;
-    if (fit === "world") box = worldBox(plan);
-    else if (typeof fit === "object") {
+    if (typeof fit === "object") {
       box = degreeBox(plan, fit);
       // A box beyond the projection's latitudes (Mercator's) shows the world.
-      if (!(box[0]! <= box[2]!)) box = worldBox(plan);
-    } else {
+      if (!(box[0]! <= box[2]!)) box = undefined;
+    } else if (fit !== "world") {
       const union = [Infinity, Infinity, -Infinity, -Infinity];
       for (const [i, layer] of this.layers.entries()) {
         const b = layer.box(plan, fitRows?.[i]);
@@ -289,19 +288,37 @@ export class GeoMap implements LayoutMark {
         union[3] = Math.max(union[3]!, b[3]!);
       }
       // A map of nothing shows the world.
-      box = union[0]! <= union[2]! ? union : worldBox(plan);
+      if (union[0]! <= union[2]!) box = union;
     }
     let reach = 0;
     for (const layer of this.layers) reach = Math.max(reach, layer.reach);
     const source = this.basemap;
     const credit = source && creditRoom(frame, source.attribution.text, reach);
     const bounds = credit?.plot ?? frame.bounds;
-    const fitted = fitTransform(box, bounds, reach + 1, POINT_SPAN);
+    let fitted = fitTransform(box ?? worldBox(plan), bounds, reach + 1, POINT_SPAN);
     // One Web Mercator world, with the same inset as the fitted marks.
-    const world = source
+    let world = source
       ? Math.max(1, Math.min(bounds.width, bounds.height) - 2 * (reach + 1)) / (2 * Math.PI)
       : 0;
-    const transform = viewed(fitted, bounds, frame.viewport, world);
+    let capped = false;
+    if (box && source?.fitMaxZoom !== undefined) {
+      // One world spans 2π plane units. Keep the ordinary fit's center,
+      // even by the world's edge or when the entire world fits at level 0.
+      const k = (source.tileSize * 2 ** source.fitMaxZoom) / (2 * Math.PI);
+      if (k < fitted.k) {
+        const opening = viewed(fitted, bounds, undefined, world);
+        const cx = bounds.x + bounds.width / 2;
+        const cy = bounds.y + bounds.height / 2;
+        const x0 = cx + (opening.x0 - cx) * (k / opening.k);
+        const y0 = cy + (opening.y0 - cy) * (k / opening.k);
+        fitted = { k, x0, y0, key: `${k} ${x0} ${y0}` };
+        world = Math.min(world, k);
+        capped = true;
+      }
+    }
+    const view = (viewport: Viewport | undefined) =>
+      viewed(fitted, bounds, viewport, world, capped);
+    const transform = view(frame.viewport);
     // The fitted map projects exactly; a zoomed one at a level near its scale,
     // as do maps in panels, which so share what they project.
     const projected =
@@ -345,7 +362,7 @@ export class GeoMap implements LayoutMark {
       minZoom: world ? world / fitted.k : 1,
       // What the controls change: the view earlier commands asked for, though not drawn yet.
       view(viewport: Viewport | undefined) {
-        const t = viewed(fitted, bounds, viewport, world);
+        const t = view(viewport);
         return { ...across(t), zoom: t.k / fitted.k, limited: t.limited };
       },
     };
@@ -525,9 +542,10 @@ function viewed(
   room: Rect,
   viewport: Viewport | undefined,
   world: number,
+  capped = false,
 ): Transform & { limited?: boolean } {
   const { x, y } = viewport ?? {};
-  if (!x && !y && !world) return fitted;
+  if (!x && !y && (!world || capped)) return fitted;
   const cx = room.x + room.width / 2;
   const cy = room.y + room.height / 2;
   const scale =
@@ -542,12 +560,22 @@ function viewed(
   // Keep the square that fits the plot's shorter side inside the world.
   // At the lowest zoom its center is fixed, even in a very wide plot.
   const limit = world ? Math.PI * (1 - world / k) : Infinity;
-  const hold = (v: number) => Math.max(-limit, Math.min(limit, v));
-  const centerX = x ? (x[0] + x[1]) / 2 : (cx - fitted.x0) / fitted.k;
-  const centerY = y ? (y[0] + y[1]) / 2 : (fitted.y0 - cy) / fitted.k;
-  const limited = scale < world || Math.max(Math.abs(centerX), Math.abs(centerY)) > limit;
+  // Allow the opening center near an edge. As the view backs out, shrink
+  // that allowance continuously to zero at the whole-world scale.
+  const allowance = !capped ? 0 : k >= fitted.k ? 1 : (1 - world / k) / (1 - world / fitted.k);
+  const fitX = (cx - fitted.x0) / fitted.k;
+  const fitY = (fitted.y0 - cy) / fitted.k;
+  const hold = (v: number, center: number) => {
+    const edge = allowance * center;
+    return Math.max(Math.min(-limit, edge), Math.min(Math.max(limit, edge), v));
+  };
+  const centerX = x ? (x[0] + x[1]) / 2 : fitX;
+  const centerY = y ? (y[0] + y[1]) / 2 : fitY;
+  const heldX = hold(centerX, fitX);
+  const heldY = hold(centerY, fitY);
+  const limited = scale < world || centerX !== heldX || centerY !== heldY;
   if (!x && !y && !limited) return fitted;
-  const x0 = cx - k * hold(centerX);
-  const y0 = cy + k * hold(centerY);
+  const x0 = cx - k * heldX;
+  const y0 = cy + k * heldY;
   return { k, x0, y0, limited, key: `${k} ${x0} ${y0}` };
 }

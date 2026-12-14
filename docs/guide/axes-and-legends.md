@@ -887,11 +887,14 @@ another chart (`panel=`) is on that chart's axes.
 - Declared axes measure along y. Marks placed along y (horizontal bars and
   the others above) keep x as their one value axis and refuse a declared
   axis as they refuse `axis: "right"`.
-- A chart too narrow for every axis keeps its plot at least 48 px wide,
-  with x's end labels in their place, and subplots their cells: declared
-  axes give way from the last one, and the chart's description,
-  its `omissionCaption`, `getOmissions()`, and exports' reports name them
-  (`omittedAxes`). Widened, the chart draws them again.
+- To keep at least 48 px of plot width in each panel, the chart drops
+  declared value axes in reverse order, then `"right"`, then `"left"`. The
+  description, `omissionCaption`, `getOmissions()` and export reports name
+  each omitted axis as a mark's `axis` does (`omittedAxes`, Python
+  `omitted_axes`). The scales and readings stay. Widen the chart and its
+  axes return. If the space left after x labels, margins and other guides
+  is under 48 px even without value axes, the plot uses what fits.
+  This rule applies to vertical value axes.
 - Tooltips, keyboard readings, SVG titles, and the description write each
   value in its own axis' `tooltipFormat`; with `tooltip.axisLabels`, the
   crosshair labels its place on every value axis drawn. A y zoom, pan, or

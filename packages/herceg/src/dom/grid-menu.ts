@@ -3,6 +3,8 @@
 // opens it under a header, from the keyboard, a right click, or the
 // header's button, and says what each item does.
 
+import { menuIndex } from "./menu-keys.ts";
+
 export interface MenuItem {
   /** Names the item while the menu is open, so the focus keeps to it as items change. */
   readonly key: string;
@@ -187,10 +189,8 @@ export class ColumnMenu {
     const count = this.#items.length;
     const at = this.#indexOf(event.target);
     const { key } = event;
-    if (key === "ArrowDown") this.focus((at + 1) % count);
-    else if (key === "ArrowUp") this.focus((at - 1 + count) % count);
-    else if (key === "Home") this.focus(0);
-    else if (key === "End") this.focus(count - 1);
+    const next = menuIndex(key, at, count);
+    if (next !== undefined) this.focus(next);
     else if (key === "Enter" || key === " ") this.#choose(at);
     else if (key === "Escape") this.close(true);
     else if (key === "Tab") {

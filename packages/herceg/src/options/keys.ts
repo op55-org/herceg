@@ -800,7 +800,7 @@ export const WATERFALL_KEYS: Keys = /* @__PURE__ */ keys(
 const _ANIMATION_SPEC: Keys = /* @__PURE__ */ keys("duration easing values");
 const _BASEMAP_ATTRIBUTION: Keys = /* @__PURE__ */ keys("text url");
 const _BASEMAP_SPEC: Keys = /* @__PURE__ */ keys(
-  "attribution* crossOrigin darkTiles maxZoom minZoom referrerPolicy subdomains tileSize tiles",
+  "attribution* crossOrigin darkTiles fitMaxZoom maxZoom minZoom referrerPolicy subdomains tileSize tiles",
   _BASEMAP_ATTRIBUTION,
 );
 const _CAMERA_SPEC: Keys = /* @__PURE__ */ keys("azimuth elevation perspective zoom");

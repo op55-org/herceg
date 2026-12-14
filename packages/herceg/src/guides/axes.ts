@@ -52,12 +52,6 @@ export const TICK = 5;
 const ROW_GAP = 2;
 /** Pixels between labels and a title, as the default axes keep, and between value axes stacked on a side. */
 const GAP = 6;
-/**
- * The least width a plot keeps before the value axes of `yAxes` give way
- * beside it, outermost first: room for a few x labels, as alignment groups'
- * floors leave a plot (see `model.ts` `leastAcross`).
- */
-export const LEAST_PLOT = 48;
 /** Pixels kept between labels that must not touch. */
 const PAD = 4;
 /** The most lines a wrapped label takes. */
@@ -788,7 +782,7 @@ export function compiledAxes(
   const stackedBeside = (
     state: AxesState,
     narrowest?: number,
-    held?: boolean,
+    held?: readonly string[],
   ): ReturnType<CompiledAxes["beside"]> => {
     const panels = state.drawsY.map((_, i) => i);
     const sides = panels.map((i) => [measured(state, i, "left"), measured(state, i, "right")]);
@@ -803,10 +797,14 @@ export function compiledAxes(
           ),
       );
     if (narrowest !== undefined) {
-      const axis = narrowest < LEAST_PLOT && next();
+      const axis = narrowest < kit.LEAST_PLOT && next();
       if (!axis) return undefined;
       yielded.add(axis.scale);
-    } else if (!held) {
+    } else if (held) {
+      // The last placement may have been rejected by an alignment group.
+      yielded.clear();
+      for (const name of held) yielded.add(name);
+    } else {
       yielded.clear();
       for (;;) {
         // Each column's widest stacks on either side, which its plots stand between.
@@ -824,7 +822,7 @@ export function compiledAxes(
           (head.auto("left") ? kit.EDGE : 0) -
           (head.auto("right") ? kit.EDGE : 0) -
           most.reduce((sum, [left, right]) => sum + left! + right!, 0);
-        const axis = (kept - (columns - 1) * 16) / columns < LEAST_PLOT && next();
+        const axis = (kept - (columns - 1) * 16) / columns < kit.LEAST_PLOT && next();
         if (!axis) break;
         yielded.add(axis.scale);
       }
@@ -1100,13 +1098,11 @@ export function compiledAxes(
       );
       return [...new Set(names)];
     },
-    omittedText() {
-      if (yielded.size === 0) return undefined;
-      const names = this.omitted().map((name) => JSON.stringify(name));
-      if (names.length === 0) return undefined;
-      const listed =
-        names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-      return `Value ${names.length > 1 ? "axes" : "axis"} ${listed} omitted for width.`;
+    movedY(state, value) {
+      return elsewhere.some(
+        (axis) =>
+          axis.scale === "y" && state.drawsY.some((_, i) => value(i) && drawsIn(axis, state, i)),
+      );
     },
     beside(state, narrowest, held) {
       // Axes on the right stand beside each row's last panel; a value axis
@@ -1132,7 +1128,7 @@ export function compiledAxes(
       const own = { y: [] as number[], right: [] as number[] };
       for (const scale of ["y", "yRight"] as const) {
         const home = changed(scale);
-        if (!home) continue;
+        if (!home || !state.labeled[scale].includes(true)) continue;
         // What its ticks and labels outside the plot take, over the room
         // the model keeps for its labels (as wide as the major layer's):
         // the most of the panels without a room, or of all where every
@@ -1158,9 +1154,7 @@ export function compiledAxes(
           }
         });
         const of = needs.free.length ? "free" : "all";
-        const extra = needs.all.length
-          ? mostOf(needs[of]) - mostOf(keeps[of])
-          : outward(home.layers);
+        const extra = mostOf(needs[of]) - mostOf(keeps[of]);
         if (scale === "y") left = extra;
         else right = extra;
       }
@@ -1341,7 +1335,7 @@ export function compiledAxes(
  * unless the panel's own settings hide the scale's axis.
  */
 function drawsIn(axis: ListedAxis, state: AxesState, i: number): boolean {
-  if (axis.off?.[i]) return false;
+  if (axis.off?.[i] || (axis.scale === "y" && state.omitLeft?.(i))) return false;
   // The model says which panels label a value axis of `yAxes`.
   if (axis.named !== undefined)
     return !!state.named?.find((side) => side.axis === axis.scale)?.labeled[i];
