@@ -456,6 +456,13 @@ export interface Chart {
    */
   readonly ready: Promise<void>;
   /**
+   * Tell the chart a dialog or other content covers it. As outside the
+   * viewport, scheduled draws and new street-map tile requests wait until
+   * it is uncovered (`setCovered(false)`) and in view. Takes effect on
+   * this mounted chart only. Explicit draws and exports remain available.
+   */
+  setCovered(covered: boolean): void;
+  /**
    * Draws pending changes now, at the container's current size, instead of
    * on the next frame. It always draws, so a `render` listener calling it
    * hears of another frame.

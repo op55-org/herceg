@@ -836,7 +836,7 @@ class Projection:
 
 
 class BasemapAttribution(TypedDict, total=False):
-    """The credit a street map's tiles carry: ``text``, shown over the map
+    """The credit a street map's tiles carry: ``text``, shown below the plot
     as plain text, and the ``url`` it links to (an http(s) address, or a
     path on the page's own origin)."""
 
@@ -870,7 +870,7 @@ class Basemap:
     ``{s}`` (one of ``subdomains``, as the host's first label) and ``{r}``
     (``@2x`` on high-density screens). ``dark_tiles`` are drawn under dark
     themes instead. ``attribution`` is the credit the tiles' licence asks
-    for, ``{"text": ..., "url": ...}``, shown over the map. ``tile_size``
+    for, ``{"text": ..., "url": ...}``, shown below the plot. ``tile_size``
     is 256 or 512 pixels; ``min_zoom`` and ``max_zoom`` the levels the
     service has. ``referrer_policy`` is the referrer tiles are requested
     with (the browser's default when left out); some services, such as

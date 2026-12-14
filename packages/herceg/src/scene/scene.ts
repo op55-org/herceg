@@ -1596,9 +1596,8 @@ export interface Scene {
   /** Points in all mark geometry after level-of-detail reduction. */
   vertices: number;
   /**
-   * In a mounted chart, the boxes its HTML over the plots takes (street
-   * maps' credits), which tooltips and toolbars keep off: noted as the
-   * frame is drawn (dom/underlay.ts).
+   * In a mounted chart, the strips below street maps kept for credits,
+   * which tooltips and toolbars keep clear (dom/tile-layer.ts).
    */
   reserved?: readonly Rect[] | undefined;
 }

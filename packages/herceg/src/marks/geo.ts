@@ -14,6 +14,7 @@ import type { Table } from "../data/table.ts";
 import type { ChartFields } from "../fields/chart.ts";
 import {
   basemapProblem,
+  DID_NOT_LOAD,
   IN_BASEMAP,
   MERCATOR_ONLY,
   NOT_PROJECTION,
@@ -292,17 +293,23 @@ export class GeoMap implements LayoutMark {
     }
     let reach = 0;
     for (const layer of this.layers) reach = Math.max(reach, layer.reach);
-    const { bounds } = frame;
+    const source = this.basemap;
+    const credit = source && creditRoom(frame, source.attribution.text, reach);
+    const bounds = credit?.plot ?? frame.bounds;
     const fitted = fitTransform(box, bounds, reach + 1, POINT_SPAN);
-    const transform = viewed(fitted, bounds, frame.viewport);
+    // One Web Mercator world, with the same inset as the fitted marks.
+    const world = source
+      ? Math.max(1, Math.min(bounds.width, bounds.height) - 2 * (reach + 1)) / (2 * Math.PI)
+      : 0;
+    const transform = viewed(fitted, bounds, frame.viewport, world);
     // The fitted map projects exactly; a zoomed one at a level near its scale,
     // as do maps in panels, which so share what they project.
     const projected =
       transform === fitted && !frame.inPanel ? undefined : zoomedTransform(transform, bounds);
     // The street map under it, placed by the transform the layers draw with.
-    const source = this.basemap;
     const basemap: MapBase | undefined = source && {
       source,
+      credit,
       underlay: mountTiles,
       k: transform.k,
       x0: transform.x0,
@@ -316,6 +323,7 @@ export class GeoMap implements LayoutMark {
         ? drawnHidden()
         : layer.place({
             ...frame,
+            bounds,
             id: this.#id(i),
             rows: layerRows?.[i],
             plan,
@@ -334,10 +342,11 @@ export class GeoMap implements LayoutMark {
       x: new LinearScale(shown.x, [bounds.x, bounds.x + bounds.width]),
       y: new LinearScale(shown.y, [bounds.y + bounds.height, bounds.y]),
       zoom: transform.k / fitted.k,
+      minZoom: world ? world / fitted.k : 1,
       // What the controls change: the view earlier commands asked for, though not drawn yet.
       view(viewport: Viewport | undefined) {
-        const t = viewed(fitted, bounds, viewport);
-        return { ...across(t), zoom: t.k / fitted.k };
+        const t = viewed(fitted, bounds, viewport, world);
+        return { ...across(t), zoom: t.k / fitted.k, limited: t.limited };
       },
     };
     const itemAt: LayoutResult["itemAt"] = (px, py, accept) => {
@@ -408,10 +417,80 @@ export class GeoMap implements LayoutMark {
   }
 }
 
+/**
+ * Fit the credit before the map, with the same text metrics in exports.
+ * Like the HTML strip, break at spaces and within a word only when the
+ * word itself is wider than a line. A licence cannot be ellipsized.
+ */
+function creditRoom(
+  { bounds, measure, theme }: LayoutFrame,
+  text: string,
+  reach: number,
+): MapBase["credit"] {
+  const size = Math.max(10, Math.round(theme.fontSize * 0.85));
+  const font = `${size}px ${theme.font}`;
+  const width = bounds.width - 8; // 4 px of padding on either side.
+  const fits = (line: string) => measure(line, font) <= width;
+  const heightOf = (message: string) => {
+    let lines = 1;
+    let line = "";
+    // HTML collapses ordinary spaces and line breaks, but preserves
+    // the width of spaces such as an em space in a provider's name.
+    // Nonbreaking spaces stay in the word even when it must split.
+    const words = message
+      .replace(/[ \t\r\n]+/g, " ")
+      .replace(/^ | $/g, "")
+      .split(/([^\S\u00a0\u2007\u202f\ufeff]+)/);
+    for (let i = 0; i < words.length; i += 2) {
+      const word = words[i]!;
+      const longer = i ? line + words[i - 1]! + word : word;
+      if (fits(longer)) {
+        line = longer;
+        continue;
+      }
+      if (line) lines++;
+      if (fits(word)) {
+        line = word;
+        continue;
+      }
+      line = "";
+      for (const c of word) {
+        if (!fits(line + c)) {
+          if (!fits(c)) return Infinity;
+          lines++;
+          line = "";
+        }
+        line += c;
+      }
+    }
+    return Math.ceil(lines * size * 1.3) + 2;
+  };
+  // Even at the minimum fitted span (one pixel), keep the largest
+  // point whole, including its stroke.
+  const least = 2 * reach + 1;
+  let height = heightOf(text);
+  const available = bounds.height - least;
+  if (bounds.width < least || height > available) return;
+  // Leave room for a failure without moving the marks when it happens.
+  // On a tiny card only the credit may fit. It takes priority.
+  const notice = heightOf(DID_NOT_LOAD);
+  if (notice <= available) height = Math.max(height, notice);
+  const plot = { ...bounds, height: bounds.height - height };
+  return { plot, strip: { ...bounds, y: plot.y + plot.height, height }, size };
+}
+
 /** The geo-owned loading state of one mounted chart. */
 const mountTiles = (host: UnderlayHost): MountedUnderlay => new LazyUnderlay(host, loadTiles);
 
-const TILE_KIT: TileKit = { ChartError, plotCuts, surface, colorChannels, isLightColor, luminance };
+const TILE_KIT: TileKit = {
+  DID_NOT_LOAD,
+  ChartError,
+  plotCuts,
+  surface,
+  colorChannels,
+  isLightColor,
+  luminance,
+};
 
 /**
  * The tile layer, which only a mounted chart loads, the first time it
@@ -441,19 +520,34 @@ const loadTiles = () =>
  * the ranges given fit, uniform, centered on them, and on the fitted map's
  * center along an axis without a range; the fitted transform without either.
  */
-function viewed(fitted: Transform, room: Rect, viewport: Viewport | undefined): Transform {
+function viewed(
+  fitted: Transform,
+  room: Rect,
+  viewport: Viewport | undefined,
+  world: number,
+): Transform & { limited?: boolean } {
   const { x, y } = viewport ?? {};
-  if (!x && !y) return fitted;
+  if (!x && !y && !world) return fitted;
   const cx = room.x + room.width / 2;
   const cy = room.y + room.height / 2;
-  const k = Math.min(
-    x ? room.width / (x[1] - x[0]) : Number.POSITIVE_INFINITY,
-    y ? room.height / (y[1] - y[0]) : Number.POSITIVE_INFINITY,
-  );
-  if (!(k > 0 && Number.isFinite(k))) return fitted;
+  const scale =
+    !x && !y
+      ? fitted.k
+      : Math.min(
+          x ? room.width / (x[1] - x[0]) : Number.POSITIVE_INFINITY,
+          y ? room.height / (y[1] - y[0]) : Number.POSITIVE_INFINITY,
+        );
+  if (!(scale > 0 && Number.isFinite(scale))) return fitted;
+  const k = Math.max(world, scale);
+  // Keep the square that fits the plot's shorter side inside the world.
+  // At the lowest zoom its center is fixed, even in a very wide plot.
+  const limit = world ? Math.PI * (1 - world / k) : Infinity;
+  const hold = (v: number) => Math.max(-limit, Math.min(limit, v));
   const centerX = x ? (x[0] + x[1]) / 2 : (cx - fitted.x0) / fitted.k;
   const centerY = y ? (y[0] + y[1]) / 2 : (fitted.y0 - cy) / fitted.k;
-  const x0 = cx - k * centerX;
-  const y0 = cy + k * centerY;
-  return { k, x0, y0, key: `${k} ${x0} ${y0}` };
+  const limited = scale < world || Math.max(Math.abs(centerX), Math.abs(centerY)) > limit;
+  if (!x && !y && !limited) return fitted;
+  const x0 = cx - k * hold(centerX);
+  const y0 = cy + k * hold(centerY);
+  return { k, x0, y0, limited, key: `${k} ${x0} ${y0}` };
 }

@@ -285,9 +285,9 @@ export interface ChartSpec extends StateSpec {
   /**
    * A street map under the chart's maps: raster tiles from one XYZ tile
    * service, in every panel drawing `geoshape` or `geopoint` marks. Maps
-   * with one are drawn in Web Mercator, the tiles' projection; another
-   * projection is refused. Static exports (SVG, images, PDF) leave the
-   * tiles out and report it (`OmissionReport.omittedLayers`).
+   * with one show one Web Mercator world and request tiles only in view.
+   * Static exports (SVG, images, PDF) keep the same plot, omit the tiles
+   * and report it (`OmissionReport.omittedLayers`).
    */
   basemap?: BasemapSpec;
   /**
@@ -498,7 +498,7 @@ export interface BasemapSpec {
    */
   darkTiles?: string;
   /**
-   * The credit the tiles' licence asks for, shown over the map as plain
+   * The credit the tiles' licence asks for, shown below each plot as plain
    * text, with a link to `url` where given.
    */
   attribution: BasemapAttribution;

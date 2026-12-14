@@ -1014,19 +1014,23 @@ wrong one before the full check of options loads; charts without maps
 never load it. A map under one is drawn in Mercator, and each map panel
 carries its frame in the scene (`Panel.basemap`, a `MapBase`: the settled
 tile source and the transform its marks are drawn with, `{ k, x0, y0 }`,
-and the central meridian). `planTiles` (`geo/tiles.ts`) is a pure function
+and the central meridian). The map fits the plot left after measuring
+its credit, leaving the same strip empty in exports. Its smallest scale
+fits one Mercator world and its center stays within that world.
+`planTiles` (`geo/tiles.ts`) is a pure function
 of a frame, the rectangles to cover, and the pixel ratio: it picks the tile
 level from the plane's scale (stepping down until the tiles fit a limit,
-counted before any is listed), repeats columns around the world, and
-places each tile on device-pixel edges, nearest the rectangles' middle
-first. Exports draw no tiles: the model lists the base among its omitted
+counted before any is listed) and places tiles on device-pixel edges
+within one world, nearest the rectangles' middle first. A central meridian
+that splits a column puts complementary parts of each image at the two
+edges. Exports draw no tiles: the model lists the base among its omitted
 layers (`omittedLayers()`), which the report, the description, and the
 caption read, and no module a static export loads reaches the network
 (an architecture test).
 
 A mounted chart draws the tiles through an underlay (`scene/underlay.ts`):
-the first scene with a `MapBase` calls its `load`, one function the geo
-family keeps, which imports the tile layer (`dom/tile-layer.ts`) and hands
+the first scene with a `MapBase` calls its `underlay`, which imports the
+tile layer (`dom/tile-layer.ts`) and hands
 it the chart code it uses (`TileKit`), so that the layer's chunk imports
 only types and splits nothing out of other charts' chunks. Each frame the
 layer plans every map panel's tiles within the chart's budget, notes the
@@ -1035,8 +1039,10 @@ toolbar keep off), and paints what is loaded after each plot's background:
 on the canvas, or as an SVG group the SVG layer places. `TileCache`
 (`dom/tile-cache.ts`) owns loading: a queue of six, an LRU of images and
 decoded bytes, and per source the rule that stops asking once a first
-view failed whole. Loads start after the frame, so an export drawing a
-pending frame starts none. The layer tells the chart of failures and of
+view failed whole. Loads start after a frame and as requests finish,
+each time checking that the chart is in view, uncovered and current
+and its document visible. A new frame resumes demand for the current
+view. The layer tells the chart of failures and of
 what the description says (`ChartModel.liveLayers`, which exports set
 aside); the chart drops both when the base goes.
 

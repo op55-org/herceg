@@ -2199,7 +2199,7 @@ export class ChartModel {
   #sceneOf(
     measure: MeasureText,
     clouds: boolean,
-    again: { axes?: boolean; legends?: number; labels?: boolean } = {},
+    again: { axes?: boolean; legends?: number; labels?: boolean; insets?: number } = {},
   ): Scene {
     const config = this.#config;
     const layout = this.#panels;
@@ -2945,6 +2945,7 @@ export class ChartModel {
     let lift = head.lift;
     const placeY = (top: number, below: number, chartHead: typeof head, held?: number) =>
       placement?.vertical({
+        refittingInsets: !!again.insets,
         height,
         top,
         below,
@@ -3671,7 +3672,8 @@ export class ChartModel {
           ),
         );
       const item = items?.[i];
-      all.push({ key, label, plot, items: !!item });
+      const slot = { key, label, plot, items: !!item };
+      all.push(slot);
       // A layout mark draws its rows in the panel, which has no axes.
       if (item) {
         this.#items ??= new item.mark.views(this);
@@ -3691,7 +3693,8 @@ export class ChartModel {
           clouds,
         };
         // The marks beside it are its decorations (model/decorations.ts).
-        const drawn = this.#items.panel({ key, label, plot }, item, frame, split, i);
+        const drawn = this.#items.panel(slot, item, frame, split, i);
+        slot.plot = drawn.plot;
         return paint ? { ...drawn, frame: paint } : drawn;
       }
       const axes: AxisGuide[] = [];
@@ -4103,6 +4106,12 @@ export class ChartModel {
       if ((grew || changed) && !again.labels)
         return this.#sceneOf(measure, clouds, { ...again, labels: true });
     }
+    // The height of a street map's strip is known only at its actual
+    // width. Place insets on the remaining plot, clear of the strip.
+    // Each pass settles at least one level of nested insets.
+    const depth = again.insets ?? 0;
+    if (placement?.refitInsets?.(panels) && depth < panels.length)
+      return this.#sceneOf(measure, clouds, { ...again, insets: depth + 1 });
     // Drop buffers of series that no longer exist.
     const pools = [this.#polylines, this.#floats, this.#doubles, this.#bytes];
     for (const pool of pools as Map<string, unknown>[]) {
@@ -4120,7 +4129,9 @@ export class ChartModel {
     // strip; those beside a subplot beside its plot.
     const inside = this.#inside(head, panels);
     head.beside.forEach(({ panel, measured }, k) => {
-      const { x, y } = placement!.beside!(k, panels[split.keys.indexOf(panel)]!.plot);
+      // A legend beside a panel stands outside its whole room, credit included.
+      const i = split.keys.indexOf(panel);
+      const { x, y } = placement!.beside!(k, { ...panels[i]!.plot, height: plotHs[i]! });
       inside.push(...measured.place(x, y));
     });
     const stripPanel =

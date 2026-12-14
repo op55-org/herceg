@@ -115,6 +115,8 @@ export interface Viewport {
 
 /** A view of a map's or network's plane: its x and y ranges across the room, and the zoom (its scale over the fitted layout's). */
 export interface PlaneView {
+  /** Whether the requested range crossed the limits of this plane. */
+  limited?: boolean | undefined;
   x: readonly [number, number];
   y: readonly [number, number];
   zoom: number;
@@ -415,6 +417,8 @@ export interface LayoutResult {
         x: PositionScale;
         y: PositionScale;
         zoom: number;
+        /** A street map can zoom out from the opening fit to one whole world. */
+        minZoom?: number;
         view(viewport: Viewport | undefined): PlaneView;
       }
     | undefined;

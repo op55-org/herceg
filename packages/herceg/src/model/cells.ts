@@ -57,6 +57,8 @@ export class Cells {
    */
   #own: readonly number[] = [0, 0];
   #spans: { x?: Spans; y?: Spans } = {};
+  /** Space below an inset parent's plot, inside its cell (a map credit). */
+  readonly #strips = new Map<number, { room: number; height: number }>();
   /**
    * The last scene's legends beside panels, with their panels' indexes; the
    * room each panel's plot keeps above for them, below for its x labels,
@@ -130,6 +132,9 @@ export class Cells {
         labels(along, after, groupOf, eligible, repeat),
 
       vertical: (v) => {
+        // A new width can shorten or remove a strip. Do not reject an
+        // inset against the old one before measuring its parent again.
+        if (v.keep === "reset" && !v.refittingInsets) this.#strips.clear();
         // Above a plot, its title, or the reach of its y labels' boxes past
         // the top tick (of any labels in an inset's box, which holds them),
         // and the axes the guides list above it.
@@ -357,6 +362,19 @@ export class Cells {
         // what earlier scenes kept, or none for a scene starting anew.
         if (over) this.#kept = reset ? {} : kept;
         return over;
+      },
+
+      refitInsets: (panels) => {
+        let changed = false;
+        for (const { parent } of layout.places) {
+          if (parent === undefined) continue;
+          const { plot, basemap } = panels[parent]!;
+          const height = basemap?.credit?.strip.height ?? 0;
+          if (height !== (this.#strips.get(parent)?.height ?? 0)) changed = true;
+          if (height) this.#strips.set(parent, { room: plot.height + height, height });
+          else this.#strips.delete(parent);
+        }
+        return changed;
       },
 
       beside: (k, plot) => {
@@ -679,18 +697,19 @@ export class Cells {
       const node = place.inset;
       if (!node) continue;
       const p = place.parent!;
-      const span = insetSpan(
-        node.spec,
-        axis,
-        solved.plot[2 * p]!,
-        solved.plot[2 * p + 1]!,
-        0,
-        size,
-        node.path,
-      );
+      const first = solved.plot[2 * p]!;
+      let last = solved.plot[2 * p + 1]!;
+      const strip = axis === "y" && this.#strips.get(p);
+      if (strip) {
+        // A parent that is itself an inset may have shrunk. Refit its
+        // credit in the new room before judging whether its children fit.
+        if (Math.abs(last - first - strip.room) > 1e-6) this.#strips.delete(p);
+        else last -= strip.height;
+      }
+      const span = insetSpan(node.spec, axis, first, last, 0, size, node.path);
       // Over its parent's data only: what else the parent and other panels
       // draw (axes, titles, legends, the pointer's marks) stays clear of it.
-      if (span[0] < solved.plot[2 * p]! - 1e-6 || span[1] > solved.plot[2 * p + 1]! + 1e-6)
+      if (span[0] < first - 1e-6 || span[1] > last + 1e-6)
         throw new ChartError({
           code: "layout-failed",
           phase: "layout",

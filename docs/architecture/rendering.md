@@ -463,9 +463,10 @@ so a streaming chart's points do not change shape or color.
 All charts share one `requestAnimationFrame` loop (`dom/scheduler.ts`).
 Table changes, resizes, option updates, and pointer moves mark a chart
 dirty; the next frame renders each dirty chart once, however many changes
-arrived. Charts outside the viewport (IntersectionObserver) stay dirty and
-render when visible. A chart's first frame renders synchronously when it
-is created.
+arrived. Charts outside the viewport (IntersectionObserver) or covered
+by the page (`chart.setCovered(true)`) stay dirty until both in view and
+uncovered. A chart's first frame renders synchronously when it is created.
+Street maps wait for the first intersection report before requesting tiles.
 
 Each frame has three steps, so that what an application changes in answer
 to the pointer draws in the pointer's frame:

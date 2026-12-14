@@ -418,6 +418,8 @@ export type Keep = "reset" | "grow" | "frozen";
 
 /** What the scene measured that placing panels from top to bottom reads. */
 export interface VerticalPlacing {
+  /** Reusing the heights measured for inset parents in this scene. */
+  readonly refittingInsets?: boolean;
   readonly height: number;
   /** Where the panels' room starts, under the chart's title and legends. */
   readonly top: number;
@@ -627,6 +629,8 @@ export interface PanelPlacement {
    * plots' widths.
    */
   again?(): boolean;
+  /** Whether a parent's plot shrank inside its room and its insets need placing again. */
+  refitInsets?(panels: readonly Panel[]): boolean;
   /** Where the `k`th legend `VerticalPlacing.beside` listed goes: its top left corner, beside its panel's `plot`. */
   beside?(k: number, plot: Rect): { x: number; y: number };
   /**

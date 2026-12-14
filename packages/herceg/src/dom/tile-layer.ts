@@ -3,7 +3,7 @@
 // the whole chart; loads them as the page loads images, a few at a time
 // (dom/tile-cache.ts), each through one HTML image, which Canvas draws and
 // SVG `<image>` elements show from the browser's loaded images; places the
-// credit the tiles' licence asks for over each panel; and tells once of
+// credit the tiles' licence asks for below each plot; and tells once of
 // each kind of failure, drawing the marks on the plot's own background
 // where tiles do not come. The geo family loads this module (marks/geo.ts)
 // the first time a mounted chart draws a map with a street map.
@@ -15,12 +15,8 @@ import type { TileKit, Underlay, UnderlayHost } from "../scene/underlay.ts";
 import type { Theme } from "../theme.ts";
 import { TILE_LIMITS, TileCache, type TileLimits, type WantedTile } from "./tile-cache.ts";
 
-/** What a panel whose tiles did not come shows in its credit's place, and the description says. */
-export const DID_NOT_LOAD = "Base map did not load.";
-/** The most tiles drawn across the chart's panels: a large screen's worth, repeated worlds included. */
+/** The most tiles drawn across the chart's panels: a large screen's worth. */
 export const MOST_PLACED = 512;
-/** Pixels between a credit and its plot's edges. */
-const INSET = 4;
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -65,6 +61,7 @@ export class TileLayer implements Underlay {
   /** Whether the description says the tiles did not load. */
   #noted: boolean | undefined;
   #starting = false;
+  #resuming = false;
   #disposed = false;
 
   constructor(host: UnderlayHost, kit: TileKit, limits: TileLimits = TILE_LIMITS) {
@@ -75,6 +72,7 @@ export class TileLayer implements Underlay {
     this.#cache = new TileCache(
       (url, done) => this.#load(url, done),
       {
+        visible: () => this.#visible(),
         ready: (url) => this.#ready(url),
         failed: (_, template) => {
           this.#tell(
@@ -90,10 +88,27 @@ export class TileLayer implements Underlay {
       limits,
     );
     this.#unwatchFaces = host.onFacesLoaded(() => this.#faces++);
+    this.#document.addEventListener("visibilitychange", this.#visibility);
+  }
+
+  #visible(): boolean {
+    return !this.#resuming && this.#document.visibilityState !== "hidden" && this.#host.visible();
+  }
+
+  #visibility = () => {
+    if (this.#document.visibilityState !== "hidden") this.resume();
+  };
+
+  resume(): void {
+    // A completion before the next frame must not restart the queue
+    // of a view the page replaced while the chart was hidden.
+    this.#resuming = true;
+    this.#host.invalidate();
   }
 
   frame(scene: Scene, canvas: boolean): void {
     if (this.#disposed) return;
+    this.#resuming = false;
     this.#canvas = canvas;
     this.#watchRatio(scene.pixelRatio);
     const maps = scene.panels.filter((panel) => panel.basemap);
@@ -122,47 +137,46 @@ export class TileLayer implements Underlay {
       }
     // Tiles on a dark surface are the source's dark ones.
     const dark = this.#kit.isLightColor(this.#kit.surface(scene.theme)) === false;
-    const reserved = new Map<PanelTiles, Rect>();
+    const reserved: Rect[] = [];
     const placing: Panel[] = [];
     for (const panel of maps) {
       const state = this.#state(panel);
       state.cuts = cutsOf(panel, this.#kit);
-      const box = this.#placeCredit(state, scene);
-      if (box) reserved.set(state, box);
-      // A failure's notice without room is left out: tiles coming again
-      // need their credit, which is measured once they do (below).
-      if (box || state.failed) placing.push(panel);
+      if (panel.basemap!.credit && state.cuts.length) placing.push(panel);
       else {
         state.plan = undefined;
-        if (state.cuts.length > 0) this.#tellNoRoom();
+        state.credit.style.visibility = "hidden";
+        if (state.cuts.length) this.#tellNoRoom();
       }
     }
     this.#plan(placing, scene.pixelRatio, dark);
-    // What failed shows in the credits' place, and the description says it once.
+    // What failed shows in the credit's place, and the description says it once.
     let failed = false;
     for (const panel of placing) {
       const state = this.#panels.get(panel.key)!;
-      const was = state.failed;
       state.failed = this.#failedIn(state.plan);
-      if (was !== state.failed) {
-        state.measured = undefined;
-        const box = this.#placeCredit(state, scene);
-        if (box) reserved.set(state, box);
-        else {
-          reserved.delete(state);
-          // Tiles shown again need their credit: without room for it, none show.
-          if (!state.failed) {
-            state.plan = undefined;
-            this.#tellNoRoom();
-          }
-        }
-      }
       failed ||= state.failed;
+      const { strip, size } = panel.basemap!.credit!;
+      const { credit } = state;
+      const measured = this.#measure(state, scene.theme, strip.width, size);
+      // Check the HTML too: a page's fonts or link styles may need more
+      // room. Never show tiles without the whole credit. A failure notice
+      // that cannot fit must still let a different source recover.
+      const fits = measured.height <= strip.height && measured.width <= Math.ceil(strip.width);
+      credit.style.visibility = fits ? "" : "hidden";
+      if (fits) {
+        credit.style.left = `${strip.x}px`;
+        credit.style.top = `${strip.y}px`;
+        reserved.push(strip);
+      } else if (!state.failed) {
+        state.plan = undefined;
+        this.#tellNoRoom();
+      }
     }
-    scene.reserved = [...reserved.values()];
+    scene.reserved = reserved;
     if (failed !== this.#noted) {
       this.#noted = failed;
-      this.#host.note(failed ? { basemap: DID_NOT_LOAD } : {});
+      this.#host.note(failed ? { basemap: this.#kit.DID_NOT_LOAD } : {});
     }
     for (const [key, state] of this.#panels) {
       if (canvas || !state.plan) {
@@ -179,7 +193,7 @@ export class TileLayer implements Underlay {
         state.group.dataset.kind = "basemap";
         state.group.dataset.panel = key;
       }
-      this.#placeImages(state);
+      if (this.#visible()) this.#placeImages(state);
     }
     // Loads start after the frame: an export that draws a pending frame starts none.
     const wanted = new Map<string, WantedTile>();
@@ -207,7 +221,11 @@ export class TileLayer implements Underlay {
     if (!plan) return;
     context.save();
     context.beginPath();
-    for (const { x, y, width, height } of state.cuts) context.rect(x, y, width, height);
+    for (const { x, y, width, height } of state.cuts) {
+      const left = Math.max(x, plan.west);
+      const right = Math.min(x + width, plan.east);
+      if (right > left) context.rect(left, y, right - left, height);
+    }
     context.clip();
     for (const { url, rect } of plan.tiles) {
       const image = this.#cache.image(url);
@@ -233,6 +251,7 @@ export class TileLayer implements Underlay {
     this.#panels.clear();
     this.#unwatchRatio?.();
     this.#unwatchFaces();
+    this.#document.removeEventListener("visibilitychange", this.#visibility);
   }
 
   /** What the layer keeps for `panel`, made the first time. */
@@ -263,8 +282,8 @@ export class TileLayer implements Underlay {
    */
   #plan(panels: readonly Panel[], pixelRatio: number, dark: boolean): void {
     const states = panels.map((panel) => this.#panels.get(panel.key)!);
-    // Count placements and distinct images before placing either: world
-    // copies share images, while a view of too many tiny tiles places none.
+    // Count placements and distinct images before placing either. A
+    // column split by a change of central meridian shares its images.
     const { images, bytes } = this.#limits;
     const plans: (TilePlan | undefined)[] = panels.map((panel, i) =>
       planTiles(panel.basemap!, states[i]!.cuts, {
@@ -320,7 +339,7 @@ export class TileLayer implements Underlay {
     this.#tell(
       "basemap.attribution",
       "layout-failed",
-      "the credit does not fit in a map's plot, which shows no tiles; make the chart larger, or the credit shorter",
+      "the map and its full credit do not fit together; make the chart larger",
     );
   }
 
@@ -340,41 +359,15 @@ export class TileLayer implements Underlay {
     return cache.stopped(plan.template) || plan.tiles.every(({ url }) => cache.failed(url));
   }
 
-  /**
-   * Places panel `state`'s credit at the lower left of its plot (or of the
-   * lowest part of it insets leave), or another part where it does not
-   * fit there; the box it takes, or none where it fits nowhere.
-   */
-  #placeCredit(state: PanelTiles, scene: Scene): Rect | undefined {
-    const { credit } = state;
-    const cuts = [...state.cuts].sort((a, b) => b.y + b.height - (a.y + a.height) || a.x - b.x);
-    for (const cut of cuts) {
-      const size = this.#measure(state, scene.theme, cut.width - 2 * INSET);
-      if (!size || size.height > cut.height - 2 * INSET) continue;
-      const x = cut.x + INSET;
-      const y = cut.y + cut.height - INSET - size.height;
-      credit.style.left = `${x}px`;
-      credit.style.top = `${y}px`;
-      credit.style.visibility = "";
-      return { x, y, width: size.width, height: size.height };
-    }
-    credit.style.visibility = "hidden";
-    return undefined;
-  }
-
-  /**
-   * The credit's size wrapped to `width` pixels in `theme`'s text, writing
-   * it first where what it says or how changed; none where there is no room.
-   */
+  /** The HTML credit's actual size in the strip the layout kept for it. */
   #measure(
     state: PanelTiles,
     theme: Theme,
     width: number,
-  ): { width: number; height: number } | undefined {
-    if (!(width >= 1)) return undefined;
+    size: number,
+  ): { width: number; height: number } {
     const source = this.#source!;
     const { text, url } = source.attribution;
-    const size = Math.max(10, Math.round(theme.fontSize * 0.85));
     const [color, background] = creditColors(theme, this.#kit);
     const key = JSON.stringify([
       text,
@@ -391,15 +384,17 @@ export class TileLayer implements Underlay {
     if (state.measured?.key === key) return state.measured;
     if (!credit.isConnected) this.#host.root.append(credit);
     // Through the CSSOM, which a policy refusing style attributes allows.
-    credit.style.cssText = `position:absolute;z-index:1;box-sizing:border-box;max-width:${width}px;padding:1px 4px;font:${size}px/1.3 ${theme.font};color:${color};background:${background};overflow-wrap:anywhere;pointer-events:none;text-align:start`;
+    credit.style.cssText = `position:absolute;z-index:1;box-sizing:border-box;width:${width}px;padding:1px 4px;white-space:normal;font:${size}px/1.3 ${theme.font};color:${color};background:${background};overflow-wrap:anywhere;pointer-events:none;text-align:start`;
     // Its words are written again only where they change, so a link the
     // keyboard is on stays as the chart resizes or changes theme.
     const content = JSON.stringify([text, url, state.failed]);
     if (state.content !== content) {
       state.content = content;
-      credit.replaceChildren(state.failed ? DID_NOT_LOAD : this.#creditContent(text, url));
+      credit.replaceChildren(
+        state.failed ? this.#kit.DID_NOT_LOAD : this.#creditContent(text, url),
+      );
     }
-    const measured = { key, width: credit.offsetWidth, height: credit.offsetHeight };
+    const measured = { key, width: credit.scrollWidth, height: credit.offsetHeight };
     state.measured = measured;
     return measured;
   }
@@ -471,6 +466,13 @@ export class TileLayer implements Underlay {
       state.group!.append(node);
     }
     const { x, y, width, height } = tile.rect;
+    // A custom central meridian may cut through an XYZ column. Show
+    // complementary parts at opposite edges, keeping the plot's group clip.
+    const { west, east } = state.plan!;
+    node.style.clipPath =
+      x < west || x + width > east
+        ? `inset(0 ${Math.max(0, x + width - east)}px 0 ${Math.max(0, west - x)}px) fill-box`
+        : "";
     node.setAttribute("x", String(x));
     node.setAttribute("y", String(y));
     node.setAttribute("width", String(width));
@@ -480,6 +482,8 @@ export class TileLayer implements Underlay {
 
   /** A tile came in: drawn where the last frame placed it. */
   #ready(url: string): void {
+    // Even an SVG image of a decoded tile can start a browser request.
+    if (!this.#visible()) return;
     if (this.#canvas) {
       this.#host.repaint();
       return;
