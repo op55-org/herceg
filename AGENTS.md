@@ -159,10 +159,11 @@ codex exec -m gpt-6.1-sol -c model_reasoning_effort="xhigh" \
   "$(cat tmp/reviews/<topic>-request.md)" < /dev/null > tmp/reviews/<topic>-response.md
 ```
 
-"Astra" is the Codex model `gpt-6-astra`. Ask it for design advice and
-recommendations before building (`-m gpt-6-astra -c
-model_reasoning_effort="high"`, otherwise the same command); reviews go to
-Sol.
+"Astra" is the Codex model `gpt-6.3-astra`. Ask it for design advice and
+recommendations before building (`-m gpt-6.3-astra -c
+model_reasoning_effort="high"`, otherwise the same command). Reviews go to
+Sol, except for work that an Astra agent implemented: a separate Claude Opus
+agent reviews that, with the same scope as a Sol review.
 
 Close stdin (`< /dev/null`); otherwise `codex exec` waits for more input.
 
