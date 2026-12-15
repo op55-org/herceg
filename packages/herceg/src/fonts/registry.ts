@@ -10,6 +10,7 @@
 
 import { claimFaces } from "../dom/font-claims.ts";
 import { fallbackMeasure, registerFonts } from "../dom/fonts.ts";
+import { xmlText } from "../draw/markup.ts";
 import { fallingBack, type MeasureText, parseFont, widestLine } from "../layout/text.ts";
 import { checkCoverage } from "../render/coverage.ts";
 import { PdfFontResolver } from "../render/pdf-font-embed.ts";
@@ -186,6 +187,7 @@ class FontRegistry implements Fonts {
     // fonts refused once is measured as the page draws it from then on.
     const refused = new Set<string>();
     const measure: MeasureText = (text, font) => {
+      text = xmlText(text);
       const key = `${font}|${text}`;
       if (!refused.has(key)) {
         try {

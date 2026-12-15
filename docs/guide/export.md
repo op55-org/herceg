@@ -57,6 +57,13 @@ pdf = chart.to_pdf()
 | `specToSVG`, `specToPDF`, `specToSnapshot` (`herceg/spec`) | The same from a [spec](#charts-from-specs) | Anywhere |
 | Python `to_svg`, `to_png`, `to_image`, `to_pdf`, `save`; `hg.to_pdf`, `hg.save` | The same, through an embedded V8 | Python, with the `export` extra |
 
+SVG and server-rendered HTML omit characters XML 1.0 forbids in text and
+attributes. These are U+0000–U+001F except tab, line feed, and carriage
+return, plus U+FFFE, U+FFFF, and unpaired surrogates. For example,
+`"A\u0000B"` appears as `"AB"` in labels, descriptions, and native
+tooltips. Layout measures the displayed text. Images drawn from SVG
+follow the same rule. The original data and series keys stay intact.
+
 - In PDF, marks, axes, and legends are vectors, and text is selectable.
 - **Heatmaps** (and 2D histograms and calendars) of at most 4,096 cells
   with a value in the plot are drawn in SVG (`renderToSVG`, `specToSVG`,

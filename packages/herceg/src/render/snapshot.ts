@@ -6,6 +6,7 @@
 
 import { entryId, Legend } from "../dom/legend.ts";
 import { hash, SvgLayer } from "../dom/svg-layer.ts";
+import { escapeXml, xmlText } from "../draw/markup.ts";
 import { checkFonts } from "../fonts/prepared.ts";
 import type { Fonts } from "../fonts/registry.ts";
 import { estimateText, fallingBack, type MeasureText } from "../layout/text.ts";
@@ -307,7 +308,7 @@ class ShimElement {
   }
 
   set textContent(text: string) {
-    this.innerHTML = text.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`);
+    this.innerHTML = escapeXml(text);
   }
 
   get firstChild(): ShimElement | null {
@@ -362,22 +363,17 @@ class ShimElement {
   get outerHTML(): string {
     let attributes = "";
     for (const [name, value] of this.#attributes)
-      attributes +=
-        value === "" && this.#html ? ` ${name}` : ` ${name}="${escapeAttribute(value)}"`;
+      attributes += value === "" && this.#html ? ` ${name}` : ` ${name}="${escapeXml(value)}"`;
     const inner = this.#content ?? this.#children.map((child) => child.outerHTML).join("");
     return `<${this.tagName}${attributes}>${inner}</${this.tagName}>`;
   }
-}
-
-function escapeAttribute(value: string): string {
-  return value.replace(/[&"<]/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
 /** Measures with `fonts` where they cover the text, as a mounted chart does, and with estimates where not. */
 function pageMeasure(fonts: Fonts): MeasureText {
   const measure: MeasureText = (text, font) => {
     try {
-      return fonts.measure(text, font);
+      return fonts.measure(xmlText(text), font);
     } catch {
       return estimateText(text, font);
     }

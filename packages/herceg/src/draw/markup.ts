@@ -13,8 +13,20 @@ export function n(value: number): string {
     : String(tenths / 10);
 }
 
+// XML 1.0 forbids these even as character references. In Unicode mode the
+// surrogate range matches only unpaired halves, leaving astral characters whole.
+const EXCLUDED = "\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\ud800-\\udfff\\ufffe\\uffff";
+const FORBIDDEN = /* @__PURE__ */ new RegExp(`[${EXCLUDED}]`, "gu");
+const NEEDS_ESCAPE = /* @__PURE__ */ new RegExp(`[&<>"'${EXCLUDED}]`, "u");
+
+/** Text as drawn and measured, leaving the data and its keys intact. */
+export function xmlText(text: string): string {
+  return text.replace(FORBIDDEN, "");
+}
+
 export function escapeXml(text: string): string {
-  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  if (text.search(NEEDS_ESCAPE) < 0) return text;
+  return xmlText(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
 /** A rectangle's markup, its corners rounded by `radius` when that is set, then the attributes in `rest`. */

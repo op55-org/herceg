@@ -30,13 +30,25 @@ copyFileSync(
 );
 // Browsers: a classic script defining `hercegPython.render`, so each chart's
 // HTML can inline it. The WebGL painter is inlined rather than split.
-await esbuild.build({
+const browser = await esbuild.build({
   ...common,
+  write: false,
   entryPoints: [join(here, "browser.ts")],
   format: "iife",
   globalName: "hercegPython",
   outfile: join(out, "herceg.js"),
 });
+// esbuild writes control characters such as the series key separator
+// literally in strings. Keep their values in JS but the characters out of HTML.
+const [script] = browser.outputFiles;
+writeFileSync(
+  script.path,
+  script.text.replace(
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: raw controls in the inline script
+    /[\x00-\x08\x0b\x0c\x0e-\x1f]/g,
+    (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`,
+  ),
+);
 // Embedded engines: a classic script defining `hercegStatic`. Its street-map
 // tile layer is a stub, as static output draws no tiles and fetches nothing;
 // the browser bundles above and below include the real one.

@@ -4,10 +4,11 @@
 
 import type { Chart } from "../dom/handle.ts";
 import { readPage } from "../dom/page-theme.ts";
+import { xmlText } from "../draw/markup.ts";
 import { checkFonts } from "../fonts/prepared.ts";
 import type { Fonts } from "../fonts/registry.ts";
 import { type RasterSource, sizedRoot } from "../image/raster.ts";
-import { estimateText, forgetShapes, type MeasureText } from "../layout/text.ts";
+import { estimateText, type MeasureText } from "../layout/text.ts";
 import type { Mark } from "../marks/mark.ts";
 import { describeChart } from "../model/describe.ts";
 import { type ChartConfig, ChartModel, STATIC_RASTER_RATIO } from "../model/model.ts";
@@ -195,9 +196,12 @@ export function drawStatic(
   // What the bound stores hold now is drawn as a mounted chart draws it.
   const release = options.rowSelection?.highlight(model) ?? (() => {});
   try {
-    if (fonts) measure = fonts.measure;
-    // A measurer given to an export measures that export afresh.
-    else if (measure !== estimateText) forgetShapes(measure);
+    if (fonts || measure !== estimateText) {
+      // A fresh wrapper also keeps shaped widths local to this export.
+      const supplied = fonts?.measure ?? measure;
+      measure = (text, font) => supplied(xmlText(text), font);
+      Object.defineProperty(measure, "context", { get: () => supplied.context });
+    }
     const scene = drawInState(model, options, () => model.scene(measure, false, NO_PAGE));
     // What the fonts do not cover is refused, as PDF export refuses it.
     if (fonts) checkCoverage(scene, fonts.measure);

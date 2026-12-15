@@ -85,7 +85,8 @@ for supported marks and the 5,000-target limit.
   herceg's mark functions (`bar(table, { ... })`), before `<Chart>`
   mounts; the handle's `getOmissions` reads what it drew.
 - **Server rendering**: `:initial="hydration(snapshot)"` adopts markup
-  from `renderToSnapshot` without drawing again.
+  from `renderToSnapshot` without drawing again. Snapshot markup omits
+  characters XML 1.0 forbids while the data stays intact.
 - **Grids** take a model the application owns (a plain `const` or
   `shallowRef`); data and scrolling bypass Vue. A scoped slot
   (`<template #cell-status="{ cell }">`) or a render function in `cells`

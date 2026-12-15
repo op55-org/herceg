@@ -96,6 +96,10 @@ hg.save([latency, throughput], "report.pdf", page_size="A4")  # a list needs a .
 | PNG, JPEG, WebP | That SVG rasterized by `resvg` (system fonts by default, only the given faces with `fonts`) and encoded by Pillow. |
 | PDF | The engine's `renderToPDF` in the same V8. |
 
+- SVG, the images drawn from it, and HTML omit
+  [characters XML 1.0 forbids](../export.md#exporting-a-chart) from
+  display text. For example, `"A\x00B"` reads as `"AB"`. The spec and data
+  keep the original value.
 - `fonts=` is a mapping of family to a path or bytes, or to `{"normal":
   ..., "bold": ...}` ([Fonts](../export.md#fonts)). `fallback` and
   `missing_glyph` are PDF only; for SVG and PNG, put covering families in

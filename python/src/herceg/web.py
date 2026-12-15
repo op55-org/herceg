@@ -58,6 +58,7 @@ from ._events import (
     decode_visibility,
 )
 from ._payload import encode, inline
+from ._render import escape_html
 
 if TYPE_CHECKING:
     from ._chart import Chart
@@ -170,10 +171,12 @@ def assets(base_url: str, *, nonce: str | None = None) -> str:
     base = base_url.rstrip("/") + "/"
     extra = f' crossorigin="anonymous"{_nonce(nonce, "web.assets")}'
     tags = [
-        f'<link rel="modulepreload" href="{html.escape(base + name)}"{extra}>'
+        f'<link rel="modulepreload" href="{escape_html(base + name, url=True)}"{extra}>'
         for name in found.preload
     ]
-    tags.append(f'<script type="module" src="{html.escape(base + found.entry)}"{extra}></script>')
+    tags.append(
+        f'<script type="module" src="{escape_html(base + found.entry, url=True)}"{extra}></script>'
+    )
     return _Html("\n".join(tags))
 
 
@@ -214,7 +217,7 @@ def fragment(
         content = f"<template data-herceg-payload>{html.escape(text, quote=False)}</template>\n"
     elif isinstance(data_url, str) and data_url.strip():
         options = chart._options
-        attributes = f' data-herceg-src="{html.escape(data_url)}"'
+        attributes = f' data-herceg-src="{escape_html(data_url, url=True)}"'
     else:
         raise ChartError(
             "web.fragment data_url: expected the URL of a route returning web.payload(chart) "
@@ -231,11 +234,11 @@ def fragment(
     description = options.get("description")
     named = f": {title}" if title else ""
     fallback = (
-        f"<p>Chart not loaded yet{html.escape(named)}. It needs JavaScript, and "
+        f"<p>Chart not loaded yet{escape_html(named)}. It needs JavaScript, and "
         "herceg.web.assets() once in the page.</p>"
     )
     if description:
-        fallback += f"<p>{html.escape(description)}</p>"
+        fallback += f"<p>{escape_html(description)}</p>"
     size = f"width:{f'{width:g}px' if width is not None else '100%'};height:{height:g}px"
     return _Html(
         f'<div id="{element}" class="herceg-chart" data-herceg data-herceg-height="{height:g}"'

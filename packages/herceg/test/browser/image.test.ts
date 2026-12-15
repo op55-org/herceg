@@ -164,6 +164,20 @@ describe("renderToImage", () => {
     expect(await ink({})).toBeLessThan(drawn - 40);
   });
 
+  it("escapes font family names in the image's embedded SVG stylesheet", async () => {
+    const data = new Uint8Array(
+      await (await fetch(new URL("../fixtures/pdf-fonts/sans.ttf", import.meta.url))).arrayBuffer(),
+    );
+    const family = "Fi\0x & <ture>";
+    const fonts = prepareFonts([{ family, data }]);
+    const chart = options({
+      marks: [],
+      theme: { style: { text: { font: family } } },
+      title: "Ra\bte",
+    });
+    expect((await renderToImage(chart, { fonts })).type).toBe("image/png");
+  });
+
   it("refuses settings of other exports, before drawing", async () => {
     const tooltip = await rejection(renderToImage(options(), { tooltip: "title" } as never));
     expect([tooltip.code, tooltip.path]).toEqual(["unsupported", "tooltip"]);

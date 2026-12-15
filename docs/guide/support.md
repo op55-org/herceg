@@ -44,7 +44,8 @@ the generated [capability matrix](../capabilities.md).
   snapshots, in insets, and in web page fragments; large point series,
   large networks, and 3D charts also draw with WebGL. Every mark has a React, Vue, and Svelte
   component, and every mark but `custom` (JavaScript only) a Python
-  builder.
+  builder. SVG and server snapshots omit [characters XML 1.0
+  forbids](export.md#exporting-a-chart) from displayed text for every mark.
 - **Items of an SVG export** (`report: "items"`) list lines, areas, bars,
   points, histograms, 2D histograms, hexbins, box plots, heatmaps, pies,
   funnels, treemaps, sunbursts, Sankey diagrams, and networks; other marks,

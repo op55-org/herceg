@@ -3,9 +3,9 @@
 // their rows of parts (`tooltip.content`), their headings
 // (`tooltip.heading`), and readings' totals (`tooltip.total`), which
 // inspections carry, drawn in the tooltip's box, and content of the
-// application's own (`renderTooltip`) in it. It imports only types of the
-// chart's modules.
+// application's own (`renderTooltip`) in it.
 
+import { xmlText } from "../draw/markup.ts";
 import type { RowLink } from "../fields/links.ts";
 import type { ContentRun } from "../marks/tooltip-fields.ts";
 import type { Inspection } from "../model/model.ts";
@@ -43,7 +43,7 @@ export function ownContent(
   const styled = (element: HTMLElement, runs: readonly ContentRun[]) => {
     for (const { text, style } of runs) {
       const run = document.createElement("span");
-      run.textContent = text;
+      run.textContent = xmlText(text);
       if (style) {
         const { fontSize, fontWeight, fontStyle, color, opacity } = style;
         Object.assign(run.style, {
@@ -94,7 +94,7 @@ export function ownContent(
       const swatch = document.createElement("span");
       swatch.style.cssText = `width:8px;height:8px;border-radius:2px;background:${color ?? "none"};flex:none`;
       const label = document.createElement("span");
-      label.textContent = name;
+      label.textContent = xmlText(name);
       label.style.cssText = `flex:1;color:${field ? theme.muted : theme.text}${bold ? ";font-weight:600" : ""}`;
       if (runs) {
         // The content's runs in place of the name and value, each part in its style.
@@ -106,7 +106,7 @@ export function ownContent(
       }
       const anchor = !!link && linked;
       const value = document.createElement(anchor ? "a" : "span");
-      value.textContent = link?.text ?? text;
+      value.textContent = xmlText(link?.text ?? text);
       value.hidden = value.textContent === "";
       value.style.cssText = "font-weight:600;margin-left:12px;color:inherit";
       if (anchor) {

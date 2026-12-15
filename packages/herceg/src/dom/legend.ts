@@ -1,3 +1,4 @@
+import { xmlText } from "../draw/markup.ts";
 import { HIDDEN } from "../model/legend.ts";
 import { itemsMarkup, shapeMarkup } from "../render/svg.ts";
 import type { LegendGuide, LegendItem } from "../scene/scene.ts";
@@ -209,7 +210,8 @@ function show(
   // Shown in some panels and hidden in others, an entry is pressed in part.
   button.setAttribute("aria-pressed", item.mixed ? "mixed" : String(!item.hidden));
   // What a click does: a mixed entry shows its series everywhere.
-  button.title = item.hidden || item.mixed ? `Show ${item.label}` : `Hide ${item.label}`;
+  const shown = xmlText(item.label);
+  button.title = item.hidden || item.mixed ? `Show ${shown}` : `Hide ${shown}`;
   button.style.cssText = `position:absolute;left:${item.x}px;top:${item.y}px;transform:translateY(-50%);display:flex;align-items:center;gap:6px;padding:0;border:0;background:none;cursor:pointer;color:${paint.color};font:${paint.css}`;
   // A hidden series' swatch and text fade, as static output draws them; the box does not.
   const fade = item.hidden ? HIDDEN : item.mixed ? (1 + HIDDEN) / 2 : 1;
@@ -241,7 +243,7 @@ function show(
   }
   // Lines a line height apart, as static output draws them.
   label.style.cssText = `${box};white-space:pre-line;line-height:${paint.lineHeight}px`;
-  text.textContent = item.label;
+  text.textContent = shown;
   if (text !== label) text.style.cssText = ink;
   else if (ink) label.style.cssText += `;${ink}`;
   text.style.opacity = String(paint.opacity * fade);

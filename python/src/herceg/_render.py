@@ -86,6 +86,18 @@ def _script_json(value: Any) -> str:
     return json.dumps(value, separators=(",", ":")).translate(_SCRIPT_ESCAPES)
 
 
+def escape_html(text: str, *, url: bool = False) -> str:
+    """Display text as in the engine's SVG, without characters XML 1.0 forbids."""
+    # In URLs, keep adjacent parts apart. Dropping a control could form "//host".
+    replacement = "\ufffd" if url else ""
+    if re.search(r"[\ud800-\udfff]", text):
+        # A pair written as two escapes represents one scalar, as in JavaScript.
+        text = text.encode("utf-16-le", "surrogatepass").decode(
+            "utf-16-le", "replace" if url else "ignore"
+        )
+    return _html.escape(re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", replacement, text))
+
+
 def html(spec: dict[str, Any], buffers: list[bytes], *, full_page: bool = True) -> str:
     """HTML that renders the chart: the herceg bundle, the spec, and base64 buffers."""
     element = f"herceg-{uuid.uuid4().hex[:12]}"
@@ -102,7 +114,7 @@ def html(spec: dict[str, Any], buffers: list[bytes], *, full_page: bool = True) 
     if not full_page:
         return body
     given = spec.get("title", "Chart")
-    title = _html.escape(given["text"] if isinstance(given, dict) else given)
+    title = escape_html(given["text"] if isinstance(given, dict) else given)
     return (
         '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
         f"<title>{title}</title>\n"

@@ -4,6 +4,7 @@ import { category, time } from "../../src/data/column.ts";
 import { RowSet } from "../../src/data/row-set.ts";
 import { selectionStore, selectRows } from "../../src/data/selection.ts";
 import { table } from "../../src/data/table.ts";
+import { escapeXml, xmlText } from "../../src/draw/markup.ts";
 import { prepareFonts } from "../../src/fonts.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
@@ -60,6 +61,47 @@ describe("renderToSVG", () => {
     expect(svg).toContain('role="img"');
     expect(svg).toContain("<title");
     expect(svg).toContain("A &#38; B &#60;test&#62;");
+  });
+
+  it("omits only characters XML 1.0 forbids, even beside a valid surrogate pair", () => {
+    const controls = String.fromCharCode(...Array.from({ length: 32 }, (_, i) => i));
+    const kept = "\t\n\r \u007f\u0085\ud7ff\ue000\ufdd0\ufffd\u{10000}🐈\u{10ffff}";
+    const original =
+      controls +
+      " \u007f\u0085\ud7ff\ue000\ufdd0\ufffd\ufffe\uffff\ud800\u{10000}🐈\u{10ffff}\udfff";
+    expect(xmlText(original)).toBe(kept);
+    expect(escapeXml(original)).toBe(kept);
+    expect(escapeXml(`<\0&"\ud800'\udfff>`)).toBe("&#60;&#38;&#34;&#39;&#62;");
+  });
+
+  it("measures the text it writes, with the built-in estimate or a supplied measurer", () => {
+    const draw = (gap: string, measureText?: typeof estimateText) =>
+      renderToSVG(
+        {
+          width: 320,
+          height: 200,
+          title: `A${gap} long enough title to wrap to several lines`,
+          marks: [
+            bar(table({ x: [`Nor${gap}th`, "South"], v: [1, 2] }), {
+              x: "x",
+              y: "v",
+              label: `Sa${gap}les`,
+            }),
+          ],
+          legend: true,
+        },
+        { idPrefix: "same", tooltip: "title", measureText },
+      );
+    const measured = new Set<string>();
+    const measure = (text: string) => {
+      measured.add(text);
+      return text.length * 9;
+    };
+    const controls = "\0\b\ud800\uffff".repeat(30);
+    expect(draw(controls)).toBe(draw(""));
+    expect(draw(controls, measure)).toBe(draw("", measure));
+    expect(measured).toContain("North");
+    for (const text of measured) expect(text).toBe(xmlText(text));
   });
 
   it("splits lines at missing values", () => {
@@ -469,6 +511,19 @@ describe("renderToSVG with fonts", () => {
     expect(svg).toContain("Rank \u2605");
     expect(svg).toContain('font-family="Fixture, Symbols"');
     expect(renderToPDF(chart("Fixture, Symbols")).byteLength).toBeGreaterThan(0);
+  });
+
+  it("measure and check coverage of the glyphs that make it into the SVG", () => {
+    const shown = {
+      ...chart("Fixture"),
+      title: "Or\0ders",
+      x: { title: "Ra\udfffnk" },
+      marks: [line(metrics, { x: "t", y: "api" }), rule({ y: 150, label: "Go\ufffeal" })],
+    };
+    const svg = renderToSVG(shown);
+    expect(svg).toContain(">Orders</");
+    expect(svg).toContain(">Rank</");
+    expect(svg).toContain(">Goal</");
   });
 
   it("refuse text no font in the list covers, wherever it is drawn, as PDF export does", () => {

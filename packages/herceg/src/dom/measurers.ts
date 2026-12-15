@@ -3,6 +3,7 @@
 // supplied fonts) change how its text draws, so they drop its measurer and
 // every chart there lays out again.
 
+import { xmlText } from "../draw/markup.ts";
 import { canvasMeasurer, type MeasureText } from "../layout/text.ts";
 
 /**
@@ -11,7 +12,7 @@ import { canvasMeasurer, type MeasureText } from "../layout/text.ts";
  * the static estimator's font tables.
  */
 export const roughText: MeasureText = (text, font) =>
-  text.length * 0.6 * (Number(/(\d+(?:\.\d+)?)px/.exec(font)?.[1]) || 12);
+  xmlText(text).length * 0.6 * (Number(/(\d+(?:\.\d+)?)px/.exec(font)?.[1]) || 12);
 
 const measurers = new WeakMap<Document, MeasureText>();
 const listeners = new WeakMap<Document, Set<() => void>>();

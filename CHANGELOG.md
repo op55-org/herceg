@@ -88,6 +88,7 @@ as a portable JSON spec. Custom drawing code stays in the application.
   show ranges by pixel column while remaining readable row by row.
 - **Export.** [SVG, PNG, JPEG, WebP, PDF, server rendering with hydration,
   JSON Schema, binary payloads, and page fragments](docs/guide/export.md).
+  SVG and HTML omit characters XML 1.0 forbids in chart text and attributes.
   SVG supports [native tooltip titles](docs/guide/export.md#native-titles)
   across chart families and [item reports](docs/guide/export.md#what-an-svg-export-drew)
   with keys, rows, and bounds including map features. Reports name

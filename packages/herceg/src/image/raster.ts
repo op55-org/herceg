@@ -2,6 +2,7 @@
 // image's pixels, encoded by the browser, then given the resolution its dpi
 // says. Loaded by `chart.toPNG()` the first time, and by herceg/image.
 
+import { escapeXml } from "../draw/markup.ts";
 import type { FontSource } from "../fonts/registry.ts";
 import type { ChartErrorInfo } from "../spec/errors.ts";
 import { type ExportPlan, planWith } from "../spec/export-plan.ts";
@@ -149,8 +150,7 @@ function fontFaces(faces: readonly FontSource[]): string {
       .trim()
       .replace(/^["']|["']$/g, "")
       .replace(/["\\]/g, "\\$&");
-    rules += `@font-face{font-family:"${name}";font-weight:${weight === "bold" ? 700 : 400};src:url(data:font/ttf;base64,${btoa(binary)})}`;
+    rules += `@font-face{font-family:"${escapeXml(name)}";font-weight:${weight === "bold" ? 700 : 400};src:url(data:font/ttf;base64,${btoa(binary)})}`;
   }
-  // Markup inside the SVG's style element: its own characters escaped.
-  return `<style>${rules.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</style>`;
+  return `<style>${rules}</style>`;
 }

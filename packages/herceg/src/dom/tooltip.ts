@@ -1,3 +1,4 @@
+import { xmlText } from "../draw/markup.ts";
 import { namedValue } from "../format/named-value.ts";
 import type { ContentRun } from "../marks/tooltip-fields.ts";
 import type { InspectedPoint, Inspection } from "../model/model.ts";
@@ -185,7 +186,7 @@ export interface TooltipBounds {
 }
 
 function write(element: HTMLElement, text: string): void {
-  if (element.textContent !== text) element.textContent = text;
+  if (element.textContent !== text) element.textContent = xmlText(text);
 }
 
 /**

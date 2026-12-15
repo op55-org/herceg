@@ -4,12 +4,14 @@
 // as PDF export does: text the theme's font list does not cover, glyph
 // after glyph, is an error naming the code point.
 
+import { xmlText } from "../draw/markup.ts";
 import type { MeasureText } from "../layout/text.ts";
 import type { GuideItem, MarkGeometry, Scene } from "../scene/scene.ts";
 import { cssFont } from "../style/style.ts";
 
-/** Measures every text `scene` draws with `measure`, the fonts', which throws for what they do not cover. */
-export function checkCoverage(scene: Scene, measure: MeasureText): void {
+/** Checks every text the SVG draws against the supplied fonts. */
+export function checkCoverage(scene: Scene, fonts: MeasureText): void {
+  const measure = (text: string, font: string) => fonts(xmlText(text), font);
   const { theme } = scene;
   const base = cssFont(theme.font, theme.fontSize);
   const items = (list: readonly GuideItem[]) => {
