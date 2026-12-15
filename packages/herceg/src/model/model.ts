@@ -4457,7 +4457,11 @@ export class ChartModel {
                 place.panel,
                 contentLeft,
                 contentRight,
-                this.#layoutKey !== `${width}x${height}`,
+                // Floors that moved start the legends' wrap anew, as they
+                // do the chart's horizontal margins.
+                this.#layoutKey !== `${width}x${height}` ||
+                  (this.alignFloors ?? NO_FLOORS)[0] !== this.#yieldedFloors[0] ||
+                  (this.alignFloors ?? NO_FLOORS)[1] !== this.#yieldedFloors[1],
               )) ||
             room
           : undefined,

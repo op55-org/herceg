@@ -92,8 +92,11 @@ export class Cells {
   /** Each placement replaces its axis' entry, leaving the saved arrays untouched. */
   saveMargins(): () => void {
     const kept = { ...this.#kept };
+    // `again` replaces the map of legend widths rather than changing it.
+    const widths = this.#widths;
     return () => {
       this.#kept = kept;
+      this.#widths = widths;
     };
   }
 

@@ -431,6 +431,43 @@ describe("named value axes", () => {
       expect(pages.reports[1]).toEqual(alone);
     });
 
+    // Refused floors (190 px a side) and accepted ones (300 px on the left)
+    // both narrow the subplot its legend wraps beside.
+    it.each([
+      [[190, 190, 0, 0], true],
+      [[300, 0, 0, 0], false],
+    ] as const)(
+      "wrap a subplot's legend as the chart alone once floors %j go",
+      (floors, refused) => {
+        const data = table({ x: [1, 2, 3], ab: [1, 2, 3], cd: [10, 20, 30], ef: [2, 3, 4] });
+        const { model, scene } = build(
+          {
+            panels: panels([{ id: "p" }, { id: "q" }], grid({ columns: 2 })),
+            x: { show: false },
+            y: { scope: "chart", format: { number: ",.2f" } },
+            yRight: { scope: "chart", format: { number: ",.2f" } },
+            legend: { place: { side: "top", scope: "panel", panel: "p" } },
+            marks: [
+              line(data, { x: "x", y: "ab", panel: "*" }),
+              line(data, { x: "x", y: "cd", axis: "right", panel: "*" }),
+              line(data, { x: "x", y: "ef", panel: "*" }),
+            ],
+          },
+          400,
+          300,
+        );
+        const heights = (s: Scene) => s.panels.map(({ plot }) => [plot.y, plot.height]);
+        model.alignFloors = floors;
+        for (let frame = 0; frame < 2; frame++) {
+          const grouped = model.scene(estimateText);
+          expect(model.aligned?.refused !== undefined).toBe(refused);
+          if (refused) expect(heights(grouped)).toEqual(heights(scene));
+        }
+        model.alignFloors = undefined;
+        expect(heights(model.scene(estimateText))).toEqual(heights(scene));
+      },
+    );
+
     it("retry a single plot when it needs to give up a shared axis even alone", () => {
       const { model } = build(pair(), 100, 200);
       expect(model.omittedAxes()).toEqual(["right", "left"]);

@@ -156,8 +156,10 @@ each member draws with the larger of the two.
   a navigator's strip kept as it was. Floors leaving a plot under 10
   pixels after fitting, or which a placement cannot hold (fixed tracks,
   least sizes, insets), are refused. The model restores the chart's margins,
-  the axes it omitted and the needs kept by each subplot before laying the
-  scene out again without floors on any side. The scene records in `aligned`
+  the axes it omitted, the needs kept by each subplot and the widths its
+  subplots' legends wrapped at before laying the scene out again without
+  floors on any side. Floors that move start those legends' wrap anew, as
+  they do the chart's horizontal margins. The scene records in `aligned`
   the needs, caps (needs as far as end labels could widen them, a quarter
   of the width), the margins drawn, whether the layout was laid out anew
   (a new layout key in any pass of the scene), and floors refused. Margin
