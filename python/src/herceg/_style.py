@@ -685,6 +685,8 @@ class Tokens:
                         f'Tokens {f.name}: expected a list of colors, such as ["#5b8def", '
                         f'"#dc6f3a"]; received {shown(value)}'
                     )
+                if f.name == "palette" and len(value) == 0:
+                    raise ChartError("Tokens palette: empty palette; supply at least one color")
             elif not isinstance(value, str):
                 raise ChartError(f"Tokens {f.name}: expected a color; received {shown(value)}")
 

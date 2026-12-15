@@ -49,6 +49,7 @@ import { panelInteraction } from "../model/panel-interaction.ts";
 import { closest } from "../options/closest.ts";
 import { markAxisProblem } from "../options/mark-axis.ts";
 import { checkBreaks } from "../scale/break-rules.ts";
+import { checkPalette } from "../theme.ts";
 import { VERSION } from "../version.ts";
 import { MARK_CHANNELS } from "./channels.ts";
 import type {
@@ -1791,7 +1792,10 @@ const theme: Check = (v, path) => {
         muted: string,
         grid: string,
         axis: string,
-        palette: strings,
+        palette: (value, at) => {
+          strings(value, at);
+          checkPalette(value as string[]);
+        },
         sequential: strings,
         diverging: strings,
         rise: string,

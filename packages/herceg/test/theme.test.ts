@@ -5,6 +5,7 @@ import { bar } from "../src/marks/bar.ts";
 import { NO_PAGE } from "../src/render/fallbacks.ts";
 import { renderToSVG } from "../src/render/static.ts";
 import { isLightColor } from "../src/scale/color.ts";
+import { validateSpec } from "../src/spec/validate.ts";
 import { resolveTheme, themePalettes, themeReadsPage } from "../src/theme.ts";
 
 describe("resolveTheme", () => {
@@ -26,6 +27,19 @@ describe("resolveTheme", () => {
     expect(
       resolveTheme({ extends: "dark", tokens: { background: "transparent" } }).background,
     ).toBe("transparent");
+  });
+
+  it("refuses an empty palette at the token before any series takes a color", () => {
+    const theme = { tokens: { palette: [] } };
+    const expected = expect.objectContaining({
+      name: "ChartError",
+      code: "invalid-option",
+      path: "theme.tokens.palette",
+      message: "theme.tokens.palette: empty palette; supply at least one color",
+    });
+    expect(() => resolveTheme(theme)).toThrow(expected);
+    expect(() => validateSpec({ theme, marks: [] })).toThrow(expected);
+    expect(() => renderToSVG({ width: 300, height: 200, theme, marks: [] })).toThrow(expected);
   });
 
   it("names the themes there are when given another", () => {

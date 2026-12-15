@@ -291,12 +291,13 @@ def _check_shared(arguments: Mapping[str, Any], function: str, levels: Sequence[
         # A color ramp, as the marks drawing it take it.
         _colors(arguments.get("colors"), f"{function} colors")
         palette = arguments.get("palette")
-        if palette is not None and (
-            not listlike(palette) or not all(isinstance(color, str) for color in palette)
-        ):
-            raise ChartError(
-                f"{function} palette: expected a list of colors; received {shown(palette)}"
-            )
+        if palette is not None:
+            if not listlike(palette) or not all(isinstance(color, str) for color in palette):
+                raise ChartError(
+                    f"{function} palette: expected a list of colors; received {shown(palette)}"
+                )
+            if len(palette) == 0:
+                raise ChartError(f"{function} palette: empty palette; supply at least one color")
 
 
 #: Express functions that draw several panels, and so make charts of their own.

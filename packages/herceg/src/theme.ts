@@ -3,6 +3,7 @@
 // values the model and renderers read.
 
 import { checkRamp, isLightColor } from "./scale/color.ts";
+import { ChartError } from "./spec/errors.ts";
 import type { ThemeName, ThemeSpec } from "./spec/spec.ts";
 import type { PlotStyle, StyleRoles, ThemeTokens } from "./spec/style.ts";
 import {
@@ -497,6 +498,18 @@ function build(theme: ThemeName | ThemeSpec | undefined, environment: ThemeEnvir
   return paints(resolveTokens(theme, environment));
 }
 
+/** Series index the palette modulo its length. */
+export function checkPalette(palette: readonly string[]): void {
+  if (palette.length === 0) {
+    const path = "theme.tokens.palette";
+    throw new ChartError({
+      code: "invalid-option",
+      path,
+      message: `${path}: empty palette; supply at least one color`,
+    });
+  }
+}
+
 /** A theme's tokens and role styles, resolved without the paints charts draw with. */
 export interface ResolvedTokens {
   tokens: Required<ThemeTokens>;
@@ -539,6 +552,7 @@ export function resolveTokens(
     (tokens as unknown as Record<string, readonly string[]>)[key] = (given[key] ?? tokens[key]).map(
       (value, i) => color(value, `theme.tokens.${key}[${i}]`),
     );
+  checkPalette(tokens.palette);
   checkRamp(tokens.sequential, "theme.tokens.sequential");
   checkRamp(tokens.diverging, "theme.tokens.diverging");
 
