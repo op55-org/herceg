@@ -13,8 +13,14 @@ export function n(value: number): string {
     : String(tenths / 10);
 }
 
+// Characters XML 1.0 forbids, even as character references. In Unicode
+// mode the surrogate range matches only unpaired halves.
 export function escapeXml(text: string): string {
-  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  return text.replace(
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: the characters XML forbids
+    /[&<>"'\0-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]/gu,
+    (c) => (c < " " || c > "\ud7ff" ? "" : `&#${c.charCodeAt(0)};`),
+  );
 }
 
 /** A rectangle's markup, its corners rounded by `radius` when that is set, then the attributes in `rest`. */

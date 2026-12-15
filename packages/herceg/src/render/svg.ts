@@ -292,7 +292,7 @@ export interface SvgOptions extends SvgSizing {
 /** Complete, standalone SVG document for a scene. */
 export function renderSvg(scene: Scene, options: SvgOptions = {}): string {
   const { theme, width, height } = scene;
-  const id = options.idPrefix ?? "herceg";
+  const id = escapeXml(options.idPrefix ?? "herceg");
   const title =
     options.title ??
     (scene.guides.find((guide) => guide.kind === "title") as TitleGuide | undefined)?.text;

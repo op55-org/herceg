@@ -151,6 +151,10 @@ function fontFaces(faces: readonly FontSource[]): string {
       .replace(/["\\]/g, "\\$&");
     rules += `@font-face{font-family:"${name}";font-weight:${weight === "bold" ? 700 : 400};src:url(data:font/ttf;base64,${btoa(binary)})}`;
   }
-  // Markup inside the SVG's style element: its own characters escaped.
-  return `<style>${rules.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</style>`;
+  // Markup inside the SVG's style element: its own characters escaped, and
+  // those XML forbids dropped, as the SVG's font-family attributes drop them.
+  return `<style>${rules
+    .replace(/[^\t\n\r -\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")}</style>`;
 }

@@ -45,6 +45,30 @@ def test_html_embeds_herceg_and_the_data():
     assert not fragment.startswith("<!doctype") and "<script>" in fragment
 
 
+def test_xml_characters_in_svg_snapshot_and_raster_output():
+    chart = hg.Chart(
+        {"region": ["A\0\bB", "South"], "count": [3, 4]},
+        title="Sa\ud800les 🐈",
+        description="By\v reg\uffffion",
+    ).bar(x="region", y="count", label="To\udfff\ufffetal")
+    root = ET.fromstring(chart.to_svg(tooltip="title"))
+    assert root.findtext("{*}title") == "Sales 🐈"
+    assert "By region" in root.findtext("{*}desc")
+    assert "AB\nTotal: 3" in [title.text for title in root.findall(".//{*}title")]
+    snapshot = chart.to_snapshot(id_prefix="sales")["html"]
+    assert 'aria-label="Sales 🐈"' in snapshot
+    assert "By region" in snapshot
+    assert chart.to_png().startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_html_title_keeps_surrogate_pairs_and_escapes_markup():
+    chart = hg.Chart(DATA, title="A\ud83d\udc08\udfff\0 & B\ufffe").line(x="t", y="v")
+    page = chart.to_html()
+    assert "<title>A🐈 &amp; B</title>" in page
+    for markup in (page, chart._repr_html_()):
+        assert not re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", markup)
+
+
 def test_notebook_display_is_an_isolated_iframe():
     output = chart()._repr_html_()
     assert output.startswith("<iframe srcdoc=") and 'sandbox="allow-scripts"' in output

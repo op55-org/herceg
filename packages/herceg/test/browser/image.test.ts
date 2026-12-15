@@ -164,6 +164,35 @@ describe("renderToImage", () => {
     expect(await ink({})).toBeLessThan(drawn - 40);
   });
 
+  it("escapes font family names in the image's embedded SVG stylesheet", async () => {
+    const data = new Uint8Array(
+      await (await fetch(new URL("../fixtures/pdf-fonts/sans.ttf", import.meta.url))).arrayBuffer(),
+    );
+    const family = "Fi\0x & <ture>";
+    const fonts = prepareFonts([{ family, data }]);
+    const chart = options({
+      marks: [],
+      // CSS needs quotes around a family name that is not an identifier.
+      theme: { style: { text: { font: `"${family}"` } } },
+      title: "Rate",
+    });
+    const image = await renderToImage(chart, { fonts });
+    expect(image.type).toBe("image/png");
+    // The face draws the title as it does under a plain name.
+    const plain = await renderToImage(
+      { ...chart, theme: { style: { text: { font: "Fixture" } } } },
+      { fonts: prepareFonts([{ family: "Fixture", data }]) },
+    );
+    const pixels = async (blob: Blob) => {
+      const { context, width, height } = await read(blob);
+      return context.getImageData(0, 0, width, height).data;
+    };
+    expect(await pixels(image)).toEqual(await pixels(plain));
+    await expect(renderToImage({ ...chart, title: "Ra\0te" }, { fonts })).rejects.toThrow(
+      /U\+0000/,
+    );
+  });
+
   it("refuses settings of other exports, before drawing", async () => {
     const tooltip = await rejection(renderToImage(options(), { tooltip: "title" } as never));
     expect([tooltip.code, tooltip.path]).toEqual(["unsupported", "tooltip"]);

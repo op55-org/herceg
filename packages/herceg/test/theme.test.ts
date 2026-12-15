@@ -5,6 +5,7 @@ import { bar } from "../src/marks/bar.ts";
 import { NO_PAGE } from "../src/render/fallbacks.ts";
 import { renderToSVG } from "../src/render/static.ts";
 import { isLightColor } from "../src/scale/color.ts";
+import { validateSpec } from "../src/spec/validate.ts";
 import { resolveTheme, themePalettes, themeReadsPage } from "../src/theme.ts";
 
 describe("resolveTheme", () => {
@@ -27,6 +28,31 @@ describe("resolveTheme", () => {
       resolveTheme({ extends: "dark", tokens: { background: "transparent" } }).background,
     ).toBe("transparent");
   });
+
+  it.each([
+    ["palette", [], "expected at least one color"],
+    ["sequential", ["#ffffff"], "expected at least two colors"],
+    ["diverging", ["#ffffff"], "expected at least two colors"],
+  ])(
+    "refuses a %s of too few colors at the token, before anything takes one",
+    (key, colors, problem) => {
+      const theme = { tokens: { [key]: colors } };
+      const message = `theme.tokens.${key}: ${problem}`;
+      // A RangeError where the theme resolves, a ChartError from the spec's check.
+      expect(() => resolveTheme(theme)).toThrow(new RangeError(message));
+      expect(() => renderToSVG({ width: 300, height: 200, theme, marks: [] })).toThrow(
+        new RangeError(message),
+      );
+      expect(() => validateSpec({ theme, marks: [] })).toThrow(
+        expect.objectContaining({
+          name: "ChartError",
+          code: "invalid-option",
+          path: `theme.tokens.${key}`,
+          message,
+        }),
+      );
+    },
+  );
 
   it("names the themes there are when given another", () => {
     const names = '"light", "dark", "high-contrast", "high-contrast-dark", "auto"';

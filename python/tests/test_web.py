@@ -43,6 +43,20 @@ def test_payloads_are_the_spec_and_its_buffers_in_an_envelope():
     assert read_buffers == buffers
 
 
+def test_fallback_cleans_display_text_and_preserves_the_data_for_the_browser():
+    title = "M\0\bap \ud800& 🐈"
+    for data_url in (None, "/data.bin"):
+        fragment = web.fragment(chart(title=title, description="C\uffffit\x1fy"), data_url=data_url)
+        assert "Map &amp; 🐈" in fragment and "<p>City</p>" in fragment
+        if data_url is None:
+            assert payload_of(fragment)["spec"]["title"] == title
+
+
+def test_invalid_characters_do_not_join_url_parts():
+    assert 'src="/\ufffd/assets/' in web.assets("/\0/assets")
+    assert 'data-herceg-src="/\ufffd/data"' in web.fragment(chart(), data_url="/\ud800/data")
+
+
 def test_assets_load_the_entry_and_preload_its_imports():
     manifest = web.manifest()
     tags = web.assets("/static/herceg/", nonce="r4nd0m+/=")

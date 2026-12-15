@@ -4,6 +4,7 @@ import { category, time } from "../../src/data/column.ts";
 import { RowSet } from "../../src/data/row-set.ts";
 import { selectionStore, selectRows } from "../../src/data/selection.ts";
 import { table } from "../../src/data/table.ts";
+import { escapeXml } from "../../src/draw/markup.ts";
 import { prepareFonts } from "../../src/fonts.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
@@ -60,6 +61,16 @@ describe("renderToSVG", () => {
     expect(svg).toContain('role="img"');
     expect(svg).toContain("<title");
     expect(svg).toContain("A &#38; B &#60;test&#62;");
+  });
+
+  it("omits only characters XML 1.0 forbids, even beside a valid surrogate pair", () => {
+    const controls = String.fromCharCode(...Array.from({ length: 32 }, (_, i) => i));
+    const kept = "\t\n\r \u007f\u0085\ud7ff\ue000\ufdd0\ufffd\u{10000}🐈\u{10ffff}";
+    const original =
+      controls +
+      " \u007f\u0085\ud7ff\ue000\ufdd0\ufffd\ufffe\uffff\ud800\u{10000}🐈\u{10ffff}\udfff";
+    expect(escapeXml(original)).toBe(kept);
+    expect(escapeXml(`<\0&"\ud800'\udfff>`)).toBe("&#60;&#38;&#34;&#39;&#62;");
   });
 
   it("splits lines at missing values", () => {
@@ -469,6 +480,12 @@ describe("renderToSVG with fonts", () => {
     expect(svg).toContain("Rank \u2605");
     expect(svg).toContain('font-family="Fixture, Symbols"');
     expect(renderToPDF(chart("Fixture, Symbols")).byteLength).toBeGreaterThan(0);
+  });
+
+  it("refuse uncovered text before XML escaping, as PDF export does", () => {
+    const options = { ...chart("Fixture"), x: { title: "Ra\0nk" } };
+    expect(() => renderToSVG(options)).toThrow(/U\+0000/);
+    expect(() => renderToPDF(options)).toThrow(/U\+0000/);
   });
 
   it("refuse text no font in the list covers, wherever it is drawn, as PDF export does", () => {

@@ -364,6 +364,11 @@ const strings: Check = (v, path) => {
   if (!Array.isArray(v)) fail(path, "an array of strings", v);
   for (const [i, item] of v.entries()) string(item, `${path}[${i}]`);
 };
+/** A theme's color ramp, which needs two stops to run between. */
+const tokenRamp: Check = (value, at) => {
+  strings(value, at);
+  if ((value as string[]).length < 2) throw refusal(at, "expected at least two colors");
+};
 /** Values naming categories, null their missing one (a legend target's). */
 const stringsOrNull: Check = (v, path) => {
   if (!Array.isArray(v)) fail(path, "an array of strings and null", v);
@@ -1791,9 +1796,12 @@ const theme: Check = (v, path) => {
         muted: string,
         grid: string,
         axis: string,
-        palette: strings,
-        sequential: strings,
-        diverging: strings,
+        palette: (value, at) => {
+          strings(value, at);
+          if (!(value as string[]).length) throw refusal(at, "expected at least one color");
+        },
+        sequential: tokenRamp,
+        diverging: tokenRamp,
         rise: string,
         fall: string,
       } satisfies ChecksOf<ThemeTokens>);
