@@ -6,6 +6,7 @@ import { type RowView, rowView } from "../../src/data/row-view.ts";
 import { type Schema, type Table, table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import type { InputEvent, ItemTarget } from "../../src/dom/events.ts";
+import { schedule } from "../../src/dom/scheduler.ts";
 import { SvgLayer } from "../../src/dom/svg-layer.ts";
 import { sectorsOf } from "../../src/dom/value-sectors.ts";
 import { ValueAnimation } from "../../src/dom/value-transition.ts";
@@ -79,12 +80,10 @@ async function controlTime() {
   await frame();
   await frame();
   vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"] });
-  // Frame times measured on the real clock are forgotten.
-  for (const chart of charts) {
-    chart.render();
-    // Asks for a frame without changing anything, so the scheduler runs one.
-    chart.root.dispatchEvent(new PointerEvent("pointerleave"));
-  }
+  // Forget the real draw times, including the page's last frame even
+  // when the chart under test hasn't been created yet.
+  for (const chart of charts) chart.render();
+  schedule({ visible: true, flush() {} });
   tick(16);
 }
 const tick = (ms: number) => vi.advanceTimersByTime(ms);
@@ -1524,8 +1523,9 @@ describe("keyed transitions", () => {
   });
 
   it("drill gradually the first time, with no frame drawn since its code loaded", async () => {
-    // Its code is loaded already, as on a page where other charts loaded it.
-    await import("../../src/dom/value-transition.ts");
+    // Start on the controlled clock so the first draw can be the only
+    // one before the drill, however long the page's real frames took.
+    await controlTime();
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:600px;height:300px";
     document.body.append(host);
@@ -1540,29 +1540,20 @@ describe("keyed transitions", () => {
         ),
       ],
     });
-    try {
-      await chart.loading;
-      await frame();
-      // The clock is the test's from here: a slow machine's real frames
-      // (over 10 ms) would make the drill show at once.
-      vi.useFakeTimers({
-        toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"],
-      });
-      chart.render();
-      tick(16);
-      const a = () =>
-        chart.getItems({ mark: "tree" })!.items.find(({ names }) => names.join() === "a")!;
-      const before = a().sector!.innerRadius;
-      chart.setDrillRoot(["a"]);
-      await vi.advanceTimersByTimeAsync(16);
-      await vi.advanceTimersByTimeAsync(16);
-      // On its way to the middle, not there at once.
-      expect(a().sector!.innerRadius).toBeGreaterThan(0);
-      expect(a().sector!.innerRadius).toBeLessThan(before);
-    } finally {
-      chart.destroy();
-      host.remove();
-    }
+    charts.push(chart);
+    const a = () =>
+      chart.getItems({ mark: "tree" })!.items.find(({ names }) => names.join() === "a")!;
+    const before = a().sector!.innerRadius;
+    const redraw = vi.fn();
+    chart.on("render", redraw);
+    // interactive.ts preloads the controller, so loading needs no frame on the fake clock.
+    await chart.loading;
+    expect(redraw).not.toHaveBeenCalled();
+    chart.setDrillRoot(["a"]);
+    tick(32);
+    // On its way to the middle, not there at once.
+    expect(a().sector!.innerRadius).toBeGreaterThan(0);
+    expect(a().sector!.innerRadius).toBeLessThan(before);
   });
 });
 

@@ -790,7 +790,7 @@ describe.skipIf(!hasWebGL2())("live charts of networks on the GPU", () => {
     const before = watched.painter.bytes;
     const made = contexts.length;
     const second = document.createElement("div");
-    second.style.cssText = "width:600px;height:400px";
+    second.style.cssText = "position:fixed;top:0;left:0;width:600px;height:400px";
     document.body.append(second);
     try {
       const one = createChart(host, {
@@ -799,9 +799,9 @@ describe.skipIf(!hasWebGL2())("live charts of networks on the GPU", () => {
       const two = createChart(second, {
         marks: [network(sized({ nodes: 10_000, links: 20_000, directed: true })).mark],
       });
+      // Loading draws both visible networks and uploads their data. A
+      // second draw of each is expensive on CI's software WebGL.
       await Promise.all([one.loading, two.loading]);
-      one.render();
-      two.render();
       expect(new Set(watched.calls.filter((c) => c.drew).map((c) => c.owner)).size).toBe(2);
       expect(contexts.length, "no context of their own").toBe(made);
       const both = watched.painter.bytes;
