@@ -286,6 +286,12 @@ same height), as in a column of a page.
   joining or leaving the group, or one laid out anew, lets them shrink to
   what the charts need then. Charts keep their own needs, never the
   group's, so a chart leaving a group draws with its own margins.
+- **Narrow charts** give up a [value axis](axes-and-legends.md#more-value-axes)
+  only when doing so widens the narrowest plot. An axis can stay in a
+  margin another chart needs. In subplots, removing repeated labels can
+  also free space between columns. When the group's left or right margin
+  changes, the chart checks which axes fit again, even with an omission
+  caption.
 - **Rooms still help.** Charts with the same rooms everywhere need the
   same margins and nothing moves; a group adds what rooms do not fix: end
   labels, legends without rooms, and a chart without outside labels beside

@@ -309,7 +309,9 @@ needing no page and no fonts, at the options' `width` and `height`, else
 640 by 320. Width can change `omittedAxes`. Counts stay the same.
 Give the size the chart will be drawn at. As with an export, the chart
 refuses a size its subplots cannot fit. A caption can affect which axes
-fit. The report ignores `fonts` and a brush's `selection`.
+fit. A single chart uses its own margins. In an [alignment group](layout.md#alignment-groups),
+the shared margins can change which axes fit at the same chart size.
+The report ignores `fonts` and a brush's `selection`.
 
 **What counts.** A mark's rows after the choices that decide what is
 shown: filters, a row view's query, a line's or area's `where` and

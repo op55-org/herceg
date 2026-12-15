@@ -53,3 +53,20 @@ def test_charts_of_a_group_export_to_one_pdf():
     upper = hg.Chart(DATA, align="ops").line(x="t", y=["gate", "hall"], **named)
     lower = hg.Chart(DATA, align="ops").line(x="t", y="gate")
     assert hg.to_pdf([upper, lower]).startswith(b"%PDF")
+
+
+def test_grouped_pdf_keeps_axes_that_fit_the_shared_margins():
+    def pair(width, room):
+        axis = hg.AxisOptions(room=room)
+        chart = hg.Chart(
+            DATA, width=width, height=200, align="ops", legend=False, y=axis, y_right=axis
+        )
+        return chart.line(x="t", y="gate").line(x="t", y="hall", axis="right")
+
+    narrow = pair(220, 42)
+    wide = pair(640, 86)
+    # The wide page leaves 32 px between the group's margins on the narrow
+    # page. Both axes fit those margins without taking any more space.
+    report = hg.to_pdf([wide, narrow], report=True).reports[1]
+    assert report.omitted_axes == ()
+    assert report == narrow.omissions() == narrow.to_svg(report=True).reports[0]

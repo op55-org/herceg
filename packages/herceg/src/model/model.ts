@@ -646,6 +646,8 @@ const NO_FLOORS: readonly number[] = Object.freeze([0, 0, 0, 0]);
 /** The value axes of `yAxes` of a chart with none, which its scenes share rather than allocate. */
 const NO_AXES: readonly never[] = Object.freeze([]);
 
+const sharedAxis = (name: string) => name === "left" || name === "right";
+
 /** The position scales, in the order events list their instances. */
 export const SCALES = ["x", "y", "yRight"] as const;
 
@@ -845,6 +847,8 @@ export class ChartModel {
   #layoutKey = "";
   /** Value axes the last scene's width left out, as marks name them. */
   #yielded: readonly string[] = NO_AXES;
+  /** The margins the group asked for when those axes gave way. */
+  #yieldedFloors: readonly number[] = NO_FLOORS;
   /**
    * The margins the chart's alignment group asks for, by side (left, right,
    * top, bottom; 0 for sides it does not line up): the chart sets them
@@ -2033,8 +2037,8 @@ export class ChartModel {
     this.#epoch++;
     this.aligned = undefined;
     this.#laidAnew = false;
-    const draw = (caption = false) => {
-      const build = () => this.#sceneOf(measure, clouds, { caption });
+    const draw = (caption = false, yieldShared = false): Scene => {
+      const build = () => this.#sceneOf(measure, clouds, { caption, yieldShared });
       if (!this.alignFloors) return this.#readings.in(page, build);
       const kept = [
         this.#left,
@@ -2042,7 +2046,9 @@ export class ChartModel {
         this.#columnGap,
         this.#layoutKey,
         this.#yielded,
+        this.#yieldedFloors,
       ] as const;
+      const restoreMargins = this.#panels?.saveMargins?.();
       this.#refused = undefined;
       let scene: Scene | undefined;
       try {
@@ -2056,16 +2062,29 @@ export class ChartModel {
       const refused = this.#refused;
       if (!refused) return scene!;
       // A rejected attempt must not become the retry's grow-only history.
-      [this.#left, this.#right, this.#columnGap, this.#layoutKey, this.#yielded] = kept;
+      [
+        this.#left,
+        this.#right,
+        this.#columnGap,
+        this.#layoutKey,
+        this.#yielded,
+        this.#yieldedFloors,
+      ] = kept;
+      restoreMargins?.();
       const floors = this.alignFloors;
       this.alignFloors = NO_FLOORS;
+      let own: Scene;
       try {
-        const scene = this.#readings.in(page, build);
-        this.aligned!.refused = refused;
-        return scene;
+        own = this.#readings.in(page, build);
       } finally {
         this.alignFloors = floors;
       }
+      // A plot under 10 px and panels that cannot be placed get the same
+      // retry if the chart alone had to give up a shared axis too.
+      if (!yieldShared && refused[2] === "wide" && this.#yielded.some(sharedAxis))
+        return draw(caption, true);
+      this.aligned!.refused = refused;
+      return own;
     };
     let scene = draw();
     const lay = this.#config.omissionCaption && this.#compiled?.caption;
@@ -2219,6 +2238,7 @@ export class ChartModel {
       labels?: boolean;
       insets?: number;
       caption?: boolean;
+      yieldShared?: boolean;
     } = {},
   ): Scene {
     const config = this.#config;
@@ -3144,12 +3164,11 @@ export class ChartModel {
      * that show the axis. Its widest labels and its title decide its
      * margin, and with labels beside every panel, the gaps between columns.
      */
-    const yLabels = (side: typeof leftY | undefined) => {
+    const yLabels = (side: typeof leftY | undefined, labeled = side?.labeled ?? []) => {
       const right = side !== leftY;
       const axis = right ? "yRight" : "y";
       // Labels beside every panel need room between columns, as of scales of their own.
       const own = !!side?.own;
-      const labeled = side?.labeled ?? [];
       const labelsOf = (i: number) =>
         hasData && (right || leftData) && !side!.empty.has(side!.groupOf[i]!)
           ? side!.plans[i]!.labels
@@ -3188,9 +3207,12 @@ export class ChartModel {
         own,
       };
     };
-    // Panels that all draw layout marks, or marks on the right only, label no left axis.
-    const leftLabels = yLabels(leftY);
-    const rightLabels = yLabels(rightY);
+    const acrossFloors = floors ?? NO_FLOORS;
+    const alignedX = acrossFloors[0] || acrossFloors[1];
+    // With horizontal floors we may put a shared axis back after measuring
+    // the plots without it. Keep the original labels for that case.
+    const leftLabels = yLabels(leftY, alignedX ? leftY.labeled.slice() : undefined);
+    const rightLabels = yLabels(rightY, alignedX ? rightY?.labeled.slice() : undefined);
     const placing =
       guided &&
       axesState(
@@ -3200,7 +3222,8 @@ export class ChartModel {
       );
     // Yield a whole axis, leaving the scale and its reading format intact.
     // A change of view in progress keeps the axes of its destination.
-    const hide = (right: boolean) => {
+    const setHidden = (right: boolean, hidden = true) => {
+      const side = right ? rightY : leftY;
       const labels = right ? rightLabels : leftLabels;
       // Band axes and horizontal marks' y axes label positions. Subplots
       // can place those beside a panel with vertical value axes.
@@ -3212,23 +3235,34 @@ export class ChartModel {
               ({ mark }, m) => mark.along === "y" && split.members?.[i]?.[m] !== false,
             );
       const shown = labels.labeled.some((l, i) => l && value(i));
-      if (!shown && (right || !placing || !guided.movedY(placing, value))) return false;
-      labels.labeled.forEach((l, i) => {
-        if (l && value(i)) labels.labeled[i] = false;
+      if (hidden && !shown && (right || !placing || !guided.movedY(placing, value))) return false;
+      labels.labeled.forEach((_, i) => {
+        labels.labeled[i] = side!.labeled[i]! && !(hidden && value(i));
       });
-      if (placing && !right) placing.omitLeft = value;
-      Object.assign(labels, yLabels(right ? rightY : leftY));
+      if (placing && !right) {
+        if (hidden) placing.omitLeft = value;
+        else delete placing.omitLeft;
+      }
+      Object.assign(labels, yLabels(side, labels.labeled));
       return true;
     };
     // Restoring an axis just because its own caption made the plot
     // shorter would make the caption appear and disappear each frame.
+    // A change in the group's horizontal margins gives it a new width.
+    const floorsMoved =
+      acrossFloors[0] !== this.#yieldedFloors[0] || acrossFloors[1] !== this.#yieldedFloors[1];
     const held =
-      frozen || again.caption || (sameLayout && this.#caption.room > 0 && !!config.omissionCaption);
+      frozen ||
+      again.caption ||
+      (sameLayout && !floorsMoved && this.#caption.room > 0 && !!config.omissionCaption);
     if (held) {
-      if (this.#yielded.includes("right")) hide(true);
-      if (this.#yielded.includes("left")) hide(false);
+      if (this.#yielded.includes("right")) setHidden(true);
+      if (this.#yielded.includes("left")) setHidden(false);
     }
-    let beside = placing && guided.beside(placing, undefined, held ? this.#yielded : undefined);
+    // A stack's estimate alone cannot tell whether a floor will take its
+    // place. Start with every axis to measure the chart's own margins.
+    const initial = held ? this.#yielded : alignedX ? NO_AXES : undefined;
+    let beside = placing && guided.beside(placing, undefined, initial);
     const declared = () => (placing && extras.length > 0 ? guided.omitted() : NO_AXES);
     let yielded = held ? this.#yielded : declared();
     this.#layoutKey = layoutKey;
@@ -3367,7 +3401,9 @@ export class ChartModel {
       (yielded.length !== this.#yielded.length ||
         yielded.some((name, i) => name !== this.#yielded[i]));
     const placeAcross = (across: readonly number[] | undefined) => {
-      const keepX = keep === "grow" && axesChanged() ? "reset" : keep;
+      // End labels measured at the old floors must not widen a trial that
+      // happens to restore the previous scene's axes.
+      const keepX = keep === "grow" && (floorsMoved || axesChanged()) ? "reset" : keep;
       const placedX = placement?.horizontal({
         width,
         head,
@@ -3446,7 +3482,8 @@ export class ChartModel {
         [from, to] = [nextFrom, nextTo];
         placeOne();
       }
-      if (!across) return { margins: { left: from, right: to, columnGap: 0 }, narrowest: Infinity };
+      if (!across)
+        return { margins: { left: from, right: to, columnGap: 0 }, narrowest: plotWs[0]! };
       // Past a floor, what it takes; under one, its own room, or as far as
       // its end labels reach at the width drawn, as it would widen for them
       // (not passing labels while a change of view plays).
@@ -3466,56 +3503,82 @@ export class ChartModel {
         narrowest: width - from - to,
       };
     };
-    const { margins, needX, narrowest } = holding("wide", () => {
-      for (;;) {
-        let placed: ReturnType<typeof placeAcross> | undefined;
-        let failed: unknown;
+    const tooNarrow = (placed: ReturnType<typeof placeAcross>) =>
+      placed.narrowest < 10 && placed.needX?.some((need, s) => acrossFloors[s]! > need);
+    const horizontal = holding("wide", () => {
+      let failed: unknown;
+      const attempt = () => {
         try {
-          placed = placeAcross(floors);
+          return placeAcross(floors);
         } catch (error) {
+          if (!(error instanceof ChartError && error.code === "layout-failed")) throw error;
           failed = error;
+          return undefined;
         }
-        // Retry only while an axis could give the narrowest plot more room.
-        // The declared axes go first, then the shared right and left axes.
-        if (!placed && !(failed instanceof ChartError && failed.code === "layout-failed"))
-          throw failed;
-        const narrowest = placed ? Math.min(...plotWs) : 0;
-        if (!frozen && narrowest < LEAST_PLOT) {
-          const fewer = placing && extras.length > 0 && guided.beside(placing, narrowest);
-          if (fewer) {
-            beside = fewer;
-            yielded = declared();
-            continue;
-          }
-          // Refuse impossible group margins before dropping a shared axis
-          // that would fit with the chart's own margins.
-          if ((!placed || placed.narrowest < 10) && floors?.some(Boolean)) {
-            if (placed) return placed;
-            throw failed;
-          }
-          const omitted = hide(true) ? "right" : hide(false) ? "left" : undefined;
-          if (omitted) {
-            yielded = [...yielded, omitted];
-            beside = placing && guided.beside(placing, undefined, yielded);
-            continue;
-          }
+      };
+      // The declared axes go first, then the shared right and left axes.
+      let placed = attempt();
+      // Compare with the chart's needs before any margins give way. A
+      // floor overtaking a shrinking margin did not cause the shortfall.
+      const constrained =
+        !again.yieldShared && (placed ? tooNarrow(placed) : floors?.some(Boolean));
+      while (!frozen && (!placed || placed.narrowest < LEAST_PLOT)) {
+        const fewer =
+          placing && extras.length > 0 && guided.beside(placing, placed?.narrowest ?? 0);
+        if (fewer) {
+          beside = fewer;
+          yielded = held ? [...declared(), ...yielded.filter(sharedAxis)] : declared();
+        } else {
+          // Refuse only if group margins are what made the plot too narrow.
+          // Before giving up a shared axis, draw() checks what fits alone.
+          if (constrained && (!placed || tooNarrow(placed))) break;
+          const omitted = setHidden(true) ? "right" : setHidden(false) ? "left" : undefined;
+          if (!omitted) break;
+          yielded = [...yielded, omitted];
+          beside = placing && guided.beside(placing, undefined, yielded);
         }
-        if (placed) return placed;
-        throw failed;
+        placed = attempt();
       }
+      if (!placed) throw failed;
+      // A floor may keep all the room an axis would give back. Try it
+      // in the finished placement: even with both outer margins pinned,
+      // labels between columns can still cost the narrowest plot width.
+      if (alignedX && yielded.length && !frozen && !tooNarrow(placed)) {
+        // Keep the shared axes first, then declared axes in declaration order.
+        for (const name of ["left", "right", ...declared()]) {
+          if (!yielded.includes(name) || (held && this.#yielded.includes(name))) continue;
+          const previous = yielded;
+          yielded = yielded.filter((axis) => axis !== name);
+          const shared = sharedAxis(name);
+          if (shared) setHidden(name === "right", false);
+          beside = placing && guided.beside(placing, undefined, yielded);
+          const restored = attempt();
+          if (restored && restored.narrowest >= placed.narrowest) {
+            placed = restored;
+          } else {
+            yielded = previous;
+            if (shared) setHidden(name === "right");
+            beside = placing && guided.beside(placing, undefined, yielded);
+            placed = placeAcross(floors);
+          }
+        }
+      }
+      return placed;
     });
+    const { margins, needX, narrowest } = horizontal;
     // What the right y labels and the guides' axes there take beside the plots.
     const rightRoom = rightLabels.room + (beside?.right ?? 0);
     // Floors whose margins, with the chart's own, leave a plot under 10
     // pixels are refused, as are those its panels cannot hold.
-    if (floors && narrowest < 10) this.#refused = [width - narrowest, narrowest, "wide"];
+    if (tooNarrow(horizontal)) this.#refused = [width - narrowest, narrowest, "wide"];
     if (!moving) {
       this.#left = margins.left;
       this.#right = margins.right;
       this.#columnGap = margins.columnGap;
-      // A resize changes the axes now, even while a stream's counts are held.
+      // A resize or a new group margin changes the axes even while counts are held.
       if (this.#captionRead && axesChanged()) this.#captionRead = undefined;
       this.#yielded = yielded;
+      this.#yieldedFloors = acrossFloors;
     }
     if (this.alignFloors) {
       const drawnX = [
@@ -4394,7 +4457,11 @@ export class ChartModel {
                 place.panel,
                 contentLeft,
                 contentRight,
-                this.#layoutKey !== `${width}x${height}`,
+                // Floors that moved start the legends' wrap anew, as they
+                // do the chart's horizontal margins.
+                this.#layoutKey !== `${width}x${height}` ||
+                  (this.alignFloors ?? NO_FLOORS)[0] !== this.#yieldedFloors[0] ||
+                  (this.alignFloors ?? NO_FLOORS)[1] !== this.#yieldedFloors[1],
               )) ||
             room
           : undefined,

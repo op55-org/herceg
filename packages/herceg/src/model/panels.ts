@@ -180,6 +180,11 @@ export class Panels implements PanelLayout {
     return new Panels([], undefined, this);
   }
 
+  /** @internal */
+  saveMargins(): () => void {
+    return this.#cells.saveMargins();
+  }
+
   placement(_split: PanelSplit, grid: PanelGrid): PanelPlacement {
     return this.#cells.placement(grid);
   }

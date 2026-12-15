@@ -784,6 +784,8 @@ export interface PanelLayout {
   placement(split: PanelSplit, grid: PanelGrid): PanelPlacement;
   /** The layout as one chart draws it, keeping what that chart's scenes placed apart from others'. */
   forChart?(): PanelLayout;
+  /** Restores the panels' own margin history if the chart refuses its group's floors. */
+  saveMargins?(): () => void;
   /**
    * Whether panel `key` of the last scene is under an inset at a point of
    * the chart: the box of an inset drawn after it holds the point.

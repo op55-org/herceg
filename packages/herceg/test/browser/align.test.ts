@@ -6,9 +6,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { commands } from "vitest/browser";
 import "./helpers.ts";
 import { table } from "../../src/data/table.ts";
+import { measurer } from "../../src/dom/measurers.ts";
 import type { Chart, ChartOptions } from "../../src/index.ts";
 import { createChart, line } from "../../src/index.ts";
 import { type AlignGroup, alignGroup } from "../../src/layout.ts";
+import { renderToSVG } from "../../src/render/static.ts";
 
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 const added: Element[] = [];
@@ -133,6 +135,44 @@ describe("alignment groups", () => {
     const aligned = plotOf(plain).width;
     wide.destroy();
     expect(await framesUntil(() => plotOf(plain).width > aligned + 20)).toBeLessThanOrEqual(2);
+  });
+
+  it("restore a captioned chart's right axis when a wider left margin goes away", async () => {
+    const align = alignGroup(`left-${++named}`, { sides: ["left"] });
+    const data = table({ x: [1, 2, 3], a: [1, 2, 3], b: [10, 20, 30] });
+    const options: ChartOptions = {
+      align,
+      renderer: "svg",
+      legend: false,
+      omissionCaption: true,
+      y: { room: 34 },
+      yRight: { room: 42 },
+      marks: [line(data, { x: "x", y: "a" }), line(data, { x: "x", y: "b", axis: "right" })],
+    };
+    const wide = mount({ ...options, y: { room: 132 } });
+    await wide.ready;
+    const chart = mount(options, 220, 200);
+    await chart.ready;
+    const description = () =>
+      document.getElementById(chart.root.getAttribute("aria-describedby")!)?.textContent;
+    const caption = () =>
+      [...chart.root.querySelectorAll("svg text")].map((t) => t.textContent).join(" ");
+    const message = 'Value axis "right" omitted for width.';
+    expect(chart.getOmissions()?.omittedAxes).toEqual(["right"]);
+    expect(description()).toContain(message);
+    expect(caption()).toContain(message);
+    expect(renderToSVG(chart, { report: true }).reports[0]!.omittedAxes).toEqual(["right"]);
+
+    wide.destroy();
+    await expect.poll(() => chart.getOmissions()?.omittedAxes).toBeUndefined();
+    await expect.poll(description, { timeout: 3000 }).not.toContain(message);
+    expect(caption()).not.toContain(message);
+    const alone = renderToSVG(
+      { ...options, width: 220, height: 200 },
+      { measureText: measurer(document) },
+    );
+    const svg = (text: string) => text.replace(/herceg-(svg-)?\d+-(export-)?/g, "");
+    expect(svg(chart.toSVG())).toBe(svg(alone));
   });
 
   it("let a member join a group, and leave it, by its options", async () => {

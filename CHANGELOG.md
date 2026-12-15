@@ -56,7 +56,9 @@ as a portable JSON spec. Custom drawing code stays in the application.
   (`yAxes`, Python `y_axes`) on either side, with their own formats,
   subplot settings, view limits, and synchronized zoom and brushing.
   To keep 48 px for the plot where possible, declared axes give way in
-  reverse order, then the right and left axes. Reports name each omitted axis.
+  reverse order, then the right and left axes. In an alignment group an
+  axis gives way only if the narrowest plot gains width. Reports name
+  each omitted axis.
 - **Axes and legends.** [Order bands](docs/guide/axes-and-legends.md#how-bands-are-ordered)
   by a list or by row, set the [finest automatic tick step](docs/guide/axes-and-legends.md#how-fine-automatic-ticks-go),
   or use [weeks and quarters](docs/guide/axes-and-legends.md#weeks-and-quarters)
@@ -118,8 +120,8 @@ release without a deprecation period. See the full [Stability table](docs/compat
 [Support varies by mark](docs/guide/support.md). Static exports omit
 street tiles and report the omission, leaving the credit's strip empty.
 Street maps show one world. With the default central meridian, places
-across the antimeridian appear at opposite edges. A narrow chart may omit named axes
-and report their names. SVG tooltip titles have a 5,000-target limit
+across the antimeridian appear at opposite edges. A narrow chart may omit
+value axes and report their names. SVG tooltip titles have a 5,000-target limit
 and exclude 3D charts, custom marks, and merged candles. Grids and
 pivots are unavailable in Python. See the limits for
 [large data](docs/guide/large-data.md#limits), [grids](docs/guide/grids.md#limits),

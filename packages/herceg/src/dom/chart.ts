@@ -3311,6 +3311,8 @@ export class MountedChart implements Chart, ExportsScene {
       config.rowSelection?.describe(model),
       model.items?.summaryKey,
       model.liveLayers,
+      // A resize or another member of the group can change which axes fit.
+      model.omittedAxes(),
     ]);
     if (this.#described?.config === config && this.#described.key === key) return;
     // Summaries scan the data, so streaming charts refresh them at most once
