@@ -26,6 +26,10 @@ const engines: BrowserInstanceOption[] = [
         env: firefoxData.env,
         args: ["-start-debugger-server", firefoxDevTools],
         firefoxUserPrefs: {
+          // Firefox has refused WebGL2 for whole runs on some Linux runners,
+          // where it draws with Mesa's software renderer; whether the GPU
+          // tests run is not left to its graphics blocklist.
+          "webgl.force-enabled": true,
           "devtools.debugger.remote-enabled": true,
           "devtools.chrome.enabled": true,
           "devtools.debugger.prompt-connection": false,

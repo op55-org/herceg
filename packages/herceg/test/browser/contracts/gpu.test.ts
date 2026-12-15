@@ -17,6 +17,7 @@ import { cloudPainter } from "../../../src/render/webgl.ts";
 import { markColors, nearColor } from "../../contracts/matrix.ts";
 import { contractTest } from "../../helpers/contracts.ts";
 import { modelOf } from "../helpers.ts";
+import { webGL2Problem } from "../webgl.ts";
 import { canvasPixels, mount, sceneOf } from "./mount.ts";
 
 /** `n` rows of x, y, and z along a spiral. */
@@ -65,7 +66,8 @@ function grid(n: number): Table {
  */
 async function expectOnGpu(mark: ChartMark, kind: "points" | "3d" | "network"): Promise<void> {
   const painter = cloudPainter();
-  expect(painter, "a WebGL2 painter").toBeDefined();
+  if (!painter)
+    expect.unreachable(`a WebGL2 painter; the browser: ${webGL2Problem() ?? "WebGL2 works"}`);
   const before = painter!.bytes;
   const chart = await mount({ marks: [] }, { marks: [mark] });
   expect(painter!.bytes, "the painter holds the mark's data").toBeGreaterThan(before);
