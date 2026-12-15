@@ -22,6 +22,28 @@ const tiles: Plugin = {
   },
 };
 
+// Large software WebGL draws on CI can stall animation frames in other
+// Chrome tabs. Run these files alone after the parallel files. The GPU
+// fallback contract draws no WebGL; it runs here only because the
+// contracts/gpu* pattern keeps the GPU contracts together.
+const gpuFiles = [
+  "test/browser/network-gpu*.test.ts",
+  "test/browser/contracts/gpu*.test.ts",
+  "test/browser/{clouds-fallback,hydrate,marks,streaming-clouds,three,three-gpu}.test.ts",
+];
+const chromium = browsers.filter((engine) => engine.browser === "chromium");
+const regular = browsers.map((engine) =>
+  engine.browser === "chromium" ? { ...engine, exclude: gpuFiles } : engine,
+);
+
+function browserTests(instances: typeof browsers) {
+  return {
+    setupFiles: ["../../scripts/browser/setup.ts"],
+    api: browserServer,
+    browser: { enabled: true, headless: true, instances, commands },
+  };
+}
+
 export default defineConfig({
   test: {
     projects: [
@@ -38,16 +60,19 @@ export default defineConfig({
         test: {
           name: "browser",
           include: ["test/browser/**/*.test.ts"],
-          setupFiles: ["../../scripts/browser/setup.ts"],
-          api: browserServer,
-          browser: {
-            enabled: true,
-            headless: true,
-            instances: browsers,
-            commands,
-          },
+          ...browserTests(regular),
         },
       },
+      ...chromium.map((engine) => ({
+        plugins: [tiles],
+        test: {
+          name: "browser-gpu",
+          include: gpuFiles,
+          fileParallelism: false,
+          sequence: { groupOrder: 1 },
+          ...browserTests([engine]),
+        },
+      })),
     ],
   },
 });

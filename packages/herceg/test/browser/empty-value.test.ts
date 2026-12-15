@@ -18,6 +18,26 @@ const rows = (chart: Chart) =>
   [...(box(chart)?.children ?? [])].filter((row) => !(row as HTMLElement).hidden);
 const said = (chart: Chart) => chart.root.querySelector("[aria-live]")!.textContent;
 
+/** Wait for the input to show a new tooltip, without adding a hover listener. */
+function tooltipAfter(chart: Chart, input: () => void) {
+  const before = box(chart)?.textContent;
+  return new Promise<void>((resolve) => {
+    const observer = new MutationObserver(() => {
+      const tooltip = box(chart);
+      if (!tooltip || tooltip.textContent === before) return;
+      observer.disconnect();
+      resolve();
+    });
+    observer.observe(chart.root, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
+    input();
+  });
+}
+
 describe("rows without value text", () => {
   it.each([false, true])(
     "reads map names in hover and keyboard tooltips (rich: %s)",
@@ -39,26 +59,20 @@ describe("rows without value text", () => {
         host(480, 320),
       );
       const item = modelOf(chart).items!.result()!.item(1);
-      pointer(chart, "pointermove", item.px, item.py);
-      await expect
-        .poll(() => rows(chart).map((row) => row.textContent))
-        .toEqual(["Region", "Serbia"]);
+      await tooltipAfter(chart, () => pointer(chart, "pointermove", item.px, item.py));
+      expect(rows(chart).map((row) => row.textContent)).toEqual(["Region", "Serbia"]);
       expect((rows(chart)[1]!.lastElementChild as HTMLElement).hidden).toBe(true);
 
       chart.root.focus();
-      key(chart, "Home");
-      await expect
-        .poll(() => rows(chart).map((row) => row.textContent))
-        .toEqual(["Region", "Croatia"]);
+      await tooltipAfter(chart, () => key(chart, "Home"));
+      expect(rows(chart).map((row) => row.textContent)).toEqual(["Region", "Croatia"]);
       expect(said(chart)).toBe("Region. Croatia");
       key(chart, "ArrowRight");
       expect(said(chart)).toBe("Region. Serbia");
       key(chart, "i");
       expect(said(chart)?.trim()).toBe("Region. Serbia");
-      key(chart, "ArrowRight");
-      await expect
-        .poll(() => rows(chart).map((row) => row.textContent))
-        .toEqual(["customers", "Zagreb340"]);
+      await tooltipAfter(chart, () => key(chart, "ArrowRight"));
+      expect(rows(chart).map((row) => row.textContent)).toEqual(["customers", "Zagreb340"]);
       expect(said(chart)).toBe("customers. Zagreb: 340");
       expect((rows(chart)[1]!.lastElementChild as HTMLElement).hidden).toBe(false);
     },
@@ -84,8 +98,8 @@ describe("rows without value text", () => {
       ],
     });
     chart.root.focus();
-    key(chart, "ArrowRight");
-    await expect.poll(() => said(chart)).toBe("Launch at 1");
+    await tooltipAfter(chart, () => key(chart, "ArrowRight"));
+    expect(said(chart)).toBe("Launch at 1");
     expect(rows(chart)[1]!.textContent).toBe("Launch");
     key(chart, "ArrowRight");
     expect(said(chart)).toBe("Launch at 2");
@@ -104,8 +118,8 @@ describe("rows without value text", () => {
       marks: [line(data, { x: "x", y: "y", tooltip: { fields: ["note"] } })],
     });
     chart.root.focus();
-    key(chart, "ArrowRight");
-    await expect.poll(() => said(chart)).toBe("y at 1, note");
+    await tooltipAfter(chart, () => key(chart, "ArrowRight"));
+    expect(said(chart)).toBe("y at 1, note");
     expect(rows(chart).map((row) => row.textContent)).toEqual(["1", "y", "note"]);
     for (const row of rows(chart).slice(1))
       expect((row.lastElementChild as HTMLElement).hidden).toBe(true);
