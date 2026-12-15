@@ -888,8 +888,11 @@ another chart (`panel=`) is on that chart's axes.
   the others above) keep x as their one value axis and refuse a declared
   axis as they refuse `axis: "right"`.
 - To keep at least 48 px of plot width in each panel, the chart drops
-  declared value axes in reverse order, then `"right"`, then `"left"`. The
-  description, `omissionCaption`, `getOmissions()` and export reports name
+  declared value axes in reverse order, then `"right"`, then `"left"`. In an
+  [alignment group](layout.md#alignment-groups), an axis gives way only
+  if that widens the narrowest plot. A chart can keep both axes beside
+  a 32 px plot when the group already reserves both margins.
+  The description, `omissionCaption`, `getOmissions()` and export reports name
   each omitted axis as a mark's `axis` does (`omittedAxes`, Python
   `omitted_axes`). The scales and readings stay. Widen the chart and its
   axes return. If the space left after x labels, margins and other guides

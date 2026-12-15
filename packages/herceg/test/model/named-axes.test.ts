@@ -268,6 +268,136 @@ describe("named value axes", () => {
     expect(narrow.model.omittedAxes()).toEqual([]);
   });
 
+  describe("in an alignment group", () => {
+    const pair = (large = false): ChartConfig => {
+      const data = table({
+        x: [1, 2, 3],
+        a: large ? [1e6, 2e6, 3e6] : [1, 2, 3],
+        b: large ? [4e6, 5e6, 6e6] : [10, 20, 30],
+      });
+      return {
+        legend: false,
+        y: { format: { number: ",.2f" } },
+        yRight: { format: { number: ",.2f" } },
+        marks: [line(data, { x: "x", y: "a" }), line(data, { x: "x", y: "b", axis: "right" })],
+      };
+    };
+
+    it("keep both axes when neither margin can shrink", () => {
+      const { model } = build({ ...pair(), omissionCaption: true }, 220, 200);
+      model.alignFloors = [94, 94, 0, 0];
+      const scene = model.scene(estimateText);
+      expect(scene.panels[0]!.plot).toMatchObject({ x: 94, width: 32 });
+      expect(model.aligned?.refused).toBeUndefined();
+      expect(model.omittedAxes()).toEqual([]);
+      expect(axesOf(scene).map(({ scale }) => scale)).toEqual(["x", "y", "yRight"]);
+      expect(scene.guides.some((guide) => guide.kind === "caption")).toBe(false);
+      expect(describeChart(model)).not.toContain("omitted for width");
+    });
+
+    it.each([260, 240])(
+      "keep a pinned stack even when its axes alone crowd a %i px card",
+      (width) => {
+        const { model } = build(novi({ legend: false }), width, 300);
+        model.alignFloors = [0, 150, 0, 0];
+        const scene = model.scene(estimateText);
+        expect(model.aligned?.refused).toBeUndefined();
+        expect(model.omittedAxes()).toEqual(["left"]);
+        expect(axesOf(scene).map(({ scale }) => scale)).toEqual(["x", "yRight", "rate"]);
+        expect(scene.panels[0]!.plot.width).toBeGreaterThanOrEqual(48);
+        expect(describeChart(model)).toContain('Value axis "left" omitted for width.');
+      },
+    );
+
+    it("use the declared axis first when only part of its stack can give way", () => {
+      const { model } = build(novi({ legend: false, omissionCaption: true }), 220, 200);
+      model.alignFloors = [0, 110, 0, 0];
+      const scene = model.scene(estimateText);
+      expect(model.omittedAxes()).toEqual(["rate", "left"]);
+      expect(axesOf(scene).map(({ scale }) => scale)).toEqual(["x", "yRight"]);
+    });
+
+    it("honor vertical floors when the chart's own axes leave less than 10 px", () => {
+      const { model } = build(pair(true), 190, 200);
+      for (const floors of [
+        [0, 0, 20, 40],
+        [80, 10, 20, 40],
+      ]) {
+        model.alignFloors = floors;
+        const scene = model.scene(estimateText);
+        expect(model.aligned?.refused).toBeUndefined();
+        expect(model.omittedAxes()).toEqual(["right"]);
+        expect(scene.panels[0]!.plot).toMatchObject({ x: 94, y: 20, width: 84, height: 140 });
+      }
+    });
+
+    it("skip a pinned right axis even when the chart alone needs to yield an axis", () => {
+      const { model } = build(pair(true), 190, 200);
+      model.alignFloors = [0, 94, 20, 40];
+      const scene = model.scene(estimateText);
+      expect(model.aligned?.refused).toBeUndefined();
+      expect(model.omittedAxes()).toEqual(["left"]);
+      expect(scene.panels[0]!.plot).toMatchObject({ x: 8, y: 20, width: 88 });
+    });
+
+    it("keep pinned outer labels but let labels between columns give way", () => {
+      const data = table({ x: [1, 2, 3], a: [1, 2, 3], b: [10, 20, 30] });
+      const two = (scope: "chart" | "panel", width: number, show = false) =>
+        build(
+          {
+            panels: panels([{ id: "p" }, { id: "q" }], grid({ columns: 2 })),
+            legend: false,
+            x: { show },
+            y: { scope, format: { number: ",.2f" } },
+            yRight: { scope, format: { number: ",.2f" } },
+            marks: [
+              line(data, { x: "x", y: "a", panel: "*" }),
+              line(data, { x: "x", y: "b", axis: "right", panel: "*" }),
+            ],
+          },
+          width,
+          200,
+        );
+      const shared = two("chart", 280).model;
+      const own = two("panel", 340).model;
+      for (const model of [shared, own]) {
+        model.alignFloors = [94, 94, 0, 0];
+        const scene = model.scene(estimateText);
+        expect(model.aligned?.refused).toBeUndefined();
+        expect(model.aligned?.drawn.slice(0, 2)).toEqual([94, 94]);
+        expect(model.omittedAxes()).toEqual(model === shared ? [] : ["right"]);
+        expect(scene.panels.map(({ plot }) => plot.width)).toEqual(
+          model === shared ? [38, 38] : [51, 51],
+        );
+      }
+      // With x labels each column requires 48 px. Even without floors the
+      // panel layout can't place the plots until the right axes give way.
+      const tight = two("panel", 240, true).model;
+      tight.alignFloors = [0, 0, 20, 40];
+      const scene = tight.scene(estimateText);
+      expect(tight.aligned?.refused).toBeUndefined();
+      expect(tight.omittedAxes()).toEqual(["right"]);
+      expect(scene.panels.map(({ plot }) => plot.y)).toEqual([20, 20]);
+    });
+
+    it("release a caption's omissions when the horizontal floors change at the same size", () => {
+      const { model, scene } = build({ ...pair(), omissionCaption: true }, 220, 200);
+      model.captionHold = 1000;
+      model.alignFloors = [140, 0, 0, 0];
+      const narrow = model.scene(estimateText);
+      expect(model.omittedAxes()).toEqual(["right"]);
+      expect(narrow.guides.some((guide) => guide.kind === "caption")).toBe(true);
+      expect(describeChart(model)).toContain('Value axis "right" omitted for width.');
+      model.alignFloors = [8, 12, 0, 0];
+      const restored = model.scene(estimateText);
+      expect(model.omittedAxes()).toEqual([]);
+      expect(axisOf(restored, "yRight")).toBeDefined();
+      expect(restored.panels[0]!.plot).toEqual(scene.panels[0]!.plot);
+      expect(restored.guides.some((guide) => guide.kind === "caption")).toBe(false);
+      expect(describeChart(model)).not.toContain("omitted for width");
+    });
+  });
+
   it("keep a declared axis after refusing group margins with a caption", () => {
     const data = table({ x: [1, 2], y: [1, null], rate: [0.1, 0.2] });
     const { model } = build(

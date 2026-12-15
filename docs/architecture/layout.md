@@ -161,6 +161,16 @@ each member draws with the larger of the two.
   whether the layout was laid out anew (a new layout key in any pass of
   the scene), and floors refused. Margin history keeps needs, never
   floors.
+- **Value axes under floors.** The model measures the full stacks before
+  deciding whether the group's margins push a plot below 10 px. If a
+  panel layout fails before it can return a width, the chart's own layout
+  tells the model whether it already needed to drop a shared axis. In
+  that case it retries the group once with shared axes allowed to yield.
+  After fitting, the model puts back any axis that costs the narrowest
+  plot no width, trying y, yRight and then the declared axes in order.
+  This accounts for gaps between columns as well as the two outer margins.
+  A caption holds omissions across frames only at the same chart size
+  and the same left and right floors.
 - **The coordinator** is plain data on
   `globalThis[Symbol.for("herceg.align/1")]`, groups by name, which every
   engine copy's code reads alike; the `AlignGroup` value carries the code
@@ -541,8 +551,9 @@ Each panel plans its declared axes beside y and yRight
   y, yRight, then `yAxes` as declared, 6 px apart, and gives the model the
   room beyond what it counts for y and yRight, per panel (`beside`).
   Where the plot would be narrower than 48 px, declared axes give way
-  from the last declared: first as the stacks alone estimate, then one at
-  a time while the placement, x's end labels kept, leaves a plot too
+  from the last declared. Without horizontal alignment floors, the stacks
+  alone give a first estimate. Then axes give way one at a time while the
+  placement, x's end labels kept, leaves a plot too
   narrow or the panels' cells cannot hold them (`beside(state,
   narrowest)`; a placement again in one scene starts from what earlier
   scenes kept, and a change of view playing keeps the axes it started
