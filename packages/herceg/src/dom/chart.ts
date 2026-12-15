@@ -12,7 +12,6 @@
 
 import type { RowView } from "../data/row-view.ts";
 import type { Table, TableChange } from "../data/table.ts";
-import { xmlText } from "../draw/markup.ts";
 import { checkFonts, type PageFonts, USE_FONTS } from "../fonts/prepared.ts";
 import type { Fonts } from "../fonts/registry.ts";
 import type { Membership } from "../layout/align.ts";
@@ -2587,7 +2586,7 @@ export class MountedChart implements Chart, ExportsScene {
 
   #applyOptions() {
     const options = this.#options;
-    this.root.setAttribute("aria-label", xmlText(titleText(options.title) ?? "Chart"));
+    this.root.setAttribute("aria-label", titleText(options.title) ?? "Chart");
     // Re-subscribe to the tables the marks read, to the views of rows they
     // show, and to custom marks, which tell of their drawing changing.
     const sources = new Set<Table | RowView | Mark>(
@@ -3332,7 +3331,7 @@ export class MountedChart implements Chart, ExportsScene {
     }
     this.#describedAt = performance.now();
     this.#described = { config, key };
-    this.#description.textContent = xmlText(chartDescription(model));
+    this.#description.textContent = chartDescription(model);
     // The caption says what the description says, drawn again where it changed.
     if (model.recountCaption()) this.#invalidate(false);
   }

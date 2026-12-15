@@ -3,7 +3,6 @@
 // boxed as guides draw it.
 
 import { bisect } from "../data/bisect.ts";
-import { xmlText } from "../draw/markup.ts";
 import type { Rect, SegmentsItem, TextItem } from "../scene/scene.ts";
 import { haloOf, type ResolvedHalo, type TextPaint } from "../style/style.ts";
 
@@ -85,7 +84,7 @@ export function fontKind(family: string): "monospace" | "serif" | "sans" {
 export const estimateText: MeasureText = (text, font) => {
   const { size, family } = parseFont(font);
   const monospace = fontKind(family) === "monospace";
-  return widestLine(xmlText(text), (line) => {
+  return widestLine(text, (line) => {
     let units = 0;
     for (let i = 0; i < line.length; i++) {
       const code = line.charCodeAt(i);
@@ -126,7 +125,7 @@ export function canvasMeasurer(
         context = measure.context = renew() ?? context;
       }
       if (context.font !== font) context.font = font;
-      width = widestLine(xmlText(text), (line) => context.measureText(line).width);
+      width = widestLine(text, (line) => context.measureText(line).width);
       if (cache.size > 5000) cache.clear();
       cache.set(key, width);
     }
@@ -187,8 +186,8 @@ const shapes = new WeakMap<
  * the widest. Widths are kept by measurer, at most 5,000, as a page's
  * measurer keeps its own: axes plan the same labels scene after scene. So
  * a measurer gives text the same width for as long as it is used: a page's
- * is replaced when faces load, and one given to an export is wrapped
- * afresh by each export (render/static.ts).
+ * is replaced when faces load, and one given to an export is measured
+ * afresh by each export (`forgetShapes`, render/static.ts).
  */
 export function shapedMeasure(measure: MeasureText): MeasureText {
   let kept = shapes.get(measure);
@@ -245,6 +244,15 @@ export function shapedMeasure(measure: MeasureText): MeasureText {
   const own = strict.get(measure);
   if (own) strict.set(shaped, own);
   return shaped;
+}
+
+/**
+ * Forgets the shaped widths `measure` gave (see `shapedMeasure`), so that
+ * text is measured afresh: for measurers whose widths may change, such as
+ * one given to an export.
+ */
+export function forgetShapes(measure: MeasureText): void {
+  shapes.delete(measure);
 }
 
 /**

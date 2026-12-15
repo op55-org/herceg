@@ -81,9 +81,6 @@ const svg = renderToSVG({ width: 640, height: 320, marks }); // no DOM needed
 const pdf = renderToPDF(chart); // a mounted chart as it is shown
 ```
 
-SVG and server snapshots omit characters XML 1.0 forbids from displayed
-text. The original data and series keys stay intact.
-
 Pass `{ tooltip: "title" }` to `renderToSVG` for native tooltips on each
 item of every mark but 3D and custom marks (statistical marks,
 hexbins, contours, trees, Sankey diagrams, networks, gauges, and radars

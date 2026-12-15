@@ -40,6 +40,7 @@ const browser = await esbuild.build({
 });
 // esbuild writes control characters such as the series key separator
 // literally in strings. Keep their values in JS but the characters out of HTML.
+// A String.raw template would see the escapes literally. Keep it out of this bundle.
 const [script] = browser.outputFiles;
 writeFileSync(
   script.path,

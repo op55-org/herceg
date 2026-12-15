@@ -2,9 +2,9 @@
 // each in a filled box on its axis, and a dashed line across the plot at
 // the pointer. The boxes are HTML the browser sizes to their text, placed
 // by CSS inside the chart, so the cursor never measures text. Charts load
-// this module only when they ask for the labels.
+// this module only when they ask for the labels; it imports no code of its
+// own, so loading it splits nothing else off the chart's bundle.
 
-import { xmlText } from "../draw/markup.ts";
 import type { Formatter } from "../format/format.ts";
 import type { ChartModel, DrawnPanel, Inspection } from "../model/model.ts";
 import type { PositionScale } from "../scale/scale.ts";
@@ -193,7 +193,7 @@ export class CrosshairLabels {
       // A long value ends in an ellipsis inside its axis' room; the box keeps all of its text.
       const most = label.room === undefined ? width : Math.max(label.room, boxHeight);
       box.style.cssText = `${look};max-width:${Math.round(most)}px;transform:translate(${x}, ${y}px)`;
-      box.textContent = xmlText(label.text);
+      box.textContent = label.text;
     });
   }
 }

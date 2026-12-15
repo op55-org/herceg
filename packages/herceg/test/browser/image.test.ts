@@ -173,9 +173,12 @@ describe("renderToImage", () => {
     const chart = options({
       marks: [],
       theme: { style: { text: { font: family } } },
-      title: "Ra\bte",
+      title: "Rate",
     });
     expect((await renderToImage(chart, { fonts })).type).toBe("image/png");
+    await expect(renderToImage({ ...chart, title: "Ra\0te" }, { fonts })).rejects.toThrow(
+      /U\+0000/,
+    );
   });
 
   it("refuses settings of other exports, before drawing", async () => {

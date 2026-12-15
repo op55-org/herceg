@@ -1,4 +1,4 @@
-import { rectMarkup, SvgPath, xmlText } from "../draw/markup.ts";
+import { rectMarkup, SvgPath } from "../draw/markup.ts";
 import { canvasRasterUrl } from "../render/canvas.ts";
 import { clipId, cutToChart, gridElement, guidesMarkup, underMarkup } from "../render/svg.ts";
 import { eachPainted } from "../scene/paint.ts";
@@ -217,7 +217,7 @@ export class SvgLayer {
       set(node, "height", String(height));
       set(node, "viewBox", `0 0 ${width} ${height}`);
     }
-    set(svg, "font-family", xmlText(theme.font));
+    set(svg, "font-family", theme.font);
     set(svg, "font-size", String(theme.fontSize));
     set(svg, "fill", theme.muted);
 

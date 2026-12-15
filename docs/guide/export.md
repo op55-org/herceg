@@ -61,8 +61,10 @@ SVG and server-rendered HTML omit characters XML 1.0 forbids in text and
 attributes. These are U+0000–U+001F except tab, line feed, and carriage
 return, plus U+FFFE, U+FFFF, and unpaired surrogates. For example,
 `"A\u0000B"` appears as `"AB"` in labels, descriptions, and native
-tooltips. Layout measures the displayed text. Images drawn from SVG
-follow the same rule. The original data and series keys stay intact.
+tooltips. Images drawn from SVG follow the same rule. Layout and
+supplied fonts still use the original text, so labels can reserve extra
+space and supplied fonts can refuse unsupported characters. The original
+data and series keys stay intact.
 
 - In PDF, marks, axes, and legends are vectors, and text is selectable.
 - **Heatmaps** (and 2D histograms and calendars) of at most 4,096 cells

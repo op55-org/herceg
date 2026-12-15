@@ -108,8 +108,7 @@ drops a map's size key.
   ones stream in.
 - **Output**: notebooks (Jupyter, JupyterLab, VS Code), HTML, SVG, PNG,
   JPEG, WebP, and PDF; live widgets (anywidget); Streamlit; fragments for
-  Flask, Django, and FastAPI pages. SVG and HTML omit characters XML 1.0
-  forbids from displayed text. Exports report what each chart left
+  Flask, Django, and FastAPI pages. Exports report what each chart left
   out (`to_svg(report=True)`), `chart.omissions()` reports it before
   anything is drawn, and `omission_caption=True` writes it under the
   plot. `omitted_axes` names value axes left out for width, including

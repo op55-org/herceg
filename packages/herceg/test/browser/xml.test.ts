@@ -43,17 +43,13 @@ it("writes XML a viewer can parse from options and a live chart, including nativ
     parse(chart.toSVG());
     parse(renderToSVG(chart, { tooltip: "title" }));
     expect((await chart.toPNG()).type).toBe("image/png");
-    chart.root.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    await expect
-      .poll(() => chart.root.querySelector("[aria-live]")?.textContent)
-      .toContain("Series: 3 at Cat 🐈");
   } finally {
     chart.destroy();
     host.remove();
   }
 });
 
-it("keeps the snapshot's accessible text and legend clean through hydration without changing the series", async () => {
+it("escapes the snapshot's accessible text and legend and keeps series identity on hydration", async () => {
   const initial = renderToSnapshot(options, { ...size, idPrefix: "pets" });
   expect(initial.state.legend[0]?.label).toBe(series);
   expect(initial.html).not.toMatch(/[\0\b\v\f\ufffe\uffff\ud800-\udfff]/u);
@@ -61,23 +57,19 @@ it("keeps the snapshot's accessible text and legend clean through hydration with
   host.style.cssText = "width:640px;height:320px";
   host.innerHTML = initial.html;
   const root = host.firstElementChild!;
-  function check() {
-    expect(root.getAttribute("aria-label")).toBe('T&<"itle 🐈');
-    expect(root.querySelector("#pets-description")?.textContent).toContain(
-      "Description Bar chart with 1 series. Series:",
-    );
-    const button = root.querySelector("button")!;
-    expect(button.title).toBe("Hide Series");
-    expect(button.textContent).toBe("Series");
-    expect(root.querySelector("svg")?.textContent).toContain("Cat 🐈");
-  }
-  check();
+  expect(root.getAttribute("aria-label")).toBe('T&<"itle 🐈');
+  expect(root.querySelector("#pets-description")?.textContent).toContain(
+    "Description Bar chart with 1 series. Series:",
+  );
+  const button = root.querySelector("button")!;
+  expect(button.title).toBe("Hide Series");
+  expect(button.textContent).toBe("Series");
+  expect(root.querySelector("svg")?.textContent).toContain("Cat 🐈");
   const chart = hydrateChart(host, options, initial);
   try {
     await chart.loading;
     expect(chart.root).toBe(root);
-    check();
-    root.querySelector("button")!.click();
+    button.click();
     expect(chart.getHiddenKeys()).toEqual([initial.state.legend[0]!.key]);
   } finally {
     chart.destroy();

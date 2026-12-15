@@ -135,9 +135,6 @@ The model never touches the DOM, so the same code produces server-rendered
 SVG and browser charts. Text measurement is injected: the browser measures
 with a canvas, static rendering with Helvetica metrics (an even 0.6 em per
 glyph for monospace fonts) padded by 10%, or with supplied fonts.
-SVG, snapshots, and live charts measure and draw text without characters
-XML 1.0 forbids (`xmlText` in `draw/markup.ts`). Filtering at display time
-keeps the original category values, series keys, and hydration state.
 
 Static SVG titles reuse the keyboard's single-item inspection for every
 mark whose items they cover (`render/titles.ts`); their invisible targets

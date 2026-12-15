@@ -1,5 +1,5 @@
 import type { Drawing, PathShape, ShapesGeometry, TextShape } from "../scene/scene.ts";
-import { dashAttribute, escapeXml, n, xmlText } from "./markup.ts";
+import { dashAttribute, escapeXml, n } from "./markup.ts";
 import { textElement } from "./text.ts";
 
 const ALIGN = { start: "start", middle: "center", end: "end" } as const;
@@ -76,7 +76,7 @@ export const shapesDrawing: Drawing<ShapesGeometry> = {
         context.fillStyle = shape.fill;
         const { lines, first, height } = shapeLines(shape, mark.fontSize);
         lines.forEach((line, i) => {
-          context.fillText(xmlText(line), shape.x, first + i * height + baseline);
+          context.fillText(line, shape.x, first + i * height + baseline);
         });
         continue;
       }

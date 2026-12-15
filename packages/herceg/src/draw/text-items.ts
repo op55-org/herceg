@@ -1,12 +1,12 @@
 // Text items as canvases paint them, as SVG and PDF draw them, and the
-// drawing of labels in styles of their own. The feature compiler draws
-// labels following series with this code. The chart supplies the markup
-// writer so SVG output stays separate from canvas painting.
+// drawing of labels in styles of their own. Imports nothing of the chart's
+// at run time: the feature compiler draws the labels following series with
+// it, and the chart hands it the markup of text items, so a chart that
+// draws no such labels on a canvas carries none of it.
 
 import type { Drawing, LabelsGeometry, TextItem } from "../scene/scene.ts";
 import type { ResolvedHalo } from "../style/style.ts";
 import type { Theme } from "../theme.ts";
-import { xmlText } from "./markup.ts";
 
 /** Labels in styles of their own, as positioned text items (boxes, fonts, sizes), whose markup `markup` writes. */
 export function labelsDrawingOf(
@@ -71,7 +71,7 @@ export function paintLines(
   const opacity = base * (style.opacity ?? 1);
   context.textAlign = ALIGN[style.anchor];
   context.textBaseline = "alphabetic";
-  const lines = xmlText(text).split("\n");
+  const lines = text.split("\n");
   // A width of 0 strokes nothing, as in SVG and PDF; the canvas would keep its last width.
   if (halo && halo.width > 0) {
     context.globalAlpha = opacity * halo.opacity;

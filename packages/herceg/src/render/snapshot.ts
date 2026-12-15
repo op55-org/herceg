@@ -6,7 +6,7 @@
 
 import { entryId, Legend } from "../dom/legend.ts";
 import { hash, SvgLayer } from "../dom/svg-layer.ts";
-import { escapeXml, xmlText } from "../draw/markup.ts";
+import { escapeXml } from "../draw/markup.ts";
 import { checkFonts } from "../fonts/prepared.ts";
 import type { Fonts } from "../fonts/registry.ts";
 import { estimateText, fallingBack, type MeasureText } from "../layout/text.ts";
@@ -373,7 +373,7 @@ class ShimElement {
 function pageMeasure(fonts: Fonts): MeasureText {
   const measure: MeasureText = (text, font) => {
     try {
-      return fonts.measure(xmlText(text), font);
+      return fonts.measure(text, font);
     } catch {
       return estimateText(text, font);
     }

@@ -8,7 +8,6 @@
 // changes through its host.
 
 import type { Table } from "../data/table.ts";
-import { xmlText } from "../draw/markup.ts";
 import type { Formatter } from "../format/format.ts";
 import { namedValue } from "../format/named-value.ts";
 import type { MeasureText } from "../layout/text.ts";
@@ -2114,7 +2113,7 @@ export class Interaction {
           // Hiding again: pressed and titled as the legend draws entries that hide.
           if (changed) {
             button.setAttribute("aria-pressed", item.mixed ? "mixed" : String(!item.hidden));
-            button.title = `${item.hidden || item.mixed ? "Show" : "Hide"} ${xmlText(item.label)}`;
+            button.title = `${item.hidden || item.mixed ? "Show" : "Hide"} ${item.label}`;
             button.style.opacity = "";
           }
           continue;
@@ -2129,7 +2128,7 @@ export class Interaction {
         const chosen = new Set(this.#heldOf(kind));
         const on = keys.length > 0 && keys.every((key) => chosen.has(key));
         button.setAttribute("aria-pressed", String(on));
-        button.title = `${on ? "Deselect" : "Select"} ${xmlText(item.label)}`;
+        button.title = `${on ? "Deselect" : "Select"} ${item.label}`;
         button.style.opacity = chosen.size > 0 && !on ? String(HIDDEN_ENTRY) : "";
       }
   }
@@ -4384,9 +4383,7 @@ export class Interaction {
       const zooms = selection?.kind === "brush" && this.#zooms(selection, to!);
       const hint = zooms ? " Press Enter to zoom to it." : "";
       const rows = host.rows()?.countBrushed() ?? "";
-      live.textContent = xmlText(
-        `Selected ${this.#brushAnchor.label} to ${own.label}.${rows}${hint} ${live.textContent}`,
-      );
+      live.textContent = `Selected ${this.#brushAnchor.label} to ${own.label}.${rows}${hint} ${live.textContent}`;
     } else {
       this.#brushAnchor = null;
     }
@@ -4445,7 +4442,7 @@ export class Interaction {
         ...model.annotationSummaries(panel),
         text,
       ].join(" ");
-    host.live.textContent = xmlText(text);
+    host.live.textContent = text;
     return own;
   }
 
@@ -4638,7 +4635,6 @@ export class Interaction {
   /** Announces `text`, again where it was the last announcement: told apart by a space. */
   #say(text: string): void {
     const { live } = this.#host;
-    text = xmlText(text);
     live.textContent = live.textContent === text ? `${text}\u00a0` : text;
   }
 
@@ -4690,9 +4686,8 @@ export class Interaction {
     host.finishFrame();
     const inspection = this.#inspection();
     host.live.textContent = to
-      ? xmlText(
-          items.said(inspection && describeInspection(inspection), panel, from?.panel !== panel),
-        ) + this.#activation()
+      ? items.said(inspection && describeInspection(inspection), panel, from?.panel !== panel) +
+        this.#activation()
       : "";
   }
 
