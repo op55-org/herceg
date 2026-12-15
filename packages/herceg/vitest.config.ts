@@ -23,8 +23,9 @@ const tiles: Plugin = {
 };
 
 // Large software WebGL draws on CI can stall animation frames in other
-// Chrome tabs. Run these files alone after the parallel files, including
-// the fallback contract which draws the same large network on Canvas.
+// Chrome tabs. Run these files alone after the parallel files. The GPU
+// fallback contract draws no WebGL; it runs here only because the
+// contracts/gpu* pattern keeps the GPU contracts together.
 const gpuFiles = [
   "test/browser/network-gpu*.test.ts",
   "test/browser/contracts/gpu*.test.ts",
