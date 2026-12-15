@@ -45,6 +45,26 @@ function chart(
 }
 
 describe("frame times", () => {
+  it("measure idle time from the end of a frame to the start of the next", async () => {
+    const { schedule, leaveOut, lastFrameTime } = await scheduler();
+    schedule(chart(leaveOut, 40));
+    run();
+    time += 16;
+    expect(lastFrameTime()).toBe(40);
+    schedule(chart(leaveOut, 50));
+    let seen = 0;
+    schedule({
+      visible: true,
+      flush: () => {
+        seen = lastFrameTime();
+      },
+    });
+    run();
+    expect(seen).toBe(40);
+    time += 35;
+    expect(lastFrameTime()).toBe(0);
+  });
+
   it("leave out what transitions starting leave out, of every chart in the frame", async () => {
     const { schedule, leaveOut, lastFrameTime } = await scheduler();
     schedule(chart(leaveOut, 30, 25));

@@ -27,6 +27,18 @@ const pending = new Set<Scheduled>();
 let frame = 0;
 let frames = 0;
 let lastFrame = 0;
+/** When the last frame ended. */
+let ended = 0;
+/**
+ * When the running frame began: every chart in it sees the gap before it,
+ * however long the charts drawn before it took.
+ */
+let runningSince: number | undefined;
+/**
+ * Milliseconds without a frame after which the last frame's time no longer
+ * judges a change: about two frames at 60 Hz, four at 120 Hz.
+ */
+const IDLE = 34;
 /** Milliseconds of one-off work `leaveOut` was told of since the running frame began. */
 let left = 0;
 /** What the last frame left out of its time. */
@@ -42,6 +54,7 @@ function run() {
   // listeners change join the frame (see `Scheduled.read`): until the
   // frame draws, `schedule` asks for no other.
   let took = performance.now();
+  runningSince = took;
   const reports = [...pending].map((item) => item.visible && attempt(() => item.read?.()));
   for (const tell of reports) if (tell) attempt(tell);
   frame = 0;
@@ -61,6 +74,8 @@ function run() {
   }
   spared = leaving ? left : 0;
   lastFrame = took - spared;
+  ended = performance.now();
+  runningSince = undefined;
 }
 
 /** What `work` returns, or undefined if it throws: one failing chart must not stop the others. */
@@ -80,10 +95,11 @@ export function frameCount(): number {
 /**
  * How long every chart's input and rendering took in the last frame, in
  * milliseconds, first frames and the one-off work of transitions starting
- * left out (see `leaveOut`).
+ * left out (see `leaveOut`); 0 once the page has drawn nothing for `IDLE`
+ * milliseconds, as a past frame no longer predicts the cost of a change.
  */
 export function lastFrameTime(): number {
-  return lastFrame;
+  return (runningSince ?? performance.now()) - ended > IDLE ? 0 : lastFrame;
 }
 
 /**

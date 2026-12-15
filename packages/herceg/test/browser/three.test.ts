@@ -287,6 +287,37 @@ describe("3D charts", () => {
     chart.destroy();
   });
 
+  // First GPU chart in this file so that neither part has loaded yet: it
+  // needs a page whose painter has not loaded the 3D part, and so does not
+  // pass under `--repeats`.
+  gpu(
+    "wait in `loading` for the 3D painter a chart turned 3D needs, after the 2D one",
+    async () => {
+      const painter = cloudPainter()!;
+      const before = painter.bytes;
+      const flat = table({
+        x: Float64Array.from({ length: 150_000 }, (_, i) => i % 1000),
+        y: Float64Array.from({ length: 150_000 }, (_, i) => i % 7),
+      });
+      const chart = createChart(host, { marks: [point(flat, { x: "x", y: "y" })] });
+      expect(chart.loading).toBeDefined();
+      expect(painter.bytes).toBe(before);
+      // The chart turns 3D before the 2D painter has loaded.
+      const deep = { marks: [point3d(cloud, { x: "x", y: "y", z: "z" })] };
+      chart.update(deep);
+      await chart.loading;
+      expect(chart.loading).toBeUndefined();
+      expect(painter.bytes - before).toBe(cloud.length * 13);
+      chart.destroy();
+      expect(painter.bytes).toBe(before);
+      // A new chart has the 3D part from its first frame.
+      const next = createChart(host, deep);
+      expect(painter.bytes - before).toBe(cloud.length * 13);
+      next.destroy();
+      expect(painter.bytes).toBe(before);
+    },
+  );
+
   gpu("draw large point clouds on the GPU, and find their points on the CPU", async () => {
     const n = 30_000;
     const big = table({
@@ -317,25 +348,6 @@ describe("3D charts", () => {
     chart.destroy();
     expect(cloudPainter()!.bytes).toBe(before);
   });
-
-  gpu(
-    "wait in `loading` for the 3D painter a chart turned 3D needs, after the 2D one",
-    async () => {
-      const before = cloudPainter()!.bytes;
-      const flat = table({
-        x: Float64Array.from({ length: 150_000 }, (_, i) => i % 1000),
-        y: Float64Array.from({ length: 150_000 }, (_, i) => i % 7),
-      });
-      const chart = createChart(host, { marks: [point(flat, { x: "x", y: "y" })] });
-      // The chart turns 3D before the 2D painter has loaded.
-      chart.update({ marks: [point3d(cloud, { x: "x", y: "y", z: "z" })] });
-      await chart.loading;
-      expect(chart.loading).toBeUndefined();
-      expect(cloudPainter()!.bytes - before).toBe(cloud.length * 13);
-      chart.destroy();
-      expect(cloudPainter()!.bytes).toBe(before);
-    },
-  );
 
   gpu(
     "place GPU points precisely whatever values lie outside the box, at any magnitude",
