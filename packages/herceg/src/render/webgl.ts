@@ -135,18 +135,21 @@ export function cloudPainter(): CloudPainter | undefined {
   return shared ?? undefined;
 }
 
-/**
- * The page's cloud painter, drawing 3D charts (`deep`) or networks too once
- * their part (render/webgl3d.ts, render/webgl-network.ts) has loaded, so
- * charts of neither never download it; undefined when WebGL2 is unavailable.
- */
-export async function painterFor(
-  deep: boolean,
-  networks: boolean,
-): Promise<CloudPainter | undefined> {
+/** The page's painter if this context already has the parts `cloudsIn` asks for. */
+export function loadedPainter(parts: number): CloudPainter | undefined {
+  return shared?.ready(parts) ? shared : undefined;
+}
+
+/** A part that fails to load leaves its marks to the CPU and 2D points to the painter. */
+export function painterFor(parts: number): Promise<CloudPainter | undefined> {
+  return load(parts).catch(cloudPainter);
+}
+
+/** Loads only the parts needed beyond 2D points (bits 2 and 4 of `cloudsIn`). */
+async function load(parts: number): Promise<CloudPainter | undefined> {
   const [three, network] = await Promise.all([
-    deep && import("./webgl3d.ts"),
-    networks && import("./webgl-network.ts"),
+    parts & 2 && import("./webgl3d.ts"),
+    parts & 4 && import("./webgl-network.ts"),
   ]);
   const painter = cloudPainter() as Painter | undefined;
   if (three) painter?.deepen(three.deepClouds);
@@ -233,6 +236,15 @@ class Painter implements CloudPainter {
 
   get usable(): boolean {
     return this.#usable && !this.#gl.isContextLost();
+  }
+
+  /** A null part has already failed to link on this context and draws on the CPU. */
+  ready(parts: number): boolean {
+    return (
+      this.usable &&
+      (!(parts & 2) || this.#deep !== undefined) &&
+      (!(parts & 4) || this.#networks !== undefined)
+    );
   }
 
   get bytes(): number {

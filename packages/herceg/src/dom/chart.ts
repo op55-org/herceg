@@ -197,6 +197,9 @@ let nextId = 0;
 let checkFully: ChartCheck | undefined;
 let importChecks = () => import("../options/check.ts");
 
+/** Once loaded, the page's GPU painter can serve a new chart's first frame. */
+let webgl: typeof import("../render/webgl.ts") | undefined;
+
 /**
  * The imports of the code a configuration may need before it draws: the
  * guide compiler, the feature compiler, the display code, and the tooltip
@@ -2773,15 +2776,20 @@ export class MountedChart implements Chart, ExportsScene {
     return true;
   }
 
-  /** Loads the GPU painter, with the `parts` it needs beyond 2D points (bits 2 and 4 of `cloudsIn`). */
+  /** Takes the page's painter at once if it has the parts needed beyond 2D points. */
   #loadClouds(parts: number): void {
     if (this.#cloudsLoading) return;
+    const ready = webgl?.loadedPainter(parts);
+    if (ready) {
+      this.#clouds = ready;
+      this.#cloudsFor |= parts;
+      return;
+    }
     this.#cloudsLoading = import("../render/webgl.ts")
-      .then((module) =>
-        // A part that fails to load leaves its marks to the CPU, and 2D
-        // points to the painter without it.
-        module.painterFor(!!(parts & 2), !!(parts & 4)).catch(() => module.cloudPainter()),
-      )
+      .then((module) => {
+        webgl = module;
+        return module.painterFor(parts);
+      })
       .catch(() => undefined)
       .then((painter): Promise<void> | undefined => {
         this.#clouds = painter ?? null;
@@ -2850,12 +2858,11 @@ export class MountedChart implements Chart, ExportsScene {
     // The parts the scene needs that the painter was not loaded with. A
     // null painter means WebGL is unavailable; it is not loaded again.
     const parts = clouds & ~1 & ~this.#cloudsFor;
-    const waiting = clouds > 0 && this.#clouds !== null && (!this.#clouds || parts > 0);
-    if (waiting) this.#loadClouds(parts);
+    if (clouds && this.#clouds !== null && (!this.#clouds || parts)) this.#loadClouds(parts);
     // Clouds without their painter, or 3D ones without its 3D part, are
     // left out until it loads (networks are drawn on the CPU meanwhile),
     // and a hydrated chart shows its server markup.
-    const deferred = waiting && (!this.#clouds || (parts & 2) > 0);
+    const deferred = !!(clouds && this.#cloudsLoading && (!this.#clouds || parts & 2));
     if (deferred && this.#hydrating) return;
     this.#hydrating = false;
 

@@ -33,7 +33,10 @@ store). The count depends on width and device pixel ratio: a dense line at
 points or more, networks of 50,000 work units or more (a node counting one
 and a link a twentieth: 40,000 nodes with 200,000 links), and standalone 3D
 charts of 20,000 points, 10,000 surface cells, or 20,000 line segments, are
-drawn with WebGL2, loaded the first time a chart needs it. Without WebGL2,
+drawn with WebGL2, loaded the first time a chart needs it. While the
+network painter loads, Canvas draws the network. Once the page has the
+GPU painter and the parts a chart needs, a new chart uses them in its
+first frame. Without WebGL2,
 after a lost context, with `renderer: "svg"`, and in exports, the CPU draws
 them. The network threshold is the first size at which the GPU measured as
 fast as Canvas or faster in every case of the network benchmark; networks

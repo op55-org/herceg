@@ -228,6 +228,11 @@ references to its source columns, the axis mappings, and the table version.
   holds a cloud. One WebGL context serves every chart on the page (browsers
   allow few); each cloud is drawn into a plot-sized canvas and copied into
   the chart's 2D canvas at its place in paint order.
+- A new chart uses the painter in its first frame if the current context
+  already has all the parts its scene needs. The chart checks for 3D and
+  network support on that painter, so losing the context also loses those
+  parts. While a part loads, networks draw on Canvas and a chart waiting
+  to draw its clouds keeps any server markup on screen.
 - Each coordinate is normalized to [0, 1] over its axis' data range and
   split into a float32 and its float32 remainder (about 48 bits), so zooming
   and panning change only shader uniforms. Uploads take 16 bytes a point,
@@ -364,8 +369,8 @@ that path draws.
   - At 50,000 nodes and 200,000 links the GPU spends about 17 ms a frame
     at a pixel ratio of 2 (`--gpu-wait`), so such frames are bound by the
     GPU, not the main thread.
-  - A chart's first frames on the GPU compile the painter's shaders and
-    upload whole networks: at the threshold, the first frame with nodes
+  - The first GPU frames on a new context compile the painter's shaders.
+    Each new network needs a full upload. At the threshold, the first frame with nodes
     comes within a few milliseconds of Canvas's (medians of 340 and 346 ms
     after mounting against 345 and 340, in two runs of the benchmark), and
     while a force layout runs, its first GPU frame takes 42 to 76 ms of

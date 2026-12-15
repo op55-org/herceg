@@ -48,7 +48,7 @@ import { renderToSVG } from "../../src/render/static.ts";
 import { cloudPainter, painterFor } from "../../src/render/webgl.ts";
 import type { Geometry, NetworkGeometry, Scene } from "../../src/scene/scene.ts";
 import { modelOf as chartModel } from "./helpers.ts";
-import { hasWebGL2 } from "./webgl.ts";
+import { hasWebGL2, watchStrokes } from "./webgl.ts";
 
 // The page's WebGL contexts, so tests can count and lose them.
 const contexts: WebGL2RenderingContext[] = [];
@@ -377,7 +377,7 @@ const nodesAlone: Changes = {
 
 describe.skipIf(!hasWebGL2())("networks on the GPU, against the Canvas path", () => {
   // As a chart drawing a large network loads it.
-  beforeAll(() => painterFor(false, true));
+  beforeAll(() => painterFor(4));
   type Before = (model: ChartModel, nodes: ReturnType<typeof network>["nodes"]) => void;
   interface Case {
     shape: Shape;
@@ -785,24 +785,27 @@ describe.skipIf(!hasWebGL2())("live charts of networks on the GPU", () => {
     // on CI's Chrome runners, past the 15 s default under load.
   }, 40_000);
 
-  it("share the page's context between charts and release their uploads", async () => {
+  it("reuse the page's painter on the first frame and release each chart's uploads", async () => {
     const watched = watchPainter();
     const before = watched.painter.bytes;
     const made = contexts.length;
     const second = document.createElement("div");
     second.style.cssText = "position:fixed;top:0;left:0;width:600px;height:400px";
     document.body.append(second);
+    const strokes = watchStrokes();
     try {
       const one = createChart(host, {
         marks: [network(sized({ nodes: 10_000, links: 20_000 })).mark],
       });
+      await one.loading;
+      expect(watched.calls.some((c) => c.owner === one && c.drew)).toBe(true);
       const two = createChart(second, {
         marks: [network(sized({ nodes: 10_000, links: 20_000, directed: true })).mark],
       });
-      // Loading draws both visible networks and uploads their data. A
-      // second draw of each is expensive on CI's software WebGL.
-      await Promise.all([one.loading, two.loading]);
-      expect(new Set(watched.calls.filter((c) => c.drew).map((c) => c.owner)).size).toBe(2);
+      // The second chart has already drawn, without placing links or nodes on the CPU.
+      expect(strokes.on(two.root.querySelector("canvas")!)).toBe(0);
+      expect(watched.calls.some((c) => c.owner === two && c.drew)).toBe(true);
+      await two.loading;
       expect(contexts.length, "no context of their own").toBe(made);
       const both = watched.painter.bytes;
       expect(both).toBeGreaterThan(before);
@@ -812,6 +815,7 @@ describe.skipIf(!hasWebGL2())("live charts of networks on the GPU", () => {
       two.destroy();
       expect(watched.painter.bytes).toBe(before);
     } finally {
+      strokes.stop();
       watched.stop();
       second.remove();
     }
