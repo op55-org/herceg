@@ -2048,6 +2048,7 @@ export class ChartModel {
         this.#yielded,
         this.#yieldedFloors,
       ] as const;
+      const restoreMargins = this.#panels?.saveMargins?.();
       this.#refused = undefined;
       let scene: Scene | undefined;
       try {
@@ -2069,6 +2070,7 @@ export class ChartModel {
         this.#yielded,
         this.#yieldedFloors,
       ] = kept;
+      restoreMargins?.();
       const floors = this.alignFloors;
       this.alignFloors = NO_FLOORS;
       let own: Scene;
@@ -2077,10 +2079,9 @@ export class ChartModel {
       } finally {
         this.alignFloors = floors;
       }
-      // A panel solver can fail before it gives us a width to compare.
-      // If even the chart alone had to drop a shared axis, try the floors
-      // once with those axes allowed to give way too.
-      if (!scene && !yieldShared && refused[2] === "wide" && this.#yielded.some(sharedAxis))
+      // A plot under 10 px and panels that cannot be placed get the same
+      // retry if the chart alone had to give up a shared axis too.
+      if (!yieldShared && refused[2] === "wide" && this.#yielded.some(sharedAxis))
         return draw(caption, true);
       this.aligned!.refused = refused;
       return own;
@@ -3248,14 +3249,12 @@ export class ChartModel {
     // Restoring an axis just because its own caption made the plot
     // shorter would make the caption appear and disappear each frame.
     // A change in the group's horizontal margins gives it a new width.
+    const floorsMoved =
+      acrossFloors[0] !== this.#yieldedFloors[0] || acrossFloors[1] !== this.#yieldedFloors[1];
     const held =
       frozen ||
       again.caption ||
-      (sameLayout &&
-        this.#caption.room > 0 &&
-        !!config.omissionCaption &&
-        acrossFloors[0] === this.#yieldedFloors[0] &&
-        acrossFloors[1] === this.#yieldedFloors[1]);
+      (sameLayout && !floorsMoved && this.#caption.room > 0 && !!config.omissionCaption);
     if (held) {
       if (this.#yielded.includes("right")) setHidden(true);
       if (this.#yielded.includes("left")) setHidden(false);
@@ -3402,7 +3401,9 @@ export class ChartModel {
       (yielded.length !== this.#yielded.length ||
         yielded.some((name, i) => name !== this.#yielded[i]));
     const placeAcross = (across: readonly number[] | undefined) => {
-      const keepX = keep === "grow" && axesChanged() ? "reset" : keep;
+      // End labels measured at the old floors must not widen a trial that
+      // happens to restore the previous scene's axes.
+      const keepX = keep === "grow" && (floorsMoved || axesChanged()) ? "reset" : keep;
       const placedX = placement?.horizontal({
         width,
         head,
@@ -3519,7 +3520,8 @@ export class ChartModel {
       let placed = attempt();
       // Compare with the chart's needs before any margins give way. A
       // floor overtaking a shrinking margin did not cause the shortfall.
-      const constrained = placed ? tooNarrow(placed) : !again.yieldShared && floors?.some(Boolean);
+      const constrained =
+        !again.yieldShared && (placed ? tooNarrow(placed) : floors?.some(Boolean));
       while (!frozen && (!placed || placed.narrowest < LEAST_PLOT)) {
         const fewer =
           placing && extras.length > 0 && guided.beside(placing, placed?.narrowest ?? 0);
@@ -3528,7 +3530,7 @@ export class ChartModel {
           yielded = held ? [...declared(), ...yielded.filter(sharedAxis)] : declared();
         } else {
           // Refuse only if group margins are what made the plot too narrow.
-          // With no placement, draw() checks what the chart alone can fit.
+          // Before giving up a shared axis, draw() checks what fits alone.
           if (constrained && (!placed || tooNarrow(placed))) break;
           const omitted = setHidden(true) ? "right" : setHidden(false) ? "left" : undefined;
           if (!omitted) break;

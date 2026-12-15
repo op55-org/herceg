@@ -89,6 +89,14 @@ export class Cells {
     this.#titled = titled;
   }
 
+  /** Each placement replaces its axis' entry, leaving the saved arrays untouched. */
+  saveMargins(): () => void {
+    const kept = { ...this.#kept };
+    return () => {
+      this.#kept = kept;
+    };
+  }
+
   /** The placement of one scene's panels, their titles `grid.header` tall. */
   placement(grid: PanelGrid): PanelPlacement {
     const layout = this.#layout;

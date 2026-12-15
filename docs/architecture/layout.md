@@ -154,23 +154,25 @@ each member draws with the larger of the two.
   floors cannot take. Other placements take top and bottom floors by
   placing the panels again with their top moved down and their bottom up,
   a navigator's strip kept as it was. Floors leaving a plot under 10
-  pixels, or which a placement cannot hold (fixed tracks, least sizes,
-  insets), are refused: the scene is laid out again without floors on any
-  side. The scene writes `aligned`: needs, caps (needs as far as end
-  labels could widen them, a quarter of the width), the margins drawn,
-  whether the layout was laid out anew (a new layout key in any pass of
-  the scene), and floors refused. Margin history keeps needs, never
-  floors.
+  pixels after fitting, or which a placement cannot hold (fixed tracks,
+  least sizes, insets), are refused. The model restores the chart's margins,
+  the axes it omitted and the needs kept by each subplot before laying the
+  scene out again without floors on any side. The scene records in `aligned`
+  the needs, caps (needs as far as end labels could widen them, a quarter
+  of the width), the margins drawn, whether the layout was laid out anew
+  (a new layout key in any pass of the scene), and floors refused. Margin
+  history keeps needs, never floors.
 - **Value axes under floors.** The model measures the full stacks before
-  deciding whether the group's margins push a plot below 10 px. If a
-  panel layout fails before it can return a width, the chart's own layout
-  tells the model whether it already needed to drop a shared axis. In
-  that case it retries the group once with shared axes allowed to yield.
+  deciding whether the group's margins push a plot below 10 px. If they
+  do, or the panels cannot be placed across, the model checks what fits
+  with the chart's own margins. If the chart alone had to give up a shared
+  axis, it retries the group once with shared axes allowed to yield.
   After fitting, the model puts back any axis that costs the narrowest
   plot no width, trying y, yRight and then the declared axes in order.
   This accounts for gaps between columns as well as the two outer margins.
-  A caption holds omissions across frames only at the same chart size
-  and the same left and right floors.
+  When either horizontal floor changes, every trial measures horizontal
+  margins anew, including the space for x end labels. This also releases
+  the caption's hold on omitted axes without starting a new group epoch.
 - **The coordinator** is plain data on
   `globalThis[Symbol.for("herceg.align/1")]`, groups by name, which every
   engine copy's code reads alike; the `AlignGroup` value carries the code
