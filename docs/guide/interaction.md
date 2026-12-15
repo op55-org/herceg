@@ -1706,12 +1706,15 @@ has `inspection: false`, no hover listener, and no click of its own to
 show with the cursor (`select`, `tooltip.pin`, a drill, a row selection's
 clicks); drills play on under it.
 While charts on the page are drawing, a frame taking over 10 ms across
-those charts can also keep a change from animating. After about two idle
-frames the page's last draw no longer counts. A transition ends early
-when its own frames take over 10 ms or the page's frames do. Moving and
-painting count from the first frame. Building the destination once in
-that frame counts only if the previous frame also left out such work,
-so a page building every frame is judged by its builds.
+them also shows a change at once. A frame more than about 34 ms old no
+longer counts, so a change made in code after the page has rested
+animates; under a slow stream updating less often than about 23 times a
+second, such a change can start and end at the stream's next frame. A
+transition ends early when its own frames take over 10 ms or the page's
+frames do. Moving and painting count from the first frame. Building the
+destination once in that frame counts only if the previous frame also
+left out such work, so a page building every frame is judged by its
+builds.
 Charts of several panels or with `sync` do not animate their views. Only
 the drawing moves: data, tooltips, and events have the new values at once
 (during a drill, the pointer reads the sectors as drawn).

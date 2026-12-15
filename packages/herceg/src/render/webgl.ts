@@ -135,9 +135,12 @@ export function cloudPainter(): CloudPainter | undefined {
   return shared ?? undefined;
 }
 
-/** The page's painter if this context already has the parts `cloudsIn` asks for. */
-export function loadedPainter(parts: number): CloudPainter | undefined {
-  return shared?.ready(parts) ? shared : undefined;
+/**
+ * The page's painter if its context already has the parts `cloudsIn` asks
+ * for, null where WebGL2 is unavailable, and undefined while it has to load.
+ */
+export function loadedPainter(parts: number): CloudPainter | null | undefined {
+  return shared === null ? null : shared?.ready(parts) ? shared : undefined;
 }
 
 /** A part that fails to load leaves its marks to the CPU and 2D points to the painter. */
@@ -238,7 +241,10 @@ class Painter implements CloudPainter {
     return this.#usable && !this.#gl.isContextLost();
   }
 
-  /** A null part has already failed to link on this context and draws on the CPU. */
+  /**
+   * Whether the context is usable and has the parts `cloudsIn` asks for (bits
+   * 2 and 4). A part that failed to link (null) counts: its marks draw on the CPU.
+   */
   ready(parts: number): boolean {
     return (
       this.usable &&

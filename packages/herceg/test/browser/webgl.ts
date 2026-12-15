@@ -15,7 +15,10 @@ export function hasWebGL2(): boolean {
   return true;
 }
 
-/** Canvas strokes of network links and node rings. Keep no record per node. */
+/**
+ * Counts each canvas's 2D strokes until `stop`: a network drawn on the CPU
+ * strokes its links and node rings.
+ */
 export function watchStrokes() {
   const counts = new Map<HTMLCanvasElement, number>();
   const stroke = CanvasRenderingContext2D.prototype.stroke;

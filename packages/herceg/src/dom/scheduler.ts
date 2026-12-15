@@ -27,9 +27,18 @@ const pending = new Set<Scheduled>();
 let frame = 0;
 let frames = 0;
 let lastFrame = 0;
+/** When the last frame ended. */
 let ended = 0;
-/** Judge the gap once for the whole frame, even if its first chart takes a long time. */
+/**
+ * When the running frame began: every chart in it sees the gap before it,
+ * however long the charts drawn before it took.
+ */
 let runningSince: number | undefined;
+/**
+ * Milliseconds without a frame after which the last frame's time no longer
+ * judges a change: about two frames at 60 Hz, four at 120 Hz.
+ */
+const IDLE = 34;
 /** Milliseconds of one-off work `leaveOut` was told of since the running frame began. */
 let left = 0;
 /** What the last frame left out of its time. */
@@ -86,11 +95,11 @@ export function frameCount(): number {
 /**
  * How long every chart's input and rendering took in the last frame, in
  * milliseconds, first frames and the one-off work of transitions starting
- * left out (see `leaveOut`). After about two idle display frames at 60 Hz
- * a past draw no longer predicts the cost of a transition.
+ * left out (see `leaveOut`); 0 once the page has drawn nothing for `IDLE`
+ * milliseconds, as a past frame no longer predicts the cost of a change.
  */
 export function lastFrameTime(): number {
-  return (runningSince ?? performance.now()) - ended > 34 ? 0 : lastFrame;
+  return (runningSince ?? performance.now()) - ended > IDLE ? 0 : lastFrame;
 }
 
 /**

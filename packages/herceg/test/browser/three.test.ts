@@ -287,7 +287,9 @@ describe("3D charts", () => {
     chart.destroy();
   });
 
-  // First GPU chart in this file so that neither part has loaded yet.
+  // First GPU chart in this file so that neither part has loaded yet: it
+  // needs a page whose painter has not loaded the 3D part, and so does not
+  // pass under `--repeats`.
   gpu(
     "wait in `loading` for the 3D painter a chart turned 3D needs, after the 2D one",
     async () => {

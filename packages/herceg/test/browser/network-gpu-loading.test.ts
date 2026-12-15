@@ -2,7 +2,8 @@
 // painter's network part with the painter, and `chart.loading` settles only
 // once it has: here the part arrives late, as over a slow network. A chart
 // of point clouds alone never loads it. Its own file, so no other chart has
-// loaded the part before.
+// loaded the part before: the tests need a page whose painter has not loaded
+// it, and so do not pass under `--repeats`.
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { table } from "../../src/data/table.ts";
@@ -90,8 +91,8 @@ gpu("draws a network on Canvas until its part loads, then on the GPU beside a cl
       marks: [ring(GPU_WORK), cloud],
       panels: panels([{ id: "a" }, { id: "b" }]),
     });
-    // At least one stroke per node ring, well above any grid lines.
-    expect(strokes.on(chart.root.querySelector("canvas")!)).toBeGreaterThanOrEqual(GPU_WORK);
+    // The network's strokes, well above the other panel's grid lines.
+    expect(strokes.on(chart.root.querySelector("canvas")!)).toBeGreaterThan(1_000);
     expect(drew).not.toContain(true);
     expect(chart.loading).toBeDefined();
     await chart.loading;

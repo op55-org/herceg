@@ -2776,11 +2776,15 @@ export class MountedChart implements Chart, ExportsScene {
     return true;
   }
 
-  /** Takes the page's painter at once if it has the parts needed beyond 2D points. */
+  /**
+   * Takes the page's painter at once if it is loaded with the `parts` needed
+   * beyond 2D points (bits 2 and 4 of `cloudsIn`), or WebGL2 is known to be
+   * unavailable; otherwise loads the painter and those parts.
+   */
   #loadClouds(parts: number): void {
     if (this.#cloudsLoading) return;
     const ready = webgl?.loadedPainter(parts);
-    if (ready) {
+    if (ready !== undefined) {
       this.#clouds = ready;
       this.#cloudsFor |= parts;
       return;
