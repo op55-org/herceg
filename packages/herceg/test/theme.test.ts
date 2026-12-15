@@ -29,23 +29,30 @@ describe("resolveTheme", () => {
     ).toBe("transparent");
   });
 
-  it("refuses an empty palette at the token before any series takes a color", () => {
-    const theme = { tokens: { palette: [] } };
-    const message = "theme.tokens.palette: expected at least one color";
-    // As the ramps are: a RangeError where the theme resolves, a ChartError from the spec's check.
-    expect(() => resolveTheme(theme)).toThrow(new RangeError(message));
-    expect(() => renderToSVG({ width: 300, height: 200, theme, marks: [] })).toThrow(
-      new RangeError(message),
-    );
-    expect(() => validateSpec({ theme, marks: [] })).toThrow(
-      expect.objectContaining({
-        name: "ChartError",
-        code: "invalid-option",
-        path: "theme.tokens.palette",
-        message,
-      }),
-    );
-  });
+  it.each([
+    ["palette", [], "expected at least one color"],
+    ["sequential", ["#ffffff"], "expected at least two colors"],
+    ["diverging", ["#ffffff"], "expected at least two colors"],
+  ])(
+    "refuses a %s of too few colors at the token, before anything takes one",
+    (key, colors, problem) => {
+      const theme = { tokens: { [key]: colors } };
+      const message = `theme.tokens.${key}: ${problem}`;
+      // A RangeError where the theme resolves, a ChartError from the spec's check.
+      expect(() => resolveTheme(theme)).toThrow(new RangeError(message));
+      expect(() => renderToSVG({ width: 300, height: 200, theme, marks: [] })).toThrow(
+        new RangeError(message),
+      );
+      expect(() => validateSpec({ theme, marks: [] })).toThrow(
+        expect.objectContaining({
+          name: "ChartError",
+          code: "invalid-option",
+          path: `theme.tokens.${key}`,
+          message,
+        }),
+      );
+    },
+  );
 
   it("names the themes there are when given another", () => {
     const names = '"light", "dark", "high-contrast", "high-contrast-dark", "auto"';

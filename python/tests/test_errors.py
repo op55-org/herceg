@@ -974,6 +974,17 @@ def test_empty_palettes_are_refused_at_the_option_that_supplied_them():
         assert raised.value.path == path
 
 
+def test_ramps_of_one_color_are_refused_at_the_option_that_supplied_them():
+    for path, make in [
+        ("sequential", lambda: hg.Tokens(sequential=["#ffffff"])),
+        ("diverging", lambda: hg.Tokens(diverging=["#ffffff"])),
+        ("theme.tokens.sequential", lambda: _chart(theme={"tokens": {"sequential": ["#ffffff"]}})),
+    ]:
+        with pytest.raises(hg.ChartError, match="expected at least two colors") as raised:
+            make()
+        assert raised.value.path == path
+
+
 def test_arrays_are_lists_where_options_take_lists():
     import numpy as np
     import pandas as pd

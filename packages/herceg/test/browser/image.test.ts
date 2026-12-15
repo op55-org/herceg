@@ -172,10 +172,22 @@ describe("renderToImage", () => {
     const fonts = prepareFonts([{ family, data }]);
     const chart = options({
       marks: [],
-      theme: { style: { text: { font: family } } },
+      // CSS needs quotes around a family name that is not an identifier.
+      theme: { style: { text: { font: `"${family}"` } } },
       title: "Rate",
     });
-    expect((await renderToImage(chart, { fonts })).type).toBe("image/png");
+    const image = await renderToImage(chart, { fonts });
+    expect(image.type).toBe("image/png");
+    // The face draws the title as it does under a plain name.
+    const plain = await renderToImage(
+      { ...chart, theme: { style: { text: { font: "Fixture" } } } },
+      { fonts: prepareFonts([{ family: "Fixture", data }]) },
+    );
+    const pixels = async (blob: Blob) => {
+      const { context, width, height } = await read(blob);
+      return context.getImageData(0, 0, width, height).data;
+    };
+    expect(await pixels(image)).toEqual(await pixels(plain));
     await expect(renderToImage({ ...chart, title: "Ra\0te" }, { fonts })).rejects.toThrow(
       /U\+0000/,
     );
