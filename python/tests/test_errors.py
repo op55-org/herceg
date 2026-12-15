@@ -969,9 +969,7 @@ def test_empty_palettes_are_refused_at_the_option_that_supplied_them():
         ("theme.tokens.palette", lambda: _chart(theme={"tokens": {"palette": []}})),
         ("palette", lambda: hx.lineplot(DATA, x="t", y="v", palette=[])),
     ]:
-        with pytest.raises(
-            hg.ChartError, match="empty palette; supply at least one color"
-        ) as raised:
+        with pytest.raises(hg.ChartError, match="expected at least one color") as raised:
             make()
         assert raised.value.path == path
 

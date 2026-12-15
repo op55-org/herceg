@@ -49,7 +49,6 @@ import { panelInteraction } from "../model/panel-interaction.ts";
 import { closest } from "../options/closest.ts";
 import { markAxisProblem } from "../options/mark-axis.ts";
 import { checkBreaks } from "../scale/break-rules.ts";
-import { checkPalette } from "../theme.ts";
 import { VERSION } from "../version.ts";
 import { MARK_CHANNELS } from "./channels.ts";
 import type {
@@ -1794,7 +1793,7 @@ const theme: Check = (v, path) => {
         axis: string,
         palette: (value, at) => {
           strings(value, at);
-          checkPalette(value as string[]);
+          if (!(value as string[]).length) throw refusal(at, "expected at least one color");
         },
         sequential: strings,
         diverging: strings,

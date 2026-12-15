@@ -686,7 +686,7 @@ class Tokens:
                         f'"#dc6f3a"]; received {shown(value)}'
                     )
                 if f.name == "palette" and len(value) == 0:
-                    raise ChartError("Tokens palette: empty palette; supply at least one color")
+                    raise ChartError("Tokens palette: expected at least one color; received []")
             elif not isinstance(value, str):
                 raise ChartError(f"Tokens {f.name}: expected a color; received {shown(value)}")
 

@@ -31,15 +31,20 @@ describe("resolveTheme", () => {
 
   it("refuses an empty palette at the token before any series takes a color", () => {
     const theme = { tokens: { palette: [] } };
-    const expected = expect.objectContaining({
-      name: "ChartError",
-      code: "invalid-option",
-      path: "theme.tokens.palette",
-      message: "theme.tokens.palette: empty palette; supply at least one color",
-    });
-    expect(() => resolveTheme(theme)).toThrow(expected);
-    expect(() => validateSpec({ theme, marks: [] })).toThrow(expected);
-    expect(() => renderToSVG({ width: 300, height: 200, theme, marks: [] })).toThrow(expected);
+    const message = "theme.tokens.palette: expected at least one color";
+    // As the ramps are: a RangeError where the theme resolves, a ChartError from the spec's check.
+    expect(() => resolveTheme(theme)).toThrow(new RangeError(message));
+    expect(() => renderToSVG({ width: 300, height: 200, theme, marks: [] })).toThrow(
+      new RangeError(message),
+    );
+    expect(() => validateSpec({ theme, marks: [] })).toThrow(
+      expect.objectContaining({
+        name: "ChartError",
+        code: "invalid-option",
+        path: "theme.tokens.palette",
+        message,
+      }),
+    );
   });
 
   it("names the themes there are when given another", () => {

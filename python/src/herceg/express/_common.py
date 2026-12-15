@@ -297,7 +297,7 @@ def _check_shared(arguments: Mapping[str, Any], function: str, levels: Sequence[
                     f"{function} palette: expected a list of colors; received {shown(palette)}"
                 )
             if len(palette) == 0:
-                raise ChartError(f"{function} palette: empty palette; supply at least one color")
+                raise ChartError(f"{function} palette: expected at least one color; received []")
 
 
 #: Express functions that draw several panels, and so make charts of their own.
