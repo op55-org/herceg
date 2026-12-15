@@ -963,6 +963,28 @@ def test_transform_steps_refuse_at_their_argument():
     )
 
 
+def test_empty_palettes_are_refused_at_the_option_that_supplied_them():
+    for path, make in [
+        ("palette", lambda: hg.Tokens(palette=[])),
+        ("theme.tokens.palette", lambda: _chart(theme={"tokens": {"palette": []}})),
+        ("palette", lambda: hx.lineplot(DATA, x="t", y="v", palette=[])),
+    ]:
+        with pytest.raises(hg.ChartError, match="expected at least one color") as raised:
+            make()
+        assert raised.value.path == path
+
+
+def test_ramps_of_one_color_are_refused_at_the_option_that_supplied_them():
+    for path, make in [
+        ("sequential", lambda: hg.Tokens(sequential=["#ffffff"])),
+        ("diverging", lambda: hg.Tokens(diverging=["#ffffff"])),
+        ("theme.tokens.sequential", lambda: _chart(theme={"tokens": {"sequential": ["#ffffff"]}})),
+    ]:
+        with pytest.raises(hg.ChartError, match="expected at least two colors") as raised:
+            make()
+        assert raised.value.path == path
+
+
 def test_arrays_are_lists_where_options_take_lists():
     import numpy as np
     import pandas as pd

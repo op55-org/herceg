@@ -539,6 +539,9 @@ export function resolveTokens(
     (tokens as unknown as Record<string, readonly string[]>)[key] = (given[key] ?? tokens[key]).map(
       (value, i) => color(value, `theme.tokens.${key}[${i}]`),
     );
+  // Series take the palette's colors in turn; an empty palette has none to give.
+  if (!tokens.palette.length)
+    throw new RangeError("theme.tokens.palette: expected at least one color");
   checkRamp(tokens.sequential, "theme.tokens.sequential");
   checkRamp(tokens.diverging, "theme.tokens.diverging");
 

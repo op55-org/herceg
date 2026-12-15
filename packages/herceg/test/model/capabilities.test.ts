@@ -2356,10 +2356,11 @@ it("capabilities: every built-in mark exports as a PDF document page", () => {
 
 it("capabilities: every built-in mark exports as static SVG at a document's size", () => {
   for (const { name, make } of exported) {
-    const options = { width: 600, height: 400, marks: [make()] };
+    const options = { width: 600, height: 400, marks: [make()], description: "A\0B" };
     // Laid out at 576 by 384 CSS pixels, placed at 6 by 4 inches.
     const svg = renderToSVG(options, { size: [6, 4], unit: "in" });
     expect(svg, name).toMatch(/^<svg [^>]*width="6in" height="4in" viewBox="0 0 576 384"/);
+    expect(svg, name).toMatch(/<desc [^>]*>AB/);
     // What the mark's geometry draws at that layout is in it.
     const { scene } = drawStatic(options, 576, 384, undefined);
     const context = {
