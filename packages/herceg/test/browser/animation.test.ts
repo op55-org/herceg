@@ -88,6 +88,20 @@ async function controlTime() {
 }
 const tick = (ms: number) => vi.advanceTimersByTime(ms);
 
+/** Another chart takes 12 ms in the page's next frame. */
+function slowPageFrame() {
+  const clock = performance.now.bind(performance);
+  let spent = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => clock() + spent);
+  schedule({
+    visible: true,
+    flush() {
+      spent += 12;
+    },
+  });
+  tick(16);
+}
+
 const x = (chart: Chart) => [...modelOf(chart).panels()[0]!.x.domain];
 const y = (chart: Chart) => [...modelOf(chart).panels()[0]!.y.domain];
 const plot = (chart: Chart) => ({ ...modelOf(chart).panels()[0]!.plot });
@@ -95,6 +109,19 @@ const between = (value: number, a: number, b: number) =>
   value > Math.min(a, b) && value < Math.max(a, b);
 
 describe("view transitions", () => {
+  it("move to a new domain after a slow page frame followed by an idle gap", async () => {
+    const chart = await mount({});
+    await controlTime();
+    const from = x(chart)[0]!;
+    slowPageFrame();
+    tick(100);
+    chart.setViewport([20_000, 40_000]);
+    tick(32);
+    expect(between(x(chart)[0]!, from, 20_000)).toBe(true);
+    tick(300);
+    expect(x(chart)).toEqual([20_000, 40_000]);
+  });
+
   it("move the axes to a viewport asked for, which they report at once", async () => {
     const chart = await mount({});
     await controlTime();
@@ -1520,6 +1547,21 @@ describe("keyed transitions", () => {
     );
     tick(16);
     expect(chart.root.style.cursor).toBe("pointer");
+  });
+
+  it.each([0, 100])("drill after a slow page frame and %i ms idle", async (gap) => {
+    const chart = await burst();
+    await controlTime();
+    const radius = () =>
+      chart.getItems({ mark: "tree" })!.items.find(({ names }) => names.join() === "a")!.sector!
+        .innerRadius;
+    const before = radius();
+    slowPageFrame();
+    tick(gap);
+    chart.setDrillRoot(["a"]);
+    tick(32);
+    if (gap) expect(between(radius(), 0, before)).toBe(true);
+    else expect(radius()).toBe(0);
   });
 
   it("drill gradually the first time, with no frame drawn since its code loaded", async () => {

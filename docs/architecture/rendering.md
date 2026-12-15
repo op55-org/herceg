@@ -533,8 +533,10 @@ double-click reset, a map's or network's plane) is shown gradually by
   compiles once). Transitions starting in one scheduler frame form a batch,
   which jumps when twice its charts' last frame times exceed 10 ms; a
   playing transition ends once its chart's frame, or the scheduler's whole
-  frame, takes over 10 ms. A transition is judged by its own frames: the
-  plan, built once on its first frame, is left out of the scheduler's
+  frame, takes over 10 ms. The scheduler forgets the page's time after a
+  gap of more than 34 ms since its last frame ended. During a frame every
+  chart uses the gap measured at its start. The plan, built once on the
+  transition's first frame, is left out of the scheduler's
   frame time (`leaveOut`; the chart's own frame time starts after it).
   The scheduler leaves such work out of a frame only when the frame before
   left none out, so a page planning or building every frame is judged by
@@ -726,11 +728,12 @@ sunburst's record holds only arrays the mark keeps anyway, and no sectors
 are made of one over them.
 
 **Slow frames.** A change starts if the chart's last frame and the
-scheduler's took at most 10 ms, with copying what was shown counted
-toward the first frame, and ends at the first frame of its own, or of the
-page's, over 10 ms. Building the new scene and planning the change are
-done once, on the change's first frame: the step after it judges that
-frame less the work (`ValueAnimation.frame`), and the scheduler leaves
+scheduler's last frame (while recent, as for views above) took at most
+10 ms. Copying what was shown counts toward the first frame. A change
+ends as soon as the chart or the page takes over 10 ms per frame.
+The first frame builds the new scene and plans the change once. The
+next step subtracts that work from the first frame's cost
+(`ValueAnimation.frame`), and the scheduler leaves
 the work out of its frame time (`leaveOut`; nothing outside its frames,
 such as a synchronous draw, nothing of a chart's first frame, which counts
 as none already, and nothing in a frame after one that left work out). A
