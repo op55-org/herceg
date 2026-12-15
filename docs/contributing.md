@@ -112,9 +112,17 @@ installed Google Chrome and Playwright's Firefox and WebKit; the
 ease-of-use samples run in Chrome only. `HERCEG_BROWSERS=chromium` runs one
 engine, and a list (`firefox,webkit`) some; the samples run only when Chrome
 is among them. `npm run test:browser` (`scripts/browser/run.mjs`) runs every suite
-even after one fails, and fails if any did. `scripts/browser/` holds the
-engines (`browsers.ts`) and the commands tests run in Node where Playwright
-has nothing for all three:
+even after one fails, and fails if any did.
+
+In Chrome the engine runs the `browser` project first, then the
+`browser-gpu` project one file at a time. Large draws with software WebGL
+can delay animation frames in other tabs. Keep the files that exercise
+those paths in `gpuFiles` in `packages/herceg/vitest.config.ts`. Both
+projects contribute to one report. Firefox and WebKit run the same files
+in `browser`.
+
+`scripts/browser/` holds the engines (`browsers.ts`) and the commands
+tests run in Node for features Playwright lacks in some browsers.
 
 - **Accessibility trees** come from Chrome's DevTools protocol, Firefox's
   remote debugging protocol, and WebKit's inspector protocol, written alike

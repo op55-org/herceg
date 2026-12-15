@@ -85,13 +85,23 @@ describe("chart titles", () => {
     const chart = await mount(1600, options("svg", NOVI));
     const wide = chart.getPanels()[0]!.plot;
     expect(titleLines(chart.root, "Orders")).toEqual([NOVI]);
-    const host = chart.root.parentElement!;
-    host.style.width = "420px";
-    await expect.poll(() => titleLines(chart.root, "Orders")?.length).toBe(2);
+    // ResizeObserver schedules a draw. Wait for the chart to draw at
+    // the requested width before checking the lines and the plot together.
+    const resize = (width: number) =>
+      new Promise<void>((resolve) => {
+        const stop = chart.on("render", () => {
+          if (chart.root.clientWidth !== width) return;
+          stop();
+          resolve();
+        });
+        chart.root.parentElement!.style.width = `${width}px`;
+      });
+    await resize(420);
+    expect(titleLines(chart.root, "Orders")).toHaveLength(2);
     const narrow = chart.getPanels()[0]!.plot;
     expect(narrow.y).toBeGreaterThan(wide.y);
-    host.style.width = "1600px";
-    await expect.poll(() => titleLines(chart.root, "Orders")).toEqual([NOVI]);
+    await resize(1600);
+    expect(titleLines(chart.root, "Orders")).toEqual([NOVI]);
     expect(chart.getPanels()[0]!.plot.y).toBe(wide.y);
     // The whole title names the chart, however it is drawn.
     expect(chart.root.getAttribute("aria-label")).toBe(NOVI);
