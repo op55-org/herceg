@@ -476,6 +476,24 @@ const held = () => {
 };
 
 describe("remote pivot models", () => {
+  it("open at the left edge with the field down pinned and total columns after the keys", async () => {
+    const keys = Array.from({ length: 40 }, (_, i) => `k${String(i).padStart(2, "0")}`);
+    const wide = table({
+      id: keys.map((_, i) => i),
+      down: category(keys.map((_, i) => (i % 2 === 0 ? "a" : "b"))),
+      across: category(keys),
+      amount: keys.map((_, i) => i),
+    });
+    const m = model({
+      source: memorySource(wide, { key: "id" }),
+      query: { pivot: { by: ["down"], across: "across", aggregate: SALES, totals: true } },
+    });
+    m.setColumns([{ field: "down", pin: "left" }]);
+    await settle();
+    expect(m.columnLayout.length).toBe(42);
+    expect(m.left).toBe(0);
+  });
+
   it("show Novi's pivot: a column per region field, month, and total", async () => {
     const m = model();
     expect(m.status).toMatchObject({ starting: true, total: null, truncated: null });

@@ -1470,13 +1470,18 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
 
   /**
    * Takes columns generated again while catching up (a pivot's): the first
-   * scrolling column in view stays where it was on the screen.
+   * scrolling column in view stays where it was on the screen. At the left
+   * edge none is held, so a view that starts on a pivot's total columns,
+   * before its keys arrive, stays at the first key.
    */
   protected regenerate(columns: readonly Column<S>[], contents: Map<string, ColumnContent>) {
     const left = this.#left;
-    const anchor = this.#layout.find(
-      ({ x, width, pinned }) => pinned === null && x + width > left + this.#pins.leftWidth,
-    );
+    const anchor =
+      left > 0
+        ? this.#layout.find(
+            ({ x, width, pinned }) => pinned === null && x + width > left + this.#pins.leftWidth,
+          )
+        : undefined;
     this.#contents = contents;
     this.#columns = Object.freeze(columns.map((column) => Object.freeze(column) as Column<S>));
     this.#placeColumns();
