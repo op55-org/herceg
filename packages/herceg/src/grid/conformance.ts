@@ -1896,8 +1896,7 @@ async function checkStep(checking: Checking, step: FixtureRequest): Promise<stri
   const id = JSON.stringify(query);
   const parent = step.parent ?? [];
   const depth = parent.length;
-  const by = (query.group?.by ?? []).map(groupField);
-  const kind = depth < by.length ? "groups" : "rows";
+  const kind = depth < (query.group?.by.length ?? 0) ? "groups" : "rows";
   const shown = step.fields ?? Object.keys(schema.fields);
   const request: RowsRequest = {
     ...requestOf(source, query, snapshots.get(id) ?? null),
@@ -1935,10 +1934,12 @@ async function checkStep(checking: Checking, step: FixtureRequest): Promise<stri
   const ends = step.offset + answer.length >= total;
   if (answer.total !== null ? answer.total !== total : ends && answer.length < step.limit)
     return `reports a total of ${answer.total}, expected ${total}`;
-  const aggregates = kind === "groups" ? query.group!.aggregate : [];
+  const group = kind === "groups" ? query.group! : null;
+  const aggregates = group?.aggregate ?? [];
   const columns: WindowColumn[] = [];
-  const names =
-    kind === "groups" ? [...by.slice(0, depth + 1), ...aggregates.map(aggregateAs)] : shown;
+  const names = group
+    ? [...group.by.slice(0, depth + 1).map(groupField), ...aggregates.map(aggregateAs)]
+    : shown;
   for (const name of names) {
     const column = answer.columns[name];
     if (!column) return `lacks "${name}"`;
