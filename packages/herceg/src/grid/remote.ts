@@ -958,11 +958,12 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
     return this.#revision;
   }
 
-  protected placeOf(rowIndex: number): { list: List; ordinal: number } {
+  protected placeOf(rowIndex: number): { list: List; ordinal: number; run: number } {
     let { list, ordinal } = at(this.#revision.root, rowIndex, this.current().length);
     // A list held from before a refresh waits for its parent's window, which places it.
     while (list.held) ({ list, ordinal } = list.holder!);
-    return { list, ordinal };
+    // The rows of groups expanded come between a list's own.
+    return { list, ordinal, run: list.children.length > 0 ? 1 : list.span - ordinal };
   }
 
   protected indexIn(list: List, ordinal: number): number {

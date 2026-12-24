@@ -651,8 +651,8 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
     return this.#revision;
   }
 
-  protected placeOf(rowIndex: number): { list: List; ordinal: number } {
-    return { list: this.#revision.list, ordinal: rowIndex };
+  protected placeOf(rowIndex: number): { list: List; ordinal: number; run: number } {
+    return { list: this.#revision.list, ordinal: rowIndex, run: Number.POSITIVE_INFINITY };
   }
 
   protected indexIn(_list: List, ordinal: number): number {

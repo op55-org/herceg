@@ -138,8 +138,11 @@ export abstract class RemoteModel<
   /** The query's answer shown, as far as it is read. */
   protected abstract get active(): RemoteRevision;
 
-  /** The list to ask for the row at `rowIndex`, and its place there. */
-  protected abstract placeOf(rowIndex: number): { list: BlockList; ordinal: number };
+  /**
+   * The list to ask for the row at `rowIndex`, its place there, and how many
+   * rows from it on are known to be the list's next places.
+   */
+  protected abstract placeOf(rowIndex: number): { list: BlockList; ordinal: number; run: number };
 
   /** The row index of place `ordinal` of `list`. */
   protected abstract indexIn(list: BlockList, ordinal: number): number;
@@ -442,16 +445,13 @@ export abstract class RemoteModel<
     type Slots = Map<string, { list: BlockList; index: number }>;
     /** Adds the blocks of rows `[from, to)`, in order. */
     const add = (into: Slots, from: number, to: number) => {
-      let before: BlockList | undefined;
-      let at = -1;
-      for (let x = Math.max(0, from); x < Math.min(to, length); x++) {
-        const { list, ordinal } = this.placeOf(x);
+      for (let x = Math.max(0, from); x < Math.min(to, length); ) {
+        const { list, ordinal, run } = this.placeOf(x);
         const index = Math.floor(ordinal / size);
-        if (list === before && index === at) continue;
-        before = list;
-        at = index;
         const slot = slotOf(list, index);
         if (!into.has(slot)) into.set(slot, { list, index });
+        // On to the first row that may be of another block.
+        x += Math.min(run, (index + 1) * size - ordinal);
       }
     };
     const wanted: Slots = new Map();
