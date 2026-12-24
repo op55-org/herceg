@@ -1,6 +1,15 @@
 // Window ownership, byte accounting, and deferred calls into a remote source.
 
-import type { ColumnStates, RowsWindow } from "./source.ts";
+import type { GridFieldKind } from "./query.ts";
+import {
+  type ColumnStates,
+  type RowsWindow,
+  type TotalsAnswer,
+  valueAt,
+  type WindowColumn,
+  type WindowRows,
+  windowFields,
+} from "./source.ts";
 
 /** Defers source hooks until the model's command has finished. */
 export function later(hook: () => void) {
@@ -8,7 +17,7 @@ export function later(hook: () => void) {
 }
 
 /** Keep states independent of the source's arrays and marker objects. */
-export function ownStates(states?: ColumnStates): ColumnStates | undefined {
+function ownStates(states?: ColumnStates): ColumnStates | undefined {
   return (
     states &&
     Object.fromEntries(
@@ -54,6 +63,28 @@ export function ownColumns(data: RowsWindow, kinds: Readonly<Record<string, stri
       childCounts: own(data.childCounts),
     };
   return { ...data, columns, digits };
+}
+
+/** Totals (row 0 of `answer`), named by `kinds`, as the grid keeps them: each on its own, as an answer's arrays may view far larger buffers. */
+export function ownTotals(
+  answer: TotalsAnswer,
+  kinds: Readonly<Record<string, GridFieldKind>>,
+): WindowRows {
+  const columns: Record<string, WindowColumn> = Object.create(null);
+  const digits: Record<string, readonly (string | null)[]> = Object.create(null);
+  for (const name of Object.keys(kinds)) {
+    const column = answer.columns[name]!;
+    const label = valueAt(answer, name, 0);
+    columns[name] =
+      column instanceof Float64Array
+        ? column.slice(0, 1)
+        : label === null
+          ? { codes: Int32Array.of(-1), dictionary: [] }
+          : { codes: Int32Array.of(0), dictionary: [label as string] };
+    const exact = answer.digits?.[name];
+    if (exact) digits[name] = [exact[0]!];
+  }
+  return windowFields(kinds, columns, digits, ownStates(answer.states));
 }
 
 /** Bytes a block keeps: its buffers, and its dictionaries' labels at two bytes a character. */

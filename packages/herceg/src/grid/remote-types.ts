@@ -1,20 +1,18 @@
 import type { Expression } from "../data/expression.ts";
 import type { GroupKey } from "../data/groups.ts";
 import type { GridRef } from "./base.ts";
-import type { GridRecordQuery, RowKey } from "./query.ts";
+import type { GridQuery, GridRecordQuery, RowKey } from "./query.ts";
 import type { GridSourceError, RowsWindow, WindowRows } from "./source.ts";
 
-/** One query's answer, as the model has read it. */
-export interface Revision {
+/** One query's answer, as a remote model has read it. */
+export interface RemoteRevision {
   readonly number: number;
   /**
    * Names the query's rows in refs (`GridRef.scope`): light, so a ref kept
    * (by a custom renderer, past the query or the model) holds no rows.
    */
   readonly token: { readonly revision: number };
-  readonly query: GridRecordQuery;
-  /** The fields its levels of groups group by, which name their key columns. */
-  readonly by: readonly string[];
+  readonly query: GridQuery;
   snapshot: string | null;
   /** The first request is in flight: the others wait for the snapshot it starts. */
   starting: boolean;
@@ -28,15 +26,58 @@ export interface Revision {
   holds: number;
   /** Whether the grid stopped reading it (a new query, a refresh, disposal): it is released once no export holds it. */
   ended: boolean;
+  /** Its lists shown, by id. */
+  readonly lists: Map<string, BlockList>;
+}
+
+/** Rows of an answer that follow one another: a pivot's, or a parent's rows or groups. */
+export interface BlockList {
+  readonly revision: RemoteRevision;
+  readonly id: string;
+  /** Its length, where known. */
+  readonly total: number | null;
+  /** Its blocks asked for, by index. */
+  readonly blocks: Map<number, RemoteBlock>;
+}
+
+/**
+ * A block of a list: `blockSize` rows from `index × blockSize`, which one
+ * request asks for and the source answers with a window of rows.
+ */
+export interface RemoteBlock {
+  readonly list: BlockList;
+  readonly index: number;
+  state: "loading" | "loaded" | "failed" | "refused" | "aborted";
+  controller: AbortController | null;
+  /** Counts the blocks loaded: what its rows show changes with it. */
+  version: number;
+  used: number;
+  bytes: number;
+  /**
+   * The source's refusal of its window alone ("window-refused"), and
+   * whether its rows have been out of the rows the grid renders since
+   * (asked again as they come back).
+   */
+  refusal: GridSourceError | null;
+  away: boolean;
+}
+
+/** One record query's answer. */
+export interface Revision extends RemoteRevision {
+  readonly query: GridRecordQuery;
+  /** The fields its levels of groups group by, which name their key columns. */
+  readonly by: readonly string[];
+  readonly blockSize: number;
+  /** Aborts the request of a block of a list no longer shown. */
+  readonly abort: (block: Block) => void;
   readonly lists: Map<string, List>;
   root: List;
 }
 
 /** A parent's rows or groups, as far as they are known. */
-export interface List {
+export interface List extends BlockList {
   readonly revision: Revision;
   readonly parent: GroupKey;
-  readonly id: string;
   readonly depth: number;
   /** Whether it holds rows (not groups). */
   readonly leaf: boolean;
@@ -82,35 +123,19 @@ export interface List {
   span: number;
 }
 
-/**
- * A block of a list: `blockSize` rows from `index × blockSize`, which one
- * request asks for and the source answers with a window of rows.
- */
-export interface Block extends Refusable {
+/** A block of records or groups. */
+export interface Block extends RemoteBlock {
   readonly list: List;
-  readonly index: number;
-  state: "loading" | "loaded" | "failed" | "refused" | "aborted";
-  controller: AbortController | null;
   data: RowsWindow | null;
   fields: WindowRows | null;
   /** Each record's place in the block, by key. */
   keys: Map<RowKey, number> | null;
-  version: number;
-  used: number;
-  bytes: number;
   /** The condition of the selection, compiled for the block: null where only the source can say. */
   test: { selection: RemoteSelection; at: (row: number) => boolean | null } | null;
 }
 
-/**
- * What a block keeps of a source's refusal of its window alone
- * ("window-refused"): the refusal, and whether its rows have been out of
- * the rows the grid renders since (asked again as they come back).
- */
-export interface Refusable {
-  refusal: GridSourceError | null;
-  away: boolean;
-}
+/** A window of groups. */
+export type GroupsWindow = RowsWindow & { readonly kind: "groups" };
 
 export type RemoteRef = GridRef & { readonly list: List; readonly ordinal: number };
 

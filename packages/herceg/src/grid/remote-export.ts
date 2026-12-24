@@ -12,12 +12,11 @@ import type { FormatSettings, PlacedColumn } from "./columns.ts";
 import { GridExportError, rawCell, summariesOf, textCell, totalsCells } from "./export-read.ts";
 import type { ReadRequest, RowsRead } from "./export-rows.ts";
 import {
-  aggregateAs,
-  aggregateKind,
   type GridAggregate,
   type GridRecordQuery,
   type GridSchema,
   groupField,
+  resultKinds,
 } from "./query.ts";
 import { later, ownColumns } from "./remote-requests.ts";
 import {
@@ -249,8 +248,7 @@ export function readRemote(read: RemoteRead): RowsRead {
       snapshot,
       aggregate,
     };
-    const kinds: Record<string, string> = Object.create(null);
-    for (const one of aggregate) kinds[aggregateAs(one)] = aggregateKind(one, schema);
+    const kinds = resultKinds(aggregate, schema);
     totalsRead = send(() => source.totals!(request, controller.signal)).then((answer) => {
       const checked = checkTotals(answer, request, schema);
       totals = totalsOf(windowFields(kinds, checked.columns, checked.digits, checked.states));

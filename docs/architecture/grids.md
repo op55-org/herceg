@@ -403,13 +403,21 @@ row and a spacer as tall as the rows.
 
 ## Remote grids
 
-The remote model (`grid/remote.ts`, `RemoteGridModel`) and the local one
-subclass one base (`BaseGridModel`) holding what does not depend on where
-rows are: columns, viewport and scroll, focus and range anchor (by ref),
-and listeners. Each model provides rows through a few synchronous methods;
-nothing asynchronous reaches the base or the DOM grid. Loading and failure
-states reach the DOM grid through a small hook (`GridExtras`, from
-`dom/grid-remote.ts`), so `herceg/grid` holds no remote code.
+Remote models and the local one subclass one base (`BaseGridModel`)
+holding what does not depend on where rows are: columns, viewport and
+scroll, focus and range anchor (by ref), and listeners. Each model provides
+rows through a few synchronous methods; nothing asynchronous reaches the
+base or the DOM grid. Loading and failure states reach the DOM grid through
+a small hook (`GridExtras`, from `dom/grid-remote.ts`), so `herceg/grid`
+holds no remote code.
+
+The two remote models, of records and groups (`grid/remote.ts`,
+`RemoteGridModel`) and of pivots (`grid/remote-pivot.ts`,
+`RemotePivotModel`), subclass `RemoteModel` (`grid/remote-base.ts`), which
+owns what both do: revisions and their snapshots, the block plan, the
+cache, requests and their failures, and selections made of the query. Each
+model says which list and place a row is of, what a request asks, and what
+an answer means.
 
 **The query** (`grid/query.ts`) is versioned JSON checked against the
 source's schema. It reuses `Expression`, the groups' aggregate operations,
@@ -528,10 +536,8 @@ it is given. Looks are checked against the totals' kinds when columns,
 totals, or scales are given, and compile against each answer as group
 rows' compile against each window.
 
-**Remote pivots** (`grid/remote-pivot.ts`, `RemotePivotModel`) share the
-record model's base, block plan, cache bounds, settling, and source
-errors (`grid/remote-blocks.ts`), but hold one flat list: a pivot's rows
-are combinations of keys down, which never expand. An answer
+**Remote pivots** hold one flat list: a pivot's rows are combinations of
+keys down, which never expand. An answer
 (`grid/pivot-source.ts`, `checkPivotWindow`) is checked and packed into
 a vector of results by row, key across and aggregate, with a byte per cell
 for presence. Each result occupies a `Float64Array` slot. Categories use

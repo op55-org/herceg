@@ -18,13 +18,13 @@ import { decodeKey, encodeKey, fits, groupLevels, holdsKey, keyCondition } from 
 import type { PivotRequest, PivotWindow } from "./pivot-source.ts";
 import {
   aggregateAs,
-  aggregateKind,
   type GridAggregate,
   type GridCalendar,
   type GridGroupBy,
   type GridRecordQuery,
   type GridSchema,
   type RowKey,
+  resultKinds,
 } from "./query.ts";
 
 /**
@@ -595,9 +595,7 @@ export function checkTotals(
   answerKeys(answer, ["revision", "snapshot", "columns", "digits", "states"], where);
   if (answer.revision !== request.revision) fail("answers another query");
   if (answer.snapshot !== request.snapshot) fail("comes from another snapshot");
-  const kinds: Record<string, string> = Object.create(null);
-  for (const aggregate of request.aggregate)
-    kinds[aggregateAs(aggregate)] = aggregateKind(aggregate, schema);
+  const kinds = resultKinds(request.aggregate, schema);
   const columns = checkedColumns(answer, kinds, 1, schema.infinities !== false, where, fail);
   checkStates(answer, request.aggregate, 1, where);
   const digits = checkedDigits(answer.digits, columns, 0, fail, (as) =>

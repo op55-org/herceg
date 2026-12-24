@@ -4,8 +4,9 @@
 import { type GroupKey, groupId } from "../data/groups.ts";
 import type { GridRef } from "./base.ts";
 import { type GridRecordQuery, groupField } from "./query.ts";
-import type { Block, List, RemoteRef, Revision } from "./remote-types.ts";
-import { type RowsWindow, valueAt } from "./source.ts";
+import { newRevision } from "./remote-blocks.ts";
+import type { Block, GroupsWindow, List, RemoteRef, Revision } from "./remote-types.ts";
+import { GridSourceError, type RowsWindow, valueAt } from "./source.ts";
 
 /** A new revision of the query, showing `provisional` rows until the source says. */
 export function start(
@@ -13,31 +14,26 @@ export function start(
   query: GridRecordQuery,
   provisional: number,
   blockSize: number,
+  abort: Revision["abort"],
 ): Revision {
   const revision: Revision = {
-    number,
-    token: Object.freeze({ revision: number }),
-    query,
+    ...newRevision(number, query),
     by: (query.group?.by ?? []).map(groupField),
-    snapshot: null,
-    starting: false,
-    expired: null,
-    holds: 0,
-    ended: false,
+    blockSize,
+    abort,
     lists: new Map(),
     root: undefined as unknown as List,
   };
-  revision.root = _list(revision, [], null, null, provisional, blockSize);
+  revision.root = listOf(revision, [], null, null, provisional);
   return revision;
 }
 
-function _list(
+function listOf(
   revision: Revision,
   parent: GroupKey,
   holder: List["holder"],
   total: number | null,
   provisional: number,
-  blockSize: number,
 ): List {
   const depth = parent.length;
   const list: List = {
@@ -46,7 +42,7 @@ function _list(
     parent: Object.freeze([...parent]),
     id: groupId(parent),
     depth,
-    leaf: depth === (revision.query.group?.by.length ?? 0),
+    leaf: depth === revision.by.length,
     holder,
     held: false,
     attached: true,
@@ -62,28 +58,21 @@ function _list(
     prefix: new Float64Array(0),
     span: 0,
   };
-  list.span = count(list, blockSize);
+  list.span = count(list);
   revision.lists.set(list.id, list);
   return list;
 }
 
 /** Shows the list of an expanded group at `ordinal` of `list`. */
-export function attach(
-  list: List,
-  ordinal: number,
-  key: GroupKey,
-  total: number | null,
-  blockSize: number,
-  abort: (block: Block) => void,
-): List {
+export function attach(list: List, ordinal: number, key: GroupKey, total: number | null): List {
   // A group shown at another place (a source whose places moved) leaves it.
   const elsewhere = list.revision.lists.get(groupId(key));
   if (elsewhere?.holder && (elsewhere.holder.list !== list || elsewhere.holder.ordinal !== ordinal))
-    detach(elsewhere, blockSize, abort);
+    detach(elsewhere);
   let existing = list.children.find(({ holder }) => holder!.ordinal === ordinal);
   // Another group's list at that place is of where it was.
   if (existing && existing.id !== groupId(key)) {
-    detach(existing, blockSize, abort);
+    detach(existing);
     existing = undefined;
   }
   if (existing) {
@@ -91,14 +80,14 @@ export function attach(
     existing.held = false;
     if (existing.total === null && existing.counted === null && total !== null) {
       counted(existing, total);
-      recount(existing, blockSize, abort);
+      recount(existing);
     }
     return existing;
   }
-  const child = _list(list.revision, key, { list, ordinal }, total, 0, blockSize);
+  const child = listOf(list.revision, key, { list, ordinal }, total, 0);
   const children = [...list.children, child].sort((a, b) => a.holder!.ordinal - b.holder!.ordinal);
   list.children = children;
-  recount(list, blockSize, abort);
+  recount(list);
   return child;
 }
 
@@ -107,23 +96,22 @@ export function attach(
  * expanded groups, and theirs below, at their places and as long as they
  * were, until windows of the new snapshot show where their groups are.
  */
-export function hold(old: List, into: List, blockSize: number, abort: (block: Block) => void) {
+export function hold(old: List, into: List) {
   for (const child of old.children) {
-    const held = _list(
+    const held = listOf(
       into.revision,
       child.parent,
       { list: into, ordinal: child.holder!.ordinal },
       null,
-      count(child, blockSize),
-      blockSize,
+      count(child),
     );
     held.held = true;
     // An estimated length stays one until windows of the new snapshot say.
     if (child.estimate !== null) held.estimate = held.provisional;
     into.children.push(held);
-    hold(child, held, blockSize, abort);
+    hold(child, held);
   }
-  recount(into, blockSize, abort);
+  recount(into);
 }
 
 /**
@@ -131,19 +119,13 @@ export function hold(old: List, into: List, blockSize: number, abort: (block: Bl
  * `ordinal`, its group's count `total`. Its parent is counted again by the
  * caller, once every list the window places is placed.
  */
-export function place(
-  list: List,
-  ordinal: number,
-  total: number,
-  blockSize: number,
-  abort: (block: Block) => void,
-) {
+export function place(list: List, ordinal: number, total: number) {
   const parent = list.holder!.list;
   list.holder = { list: parent, ordinal };
   list.held = false;
   counted(list, total);
   parent.children.sort((a, b) => a.holder!.ordinal - b.holder!.ordinal);
-  recount(list, blockSize, abort);
+  recount(list);
 }
 
 /**
@@ -158,11 +140,40 @@ function counted(list: List, count: number) {
 }
 
 /** Read up to its group's count, a list is that long: no row is past it. */
-export function filled(list: List) {
+function filled(list: List) {
   if (list.total === null && list.counted !== null && list.frontier >= list.counted) {
     list.total = list.counted;
     list.counted = list.estimate = null;
   }
+}
+
+/** Refuses a window of `list` whose length disagrees with its other windows' or its group's count. */
+export function checkLength(list: List, { total, offset, length }: RowsWindow): void {
+  const most = bound(list);
+  const fail = (problem: string) => {
+    throw new GridSourceError("invalid-response", `The answer ${problem}`);
+  };
+  if (total !== null && most !== null && total !== most) fail("changed its list's total");
+  if (total !== null && total < list.frontier)
+    fail(`has a total of ${total}, short of the ${list.frontier} rows its list's answers held`);
+  // An answer asked before the total was known may come after it.
+  if (total === null && most !== null && offset + length > most)
+    fail(`holds rows past ${most}, its list's total`);
+}
+
+/** Takes what a window of `list` says of its length. The caller then counts its rows again. */
+export function takeLength(list: List, { total, estimate, offset, length }: RowsWindow): void {
+  if (total !== null) {
+    list.total = total;
+    list.counted = list.estimate = null;
+  } else if (estimate !== undefined && (list.total === null || list.counted !== null)) {
+    // Not once a window gave the total: an answer asked before may come
+    // after it. A group's count gives way to its windows' estimate.
+    list.total = null;
+    list.estimate = estimate;
+  }
+  if (length > 0) list.frontier = Math.max(list.frontier, offset + length);
+  filled(list);
 }
 
 /** The most rows a list has, as a window or its group's count says; null while neither has. */
@@ -171,31 +182,31 @@ export function bound(list: List): number | null {
 }
 
 /** Stops showing a list and those below it, aborting their requests. */
-export function detach(list: List, blockSize: number, abort: (block: Block) => void) {
-  _drop(list, abort);
+export function detach(list: List) {
+  drop(list);
   const holder = list.holder;
   if (holder?.list.attached) {
     holder.list.children = holder.list.children.filter((child) => child !== list);
-    recount(holder.list, blockSize, abort);
+    recount(holder.list);
   }
 }
 
 /** Forgets a list and those below it. */
-function _drop(list: List, abort: (block: Block) => void) {
-  for (const child of list.children) _drop(child, abort);
-  for (const block of [...list.blocks.values()]) abort(block);
+function drop(list: List) {
+  for (const child of list.children) drop(child);
+  for (const block of [...list.blocks.values()]) list.revision.abort(block);
   list.blocks.clear();
   list.attached = false;
   list.revision.lists.delete(list.id);
 }
 
 /** Counts the rows a list shows again, and those of the lists above it. */
-export function recount(list: List, blockSize: number, abort: (block: Block) => void) {
+export function recount(list: List) {
   for (let at: List | undefined = list; at; at = at.holder?.list) {
-    const n = count(at, blockSize);
+    const n = count(at);
     // Groups past the end (a total smaller than thought) are not shown.
     const gone = at.children.filter(({ holder }) => holder!.ordinal >= n);
-    for (const child of gone) _drop(child, abort);
+    for (const child of gone) drop(child);
     if (gone.length > 0) at.children = at.children.filter((child) => child.attached);
     const heads = new Float64Array(at.children.length);
     const prefix = new Float64Array(at.children.length);
@@ -260,21 +271,13 @@ export function indexOf(list: List, ordinal: number): number {
 }
 
 /** A loaded group of a list by id: its place and how many children it has. */
-export function findGroup(
-  list: List,
-  id: string,
-  blockSize: number,
-): { ordinal: number; children: number } | null {
-  const by = groupFields(list.revision);
+export function findGroup(list: List, id: string): { ordinal: number; children: number } | null {
   for (const block of list.blocks.values()) {
     if (block.state !== "loaded") continue;
-    const data = block.data as RowsWindow & { kind: "groups" };
-    for (let row = 0; row < data.length; row++)
-      if (groupId([...list.parent, groupValue(block, list.depth, row, by)]) === id)
-        return {
-          ordinal: block.index * blockSize + row,
-          children: data.childCounts[row]!,
-        };
+    const { length, offset, childCounts } = block.data as GroupsWindow;
+    for (let row = 0; row < length; row++)
+      if (groupId(groupPath(block, row)) === id)
+        return { ordinal: offset + row, children: childCounts[row]! };
   }
   return null;
 }
@@ -284,8 +287,9 @@ export function findGroup(
  * block more; before anything is read, as many as it showed before (a new
  * query's or refresh's), else a block. Never more than its group's count.
  */
-export function count(list: List, size = 0): number {
+export function count(list: List): number {
   if (list.total !== null) return list.total;
+  const size = list.revision.blockSize;
   const ahead = list.frontier > 0 || list.provisional === 0 ? size : 0;
   // An estimate stands in for the last query's length, never for rows read or located.
   const shown = Math.max(list.estimate ?? list.provisional, list.least, list.frontier + ahead);
@@ -313,22 +317,26 @@ export function locate(
   return list ? { list, ordinal: Number(ref.id.slice(end)) } : null;
 }
 
-/** The value of a group's own grouping field: a label, a number, or null for missing. */
-export function groupValue(
-  block: Block,
-  depth: number,
-  row: number,
-  by: readonly string[],
-): string | number | null {
-  return valueAt(block.data!, by[depth]!, row);
+/** Where place `ordinal` of `list` is loaded: its block, if it was asked for, and its row there. */
+export function blockAt(list: List, ordinal: number): { block: Block | undefined; row: number } {
+  const size = list.revision.blockSize;
+  const index = Math.floor(ordinal / size);
+  return { block: list.blocks.get(index), row: ordinal - index * size };
 }
 
+/** The key path of the group at row `row` of a loaded block of groups. */
+export function groupPath({ list, data }: Block, row: number): GroupKey {
+  return [...list.parent, valueAt(data!, list.revision.by[list.depth]!, row)];
+}
+
+/** How many records the group at row `row` of a loaded block of groups holds. */
+export function groupSize({ data }: Block, row: number): number {
+  return (data as GroupsWindow).rowCounts[row]!;
+}
+
+/** Whether `path` is `prefix` or below it. */
 export function isPrefix(prefix: GroupKey, path: GroupKey): boolean {
   return prefix.length <= path.length && groupId(path.slice(0, prefix.length)) === groupId(prefix);
-}
-
-export function groupFields(revision: Revision): readonly string[] {
-  return revision.by;
 }
 
 /** The record's key, or null for a source without keys. */

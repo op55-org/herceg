@@ -591,6 +591,18 @@ export function aggregateKind(
     : "number";
 }
 
+/** The kinds of `aggregates`' results by their names, added to `kinds`. */
+export function resultKinds(
+  aggregates: readonly GridAggregate[],
+  schema: Pick<GridSchema, "fields" | "aggregates">,
+  // Without a prototype: a field may be named "__proto__".
+  kinds: Record<string, GridFieldKind> = Object.create(null),
+): Record<string, GridFieldKind> {
+  for (const aggregate of aggregates)
+    kinds[aggregateAs(aggregate)] = aggregateKind(aggregate, schema);
+  return kinds;
+}
+
 /** Whether two aggregates are one: the same operation of the same field, or the same named one. */
 export function sameAggregate(a: GridAggregate, b: GridAggregate): boolean {
   return a.aggregate === b.aggregate && a.op === b.op && a.field === b.field;
