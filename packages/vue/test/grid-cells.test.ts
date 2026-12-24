@@ -29,6 +29,7 @@ import {
   type ShallowRef,
   shallowRef,
 } from "vue";
+import { frame, frames, until } from "../../herceg/test/browser/frames.ts";
 import { collectGarbage } from "../../herceg/test/browser/helpers.ts";
 import { RemoteGrid } from "../src/grid/remote.ts";
 import { Grid, type VueGridCells } from "../src/grid.ts";
@@ -60,16 +61,6 @@ afterEach(() => {
   host.remove();
   window.removeEventListener("error", report);
 });
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-const frames = async () => {
-  await frame();
-  await frame();
-};
-async function until(ready: () => boolean, ms = 3000): Promise<void> {
-  for (const start = performance.now(); !ready(); await frame())
-    if (performance.now() - start > ms) throw new Error("until: timed out");
-}
 
 function services(rows: number) {
   return table({

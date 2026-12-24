@@ -12,6 +12,7 @@ import { memorySource } from "../../src/grid/memory.ts";
 import { createGridModel } from "../../src/grid/model.ts";
 import { createPivotGridModel } from "../../src/grid/pivot.ts";
 import { createRemoteGridModel } from "../../src/grid/remote.ts";
+import { frames } from "./frames.ts";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -25,9 +26,6 @@ function host() {
   cleanups.push(() => element.remove());
   return element;
 }
-const frames = async () => {
-  for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
-};
 const header = (root: HTMLElement, id: string) =>
   root.querySelector<HTMLElement>(`[role=columnheader][data-column="${id}"]`) ??
   [...root.querySelectorAll<HTMLElement>("[role=columnheader]")].find(

@@ -36,6 +36,7 @@ import {
   type GridCellRenderer,
   type GridOptions,
 } from "../../src/grid.ts";
+import { frame, until } from "./frames.ts";
 import { accessibilityTree, collectGarbage } from "./helpers.ts";
 
 const COMMAND = navigator.platform.startsWith("Mac") ? "Meta" : "Control";
@@ -70,17 +71,6 @@ function services(rows = 1000) {
     service: category(Array.from({ length: rows }, (_, i) => `svc${i}`)),
     latency: Float64Array.from({ length: rows }, (_, i) => (i % 5 === 4 ? Number.NaN : i % 100)),
   });
-}
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-
-/** Frames until `ready` holds, at most `ms`. */
-async function until(ready: () => boolean, ms = 3000): Promise<void> {
-  const start = performance.now();
-  while (!ready()) {
-    if (performance.now() - start > ms) throw new Error("timed out");
-    await frame();
-  }
 }
 
 const cellsOf = (grid: { root: HTMLElement }, column: number) => [

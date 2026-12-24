@@ -6,6 +6,7 @@ import { rowView, table } from "herceg";
 import { createGrid, createGridModel, type GridCellContext } from "herceg/grid";
 import { type Component, createRawSnippet, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { frames } from "../../herceg/test/browser/frames.ts";
 import { Grid } from "../src/grid.js";
 
 vi.mock("herceg/grid", async (original) => {
@@ -36,12 +37,6 @@ afterEach(() => {
   host.remove();
   window.removeEventListener("error", report);
 });
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-const frames = async () => {
-  await frame();
-  await frame();
-};
 
 function servicesModel(rows: number) {
   return createGridModel({

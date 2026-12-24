@@ -12,6 +12,7 @@ import { rowView } from "../../src/data/row-view.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import { createGridModel, type GridModel, sparklineCell } from "../../src/grid/model.ts";
 import { createGrid, type GridCellRenderer } from "../../src/grid.ts";
+import { frames } from "./frames.ts";
 import { collectGarbage } from "./helpers.ts";
 
 const hosts: HTMLElement[] = [];
@@ -30,11 +31,6 @@ function place(width = 600) {
   hosts.push(element);
   return element;
 }
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-const frames = async (count = 2) => {
-  for (let i = 0; i < count; i++) await frame();
-};
 
 /** The request log of the design's example: web's (0, 100), (5, 0), (10, 100); api's (1, 3), (6, 900). */
 const requests = () =>

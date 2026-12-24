@@ -10,6 +10,7 @@ import { type Table, table } from "../../src/data/table.ts";
 import { createGrid, type Grid } from "../../src/dom/grid.ts";
 import { type CompiledFields, compileFields } from "../../src/fields.ts";
 import { createGridModel, type GridColumn, MIN_COLUMN_WIDTH } from "../../src/grid/model.ts";
+import { frame, frames } from "./frames.ts";
 import { collectUntilGone, MOUSE, realMouse, whatHolds } from "./helpers.ts";
 
 // Mouse input goes where the page shows it: the grids here fit in the frame.
@@ -77,12 +78,6 @@ function wide(pins: Record<string, "left" | "right">) {
   })) as GridColumn[];
   return mount(columns, table(fields) as unknown as Table, "width:620px;height:300px");
 }
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-const frames = async () => {
-  await frame();
-  await frame();
-};
 
 type Mounted = { readonly root: HTMLElement };
 const scroller = (grid: Mounted) => grid.root.querySelector<HTMLElement>(".hg-scroller")!;

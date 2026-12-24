@@ -13,6 +13,7 @@ import { type Schema, type Table, table } from "../../src/data/table.ts";
 import { createGrid, type Grid, type GridOptions } from "../../src/dom/grid.ts";
 import { createGridModel, type GridColumn, type GridModel } from "../../src/grid/model.ts";
 import { resolveTheme } from "../../src/theme.ts";
+import { frame } from "./frames.ts";
 import "./helpers.ts";
 
 const hosts: HTMLElement[] = [];
@@ -31,8 +32,6 @@ function mount<S extends Schema>(model: GridModel<S>, options: Partial<GridOptio
   grids.push(grid);
   return grid;
 }
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 /** Fills to test, as [red, green, blue, alpha] (0 to 255, alpha 0 to 1). */
 const FILLS: readonly (readonly [number, number, number, number])[] = [

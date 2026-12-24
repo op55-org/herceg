@@ -14,6 +14,7 @@ import { createRemoteGridModel, type GridSource } from "herceg/grid/remote";
 import { type Component, createRawSnippet, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
+import { frame, frames, until } from "../../herceg/test/browser/frames.ts";
 import { collectGarbage, whatHolds } from "../../herceg/test/browser/helpers.ts";
 import { Grid } from "../src/grid.js";
 import Cells from "./grids/Cells.svelte";
@@ -44,16 +45,6 @@ afterEach(() => {
   host.remove();
   window.removeEventListener("error", report);
 });
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-const frames = async () => {
-  await frame();
-  await frame();
-};
-async function until(ready: () => boolean, ms = 3000): Promise<void> {
-  for (const start = performance.now(); !ready(); await frame())
-    if (performance.now() - start > ms) throw new Error("until: timed out");
-}
 
 type CellsProps = Parameters<typeof Cells>[1];
 
