@@ -719,21 +719,26 @@ describe("<Grid> cells", () => {
   });
 
   it.each([
-    ["grid", false],
-    ["remote grid", true],
+    ["grid", false, true],
+    ["remote grid", true, false],
+    ["remote grid with its cells shown", true, true],
   ])(
     "hold nothing of the component once it went, though its destroyed %s is kept",
-    async (_, remote) => {
+    async (_, remote, drawn) => {
       const model = remote
         ? createRemoteGridModel({
             source: memorySource(services(100), { key: "id" }),
             columns: [{ field: "id" }, { field: "service" }],
           })
         : servicesModel(100);
-      const { grid, context } = (() => {
+      const { grid, context } = await (async () => {
         const given = { large: new Array(1000).fill("value") };
         const props = render({ model, remote, use: { service: "text" }, context: given });
         const grid = props.grid;
+        // A remote grid draws its cells once its source has answered.
+        const cell = () => cellsOf(2)[0]?.querySelector("i")?.textContent;
+        if (drawn) await until(() => cell() === "svc0");
+        else expect(cell()).toBeUndefined();
         unmount(mounted!);
         mounted = undefined;
         flushSync();

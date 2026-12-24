@@ -516,16 +516,19 @@ describe("update", () => {
   it("keeps layout, sort, groups, selection, focus, and scroll, telling listeners once", () => {
     const model = grouped();
     const before = state(model);
+    const { revision } = model;
     let heard = 0;
     model.subscribe(() => heard++);
     model.update({
       fields: { ms: { format: { duration: "millisecond" } }, host: { label: "Host" } },
     });
     expect(heard).toBe(1);
+    expect(model.revision).toBe(revision + 1);
     expect(state(model)).toEqual(before);
     expect(model.columnLayout.map(({ title }) => title)).toEqual(["Host", "ms", "ms"]);
     const rows = Array.from({ length: model.rowCount }, (_, i) => model.textAt(i, 2));
-    expect(rows).toContain("1s 980ms");
+    const row = rows.indexOf("1s 980ms");
+    expect(row).toBeGreaterThan(0);
     expect(model.textAt(model.rowIndexOfGroup(["web"]), 1)).toBe("33ms 333µs");
     // Left out, fields stay; an empty update changes nothing.
     model.update({});
@@ -534,6 +537,7 @@ describe("update", () => {
     // Undefined, they go.
     model.update({ fields: undefined });
     expect(model.columnLayout.map(({ title }) => title)).toEqual(["host", "ms", "ms"]);
+    expect(model.textAt(row, 2)).toBe("1,980");
   });
 
   it("changes nothing when refused: the whole update is checked first", () => {
