@@ -2,6 +2,8 @@
 // stale answers, aborts, bad answers), windows and their cache, and focus
 // and selection by key across queries.
 
+import v8 from "node:v8";
+import vm from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { category } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
@@ -671,6 +673,33 @@ describe("remote grids", () => {
     pending[0]!.reject(new DOMException("aborted", "AbortError"));
     await settle();
     expect(m.status.loading).toBe(0);
+  });
+
+  it.each([
+    ["the query shown", false],
+    ["an earlier query", true],
+  ])("are let go of once disposed, though a row's ref of %s is kept", async (_, earlier) => {
+    v8.setFlagsFromString("--expose-gc");
+    const gc = vm.runInNewContext("gc") as () => void;
+    const { ref, held } = await (async () => {
+      const source = memorySource(table({ id: [1, 2, 3] }), { key: "id" });
+      const m = createRemoteGridModel({ source, columns: [{ field: "id" }] });
+      m.setViewport(400, 28);
+      await settle();
+      const { ref } = m.row(0);
+      if (earlier) m.setQuery({ sort: [{ field: "id", order: "descending" }] });
+      await settle();
+      expect(m.textAt(0, 0)).toBe(earlier ? "3" : "1");
+      m.dispose();
+      return { ref, held: { model: new WeakRef(m), source: new WeakRef(source) } };
+    })();
+    const kept = () => Object.values(held).some((one) => one.deref() !== undefined);
+    for (let i = 0; i < 20 && kept(); i++) {
+      await settle();
+      gc();
+    }
+    expect(kept()).toBe(false);
+    expect(ref.id).toBe("[]0");
   });
 
   it("ask again for windows when a column needs a field they lack", async () => {

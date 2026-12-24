@@ -16,6 +16,8 @@ export interface RemoteRevision {
   snapshot: string | null;
   /** The first request is in flight: the others wait for the snapshot it starts. */
   starting: boolean;
+  /** Its blocks being asked for. */
+  loading: number;
   /**
    * The failure that said the source no longer has the snapshot (the
    * first), kept apart from later failures, which do not hide it: only a
@@ -68,8 +70,6 @@ export interface Revision extends RemoteRevision {
   /** The fields its levels of groups group by, which name their key columns. */
   readonly by: readonly string[];
   readonly blockSize: number;
-  /** Aborts the request of a block of a list no longer shown. */
-  readonly abort: (block: Block) => void;
   readonly lists: Map<string, List>;
   root: List;
 }

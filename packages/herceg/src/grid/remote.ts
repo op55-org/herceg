@@ -89,6 +89,7 @@ import {
 } from "./query.ts";
 import { groupingOf, RemoteModel } from "./remote-base.ts";
 import {
+  abort,
   blockOf,
   DROPPED,
   placeholderState,
@@ -278,7 +279,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
 
   /** A new revision of `query`, showing `rows` rows until the source says. */
   #start(query: GridRecordQuery, rows: number): Revision {
-    return start(++this.#revisions, query, rows, this.blockSize, this.abort.bind(this));
+    return start(++this.#revisions, query, rows, this.blockSize);
   }
 
   // Query
@@ -1335,7 +1336,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
     // Blocks read before lack the new fields.
     for (const list of this.#revision.lists.values()) {
       if (!list.leaf) continue;
-      for (const block of list.blocks.values()) this.abort(block);
+      for (const block of list.blocks.values()) abort(block);
       list.blocks.clear();
     }
     // The caller tells listeners, once what it changed is all in place.

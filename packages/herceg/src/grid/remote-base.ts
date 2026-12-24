@@ -19,6 +19,7 @@ import { BaseGridModel, type GridDisplay, type GridSettings } from "./base.ts";
 import { groupingId } from "./group-keys.ts";
 import type { GridQuery, GridSchema } from "./query.ts";
 import {
+  abort,
   type BlockOptions,
   blockLimits,
   DROPPED,
@@ -79,7 +80,6 @@ export abstract class RemoteModel<
   #seenRevision = -1;
   #versions = 0;
   #ticks = 0;
-  #loading = 0;
   #planned = false;
   /** A jump waiting for scrolling to settle. */
   readonly #settling: Settling;
@@ -216,7 +216,7 @@ export abstract class RemoteModel<
     // failed after; while rows show failed, theirs is, as the notice says.
     const error = revision.expired ?? ((failed > 0 && this.rowsError) || this.error);
     return {
-      loading: this.#loading,
+      loading: revision.loading,
       // Not while the windows asked for were refused, nothing else in flight.
       starting: revision.snapshot === null && !error && (revision.starting || !refusing),
       failed,
@@ -275,7 +275,7 @@ export abstract class RemoteModel<
    * the source has not settled still reach.
    */
   protected end(revision: RemoteRevision): void {
-    for (const block of this.#blocks(revision)) this.abort(block);
+    for (const block of this.#blocks(revision)) abort(block);
     for (const list of revision.lists.values()) list.blocks.clear();
     revision.expired = null;
     revision.ended = true;
@@ -303,20 +303,6 @@ export abstract class RemoteModel<
     };
   }
 
-  /** Drops a block being asked for. */
-  protected abort(block: RemoteBlock): void {
-    if (block.state !== "loading") return;
-    const { list, index, controller } = block;
-    block.state = "aborted";
-    block.controller = null;
-    if (list.blocks.get(index) === block) list.blocks.delete(index);
-    this.#loading--;
-    // The request that was to start the snapshot: the next one starts it.
-    if (list.revision.snapshot === null) list.revision.starting = false;
-    // The source's abort listeners may do anything (a new query, another abort).
-    if (controller) later(() => controller.abort());
-  }
-
   /**
    * Asks the source for `block` (`ask`). `read` checks the answer, throwing
    * where it cannot be: the block then shows as failed. Else what it
@@ -334,7 +320,7 @@ export abstract class RemoteModel<
     block.controller = controller;
     list.blocks.set(index, block);
     this.touch(block);
-    this.#loading++;
+    revision.loading++;
     const first = revision.snapshot === null;
     if (first) revision.starting = true;
     Promise.resolve()
@@ -366,7 +352,7 @@ export abstract class RemoteModel<
             this.#failed(block, error);
             return;
           }
-          this.#loading--;
+          revision.loading--;
           block.controller = null;
           block.state = "loaded";
           block.version = ++this.#versions;
@@ -398,7 +384,7 @@ export abstract class RemoteModel<
     if (!this.#wanted(block)) return;
     const { list, index } = block;
     const { revision } = list;
-    this.#loading--;
+    revision.loading--;
     block.controller = null;
     const failure = sourceError(error);
     if (failure.code === "window-refused") {
@@ -474,7 +460,7 @@ export abstract class RemoteModel<
     const kept: Slots = new Map(wanted);
     add(kept, first - 2 * size, last + 2 * size);
     for (const block of this.#blocks(revision))
-      if (!kept.has(slotOf(block.list, block.index))) this.abort(block);
+      if (block.state === "loading" && !kept.has(slotOf(block.list, block.index))) abort(block);
     this.#wantedFirst = first;
     this.#wantedLast = last;
     this.#wantedFocus = focus;
@@ -498,7 +484,7 @@ export abstract class RemoteModel<
       if (this.#settling.waits(far, first, focus !== previousFocus)) return;
       if (revision.expired !== null || revision.starting) return;
       for (const { list, index } of wanted.values()) {
-        if (this.#loading >= this.#limits.maxRequests) break;
+        if (revision.loading >= this.#limits.maxRequests) break;
         if (list.blocks.has(index)) continue;
         // Past a known end there is nothing to ask for.
         if (list.total !== null && index * size >= list.total) continue;

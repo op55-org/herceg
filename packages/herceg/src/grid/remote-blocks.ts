@@ -4,6 +4,7 @@
 // failure read.
 
 import type { GridMessages } from "./messages.ts";
+import { later } from "./remote-requests.ts";
 import type { BlockList, RemoteBlock, RemoteRevision } from "./remote-types.ts";
 import { GridSourceError } from "./source.ts";
 
@@ -22,6 +23,7 @@ export function newRevision<Q extends RemoteRevision["query"]>(number: number, q
     query,
     snapshot: null,
     starting: false,
+    loading: 0,
     expired: null,
     holds: 0,
     ended: false,
@@ -41,6 +43,21 @@ export function blockOf<L extends BlockList>(list: L, index: number) {
     refusal: null,
     away: false,
   };
+}
+
+/** Drops a block being asked for. */
+export function abort(block: RemoteBlock): void {
+  if (block.state !== "loading") return;
+  const { list, index, controller } = block;
+  const { revision } = list;
+  block.state = "aborted";
+  block.controller = null;
+  if (list.blocks.get(index) === block) list.blocks.delete(index);
+  revision.loading--;
+  // The request that was to start the snapshot: the next one starts it.
+  if (revision.snapshot === null) revision.starting = false;
+  // The source's abort listeners may do anything (a new query, another abort).
+  if (controller) later(() => controller.abort());
 }
 
 /** What a row not loaded shows. */

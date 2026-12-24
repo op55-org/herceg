@@ -4,7 +4,7 @@
 import { type GroupKey, groupId } from "../data/groups.ts";
 import type { GridRef } from "./base.ts";
 import { type GridRecordQuery, groupField } from "./query.ts";
-import { newRevision } from "./remote-blocks.ts";
+import { abort, newRevision } from "./remote-blocks.ts";
 import type { Block, GroupsWindow, List, RemoteRef, Revision } from "./remote-types.ts";
 import { GridSourceError, type RowsWindow, valueAt } from "./source.ts";
 
@@ -14,13 +14,11 @@ export function start(
   query: GridRecordQuery,
   provisional: number,
   blockSize: number,
-  abort: Revision["abort"],
 ): Revision {
   const revision: Revision = {
     ...newRevision(number, query),
     by: (query.group?.by ?? []).map(groupField),
     blockSize,
-    abort,
     lists: new Map(),
     root: undefined as unknown as List,
   };
@@ -194,7 +192,7 @@ export function detach(list: List) {
 /** Forgets a list and those below it. */
 function drop(list: List) {
   for (const child of list.children) drop(child);
-  for (const block of [...list.blocks.values()]) list.revision.abort(block);
+  for (const block of [...list.blocks.values()]) abort(block);
   list.blocks.clear();
   list.attached = false;
   list.revision.lists.delete(list.id);
