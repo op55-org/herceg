@@ -63,42 +63,45 @@ export interface AggregateColumn {
 }
 
 /**
- * The column of `aggregate` under `heading`: a key across's (`across`), or
- * with null the aggregate's total. A pivot's only aggregate goes without
- * its title: the heading is its columns' (`alone`).
+ * The column of `aggregate` under a heading titled `heading`, showing
+ * `content`. A pivot's only aggregate goes without its title: the heading
+ * is its columns' (`alone`).
  */
 export function generatedColumn(
-  aggregate: AggregateColumn,
+  { title, width, hidden }: AggregateColumn,
+  heading: string,
+  alone: boolean,
+  content: Described["content"],
+): Described {
+  return { title: alone ? heading : `${heading}, ${title}`, content, width, hidden };
+}
+
+/** What a column of `aggregate` under `heading` shows: a key across's (`across`), or with null the total. */
+export function generatedContent(
+  { as, kind, title, align, write, several }: AggregateColumn,
   heading: ColumnHeading,
   across: { readonly value: string | number | null } | null,
   alone: boolean,
   text: ColumnContent["text"],
-): Described {
-  const { as, kind, align, write, several, width, hidden } = aggregate;
-  const title = alone ? heading.title : aggregate.title;
+): Described["content"] {
   return {
-    title: alone ? title : `${heading.title}, ${title}`,
-    content: {
-      pivot: across
-        ? {
-            part: "cell",
-            aggregate: as,
-            across: Object.freeze({ value: across.value, label: heading.title }),
-          }
-        : { part: "total", aggregate: as },
-      kind,
-      title,
-      align,
-      text,
-      format: write,
-      amount: write,
-      key: write,
-      several,
-      aggregate: as,
-      headings: alone ? [] : [heading],
-    },
-    width,
-    hidden,
+    pivot: across
+      ? {
+          part: "cell",
+          aggregate: as,
+          across: Object.freeze({ value: across.value, label: heading.title }),
+        }
+      : { part: "total", aggregate: as },
+    kind,
+    title: alone ? heading.title : title,
+    align,
+    text,
+    format: write,
+    amount: write,
+    key: write,
+    several,
+    aggregate: as,
+    headings: alone ? [] : [heading],
   };
 }
 

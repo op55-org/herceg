@@ -9,7 +9,7 @@
 
 import type { GroupKey } from "../data/groups.ts";
 import { keyPath } from "../fields/check.ts";
-import { SEVERAL } from "../fields/display.ts";
+import { missingValue, SEVERAL } from "../fields/display.ts";
 import { columnDisplay } from "../fields/grid.ts";
 import type { FormatSpec } from "../spec/guides.ts";
 import { type TotalsSource, totalLabel } from "./base.ts";
@@ -18,6 +18,7 @@ import {
   checkLayout,
   type Described,
   generatedColumn,
+  generatedContent,
 } from "./column-order.ts";
 import {
   type CellValue,
@@ -26,8 +27,6 @@ import {
   type FormatSettings,
   type GridColumn,
   type ResultWriter,
-  resultText,
-  valueCell,
   valueFormatter,
 } from "./columns.ts";
 import { digitsWriter, remoteResultWriter, writingDigits } from "./digits.ts";
@@ -228,7 +227,8 @@ export function describePivot(
     const heading = { id: JSON.stringify([encodeKey(value)]), title: writers.heading(value) };
     writers.aggregates.forEach((column, aggregate) => {
       const id = acrossId(writers, value, column);
-      described.set(id, generatedColumn(column, heading, { value }, alone, UNREAD));
+      const content = generatedContent(column, heading, { value }, alone, UNREAD);
+      described.set(id, generatedColumn(column, heading.title, alone, content));
       targets.set(id, { kind: "across", key, aggregate });
     });
   });
@@ -236,7 +236,8 @@ export function describePivot(
     const heading = { id: "total", title: totalLabel(writers.settings, true) };
     writers.aggregates.forEach((column, aggregate) => {
       const id = totalId(column);
-      described.set(id, generatedColumn(column, heading, null, alone, UNREAD));
+      const content = generatedContent(column, heading, null, alone, UNREAD);
+      described.set(id, generatedColumn(column, heading.title, alone, content));
       targets.set(id, { kind: "total", aggregate });
     });
   }
@@ -289,27 +290,28 @@ export function pivotCell(
   const at = total ? row : row * keys + target.key;
   // No record holds the combination: nothing, not a missing result.
   if (!total && page.present[at] === 0) return ABSENT;
-  const cell = total
-    ? result(column, page.rowTotals!, page.rowTotalsDigits, at * width + aggregate)
-    : result(column, page.cells, page.digits, at * width + aggregate);
-  return { ...cell, text: resultText(cell, column, column.write) };
+  const index = at * width + aggregate;
+  const { kind, write } = column;
+  const value = result(kind, total ? page.rowTotals! : page.cells, index);
+  if (value === undefined) return { state: "several", value: null, kind, text: column.several };
+  // Its exact digits where the source gives them.
+  const digits = (total ? page.rowTotalsDigits : page.digits)?.[index];
+  return { state: stateOf(value), value, kind, text: write(value, digits), digits };
 }
 
-/** What the result at `index` of a packed block holds, with its digits where the source gives them. */
+/** The result at `index` of a packed block: its value, null where it is missing, or undefined for several values. */
 function result(
-  { kind }: AggregateColumns,
+  kind: AggregateColumns["kind"],
   { values, labels, several }: PivotPage["cells"],
-  digits: PivotPage["digits"],
   index: number,
-): CellValue {
-  const value = values[index]!;
-  return valueCell(
-    kind === "category" && !Number.isNaN(value) ? labels![value]! : value,
-    kind,
-    !!several?.[index],
-    digits?.[index],
-  );
+): number | string | null | undefined {
+  if (several?.[index]) return undefined;
+  const code = values[index]!;
+  const value = kind === "category" && !Number.isNaN(code) ? labels![code]! : code;
+  return missingValue(kind, value) ? null : value;
 }
+
+const stateOf = (value: number | string | null) => (value === null ? "missing" : "value");
 
 /** The totals row's cells, by the targets of its columns, from what every window of the snapshot says. */
 export function pivotTotalsRow(
@@ -327,15 +329,15 @@ export function pivotTotalsRow(
       const target = targets.get(id);
       if (!target || target.kind === "down") return EMPTY_CELL;
       const { aggregate } = target;
-      const column = writers.aggregates[aggregate]!;
-      const { grandTotal, columnTotals } = meta;
-      if (target.kind === "total")
-        return grandTotal
-          ? result(column, grandTotal, meta.grandTotalDigits, aggregate)
-          : EMPTY_CELL;
-      return columnTotals
-        ? result(column, columnTotals, meta.columnTotalsDigits, target.key * width + aggregate)
-        : EMPTY_CELL;
+      const { kind } = writers.aggregates[aggregate]!;
+      const total = target.kind === "total";
+      const block = total ? meta.grandTotal : meta.columnTotals;
+      if (!block) return EMPTY_CELL;
+      const index = total ? aggregate : target.key * width + aggregate;
+      const value = result(kind, block, index);
+      if (value === undefined) return { state: "several", value: null, kind };
+      const digits = (total ? meta.grandTotalDigits : meta.columnTotalsDigits)?.[index];
+      return { state: stateOf(value), value, kind, digits };
     },
   };
 }

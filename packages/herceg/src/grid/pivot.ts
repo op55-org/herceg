@@ -48,6 +48,7 @@ import {
   type Described,
   GeneratedColumns,
   generatedColumn,
+  generatedContent,
   type PivotGridColumn,
 } from "./column-order.ts";
 import {
@@ -582,18 +583,18 @@ class PivotLayout implements GridPivot {
     for (const column of crosstab.columns) {
       const aggregate = written.aggregates.get(column.aggregate.name)!;
       const across = column.kind === "total" ? null : (column as { value: PivotValue });
-      const heading = across
-        ? {
-            id: JSON.stringify(across.value === null ? null : String(across.value)),
-            title: written.heading(across.value),
-          }
-        : { id: "total", title: totalLabel(settings, true) };
-      // Its aggregate's result in each row, read from the crosstab as it is.
-      const text = (_: unknown, row: number) =>
-        resultText(this.#cell(column, row), aggregate, aggregate.write);
-      const generated = generatedColumn(aggregate, heading, across, alone, text);
-      const content = written.contents.get(column.id) ?? generated.content;
-      described.set(column.id, { ...generated, content });
+      const title = across ? written.heading(across.value) : totalLabel(settings, true);
+      let content = written.contents.get(column.id);
+      if (!content) {
+        const id = across
+          ? JSON.stringify(across.value === null ? null : String(across.value))
+          : "total";
+        // Its aggregate's result in each row, read from the crosstab as it is.
+        const text = (_: unknown, row: number) =>
+          resultText(this.#cell(column, row), aggregate, aggregate.write);
+        content = generatedContent(aggregate, { id, title }, across, alone, text);
+      }
+      described.set(column.id, generatedColumn(aggregate, title, alone, content));
     }
     this.#written = written;
     this.#staged = null;

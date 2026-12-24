@@ -51,13 +51,10 @@ export function totalsOf(
     },
     read: ({ content }) => {
       const name = content.aggregate!;
-      return valueCell(
-        windowValue(fields!, name, 0),
-        fields!.kind(name) as GridFieldKind,
-        !!fields!.states?.[name]?.[0],
-        // A missing total's null digits are not given.
-        fields!.digits(name)?.[0] ?? undefined,
-      );
+      const several = !!fields!.states?.[name]?.[0];
+      const kind = fields!.kind(name) as GridFieldKind;
+      const cell = valueCell(windowValue(fields!, name, 0), kind, several);
+      return cell.state === "value" ? { ...cell, digits: fields!.digits(name)?.[0] } : cell;
     },
   };
 }
