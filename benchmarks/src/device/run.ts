@@ -25,6 +25,7 @@ import { buildPage, ROOT, serve } from "../runner/build.ts";
 import { COMPARED, commit, machine, PACKAGES, packageVersion } from "../runner/environment.ts";
 import { orderSeed, schedule } from "../runner/order.ts";
 import { notMounted, type Status, statusOf } from "../runner/results.ts";
+import { scaled } from "../runner/samples.ts";
 import { summarize } from "../runner/stats.ts";
 import { SCENARIOS, type Scenario } from "../scenarios/index.ts";
 import { type ActionSource, newSession, type Session, WebDriverError } from "./webdriver.ts";
@@ -80,11 +81,7 @@ const scenarios = wanted.map((id) => {
   if (!s) throw new Error(`--scenario: no scenario ${id}`);
   if (UNSUPPORTED.has(s.operation))
     throw new Error(`--scenario: ${id} (${s.operation}) does not run on devices`);
-  return {
-    ...s,
-    samples: Math.max(1, Math.round(s.samples * sampleScale)),
-    warmup: Math.round(s.warmup * Math.min(1, sampleScale)),
-  };
+  return scaled(s, sampleScale);
 });
 
 /** Spacing between taps, as the browser suite spaces hover moves. */

@@ -108,6 +108,25 @@ describe("the tooltip", () => {
     );
   });
 
+  it("rewrites a value in its text node, through values that write nothing", async () => {
+    const chart = await mount({
+      marks: [line(requests(), { x: "t", y: "p99" })],
+      y: { tooltipFormat: (value) => (value === 304 ? "" : `${value} ms`) },
+    });
+    const value = () => box(chart)!.children[1]!.lastElementChild as HTMLElement;
+    hover(chart, 0);
+    const node = value().firstChild;
+    expect([value().textContent, value().hidden]).toEqual(["210 ms", false]);
+    hover(chart, 2);
+    expect([value().textContent, value().hidden]).toEqual(["250 ms", false]);
+    expect(value().firstChild).toBe(node);
+    hover(chart, 1);
+    expect(rows(chart)).toEqual(["1", "p99"]);
+    expect(value().hidden).toBe(true);
+    hover(chart, 0);
+    expect([value().textContent, value().hidden]).toEqual(["210 ms", false]);
+  });
+
   it("shows a field's display color beside its value, its label still the field's", async () => {
     const chart = await mount({
       fields: { requests: { thresholds: { steps: [{ value: 12_000, color: "#c62828" }] } } },

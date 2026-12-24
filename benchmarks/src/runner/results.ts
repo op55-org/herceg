@@ -58,6 +58,71 @@ export function withPasses(
   return { result: { ...main, metrics } };
 }
 
+/** How many WebGL contexts the page of `run` created, where the runner counts them. */
+const contextsOf = (run: PageResult) => run.metrics.webglContexts?.samples[0];
+
+/**
+ * An extra pass as it stands beside its main run: an error where its page
+ * created another number of WebGL contexts (one failed to start, say), as
+ * it did not wait for the drawing the main run did.
+ */
+export function besideMain(extra: PageResult, main: PageResult): PageResult {
+  if (!extra.supported || contextsOf(extra) === contextsOf(main)) return extra;
+  return {
+    supported: false,
+    reason: `error: the WebGL-done run created ${contextsOf(extra)} WebGL contexts, the main run ${contextsOf(main)}`,
+    metrics: {},
+  };
+}
+
+/** What a row has taken so far, over the rounds it is timed in. */
+export interface Taken {
+  /** Each round's main run; or the check before them, where that failed. */
+  main: PageResult[];
+  /** The extra passes after each main run, up to the first that did not measure. */
+  extras: PageResult[];
+}
+
+/**
+ * Why main runs make no row: the first that was not measured, or an error
+ * where their pages created different numbers of WebGL contexts, so that
+ * some drew in another way and their timings are not of one thing.
+ */
+function mainFailure(main: PageResult[]): PageResult | undefined {
+  const failed = main.find((run) => !run.supported);
+  if (failed) return { ...failed, metrics: {} };
+  const contexts = main.map(contextsOf);
+  if (new Set(contexts).size <= 1) return undefined;
+  return {
+    supported: false,
+    reason: `error: inconsistent rounds: their main runs created ${contexts.join(", ")} WebGL contexts`,
+    metrics: {},
+  };
+}
+
+/**
+ * Whether a row has failed, so that no later round times it: its check or a
+ * main run was not measured, the main runs are inconsistent (`mainFailure`),
+ * or an extra pass was incorrect. An extra pass that failed otherwise leaves
+ * the main runs to go on without it.
+ */
+export function rowFailed({ main, extras }: Taken): boolean {
+  return mainFailure(main) !== undefined || extras.some((pass) => statusOf(pass) === "incorrect");
+}
+
+/**
+ * A row's result from its rounds: the main runs' samples in the order taken,
+ * with the extra passes' (`withPasses`). Where the check or the main runs
+ * failed (`mainFailure`), that is the row's result, with no readings, of
+ * extra passes either.
+ */
+export function rowOf({ main, extras }: Taken): ReturnType<typeof withPasses> {
+  const failure = mainFailure(main);
+  if (failure) return { result: failure };
+  const [first, ...rest] = main;
+  return withPasses(withPasses(first!, rest).result, extras);
+}
+
 interface LoadRun {
   complete: boolean;
   scenarios: Record<string, { load?: boolean }>;

@@ -20,7 +20,7 @@
 // screenshot showing the chart's marks where its drawing says. A library
 // failing either is reported incorrect and not timed.
 
-import { continueSeries, type PointData, random, type SeriesData } from "../datasets.ts";
+import { continueSeries, type PointData, type SeriesData } from "../datasets.ts";
 import type { Scenario } from "../scenarios/index.ts";
 import type { Adapter, Point } from "./adapter.ts";
 import { type ChartData, hovered, redrawn, resized, seriesOf, turned, zoomed } from "./expect.ts";
@@ -38,6 +38,7 @@ import { nextFrame, refreshInterval } from "./frames.ts";
 import { nextArrival } from "./input.ts";
 import { runIngest, runOrbit, startTrace, type Trace } from "./paced.ts";
 import { decode, pixelsWrong } from "./pixels.ts";
+import { hoverItems } from "./targets.ts";
 import {
   cameraAngles,
   type PageResult,
@@ -223,25 +224,11 @@ function unsupported(adapter: Adapter, s: Scenario): PageResult | undefined {
 /** Client positions of data points to aim pointer moves at. */
 function hoverTargets(s: Scenario, count: number): Point[] {
   const handle = active[0]!;
-  const data = retainedData[0]!;
-  const targets: Point[] = [];
-  if (s.chart === "scatter" || s.chart === "bubble") {
-    const points = data as PointData;
-    const next = random(42);
-    for (let i = 0; i < count; i++) {
-      const index = Math.floor(next() * points.x.length);
-      targets.push(handle.pixelOf(0, index, points.x[index]!, points.y[index]!));
-    }
-    return targets;
-  }
-  const series = data as SeriesData;
-  const length = series.x.length;
-  for (let i = 0; i < count; i++) {
-    // Sweep from 5% to 95% of the series, left to right.
-    const index = Math.round(length * (0.05 + (0.9 * i) / Math.max(1, count - 1)));
-    targets.push(handle.pixelOf(0, index, series.x[index]!, series.ys[0]![index]!));
-  }
-  return targets;
+  const data = retainedData[0] as SeriesData | PointData;
+  const values = "ys" in data ? data.ys[0]! : data.y;
+  return hoverItems(s.chart, data.x.length, count).map((index) =>
+    handle.pixelOf(0, index, data.x[index]!, values[index]!),
+  );
 }
 
 async function runScenario(

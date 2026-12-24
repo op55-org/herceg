@@ -31,6 +31,36 @@ describe("seeded order", () => {
     }
   });
 
+  it("runs a block of several rounds round by round, each with every library in an order of its own", () => {
+    const rounds = (scenario: string) => (scenario === "hover-line-medium" ? 6 : 1);
+    const planned = schedule(7, SCENARIOS, () => LIBRARIES, rounds);
+    expect(planned).toHaveLength((SCENARIOS.length + 5) * LIBRARIES.length);
+    const start = planned.findIndex(({ block }) => block === "hover-line-medium");
+    const orders = Array.from({ length: 6 }, (_, round) => {
+      const from = start + round * LIBRARIES.length;
+      const steps = planned.slice(from, from + LIBRARIES.length);
+      expect(steps.every((s) => s.block === "hover-line-medium" && s.round === round)).toBe(true);
+      const order = steps.map(({ member }) => member);
+      expect([...order].sort()).toEqual([...LIBRARIES].sort());
+      return order.join();
+    });
+    expect(new Set(orders).size).toBeGreaterThan(1);
+    expect(schedule(7, SCENARIOS, () => LIBRARIES, rounds)).toEqual(planned);
+  });
+
+  it("keeps every block's first round in the seed's order, however many rounds blocks have", () => {
+    for (let seed = 0; seed < 20; seed++) {
+      const single = schedule(seed, SCENARIOS, () => LIBRARIES);
+      const mixed = schedule(
+        seed,
+        SCENARIOS,
+        () => LIBRARIES,
+        (scenario) => (scenario.startsWith("hover") ? 6 : scenario.startsWith("zoom") ? 3 : 1),
+      );
+      expect(mixed.filter(({ round }) => round === 0)).toEqual(single);
+    }
+  });
+
   it("does not always put the same library first", () => {
     const first = new Set<string>();
     for (let seed = 0; seed < 50; seed++) {
