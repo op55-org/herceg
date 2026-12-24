@@ -43,7 +43,7 @@ import {
   type TotalsSource,
   totalsRow,
 } from "./base.ts";
-import { type CellBinding, drawsSymbols } from "./cells.ts";
+import type { CellBinding } from "./cells.ts";
 import {
   aggregateWriter,
   bindCells,
@@ -85,6 +85,7 @@ import {
 import {
   type CellEncodings,
   type CellLook,
+  columnLooks,
   compileEncodings,
   type Look,
   LookScales,
@@ -1244,40 +1245,28 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     const table = this.#table;
     const { surface } = settings;
     const scales = new LookScales(presentation.scales, surface, false, this.#looks?.scales);
-    const looks: LookSettings = {
-      surface,
-      scales,
-      fields: settings.fields,
-      source: settings.source,
-      kinds: table,
-    };
-    const records = new Map<string, Look>();
-    const levels: Map<string, Look>[] = [];
-    const tables: Table[] = [];
+    const looks: LookSettings = { ...settings, scales, kinds: table };
     if (this.#pivot) {
       if (presentation.encode !== undefined)
         throw new TypeError(
           `${surface} encode: a pivot's cells take looks by aggregate (aggregates.<name>.encode); drop encode`,
         );
       const pivot = this.#pivot.looks(looks);
+      const none = new Map<string, Look>();
       return {
         scales,
-        records,
+        records: none,
         rows: undefined,
-        tables,
-        levels,
-        totals: new Map(),
+        tables: [],
+        levels: [],
+        totals: none,
         pivot,
         any: pivot.any,
         seen: undefined,
       };
     }
     const of: LookTable = { table, rows: this.#records, rank: rankOf(this.#records) };
-    columns.forEach((column, i) => {
-      const at = `${surface} columns[${i}].encode`;
-      const look = compileEncodings(column.encode, of, looks, at, false, drawsSymbols(column));
-      if (look) records.set(columnId(column), look);
-    });
+    const records = columnLooks(columns, "encode", of, looks);
     const rows = compileEncodings(presentation.encode, of, looks, `${surface} encode`);
     // Group rows read their level's table, and the totals row the totals':
     // a table lacking a field an entry reads (a level above the last its
@@ -1296,25 +1285,10 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
       totals &&
       aggregateTable(totals.table as Table, totals.aggregates, "the totals row takes no rank");
     const partial = by.length > 0 && own !== null;
-    const compile = (at: LookTable, partly: boolean) => {
-      const map = new Map<string, Look>();
-      columns.forEach((column, i) => {
-        const look = compileEncodings(
-          column.aggregateEncode,
-          at,
-          looks,
-          `${surface} columns[${i}].aggregateEncode`,
-          partly,
-        );
-        if (look) map.set(columnId(column), look);
-      });
-      return map;
-    };
+    const compile = (at: LookTable, partly: boolean) =>
+      columnLooks(columns, "aggregateEncode", at, looks, partly);
     if (partial) compile(joined(aggregated.at(-1)!, own), false);
-    aggregated.forEach((at, depth) => {
-      tables[depth] = at.table as Table;
-      levels[depth] = compile(at, partial || depth < by.length - 1);
-    });
+    const levels = aggregated.map((at, depth) => compile(at, partial || depth < by.length - 1));
     // The totals alone take only what their table has: the rest is for groups yet to come.
     const ofTotals = own ? compile(own, true) : new Map<string, Look>();
     const any =
@@ -1326,7 +1300,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
       scales,
       records,
       rows,
-      tables,
+      tables: aggregated.map(({ table }) => table as Table),
       levels,
       totals: ofTotals,
       pivot: undefined,

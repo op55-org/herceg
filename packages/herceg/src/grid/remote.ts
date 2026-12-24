@@ -37,7 +37,7 @@ import {
   type TotalsSource,
   totalsRow,
 } from "./base.ts";
-import { type CellBinding, drawsSymbols } from "./cells.ts";
+import type { CellBinding } from "./cells.ts";
 import {
   bindCells,
   type ColumnContent,
@@ -60,6 +60,7 @@ import { groupLevels } from "./group-keys.ts";
 import { keyWriter } from "./group-labels.ts";
 import {
   type CellLook,
+  columnLooks,
   compileEncodings,
   type Look,
   LookScales,
@@ -167,15 +168,6 @@ export type {
 /** Why a remote grid's looks take no rank tests. */
 const RANKS = "a rank reads every row, which a remote grid does not hold; compare with a value";
 
-/** A column's looks, copied as given: what it is named by, and its encodings. */
-interface ColumnLooks {
-  readonly key: string;
-  readonly encode: unknown;
-  readonly aggregateEncode: unknown;
-  /** Whether its cells are a symbol cell's, which take `symbol`. */
-  readonly symbols: boolean;
-}
-
 /** A remote grid's looks, compiled for each block's fields as blocks are read (see grid/looks.ts). */
 interface RemoteLooks {
   readonly scales: LookScales;
@@ -185,7 +177,7 @@ interface RemoteLooks {
    * them later, so a caller's later changes reach them only through
    * `update`), and whether any has channels.
    */
-  readonly columns: readonly ColumnLooks[];
+  readonly columns: readonly GridColumn[];
   readonly rows: unknown;
   readonly any: boolean;
   /** The fields channels on table rows read, which blocks of rows are asked for. */
@@ -1171,23 +1163,11 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
     const { surface } = settings;
     const kinds = schemaFields(this.schema);
     const scales = new LookScales(presentation.scales, surface, true, this.#looks?.scales);
-    const looks: LookSettings = {
-      surface,
-      scales,
-      fields: settings.fields,
-      source: settings.source,
-      kinds,
+    const encodings: Encodings = {
+      settings: { ...settings, scales, kinds },
+      columns: columns.map(withEncodingsCopied),
+      rows: plain(presentation.encode),
     };
-    const copied = columns.map(
-      (column): ColumnLooks => ({
-        key: columnId(column),
-        encode: plain(column.encode),
-        aggregateEncode: plain(column.aggregateEncode),
-        symbols: drawsSymbols(column),
-      }),
-    );
-    const rows = plain(presentation.encode);
-    const encodings = { settings: looks, columns: copied, rows };
     const records = recordLooks(encodings, { table: kinds, rank: RANKS });
     const compiled: RemoteLooks = {
       ...encodings,
@@ -1195,8 +1175,10 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
       any:
         records.columns.size > 0 ||
         records.rows !== undefined ||
-        copied.some(({ aggregateEncode }) => aggregateEncode !== undefined),
-      fields: [...copied.map(({ encode }) => encode), rows].flatMap(lookFields),
+        columns.some(({ aggregateEncode }) => aggregateEncode !== undefined),
+      fields: [...encodings.columns.map(({ encode }) => encode), encodings.rows].flatMap(
+        lookFields,
+      ),
       blocks: new WeakMap(),
     };
     this.#groupLooks(compiled, query);
@@ -1752,16 +1734,9 @@ type Encodings = Pick<RemoteLooks, "settings" | "columns" | "rows">;
 
 /** The channels of records of table `of`; throws where one is refused. */
 function recordLooks({ settings, columns, rows }: Encodings, of: LookTable): BlockLooks {
-  const { surface } = settings;
-  const compiled = new Map<string, Look>();
-  columns.forEach(({ key, encode, symbols }, i) => {
-    const at = `${surface} columns[${i}].encode`;
-    const look = compileEncodings(encode, of, settings, at, false, symbols);
-    if (look) compiled.set(key, look);
-  });
   return {
-    columns: compiled,
-    rows: compileEncodings(rows, of, settings, `${surface} encode`),
+    columns: columnLooks(columns, "encode", of, settings),
+    rows: compileEncodings(rows, of, settings, `${settings.surface} encode`),
   };
 }
 
@@ -1770,13 +1745,7 @@ function recordLooks({ settings, columns, rows }: Encodings, of: LookTable): Blo
  * lacks give its rows no look); throws where one is refused.
  */
 function aggregateLooks({ settings, columns }: Encodings, of: LookTable): BlockLooks {
-  const compiled = new Map<string, Look>();
-  columns.forEach(({ key, aggregateEncode }, i) => {
-    const at = `${settings.surface} columns[${i}].aggregateEncode`;
-    const look = compileEncodings(aggregateEncode, of, settings, at, true);
-    if (look) compiled.set(key, look);
-  });
-  return { columns: compiled, rows: undefined };
+  return { columns: columnLooks(columns, "aggregateEncode", of, settings, true), rows: undefined };
 }
 
 /** The fields columns' texts and links read besides their own. */

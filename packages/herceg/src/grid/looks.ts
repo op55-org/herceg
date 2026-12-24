@@ -45,6 +45,8 @@ import type {
 } from "../spec/encoding.ts";
 import type { DisplayedKind } from "../spec/fields.ts";
 import { CYCLE, SYMBOLS } from "../spec/symbols.ts";
+import { drawsSymbols } from "./cells.ts";
+import { columnId, type GridColumn } from "./columns.ts";
 import { expressionFields } from "./query.ts";
 
 /**
@@ -287,9 +289,9 @@ export interface Updating {
 export interface LookSettings {
   readonly surface: string;
   readonly scales: LookScales;
-  readonly fields: CompiledFields | undefined;
+  readonly fields?: CompiledFields | undefined;
   /** What displays' rules naming tables match: the grid's table, or a remote source's name. */
-  readonly source: Table | string | undefined;
+  readonly source?: Table | string | undefined;
   /** The kinds of the grid's own fields, whose displays its tables' fields take. */
   readonly kinds: Pick<Fields, "has" | "kind">;
 }
@@ -337,6 +339,28 @@ export function compileEncodings(
     symbol: look(symbol, "symbol"),
   };
   return compiled.fill || compiled.color || compiled.symbol ? compiled : undefined;
+}
+
+/**
+ * The looks of `columns`, by id: their `encode` compiled against a table of
+ * records, or their `aggregateEncode` against one of aggregates; `partial`
+ * as `compileEncodings` takes it.
+ */
+export function columnLooks(
+  columns: readonly GridColumn[],
+  channels: "encode" | "aggregateEncode",
+  of: LookTable,
+  settings: LookSettings,
+  partial = false,
+): Map<string, Look> {
+  const looks = new Map<string, Look>();
+  columns.forEach((column, i) => {
+    const path = `${settings.surface} columns[${i}].${channels}`;
+    const symbols = channels === "encode" && drawsSymbols(column);
+    const look = compileEncodings(column[channels], of, settings, path, partial, symbols);
+    if (look) looks.set(columnId(column), look);
+  });
+  return looks;
 }
 
 /**
