@@ -13,7 +13,14 @@ import { rowView } from "../data/row-view.ts";
 import type { Table } from "../data/table.ts";
 import { rowTotals } from "../data/totals.ts";
 import { missingValue } from "../fields/display.ts";
-import { type GroupLevel, groupLevels, keyOf } from "./group-keys.ts";
+import {
+  decodeKey,
+  encodeKey,
+  type GroupLevel,
+  groupLevels,
+  type Key,
+  keyOf,
+} from "./group-keys.ts";
 import { binError, keyedTable } from "./keyed-table.ts";
 import { MAX_KEYS, pivotTotals } from "./pivot-query.ts";
 import {
@@ -24,8 +31,6 @@ import {
 } from "./pivot-source.ts";
 import { aggregateAs, type GridAggregate, type GridPivotQuery, queryFields } from "./query.ts";
 import { encodeGroupPath, type GridSeveral } from "./source.ts";
-
-type Key = string | number | null;
 
 /** Results before JSON encoding. Only an absent combination has no result. */
 export type Reduced = Key | GridSeveral;
@@ -78,7 +83,7 @@ export function pivotPlan(
   // Keys only sorts read take places past those kept.
   for (const sort of pivot.sort ?? [])
     if ("across" in sort) {
-      const k = decodedKey(sort.across);
+      const k = decodeKey(sort.across) as Key;
       if (distinct.has(k) && !slots.has(k)) slots.set(k, slots.size);
     }
   const rest = slots.size;
@@ -126,7 +131,11 @@ export function pivotPlan(
   const vector = (of: Table, at: number, rows: () => Uint32Array): PivotWindowValue[] => {
     let members: Uint32Array | null = null;
     const sharedRows = () => (members ??= rows());
-    return aggregates.map((aggregate) => encoded(read(of, at, sharedRows, aggregate)));
+    // Results as JSON carries keys: missing as null, infinities spelled out.
+    return aggregates.map((aggregate) => {
+      const value = read(of, at, sharedRows, aggregate);
+      return typeof value === "number" ? encodeKey(value) : value;
+    });
   };
   // Each cell's slot, from its group's key column: no key paths made.
   const slotOf = cellTable.numbers(keyed.extra);
@@ -141,7 +150,7 @@ export function pivotPlan(
     by: (field) =>
       pivot.by.findIndex((one) => (typeof one === "string" ? one : one.field) === field),
     cell: (g, k, a) => {
-      const place = slots.get(decodedKey(k));
+      const place = slots.get(decodeKey(k) as Key);
       const child = place === undefined ? -1 : cellOf(g, place);
       return child < 0
         ? undefined
@@ -232,23 +241,6 @@ function acrossReader(table: Table, level: GroupLevel): (row: number) => Key {
     // -0 is 0.
     return Number.isNaN(k) ? null : k + 0;
   };
-}
-
-/** A key across as JSON carries it, decoded. */
-function decodedKey(value: unknown): Key {
-  if (typeof value === "object" && value !== null)
-    return (value as { number: string }).number === "+infinity"
-      ? Number.POSITIVE_INFINITY
-      : Number.NEGATIVE_INFINITY;
-  return value as Key;
-}
-
-/** Results as JSON carries them: missing as null, infinities spelled out. */
-function encoded(value: Reduced): PivotWindowValue {
-  if (typeof value !== "number") return value;
-  if (Number.isNaN(value)) return null;
-  if (!Number.isFinite(value)) return { number: value > 0 ? "+infinity" : "-infinity" };
-  return value + 0;
 }
 
 /** The query's aggregates of fields as groups' and totals' `ops`; named ones are reduced apart. */

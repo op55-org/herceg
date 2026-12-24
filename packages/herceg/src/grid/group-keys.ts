@@ -9,6 +9,7 @@ import type { Expression } from "../data/expression.ts";
 import { type FixedBins, fixedBins } from "../data/fixed-bins.ts";
 import type { Weekday } from "../spec/spec.ts";
 import type { GridCalendar, GridGroupBy, GridTimeUnit } from "./query.ts";
+import type { GroupValue } from "./source.ts";
 
 /** A level of groups, compiled: what its keys are and how to find them. */
 export type GroupLevel =
@@ -30,7 +31,26 @@ export type GroupLevel =
     };
 
 /** A key of a group as JSON paths decode: a label, a number (infinities too), or null for missing. */
-type Key = string | number | null;
+export type Key = string | number | null;
+
+/** A key as JSON carries it: NaN as null, infinities spelled out, -0 as 0. */
+export function encodeKey(key: Key): GroupValue {
+  if (typeof key !== "number") return key;
+  if (Number.isNaN(key)) return null;
+  return Number.isFinite(key) ? key + 0 : { number: key > 0 ? "+infinity" : "-infinity" };
+}
+
+/** The key JSON carries as `value`, or undefined where it carries none. */
+export function decodeKey(value: unknown): Key | undefined {
+  if (value === null || typeof value === "string") return value;
+  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+  const { number } = (value ?? {}) as { number?: unknown };
+  return number === "+infinity"
+    ? Number.POSITIVE_INFINITY
+    : number === "-infinity"
+      ? Number.NEGATIVE_INFINITY
+      : undefined;
+}
 
 /** A query's levels of groups, on the query's clock. */
 export function groupLevels(by: readonly GridGroupBy[], calendar: GridCalendar): GroupLevel[] {

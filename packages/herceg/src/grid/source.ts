@@ -14,7 +14,7 @@ import { type GroupKey, groupId } from "../data/groups.ts";
 import type { Schema } from "../data/table.ts";
 import type { LinkRows } from "../fields/links.ts";
 import { closest } from "../options/closest.ts";
-import { fits, groupLevels, holdsKey, keyCondition } from "./group-keys.ts";
+import { decodeKey, encodeKey, fits, groupLevels, holdsKey, keyCondition } from "./group-keys.ts";
 import type { PivotRequest, PivotWindow } from "./pivot-source.ts";
 import {
   aggregateAs,
@@ -344,16 +344,7 @@ export function checkLocate(
  * @experimental
  */
 export function encodeGroupPath(key: GroupKey): GroupPath {
-  return key.map((value) =>
-    typeof value === "number" && !Number.isFinite(value)
-      ? Number.isNaN(value)
-        ? null
-        : { number: value > 0 ? "+infinity" : "-infinity" }
-      : // -0 is 0.
-        value === 0
-        ? 0
-        : value,
-  );
+  return key.map(encodeKey);
 }
 
 /**
@@ -363,11 +354,9 @@ export function encodeGroupPath(key: GroupKey): GroupPath {
 export function decodeGroupPath(path: GroupPath): GroupKey {
   if (!Array.isArray(path)) throw new TypeError("A group path must be a list");
   return path.map((value: GroupValue) => {
-    if (value === null || typeof value === "string") return value;
-    if (typeof value === "number" && Number.isFinite(value)) return value;
-    if (typeof value === "object" && (value.number === "+infinity" || value.number === "-infinity"))
-      return value.number === "+infinity" ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
-    throw new TypeError(`Not a group path value: ${JSON.stringify(value)}`);
+    const key = decodeKey(value);
+    if (key === undefined) throw new TypeError(`Not a group path value: ${JSON.stringify(value)}`);
+    return key;
   });
 }
 
