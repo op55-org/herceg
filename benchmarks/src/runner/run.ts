@@ -40,7 +40,17 @@ import { type Driver, driverFor, type Engine } from "./input.ts";
 import { buildLoadPage, type LoadPage, plotlyBundle, visitLoad } from "./load.ts";
 import { orderSeed, schedule } from "./order.ts";
 import { CHART_RATIOS, ratios } from "./ratios.ts";
-import { notMounted, type Status, statusOf, withPasses } from "./results.ts";
+import {
+  besideMain,
+  notMounted,
+  rowFailed,
+  rowOf,
+  type Status,
+  statusOf,
+  type Taken,
+  withPasses,
+} from "./results.ts";
+import { HOVER_ROUNDS, movesOf, type Round, roundsOf, scaled } from "./samples.ts";
 import { SLOW_4G } from "./server.ts";
 import { type Summary, summarize } from "./stats.ts";
 
@@ -112,6 +122,8 @@ const BROWSER_SETTINGS = {
 }[browserName];
 
 const libraries = args.lib ? args.lib.split(",") : COMPARED;
+const repeated = libraries.find((library, i) => libraries.indexOf(library) !== i);
+if (repeated) throw new Error(`--lib: ${repeated} is named twice; name each library once`);
 const sampleScale = Number(args["sample-scale"]);
 const seed = orderSeed(args["order-seed"]);
 const scenarios = SCENARIOS.filter(
@@ -119,14 +131,17 @@ const scenarios = SCENARIOS.filter(
     (!args.scenario || args.scenario.split(",").includes(s.id)) &&
     (!args.filter || s.id.includes(args.filter)) &&
     (measuresMemory || s.operation !== "memory"),
-).map((s) => ({
-  ...s,
-  samples: Math.max(1, Math.round(s.samples * sampleScale)),
-  warmup: Math.round(s.warmup * Math.min(1, sampleScale)),
-  ...(s.load && { loadSamples: Math.max(1, Math.round((s.loadSamples ?? 5) * sampleScale)) }),
-  // The limit actually applied, so recorded scenarios show it.
-  timeout: Number(args.timeout ?? s.timeout ?? 600),
-}));
+).map((listed) => {
+  const s = scaled(listed, sampleScale);
+  return {
+    ...s,
+    // Recorded with the results: how many rounds the samples were taken in.
+    ...(s.operation === "hover" && { rounds: roundsOf(s).length }),
+    ...(s.load && { loadSamples: Math.max(1, Math.round((s.loadSamples ?? 5) * sampleScale)) }),
+    // The limit actually applied, so recorded scenarios show it.
+    timeout: Number(args.timeout ?? s.timeout ?? 600),
+  };
+});
 
 interface ResultRow {
   scenario: string;
@@ -148,6 +163,8 @@ interface Attempt {
   scenario: string;
   library: string;
   pass: Pass | LoadCase;
+  /** The scenario's round it ran in, from 0. */
+  round: number;
   status: Status;
   seconds: number;
 }
@@ -236,15 +253,17 @@ async function runHover(
   page: Page,
   driver: Driver,
   s: Scenario,
+  round: Round,
   options: RunOptions,
 ): Promise<PageResult> {
   const mounted = await page.evaluate((scenario) => window.bench.mount(scenario), s);
   if (!mounted.supported) return notMounted(mounted);
   // Aim at real data points so every library has something to hit.
-  const targets = await page.evaluate(
+  const path = await page.evaluate(
     ([scenario, count]) => window.bench.hoverTargets(scenario, count),
     [s, s.warmup + s.samples] as const,
   );
+  const targets = movesOf(path, s.warmup, round);
   const latency: Metric = { unit: "ms", samples: [] };
   const rejected: Metric = { unit: "count", samples: [] };
   const unobserved: Metric = { unit: "count", samples: [] };
@@ -429,6 +448,7 @@ async function main() {
     library: string,
     s: Scenario,
     pass: Pass,
+    round: Round,
     opened: { page?: Page; cdp?: CDPSession },
   ): Promise<PageResult> => {
     const page = await context.newPage();
@@ -452,7 +472,7 @@ async function main() {
     const options: RunOptions = { webgl: pass === "webgl" };
     const result =
       s.operation === "hover"
-        ? await runHover(page, driver, s, options)
+        ? await runHover(page, driver, s, round, options)
         : s.operation === "trace"
           ? await runTrace(page, driver, s)
           : await page.evaluate(([scenario, options]) => window.bench.run(scenario, options), [
@@ -504,10 +524,17 @@ async function main() {
   };
 
   /**
-   * Measures a scenario in a fresh page within its time limit, and starts
-   * the browser again when the page crashed or got stuck.
+   * Measures a scenario, or a round of it, in a fresh page within its time
+   * limit, and starts the browser again when the page crashed or got stuck.
+   * An extra pass is held to `main`, its round's main run (`besideMain`).
    */
-  const attempt = async (library: string, s: Scenario, pass: Pass = "main") => {
+  const attempt = async (
+    library: string,
+    s: Scenario,
+    pass: Pass,
+    round: Round,
+    main?: PageResult,
+  ) => {
     const paced = PACED.has(s.operation);
     // A browser left without pages while the other runs can exit (headed
     // Firefox on macOS does after a minute or so): start it again.
@@ -518,18 +545,20 @@ async function main() {
     }
     const opened: { page?: Page; cdp?: CDPSession } = {};
     const started = performance.now();
-    const result = await limited(s, () =>
-      measure(paced ? realtime : latency, library, s, pass, opened),
+    const run = await limited(s, () =>
+      measure(paced ? realtime : latency, library, s, pass, round, opened),
     );
     // A page still running a timed-out scenario, or a crashed one, may
     // never answer; cleaning it up must not stall the run.
     if (opened.cdp) await bounded(opened.cdp.detach());
     if (opened.page) await bounded(opened.page.close({ runBeforeUnload: false }));
-    if (statusOf(result) === "error") await restart(paced);
+    if (statusOf(run) === "error") await restart(paced);
+    const result = main ? besideMain(run, main) : run;
     attempts.push({
       scenario: s.id,
       library,
       pass,
+      round: round.index,
       status: statusOf(result),
       seconds: (performance.now() - started) / 1000,
     });
@@ -592,6 +621,7 @@ async function main() {
         scenario: s.id,
         library,
         pass: loadCase,
+        round: 0,
         status: statusOf(result),
         seconds: (performance.now() - started) / 1000,
       });
@@ -604,47 +634,62 @@ async function main() {
     return { supported: true, metrics, resources };
   };
 
-  const planned = schedule(seed, scenarios, () => libraries);
+  /**
+   * Times one round of a row, adding to what its earlier rounds took: the
+   * main run, then the extra passes. Full-cost metrics come from runs of
+   * their own in fresh pages, so the main run's readings stay as they were:
+   * frame-timed operations again, each to WebGL drawing finished; memory
+   * scenarios as one first mount per page and sample; loads in contexts of
+   * their own (`runLoads`).
+   */
+  const timeRound = async (library: string, s: Scenario, round: Round, taken: Taken) => {
+    const main = await attempt(library, s, "main", round);
+    taken.main.push(main);
+    if (!main.supported || taken.extras.some((extra) => !extra.supported)) return;
+    const passes: Pass[] = FRAME_TIMED.has(s.operation)
+      ? ["webgl"]
+      : s.operation === "memory"
+        ? Array<Pass>(s.samples).fill("first-mount")
+        : [];
+    for (const pass of passes) {
+      const extra = await attempt(library, s, pass, round, main);
+      // As many as the main run's, which the row lists.
+      delete extra.metrics.webglContexts;
+      taken.extras.push(extra);
+      if (!extra.supported) return;
+    }
+  };
+
+  const planned = schedule(
+    seed,
+    scenarios,
+    () => libraries,
+    (s) => s.rounds ?? 1,
+  );
+  /** The rows whose rounds are under way, with the time they took so far. */
+  const underWay = new Map<string, Taken & { ms: number }>();
   let complete = false;
   try {
-    for (const { block: s, member: library } of planned) {
+    for (const { block: s, member: library, round: index } of planned) {
       const started = performance.now();
-      // Checked first, in a page of its own: an adapter drawing the wrong thing is not timed.
-      const check = await attempt(library, s, "check");
-      if (check.supported) await new Promise((resolve) => setTimeout(resolve, AFTER_CHECK_MS));
-      let result = check.supported ? await attempt(library, s) : check;
-      // Full-cost metrics come from runs of their own in fresh pages, so
-      // the main run's readings stay as they were: frame-timed operations
-      // again, each to WebGL drawing finished; memory scenarios as one
-      // first mount per page and sample; loads in contexts of their own.
-      const passes: Pass[] = !result.supported
-        ? []
-        : FRAME_TIMED.has(s.operation)
-          ? ["webgl"]
-          : s.operation === "memory"
-            ? Array<Pass>(s.samples).fill("first-mount")
-            : [];
-      const extras: PageResult[] = [];
-      const contexts = (r: PageResult) => r.metrics.webglContexts?.samples[0];
-      for (const pass of passes) {
-        const extra = await attempt(library, s, pass);
-        // A run that made other WebGL contexts (one failed to start, say)
-        // did not wait for the drawing the main run did.
-        if (extra.supported && contexts(extra) !== contexts(result)) {
-          extras.push({
-            supported: false,
-            reason: `error: the WebGL-done run created ${contexts(extra)} WebGL contexts, the main run ${contexts(result)}`,
-            metrics: {},
-          });
-          break;
-        }
-        delete extra.metrics.webglContexts;
-        extras.push(extra);
-        if (!extra.supported) break;
+      const rounds = roundsOf(s);
+      const round = rounds[index]!;
+      const key = `${s.id}/${library}`;
+      const taken = underWay.get(key) ?? { main: [], extras: [], ms: 0 };
+      underWay.set(key, taken);
+      if (index === 0) {
+        // Checked first, in a page of its own: an adapter drawing the wrong thing is not timed.
+        const check = await attempt(library, s, "check", round);
+        if (check.supported) await new Promise((resolve) => setTimeout(resolve, AFTER_CHECK_MS));
+        else taken.main.push(check);
       }
-      const joined = withPasses(result, extras);
-      result = joined.result;
-      let fullCostReason = joined.fullCostReason;
+      if (!rowFailed(taken)) await timeRound(library, s, round, taken);
+      if (index < rounds.length - 1) {
+        taken.ms += performance.now() - started;
+        continue;
+      }
+      underWay.delete(key);
+      let { result, fullCostReason } = rowOf(taken);
       let resources: Awaited<ReturnType<typeof runLoads>>["resources"] | undefined;
       if (result.supported && s.load) {
         const loads = await runLoads(library, s);
@@ -678,7 +723,7 @@ async function main() {
       const text = result.supported
         ? `${headline?.[0]} median ${headline?.[1].summary.median.toFixed(2)} ${headline?.[1].unit}`
         : `${statusOf(result) === "incorrect" ? "incorrect" : "skipped"} (${result.reason})`;
-      const seconds = ((performance.now() - started) / 1000).toFixed(1);
+      const seconds = ((taken.ms + performance.now() - started) / 1000).toFixed(1);
       console.log(`${library.padEnd(9)} ${s.id.padEnd(24)} ${text} [${seconds}s]`);
     }
 
@@ -742,8 +787,9 @@ function writeResults(run: {
       processMemory: measuresMemory
         ? `separate runs, one fresh page per sample, each a first mount from data prepared to charts mounted, readings after forced GC and a ${PROCESS_SETTLE_MS} ms pause: firstRetainedBytes = heap as above; rendererBytes = the page's renderer process phys_footprint (macOS footprint); gpuBytes = GPU memory the renderer's memory-infra dump lists (webgl buffers and drawing buffers, canvas resources shared with the GPU process, cc tile memory); gpuProcessBytes = the GPU process's phys_footprint`
         : "not measured: after a forced GC this browser keeps freed memory in its process, and it attributes no GPU memory to a page",
+      rounds: `hover scenarios (their \`rounds\` recorded) take their samples in up to ${HOVER_ROUNDS} rounds, each timing every library in an order of its own: a fresh page for the main run, then one for the WebGL-done run, each with all the warmup moves, the same moves, and the scenario's time limit; pointerToFrame and pointerToWebglDone list the rounds' samples in order, and the diagnostics the two runs share (rejectedFrames, unobservedFrames, checkTime, inputQueued) every main sample, then every WebGL-done one; order.attempts gives each page's round`,
       webglDone:
-        "second run of each frame-timed scenario in a fresh page: operation start until the verified frame and then a 1-pixel readPixels on every live WebGL context the page created (waits for their GPU work); 2D canvas and compositor rasterization on the GPU are not waited for",
+        "second run of each frame-timed scenario (of each round, in hover) in a fresh page: operation start until the verified frame and then a 1-pixel readPixels on every live WebGL context the page created (waits for their GPU work); 2D canvas and compositor rasterization on the GPU are not waited for",
       loadPage:
         "Single-kind esbuild ESM bundles, static module preloads, gzip level 9. Plotly Basic for line, bar and scatter, Cartesian for heatmap. TransferBytes counts HTML, static JS and CSS response bodies, plus dynamic imports completed by the frame.",
       loads: `Navigation start to the first verified frame, a new browser context per sample: cold (empty cache), warmAsset (after one earlier visit in that context), latency (cold through the server's throttle: ${SLOW_4G.latencyMs} ms before each response, ${SLOW_4G.bitsPerSecond / 1e6} Mbit/s shared by response bodies)`,

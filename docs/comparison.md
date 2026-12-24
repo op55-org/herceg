@@ -465,7 +465,10 @@ several times higher on an idle machine than on a busy one (Herceg's
 the browser in a Chrome 157 session; Apple M6), so compare them within one
 run (`benchmarks/README.md`, "Timing"). The rows below ran on a shared
 machine, where the CPU's idle state can vary from row to row (see
-[Environment](#environment)).
+[Environment](#environment)). In these results, measured at `8d0b63e9`,
+each library's moves ran in one block, so its median also depends on when
+that block ran: in [Firefox](#other-browsers), two runs of the same moves
+over 10 x 5,000 points differ by up to five times.
 Zoom scenarios change the x
 range through each library's documented zoom path (see
 `benchmarks/README.md`); Plotly keeps its full-data y range while zooming,
@@ -2214,8 +2217,22 @@ into a 100,000-point window.
 For moves 70 ms apart, uPlot leads on line hover. Over 1M points it
 takes ~0.4 ms (Herceg ~0.6 ms, Chart.js ~2.4 ms, Plotly over half a
 second), and over 10 x 5,000 points ~0.5 ms (ECharts ~2.9 ms, Herceg
-~3.3 ms). In the
-60-second sweep with moves every 8 ms, Chart.js leads at ~1.1 ms per
+~3.3 ms).
+
+For the five measured libraries on the 10 x 5,000 chart, a second run makes
+the same moves, each run in one block. It times each move until WebGL
+drawing has finished (`pointerToWebglDone`), but none of the five creates a
+WebGL context there, so it waits for nothing the main run does not. uPlot
+leads both runs; the order behind it depends on the run (medians in ms,
+`hover-line-medium` in `benchmarks/results/browser-firefox.json`, measured
+at `8d0b63e9`):
+
+| Run | uPlot | ECharts | Herceg | Chart.js | Plotly |
+| --- | --- | --- | --- | --- | --- |
+| Main (`pointerToFrame`, the table's) | 0.50 | 2.88 | 3.31 | 5.00 | 6.71 |
+| Second (`pointerToWebglDone`) | 0.54 | 14.4 | 0.78 | 1.01 | 20.3 |
+
+In the 60-second sweep with moves every 8 ms, Chart.js leads at ~1.1 ms per
 move, followed by uPlot (~1.8 ms), Herceg (~2.2 ms), ECharts (~8.5 ms)
 and Plotly (~14 ms, showing the latest move in 33% of frames). Plotly's
 line zooms at 1M and 10M points take ~1.4 and ~1.9 ms to the frame
@@ -2325,8 +2342,8 @@ recorded incorrect, as in Chrome.
   ~1.7 ms against Herceg's ~2.8 ms, 1M points in ~7.8 ms against
   ~10.4 ms), streaming a 100,000-point window (~1.1 ms vs ~2.0 ms)
   and line hover with moves 70 ms apart (~0.4 ms vs ~0.6 ms over 1M
-  points and ~0.5 ms vs ~3.3 ms over 10 x 5,000, where ECharts also
-  leads Herceg at ~2.9 ms). See
+  points and ~0.5 ms vs ~3.3 ms over 10 x 5,000, where ECharts takes
+  ~2.9 ms; ~0.5, ~0.8 and ~14 ms in a second run). See
   [Firefox](#other-browsers).
 - Going through `@herceg/react`, single-chart mount medians differ from
   plain Herceg by up to ~0.4 ms through 1M points and ~0.1 ms at 10M,

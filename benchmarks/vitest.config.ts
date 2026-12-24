@@ -41,7 +41,7 @@ export default defineConfig({
   test: {
     projects: [
       {
-        // The harness's own logic, in Node: seeded order, memory ratios, rows' results, the page server, the WebDriver client, the benchmark networks.
+        // The harness's own logic, in Node: seeded order, samples and rounds, memory ratios, rows' results, the page server, the WebDriver client, the benchmark networks.
         extends: true,
         test: {
           name: "unit",
@@ -49,6 +49,7 @@ export default defineConfig({
             "src/runner/order.test.ts",
             "src/runner/ratios.test.ts",
             "src/runner/results.test.ts",
+            "src/runner/samples.test.ts",
             "src/runner/server.test.ts",
             "src/device/webdriver.test.ts",
             "src/networks/graphs.test.ts",

@@ -50,15 +50,26 @@ export function orderSeed(given: string | undefined): number {
  * The blocks of a run in a seeded order: blocks (scenarios) shuffled, and
  * the members of each (libraries, or builds) shuffled within it, so that a
  * block's members run close together in time while no member always runs
- * first. Each step names its block and member.
+ * first. A block of several `rounds` runs all its members in each, shuffled
+ * anew. Each step names its block, member, and round (from 0). The later
+ * rounds' orders are drawn after every block's first, so every block's first
+ * round keeps the order the seed gives it whatever rounds follow; the later
+ * rounds' orders depend on how many rounds the blocks before them have.
  */
 export function schedule<B, M>(
   seed: number,
   blocks: readonly B[],
   members: (block: B) => readonly M[],
-): { block: B; member: M }[] {
+  rounds: (block: B) => number = () => 1,
+): { block: B; member: M; round: number }[] {
   const next = seeded(seed);
-  return shuffled(blocks, next).flatMap((block) =>
-    shuffled(members(block), next).map((member) => ({ block, member })),
+  const planned = shuffled(blocks, next).map((block) => ({
+    block,
+    first: shuffled(members(block), next),
+  }));
+  return planned.flatMap(({ block, first }) =>
+    Array.from({ length: rounds(block) }, (_, round) =>
+      (round === 0 ? first : shuffled(first, next)).map((member) => ({ block, member, round })),
+    ).flat(),
   );
 }

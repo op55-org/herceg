@@ -35,9 +35,9 @@ otherwise idle while it runs.
 | --- | --- |
 | `src/datasets.ts` | Deterministic dataset generators (seeded PRNG). Every library receives identical values. |
 | `src/scenarios/` | Scenario catalog, a file per area (`init.ts`, `update.ts`, `stream.ts`, `interaction.ts`, `dashboard.ts`, `memory.ts`, `three-d.ts`, `sustained.ts`) listed in order by `index.ts`: chart type, size, operation, sample counts. |
-| `src/page/` | In-page harness and the adapter contract (`adapter.ts`): what each operation must show (`expect.ts`), verified frames (`verify.ts`, `frames.ts`), the input the page receives (`input.ts`), the screenshot check (`pixels.ts`), timed and paced operations (`timed.ts`, `paced.ts`), page loads (`load.ts`). |
+| `src/page/` | In-page harness and the adapter contract (`adapter.ts`): what each operation must show (`expect.ts`), verified frames (`verify.ts`, `frames.ts`), the input the page receives (`input.ts`), the items hovers aim at (`targets.ts`), the screenshot check (`pixels.ts`), timed and paced operations (`timed.ts`, `paced.ts`), page loads (`load.ts`). |
 | `src/adapters/` | One adapter per library. Each documents the configuration it uses. |
-| `src/runner/` | Node runner: builds pages, serves them (`server.ts`, with the latency case's throttle), drives Chrome, Firefox, or WebKit with trusted input (`input.ts`), in a seeded order (`order.ts`), and records results with memory ratios (`ratios.ts`). |
+| `src/runner/` | Node runner: builds pages, serves them (`server.ts`, with the latency case's throttle), drives Chrome, Firefox, or WebKit with trusted input (`input.ts`), in a seeded order (`order.ts`), hover in rounds (`samples.ts`), and records results with memory ratios (`ratios.ts`). |
 | `src/device/` | The device runner: the chart suite in Safari through `safaridriver`, on an iPhone or this Mac (see "Device runner"). |
 | `src/size/` | Bundle size benchmark and its entry points. JavaScript and required CSS are reported separately. |
 | `src/grid/` | The grid suite: fixture, reference, scenarios, harness, runner, report, and one adapter per grid in `src/grid/adapters/`; the remote grid benchmark in `src/grid/remote/`, sparklines in `src/grid/sparklines/`, and export and copy in `src/grid/export/`. |
@@ -127,14 +127,41 @@ whichever runs first, while a scenario's libraries still run close
 together in time. The seed is `--order-seed` or, when not given, a new
 one; results record it with the order planned and each attempt as it
 happened (`order.planned`, `order.attempts`: scenario, library, pass,
-status, seconds), and the same seed gives the same order. The grid
-runner does the same, attempts included. The remote grid, sparkline,
-export, first-hover, interaction, network, and layout runners shuffle their cases
-and libraries (or builds, or shapes) the same way and record the seed and
-the order planned; they stop at their first failure, so what ran is the
-plan up to it. A scenario's extra passes (the WebGL-done run, first
-mounts, page loads) run right after its main run, in the same place of
-the order.
+status, seconds, and from this runner the round), and the same seed gives
+the same order. The grid runner does the same, its attempts without rounds.
+The remote grid, sparkline, export, first-hover, interaction, network, and
+layout runners shuffle their cases and libraries (or builds, or shapes) the
+same way and record the seed and the order planned; they stop at their
+first failure, so what ran is the plan up to it. A scenario's extra passes
+(the WebGL-done run, first mounts, page loads) run right after its main
+run, in the same place of the order.
+
+Hover scenarios take their samples in rounds (`src/runner/samples.ts`),
+since with spaced moves the same work can take several times as long at
+one point of a run as at another (see "Notes" under "Timing"). Rounds
+spread every library over the scenario's time, which is meant to make a
+median less sensitive to when its library ran:
+
+- The samples are shared out over six rounds, or one round a sample where
+  there are fewer. A round times every library, in a new shuffled order.
+- A library's round is a fresh page for its part of the main run, then
+  another for the same part of the WebGL-done run, each page with its own
+  time limit and all the scenario's warmup moves.
+- The rounds follow one path over the data, each starting on the moves
+  before its own as warmup, so together they measure the moves one block
+  would.
+- `pointerToFrame` and `pointerToWebglDone` list the rounds' samples in
+  order. The diagnostics both runs record (`rejectedFrames`,
+  `unobservedFrames`, `checkTime`, `inputQueued`) list every main sample,
+  then every WebGL-done one.
+- A row whose main run fails in a round, or whose WebGL-done run is
+  incorrect in one, is timed no further. So is a row whose main runs create
+  different numbers of WebGL contexts, which is recorded as an error.
+- Every scenario's first round keeps the order the seed gives it, whatever
+  rounds follow: the later rounds' orders are drawn after them all.
+
+The committed results, measured at `8d0b63e9`, ran each library's hover
+moves in one block a run.
 
 The main Chrome, WebKit and Firefox suites and the 3D and React runs
 at `8d0b63e9` grouped up to eight scenarios per chunk, with all libraries
@@ -345,11 +372,12 @@ any timed pass (the main run, the WebGL-done run, a first mount, a page
 load), is recorded `incorrect` with the reason and no timings, not as a
 partial row. An error in an extra pass (a crash, a time-out) keeps the
 main run's timings, says why in `fullCostReason`, and drops every sample
-of the extra passes, all or none (`withPasses` in `src/runner/results.ts`,
-tested in `results.test.ts`). The tests in `src/page/broken.test.ts` hold
-the page to it with broken adapters: a chart that never draws, one that
-reports a draw it never painted, one that zooms to the wrong range, a
-blank heatmap, and one that goes wrong after the check passed.
+of the extra passes, all or none (`rowOf` and `withPasses` in
+`src/runner/results.ts`, tested in `results.test.ts`). The tests in
+`src/page/broken.test.ts` hold the page to it with broken adapters: a chart
+that never draws, one that reports a draw it never painted, one that zooms
+to the wrong range, a blank heatmap, and one that goes wrong after the
+check passed.
 
 The pixel check covers lines and areas in detail and other chart types by
 their colors only; 3D charts are checked for saturated pixels. Paced
@@ -385,6 +413,12 @@ and SVG, compositing) is not in them.
   the state changes in stretches of moves: a trace shows every part of a
   move (dispatch, animation callbacks, style, paint, commit) about three
   times slower in the slow stretches, the same work at another speed.
+  A library's main and WebGL-done runs show how far a block's median
+  can depend on when it ran, where neither page has a WebGL context to wait
+  for: over 10 x 5,000 points in Firefox ("Other browsers" of the
+  comparison), they differ by a factor of three to five for four of the five
+  libraries measured, in either direction. So hover scenarios are timed in
+  rounds (see "Run order").
   Compare such figures only within one session, and a change to the
   harness only with both versions alternating in one page or in pages
   close together; see "Pointer interactions".
@@ -422,7 +456,7 @@ only when it delays frames.
 | `update` | Replace the complete dataset with another of the same shape. |
 | `stream` | Append points to every series, drop the oldest to keep a fixed window, finish rendering; repeat. Each adapter uses the library's documented live-data API. |
 | `ingest` | A timer appends data at a fixed rate (10, 60, or 100 Hz) for five seconds of wall-clock time (sixty in `ingest-chart-60hz-60s`) while the display runs at its normal refresh rate. Records frame intervals, dropped frames (each frame interval spanning k refresh periods counts k - 1), long animation frames (over 50 ms), time spent inside append calls, the ingestion rate actually achieved (a library that blocks the main thread receives fewer ticks), and each tick's time to the first frame showing it (`tickToShownFrame`), with the ticks a later one superseded before they showed and those never shown. |
-| `hover` | Trusted pointer moves (see "Input"), aimed at data points (mapped to pixels through each library's own coordinate API) so every library has a point to hit, from the move's arrival to the first frame whose readout shows the point (`pointerToFrame`). Moves are spaced 70 ms apart so throttled hover handlers run for every event. |
+| `hover` | Trusted pointer moves (see "Input"), aimed at data points (mapped to pixels through each library's own coordinate API) so every library has a point to hit, from the move's arrival to the first frame whose readout shows the point (`pointerToFrame`). Moves are spaced 70 ms apart so throttled hover handlers run for every event, and are timed in rounds of every library (see "Run order"). |
 | `trace` | Trusted moves every 8 ms for sixty seconds, sweeping back and forth over series 0's points, with the display's refresh on: frame intervals, each move's time from its arrival to the first frame whose readout shows its item or a later move's (`moveToShownFrame`), moves superseded and never shown, the share of frames showing the latest move received (`currentFrames`), and the moves sent and skipped. |
 | `resize` | Toggle the container between 800x400 and 600x300. |
 | `zoom` | Show a sequence of x ranges covering 50%, 10%, and 1% of the data in turn, each centered further along (so ranges both zoom and pan), to the next frame. Each adapter uses the library's documented zoom or axis-range path: ECharts `dataZoom` (an `inside` component, `dispatchAction`), Chart.js scale `min`/`max` with `update('none')`, Plotly `relayout` of `xaxis.range`, uPlot `setScale`, TanStack Charts a new definition whose x scale is bound to the window with visible rows filtered (its zoom guide leaves filtering to the application), Herceg `setViewport`. |
@@ -1533,11 +1567,12 @@ runner loads each page afresh through WebDriver, calls the page's harness,
 and sends input as WebDriver actions, which Safari dispatches as trusted
 events: taps on the phone, which has no hover (a hover scenario times a
 tap from its `pointerdown` to the readout, as `tapToFrame`), and mouse
-moves on the Mac. Scenarios run in the seeded order of "Run order"; the
-default set is initial renders, updates, streaming, 60 Hz ingestion, zoom,
-resize, hover, and the dashboard (`--scenario` picks others; memory and
-sustained traces need Chrome's protocol and a driver that sends without
-waiting, and do not run here). Options: `--lib`, `--scenario`,
+moves on the Mac. Scenarios run in the seeded order of "Run order", but
+each library's hover moves run in one block, not in rounds. The default
+set is initial renders, updates, streaming, 60 Hz ingestion, zoom, resize,
+hover, and the dashboard (`--scenario` picks others; memory and sustained
+traces need Chrome's protocol and a driver that sends without waiting, and
+do not run here). Options: `--lib`, `--scenario`,
 `--sample-scale`, `--order-seed`, `--out`, and `--host`, the address the
 phone loads pages from (this Mac's first network address otherwise).
 
