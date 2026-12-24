@@ -247,7 +247,7 @@ export function describePivot(
  * A field's column id down: its name, or where that could be taken for a
  * generated id (it starts with "["), the name in a list of its own.
  */
-export function downId(field: string): string {
+function downId(field: string): string {
   return field.startsWith("[") ? JSON.stringify(["by", field]) : field;
 }
 

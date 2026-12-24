@@ -1691,7 +1691,7 @@ export function cycled<F extends string>(
 }
 
 /** The order a header click on a field sorted `order` goes to: ascending, descending, then none. */
-export function nextOrder(
+function nextOrder(
   keys: readonly SortKey[],
   field: string,
 ): "ascending" | "descending" | undefined {
