@@ -184,8 +184,15 @@ export interface TooltipBounds {
   avoid?: readonly Rect[] | undefined;
 }
 
+/**
+ * Writes the text of `element`, which holds nothing else (the header, or a
+ * row's label or value), into the text node it has: browsers update that
+ * for less than they replace it.
+ */
 function write(element: HTMLElement, text: string): void {
-  if (element.textContent !== text) element.textContent = text;
+  const node = element.firstChild as Text | null;
+  if (!node) element.textContent = text;
+  else if (node.data !== text) node.data = text;
 }
 
 /**
