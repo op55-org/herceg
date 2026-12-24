@@ -835,9 +835,7 @@ describe("remote grids, at the edges", () => {
     expect(one).toBeLessThan(1100);
     expect(m.status.blocks).toBe(2 + 3);
   });
-});
 
-describe("remote grids, second review", () => {
   it("release the snapshot of a first answer refused", async () => {
     const { source, answer, released } = controlled();
     const m = model(source);
@@ -895,9 +893,7 @@ describe("remote grids, second review", () => {
     expect(m.rowCount).toBe(rows);
     expect(m.row(0)).toMatchObject({ key: ["api"], expanded: false });
   });
-});
 
-describe("remote grids, third review", () => {
   it("never show one group in two places, however the source places it", async () => {
     const { source, answerAll } = controlled(1000);
     const m = model(source, { query: { group: { by: ["id"], aggregate: [] } } as never });
@@ -950,9 +946,7 @@ describe("remote grids, third review", () => {
     n.setExpanded([3], false);
     expect(n.rowCount).toBe(1000);
   });
-});
 
-describe("remote grids, fourth review", () => {
   it("give each group its own rows when a block read again swaps their places", async () => {
     const { source, pending, answer, answerAll } = controlled(1000);
     const m = model(source, {
@@ -995,9 +989,7 @@ describe("remote grids, fourth review", () => {
     m.setExpanded([4], true);
     expect(m.row(3)).toMatchObject({ key: [4], expanded: true });
   });
-});
 
-describe("remote grids, Sol's review", () => {
   it("count groups expanded before they load against the limit", async () => {
     const { source, answerAll } = controlled(300);
     const m = model(source, {
@@ -1103,9 +1095,7 @@ describe("remote grids, Sol's review", () => {
     m.clearSelection();
     expect([m.selectionState(0), m.selectionState(1)]).toEqual(["none", "none"]);
   });
-});
 
-describe("remote grids, Sol's second review", () => {
   it("refuse numbers JSON cannot carry in filters and selections", () => {
     const schema = memorySource(requests(1), { key: "id" }).schema;
     expect(() =>
@@ -1295,9 +1285,7 @@ describe("remote grids, Sol's second review", () => {
     await step(0);
     expect(pending.map(({ request }) => request.snapshot)).toEqual([null]);
   });
-});
 
-describe("remote grids, Sol's third review", () => {
   it("read a column added only once its blocks have its field", async () => {
     const { source, answerAll } = controlled();
     const m = model(source, { columns: [{ field: "id" }] as never });
@@ -1350,9 +1338,7 @@ describe("remote grids, Sol's third review", () => {
     await settle();
     expect(m.focus!.rowIndex).toBe(-1);
   });
-});
 
-describe("remote grids, Sol's fourth review", () => {
   it("drop blocks a smaller view no longer wants", async () => {
     const { source, answerAll } = controlled(1000);
     const m = model(source, { blockSize: 1, cachedBlocks: 1, settleDelay: 0 });
@@ -1387,9 +1373,7 @@ describe("remote grids, Sol's fourth review", () => {
     expect(m.keyAt(3)).toBe(3);
     expect(m.focus!.rowIndex).toBe(-1);
   });
-});
 
-describe("remote grids, Sol's fifth review", () => {
   it("start a query a listener sets while the cache drops blocks", async () => {
     const { source, pending, answerAll } = controlled(1000);
     const m = model(source, { blockSize: 1, cachedBlocks: 1, settleDelay: 0 });
@@ -1434,9 +1418,7 @@ describe("remote grids, Sol's fifth review", () => {
       remoteSelectionStore(labelled.schema).set("rows", { kind: "keys", keys: [1] }),
     ).toThrow(/strings/);
   });
-});
 
-describe("remote grids, Sol's sixth review", () => {
   it("ask for a column's field though a listener sets a query as the column comes", async () => {
     const { source, pending, answerAll } = controlled();
     const m = model(source, { columns: [{ field: "id" }] as never });
@@ -1480,7 +1462,7 @@ describe("remote grids, Sol's sixth review", () => {
   });
 });
 
-describe("remote grids, Sol's seventh review", () => {
+describe("remote grids changed by listeners and the source's hooks", () => {
   it("tell listeners of a new query once it is in place, and keep a query they set then", async () => {
     const { source, answerAll, released } = controlled();
     const m = model(source);
@@ -1559,9 +1541,7 @@ describe("remote grids, Sol's seventh review", () => {
     for (let i = 0; i < 3; i++) await settle();
     expect(m.selectionState(web)).toBe("some");
   });
-});
 
-describe("remote grids, Sol's eighth review", () => {
   it("tell listeners of a Shift move once its range is selected", async () => {
     const { source, answerAll } = controlled(300);
     const m = model(source, { query: { group: { by: ["host"], aggregate: [] } } as never });
@@ -1615,9 +1595,7 @@ describe("remote grids, Sol's eighth review", () => {
     m.select(1);
     expect(seen).toEqual(["all"]);
   });
-});
 
-describe("remote grids, Sol's ninth review", () => {
   it("keep a group's scope though another channel changes as it is selected", async () => {
     const { source, answerAll } = controlled(300);
     const store = remoteSelectionStore(source.schema);
@@ -1666,9 +1644,7 @@ describe("remote grids, Sol's ninth review", () => {
     for (let i = 0; i < 3; i++) await settle();
     expect(told.at(-1)).toBe("some");
   });
-});
 
-describe("remote grids, Sol's tenth review", () => {
   it("keep count of requests whatever a source does as one is aborted", async () => {
     const { source, pending, answer, answerAll } = controlled(100_000);
     const m = model(source, { maxRequests: 1, settleDelay: 0 });
@@ -1688,9 +1664,7 @@ describe("remote grids, Sol's tenth review", () => {
     await answerAll();
     expect(m.status).toMatchObject({ loading: 0, error: null });
   });
-});
 
-describe("remote grids, Sol's eleventh review", () => {
   it("refresh though the source's release changes the columns", async () => {
     const { source, answerAll } = controlled();
     const m = model(source, { columns: [{ field: "id" }, { field: "ms" }] as never });

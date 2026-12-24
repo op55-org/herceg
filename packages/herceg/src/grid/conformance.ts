@@ -1251,8 +1251,8 @@ const pagination: SourceFixture = {
   ],
 };
 
-// Pivots: Novi's orders, six amounts 10 to 60 twenty days apart from 1
-// January 2025 (UTC), north and south in turn.
+// Pivots: six orders of 10 to 60, twenty days apart from 1 January 2025
+// (UTC), north and south in turn.
 const JAN = 1_735_689_600_000;
 const FEB = 1_738_368_000_000;
 const MAR = 1_740_787_200_000;
@@ -1305,7 +1305,7 @@ const orders: SourceFixture = {
     { query: FEBRUARY, offset: 0, limit: 1, expect: { ...FEBRUARY_META, rows: [NORTH] } },
     { query: FEBRUARY, offset: 0, limit: 2, expect: { ...FEBRUARY_META, rows: [NORTH, SOUTH] } },
     { query: FEBRUARY, offset: 5, limit: 2, expect: { ...FEBRUARY_META, rows: [] } },
-    // Novi's pivot: no totals unless asked.
+    // No totals unless asked.
     {
       query: { pivot: { by: ["region"], across: BY_MONTH, aggregate: SALES } },
       offset: 0,
