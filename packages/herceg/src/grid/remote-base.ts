@@ -57,8 +57,6 @@ export const groupingOf = (query: GridQuery): string => groupingId(levelsOf(quer
 
 const slotOf = (list: BlockList, index: number) => `${list.id}\u0000${index}`;
 
-const followers = /* @__PURE__ */ new FinalizationRegistry<() => void>((stop) => stop());
-
 /** `S` is the source's schema, `C` that of the grid's columns (generated ones name no field of it). */
 export abstract class RemoteModel<
   S extends Schema = Schema,
@@ -71,7 +69,6 @@ export abstract class RemoteModel<
   readonly blockSize: number;
   readonly #limits: Required<BlockOptions>;
   protected disposed = false;
-  #stop: () => void = () => {};
   #message: RemoteGridMessage | null = null;
   /** The last failure, which may be of the totals, and the last of a block. */
   protected error: Error | null = null;
@@ -132,8 +129,7 @@ export abstract class RemoteModel<
       model.notify();
     };
     const stop = this.selectionStore.subscribe(changed);
-    this.#stop = stop;
-    followers.register(this, stop, this);
+    this.stopWith(stop);
     this.#schedule();
   }
 
@@ -646,8 +642,6 @@ export abstract class RemoteModel<
   override dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.#stop();
-    followers.unregister(this);
     this.close();
     this.end(this.active);
     this.error = this.rowsError = null;

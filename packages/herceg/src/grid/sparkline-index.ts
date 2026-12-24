@@ -131,19 +131,14 @@ export class SparklineIndex {
   /** Takes in the rows appended since it was indexed (see `grown`). */
   extend(): void {
     this.#read();
-    this.#take(undefined, this.length, this.#table.length);
-  }
-
-  /** Puts rows `from` to `to` (places in `order`, else table positions) in their buckets. */
-  #take(order: Uint32Array | undefined, from: number, to: number) {
+    const to = this.#table.length;
     const { x, y } = this;
     const unsorted = new Set<number>();
     let low = this.low;
     let high = this.high;
     // Read again as a new key widens them or a bucket moves.
     let { starts, counts, caps, values, ends, rows } = this;
-    for (let k = from; k < to; k++) {
-      const i = order ? order[k]! : k;
+    for (let i = this.length; i < to; i++) {
       const xv = x[i]!;
       if (!Number.isFinite(xv)) continue;
       if (xv < low) low = xv;

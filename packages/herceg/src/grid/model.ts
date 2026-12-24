@@ -425,8 +425,6 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     null;
   #count: { selection: unknown; version: number; count: number } | null = null;
 
-  readonly #stop: () => void;
-
   /** `pivot`, from `createPivotGridModel`, shows a pivot's rows. */
   // biome-ignore lint/suspicious/noExplicitAny: groups and totals of any fields, which the columns' types were checked against.
   constructor(options: GridModelOptions<S, any, any, any, R>, pivot?: GridPivot) {
@@ -474,8 +472,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     const stop = () => {
       for (const unsubscribe of stops) unsubscribe();
     };
-    this.#stop = stop;
-    followers.register(this, stop, this);
+    this.stopWith(stop);
   }
 
   // Columns
@@ -1078,8 +1075,6 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
 
   /** Stops following the view and the store. They, the groups, and the table stay the application's. */
   override dispose(): void {
-    this.#stop();
-    followers.unregister(this);
     super.dispose();
     this.#condition = null;
     this.#count = null;
@@ -1697,8 +1692,6 @@ function addRows<S extends Schema>(
     rows.addRange(indices ? 0 : start, indices ? length : end);
   else rows.addAll(indices.subarray(start, end));
 }
-
-const followers = new FinalizationRegistry<() => void>((stop) => stop());
 
 /** An aggregate as messages write it: `mean("latency")`. */
 const named = ({ op, field }: { op: string; field?: string | undefined }) =>

@@ -539,6 +539,8 @@ interface Focus {
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 
+const followers = /* @__PURE__ */ new FinalizationRegistry<() => void>((stop) => stop());
+
 const ROW_HEIGHT = 28;
 /**
  * What `update` takes besides the totals label: any of them may change what
@@ -618,6 +620,7 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
   /** Where Shift ranges start. */
   protected rangeAnchor: GridRef | null = null;
   readonly #listeners = new Set<() => void>();
+  #stop: () => void = () => {};
   #batching = 0;
   #notified = false;
   /** Counts what listeners were told of: what the grid shows changes with it (see `revision`). */
@@ -1311,8 +1314,19 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
     return () => this.#listeners.delete(listener);
   }
 
+  /**
+   * Has `stop` end what the model follows once it is disposed, or, as what
+   * it follows holds it weakly, once no one keeps it.
+   */
+  protected stopWith(stop: () => void): void {
+    this.#stop = stop;
+    followers.register(this, stop, this);
+  }
+
   /** Stops listeners; models stop following what they show too. */
   dispose(): void {
+    this.#stop();
+    followers.unregister(this);
     this.#listeners.clear();
     this.#follow(false);
   }
