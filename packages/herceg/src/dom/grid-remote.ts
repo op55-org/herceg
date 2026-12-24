@@ -12,7 +12,7 @@ import type { ShownRow } from "../grid/base.ts";
 import type { RemoteGridModel, RemoteGridRow, RemoteGridStatus } from "../grid/remote.ts";
 import type { RemotePivotModel } from "../grid/remote-pivot.ts";
 import { CELL_KEYS, Grid, type GridExtras, type GridOptions, HEADER_KEYS } from "./grid.ts";
-import { endAbove, newDiv, setAttribute } from "./grid-place.ts";
+import { endAbove, endListening, newDiv, setAttribute } from "./grid-place.ts";
 
 /** @experimental */
 export interface RemoteGridOptions<S extends Schema = Schema>
@@ -166,7 +166,7 @@ export class LoadingRows implements GridExtras {
   }
 
   destroy(): void {
-    this.#listening.abort();
+    endListening(this.#listening);
   }
 
   rowCount(): number | null {

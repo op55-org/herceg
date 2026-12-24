@@ -14,7 +14,7 @@ import {
   type PinSide,
 } from "../grid/columns.ts";
 import { ColumnMenu, type MenuGroup, type MenuItem } from "./grid-menu.ts";
-import { focusedIn, newDiv } from "./grid-place.ts";
+import { endListening, focusedIn, newDiv } from "./grid-place.ts";
 
 /** What the controls need of their grid. */
 export interface ColumnHost<S extends Schema> {
@@ -196,7 +196,7 @@ export class ColumnControls<S extends Schema> {
   destroy(): void {
     if (this.#gesture) this.#endGesture(false);
     this.#menu?.menu.close(false);
-    this.#listening.abort();
+    endListening(this.#listening);
     this.#dropLine.remove();
   }
 
@@ -554,7 +554,7 @@ export class ColumnControls<S extends Schema> {
     const gesture = this.#gesture!;
     this.#gesture = null;
     const { model, root, scroller } = this.#host;
-    this.#pressing?.abort();
+    if (this.#pressing) endListening(this.#pressing);
     if (scroller.hasPointerCapture(gesture.pointerId))
       scroller.releasePointerCapture(gesture.pointerId);
     delete root.dataset.dragging;

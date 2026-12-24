@@ -24,6 +24,16 @@ export function focusedIn(node: Node): Element | null {
   return (node.getRootNode() as Document | ShadowRoot).activeElement;
 }
 
+/**
+ * Removes the listeners added with the signal of `listening`. Without an
+ * error for a reason: one made as the signal aborts would hold the frames it
+ * was made in, and all they close over (a component unmounting its grid),
+ * for as long as the grid is kept.
+ */
+export function endListening(listening: AbortController) {
+  listening.abort(null);
+}
+
 /** Ends the rows above a notice of the grid's (`notice`), as tall as it is now. */
 export function endAbove(notice: HTMLElement, scroller: HTMLElement) {
   const bottom = notice.hidden ? "" : `${notice.offsetHeight}px`;

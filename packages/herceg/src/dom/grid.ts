@@ -47,6 +47,7 @@ import { type CopySettings, copied, copySettings, type GridCopyOptions } from ".
 import { Headings } from "./grid-headings.ts";
 import {
   arrange,
+  endListening,
   focusedIn,
   newDiv,
   newMark,
@@ -1531,7 +1532,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
   #listen() {
     // Detached elements can outlive the grid (browsers remember where the focus was).
     const listening = new AbortController();
-    this.#stops.push(() => listening.abort());
+    this.#stops.push(() => endListening(listening));
     const options = { signal: listening.signal };
     const scroller = this.#scroller;
     scroller.addEventListener("scroll", this.#onScroll, { ...options, passive: true });

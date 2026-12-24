@@ -727,24 +727,35 @@ describe("<Grid> cells", () => {
     expect(told).toEqual([]);
   });
 
-  it("hold nothing of the component once it went, though its destroyed grid is kept", async () => {
-    const model = servicesModel(100);
-    const { grid, context } = (() => {
-      const given = { large: new Array(1000).fill("value") };
-      const props = render({ model, use: { service: "text" }, context: given });
-      const grid = props.grid;
-      unmount(mounted!);
-      mounted = undefined;
-      flushSync();
-      return { grid, context: new WeakRef(given) };
-    })();
-    await frames();
-    await collectGarbage();
-    await frames();
-    await collectGarbage();
-    expect(grid.root.isConnected).toBe(false);
-    expect(context.deref()).toBeUndefined();
-  });
+  it.each([
+    ["grid", false],
+    ["remote grid", true],
+  ])(
+    "hold nothing of the component once it went, though its destroyed %s is kept",
+    async (_, remote) => {
+      const model = remote
+        ? createRemoteGridModel({
+            source: memorySource(services(100), { key: "id" }),
+            columns: [{ field: "id" }, { field: "service" }],
+          })
+        : servicesModel(100);
+      const { grid, context } = (() => {
+        const given = { large: new Array(1000).fill("value") };
+        const props = render({ model, remote, use: { service: "text" }, context: given });
+        const grid = props.grid;
+        unmount(mounted!);
+        mounted = undefined;
+        flushSync();
+        return { grid, context: new WeakRef(given) };
+      })();
+      await frames();
+      await collectGarbage();
+      await frames();
+      await collectGarbage();
+      expect(grid.root.isConnected).toBe(false);
+      expect(context.deref()).toBeUndefined();
+    },
+  );
 
   it("are collected with their grids over many mounts and unmounts", async () => {
     const model = servicesModel(1000);

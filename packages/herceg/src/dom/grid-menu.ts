@@ -3,7 +3,7 @@
 // opens it under a header, from the keyboard, a right click, or the
 // header's button, and says what each item does.
 
-import { focusedIn, newDiv, newMark } from "./grid-place.ts";
+import { endListening, focusedIn, newDiv, newMark } from "./grid-place.ts";
 import { menuIndex } from "./menu-keys.ts";
 
 export interface MenuItem {
@@ -128,7 +128,7 @@ export class ColumnMenu {
     if (!this.#open) return;
     this.#open = false;
     this.element.remove();
-    this.#listening.abort();
+    endListening(this.#listening);
     this.#closed(refocus);
   }
 
