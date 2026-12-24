@@ -234,6 +234,46 @@ describe("named aggregates", () => {
     );
   });
 
+  it("keeps prototype methods alongside object-literal reducers", async () => {
+    class Producer {
+      name = "held";
+      kind = "number" as const;
+      reduce(rows: Uint32Array) {
+        return rows.length;
+      }
+    }
+    const source = memorySource(data(), {
+      aggregates: [
+        new Producer(),
+        { name: "double", kind: "number", reduce: (rows) => 2 * rows.length },
+      ],
+    });
+    try {
+      const answer = await ask(source, {
+        ...NOVI,
+        aggregate: [{ aggregate: "held", as: "n" }, { aggregate: "double" }],
+        totals: true,
+      });
+      expect(answer.rows[0]!.cells[0]).toEqual([1, 2]);
+      expect(answer.grandTotal).toEqual([4, 8]);
+    } finally {
+      source.dispose();
+    }
+  });
+
+  it("rejects a reducer returning a value of the wrong kind", async () => {
+    const source = memorySource(data(), {
+      aggregates: [{ name: "colour", kind: "category", reduce: () => 42 } as never],
+    });
+    try {
+      await expect(ask(source, { ...NOVI, aggregate: [{ aggregate: "colour" }] })).rejects.toThrow(
+        /aggregate "colour": reduce gave 42; give a label/,
+      );
+    } finally {
+      source.dispose();
+    }
+  });
+
   it("are computed from the records at every level of a pivot", async () => {
     const answer = await ask(named(), {
       by: ["region"],
@@ -292,8 +332,8 @@ describe("named aggregates", () => {
       signal,
     );
     source.release(groups.snapshot);
-    expect(Array.from(totals.columns.average!)).toEqual([32.5]);
-    expect(Array.from(totals.columns.buyers!)).toEqual([3]);
+    expect(Array.from(totals.columns.average as Float64Array)).toEqual([32.5]);
+    expect(Array.from(totals.columns.buyers as Float64Array)).toEqual([3]);
   });
 
   it("show as value columns of a remote pivot, written by their display", async () => {

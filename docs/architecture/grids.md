@@ -429,7 +429,10 @@ zone or week start regroups.
 parent's key path, the fields wanted, the query revision, the schema
 version, and the snapshot (null for a query's first request, which starts
 one). Answers are windows of typed columns with the parent's total; group
-windows add row and child counts. The model checks every answer against
+windows add row and child counts. Named category results use the same
+dictionary encoding as row fields. Group and total answers can mark a
+named aggregate's missing slot as several in a parallel `states` column.
+The model rejects unknown properties and checks every answer against
 its request (lengths, kinds, codes within the window dictionary, totals
 that never change within a snapshot, unique keys) and keeps only current
 answers; others are dropped and their requests aborted. Key paths cross
@@ -530,8 +533,12 @@ record model's base, block plan, cache bounds, settling, and source
 errors (`grid/remote-blocks.ts`), but hold one flat list: a pivot's rows
 are combinations of keys down, which never expand. An answer
 (`grid/pivot-source.ts`, `checkPivotWindow`) is checked and packed into
-typed arrays (a `Float64Array` of cells, row by key across by aggregate,
-and a byte per cell saying whether any record holds it); what every
+a vector of results by row, key across and aggregate, with a byte per cell
+for presence. Each result occupies a `Float64Array` slot. Categories use
+codes into a dictionary, missing values use `NaN`, and a `Uint8Array`
+marks several values where any occur. The cells and each set of totals
+have independent dictionaries, so the codes for repeated totals do not
+depend on which rows a page holds. What every
 window of a snapshot repeats (the row count, the keys across, the totals)
 is kept once and must agree between windows. Columns are generated from
 those keys (`grid/remote-pivot-columns.ts`) when a snapshot's first answer

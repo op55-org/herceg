@@ -148,6 +148,24 @@ describe("pivot grids", () => {
     expect(indexes()[0]).toBe(3);
   });
 
+  it("describe the generated column on a pointer click", async () => {
+    const { model, grid } = pivoted(2);
+    const clicked: unknown[] = [];
+    grid.on("cellClick", ({ pivot }) => clicked.push(pivot));
+    grid.on("rowClick", ({ pivot }) => clicked.push(pivot));
+    await frame();
+    const cell = grid.root.querySelector<HTMLElement>(
+      '.hg-body [role="gridcell"][aria-colindex="2"]',
+    )!;
+    await userEvent.click(cell);
+    expect(clicked).toEqual([model.columns[1]!.pivot, model.columns[1]!.pivot]);
+    expect(clicked[0]).toEqual({
+      part: "cell",
+      aggregate: "n",
+      across: { value: "s0", label: "s0" },
+    });
+  });
+
   it("sort, select, and move between cells from the keyboard, expanding nothing", async () => {
     const { model, grid } = pivoted(4);
     grid.focusCell(-1, id("s1"));

@@ -71,6 +71,7 @@ import {
   plain,
   withEncodingsCopied,
 } from "./looks.ts";
+import { namedDisplay } from "./named-aggregates.ts";
 import {
   aggregateAs,
   aggregateKind,
@@ -129,7 +130,7 @@ import type {
   RemoteGridStatus,
   RemoteTotal,
 } from "./remote-model-types.ts";
-import { bytesOf, later, ownColumns } from "./remote-requests.ts";
+import { bytesOf, later, ownColumns, ownStates } from "./remote-requests.ts";
 import {
   matchingSelection,
   type RemoteSelectionChange,
@@ -149,9 +150,9 @@ import {
   windowValue,
 } from "./remote-windows.ts";
 import {
+  checkLocate,
   checkTotals,
   checkWindow,
-  decodeGroupPath,
   encodeGroupPath,
   type GridSource,
   GridSourceError,
@@ -162,6 +163,7 @@ import {
   sameKeys,
   type TotalsRequest,
   valueAt,
+  type WindowColumn,
   type WindowRows,
   windowFields,
 } from "./source.ts";
@@ -700,7 +702,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
         ...(binding && { bar: binding.bar(value as number | null) }),
       };
     }
-    const { value, kind, digits } = groupCell(
+    const { value, kind, digits, several } = groupCell(
       column,
       block.data!,
       fields,
@@ -710,7 +712,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
       this.schema,
       columnIndex === 0,
     );
-    return cell(value, kind, digits);
+    return several ? { ...cell(null, kind), state: "several" } : cell(value, kind, digits);
   }
 
   /**
@@ -1322,6 +1324,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
       `${this.settings.surface} query.pivot: a remote grid shows records and groups; show a pivot with createRemotePivotModel`,
     );
     checkGroupKeys(query, this.settings, this.schema);
+    checkNamedDisplays(query.group?.aggregate, this.settings, this.schema);
     // Columns' looks of group rows read the query's aggregates.
     if (this.#looks) this.#groupLooks(this.#looks, query);
     if (this.#totals) this.#checkTotals(this.#totals, query);
@@ -1431,16 +1434,24 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
         const checked = checkTotals(answer, request, this.schema);
         const kinds: Record<string, string> = Object.create(null);
         // Each total copied: an answer's arrays may view far larger buffers.
-        const owned: Record<string, Float64Array> = Object.create(null);
+        const owned: Record<string, WindowColumn> = Object.create(null);
         const digits: Record<string, readonly (string | null)[]> = Object.create(null);
         for (const aggregate of totals) {
           const as = aggregateAs(aggregate);
           kinds[as] = aggregateKind(aggregate, this.schema);
-          owned[as] = Float64Array.of(checked.columns[as]![0]!);
+          const column = checked.columns[as]!;
+          if (column instanceof Float64Array) owned[as] = Float64Array.of(column[0]!);
+          else {
+            const code = column.codes[0]!;
+            owned[as] = {
+              codes: Int32Array.of(code < 0 ? -1 : 0),
+              dictionary: code < 0 ? [] : [column.dictionary[code]!],
+            };
+          }
           const exact = checked.digits?.[as];
           if (exact) digits[as] = [exact[0]!];
         }
-        read.fields = windowFields(kinds, owned, digits);
+        read.fields = windowFields(kinds, owned, digits, ownStates(checked.states));
         read.state = "loaded";
         this.#changed();
       })
@@ -1467,6 +1478,8 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     query: GridRecordQuery,
     totals: readonly GridAggregate[] | null,
   ): RemoteLooks {
+    checkNamedDisplays(query.group?.aggregate, settings, this.schema);
+    checkNamedDisplays(totals, settings, this.schema);
     const { surface } = settings;
     const kinds = schemaFields(this.schema);
     const scales = new LookScales(presentation.scales, surface, true, this.#looks?.scales);
@@ -1925,6 +1938,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     try {
       const kinds = this.#kinds(list);
       const { checked, keys } = checkWindow(data, request, list.leaf ? "rows" : "groups", kinds, {
+        fields: this.schema.fields,
         key: list.leaf ? this.schema.key : null,
         infinities: this.schema.infinities,
       });
@@ -2158,11 +2172,14 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
         (result) => {
           if (!asked()) return;
           let target = null;
-          // A result that does not hold together is not followed.
-          if (result?.revision === revision.number && result.snapshot === snapshot)
-            try {
-              target = result.address ? this.#reach(result, key) : null;
-            } catch {}
+          try {
+            const path = checkLocate(result, request, this.schema);
+            if (path) target = this.#reach(result, path, key);
+          } catch (error) {
+            this.#error = this.#rowsError = sourceError(error);
+            this.notify();
+            if (!asked()) return;
+          }
           then(target);
         },
         () => {
@@ -2178,15 +2195,10 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
    */
   #reach(
     { address, ancestors }: LocateResult,
+    path: GroupKey,
     record: RowKey,
   ): { list: List; ordinal: number } | null {
     const revision = this.#revision;
-    const path = decodeGroupPath(address!.parent);
-    // A place the query does not have is not followed.
-    const whole = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;
-    if (!Array.isArray(ancestors) || path.length !== this.#by().length) return null;
-    if (!whole(address!.offset)) return null;
-    if (path.some((_, depth) => !whole(ancestors[depth]?.offset))) return null;
     // Checked through the lists shown before anything changes: a place past
     // a known end, or a group there other than the record's, is not followed.
     const fits = (at: List | null, ordinal: number) => {
@@ -2502,6 +2514,16 @@ function bindCells(
       );
   });
   return bindings;
+}
+
+/** Check before changing the query, columns or presentation, even for results not visible yet. */
+function checkNamedDisplays(
+  aggregates: readonly GridAggregate[] | null | undefined,
+  settings: FormatSettings,
+  schema: GridSchema,
+) {
+  for (const aggregate of aggregates ?? [])
+    if (aggregate.op === undefined) namedDisplay(aggregate, schema, settings);
 }
 
 /** Refuses displays that cannot write the keys of `query`'s groups, as group rows will. */

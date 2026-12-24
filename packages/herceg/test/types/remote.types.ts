@@ -23,6 +23,7 @@ import {
   type GridMessages,
   type GridPivotQuery,
   GridSourceError,
+  type PivotColumnDescription,
   type PivotDigits,
   type PivotRequest,
   type PivotRow,
@@ -213,6 +214,16 @@ void only;
   expectTypeOf(exportGrid(pivot)).toEqualTypeOf<Promise<Blob>>();
   const pivotGrid = createRemotePivotGrid(document.body, { model: pivot, ariaLabel: "Hosts" });
   expectTypeOf(pivotGrid.model).toEqualTypeOf(pivot);
+  const column = pivot.columns[0]!;
+  expectTypeOf(column.pivot).toEqualTypeOf<PivotColumnDescription>();
+  pivot.setColumns([{ ...column, hidden: true }]);
+  pivot.cellAt(0, column.id);
+  pivotGrid.on("cellClick", ({ column }) => pivot.setSort([{ field: column }]));
+  pivotGrid.on("cellClick", ({ pivot }) => {
+    expectTypeOf(pivot).toEqualTypeOf<PivotColumnDescription | undefined>();
+    if (pivot?.part === "cell")
+      expectTypeOf(pivot.across.value).toEqualTypeOf<string | number | null>();
+  });
   pivotGrid.on("select", ({ selection }) => {
     expectTypeOf(selection).toEqualTypeOf<RemoteSelection | null>();
   });
@@ -287,6 +298,19 @@ void only;
     customer: category(["a", "b"]),
     amount: new Float64Array(2),
     status: category(["paid", "paid"]),
+  });
+  memorySource(orders, {
+    aggregates: [
+      {
+        name: "colour",
+        kind: "category",
+        reduce: (rows) => (rows.length > 1 ? { several: true } : "red"),
+      },
+      // @ts-expect-error A category reducer returns labels.
+      { name: "wrong", kind: "category", reduce: () => 3 },
+      // @ts-expect-error A numeric reducer cannot return a label.
+      { name: "wrongNumber", kind: "number", reduce: () => "3" },
+    ],
   });
   const named = memorySource(orders, {
     key: "id",

@@ -11,6 +11,7 @@ import { table } from "../../src/data/table.ts";
 import { createPivotGrid } from "../../src/dom/grid-pivot.ts";
 import { exportGrid } from "../../src/grid/export.ts";
 import { createPivotGridModel, type PivotGridModel } from "../../src/grid/pivot.ts";
+import type { PivotColumnDescription } from "../../src/grid-pivot.ts";
 import { bar } from "../../src/marks/bar.ts";
 import type { PivotResult, PivotScalar } from "../../src/pivot.ts";
 
@@ -88,7 +89,10 @@ pivotRows(rowView(requests), {
 
 const model = createPivotGridModel({
   data: pivot,
-  aggregates: { avg: { title: "Latency", format: { maximumFractionDigits: 1 } }, n: { width: 80 } },
+  aggregates: {
+    avg: { title: "Latency", format: { maximumFractionDigits: 1 } },
+    n: { width: 80, hidden: true },
+  },
   selectionStore: selectionStore(requests),
 });
 expectTypeOf(model).toEqualTypeOf<PivotGridModel<Requests>>();
@@ -171,6 +175,12 @@ model.rowAt(0);
 
 const grid = createPivotGrid(document.body, { model, ariaLabel: "Requests" });
 expectTypeOf(grid.model).toEqualTypeOf(model);
+const generated = model.columns[0]!;
+expectTypeOf(generated.pivot).toEqualTypeOf<PivotColumnDescription>();
+expectTypeOf(model.cellAt(0, generated.id)).toEqualTypeOf(model.cellAt(0, 0));
+grid.on("sortRequest", ({ pivot }) =>
+  expectTypeOf(pivot).toEqualTypeOf<PivotColumnDescription | undefined>(),
+);
 // Selecting a pivot's row selects its records of the view, of the pivot's table.
 grid.on("select", ({ selection }) => {
   if (selection?.kind === "rows") expectTypeOf(selection.rows.source).toEqualTypeOf(requests);

@@ -1,11 +1,25 @@
 // Window ownership, byte accounting, and deferred calls into a remote source.
 
-import type { RowsWindow } from "./source.ts";
+import type { ColumnStates, RowsWindow } from "./source.ts";
 
 /** Defers source hooks until the model's command has finished. */
 export function later(hook: () => void) {
   queueMicrotask(hook);
 }
+
+/** Keep states independent of the source's arrays and marker objects. */
+export function ownStates(states?: ColumnStates): ColumnStates | undefined {
+  return (
+    states &&
+    Object.fromEntries(
+      Object.entries(states)
+        .filter(([, column]) => column !== undefined)
+        .map(([name, column]) => [name, column.map((state) => state && SEVERAL)]),
+    )
+  );
+}
+
+const SEVERAL = Object.freeze({ several: true });
 
 /**
  * A window holding only the fields expected, each in arrays of its own: a
@@ -35,6 +49,7 @@ export function ownColumns(data: RowsWindow, kinds: Readonly<Record<string, stri
       ...data,
       columns,
       digits,
+      states: ownStates(data.states),
       rowCounts: own(data.rowCounts),
       childCounts: own(data.childCounts),
     };
@@ -54,6 +69,7 @@ export function bytesOf(data: RowsWindow): number {
   }
   bytes += digitsBytes(data.digits);
   if (data.kind === "groups") {
+    for (const states of Object.values(data.states ?? {})) bytes += states.length * 8;
     buffers.add(data.rowCounts.buffer);
     buffers.add(data.childCounts.buffer);
   }

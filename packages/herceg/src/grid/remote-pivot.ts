@@ -33,7 +33,7 @@ import {
   type TotalsSource,
   totalsRow,
 } from "./base.ts";
-import { copyColumns, GeneratedColumns } from "./column-order.ts";
+import { copyColumns, GeneratedColumns, type PivotGridColumn } from "./column-order.ts";
 import type { ColumnContent, FormatSettings, GridColumn, PlacedColumn } from "./columns.ts";
 import {
   COPY_ROWS,
@@ -211,11 +211,11 @@ const SURFACE = "remote pivot grid";
 
 /**
  * A grid model of a pivot a source computes; see `createRemotePivotModel`.
- * Columns and sort keys are named by column ids: a field's name down; a
- * generated column's id, which says what it shows.
+ * Columns and sort keys use opaque column ids. Each column's `pivot`
+ * describes what it shows.
  * @experimental
  */
-export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S> {
+export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
   readonly source: GridSource<S>;
   readonly schema: GridSchema<S>;
   readonly selectionStore: RemoteSelectionStore;
@@ -453,8 +453,8 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
    * kept for columns not generated now until they are; what they show is
    * the query's (see `rowColumns`, `aggregates`).
    */
-  setColumns(columns: readonly GridColumn<S>[]): void {
-    const placed = this.#place(columns as unknown as readonly GridColumn[]);
+  setColumns(columns: readonly GridColumn[]): void {
+    const placed = this.#place(columns);
     this.takeColumns(placed.columns, placed.contents);
   }
 
@@ -527,9 +527,19 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
     return undefined;
   }
 
-  /** The cell read whole: a key down, an aggregate (missing, or absent where no record holds the combination), or a total. */
-  cellAt(rowIndex: number, columnIndex: number): GridCellRead {
-    const column = this.#column(columnIndex);
+  override get columns(): readonly PivotGridColumn[] {
+    return super.columns as readonly PivotGridColumn[];
+  }
+
+  /** A shown column by index, or any column (including hidden ones) by id. */
+  cellAt(rowIndex: number, columnIndex: number | string): GridCellRead {
+    const layout = this.columnLayout;
+    const id = typeof columnIndex === "string" ? columnIndex : layout[columnIndex]?.id;
+    if (id === undefined) throw new RangeError(`Column ${columnIndex} is not shown`);
+    const { writers, targets } = this.#generated!;
+    const target = targets.get(id);
+    if (!target)
+      throw new RangeError(`cellAt: no pivot column "${id}"; give an id from model.columns`);
     const { block, row } = this.#at(rowIndex);
     if (block?.state !== "loaded") {
       const state = placeholderState(block, this.#revision.expired !== null);
@@ -537,13 +547,11 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
         state,
         value: undefined,
         kind: null,
-        text: columnIndex > 0 ? "" : placeholderText(state, this.messages),
+        text: id === layout[0]?.id ? placeholderText(state, this.messages) : "",
         look: undefined,
         link: undefined,
       };
     }
-    const { writers, targets } = this.#generated!;
-    const target = targets.get(column.id)!;
     const keys = this.#revision.meta!.across.length;
     // A result's exact digits where the source gives them.
     return {
@@ -654,7 +662,7 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
       revision: revision.number,
       blockSize: this.blockSize,
       writers: this.#writers,
-      columns: this.columnList as unknown as readonly Column[],
+      columns: this.columnList,
       placed: copyColumns(this.#placed),
       locale: this.locale,
     };
@@ -718,12 +726,13 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
 
   /** Proposes a header sort by column ids, without changing the query (see `sortMode`). */
   proposeSort(column: string, { additive = false }: { additive?: boolean } = {}): GridSortRequest {
-    this.column(column);
+    const { pivot } = this.column(column);
     const keys = this.sort;
     const order = nextOrder(keys, column);
     return Object.freeze({
       sort: cycled(keys, column, order, additive),
       column,
+      pivot: pivot!,
       additive,
       revision: this.revision,
     });
@@ -893,7 +902,7 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
    * (another sort, filter, or bound) shows the last answer's.
    */
   #place(given: readonly GridColumn[] | null): {
-    columns: Column<S>[];
+    columns: Column[];
     contents: Map<string, ColumnContent>;
   } {
     const writers = this.#writers;
@@ -902,9 +911,9 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel<S
       this.#revision.meta ??
       (previous && sameColumns(previous.writers, writers) ? previous.meta : null);
     const { described, targets } = describePivot(writers, meta);
-    const placed = this.#placed.place(described, this.columnList as readonly Column[], given);
+    const placed = this.#placed.place(described, this.columnList, given);
     this.#generated = { writers, meta, targets };
-    return placed as { columns: Column<S>[]; contents: Map<string, ColumnContent> };
+    return placed;
   }
 
   #column(columnIndex: number): PlacedColumn {
@@ -1402,9 +1411,9 @@ function sameColumns(a: PivotWriters, b: PivotWriters): boolean {
 /** Bytes a block keeps: its arrays, its digits, and its keys at two bytes a character. */
 function bytesOf(page: PivotPage): number {
   let bytes =
-    page.cells.byteLength +
+    resultBytes(page.cells) +
     page.present.byteLength +
-    (page.rowTotals?.byteLength ?? 0) +
+    (page.rowTotals ? resultBytes(page.rowTotals) : 0) +
     digitsBytes({ cells: page.digits ?? [], totals: page.rowTotalsDigits ?? [] });
   for (const key of page.keys) {
     bytes += 16;
@@ -1414,3 +1423,10 @@ function bytesOf(page: PivotPage): number {
 }
 
 const followers = /* @__PURE__ */ new FinalizationRegistry<() => void>((stop) => stop());
+
+/** The numeric slots, optional marker bytes and one entry per distinct label. */
+function resultBytes({ values, several, labels }: PivotPage["cells"]): number {
+  let bytes = values.byteLength + (several?.byteLength ?? 0);
+  if (labels) for (const label of labels) bytes += 8 + 16 + label.length * 2;
+  return bytes;
+}

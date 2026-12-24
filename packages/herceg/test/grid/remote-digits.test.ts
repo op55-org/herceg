@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { category } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
-import { KIT } from "../../src/fields/compiled.ts";
+import { compileFields, KIT } from "../../src/fields/compiled.ts";
 import { numberFormatter } from "../../src/format/format.ts";
 import { numberPattern } from "../../src/format/patterns.ts";
 import type { PlacedColumn } from "../../src/grid/columns.ts";
@@ -584,6 +584,73 @@ describe("a page reading a source's digits", () => {
 });
 
 describe("a remote pivot writing a source's digits", () => {
+  it("uses proxy-wrapped alias rules over defaults for group and pivot results and digits", async () => {
+    const memory = memorySource(orders(), {
+      aggregates: [
+        {
+          name: "score",
+          kind: "number",
+          display: { format: { maximumFractionDigits: 1 } },
+          reduce: () => 0.1,
+        },
+      ],
+    });
+    let selectors = 0;
+    const fields = new Proxy(
+      compileFields([
+        {
+          get match() {
+            selectors++;
+            return "value";
+          },
+          format: FORMAT,
+        },
+      ]),
+      {},
+    );
+    const compiled = selectors;
+    const pivot = {
+      by: ["region"],
+      across: "channel",
+      aggregate: [{ aggregate: "score", as: "value" }],
+      totals: true,
+    } as const;
+    const model = createRemotePivotModel({
+      source: withDigits(memory),
+      locale: "en-US",
+      fields,
+      query: { pivot },
+    });
+    const groups = createRemoteGridModel({
+      source: withDigits(memory),
+      locale: "en-US",
+      fields,
+      columns: [{ field: "region" }, { field: "amount", aggregate: "value" }],
+      query: { group: { by: pivot.by, aggregate: pivot.aggregate } },
+      totals: pivot.aggregate,
+    });
+    models.push(model, groups, memory);
+    for (const grid of [model, groups]) grid.setViewport(800, 400);
+    await settle();
+    const exact = write(exactly(0.1));
+    expect(exact).not.toBe("0.1");
+    for (const grid of [model, groups]) {
+      expect(grid.textAt(0, 1)).toBe(exact);
+      expect(grid.totalsRow!.cellAt(1).text).toBe(exact);
+      expect(selectors).toBe(compiled);
+      // "0.1" is also the formatted double, but differs from the exact decimal.
+      for (const mapping of [{ text: "Low" }, { text: "0.1" }, { text: "" }, { color: "red" }]) {
+        const value = { format: FORMAT, mappings: [{ value: 0.1, ...mapping }] };
+        grid.update({ fields: new Proxy(compileFields({ value }), {}) });
+        expect(grid.textAt(0, 1)).toBe(mapping.text ?? exact);
+        expect(grid.totalsRow!.cellAt(1).text).toBe(mapping.text ?? exact);
+      }
+      grid.update({ fields });
+      expect(grid.textAt(0, 1)).toBe(exact);
+      expect(grid.totalsRow!.cellAt(1).text).toBe(exact);
+    }
+  });
+
   it("writes cells, row totals, column totals, and the grand total from the digits", async () => {
     // US in the shop has one order, of no amount: a missing result.
     const rows = table({
@@ -794,7 +861,10 @@ describe("checks of digits", () => {
     digits: digits as never,
   });
   const check = (digits: unknown, n?: Float64Array<ArrayBuffer>) =>
-    checkWindow(answer(digits, n), request, "rows", kinds, { key: "id" });
+    checkWindow(answer(digits, n), request, "rows", kinds, {
+      key: "id",
+      fields: { other: "number" },
+    });
 
   it("takes digits of every value, missing exactly where the value is", () => {
     const { checked } = check({ n: ["1", "2.50", null] });
@@ -831,7 +901,7 @@ describe("checks of digits", () => {
     refused({ n: [1, "2.5", null] }, /digits that are no string in "n" at row 10/);
     refused({ at: ["0", "0", "0"] }, /digits of "at", which is a time field/);
     refused({ tag: ["0", "0", "0"] }, /digits of "tag", which is a category field/);
-    refused(["1"], /digits that are not an object/);
+    refused(["1"], /digits: is not an object/);
   });
 
   it("takes digits of a groups window's keys, but not of bins", () => {

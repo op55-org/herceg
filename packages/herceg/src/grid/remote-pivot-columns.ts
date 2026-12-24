@@ -15,9 +15,9 @@ import type { FormatSpec } from "../spec/guides.ts";
 import { type GridCellRead, NO_TOTAL, type TotalsSource, totalLabel } from "./base.ts";
 import { checkLayout, type Described } from "./column-order.ts";
 import {
-  type ColumnContent,
   describeColumn,
   type FormatSettings,
+  type ResultWriter,
   valueFormatter,
 } from "./columns.ts";
 import { aggregateDigits, type DigitsWriter, digitsWriter } from "./digits.ts";
@@ -31,6 +31,7 @@ import {
   aggregateAs,
   aggregateKind,
   type GridAggregate,
+  type GridFieldKind,
   type GridPivotQuery,
   type GridPivotSort,
   type GridSchema,
@@ -56,11 +57,13 @@ interface AggregateColumns {
   readonly as: string;
   /** What names the aggregate in ids: its operation and field, or the source's name for it, and its name in the query. */
   readonly identity: readonly (string | null)[];
-  readonly kind: "number" | "time";
+  readonly kind: GridFieldKind;
+  readonly several: string;
   readonly title: string;
   readonly width: number | undefined;
+  readonly hidden: boolean | undefined;
   readonly align: "start" | "center" | "end";
-  readonly write: (value: number | string | null) => string;
+  readonly write: ResultWriter;
   /** Writes a result's exact digits, where the source gives them, as `write` writes its value. */
   readonly exact: DigitsWriter;
 }
@@ -109,7 +112,7 @@ export function pivotWriters(
     const own = presentation.rowColumns[field] ?? {};
     const at = `${surface} rowColumns${keyPath(field)}`;
     const { title, width, align, format, noTotalName } = own;
-    if (width !== undefined) checkLayout(field, { field, width });
+    if (width !== undefined) checkLayout(field, { width });
     const content = describeColumn(
       schemaFields(schema),
       {
@@ -122,7 +125,13 @@ export function pivotWriters(
       settings,
       at,
     );
-    const shown: ColumnContent = { ...content, text: UNREAD, link: undefined, reads: undefined };
+    const shown: Described["content"] = {
+      ...content,
+      pivot: { part: "down", field },
+      text: UNREAD,
+      link: undefined,
+      reads: undefined,
+    };
     return {
       id: downId(field),
       field,
@@ -133,7 +142,8 @@ export function pivotWriters(
   const aggregates = pivot.aggregate.map((aggregate): AggregateColumns => {
     const as = aggregateAs(aggregate);
     const own = presentation.aggregates[as] ?? {};
-    if (own.width !== undefined) checkLayout(as, { field: as, width: own.width });
+    checkLayout(as, own);
+    const writers = aggregateWriter(aggregate, own.format, schema, settings);
     return {
       aggregate,
       as,
@@ -142,6 +152,7 @@ export function pivotWriters(
           ? ["aggregate", aggregate.aggregate, as]
           : [aggregate.op, aggregate.field ?? null, as],
       kind: aggregateKind(aggregate, schema),
+      several: writers.write.several ?? settings.messages.several ?? SEVERAL,
       // A named aggregate is titled as a field is: by its display's label.
       title:
         own.title ??
@@ -149,8 +160,9 @@ export function pivotWriters(
           ? declaredAggregate(schema, aggregate.aggregate).display?.label || as
           : as),
       width: own.width,
+      hidden: own.hidden,
       align: own.align ?? "end",
-      ...aggregateWriter(aggregate, own.format, schema, settings),
+      ...writers,
     };
   });
   // A field's keys by its label: "region" keys, "all region keys".
@@ -194,7 +206,7 @@ function aggregateWriter(
   const plain = valueFormatter(kind, settings, format, at, as);
   if (aggregate.op === undefined)
     return {
-      write: remoteAggregateWriter(null, aggregate, schema, settings, format),
+      write: remoteAggregateWriter(null, aggregate, schema, settings, format, plain),
       exact: aggregateDigits(null, aggregate, schema, settings, format),
     };
   if (!settings.fields) return { write: plain, exact: digitsWriter(format, settings.locale) };
@@ -231,11 +243,19 @@ export function describePivot(
   const several = writers.aggregates.length > 1;
   const add = (
     id: string,
-    target: PivotTarget,
+    target: Exclude<PivotTarget, { kind: "down" }>,
     column: AggregateColumns,
     heading: { id: string; title: string },
   ) => {
-    const content: ColumnContent = {
+    const content: Described["content"] = {
+      pivot:
+        target.kind === "total"
+          ? { part: "total", aggregate: column.as }
+          : {
+              part: "cell",
+              aggregate: column.as,
+              across: Object.freeze({ value: meta!.across[target.key]!, label: heading.title }),
+            },
       kind: column.kind,
       title: several ? column.title : heading.title,
       align: column.align,
@@ -243,7 +263,7 @@ export function describePivot(
       format: column.write,
       amount: column.write,
       key: column.write,
-      several: writers.settings.messages.several ?? SEVERAL,
+      several: column.several,
       aggregate: column.as,
       headings: several ? [heading] : [],
     };
@@ -251,6 +271,7 @@ export function describePivot(
       title: several ? `${heading.title}, ${column.title}` : heading.title,
       content,
       width: column.width,
+      hidden: column.hidden,
     });
     targets.set(id, target);
   };
@@ -327,24 +348,37 @@ export function pivotCell(
   const column = writers.aggregates[aggregate]!;
   if (target.kind === "total") {
     const at = row * width + aggregate;
-    return result(column, page.rowTotals![at]!, page.rowTotalsDigits?.[at]);
+    return result(column, page.rowTotals!, at, page.rowTotalsDigits?.[at]);
   }
   const at = row * keys + target.key;
   // No record holds the combination: nothing, not a missing result.
   if (page.present[at] === 0) return ABSENT;
-  return result(column, page.cells[at * width + aggregate]!, page.digits?.[at * width + aggregate]);
+  return result(column, page.cells, at * width + aggregate, page.digits?.[at * width + aggregate]);
+}
+
+function readResult(block: PivotPage["cells"], index: number, kind: AggregateColumns["kind"]) {
+  const value = block.values[index]!;
+  return kind === "category" && !Number.isNaN(value) ? block.labels![value]! : value;
 }
 
 /** A cell of a result, its digits written where the source gives them. */
-function result(column: AggregateColumns, value: number, digits?: string | null): PivotCell {
+function result(
+  column: AggregateColumns,
+  block: PivotPage["cells"],
+  index: number,
+  digits?: string | null,
+): PivotCell {
   const { kind, write } = column;
+  if (block.several?.[index]) return { state: "several", value: null, kind, text: column.several };
+  const value = readResult(block, index, kind);
   return missingValue(kind, value)
     ? { state: "missing", value: null, kind, text: write(null), digits }
     : {
         state: "value",
         value,
         kind,
-        text: digits == null ? write(value) : column.exact(digits, value),
+        text:
+          digits == null || typeof value !== "number" ? write(value) : column.exact(digits, value),
         digits,
       };
 }
@@ -371,13 +405,17 @@ export function pivotTotalsRow(
       if (!target || target.kind === "down") return NO_TOTAL;
       const column = writers.aggregates[target.aggregate]!;
       const at = target.kind === "total" ? target.aggregate : target.key * width + target.aggregate;
-      const value = (target.kind === "total" ? meta.grandTotal : meta.columnTotals)?.[at];
-      if (value === undefined) return NO_TOTAL;
+      const block = target.kind === "total" ? meta.grandTotal : meta.columnTotals;
+      if (!block) return NO_TOTAL;
       const digits = (target.kind === "total" ? meta.grandTotalDigits : meta.columnTotalsDigits)?.[
         at
       ];
-      const { state, kind } = result(column, value);
-      return { state, value: state === "value" ? value : null, kind, digits };
+      const { kind } = column;
+      if (block.several?.[at]) return { state: "several", value: null, kind };
+      const value = readResult(block, at, kind);
+      return missingValue(kind, value)
+        ? { state: "missing", value: null, kind, digits }
+        : { state: "value", value, kind, digits };
     },
   };
 }

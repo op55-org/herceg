@@ -84,20 +84,30 @@ export function rulesOf(fields: FieldDisplays, surface: string, kit: FormatKit):
     throw new Error(
       `${surface} fields: expected displays by field name, or a list of rules; received ${shown(fields)}`,
     );
-  return Object.entries(fields as Record<string, FieldDisplay>).map(([name, settings]) => {
-    const where = `fields${keyPath(name)}`;
-    const path = `${surface} ${where}`;
-    checkDisplay(settings, path, kit, false);
-    return {
-      path,
-      where,
-      names: [name],
-      regex: undefined,
-      kinds: undefined,
-      table: undefined,
-      settings,
-    };
-  });
+  return Object.entries(fields as Record<string, FieldDisplay>).map(([name, settings]) =>
+    fieldRule(name, settings, surface, `fields${keyPath(name)}`, kit),
+  );
+}
+
+/** A display for a single named field, checked at its original location. */
+export function fieldRule(
+  name: string,
+  settings: FieldDisplay,
+  surface: string,
+  where: string,
+  kit: FormatKit,
+): Rule {
+  const path = `${surface} ${where}`;
+  checkDisplay(settings, path, kit, false);
+  return {
+    path,
+    where,
+    names: [name],
+    regex: undefined,
+    kinds: undefined,
+    table: undefined,
+    settings,
+  };
 }
 
 function compile(rule: FieldRule, surface: string, where: string, kit: FormatKit): Rule {

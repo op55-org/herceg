@@ -63,6 +63,7 @@ import {
   type ScopeOf,
 } from "./columns.ts";
 import {
+  CONTENTS,
   COPY_ROWS,
   type CopiedRows,
   EXPORT_ROWS,
@@ -772,11 +773,25 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     return lookOf(looks.tables[depth]!, group, looks.levels[depth]?.get(id));
   }
 
-  cellAt(rowIndex: number, columnIndex: number): GridCellRead {
+  cellAt(rowIndex: number, columnIndex: number): GridCellRead;
+  cellAt(rowIndex: number, columnIndex: number | string): GridCellRead {
     const { group, depth, position } = this.#entry(rowIndex);
+    // PivotGridModel also takes a generated id, even for a hidden column.
+    if (this.#pivot || typeof columnIndex === "string") {
+      const id = typeof columnIndex === "string" ? columnIndex : this.#column(columnIndex).id;
+      const content = this[CONTENTS].get(id);
+      if (!this.#pivot || !content)
+        throw new RangeError(`cellAt: no pivot column "${id}"; give an id from model.columns`);
+      return {
+        ...this.#pivot.read(id, group),
+        text: content.text(this.#pivot.rows, group),
+        look: this.#currentLooks().pivot?.lookAt(id, group),
+        link: undefined,
+      };
+    }
     const column = this.#column(columnIndex);
     const look = this.lookAt(rowIndex, columnIndex);
-    if (position >= 0 && !this.#pivot) {
+    if (position >= 0) {
       const { content } = column;
       // A column without a field has its text alone, and a sparkline's series.
       if (column.field === null)
@@ -816,7 +831,6 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
       look,
       link: undefined,
     });
-    if (this.#pivot) return { ...this.#pivot.read(column.id, group), text, look, link: undefined };
     const { state, value, kind } = groupCell(
       this.#groups!,
       this.#table,
@@ -982,6 +996,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     return Object.freeze({
       sort,
       ...(groupSort && { groupSort }),
+      ...(definition.pivot && { pivot: definition.pivot }),
       column,
       additive,
       revision: this.revision,

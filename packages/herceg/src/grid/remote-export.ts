@@ -202,6 +202,7 @@ export function readRemote(read: RemoteRead): RowsRead {
         own = true;
       }
       const { checked } = checkWindow(data, request, list.leaf ? "rows" : "groups", kinds, {
+        fields: schema.fields,
         key: list.leaf ? schema.key : null,
         infinities: schema.infinities,
       });
@@ -255,7 +256,7 @@ export function readRemote(read: RemoteRead): RowsRead {
     for (const one of aggregate) kinds[aggregateAs(one)] = aggregateKind(one, schema);
     totalsRead = send(() => source.totals!(request, controller.signal)).then((answer) => {
       const checked = checkTotals(answer, request, schema);
-      totals = totalsOf(windowFields(kinds, checked.columns, checked.digits));
+      totals = totalsOf(windowFields(kinds, checked.columns, checked.digits, checked.states));
     });
     totalsRead.catch(() => {});
   }

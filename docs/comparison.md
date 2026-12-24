@@ -1125,7 +1125,10 @@ and lengths until the new snapshot's windows place them. Its remote pivot
 sends a pivot in the same query language and reads windows of rows with
 the keys across the source kept (the first `maxKeys`, 64 by default, with
 a notice of how many were left out) and totals the source computed over
-all of them; exports read the whole pivot from one snapshot. AG Grid's
+all of them. Exports read the whole pivot from one snapshot. Named
+aggregates can return labels and distinguish several values from missing
+ones. Local and remote pivots describe the key and aggregate of each
+generated column on the model and in click events. AG Grid's
 server-side row model pivots on the server too, in Enterprise; no remote
 pivot is benchmarked here. With `sortMode: "manual"`, local, pivot, and remote
 models let the application decide a header's frozen `sortRequest` before

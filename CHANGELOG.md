@@ -102,7 +102,12 @@ as a portable JSON spec. Custom drawing code stays in the application.
   and equality, exact decimal digits, estimated lengths, refused windows,
   and refresh that preserves expanded groups and scroll position.
   [Remote pivots](docs/guide/grids.md#remote-pivots) sort at the source
-  and export from one snapshot.
+  and export from one snapshot. Named aggregates can return category
+  labels or mark several values in groups, totals and pivots. Local and
+  remote pivots describe generated columns on the model and in click events
+  and read hidden cells by column id. An aggregate can start hidden for
+  every key, including new ones. Remote grids reject unknown properties
+  in windows, totals and locate answers and suggest close spellings.
 - **Python.** [Build charts](docs/guide/python/README.md) over pandas,
   Polars, PyArrow, and NumPy. Use notebook widgets and Streamlit, write
   HTML, SVG, PNG, and PDF, or serve Flask, Django, and FastAPI pages.

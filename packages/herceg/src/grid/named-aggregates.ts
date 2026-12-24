@@ -1,65 +1,83 @@
 // How remote grids write aggregates: those of a field as local grids do
 // (columns.ts's `aggregateWriter`), and those a source computes by name
-// (`GridSchema.aggregates`) through the display the source declares.
+// (`GridSchema.aggregates`) through their names' displays over the source's.
 
-import { compile } from "../fields/compiled.ts";
-import type { CompiledFields } from "../fields/display.ts";
-import { type ColumnDisplay, columnDisplay } from "../fields/grid.ts";
+import { withDefaults } from "../fields/compiled.ts";
+import { type DisplayedField, SEVERAL } from "../fields/display.ts";
+import { FULL_TIME } from "../format/format.ts";
 import type { FormatSpec } from "../spec/guides.ts";
 import {
   aggregateWriter,
   type FormatSettings,
   type PlacedColumn,
+  type ResultWriter,
   valueFormatter,
 } from "./columns.ts";
 import {
+  aggregateAs,
   aggregateKind,
   type GridAggregate,
   type GridNamedAggregate,
   type GridSchema,
 } from "./query.ts";
 
-// Each declaration's display, compiled once.
-const compiled = new WeakMap<GridNamedAggregate, CompiledFields>();
-
 /** The source's declaration of named aggregate `name`. */
 export function declaredAggregate(schema: GridSchema, name: string): GridNamedAggregate {
   return schema.aggregates!.find((declared) => declared.name === name)!;
 }
 
-/**
- * How a named aggregate shows through its declared display (null without
- * one), in `format` where a column gives one; values are written with the
- * display's mappings, as its own values.
- */
+// Keep the display checked before a change for the value and digit writers.
+// Either a discarded presentation or an old query can be collected on its own.
+const displays = new WeakMap<
+  FormatSettings,
+  WeakMap<GridAggregate, { format: FormatSpec | undefined; shown: DisplayedField }>
+>();
+
+/** The alias's rules override or reset the declaration, setting by setting. */
 export function namedDisplay(
-  declared: GridNamedAggregate,
+  aggregate: GridAggregate & { aggregate: string },
   schema: GridSchema,
   settings: FormatSettings,
   format?: FormatSpec,
-): ColumnDisplay | null {
-  if (!declared.display) return null;
-  let fields = compiled.get(declared);
-  if (!fields) {
-    fields = compile(
-      { [declared.name]: declared.display },
-      `${settings.surface} source aggregate "${declared.name}"`,
+): DisplayedField | null {
+  let byAggregate = displays.get(settings);
+  const held = byAggregate?.get(aggregate);
+  if (held && held.format === format) return held.shown;
+  const declared = declaredAggregate(schema, aggregate.aggregate);
+  const field = aggregateAs(aggregate);
+  let fields = settings.fields;
+  if (declared.display !== undefined)
+    fields = withDefaults(
+      fields,
+      settings.surface,
+      field,
+      declared.display,
+      `source.schema.aggregates[${schema.aggregates!.indexOf(declared)}].display`,
     );
-    compiled.set(declared, fields);
-  }
-  return columnDisplay(
-    fields,
-    { field: declared.name, format },
-    declared.kind,
-    schema.source,
-    settings,
+  if (!fields) return null;
+  const shown = fields.displayOf(
+    { field, kind: declared.kind, table: schema.source },
+    {
+      locale: settings.locale,
+      timeZone: settings.timeZone,
+      format,
+      defaultFormat: FULL_TIME,
+      missing: "",
+      several: settings.messages.several,
+    },
   );
+  if (!byAggregate) {
+    byAggregate = new WeakMap();
+    displays.set(settings, byAggregate);
+  }
+  byAggregate.set(aggregate, { format, shown });
+  return shown;
 }
 
 /**
  * What writes `aggregate`'s results in `column` (on group rows, the totals
  * row, a pivot's cells): an aggregate of a field as local grids write it,
- * a named one through its declared display, else plainly.
+ * a named one through its display, else plainly.
  */
 export function remoteAggregateWriter(
   column: PlacedColumn | null,
@@ -67,15 +85,17 @@ export function remoteAggregateWriter(
   schema: GridSchema,
   settings: FormatSettings,
   format?: FormatSpec,
-): (value: number | string | null) => string {
+  plain?: ResultWriter,
+): ResultWriter {
   const kind = aggregateKind(aggregate, schema);
   if (aggregate.op !== undefined)
     return column
       ? aggregateWriter(column, aggregate.op, aggregate.field, kind, settings)
       : valueFormatter(kind, settings, format);
-  const declared = declaredAggregate(schema, aggregate.aggregate);
-  const shown = namedDisplay(declared, schema, settings, format);
-  if (!shown) return valueFormatter(kind, settings, format);
-  // Missing results take the display's missing text.
-  return (value) => shown.format(typeof value === "number" && Number.isNaN(value) ? null : value);
+  const shown = namedDisplay(aggregate, schema, settings, format);
+  const write: ResultWriter = shown
+    ? (value) => shown.text(value)
+    : (plain ?? valueFormatter(kind, settings, format));
+  write.several = shown?.several ?? settings.messages.several ?? SEVERAL;
+  return write;
 }

@@ -170,6 +170,65 @@ describe("remote pivot grids in the browser", () => {
     expect(await violations(grid.root)).toEqual([]);
   });
 
+  it("shows and copies mapped labels, several values and wide category keys, and identifies a click", async () => {
+    const key = "9007199254740993";
+    const source = memorySource(
+      table({
+        id: category([key, key, "9007199254740994"]),
+        region: category(["E", "E", "E"]),
+        colour: category(["red", "blue", "red"]),
+      }),
+      {
+        aggregates: [
+          {
+            name: "colour",
+            kind: "category",
+            display: { mappings: [{ value: "red", text: "Crimson" }], several: "Mixed" },
+            reduce: (rows) => (rows.length > 1 ? { several: true } : "red"),
+          },
+        ],
+      },
+    );
+    models.push(source);
+    const { grid, model } = mount({
+      source,
+      query: {
+        pivot: { by: ["id"], across: "region", aggregate: [{ aggregate: "colour" }], totals: true },
+      },
+      fields: { region: { mappings: [{ value: "E", text: "East" }] } },
+    });
+    await until(() => model.status.total === 2);
+    grid.render();
+    expect(body(grid)).toEqual([
+      [key, "Mixed", "Mixed"],
+      ["9007199254740994", "Crimson", "Crimson"],
+    ]);
+    expect(headers(grid)).toEqual(["id", "East", "Total"]);
+    expect(grid.root.querySelector(".hg-totals")!.textContent).toContain("Mixed");
+    expect(await violations(grid.root)).toEqual([]);
+    const copied: string[] = [];
+    const listen = (e: ClipboardEvent) => copied.push(e.clipboardData!.getData("text/plain"));
+    document.addEventListener("copy", listen);
+    try {
+      scrollerOf(grid).focus();
+      const copy = `{${COMMAND}>}c{/${COMMAND}}`;
+      await userEvent.keyboard(`{ArrowDown}${copy}{ArrowRight}${copy}{ArrowDown}${copy}`);
+      expect(copied).toEqual([key, "Mixed", "Crimson"]);
+      const clicks: unknown[] = [];
+      grid.on("cellClick", ({ pivot }) => clicks.push(pivot));
+      grid.on("rowClick", ({ pivot }) => clicks.push(pivot));
+      await userEvent.keyboard("{Enter}");
+      expect(clicks).toEqual([model.columns[1]!.pivot, model.columns[1]!.pivot]);
+      expect(clicks[0]).toEqual({
+        part: "cell",
+        aggregate: "colour",
+        across: { value: "E", label: "East" },
+      });
+    } finally {
+      document.removeEventListener("copy", listen);
+    }
+  });
+
   it("sort by a header in a new query: a month's values, then the total", async () => {
     const { grid, model } = mount({ query: { pivot: { ...NOVI, totals: true } } });
     await until(() => model.status.total !== null);

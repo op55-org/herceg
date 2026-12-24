@@ -12,14 +12,23 @@ import { groupRows } from "../data/groups.ts";
 import { rowView } from "../data/row-view.ts";
 import type { Table } from "../data/table.ts";
 import { rowTotals } from "../data/totals.ts";
+import { missingValue } from "../fields/display.ts";
 import { type GroupLevel, groupLevels, keyOf } from "./group-keys.ts";
 import { binError, keyedTable } from "./keyed-table.ts";
 import { MAX_KEYS, pivotTotals } from "./pivot-query.ts";
-import { compareKeys, type PivotNumber, type PivotRow, type PivotWindow } from "./pivot-source.ts";
+import {
+  compareKeys,
+  type PivotRow,
+  type PivotWindow,
+  type PivotWindowValue,
+} from "./pivot-source.ts";
 import { aggregateAs, type GridAggregate, type GridPivotQuery, queryFields } from "./query.ts";
-import { encodeGroupPath } from "./source.ts";
+import { encodeGroupPath, type GridSeveral } from "./source.ts";
 
 type Key = string | number | null;
+
+/** Results before JSON encoding. Only an absent combination has no result. */
+export type Reduced = Key | GridSeveral;
 
 /** What a snapshot of a pivot answers: windows of its rows, each with what every window repeats. */
 export interface PivotPlan {
@@ -40,7 +49,7 @@ export function pivotPlan(
   fields: readonly string[],
   key: string | null,
   query: GridPivotQuery,
-  reduce: (name: string, rows: Uint32Array) => number,
+  reduce: (name: string, rows: Uint32Array) => Reduced,
 ): PivotPlan {
   const { pivot } = query;
   const levels = groupLevels([...pivot.by, pivot.across], query);
@@ -48,7 +57,6 @@ export function pivotPlan(
   const order = pivot.acrossOrder ?? "ascending";
   const totals = pivotTotals(pivot);
   const aggregates = pivot.aggregate;
-  const width = aggregates.length;
 
   // The keys across, among the rows kept, and each row's.
   const kept = query.filter === undefined ? null : compileExpression(query.filter, table).at;
@@ -78,11 +86,11 @@ export function pivotPlan(
   for (let row = 0; row < table.length; row++)
     if (!(kept && kept(row) !== true)) slot[row] = slots.get(rowKeys[row]!) ?? rest;
 
-  const read = new Set([...queryFields(query), ...(key === null ? [] : [key])]);
+  const needed = new Set([...queryFields(query), ...(key === null ? [] : [key])]);
   const keyed = keyedTable(
     table,
     fields,
-    read,
+    needed,
     query.filter,
     levels,
     aggregates.map(aggregateAs),
@@ -102,17 +110,23 @@ export function pivotPlan(
   const count = groups.countAt(down - 1);
   const keys: GroupKey[] = Array.from({ length: count }, (_, g) => groups.keyOf(g, down - 1));
 
-  // Aggregates of a group, by their place in the query.
-  const vector = (of: Table, at: number, rows: () => Uint32Array, out: Float64Array, start = 0) => {
+  // A sort reads one result. A window reads a vector, sharing the members
+  // between named aggregates and encoding each result as it goes.
+  const read = (
+    of: Table,
+    at: number,
+    rows: () => Uint32Array,
+    aggregate: GridAggregate,
+  ): Reduced => {
+    if (aggregate.op === undefined) return reduce(aggregate.aggregate, rows());
+    const name = aggregateAs(aggregate);
+    const value = of.numbers(name)[at]!;
+    return of.kind(name) === "time" && missingValue("time", value) ? null : value;
+  };
+  const vector = (of: Table, at: number, rows: () => Uint32Array): PivotWindowValue[] => {
     let members: Uint32Array | null = null;
-    aggregates.forEach((aggregate, a) => {
-      if (aggregate.op !== undefined) out[start + a] = of.numbers(aggregateAs(aggregate))[at]!;
-      else {
-        members ??= rows();
-        out[start + a] = reduce(aggregate.aggregate, members);
-      }
-    });
-    return out;
+    const sharedRows = () => (members ??= rows());
+    return aggregates.map((aggregate) => encoded(read(of, at, sharedRows, aggregate)));
   };
   // Each cell's slot, from its group's key column: no key paths made.
   const slotOf = cellTable.numbers(keyed.extra);
@@ -120,27 +134,25 @@ export function pivotPlan(
     for (const child of groups.childrenOf(g, down - 1)) if (slotOf[child] === place) return child;
     return -1;
   };
-  const cell = (child: number, out: Float64Array, start = 0) =>
-    vector(cellTable, child, () => groups.members(child, down), out, start);
-  const rowTotal = (g: number, out: Float64Array, start = 0) =>
-    vector(rowTable, g, () => groups.members(g, down - 1), out, start);
-
   const ordered = orderRows(pivot.sort ?? [], {
     count,
     keys,
     alias: (as) => aggregates.findIndex((one) => aggregateAs(one) === as),
     by: (field) =>
       pivot.by.findIndex((one) => (typeof one === "string" ? one : one.field) === field),
-    cell: (g, k) => {
+    cell: (g, k, a) => {
       const place = slots.get(decodedKey(k));
       const child = place === undefined ? -1 : cellOf(g, place);
-      return child < 0 ? null : cell(child, new Float64Array(width));
+      return child < 0
+        ? undefined
+        : read(cellTable, child, () => groups.members(child, down), aggregates[a]!);
     },
-    total: (g) => rowTotal(g, new Float64Array(width)),
+    total: (g, a) => read(rowTable, g, () => groups.members(g, down - 1), aggregates[a]!),
   });
 
   // What every window repeats, computed with the first.
-  let shared: { columnTotals?: PivotNumber[][]; grandTotal?: PivotNumber[] } | null = null;
+  let shared: { columnTotals?: PivotWindowValue[][]; grandTotal?: PivotWindowValue[] } | null =
+    null;
   const sharedTotals = () => {
     if (shared) return shared;
     shared = {};
@@ -149,7 +161,7 @@ export function pivotPlan(
       const of = byKey.tableOf(keyed.extra) as unknown as Table;
       shared.columnTotals = across.map((_, j) => {
         const group = byKey.indexOf([j]);
-        return encoded(vector(of, group, () => byKey.members(group, 0), new Float64Array(width)));
+        return vector(of, group, () => byKey.members(group, 0));
       });
       byKey.dispose();
     }
@@ -157,13 +169,10 @@ export function pivotPlan(
       // Named aggregates alone need no totals of the table's.
       const all = Object.keys(ops).length > 0 ? rowTotals(view, { ops } as never) : null;
       const { indices, length } = view.read();
-      shared.grandTotal = encoded(
-        vector(
-          all?.table as unknown as Table,
-          0,
-          () => indices?.slice(0, length) ?? Uint32Array.from({ length }, (_, i) => i),
-          new Float64Array(width),
-        ),
+      shared.grandTotal = vector(
+        all?.table as unknown as Table,
+        0,
+        () => indices?.slice(0, length) ?? Uint32Array.from({ length }, (_, i) => i),
       );
       all?.dispose();
     }
@@ -174,19 +183,21 @@ export function pivotPlan(
     answer(offset, limit) {
       const end = Math.min(count, offset + limit);
       const rows: PivotRow[] = [];
-      const values = new Float64Array(width);
       for (let r = offset; r < end; r++) {
         const g = ordered[r]!;
         // Each of the row's cells once, in its place across; those of keys left out, none.
-        const cells: (PivotNumber[] | null)[] = across.map(() => null);
+        const cells: (PivotWindowValue[] | null)[] = across.map(() => null);
         for (const child of groups.childrenOf(g, down - 1)) {
           const place = slotOf[child]!;
-          if (place < across.length) cells[place] = encoded(cell(child, values));
+          if (place < across.length)
+            cells[place] = vector(cellTable, child, () => groups.members(child, down));
         }
         rows.push({
           key: encodeGroupPath(keys[g]!),
           cells,
-          ...(totals.columns && { rowTotals: encoded(rowTotal(g, values)) }),
+          ...(totals.columns && {
+            rowTotals: vector(rowTable, g, () => groups.members(g, down - 1)),
+          }),
         });
       }
       return {
@@ -233,12 +244,11 @@ function decodedKey(value: unknown): Key {
 }
 
 /** Results as JSON carries them: missing as null, infinities spelled out. */
-function encoded(values: Float64Array): PivotNumber[] {
-  return Array.from(values, (value): PivotNumber => {
-    if (Number.isNaN(value)) return null;
-    if (!Number.isFinite(value)) return { number: value > 0 ? "+infinity" : "-infinity" };
-    return value + 0;
-  });
+function encoded(value: Reduced): PivotWindowValue {
+  if (typeof value !== "number") return value;
+  if (Number.isNaN(value)) return null;
+  if (!Number.isFinite(value)) return { number: value > 0 ? "+infinity" : "-infinity" };
+  return value + 0;
 }
 
 /** The query's aggregates of fields as groups' and totals' `ops`; named ones are reduced apart. */
@@ -256,15 +266,33 @@ interface Operands {
   readonly keys: readonly GroupKey[];
   alias(as: string): number;
   by(field: string): number;
-  /** Row `g`'s cell under key `across`: its aggregates, or null where absent. */
-  cell(g: number, across: unknown): Float64Array | null;
-  total(g: number): Float64Array;
+  /** The result of aggregate a under key `across`, undefined where absent. */
+  cell(g: number, across: unknown, a: number): Reduced | undefined;
+  total(g: number, a: number): Reduced;
+}
+
+/** A sort compares values in the requested order, then several, missing and absent. */
+export function compareResults(
+  x: Reduced | undefined,
+  y: Reduced | undefined,
+  order: "ascending" | "descending" = "ascending",
+): number {
+  return tier(x) - tier(y) || (tier(x) === 0 ? compareKeys(x as Key, y as Key, order) : 0);
+}
+
+function tier(value: Reduced | undefined): number {
+  return value === undefined
+    ? 3
+    : value === null || Number.isNaN(value)
+      ? 2
+      : typeof value === "object"
+        ? 1
+        : 0;
 }
 
 /**
  * The rows in the order of `sort`: by a key down (missing last); by a
- * cell's aggregate (values, then cells observed without one, then absent
- * cells; only values reverse); by a row's total (values, then missing);
+ * cell's aggregate or a row's total (as compareResults orders them);
  * ties by the keys down, ascending, missing last.
  */
 function orderRows(
@@ -278,22 +306,10 @@ function orderRows(
       return (a, b) => compareKeys(keys[a]![k]!, keys[b]![k]!, order);
     }
     const a = alias("across" in key ? key.aggregate : key.total);
-    // Each row's operand: its state (0 a value, 1 missing, 2 absent) and value.
-    const state = new Uint8Array(count);
-    const value = new Float64Array(count);
-    for (let g = 0; g < count; g++) {
-      const values = "across" in key ? cell(g, key.across) : total(g);
-      if (!values) state[g] = 2;
-      else if (Number.isNaN(values[a]!)) state[g] = 1;
-      else value[g] = values[a]!;
-    }
-    const sign = order === "descending" ? -1 : 1;
-    return (x, y) =>
-      state[x] !== state[y]
-        ? state[x]! - state[y]!
-        : state[x] === 0 && value[x] !== value[y]
-          ? (value[x]! < value[y]! ? -1 : 1) * sign
-          : 0;
+    const values = new Array<Reduced | undefined>(count);
+    for (let g = 0; g < count; g++)
+      values[g] = "across" in key ? cell(g, key.across, a) : total(g, a);
+    return (x, y) => compareResults(values[x], values[y], order);
   });
   const order = Int32Array.from({ length: count }, (_, g) => g);
   return order.sort((a, b) => {

@@ -12,7 +12,7 @@ import { LoadingRows } from "./grid-remote.ts";
 
 /** @experimental */
 export interface RemotePivotGridOptions<S extends Schema = Schema>
-  extends Omit<GridOptions<S, RemotePivotModel<S>>, "model" | "cells"> {
+  extends Omit<GridOptions<Schema, RemotePivotModel<S>>, "model" | "cells"> {
   /** What the grid shows, made with `createRemotePivotModel`; the application owns it. */
   model: RemotePivotModel<S>;
 }
@@ -23,7 +23,7 @@ export interface RemotePivotGridOptions<S extends Schema = Schema>
  * @experimental
  */
 export type RemotePivotGrid<S extends Schema = Schema> = Omit<
-  Grid<S, RemotePivotModel<S>>,
+  Grid<Schema, RemotePivotModel<S>>,
   "update" | "on"
 > & {
   /** Changes options; one given as undefined goes back to its default. Pivot grids take no `cells`. */

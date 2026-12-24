@@ -841,7 +841,7 @@ describe("a remote grid's totals row", () => {
     const grid = model(sharing);
     await settle();
     expect(texts(grid)).toEqual(["Total", "4.5", "300"]);
-    answered[0]!.columns.ms![0] = 99;
+    (answered[0]!.columns.ms as Float64Array)[0] = 99;
     grid.update({ encode: undefined });
     expect(texts(grid)).toEqual(["Total", "4.5", "300"]);
     grid.dispose();

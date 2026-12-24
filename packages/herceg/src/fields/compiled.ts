@@ -9,7 +9,7 @@ import type { RowView } from "../data/row-view.ts";
 import type { PositionField, Schema, Table } from "../data/table.ts";
 import { formatNumber, numberFormatter, timeFormatter } from "../format/format.ts";
 import { toWall } from "../format/zone.ts";
-import type { DisplayedKind } from "../spec/fields.ts";
+import type { DisplayedKind, FieldDisplay } from "../spec/fields.ts";
 import { KINDS, shown } from "./check.ts";
 import {
   type CompiledFields,
@@ -20,7 +20,16 @@ import {
   type ReadField,
 } from "./display.ts";
 import type { LinkRows, LinkWrite } from "./links.ts";
-import { applies, type FieldDisplays, type FieldOf, lineOf, resolve, rulesOf } from "./rules.ts";
+import {
+  applies,
+  type FieldDisplays,
+  type FieldOf,
+  fieldRule,
+  lineOf,
+  type Rule,
+  resolve,
+  rulesOf,
+} from "./rules.ts";
 
 /** The formatters and zone arithmetic displays write with, where there is no chart to hand them. */
 export const KIT = { numberFormatter, timeFormatter, toWall, formatNumber };
@@ -55,9 +64,30 @@ export function compiledFields(
   return isCompiled(fields) ? fields : compile(fields, surface);
 }
 
+// A reactive proxy can wrap the compiled fields. The display function
+// still identifies its rules without depending on the receiver.
+const compiledRules = new WeakMap<CompiledFields["displayOf"], readonly Rule[]>();
+
+/** A field's own defaults under the surface's rules, with each setting's original location. */
+export function withDefaults(
+  fields: CompiledFields | undefined,
+  surface: string,
+  name: string,
+  settings: FieldDisplay,
+  where: string,
+): CompiledFields {
+  const defaults = fieldRule(name, settings, surface, where, KIT);
+  const displays = fields?.displays ?? [];
+  const rules = (fields && compiledRules.get(fields.displayOf)) ?? rulesOf(displays, surface, KIT);
+  return compile(displays, surface, [defaults, ...rules]);
+}
+
 /** `displays` compiled, their messages naming them on `surface`. */
-export function compile(displays: FieldDisplays, surface: string): CompiledFields {
-  const rules = rulesOf(displays, surface, KIT);
+export function compile(
+  displays: FieldDisplays,
+  surface: string,
+  rules = rulesOf(displays, surface, KIT),
+): CompiledFields {
   const displayOf = (
     of: FieldAsked<Schema, string, DisplayedKind>,
     settings: DisplaySettings = {},
@@ -108,7 +138,9 @@ export function compile(displays: FieldDisplays, surface: string): CompiledField
     const resolved = resolve([...inherited, ...rules], field, surface);
     return displayed(field, resolved, KIT, settings, surface, textOf);
   };
-  return new Compiled(displays, displayOf as CompiledFields["displayOf"]);
+  const fields = new Compiled(displays, displayOf as CompiledFields["displayOf"]);
+  compiledRules.set(fields.displayOf, rules);
+  return fields;
 }
 
 /**

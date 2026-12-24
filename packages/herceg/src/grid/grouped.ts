@@ -112,9 +112,12 @@ export function project(
 
 /** Values by raw kind and direction, then several and missing, with ties left to the row order. */
 function aggregateOrder(groups: RowGroups, depth: number, { field, order }: SortKey) {
-  const results = Array.from({ length: groups.countAt(depth) }, (_, group) =>
-    groups.result(group, field, depth),
-  );
+  const time = groups.table.kind(field) === "time";
+  const missing = { state: "none" } as const;
+  const results = Array.from({ length: groups.countAt(depth) }, (_, group) => {
+    const result = groups.result(group, field, depth);
+    return time && result.state === "one" && missingValue("time", result.value) ? missing : result;
+  });
   const sign = order === "descending" ? -1 : 1;
   const tier = { one: 0, several: 1, none: 2 };
   return (a: number, b: number) => {

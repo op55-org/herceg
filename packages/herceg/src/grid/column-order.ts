@@ -7,14 +7,38 @@
 import type { Column } from "./base.ts";
 import { type ColumnContent, columnId, type GridColumn, MIN_COLUMN_WIDTH } from "./columns.ts";
 
+/**
+ * What a generated column shows, shared by local and remote pivots.
+ * `aggregate` is its name in the pivot (`as`), `value` the raw key and
+ * `label` the text that heads its columns. The column id is opaque.
+ */
+export type PivotColumnDescription =
+  | { readonly part: "down"; readonly field: string }
+  | {
+      readonly part: "cell";
+      readonly across: { readonly value: string | number | null; readonly label: string };
+      readonly aggregate: string;
+    }
+  | { readonly part: "total"; readonly aggregate: string };
+
+/** A pivot grid column, shown or hidden. */
+export type PivotGridColumn = Layout & {
+  readonly id: string;
+  /** Equal to id, as required by grid column layouts. For a field down, read pivot.field. */
+  readonly field: string;
+  readonly title: string;
+  readonly pivot: PivotColumnDescription;
+};
+
 /** What a column's layout says: the model's record of it, apart from what it shows. */
 export type Layout = Pick<GridColumn, "width" | "pin" | "hidden">;
 
 /** A generated column: its full title (for menus and announcements), what it shows, and its width. */
 export interface Described {
   readonly title: string;
-  readonly content: ColumnContent;
+  readonly content: ColumnContent & { readonly pivot: PivotColumnDescription };
   readonly width: number | undefined;
+  readonly hidden?: boolean | undefined;
 }
 
 /** A pivot's columns as generated, and the layout of those that went, to give back. */
@@ -37,7 +61,7 @@ export class GeneratedColumns {
     described: ReadonlyMap<string, Described>,
     current: readonly Column[],
     given: readonly GridColumn[] | null,
-  ): { columns: Column[]; contents: Map<string, ColumnContent> } {
+  ): { columns: PivotGridColumn[]; contents: Map<string, Described["content"]> } {
     // Layouts by id: the columns', then those given (to restore).
     const layouts = new Map<string, Layout>();
     for (const column of current) layouts.set(column.id, layoutOf(column));
@@ -71,21 +95,22 @@ export class GeneratedColumns {
       if (gone.size <= 64 + 2 * ids.length) break;
       gone.delete(id);
     }
-    const contents = new Map<string, ColumnContent>();
+    const contents = new Map<string, Described["content"]>();
     const order = arrange(ids, placed, (id) => gone.get(id)?.after);
     this.order = ids;
-    const columns = order.map((id): Column => {
-      const { title, content, width } = described.get(id)!;
+    const columns = order.map((id): PivotGridColumn => {
+      const { title, content, width, hidden } = described.get(id)!;
       contents.set(id, content);
-      const layout = layouts.get(id) ?? gone.get(id)?.layout ?? {};
+      const layout = layouts.get(id) ?? gone.get(id)?.layout ?? (hidden ? { hidden } : {});
       gone.delete(id);
       return {
         field: id,
+        pivot: Object.freeze(content.pivot),
         id,
         title,
         ...(width !== undefined && { width }),
         ...layout,
-      } as Column;
+      };
     });
     return { columns, contents };
   }
@@ -104,7 +129,11 @@ export function copyColumns(from: GeneratedColumns): GeneratedColumns {
 }
 
 /** Throws unless a column's layout can be taken. */
-export function checkLayout(id: string, { width, pin }: GridColumn) {
+export function checkLayout(id: string, { width, pin, hidden }: Layout) {
+  if (hidden !== undefined && typeof hidden !== "boolean")
+    throw new TypeError(
+      `Column "${id}".hidden: expected true or false; received ${String(hidden)}`,
+    );
   if (width !== undefined && !(Number.isFinite(width) && width >= MIN_COLUMN_WIDTH))
     throw new RangeError(
       `Column "${id}" needs a width of at least ${MIN_COLUMN_WIDTH} pixels, not ${width}`,

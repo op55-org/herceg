@@ -6,12 +6,13 @@
 // duration) write the digits as given. The grid compares the doubles; only
 // the writing reads the digits.
 
+import type { FieldText } from "../fields/display.ts";
 import { type Formatter, numberFormatter } from "../format/format.ts";
 import { formOf, intlOptions, NUMBER, PREFIXES } from "../format/patterns.ts";
 import { minusSign } from "../format/units.ts";
 import type { FormatSpec } from "../spec/guides.ts";
 import type { ColumnContent, FormatSettings, PlacedColumn } from "./columns.ts";
-import { declaredAggregate, namedDisplay } from "./named-aggregates.ts";
+import { namedDisplay } from "./named-aggregates.ts";
 import { aggregateKind, type GridAggregate, type GridSchema } from "./query.ts";
 
 /** Writes a value's digits; `value` is their double, which decides what a format decides by size. */
@@ -47,27 +48,20 @@ export function digitsWriter(
 }
 
 /**
- * What writes digits as `write` writes values: through a field display's
- * mapping where it maps the value (decided on its double, as mappings
- * compare values), else exactly in `written`. `plain` writes without
- * mappings; it is `write` itself where there are none.
+ * A mapping matches the double. Its text wins even when it happens to
+ * equal the formatted double. Without mapped text, write the exact digits.
  */
 function mappedDigits(
-  write: (value: number) => string,
-  plain: (value: number) => string,
+  { mapped }: FieldText<number>,
   written: FormatSpec | undefined,
   locale: string | undefined,
 ): DigitsWriter {
   const exact = digitsWriter(written, locale);
-  if (write === plain) return exact;
-  return (digits, value) => {
-    const text = write(value);
-    return text !== plain(value) ? text : exact(digits, value);
-  };
+  return mapped ? (digits, value) => mapped(value)?.text ?? exact(digits, value) : exact;
 }
 
 /** What writes values: a column's content, or a field's display. */
-type Writes = Pick<ColumnContent, "format" | "amount" | "written">;
+type Writes = Pick<ColumnContent, "format" | "written">;
 
 const cells = new WeakMap<Writes, DigitsWriter>();
 
@@ -75,7 +69,7 @@ const cells = new WeakMap<Writes, DigitsWriter>();
 export function cellDigits(content: Writes, settings: FormatSettings): DigitsWriter {
   let write = cells.get(content);
   if (!write) {
-    write = mappedDigits(content.format, content.amount, content.written, settings.locale);
+    write = mappedDigits(content.format, content.written, settings.locale);
     cells.set(content, write);
   }
   return write;
@@ -108,15 +102,9 @@ export function aggregateDigits(
       ? cellDigits(column.content, settings)
       : digitsWriter(column.content.written, locale);
   }
-  const shown = namedDisplay(
-    declaredAggregate(schema, aggregate.aggregate),
-    schema,
-    settings,
-    format,
-  );
-  return shown
-    ? mappedDigits(shown.format, shown.amount, shown.written, locale)
-    : digitsWriter(format, locale);
+  if (aggregateKind(aggregate, schema) !== "number") return asGiven;
+  const shown = namedDisplay(aggregate, schema, settings, format);
+  return shown ? mappedDigits(shown.text, shown.written, locale) : digitsWriter(format, locale);
 }
 
 /**

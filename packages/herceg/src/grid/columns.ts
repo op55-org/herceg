@@ -26,6 +26,7 @@ import {
   kindOf,
   type UnboundCell,
 } from "./cells.ts";
+import type { PivotColumnDescription } from "./column-order.ts";
 import type { CellEncodings } from "./looks.ts";
 import type { GridMessages } from "./messages.ts";
 import type { Sparkline } from "./sparklines.ts";
@@ -266,6 +267,7 @@ export interface FormatSettings {
 
 /** What a column shows, apart from where: made by `setColumns`, kept while columns only move, resize, pin, or hide. */
 export interface ColumnContent {
+  readonly pivot?: PivotColumnDescription;
   /** Its field's kind; null for a column without a field. */
   readonly kind: "number" | "time" | "category" | null;
   readonly title: string;
@@ -656,13 +658,22 @@ export function resultCell(
     : { state: state === "several" ? state : "missing", value: null, kind };
 }
 
-/** The text of a cell `resultCell` read, written by `write`: a column's several text for several, nothing where absent. */
+/** A group's, pivot's or totals row's result, with exact digits where a source gives them. */
+export interface ResultWriter {
+  (value: number | string | null, digits?: string | null): string;
+  /** A named aggregate can have its own display, independent of its column's field. */
+  several?: string;
+}
+
+/** A result's text, empty for an absent combination. */
 export function resultText(
-  { state, value }: Pick<GridCellRead, "state" | "value">,
+  { state, value, digits }: Pick<GridCellRead, "state" | "value" | "digits">,
   content: Pick<ColumnContent, "several">,
-  write: (value: number | string | null) => string,
+  write: ResultWriter,
 ): string {
-  return state === "absent" ? "" : state === "several" ? content.several : write(value ?? null);
+  if (state === "absent") return "";
+  if (state === "several") return write.several ?? content.several;
+  return write(value ?? null, digits);
 }
 
 /**

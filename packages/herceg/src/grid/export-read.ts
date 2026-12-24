@@ -103,11 +103,7 @@ export function totalsCells(
     const read = write ? of.read(column) : NO_TOTAL;
     if (c === label) cells[c] = totalLabel(settings);
     else if (raw) rawCell(cells, plain, c, read.value, read.kind, read.digits);
-    else
-      cells[c] =
-        write && read.kind
-          ? resultText(read, column.content, (value) => write(value, read.digits))
-          : "";
+    else cells[c] = write && read.kind ? resultText(read, column.content, write) : "";
   });
   return { cells, plain };
 }

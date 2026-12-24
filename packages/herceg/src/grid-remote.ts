@@ -35,6 +35,7 @@ export {
   type SymbolCellOptions,
   symbolCell,
 } from "./grid/cells.ts";
+export type { PivotColumnDescription, PivotGridColumn } from "./grid/column-order.ts";
 export { exportGrid, GridExportError, type GridExportOptions } from "./grid/export.ts";
 export type { GridMessages } from "./grid/messages.ts";
 export { validateGridQuery } from "./grid/pivot-query.ts";
@@ -44,6 +45,7 @@ export type {
   PivotRequest,
   PivotRow,
   PivotWindow,
+  PivotWindowValue,
 } from "./grid/pivot-source.ts";
 export {
   type GridAggregate,
@@ -97,8 +99,10 @@ export {
 } from "./grid/remote-selection.ts";
 export {
   type ColumnDigits,
+  type ColumnStates,
   decodeGroupPath,
   encodeGroupPath,
+  type GridSeveral,
   type GridSource,
   GridSourceError,
   type GridSourceErrorCode,

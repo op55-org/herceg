@@ -715,7 +715,10 @@ describe("remote grids, at the edges", () => {
 
   it("keep only the fields asked for, whatever else an answer holds", async () => {
     const { source, answer } = controlled();
-    const m = model(source);
+    const m = model({
+      ...source,
+      schema: { ...source.schema, fields: { ...source.schema.fields, rowid: "number" } },
+    });
     await settle();
     await answer(0, (w) => ({
       ...w,
@@ -1148,7 +1151,76 @@ describe("remote grids, Sol's second review", () => {
     expect(m.status.error?.message).toMatch(/repeats a label/);
   });
 
-  it("ignore locate results that do not hold together", async () => {
+  it.each([false, true])(
+    "follows locate paths as loaded keys with infinities %s",
+    async (infinities) => {
+      const memory = memorySource(table({ id: [0, 1], k: [1, Infinity] }), { key: "id" });
+      models.push(memory);
+      const source: GridSource = {
+        schema: { ...memory.schema, infinities },
+        rows: memory.rows.bind(memory),
+        locate: memory.locate.bind(memory),
+        release: memory.release.bind(memory),
+      };
+      const m = model(source, { columns: [{ field: "id" }, { field: "k" }] });
+      await settle();
+      m.focusCell(1, "id");
+      m.setQuery({ group: { by: ["k"], aggregate: [] } });
+      await settle();
+      expect(m.status.error).toBeNull();
+      expect(m.focus!.rowIndex).toBe(1);
+      expect(m.row(1)).toMatchObject({ kind: "group", key: [infinities ? Infinity : null] });
+    },
+  );
+
+  it("refuses a numeric category key before moving focus to an unloaded ancestor", async () => {
+    const data = table({
+      id: Float64Array.from({ length: 200 }, (_, i) => i),
+      host: category(Array.from({ length: 200 }, (_, i) => `G${String(i).padStart(3, "0")}`)),
+    });
+    const source = memorySource(data, { key: "id" });
+    models.push(source);
+    source.locate = async ({ revision, snapshot }) => ({
+      revision,
+      snapshot,
+      address: { parent: [42], offset: 0 },
+      ancestors: [{ parent: [], offset: 90 }],
+    });
+    const m = model(source, { columns: [{ field: "id" }, { field: "host" }], blockSize: 8 });
+    await settle();
+    m.focusCell(1, "id");
+    m.setQuery({ group: { by: ["host"], aggregate: [] } });
+    await settle();
+    expect(m.status.error).toMatchObject({
+      code: "invalid-response",
+      message: expect.stringContaining('address.parent[0]: invalid key for "host"; give a label'),
+    });
+    expect(m.focus!.rowIndex).toBe(-1);
+    expect(m.row(90).kind).toBe("placeholder");
+  });
+
+  it("reports a misspelled locate property and leaves focus on the header", async () => {
+    const { source, answerAll, memory } = controlled(300);
+    const m = model(source);
+    await settle();
+    await answerAll();
+    m.focusCell(1, "id");
+    source.locate = async (request, signal) => ({
+      ...(await memory.locate(request, signal)),
+      ancestor: [],
+    });
+    m.setSort([{ field: "ms" }]);
+    await settle();
+    await answerAll();
+    await settle();
+    expect(m.status.error).toMatchObject({
+      code: "invalid-response",
+      message: 'The locate answer: unknown property "ancestor"; did you mean "ancestors"?',
+    });
+    expect(m.focus!.rowIndex).toBe(-1);
+  });
+
+  it("refuse locate results that do not hold together", async () => {
     const { source, answerAll } = controlled(300);
     const m = model(source, { query: { group: { by: ["host"], aggregate: [] } } as never });
     m.setExpanded(["api"], true);
@@ -1171,6 +1243,7 @@ describe("remote grids, Sol's second review", () => {
     await settle();
     process.off("unhandledRejection", listener);
     expect(unhandled).toEqual([]);
+    expect(m.status.error).toMatchObject({ code: "invalid-response" });
     expect(m.focus!.rowIndex).toBe(-1);
   });
 

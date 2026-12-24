@@ -15,15 +15,17 @@ import { keyComparator, type SortKey } from "../data/order.ts";
 import { type RowView, rowView } from "../data/row-view.ts";
 import type { Schema, Table } from "../data/table.ts";
 import { rowTotals } from "../data/totals.ts";
+import { missingValue } from "../fields/display.ts";
 import { type GroupLevel, groupLevels, holdsKey } from "./group-keys.ts";
 import { keyedTable } from "./keyed-table.ts";
-import { opsOf, type PivotPlan, pivotPlan } from "./memory-pivot.ts";
+import { compareResults, opsOf, type PivotPlan, pivotPlan, type Reduced } from "./memory-pivot.ts";
 import { validatePivotQuery } from "./pivot-query.ts";
-import type { PivotRequest, PivotWindow } from "./pivot-source.ts";
+import { compareKeys, type PivotRequest, type PivotWindow } from "./pivot-source.ts";
 import {
   aggregateAs,
   aggregatesOf,
   type GridAggregate,
+  type GridFieldKind,
   type GridNamedAggregate,
   type GridPivotQuery,
   type GridRecordQuery,
@@ -34,6 +36,7 @@ import {
 import {
   decodeGroupPath,
   encodeGroupPath,
+  type GridSeveral,
   type GridSource,
   GridSourceError,
   type LocateRequest,
@@ -70,8 +73,9 @@ export interface MemorySourceOptions<S extends Schema = Schema> {
 /**
  * An aggregate `memorySource` computes by name: `reduce` gives its result
  * over rows of the table (their positions, in no order; borrowed, so read
- * them, never keep or change them): a number, a time's epoch
- * milliseconds, or NaN for none. It is asked for every group, cell, and
+ * them, never keep or change them): a label, a number, a time's epoch
+ * milliseconds, null for none (NaN also for numbers and times), or
+ * `{ several: true }` for several. It is asked for every group, cell, and
  * total that holds rows, and for the totals of no rows. Give them in the
  * call, where `table` takes the table's own type.
  *
@@ -93,9 +97,14 @@ export interface MemorySourceOptions<S extends Schema = Schema> {
  * ```
  * @experimental
  */
-export type MemoryAggregate<S extends Schema = Schema> = GridNamedAggregate & {
-  reduce(rows: Uint32Array, table: Table<S>): number;
-};
+export type MemoryAggregate<S extends Schema = Schema> = {
+  [K in GridFieldKind]: Extract<GridNamedAggregate, { kind: K }> & {
+    reduce(
+      rows: Uint32Array,
+      table: Table<S>,
+    ): (K extends "category" ? string : number) | null | GridSeveral;
+  };
+}[GridFieldKind];
 
 /**
  * Requests a source answered, refused, and saw aborted.
@@ -139,7 +148,7 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
   readonly #latency: (
     request: RowsRequest | LocateRequest | TotalsRequest | PivotRequest,
   ) => number;
-  readonly #reducers = new Map<string, MemoryAggregate<S>["reduce"]>();
+  readonly #reducers = new Map<string, Pick<MemoryAggregate<S>, "kind" | "reduce">>();
   readonly #keep: number;
   readonly #maxLimit: number;
   readonly #snapshots = new Map<string, Snapshot | PivotSnapshot>();
@@ -156,7 +165,8 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
       if (kind !== "geometry") fields[field] = kind;
     }
     if (key !== null && !(key in fields)) throw new Error(`Unknown key field "${key}"`);
-    const aggregates = (options.aggregates ?? []).map(({ reduce, ...declared }, i) => {
+    const aggregates = (options.aggregates ?? []).map((one, i) => {
+      const { reduce, ...declared } = one;
       const at = `memorySource aggregates[${i}]`;
       for (const key of Object.keys(declared))
         if (key !== "name" && key !== "kind" && key !== "display")
@@ -169,15 +179,15 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
         );
       if (this.#reducers.has(declared.name))
         throw new Error(`${at}.name: "${declared.name}" is named twice; name each aggregate once`);
-      if (declared.kind !== "number" && declared.kind !== "time")
+      if (declared.kind !== "number" && declared.kind !== "time" && declared.kind !== "category")
         throw new TypeError(
-          `${at}.kind: expected "number" or "time"; received ${String((declared as { kind: unknown }).kind)}`,
+          `${at}.kind: expected "number", "time", or "category"; received ${String((declared as { kind: unknown }).kind)}`,
         );
       if (typeof reduce !== "function")
         throw new TypeError(
           `${at}.reduce: expected a function of (rows, table); received ${typeof reduce}`,
         );
-      this.#reducers.set(declared.name, reduce);
+      this.#reducers.set(declared.name, { kind: declared.kind, reduce });
       return Object.freeze(declared) as GridNamedAggregate;
     });
     this.schema = Object.freeze({
@@ -262,19 +272,17 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
       const table = totals?.table as unknown as Table;
       const { indices, length } = snapshot.view.read();
       const rows = indices?.slice(0, length) ?? Uint32Array.from({ length }, (_, i) => i);
+      const columns: Record<string, WindowColumn> = Object.create(null);
+      for (const aggregate of aggregates) {
+        if (aggregate.op === undefined) continue;
+        const as = aggregateAs(aggregate);
+        columns[as] = Float64Array.of(table.numbers(as)[0]!);
+      }
       return {
         revision: request.revision,
         snapshot: snapshot.id,
-        columns: Object.fromEntries(
-          aggregates.map((aggregate) => {
-            const as = aggregateAs(aggregate);
-            const value =
-              aggregate.op === undefined
-                ? this.#reduce(aggregate.aggregate, rows)
-                : table.numbers(as)[0]!;
-            return [as, Float64Array.of(value)];
-          }),
-        ),
+        columns,
+        ...this.#named(columns, aggregates, 1, () => rows),
       };
     } finally {
       totals?.dispose();
@@ -395,12 +403,13 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
     const as = [...levels.slice(0, depth + 1).map(({ field }) => field), ...aggregates];
     const last = names.length - 1;
     const columns = gather(level, fields, shown, as);
-    for (const aggregate of snapshot.checked.group!.aggregate)
-      if (aggregate.op === undefined)
-        columns[aggregateAs(aggregate)] = this.#named(snapshot, aggregate.aggregate, depth, shown);
+    const named = this.#named(columns, snapshot.checked.group!.aggregate, shown.length, (i) =>
+      groups.members(shown[i]!, depth),
+    );
     return {
       kind: "groups",
       ...base,
+      ...named,
       length: shown.length,
       total: siblings.length,
       columns,
@@ -420,21 +429,56 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
   }
 
   /** Named aggregate `name` over rows of the table, as its `reduce` computes it. */
-  #reduce(name: string, rows: Uint32Array): number {
-    const value = this.#reducers.get(name)!(rows, this.table);
-    if (typeof value !== "number")
-      throw new TypeError(
-        `memorySource aggregate "${name}": reduce gave ${typeof value}; give a number, or NaN for none`,
-      );
-    return value;
+  #reduce(name: string, rows: Uint32Array): Reduced {
+    const { kind, reduce } = this.#reducers.get(name)!;
+    const value = reduce(rows, this.table);
+    if (value === null || (kind === "category" && typeof value === "string")) return value;
+    if (kind !== "category" && typeof value === "number")
+      return missingValue(kind, value) ? null : value;
+    if (
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      value.several === true &&
+      Object.entries(value).every(([name, entry]) => name === "several" || entry === undefined)
+    )
+      return { several: true };
+    throw new TypeError(
+      `memorySource aggregate "${name}": reduce gave ${JSON.stringify(value)}; give ${kind === "category" ? "a label" : kind === "time" ? "epoch milliseconds" : "a number"}, null or { several: true }`,
+    );
   }
 
-  /** Named aggregate `name` of groups `groups` of level `depth` of a snapshot. */
-  #named(snapshot: Snapshot, name: string, depth: number, groups: ArrayLike<number>): Float64Array {
-    const of = snapshot.groups!;
-    return Float64Array.from({ length: groups.length }, (_, i) =>
-      this.#reduce(name, of.members(groups[i]!, depth)),
-    );
+  /** Add named result columns and, only where needed, their several markers. */
+  #named(
+    columns: Record<string, WindowColumn>,
+    aggregates: readonly GridAggregate[],
+    length: number,
+    rows: (i: number) => Uint32Array,
+  ) {
+    const states: Record<string, (GridSeveral | null)[]> = Object.create(null);
+    for (const one of aggregates) {
+      if (one.op !== undefined) continue;
+      const as = aggregateAs(one);
+      const category = this.#reducers.get(one.aggregate)!.kind === "category";
+      const values = category ? new Int32Array(length) : new Float64Array(length);
+      const labels = new Map<string, number>();
+      for (let i = 0; i < length; i++) {
+        const value = this.#reduce(one.aggregate, rows(i));
+        if (typeof value === "string") {
+          if (!labels.has(value)) labels.set(value, labels.size);
+          values[i] = labels.get(value)!;
+        } else if (typeof value === "number") values[i] = value;
+        else {
+          values[i] = category ? -1 : Number.NaN;
+          if (value !== null) {
+            states[as] ??= new Array(length).fill(null);
+            states[as][i] = value;
+          }
+        }
+      }
+      columns[as] =
+        values instanceof Float64Array ? values : { codes: values, dictionary: [...labels.keys()] };
+    }
+    return Object.keys(states).length ? { states } : {};
   }
 
   /** A new snapshot of a pivot query (see `memory-pivot.ts`). */
@@ -553,14 +597,19 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
       const k = levels.findIndex(({ field }) => field === key.field);
       if (k >= 0) return k <= depth ? [keyComparator(table, { ...key, field: names[k]! })] : [];
       const aggregate = group.aggregate.find((one) => aggregateAs(one) === key.field)!;
-      if (aggregate.op !== undefined) return [keyComparator(table, key)];
+      if (aggregate.op !== undefined) {
+        if (table.kind(key.field) !== "time") return [keyComparator(table, key)];
+        // The time result can be missing even when its raw value is a number.
+        const values = table.numbers(key.field);
+        const time = (index: number) =>
+          missingValue("time", values[index]!) ? null : values[index]!;
+        return [(a: number, b: number) => compareKeys(time(a), time(b), key.order)];
+      }
       // A named aggregate's values, by group of the level.
-      const values = this.#named(snapshot, aggregate.aggregate, depth, list);
-      const byGroup = new Float64Array(groups.countAt(depth));
-      list.forEach((group, i) => {
-        byGroup[group] = values[i]!;
-      });
-      return [numberComparator(byGroup, key.order)];
+      const byGroup = new Array<Reduced>(groups.countAt(depth));
+      for (const index of list)
+        byGroup[index] = this.#reduce(aggregate.aggregate, groups.members(index, depth));
+      return [(a: number, b: number) => compareResults(byGroup[a], byGroup[b], key.order)];
     });
     compares.push(keyComparator(table, { field: names[depth]! }));
     list.sort((a, b) => {
@@ -606,21 +655,6 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
   #expire() {
     for (const snapshot of [...this.#snapshots.values()]) this.#forget(snapshot);
   }
-}
-
-/** Compares groups by their values of a named aggregate (NaN missing, last either way). */
-function numberComparator(
-  values: Float64Array,
-  order: "ascending" | "descending" | undefined,
-): (a: number, b: number) => number {
-  const sign = order === "descending" ? -1 : 1;
-  return (a, b) => {
-    const x = values[a]!;
-    const y = values[b]!;
-    if (Number.isNaN(x) || Number.isNaN(y))
-      return Number.isNaN(x) === Number.isNaN(y) ? 0 : Number.isNaN(x) ? 1 : -1;
-    return x === y ? 0 : (x < y ? -1 : 1) * sign;
-  };
 }
 
 /**

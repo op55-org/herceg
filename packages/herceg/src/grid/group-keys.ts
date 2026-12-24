@@ -88,6 +88,17 @@ export function holdsKey(level: GroupLevel, key: Key): boolean {
   return typeof key === "number" && keyOf(level, key) === key;
 }
 
+/** Whether `key` can key a group of `level`: missing, a value of its field's kind, a bucket's or bin's start. */
+export function fits(
+  level: GroupLevel,
+  kinds: Readonly<Record<string, string>>,
+  key: Key,
+): boolean {
+  if (key === null) return true;
+  if (level.kind !== "values") return holdsKey(level, key);
+  return typeof key === (kinds[level.field] === "category" ? "string" : "number");
+}
+
 /**
  * The condition the records of the group keyed `key` meet: equal values
  * (missing ones as `missing`, infinities past the largest finite number);

@@ -20,7 +20,7 @@ import {
 import { compileExpression, type Expression, type Fields } from "../data/expression.ts";
 import type { SortKey } from "../data/order.ts";
 import type { NumberField, NumericField, PositionField, Schema, TimeField } from "../data/table.ts";
-import type { NumberFieldDisplay, TimeFieldDisplay } from "../spec/fields.ts";
+import type { CategoryFieldDisplay, NumberFieldDisplay, TimeFieldDisplay } from "../spec/fields.ts";
 import type { Weekday } from "../spec/spec.ts";
 
 /**
@@ -69,13 +69,14 @@ export interface GridSchema<S extends Schema = Schema> {
  * An aggregate a source computes by name, over whatever rows a query asks
  * of it (a group's, a pivot's cell, row, or column, every row's): a
  * distinct count, a ratio, a weighted mean, as the source defines it. Its
- * results are numbers or times (epoch milliseconds), missing where it has
- * none; `display` writes them, as a field's display writes its values.
+ * results are labels, numbers or times (epoch milliseconds), missing or
+ * several where it has no single value; `display` writes them, as a field's display writes its values.
  * @experimental
  */
 export type GridNamedAggregate =
   | { readonly name: string; readonly kind: "number"; readonly display?: NumberFieldDisplay }
-  | { readonly name: string; readonly kind: "time"; readonly display?: TimeFieldDisplay };
+  | { readonly name: string; readonly kind: "time"; readonly display?: TimeFieldDisplay }
+  | { readonly name: string; readonly kind: "category"; readonly display?: CategoryFieldDisplay };
 
 /**
  * An aggregate of each group's rows, named `as`: `count` counts rows (with a
@@ -390,6 +391,12 @@ export function baseOf(
   q: Record<string, unknown>,
   schema: GridSchema,
 ): GridCalendar & { version: 1; source: string; filter?: Expression } {
+  schema.aggregates?.forEach(({ kind }, i) => {
+    if (!["number", "time", "category"].includes(kind))
+      throw new TypeError(
+        `source.schema.aggregates[${i}].kind: expected "number", "time", or "category"; received ${show(kind)}`,
+      );
+  });
   if (q.version !== 1) throw new TypeError(`Grid queries are version 1, not ${show(q.version)}`);
   if (q.source !== schema.source)
     throw new Error(`The query is of "${show(q.source)}", not the source "${schema.source}"`);
@@ -572,7 +579,10 @@ export function aggregateAs(aggregate: GridAggregate): string {
 }
 
 /** The kind of an aggregate's results: a named one's as its source declares it; times for means, minimums, and maximums of times. */
-export function aggregateKind(aggregate: GridAggregate, schema: GridSchema): "number" | "time" {
+export function aggregateKind(
+  aggregate: GridAggregate,
+  schema: Pick<GridSchema, "fields" | "aggregates">,
+): GridFieldKind {
   if (aggregate.aggregate !== undefined)
     return schema.aggregates?.find(({ name }) => name === aggregate.aggregate)?.kind ?? "number";
   const { op, field } = aggregate;

@@ -41,7 +41,12 @@ import {
   type GridTotalsLabel,
   totalLabel,
 } from "./base.ts";
-import { checkLayout, type Described, GeneratedColumns } from "./column-order.ts";
+import {
+  checkLayout,
+  type Described,
+  GeneratedColumns,
+  type PivotGridColumn,
+} from "./column-order.ts";
 import {
   type ColumnContent,
   describeColumn,
@@ -76,6 +81,8 @@ import { GridModel, type GridPivot, type PivotLooks } from "./model.ts";
 export interface PivotColumnOptions<K = "number" | "time"> {
   title?: string;
   width?: number;
+  /** Start every column of this aggregate hidden, including totals and keys that arrive later. */
+  hidden?: boolean;
   align?: "start" | "center" | "end";
   format?: FormatOf<K>;
 }
@@ -85,7 +92,8 @@ export interface PivotColumnOptions<K = "number" | "time"> {
  * accessible name of its totals cell where that cell shows no label
  * (`noTotalName`, see `GridColumn`), as with `totalsLabel: { column: null }`.
  */
-export interface PivotRowColumnOptions<K = "number" | "time"> extends PivotColumnOptions<K> {
+export interface PivotRowColumnOptions<K = "number" | "time">
+  extends Omit<PivotColumnOptions<K>, "hidden"> {
   noTotalName?: string;
 }
 
@@ -185,11 +193,16 @@ export type PivotGridModel<S extends Schema = Schema> = Omit<
   | "expandAll"
   | "collapseAll"
   | "rowAt"
+  | "columns"
+  | "cellAt"
   | "identityAt"
   | "rowIndexOf"
   | "totals"
   | "update"
 > & {
+  readonly columns: readonly PivotGridColumn[];
+  /** A shown column by index, or any column (including hidden ones) by id. */
+  cellAt(rowIndex: number, column: number | string): GridCellRead;
   /** The view the pivot pivots. */
   readonly data: RowView<S>;
   readonly selectionStore: SelectionStore<S>;
@@ -263,7 +276,7 @@ interface Written {
   /** Each aggregate's values' writer and several text, by name. */
   readonly aggregates: ReadonlyMap<string, Writer>;
   /** What each generated column shows, by id: kept while it is generated, so its cells need no writing again. */
-  contents: Map<string, ColumnContent>;
+  contents: Map<string, Described["content"]>;
 }
 
 /** What writes an aggregate's values, and its text of several values. */
@@ -302,10 +315,9 @@ class PivotLayout implements GridPivot {
     if (field.startsWith('["pivot"'))
       throw new Error(`A pivot grid's rows field cannot be named like its columns ("${field}")`);
     const { width } = options.rowColumn;
-    checkLayout(field, { field, ...(width !== undefined && { width }) });
+    if (width !== undefined) checkLayout(field, { width });
     for (const [name, aggregate] of Object.entries(options.aggregates))
-      if (aggregate?.width !== undefined)
-        checkLayout(name, { field: name, width: aggregate.width });
+      if (aggregate) checkLayout(name, aggregate);
     // Rows sort by generated columns through `compare`, never their values.
     this.fields = {
       fields: () => [field, ...pivot.read().columns.map(({ id }) => id)],
@@ -587,6 +599,7 @@ class PivotLayout implements GridPivot {
         title: several ? `${value}, ${aggregate}` : value,
         content,
         width: own.width,
+        hidden: own.hidden,
       });
     }
     this.#written = written;
@@ -611,6 +624,7 @@ class PivotLayout implements GridPivot {
       width,
       content: {
         ...content,
+        pivot: { part: "down", field },
         // A row whose key is missing is a row of its own.
         text: (table, row) =>
           (table as Table).value(field, row) === null
@@ -663,12 +677,20 @@ class PivotLayout implements GridPivot {
     options: PivotColumnOptions,
     { write, several }: Writer,
     { title, heading }: { title: string; heading: string | undefined },
-  ): ColumnContent {
+  ): Described["content"] {
     const pivot = this.#pivot;
     const { name } = column.aggregate;
     const kind = (pivot.table as unknown as Table).kind(name) as "number" | "time" | "category";
     const value = column.kind === "value" ? column.value : undefined;
-    const content: ColumnContent = {
+    const content: Described["content"] = {
+      pivot:
+        column.kind === "total"
+          ? { part: "total", aggregate: name }
+          : {
+              part: "cell",
+              aggregate: name,
+              across: Object.freeze({ value: column.value, label: heading ?? title }),
+            },
       kind,
       title,
       align: options.align ?? "end",

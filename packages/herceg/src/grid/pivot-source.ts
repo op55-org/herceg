@@ -4,13 +4,23 @@
 // snapshot (the keys across, how many rows there are, the totals), so any
 // window can be read first and on its own. Plain JSON, which a server
 // behind HTTP can write as it is; the grid checks each answer
-// (`checkPivotWindow`) and keeps it packed in typed arrays.
+// (`checkPivotWindow`) and packs its results in reading order.
 
 import type { GroupKey } from "../data/groups.ts";
-import { type GroupLevel, groupLevels, holdsKey } from "./group-keys.ts";
+import { missingValue } from "../fields/display.ts";
+import { fits, groupLevels } from "./group-keys.ts";
 import { MAX_KEYS, pivotTotals } from "./pivot-query.ts";
 import { aggregateAs, aggregateKind, type GridPivotQuery, type GridSchema } from "./query.ts";
-import { decodeGroupPath, digitsProblem, GridSourceError, type GroupPath } from "./source.ts";
+import {
+  answerKeys,
+  checkPathKeys,
+  digitsProblem,
+  type GridSeveral,
+  GridSourceError,
+  type GroupPath,
+  invalid,
+  readPath,
+} from "./source.ts";
 
 /**
  * A request for `limit` rows of a pivot from `offset`, from the snapshot
@@ -35,10 +45,30 @@ export interface PivotRequest {
  */
 export type PivotNumber = number | null | { readonly number: "+infinity" | "-infinity" };
 
+/** A result in a pivot answer, including named results of any kind. @experimental */
+export type PivotWindowValue = PivotNumber | string | GridSeveral;
+
+// One slot per result, including category codes. Separate dictionaries for
+// the repeated totals keep their codes independent of the page's rows.
+interface Results {
+  values: Float64Array;
+  labels?: string[];
+  several?: Uint8Array;
+}
+
+function allocate(size: number): Results {
+  return { values: new Float64Array(size) };
+}
+
+function keyDigits(key: string) {
+  if (key === "keyDigits" || key === "digits" || key === "acrossDigits")
+    return "pivot keys carry no digits; send keys that can share a double as category labels";
+}
+
 /**
  * Exact digits of a vector's results, aggregate by aggregate, as windows'
  * columns carry them (`ColumnDigits`): a plain decimal whose nearest double
- * is the result, null where it is missing or the aggregate has none.
+ * is the result, null where it is missing or several or the aggregate has no digits.
  * @experimental
  */
 export type PivotDigits = readonly (string | null)[];
@@ -55,8 +85,8 @@ export type PivotDigits = readonly (string | null)[];
  */
 export interface PivotRow {
   readonly key: GroupPath;
-  readonly cells: readonly (readonly PivotNumber[] | null)[];
-  readonly rowTotals?: readonly PivotNumber[];
+  readonly cells: readonly (readonly PivotWindowValue[] | null)[];
+  readonly rowTotals?: readonly PivotWindowValue[];
   readonly cellDigits?: readonly (PivotDigits | null)[] | undefined;
   readonly rowTotalsDigits?: PivotDigits | undefined;
 }
@@ -81,8 +111,8 @@ export interface PivotWindow {
   readonly acrossCount?: number | undefined;
   readonly truncated: boolean;
   readonly rows: readonly PivotRow[];
-  readonly columnTotals?: readonly (readonly PivotNumber[])[] | undefined;
-  readonly grandTotal?: readonly PivotNumber[] | undefined;
+  readonly columnTotals?: readonly (readonly PivotWindowValue[])[] | undefined;
+  readonly grandTotal?: readonly PivotWindowValue[] | undefined;
   readonly columnTotalsDigits?: readonly (PivotDigits | null)[] | undefined;
   readonly grandTotalDigits?: PivotDigits | undefined;
 }
@@ -94,8 +124,8 @@ export interface PivotMeta {
   readonly acrossCount: number | null;
   readonly truncated: boolean;
   /** Each kept key's totals, aggregate by aggregate (NaN missing); null without `totals.row`. */
-  readonly columnTotals: Float64Array | null;
-  readonly grandTotal: Float64Array | null;
+  readonly columnTotals: Results | null;
+  readonly grandTotal: Results | null;
   /** Exact digits beside the totals, packed as they are; null where the answer has none. */
   readonly columnTotalsDigits: readonly (string | null)[] | null;
   readonly grandTotalDigits: readonly (string | null)[] | null;
@@ -107,14 +137,32 @@ export interface PivotPage {
   readonly length: number;
   readonly keys: readonly GroupKey[];
   /** Row by row, key across by key, aggregate by aggregate; NaN where missing or absent. */
-  readonly cells: Float64Array;
+  readonly cells: Results;
   /** Row by row, key by key: 1 where some row holds the combination. */
   readonly present: Uint8Array;
-  readonly rowTotals: Float64Array | null;
+  readonly rowTotals: Results | null;
   /** Exact digits beside the cells and row totals, packed as they are; null where the answer has none. */
   readonly digits: readonly (string | null)[] | null;
   readonly rowTotalsDigits: readonly (string | null)[] | null;
 }
+
+const WINDOW_KEYS = [
+  "kind",
+  "revision",
+  "snapshot",
+  "offset",
+  "length",
+  "total",
+  "across",
+  "acrossCount",
+  "truncated",
+  "rows",
+  "columnTotals",
+  "grandTotal",
+  "columnTotalsDigits",
+  "grandTotalDigits",
+];
+const ROW_KEYS = ["key", "cells", "rowTotals", "cellDigits", "rowTotalsDigits"];
 
 /**
  * Checks an answer against its request and the query's keys, and gives
@@ -140,10 +188,12 @@ export function checkPivotWindow(
   const fail = (problem: string): never => {
     throw new GridSourceError("invalid-response", `The pivot's answer ${problem}`);
   };
-  if (typeof answer !== "object" || answer === null) fail("is not an object");
+  if (!answer || typeof answer !== "object" || Array.isArray(answer)) fail("is not an object");
+  if (answer.kind !== "pivot") fail(`is of ${String(answer.kind)}, not a pivot`);
+  answerKeys(answer, WINDOW_KEYS, "The pivot window", undefined, keyDigits);
+  checkPathKeys(answer.across, "The pivot window.across");
   const { query } = request;
   const { pivot } = query;
-  if (answer.kind !== "pivot") fail(`is of ${String(answer.kind)}, not a pivot`);
   if (answer.revision !== request.revision) fail("answers another query");
   if (typeof answer.snapshot !== "string") fail("names no snapshot");
   if (request.snapshot !== null && answer.snapshot !== request.snapshot)
@@ -157,15 +207,15 @@ export function checkPivotWindow(
     fail(`lists ${Array.isArray(answer.rows) ? answer.rows.length : "no"} rows for ${length}`);
   const levels = groupLevels([...pivot.by, pivot.across], query);
   const acrossLevel = levels.pop()!;
-  const counts = pivot.aggregate.map(({ op }) => op === "count");
-  const width = counts.length;
+  const kindsOf = pivot.aggregate.map((one) => aggregateKind(one, schema));
+  const width = kindsOf.length;
   const totals = pivotTotals(pivot);
   const order = pivot.acrossOrder ?? "ascending";
   const maxKeys = pivot.maxKeys ?? MAX_KEYS;
   // Keys across: as their level keys them, in order, none twice.
   let across: GroupKey = [];
   try {
-    across = finite(decodeGroupPath(answer.across), infinities);
+    across = readPath(answer.across, infinities);
   } catch {
     fail("has keys across that are not keys");
   }
@@ -197,53 +247,131 @@ export function checkPivotWindow(
   // Every row comes of a record, which has a key across, and every record of a row.
   if ((total === 0) !== (keys === 0))
     fail(total === 0 ? "has keys across but no rows" : `has ${total} rows but no keys across`);
-  const number = (value: PivotNumber, count: boolean, at: string): number => {
-    if (value === null) {
-      if (count) fail(`has a count missing in ${at}`);
-      return Number.NaN;
+  const dictionaries = new Map<Results, Map<string, number>>();
+  const labelCode = (into: Results, label: string) => {
+    let codes = dictionaries.get(into);
+    if (!codes) {
+      codes = new Map();
+      dictionaries.set(into, codes);
+      into.labels = [];
     }
-    if (typeof value === "number" && Number.isFinite(value)) {
+    let code = codes.get(label);
+    if (code === undefined) {
+      code = codes.size;
+      codes.set(label, code);
+      into.labels!.push(label);
+    }
+    return code;
+  };
+  const place = (row: number, key: number) =>
+    row < 0
+      ? key < 0
+        ? "the grand totals"
+        : `the totals of key ${key}`
+      : key < 0
+        ? `the totals of row ${row}`
+        : `row ${row}.cells[${key}]`;
+  const location = (a: number, row: number, key: number) =>
+    `The pivot's result "${aggregateAs(pivot.aggregate[a]!)}" in ${place(row, key)}`;
+  const result = (
+    value: PivotWindowValue,
+    into: Results,
+    index: number,
+    a: number,
+    row: number,
+    key: number,
+  ): number => {
+    const { op } = pivot.aggregate[a]!;
+    const count = op === "count";
+    const kind = kindsOf[a]!;
+    if (value === null && !count) return Number.NaN;
+    if (typeof value === "number" && Number.isFinite(value) && kind !== "category") {
       if (count && !(Number.isSafeInteger(value) && value >= 0))
-        fail(`has a count of ${value} in ${at}`);
+        invalid(location(a, row, key), `a count of ${value}; give a nonnegative safe integer`);
+      if (kind === "time" && missingValue(kind, value)) return Number.NaN;
       return value === 0 ? 0 : value;
     }
-    const tag = (value as { number?: unknown } | null)?.number;
-    if (!count && (tag === "+infinity" || tag === "-infinity") && Object.keys(value).length === 1)
-      return !infinities
-        ? Number.NaN
-        : tag === "+infinity"
-          ? Number.POSITIVE_INFINITY
-          : Number.NEGATIVE_INFINITY;
-    return fail(`has ${show(value)} for a result in ${at}`);
+    if (typeof value === "string" && kind === "category") return labelCode(into, value);
+    if (value !== null && typeof value === "object") {
+      if (Array.isArray(value)) invalid(location(a, row, key), "is not an object");
+      const several = "several" in value && value.several !== undefined;
+      const tag = "number" in value ? value.number : undefined;
+      // A valid marker has one key. Keep the diagnostic path off this loop.
+      for (const name in value) {
+        if (name === (several ? "several" : "number")) continue;
+        answerKeys(
+          value,
+          several ? ["several"] : tag !== undefined ? ["number"] : ["number", "several"],
+          location(a, row, key),
+        );
+        break;
+      }
+      if (several) {
+        if (op !== undefined)
+          invalid(
+            location(a, row, key),
+            `only a named aggregate may be several; give a ${op} result`,
+          );
+        if (value.several !== true)
+          invalid(
+            location(a, row, key),
+            `invalid marker ${show(value)}; give { several: true }, a value of the declared kind, or null for missing`,
+          );
+        into.several ??= new Uint8Array(into.values.length);
+        into.several[index] = 1;
+        return Number.NaN;
+      }
+      if (kind !== "category" && !count && (tag === "+infinity" || tag === "-infinity"))
+        return !infinities || kind === "time"
+          ? Number.NaN
+          : tag === "+infinity"
+            ? Number.POSITIVE_INFINITY
+            : Number.NEGATIVE_INFINITY;
+    }
+    const expected = count
+      ? "a nonnegative safe integer"
+      : kind === "category"
+        ? "a label, null, or { several: true }"
+        : `${kind === "time" ? "epoch milliseconds" : "a number"}, null, { number: "+infinity" } or { number: "-infinity" }${op === undefined ? ", or { several: true }" : ""}`;
+    return invalid(location(a, row, key), `received ${show(value)}; give ${expected}`);
   };
-  const vector = (values: unknown, into: Float64Array, start: number, at: string) => {
+  const vector = (values: unknown, into: Results, start: number, row: number, key: number) => {
     if (!Array.isArray(values) || values.length !== width)
       fail(
-        `has ${Array.isArray(values) ? values.length : "no"} results in ${at} for ${width} aggregates`,
+        `has ${Array.isArray(values) ? values.length : "no"} results in ${place(row, key)} for ${width} aggregates`,
       );
     for (let a = 0; a < width; a++)
-      into[start + a] = number((values as PivotNumber[])[a]!, counts[a]!, at);
+      into.values[start + a] = result(
+        (values as PivotWindowValue[])[a]!,
+        into,
+        start + a,
+        a,
+        row,
+        key,
+      );
   };
   const present = new Uint8Array(length * keys);
-  const cells = new Float64Array(length * keys * width).fill(Number.NaN);
-  const rowTotals = totals.columns ? new Float64Array(length * width) : null;
+  const cells = allocate(length * keys * width);
+  cells.values.fill(Number.NaN);
+  const rowTotals = totals.columns ? allocate(length * width) : null;
   const rowKeys: GroupKey[] = [];
   const ids = new Set<string>();
   for (let r = 0; r < length; r++) {
     const row = answer.rows[r]!;
-    const at = `row ${request.offset + r}`;
-    if (typeof row !== "object" || row === null) fail(`has ${at} that is not an object`);
+    const index = request.offset + r;
+    answerKeys(row, ROW_KEYS, () => `The pivot's row ${index}`, undefined, keyDigits);
+    checkPathKeys(row.key, () => `The pivot's row ${index}.key`);
     let key: GroupKey = [];
     try {
-      key = finite(decodeGroupPath(row.key), infinities);
+      key = readPath(row.key, infinities);
     } catch {
-      fail(`has ${at} keyed by no key`);
+      fail(`has row ${index} keyed by no key`);
     }
     if (key.length !== levels.length)
-      fail(`has ${at} keyed by ${key.length} values for ${levels.length}`);
+      fail(`has row ${index} keyed by ${key.length} values for ${levels.length}`);
     key.forEach((value, k) => {
       if (!fits(levels[k]!, kinds, value))
-        fail(`has ${at} keyed ${show(value)}, which keys none of "${levels[k]!.field}"`);
+        fail(`has row ${index} keyed ${show(value)}, which keys none of "${levels[k]!.field}"`);
     });
     const id = JSON.stringify(key, (_, value) =>
       typeof value === "number" && !Number.isFinite(value) ? String(value) : value,
@@ -254,7 +382,7 @@ export function checkPivotWindow(
     rowKeys.push(key);
     if (!Array.isArray(row.cells) || row.cells.length !== keys)
       fail(
-        `has ${Array.isArray(row.cells) ? row.cells.length : "no"} cells in ${at} for ${keys} keys across`,
+        `has ${Array.isArray(row.cells) ? row.cells.length : "no"} cells in row ${index} for ${keys} keys across`,
       );
     let held = false;
     for (let j = 0; j < keys; j++) {
@@ -262,27 +390,27 @@ export function checkPivotWindow(
       if (cell === null) continue;
       held = true;
       present[r * keys + j] = 1;
-      vector(cell, cells, (r * keys + j) * width, at);
+      vector(cell, cells, (r * keys + j) * width, index, j);
     }
     // A row's records are under some key, which is kept unless keys were left out.
-    if (!held && !truncated) fail(`has ${at} with no cell, though no keys across were left out`);
-    if (totals.columns) vector(row.rowTotals, rowTotals!, r * width, `the totals of ${at}`);
+    if (!held && !truncated)
+      fail(`has row ${index} with no cell, though no keys across were left out`);
+    if (totals.columns) vector(row.rowTotals, rowTotals!, r * width, index, -1);
     else if (row.rowTotals !== undefined)
-      fail(`has totals of ${at}, which the query did not ask for`);
+      fail(`has totals of row ${index}, which the query did not ask for`);
   }
-  let columnTotals: Float64Array | null = null;
+  let columnTotals: Results | null = null;
   if (totals.row) {
     if (!Array.isArray(answer.columnTotals) || answer.columnTotals.length !== keys)
       fail("lacks each key's totals across");
-    columnTotals = new Float64Array(keys * width);
-    for (let j = 0; j < keys; j++)
-      vector(answer.columnTotals![j], columnTotals, j * width, `the totals of key ${j}`);
+    columnTotals = allocate(keys * width);
+    for (let j = 0; j < keys; j++) vector(answer.columnTotals![j], columnTotals, j * width, -1, j);
   } else if (answer.columnTotals !== undefined)
     fail("has totals of the keys across, which the query did not ask for");
-  let grandTotal: Float64Array | null = null;
+  let grandTotal: Results | null = null;
   if (totals.row && totals.columns) {
-    grandTotal = new Float64Array(width);
-    vector(answer.grandTotal, grandTotal, 0, "the grand totals");
+    grandTotal = allocate(width);
+    vector(answer.grandTotal, grandTotal, 0, -1, -1);
   } else if (answer.grandTotal !== undefined)
     fail("has grand totals, which the query did not ask for");
   // Digits: a vector beside each of the answer's vectors, aggregate by
@@ -302,7 +430,7 @@ export function checkPivotWindow(
     // across (-1 for a row's totals), named only in messages.
     const places: {
       given: unknown;
-      values: Float64Array;
+      block: Results;
       start: number;
       row: number;
       key: number;
@@ -323,14 +451,14 @@ export function checkPivotWindow(
       for (let j = 0; j < keys; j++) {
         const one = given?.[j] ?? null;
         if (present[r * keys + j])
-          places.push({ given: one, values: cells, start: (r * keys + j) * width, row: r, key: j });
+          places.push({ given: one, block: cells, start: (r * keys + j) * width, row: r, key: j });
         else if (one !== null)
           fail(`has digits in ${name({ row: r, key: j })}, which no row holds`);
       }
       if (rowTotals)
         places.push({
           given: row.rowTotalsDigits ?? null,
-          values: rowTotals,
+          block: rowTotals,
           start: r * width,
           row: r,
           key: -1,
@@ -343,7 +471,7 @@ export function checkPivotWindow(
     for (let j = 0; j < keys && columnTotals; j++)
       places.push({
         given: given?.[j] ?? null,
-        values: columnTotals,
+        block: columnTotals,
         start: j * width,
         row: -1,
         key: j,
@@ -351,7 +479,7 @@ export function checkPivotWindow(
     if (grandTotal)
       places.push({
         given: answer.grandTotalDigits ?? null,
-        values: grandTotal,
+        block: grandTotal,
         start: 0,
         row: -1,
         key: -1,
@@ -370,19 +498,20 @@ export function checkPivotWindow(
     }
     if (exact.includes(1)) {
       exact.forEach((has, a) => {
-        if (has && aggregateKind(pivot.aggregate[a]!, schema as GridSchema) !== "number")
-          fail(`has digits of "${names[a]}", a time; digits are of number aggregates`);
+        if (has && kindsOf[a] !== "number")
+          fail(`has digits of "${names[a]}", a ${kindsOf[a]}; digits are of number aggregates`);
       });
-      const packed = new Map<Float64Array, (string | null)[]>();
+      const packed = new Map<Results, (string | null)[]>();
       for (const array of [cells, rowTotals, columnTotals, grandTotal])
-        if (array) packed.set(array, new Array<string | null>(array.length).fill(null));
+        if (array) packed.set(array, new Array<string | null>(array.values.length).fill(null));
       for (const place of places)
         for (let a = 0; a < width; a++) {
           if (!exact[a]) continue;
           const one = (place.given as readonly (string | null)[] | null)?.[a] ?? null;
-          const problem = digitsProblem(one, place.values[place.start + a]!);
+          const value = place.block.values[place.start + a]!;
+          const problem = digitsProblem(one, value);
           if (problem) fail(`has ${problem[0]} in "${names[a]}" of ${name(place)}${problem[1]}`);
-          packed.get(place.values)![place.start + a] = one;
+          packed.get(place.block)![place.start + a] = one;
         }
       // The totals repeat in every window: digits that are all missing (the
       // totals' results missing where this page's cells have digits) are none,
@@ -420,20 +549,25 @@ export function checkPivotWindow(
 
 /** Whether two answers of a snapshot say the same of it. */
 export function sameMeta(a: PivotMeta, b: PivotMeta): boolean {
-  const same = <T>(x: ArrayLike<T> | null, y: ArrayLike<T> | null) =>
+  const same = (
+    x: ArrayLike<unknown> | null | undefined,
+    y: ArrayLike<unknown> | null | undefined,
+  ) =>
     x === y ||
-    (x !== null &&
-      y !== null &&
+    (x != null &&
+      y != null &&
       x.length === y.length &&
-      Array.prototype.every.call(x, (value: T, i: number) => Object.is(value, y[i])));
+      Array.prototype.every.call(x, (value: unknown, i: number) => Object.is(value, y[i])));
+  const results = (x: Results | null, y: Results | null) =>
+    same(x?.values, y?.values) && same(x?.labels, y?.labels) && same(x?.several, y?.several);
   return (
     a.total === b.total &&
     a.truncated === b.truncated &&
     a.acrossCount === b.acrossCount &&
     a.across.length === b.across.length &&
     a.across.every((key, j) => Object.is(key, b.across[j])) &&
-    same(a.columnTotals, b.columnTotals) &&
-    same(a.grandTotal, b.grandTotal) &&
+    results(a.columnTotals, b.columnTotals) &&
+    results(a.grandTotal, b.grandTotal) &&
     // Digits too: two decimals may have one nearest double.
     same(a.columnTotalsDigits, b.columnTotalsDigits) &&
     same(a.grandTotalDigits, b.grandTotalDigits)
@@ -452,24 +586,6 @@ export function compareKeys(
   if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
   const sign = order === "descending" ? -1 : 1;
   return a < b ? -sign : a > b ? sign : 0;
-}
-
-/** Whether `key` can key a group of `level`: missing, a value of its field's kind, a bucket's or bin's start. */
-function fits(
-  level: GroupLevel,
-  kinds: Readonly<Record<string, string>>,
-  key: string | number | null,
-): boolean {
-  if (key === null) return true;
-  if (level.kind !== "values") return typeof key === "number" && holdsKey(level, key);
-  return typeof key === (kinds[level.field] === "category" ? "string" : "number");
-}
-
-/** A key with values that are not finite read as missing, of a source without infinities. */
-function finite(key: GroupKey, infinities: boolean): GroupKey {
-  return infinities
-    ? key
-    : key.map((value) => (typeof value === "number" && !Number.isFinite(value) ? null : value));
 }
 
 function show(value: unknown): string {

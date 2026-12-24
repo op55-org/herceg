@@ -12,6 +12,7 @@ export type {
 } from "./dom/grid.ts";
 export type { GridCopyOptions } from "./dom/grid-copy.ts";
 export { createPivotGrid, type PivotGrid, type PivotGridOptions } from "./dom/grid-pivot.ts";
+export type { PivotColumnDescription, PivotGridColumn } from "./grid/column-order.ts";
 export { exportGrid, GridExportError, type GridExportOptions } from "./grid/export.ts";
 export type { GridMessages } from "./grid/messages.ts";
 export {

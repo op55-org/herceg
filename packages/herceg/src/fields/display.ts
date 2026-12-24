@@ -143,6 +143,12 @@ export type ResolvedDisplay = {
 /** How times are written without a format: dates with times of day. */
 export const DATE_TIME = { dateStyle: "medium", timeStyle: "short" } as const;
 
+/** A writer and its first matching mapping, for surfaces with their own fallback text. */
+export interface FieldText<V> {
+  (value: V): string;
+  mapped?: ReturnType<typeof mapper>;
+}
+
 /**
  * `field`'s display from `resolved`, writing with `kit` where `settings`
  * says, and its link's other fields as `textOf(table, name)` writes them;
@@ -188,8 +194,9 @@ export function displayed<K extends DisplayedKind>(
   // A value not missing is a number or text.
   const format = (value: ReadValue<K>) =>
     missingValue(kind, value) ? missing : typeof value === "string" ? value : write!(value!);
-  const text = (value: ReadValue<K>) =>
+  const text: FieldText<ReadValue<K>> = (value) =>
     (missingValue(kind, value) ? undefined : mapped?.(value!)?.text) ?? format(value);
+  if (mapped) text.mapped = mapped;
   const color = colorer(kind, display, mapped) ?? uncolored;
   const linked = display.link && linker(display.link, name, `${surface} ${from.link}.link`, textOf);
   return {

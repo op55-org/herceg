@@ -47,6 +47,8 @@ const model = createGridModel({
   ],
 });
 expectTypeOf(model).toEqualTypeOf<GridModel<{ at: "time"; latency: "number"; host: "category" }>>();
+// @ts-expect-error a plain grid takes only a shown column index
+model.cellAt(0, "id");
 const grid = createGrid(document.body, { model, ariaLabel: "Requests" });
 expectTypeOf(grid.model).toEqualTypeOf(model);
 // `select` holds the model's table's selection, its rows read-only, and narrows its cause.

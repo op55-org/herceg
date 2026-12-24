@@ -19,16 +19,25 @@
 // letters, single capitals, or ISO dates, which any text order puts in the
 // same order and any text equality tells apart.
 
-import { checkPivotWindow, type PivotRequest } from "./pivot-source.ts";
+import { missingValue } from "../fields/display.ts";
+import {
+  checkPivotWindow,
+  type PivotRequest,
+  type PivotWindow,
+  type PivotWindowValue,
+} from "./pivot-source.ts";
 import {
   aggregateAs,
+  aggregateKind,
   type GridAggregate,
   type GridFieldKind,
   type GridPivotQuery,
   type GridRecordQuery,
+  type GridSchema,
   groupField,
 } from "./query.ts";
 import {
+  checkLocate,
   checkTotals,
   checkWindow,
   type GridSource,
@@ -36,8 +45,11 @@ import {
   type GroupPath,
   type RowsRequest,
   type RowsWindow,
+  readPath,
+  type TotalsAnswer,
   type TotalsRequest,
   type WindowColumn,
+  valueAt as windowValue,
 } from "./source.ts";
 
 /**
@@ -1886,16 +1898,19 @@ async function checkStep(
   const depth = request.parent.length;
   const by = (step.query.group?.by ?? []).map(groupField);
   const kind = depth < by.length ? "groups" : "rows";
+  const aggregates = kind === "groups" ? step.query.group!.aggregate : [];
   const fields = source.schema.fields as Readonly<Record<string, string>>;
   const kinds: Record<string, string> = Object.create(null);
   if (kind === "rows") for (const field of request.fields) kinds[field] = fields[field]!;
   else {
     for (const field of by.slice(0, depth + 1)) kinds[field] = fields[field]!;
-    for (const aggregate of step.query.group!.aggregate) kinds[aggregateAs(aggregate)] = "number";
+    for (const aggregate of aggregates)
+      kinds[aggregateAs(aggregate)] = aggregateKind(aggregate, source.schema);
   }
   try {
     // As the grid reads it: of a source without infinities, they read as missing.
     answer = checkWindow(answer, request, kind, kinds, {
+      fields: source.schema.fields,
       key: kind === "rows" ? source.schema.key : null,
       infinities: source.schema.infinities,
     }).checked;
@@ -1919,29 +1934,43 @@ async function checkStep(
   const columns: WindowColumn[] = [];
   const names =
     answer.kind === "groups"
-      ? Object.keys(answer.columns)
+      ? [...by.slice(0, depth + 1), ...aggregates.map(aggregateAs)]
       : (step.fields ?? Object.keys(source.schema.fields));
-  if (answer.kind === "groups") {
-    const by = step.query.group!.by.slice(0, (step.parent ?? []).length + 1).map(groupField);
-    const aggregates = step.query.group!.aggregate.map(aggregateAs);
-    for (const name of [...by, ...aggregates]) {
-      const column = answer.columns[name];
-      if (!column) return `lacks "${name}"`;
-      columns.push(column);
-    }
-    columns.push(answer.rowCounts, answer.childCounts);
-  } else
-    for (const name of names) {
-      const column = answer.columns[name];
-      if (!column) return `lacks "${name}"`;
-      columns.push(column);
-    }
-  const infinities = source.schema.infinities !== false;
+  for (const name of names) {
+    const column = answer.columns[name];
+    if (!column) return `lacks "${name}"`;
+    columns.push(column);
+  }
+  if (answer.kind === "groups") columns.push(answer.rowCounts, answer.childCounts);
+  const read = fixtureReader(source.schema, aggregates, depth + 1);
   for (let row = 0; row < rows.length; row++) {
-    const actual = columns.map((column) => valueAt(column, row));
-    const expected = infinities ? rows[row]! : rows[row]!.map(finite);
-    if (actual.length !== expected.length || actual.some((value, k) => !same(value, expected[k]!)))
+    const actual = columns.map((column, i) => read(valueAt(column, row), i));
+    const expected = rows[row]!.map(read);
+    if (!sameJson(actual, expected))
       return `row ${row} is ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`;
+  }
+  // Exercise locate on a record whose address the fixture already knows.
+  if (source.locate && source.schema.key !== null && kind === "rows" && rows.length) {
+    const key = valueAt(answer.columns[source.schema.key]!, 0) as string | number;
+    const ask = {
+      query,
+      revision: request.revision,
+      schemaVersion: request.schemaVersion,
+      snapshot: answer.snapshot,
+      key,
+    };
+    try {
+      const result = await source.locate(ask, new AbortController().signal);
+      const path = checkLocate(result, ask, source.schema);
+      if (
+        result.address?.offset !== request.offset ||
+        !sameJson(path, readPath(request.parent, source.schema.infinities))
+      )
+        return `locate returned the wrong address for ${JSON.stringify(key)}`;
+    } catch (error) {
+      if (inserted && (error as { code?: string }).code === "snapshot-expired") return null;
+      return (error as Error).message;
+    }
   }
   return null;
 }
@@ -1968,9 +1997,12 @@ async function checkTotalsStep(
       request,
       source.schema,
     );
-    const actual = step.totals.map((one) => valueAt(answer.columns[aggregateAs(one)]!, 0));
-    const expected = source.schema.infinities === false ? step.expect.map(finite) : step.expect;
-    return actual.every((value, k) => same(value, expected[k]!))
+    const read = fixtureReader(source.schema, step.totals);
+    const actual = step.totals.map((one, i) =>
+      read(valueAt(answer.columns[aggregateAs(one)]!, 0), i),
+    );
+    const expected = step.expect.map(read);
+    return sameJson(actual, expected)
       ? null
       : `totals are ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`;
   } catch (error) {
@@ -1997,7 +2029,7 @@ async function checkPivotStep(
     offset: step.offset,
     limit: step.limit,
   };
-  let answer: Awaited<ReturnType<NonNullable<GridSource["pivot"]>>>;
+  let answer: PivotWindow;
   try {
     answer = await source.pivot!(request, new AbortController().signal);
   } catch (error) {
@@ -2020,21 +2052,23 @@ async function checkPivotStep(
   }
   if (request.snapshot === null) snapshots.set(id, answer.snapshot);
   const { expect } = step;
-  const said = {
-    total: answer.total,
-    across: answer.across,
-    truncated: answer.truncated,
-    rows: answer.rows.map(({ key, cells, rowTotals }) => ({
+  if (answer.acrossCount !== undefined && answer.acrossCount !== expect.acrossCount)
+    return `counts ${answer.acrossCount} keys across, expected ${expect.acrossCount}`;
+  const read = fixtureReader(source.schema, query.pivot.aggregate);
+  const contents = (pivot: PivotWindow | typeof expect) => ({
+    total: pivot.total,
+    across: pivot.across,
+    truncated: pivot.truncated,
+    rows: pivot.rows.map(({ key, cells, rowTotals }) => ({
       key,
-      cells,
-      ...(rowTotals !== undefined && { rowTotals }),
+      cells: cells.map((cell) => (cell === null ? null : cell.map(read))),
+      rowTotals: rowTotals?.map(read),
     })),
-    ...(answer.columnTotals !== undefined && { columnTotals: answer.columnTotals }),
-    ...(answer.grandTotal !== undefined && { grandTotal: answer.grandTotal }),
-  };
-  const { acrossCount, ...wanted } = expect;
-  if (answer.acrossCount !== undefined && answer.acrossCount !== acrossCount)
-    return `counts ${answer.acrossCount} keys across, expected ${acrossCount}`;
+    columnTotals: pivot.columnTotals?.map((values) => values.map(read)),
+    grandTotal: pivot.grandTotal?.map(read),
+  });
+  const said = contents(answer);
+  const wanted = contents(expect);
   return sameJson(said, wanted)
     ? null
     : `answered ${JSON.stringify(said)}, expected ${JSON.stringify(wanted)}`;
@@ -2092,6 +2126,7 @@ async function checkLabels(
       if (grouped) expected.n = "number";
       else expected[key] = kinds[key]!;
       const answer = checkWindow(asked, request, grouped ? "groups" : "rows", expected, {
+        fields: source.schema.fields,
         key: grouped ? null : source.schema.key,
         infinities: source.schema.infinities,
       }).checked;
@@ -2280,7 +2315,7 @@ function runsOf(
 async function checkNamed(
   source: GridSource,
   fixture: SourceFixture,
-  declared: { readonly name: string; readonly kind: "number" | "time" },
+  declared: { readonly name: string; readonly kind: GridFieldKind },
   opened: Set<string>,
 ): Promise<{ checked: number; failures: string[] }> {
   const failures: string[] = [];
@@ -2290,19 +2325,18 @@ async function checkNamed(
   const signal = new AbortController().signal;
   const twice = async <T extends { snapshot: string }>(
     ask: (snapshot: string | null) => Promise<T>,
-    check: (answer: T, snapshot: string | null) => void,
+    check: (answer: T, snapshot: string | null) => object,
     what: string,
   ) => {
     checked++;
     try {
       const first = await ask(null);
-      opened.add(first.snapshot);
-      check(first, null);
-      const again = await ask(first.snapshot);
-      check(again, first.snapshot);
-      const plain = (answer: T) => JSON.stringify({ ...answer, snapshot: "" }, valueJson);
-      if (plain(first) !== plain(again))
-        failures.push(`${what} gave another answer when asked again`);
+      const snapshot = first.snapshot;
+      opened.add(snapshot);
+      const before = check(first, null);
+      const again = await ask(snapshot);
+      const after = check(again, snapshot);
+      if (!sameJson(before, after)) failures.push(`${what} gave another answer when asked again`);
     } catch (error) {
       failures.push(`${what}: ${(error as Error).message}`);
     }
@@ -2334,13 +2368,25 @@ async function checkNamed(
     const fields = source.schema.fields as Readonly<Record<string, string>>;
     kinds[groupField(group!.by[0]!)] = fields[groupField(group!.by[0]!)]!;
     kinds.named = declared.kind;
+    let knownTotal: number | null = null;
     await twice(
       (snapshot) => source.rows(request(snapshot), signal),
-      (answer, snapshot) =>
-        checkWindow(answer, request(snapshot), "groups", kinds, {
+      (answer, snapshot) => {
+        const { checked } = checkWindow(answer, request(snapshot), "groups", kinds, {
+          fields: source.schema.fields,
           key: null,
           infinities: source.schema.infinities,
-        }),
+        });
+        // A full window may give the exact total for the first time on the repeat.
+        if (checked.total !== null) {
+          if (knownTotal !== null && checked.total !== knownTotal)
+            throw new Error(
+              `reports a total of ${checked.total} where the snapshot had ${knownTotal}`,
+            );
+          knownTotal = checked.total;
+        }
+        return namedValues(checked, declared.kind);
+      },
       "a group query",
     );
     if (source.totals) {
@@ -2348,12 +2394,22 @@ async function checkNamed(
       const rows = (snapshot: string | null): RowsRequest => ({
         ...request(snapshot),
         query: records,
-        fields: [],
+        fields: Object.keys(fields),
       });
       await twice(
         async (snapshot) => {
-          const start = snapshot ?? (await source.rows(rows(null), signal)).snapshot;
-          opened.add(start);
+          let start = snapshot;
+          if (start === null) {
+            const request = rows(null);
+            const answer = await source.rows(request, signal);
+            opened.add(answer.snapshot);
+            checkWindow(answer, request, "rows", fields, {
+              fields: source.schema.fields,
+              key: source.schema.key,
+              infinities: source.schema.infinities,
+            });
+            start = answer.snapshot;
+          }
           const asked: TotalsRequest = {
             query: records,
             revision: 1,
@@ -2363,7 +2419,7 @@ async function checkNamed(
           };
           return checkTotals(await source.totals!(asked, signal), asked, source.schema);
         },
-        () => {},
+        (answer) => namedValues(answer, declared.kind),
         "totals",
       );
     }
@@ -2395,12 +2451,38 @@ async function checkNamed(
   return { checked, failures };
 }
 
-/** Typed arrays as lists, for comparing answers. */
-function valueJson(_: string, value: unknown): unknown {
-  return ArrayBuffer.isView(value) ? Array.from(value as Float64Array) : value;
+/**
+ * What the grid reads from a checked group window or totals answer.
+ * Compare labels, independent of dictionary order, and markers and digits
+ * where present. Checked pivots already pack these in reading order.
+ */
+function namedValues(answer: RowsWindow | TotalsAnswer, kind: GridFieldKind) {
+  const group = "kind" in answer && answer.kind === "groups" ? answer : null;
+  const states = "states" in answer ? answer.states : undefined;
+  const columns = Object.fromEntries(
+    Object.keys(answer.columns).map((name) => [
+      name,
+      Array.from({ length: group?.length ?? 1 }, (_, row) => {
+        const value = windowValue(answer, name, row);
+        return [
+          name === "named" && missingValue(kind, value) ? null : value,
+          states?.[name]?.[row]?.several ?? false,
+          answer.digits?.[name]?.[row] ?? null,
+        ];
+      }),
+    ]),
+  );
+  if (!group) return columns;
+  // A source may reuse its count buffers on the next request.
+  return {
+    columns,
+    length: group.length,
+    rowCounts: group.rowCounts.slice(),
+    childCounts: group.childCounts.slice(),
+  };
 }
 
-/** Whether two JSON values are alike (numbers by value, -0 as 0). */
+/** JSON values and checked windows, with NaNs equal to each other and -0 equal to 0. */
 function sameJson(a: unknown, b: unknown): boolean {
   if (Array.isArray(a))
     return Array.isArray(b) && a.length === b.length && a.every((x, i) => sameJson(x, b[i]));
@@ -2412,7 +2494,7 @@ function sameJson(a: unknown, b: unknown): boolean {
       keys.every((key) => Object.hasOwn(b, key) && sameJson((a as never)[key], (b as never)[key]))
     );
   }
-  return a === b;
+  return a === b || (Number.isNaN(a) && Number.isNaN(b));
 }
 
 function valueAt(column: WindowColumn, row: number): FixtureValue {
@@ -2427,12 +2509,17 @@ function valueAt(column: WindowColumn, row: number): FixtureValue {
   return code < 0 ? null : (column.dictionary[code] ?? null);
 }
 
-/** A fixture value as a source without infinities holds it: an infinity is missing. */
-function finite(value: FixtureValue): FixtureValue {
-  return typeof value === "object" && value !== null ? null : value;
-}
-
-function same(a: FixtureValue, b: FixtureValue): boolean {
-  if (typeof a === "object" && a !== null) return typeof b === "object" && b?.number === a.number;
-  return a === b;
+/**
+ * Read both sides of a fixture comparison as the grid does. Only time
+ * results use the date limits. A group's keys precede its results, and a
+ * leaf row has none. Sources without infinities read them as missing.
+ */
+function fixtureReader(schema: GridSchema, aggregates: readonly GridAggregate[], first = 0) {
+  const times = aggregates.map((one) => aggregateKind(one, schema) === "time");
+  return (value: PivotWindowValue, index: number) => {
+    const time = times[index - first];
+    if (typeof value === "object" && value !== null)
+      return "number" in value && (time || schema.infinities === false) ? null : value;
+    return time && missingValue("time", value) ? null : value;
+  };
 }

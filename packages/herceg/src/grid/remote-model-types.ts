@@ -35,7 +35,7 @@ export type GridPivotQueryInput<S extends Schema = Schema> = Omit<
   Partial<Pick<GridPivotQuery, "version" | "source">>;
 
 /**
- * A remote grid's total: an aggregate of a number or time field, as a query's groups take it.
+ * A remote grid's total: a named aggregate or an operation on a number or time field.
  * @experimental
  */
 export type RemoteTotal<S extends Schema = Schema> = GridAggregate<NumericField<S>>;

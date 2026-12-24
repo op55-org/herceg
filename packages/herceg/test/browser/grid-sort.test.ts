@@ -182,6 +182,7 @@ describe("manual header sort requests", () => {
     await userEvent.keyboard("{Enter}");
     await frames();
     expect(requested).toMatchObject([{ column: id, sort: [{ field: id, order: "ascending" }] }]);
+    expect(requested[0]!.pivot).toEqual(pivotModel.columns[1]!.pivot);
     expect(values(pivot.root)).toEqual(pivotBefore);
     expect(pivot.root.querySelector('[aria-sort="ascending"]')).not.toBeNull();
   });

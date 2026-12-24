@@ -185,16 +185,16 @@ header gesture as before.
 
 | Event | Reports |
 | --- | --- |
-| `sortRequest` | A manual header gesture: `column`, proposed `sort` and optional `groupSort`, `additive`, and current `revision`, all frozen. Acknowledgements never echo it. |
+| `sortRequest` | A manual header gesture: `column`, proposed `sort` and optional `groupSort`, `additive`, and current `revision`, all frozen. On pivots, `pivot` describes the column. Acknowledgements never echo it. |
 | `select` | The selection changed, by any writer of the model's channel: `selection` (what the channel holds, frozen; null for none), `cause`, and the model's `revision` once it applied. One event per command, in the order of the changes; a change replaced before the grid heard it is left out, so the last event holds what the channel holds. |
-| `rowClick` | A body row clicked (a press released in place, after the click selected), or Enter on one of its cells: `ref`, the row as the model names it (`GridRef`: a table row by its identity, a group by its key), its `rowIndex` now, the `column` id, and `cause` (`"pointer"` or `"keyboard"`). A group's expand toggle and checkbox act alone and report nothing. |
-| `cellClick` | The same click, as on its cell, after `rowClick`. |
+| `rowClick` | A body row clicked (a press released in place, after the click selected), or Enter on one of its cells: `ref`, the row as the model names it (`GridRef`: a table row by its identity, a group by its key), its `rowIndex` now, the `column` id, and `cause` (`"pointer"` or `"keyboard"`). On pivots, `pivot` describes the column. A group's expand toggle and checkbox act alone and report nothing. |
+| `cellClick` | After `rowClick`, the same details for the cell, including `pivot` on pivots. |
 | `render` | A frame drawn, with the model's `revision` it drew (`grid.drawnRevision` is the last; the first frame draws as the grid is made). |
 
 `select` says what is selected and why; `rowClick` says a row was
 activated. A click that selects reports `select`, then `rowClick`, then
-`cellClick`; Space selects and reports `select` alone; Enter activates
-and reports `rowClick` alone.
+`cellClick`. Space selects and reports `select` alone. Enter activates
+and reports `rowClick` followed by `cellClick`.
 
 | `cause` | Changed by |
 | --- | --- |
@@ -936,7 +936,9 @@ model.pinColumn("region", "left");
   `"absent"`); raw exports write several, like none, as an empty cell, a
   missing value rather than recorded text. A missing key reads
   "(missing)", or its field's missing text.
-- Generated columns take the usual commands by id, with full titles
+- [Generated columns](#reading-pivot-columns) describe their keys and
+  aggregates in `column.pivot`, as remote pivots do. They take the usual
+  commands by id, with full titles
   ("api, Latency") as their accessible names. A value streaming in later
   gets columns of its own without moving the columns in view.
 - Clicking a header sorts the rows by its column: values in the order
@@ -997,6 +999,16 @@ groups from `offset` under a parent group's key path, as typed columns
 (`Float64Array` numbers and times with NaN missing; categories as codes
 into a window dictionary), with the total.
 
+- **Answer properties.** A rows window supplies the fields in `request.fields`.
+  A groups window supplies the grouping fields through its level and the
+  requested aggregates by `as`. In either window, `columns` and `digits` may
+  include other schema fields. The grid drops those entries. Totals accept
+  only the requested aggregates. In all three answers, [pivot windows](#remote-pivots)
+  and `locate` answers, the grid checks for unknown properties, including
+  those on rows, addresses, column maps, dictionaries and markers. A
+  property set to `undefined` counts as omitted. An `"invalid-response"`
+  error names the property and its location, suggests a close spelling
+  where there is one, or explains what to remove.
 - **Snapshots.** A query's first request has `snapshot: null`; the answer
   names a snapshot later requests ask for, so rows do not shift between
   windows while data changes. The grid calls `release` for each snapshot
@@ -1005,9 +1017,14 @@ into a window dictionary), with the total.
 - **Stale answers** (old revisions, windows, or groups no longer shown) are
   dropped and their requests aborted through `signal`.
 - **`locate`**, if the source has it, lets the focus follow its record to a
-  new query.
+  new query. It echoes `revision` and `snapshot` and gives `address`
+  (`null` if the record is absent) and `ancestors`, one address per group
+  from the first level down. Each address gives `parent` and `offset`.
+  A malformed answer leaves the focus in place and sets `model.status.error`.
 
-A source over HTTP, with the server sending columns as JSON arrays:
+In this HTTP source the server sends columns as JSON arrays. The request
+determines which columns to decode. Named aggregates take their kinds
+from the schema, and `states` carries their [several markers](#named-aggregates).
 
 ```ts
 import { type GridSource, GridSourceError, type WindowColumn } from "herceg/grid/remote";
@@ -1025,6 +1042,7 @@ const source: GridSource = {
     version: "3",
     fields: { id: "number", time: "time", service: "category", latency: "number" },
     key: "id",
+    aggregates: [{ name: "colour", kind: "category" }],
   },
   async rows(request, signal) {
     const response = await fetch("/api/rows", {
@@ -1035,15 +1053,36 @@ const source: GridSource = {
     });
     const body = await response.json();
     if (!response.ok) throw new GridSourceError(body.code ?? "unavailable", body.message);
-    const kinds = this.schema.fields as Record<string, string>;
-    const columns = Object.fromEntries(
-      Object.entries(body.columns as Record<string, Values>).map(([field, values]) => [
-        field,
-        kinds[field] === "category" ? labels(values) : numbers(values),
-      ]),
-    );
-    if (body.kind === "rows") return { ...body, columns };
-    return { ...body, columns, rowCounts: numbers(body.rowCounts), childCounts: numbers(body.childCounts) };
+    const { kind, revision, snapshot, parent, offset, length, total, estimate, digits } = body;
+    const fields = this.schema.fields;
+    const columns: Record<string, WindowColumn> = Object.create(null);
+    function read(name: string, category: boolean) {
+      const values = body.columns[name];
+      columns[name] = category ? labels(values) : numbers(values);
+    }
+    const base = { revision, snapshot, parent, offset, length, total, estimate, columns, digits };
+    if (kind === "rows") {
+      for (const name of request.fields) read(name, fields[name] === "category");
+      return { ...base, kind };
+    }
+    const group = request.query.group;
+    if (kind !== "groups" || !group)
+      throw new GridSourceError("invalid-response", "Expected a rows or groups window");
+    for (const level of group.by.slice(0, request.parent.length + 1)) {
+      const name = typeof level === "string" ? level : level.field;
+      read(name, fields[name] === "category");
+    }
+    for (const result of group.aggregate) {
+      if (result.op !== undefined) read(result.as, false);
+      else {
+        const declared = this.schema.aggregates!.find((a) => a.name === result.aggregate)!;
+        read(result.as ?? declared.name, declared.kind === "category");
+      }
+    }
+    return {
+      ...base, kind, states: body.states,
+      rowCounts: numbers(body.rowCounts), childCounts: numbers(body.childCounts),
+    };
   },
 };
 ```
@@ -1174,7 +1213,7 @@ model.setQuery({
   fixtures include the zone transitions above.
 
 **Totals.** `totals: [{ op: "mean", field: "latency", as: "latency" }]`
-(aggregates as the query's groups take them, of number and time fields)
+(aggregates as the query's groups take them, [named ones](#named-aggregates) too)
 gives a [totals row](#totals-row) whose values the source computes over
 every row the query keeps, from the snapshot its windows come from:
 
@@ -1184,7 +1223,11 @@ const source: GridSource = {
   async totals(request, signal) {
     // request: the query, revision, schemaVersion, snapshot, and aggregate list
     const body = await post("/api/totals", request, signal);
-    return { revision: request.revision, snapshot: request.snapshot, columns: { latency: Float64Array.of(body.latency) } };
+    return {
+      revision: request.revision,
+      snapshot: request.snapshot,
+      columns: { n: Float64Array.of(body.n), latency: Float64Array.of(body.latency ?? NaN) },
+    };
   },
 };
 createRemoteGridModel({ source, totals: [{ op: "count", as: "n" }, { op: "mean", field: "latency", as: "latency" }], columns });
@@ -1233,17 +1276,52 @@ const source: GridSource = {
 model.setQuery({ group: { by: ["region"], aggregate: [{ aggregate: "customers" }] } });
 ```
 
-- A result is a number or a time (`kind`: epoch milliseconds), missing
-  where the source has none. Group rows, totals, and pivots read it as any
-  aggregate's, by its `as` (its name unless given); its columns are titled
-  by the display's label, else the `as`.
-- `memorySource(table, { aggregates })` computes each with a
-  `reduce(rows, table)` over the rows' positions. Give them in the call,
-  where `table` takes the table's own type. Keys other than `name`,
-  `kind`, `display`, and `reduce` are refused.
+- Declare `kind: "number"`, `"time"` (epoch milliseconds), or `"category"`
+  (a label). Give a yes-or-no result as a category with labels such as
+  `"yes"` and `"no"` and use the display's `mappings` to write them. Grid
+  schemas have no boolean kind. Columns take the display's label as their
+  title, falling back to the aggregate's `as` (its name unless given).
+  For result values, missing text and several text, the model's `fields`
+  rules for `as` override the declaration's `display` setting by setting.
+  A pivot's own aggregate `format` takes precedence over both.
+- Any named aggregate may give `{ several: true }` where the rows hold
+  different values. `cellAt` reads state `"several"` and value `null`.
+  The cell, accessible text, copy and text exports write the display's
+  `several` text ("Several values" by default). Raw exports leave the cell
+  empty. A missing result has state `"missing"` and uses the missing text.
+  The built-in operations never accept a several marker.
+- When sorting groups or pivot rows by a result, order the values in the
+  requested direction. In either direction, put several values next,
+  then missing results, then absent cells. Times outside the range of a
+  JavaScript `Date` (±8.64 × 10¹⁵ milliseconds), including infinities,
+  count as missing. Number results can still hold infinities.
+- `memorySource(table, { aggregates })` calls each declaration's
+  `reduce(rows, table)` with the rows' positions and the typed table.
+  Return a value of the declared kind, `null` for missing (`NaN` also for
+  numbers and times), or `{ several: true }`. Declarations accept only
+  `name`, `kind`, `display` and `reduce`.
 - The conformance fixtures ask for each of a source's named aggregates in
   place of their own, and check that every group, cell, and total gets a
   result of its kind, the same when asked again.
+
+**Groups and totals on the wire.** Each aggregate's `as` names a column.
+Numbers and times use a `Float64Array` with `NaN` for missing. Categories
+use the same dictionary and codes as row fields, with `-1` for missing.
+For an aggregate with several values, give its missing code and a marker
+in `states` (`ColumnStates`), one entry per row and `null` elsewhere.
+Omit `states` when no result needs a marker. A totals answer has one row.
+
+```ts
+// Three groups. The first has one colour, the second several, the third none.
+const columns = {
+  region: { codes: Int32Array.of(0, 1, 2), dictionary: ["N", "S", "E"] },
+  colour: { codes: Int32Array.of(0, -1, -1), dictionary: ["red"] },
+};
+const states = { colour: [null, { several: true }, null] } as const;
+```
+
+[Pivot windows](#remote-pivots) put labels, markers and `null` directly in
+each vector of results.
 
 ### Text order, equality, and infinities
 
@@ -1326,8 +1404,8 @@ a sum the source totals as `"18014398509481989"` reads
 - **Rules.** A column (a pivot's aggregate) has digits for every value or
   for none. Each is a plain decimal: an optional `-`, digits, and
   optionally `.` and digits, without exponent or grouping. It is null
-  exactly where the value is missing (NaN), and the value is its nearest
-  double (`Number(digits) === value`; `"0"` stands for `-0` too). An
+  where the result is missing or several. For a value, the nearest
+  double must match (`Number(digits) === value`, with `"0"` for `-0` too). An
   answer breaking a rule is malformed (`"invalid-response"`), its message
   naming the column and row. No plain decimal is an infinity, so a column
   holding one gives no digits.
@@ -1498,7 +1576,7 @@ createRemotePivotGrid(element, { model, ariaLabel: "Monthly sales by region" });
 | `totals` | none | `true`, or `{ row, columns }`: a totals row (each column's totals), total columns (each row's), and with both the grand total. Totals cover every row and key across, those left out too. |
 | `acrossOrder` | `"ascending"` | Or `"descending"`: the order of the keys across, missing last either way. |
 | `maxKeys` | 64 | The keys across kept: the first in `acrossOrder`. |
-| `sort` | the keys down | `{ field }`, a field of `by`; `{ across, aggregate }`, an aggregate under a key across, kept or not; `{ total }`, a row's total of an aggregate. Ties, and rows without a value, go by the keys down, ascending, missing last. |
+| `sort` | the keys down | Use `{ field }` for a field of `by`, `{ across, aggregate }` for an aggregate under a key across (kept or not), or `{ total }` for a row's total of an aggregate. In either direction, values come first, followed by several, missing and absent. Break ties by the keys down, ascending, missing last. |
 
 **Local and remote.** The same pivot, of a view in the page and of a
 source:
@@ -1540,6 +1618,8 @@ aggregates as it compiles groups'. Totals are written alike.
 | Rows | A field's values | Combinations of one or more keys (fields, buckets, bins) |
 | Keys across | Every value, within the pivot's limits | The first `maxKeys`, with a notice when keys are left out |
 | Aggregates | Any `herceg` aggregate, `only` too | `count`, `sum`, `mean`, `min`, `max`, and named ones |
+| Labels and several values | Category aggregates and `only` | Named aggregates with a declared kind and display |
+| Column descriptions | `column.pivot` and `event.pivot` | The same |
 | Row order | Values' first appearance; header clicks sort in the page | `pivot.sort`, which the source runs |
 | Selecting a row | Its rows of the view | Its records, as a condition |
 | New data | Follows the view's changes | A snapshot; `refresh()` reads again |
@@ -1570,8 +1650,17 @@ months:
 - A row's `key` holds a value for each level of `by`, as group paths do (a
   bucket's or bin's start). Its `cells` hold, for each key across, the
   query's aggregates in order, or `null` where no record has the
-  combination. Numbers are JSON's (times as epoch ms), `null` is missing,
-  and infinities are `{ "number": "+infinity" }`.
+  combination. Within a vector (`PivotWindowValue[]`), numbers are JSON's
+  (times as epoch ms), infinities are `{ "number": "+infinity" }` or
+  `{ "number": "-infinity" }`, and `null` means missing. A named category
+  gives its label as a string. A named aggregate of any kind may give
+  `{ "several": true }`. The same rules hold for every total.
+- A numeric key down or across has the identity of its double. Where two
+  identifiers can round to the same double, send them as distinct category
+  labels. That changes the field's kind for every query against the schema.
+  Labels sort as text (`"10"` before `"9"` by default), filters compare them
+  as text, and they take no number format. [Exact digits](#exact-digits)
+  apply to a pivot's results only.
 - `rowTotals` come with `totals.columns`, `columnTotals` (each kept key's)
   with `totals.row`, and `grandTotal` with both.
 - The grid checks each answer against its request and the snapshot's
@@ -1583,8 +1672,7 @@ months:
 
 - Columns are the fields down, then each key's aggregates (headed by the
   key as group headers write it: "Jan 2025"; with several aggregates, a
-  heading of the key spans them), then the totals. Ids name the grouping
-  across, the key, and the aggregate, so a layout given by id
+  heading of the key spans them), then the totals. A layout given by id
   (`setColumns`: order, widths, pins, hidden columns) holds for the keys
   it names as queries change. Until a new query's first answer, the grid
   keeps the columns it has.
@@ -1650,6 +1738,59 @@ column holding infinities leaves them out of its aggregates. A collation
 orders text its own way: declare `textOrder: "source"` unless it orders
 text by UTF-16 code units. The conformance fixtures check a server's
 answers against these rules.
+
+### Reading pivot columns
+
+Both pivot models expose every generated column in `model.columns`,
+including hidden columns. The `pivot` property of a `PivotGridColumn` and
+the `pivot` property on a pivot's `cellClick`, `rowClick` and manual
+`sortRequest` events share one type, `PivotColumnDescription`. Both grid
+entry points export it.
+
+| `part` | Other properties |
+| --- | --- |
+| `"down"` | `field`, the grouping field down |
+| `"cell"` | `aggregate`, the aggregate's `as`, and `across` with the raw key `value` (a number, string or `null`) and the displayed `label` |
+| `"total"` | `aggregate`, the `as` of the row total |
+
+Treat column ids as opaque strings. Compare and store them. A generated
+column's `field` equals its `id` for grid layout and sorting. To find the
+source field of a column down, read `column.pivot.field`.
+
+For record counts, include `{ op: "count", as: "records" }` in the query
+(locally, `records: count()` in `ops`). Set `aggregates` on either model
+to hide all count columns, including totals and keys that arrive later.
+A layout chosen for an individual id with `setColumns` or `setColumnVisible`
+takes precedence. A numeric index into `cellAt` counts shown columns only.
+Use the id to read a hidden column.
+
+```ts
+const model = createRemotePivotModel({
+  source, query,
+  aggregates: { records: { hidden: true } },
+});
+
+// Once the columns are ready
+const east = model.columns.find(({ pivot }) =>
+  pivot.part === "cell" && pivot.aggregate === "records" && pivot.across.value === "East",
+);
+if (east && model.cellAt(0, east.id).value === 1) {
+  // One record contributed to the first row under East.
+}
+```
+
+To sort by the clicked column, pass its id to the model. The model
+translates the id into the corresponding sort key, including keys across
+that are infinities.
+
+```ts
+grid.on("cellClick", ({ column }) => model.setSort([{ field: column }]));
+```
+
+When building a separate portable query from a cell's description,
+use `encodeGroupPath([pivot.across.value])[0]!` from `herceg/grid/remote`
+for the sort's `across` key. Serializing `Infinity` or `-Infinity` directly
+would turn it into the missing key `null`.
 
 ## Export and copy
 

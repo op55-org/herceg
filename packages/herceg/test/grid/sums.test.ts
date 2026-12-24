@@ -40,7 +40,7 @@ describe("grid sums", () => {
             rows: memory.rows.bind(memory),
             async totals(request, signal) {
               const answer = await memory.totals(request, signal);
-              expect(answer.columns.s![0]).toEqual(expected);
+              expect((answer.columns.s as Float64Array)[0]).toEqual(expected);
               // A remote answer carries missing totals as NaN, independently of its producer.
               return { ...answer, columns: { ...answer.columns, s: Float64Array.of(expected) } };
             },

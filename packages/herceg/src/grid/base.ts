@@ -15,6 +15,7 @@ import type { RowLink } from "../fields/links.ts";
 import type { FieldDisplays } from "../fields/rules.ts";
 import { timeFormatter } from "../format/format.ts";
 import type { TimeZone } from "../format/zone.ts";
+import type { PivotColumnDescription } from "./column-order.ts";
 import {
   type ColumnContent,
   type FormatSettings,
@@ -27,6 +28,7 @@ import {
   pinnedWidth,
   pinsHold,
   placeColumns,
+  type ResultWriter,
   resultText,
   widthOf,
 } from "./columns.ts";
@@ -109,6 +111,8 @@ export interface GridSortProposal<F extends string = string> {
 /** A manual header gesture's frozen proposal, before any acknowledgement. */
 export interface GridSortRequest<F extends string = string> extends GridSortProposal<F> {
   readonly column: string;
+  /** On a pivot, what the proposed column shows. */
+  readonly pivot?: PivotColumnDescription;
   readonly additive: boolean;
   /** The model's revision when the gesture proposed this order. */
   readonly revision: number;
@@ -222,9 +226,6 @@ export function totalLabel({ totalsLabel, messages }: FormatSettings, named?: bo
 }
 
 /** What a model's totals row reads: local, a pivot's, or remote. */
-/** Writes a total: its value, or the exact digits a remote source gives beside it. */
-export type TotalWriter = (value: number | string | null, digits?: string | null) => string;
-
 export interface TotalsSource {
   /** Says what its cells show (values, state, looks) apart from the columns: changes as they do. */
   key(): string;
@@ -236,7 +237,7 @@ export interface TotalsSource {
    * (exact digits too, where a remote source gives them); null where it
    * shows none.
    */
-  writer(column: PlacedColumn): TotalWriter | null;
+  writer(column: PlacedColumn): ResultWriter | null;
   /** Column `column`'s total, where it shows one: its value and kind (and a remote source's digits), or why it has none. */
   read(column: PlacedColumn): Pick<GridCellRead, "state" | "value" | "kind" | "digits">;
   look(column: PlacedColumn): CellLook | undefined;
@@ -256,7 +257,7 @@ export function totalsRow(
     layout: readonly GridColumnLayout[];
     totals: unknown;
     options: FormatSettings;
-    texts: (TotalWriter | null)[];
+    texts: (ResultWriter | null)[];
     label: number;
   } | null = null;
   const writers = () => {
@@ -284,7 +285,7 @@ export function totalsRow(
       columnIndex === label
         ? totalLabel(options())
         : write && read.kind
-          ? resultText(read, column.content, (value) => write(value, read.digits))
+          ? resultText(read, column.content, write)
           : "";
     // A column with a total is named by it, even where it writes it blank (missing, loading).
     const name = write || text ? undefined : column.content.noTotalName;
@@ -518,7 +519,10 @@ export interface GridDisplay {
 }
 
 /** A column as models keep it: with its id. */
-export type Column<S extends Schema = Schema> = GridColumn<S> & { readonly id: string };
+export type Column<S extends Schema = Schema> = GridColumn<S> & {
+  readonly id: string;
+  readonly pivot?: PivotColumnDescription;
+};
 
 interface Focus {
   /** The focused body row; null for the header row, `TOTALS` for the totals row. */

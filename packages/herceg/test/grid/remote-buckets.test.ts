@@ -367,7 +367,7 @@ describe("the reference source's buckets and bins", () => {
       },
       signal,
     );
-    expect(Array.from(totals.columns.sales!)).toEqual([210]);
+    expect(Array.from(totals.columns.sales as Float64Array)).toEqual([210]);
   });
 
   it("borrow the source's columns rather than copy its rows", async () => {

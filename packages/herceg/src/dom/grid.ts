@@ -26,7 +26,9 @@ import type {
   ShownRow,
 } from "../grid/base.ts";
 import { asInput, onSelection } from "../grid/base.ts";
+import type { PivotColumnDescription } from "../grid/column-order.ts";
 import type { ColumnContent, GridColumnLayout, PlacedColumn } from "../grid/columns.ts";
+import { CONTENTS } from "../grid/export-rows.ts";
 import type { CellLook } from "../grid/looks.ts";
 import type { GridModel } from "../grid/model.ts";
 import type { RemoteSelectionStore } from "../grid/remote-selection.ts";
@@ -96,6 +98,8 @@ export interface GridInputEvent {
   readonly rowIndex: number;
   /** The id of the column of the cell clicked. */
   readonly column: string;
+  /** On a pivot, what the column shows. */
+  readonly pivot?: PivotColumnDescription;
   /** A press, or Enter on the focused cell. */
   readonly cause: "pointer" | "keyboard";
 }
@@ -538,8 +542,19 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
    * Reports a click (or Enter) on the cell of column `column` in the row
    * named `ref`, where that row is now (-1 if gone): its own action is done.
    */
-  #clicked(ref: GridRef, column: string, cause: GridInputEvent["cause"]): void {
-    const event = { ref, rowIndex: this.model.indexOf(ref), column, cause };
+  #clicked(
+    ref: GridRef,
+    column: string,
+    cause: GridInputEvent["cause"],
+    pivot: PivotColumnDescription | undefined,
+  ): void {
+    const event = {
+      ref,
+      rowIndex: this.model.indexOf(ref),
+      column,
+      cause,
+      ...(pivot && { pivot }),
+    };
     this.#emit("rowClick", event);
     this.#emit("cellClick", event);
   }
@@ -1635,7 +1650,12 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       expansion(false);
     } else if (key === "Enter") {
       // Enter on a row's cell is a click on it, without selecting (Space selects).
-      this.#clicked(model.row(focus.rowIndex).ref, focus.column, "keyboard");
+      this.#clicked(
+        model.row(focus.rowIndex).ref,
+        focus.column,
+        "keyboard",
+        model[CONTENTS].get(focus.column)?.pivot,
+      );
     } else if (key === " ") {
       asInput(model, this, "keyboard", () => model.select(focus.rowIndex, "toggle"));
       this.#announceSelection();
@@ -1717,8 +1737,9 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       asInput(model, this, "pointer", () => model.select(rowIndex, "toggle"));
       this.#announceSelection();
     } else {
-      // The row, named before selecting: listeners of the selection may move it.
+      // Selection listeners may move the row or change the generated columns.
       const { ref } = model.row(rowIndex);
+      const pivot = model[CONTENTS].get(column)?.pivot;
       const command = event.ctrlKey || event.metaKey;
       const mode = command ? (event.shiftKey ? "addRange" : "toggle") : "range";
       asInput(model, this, "pointer", () =>
@@ -1727,7 +1748,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       this.#announceSelection();
       this.#focusRequested = true;
       this.render();
-      this.#clicked(ref, column, "pointer");
+      this.#clicked(ref, column, "pointer", pivot);
       return;
     }
     this.#focusRequested = true;
