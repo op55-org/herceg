@@ -11,8 +11,8 @@ import type { Schema } from "../data/table.ts";
 import type { ShownRow } from "../grid/base.ts";
 import type { RemoteGridModel, RemoteGridRow, RemoteGridStatus } from "../grid/remote.ts";
 import type { RemotePivotModel } from "../grid/remote-pivot.ts";
-import { Grid, type GridExtras, type GridOptions } from "./grid.ts";
-import { setAttribute } from "./grid-place.ts";
+import { CELL_KEYS, Grid, type GridExtras, type GridOptions, HEADER_KEYS } from "./grid.ts";
+import { endAbove, newDiv, setAttribute } from "./grid-place.ts";
 
 /** @experimental */
 export interface RemoteGridOptions<S extends Schema = Schema>
@@ -27,8 +27,7 @@ export interface RemoteGridOptions<S extends Schema = Schema>
  */
 export type RemoteGrid<S extends Schema = Schema> = Grid<S, RemoteGridModel<S>>;
 
-const INSTRUCTIONS =
-  "Rows load as they come into view. Arrow keys, Page Up, Page Down, Home, and End move between cells. Space selects a row, Shift with arrow keys selects a range of rows already loaded, Control A selects every row matching the query, and Escape clears the selection. Enter on a column header sorts by it; Shift and Enter adds it to the sort. On a column header, Shift with Left or Right Arrow moves the column, Alt with Left or Right Arrow resizes it, and Alt and Down Arrow opens its menu.";
+const INSTRUCTIONS = `Rows load as they come into view. ${CELL_KEYS} Space selects a row, Shift with arrow keys selects a range of rows already loaded, Control A selects every row matching the query, and Escape clears the selection. ${HEADER_KEYS}.`;
 const GROUP_INSTRUCTIONS =
   " Rows are grouped. Enter on a group expands or collapses it, and Space selects the rows matching it. On a row's first cell, Right Arrow expands a group, Left Arrow collapses it, and Left Arrow on a collapsed group or a group's row goes to the group holding it.";
 
@@ -92,8 +91,6 @@ export class LoadingRows implements GridExtras {
   /** Refusals of windows announced: each once, though an older one may show again. */
   readonly #refusals = new WeakSet<Error>();
   #scroller: HTMLElement | null = null;
-  /** The height the notice was last given under the rows, in CSS pixels. */
-  #room = 0;
   /** Ended as the grid is destroyed: the page may keep the button, which must not keep the model. */
   readonly #listening = new AbortController();
 
@@ -103,8 +100,7 @@ export class LoadingRows implements GridExtras {
     this.kind = words.kind;
     this.maker = words.maker;
     this.refuseCells = words.refuseCells;
-    const notice = document.createElement("div");
-    notice.className = "hg-status";
+    const notice = newDiv(document, "hg-status");
     notice.hidden = true;
     // The notice's sentences and the grid's own note each in an element a page can style.
     const span = (name: string) => {
@@ -181,8 +177,7 @@ export class LoadingRows implements GridExtras {
     const state =
       row.kind === "placeholder" ? (row as RemoteGridRow & { kind: "placeholder" }).state : "";
     setAttribute(element, "data-state", state);
-    if (state === "loading") setAttribute(element, "aria-busy", "true");
-    else element.removeAttribute("aria-busy");
+    setAttribute(element, "aria-busy", state === "loading" ? "true" : undefined);
   }
 
   drawn(scroller: HTMLElement, say: (text: string) => void): void {
@@ -193,11 +188,12 @@ export class LoadingRows implements GridExtras {
     const model = this.#model;
     const status = model.status;
     // Busy while the first rows of a query load; rows loading later are busy themselves.
-    if (status.starting) setAttribute(scroller, "aria-busy", "true");
-    else scroller.removeAttribute("aria-busy");
+    setAttribute(scroller, "aria-busy", status.starting ? "true" : undefined);
     const note = this.#words.note?.() ?? null;
     const failure = this.#failure(status);
-    this.#show(status, failure, note, scroller);
+    this.#show(status, failure, note);
+    // Measured each frame: the grid draws one whenever it is resized, which can wrap the notice's text.
+    endAbove(notice, scroller);
     const said = this.#said;
     // A failure is announced in the notice's words, again where they change.
     if (status.error && (status.error !== said.error || failure !== said.failure)) say(failure);
@@ -241,7 +237,7 @@ export class LoadingRows implements GridExtras {
    * back into view, not by the button. A note of the grid's own shows in
    * it too, while the grid has one.
    */
-  #show(status: RemoteGridStatus, failure: string, note: string | null, scroller: HTMLElement) {
+  #show(status: RemoteGridStatus, failure: string, note: string | null) {
     const { error, refused } = status;
     this.#notice.hidden = !failure && refused === null && note === null;
     write(this.#note, note ?? "");
@@ -252,19 +248,6 @@ export class LoadingRows implements GridExtras {
     const label =
       code === "snapshot-expired" ? (words.refresh ?? "Refresh") : (words.tryAgain ?? "Try again");
     if (this.#button.textContent !== label) this.#button.textContent = label;
-    this.#reserve(scroller);
-  }
-
-  /**
-   * Makes the rows end above the notice, as tall as it is now: measured each
-   * frame it shows, and the grid draws a frame whenever it is resized, which
-   * can wrap the notice's text.
-   */
-  #reserve(scroller: HTMLElement) {
-    const height = this.#notice.hidden ? 0 : this.#notice.offsetHeight;
-    if (height === this.#room) return;
-    this.#room = height;
-    scroller.style.bottom = height > 0 ? `${height}px` : "";
   }
 }
 

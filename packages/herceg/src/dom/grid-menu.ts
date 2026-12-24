@@ -3,6 +3,7 @@
 // opens it under a header, from the keyboard, a right click, or the
 // header's button, and says what each item does.
 
+import { focusedIn, newDiv, newMark } from "./grid-place.ts";
 import { menuIndex } from "./menu-keys.ts";
 
 export interface MenuItem {
@@ -66,9 +67,7 @@ export class ColumnMenu {
   ) {
     this.#closed = closed;
     this.#pointer = this.#stood = pointer ?? null;
-    const element = document.createElement("div");
-    element.className = "hg-menu";
-    element.setAttribute("role", "menu");
+    const element = newDiv(document, "hg-menu", "menu");
     element.setAttribute("aria-label", label);
     this.element = element;
     this.update(groups);
@@ -80,34 +79,23 @@ export class ColumnMenu {
     element.addEventListener("focusout", this.#onFocusOut, options);
   }
 
-  get open(): boolean {
-    return this.#open;
-  }
-
   /**
    * Writes the items anew, keeping the focus on the item with the same key,
    * or at the same place when that item is gone.
    */
   update(groups: readonly MenuGroup[]): void {
     const document = this.element.ownerDocument;
-    const active = this.#active();
-    const focused = this.#items.findIndex(({ element }) => element === active);
+    const focused = this.#indexOf(focusedIn(this.element));
     const key = this.#items[focused]?.item.key;
     const children: HTMLElement[] = [];
     this.#items = [];
     groups.forEach((group, g) => {
-      if (g > 0) {
-        const separator = document.createElement("div");
-        separator.setAttribute("role", "separator");
-        children.push(separator);
-      }
+      if (g > 0) children.push(newDiv(document, undefined, "separator"));
       let parent: HTMLElement | null = null;
       if (group.title !== undefined) {
-        parent = document.createElement("div");
-        parent.setAttribute("role", "group");
+        parent = newDiv(document, undefined, "group");
         parent.setAttribute("aria-label", group.title);
-        const title = document.createElement("div");
-        title.className = "hg-menu-title";
+        const title = newDiv(document, "hg-menu-title");
         title.setAttribute("aria-hidden", "true");
         title.textContent = group.title;
         parent.append(title);
@@ -145,18 +133,15 @@ export class ColumnMenu {
   }
 
   #itemElement(document: Document, item: MenuItem): HTMLElement {
-    const element = document.createElement("div");
     const check = item.checked !== undefined;
-    element.setAttribute("role", check ? "menuitemcheckbox" : "menuitem");
+    const element = newDiv(document, undefined, check ? "menuitemcheckbox" : "menuitem");
     element.tabIndex = -1;
     if (check) element.setAttribute("aria-checked", String(item.checked));
     if (item.disabled) element.setAttribute("aria-disabled", "true");
     element.append(item.label);
     if (item.keys) {
       element.setAttribute("aria-keyshortcuts", item.keys);
-      const keys = document.createElement("span");
-      keys.className = "hg-keys";
-      keys.setAttribute("aria-hidden", "true");
+      const keys = newMark(document, "hg-keys");
       keys.textContent =
         item.shortcut ??
         item.keys
@@ -174,11 +159,6 @@ export class ColumnMenu {
     // Actions close the menu first: what they do may move the focus.
     if (entry.item.checked === undefined) this.close(true);
     entry.item.run();
-  }
-
-  /** The element with the page's focus, in the menu's document or shadow root. */
-  #active(): Element | null {
-    return (this.element.getRootNode() as Document | ShadowRoot).activeElement;
   }
 
   #indexOf(target: EventTarget | null): number {
@@ -221,7 +201,7 @@ export class ColumnMenu {
       this.#keys = false;
     }
     const item = (event.target as Element).closest<HTMLElement>("[role^=menuitem]");
-    if (item && item !== this.#active()) item.focus();
+    if (item && item !== focusedIn(item)) item.focus();
   };
 
   #onFocusOut = (event: FocusEvent) => {

@@ -1,7 +1,34 @@
-// Placing a grid's cells and writing them only where they change: what the
-// DOM grid (grid.ts) and its header rows (grid-headings.ts) share.
+// Making and placing a grid's elements, and writing them only where they
+// change: what the DOM grid (grid.ts) and its parts (grid-*.ts) share.
 
 import type { GridColumnLayout } from "../grid/columns.ts";
+
+/** A new `div`, with its class and role where given. */
+export function newDiv(document: Document, className?: string, role?: string): HTMLDivElement {
+  const div = document.createElement("div");
+  if (className) div.className = className;
+  if (role) div.setAttribute("role", role);
+  return div;
+}
+
+/** A new `span` for the eye alone: names, states, and keys say the same to assistive technology. */
+export function newMark(document: Document, className: string): HTMLSpanElement {
+  const span = document.createElement("span");
+  span.className = className;
+  span.setAttribute("aria-hidden", "true");
+  return span;
+}
+
+/** The focused element of `node`'s document or shadow root. */
+export function focusedIn(node: Node): Element | null {
+  return (node.getRootNode() as Document | ShadowRoot).activeElement;
+}
+
+/** Ends the rows above a notice of the grid's (`notice`), as tall as it is now. */
+export function endAbove(notice: HTMLElement, scroller: HTMLElement) {
+  const bottom = notice.hidden ? "" : `${notice.offsetHeight}px`;
+  if (scroller.style.bottom !== bottom) scroller.style.bottom = bottom;
+}
 
 /**
  * Places a cell over shown columns `start` to `end` (one column's, or a

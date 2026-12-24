@@ -45,7 +45,15 @@ import {
 import { ColumnControls } from "./grid-columns.ts";
 import { type CopySettings, copied, copySettings, type GridCopyOptions } from "./grid-copy.ts";
 import { Headings } from "./grid-headings.ts";
-import { arrange, placeCell, setAttribute, setText } from "./grid-place.ts";
+import {
+  arrange,
+  focusedIn,
+  newDiv,
+  newMark,
+  placeCell,
+  setAttribute,
+  setText,
+} from "./grid-place.ts";
 import { contrastOf, faintOf, GRID_CSS, PAGE_INKS, themeProperties } from "./grid-style.ts";
 import { readPage, watchPage } from "./page-theme.ts";
 import { observeVisibility, report, type Scheduled, schedule, unschedule } from "./scheduler.ts";
@@ -176,8 +184,11 @@ const INKS_KEPT = 4096;
 const CLICK_SLOP = 4;
 const HIDDEN_TEXT =
   "position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0";
-const INSTRUCTIONS =
-  "Arrow keys, Page Up, Page Down, Home, and End move between cells. Space selects a row, Shift with arrow keys selects a range, and Control A selects every row. Enter on a column header sorts by it; Shift and Enter adds it to the sort. On a column header, Shift with Left or Right Arrow moves the column, Alt with Left or Right Arrow resizes it, and Alt and Down Arrow opens its menu, which also pins, hides, and shows columns.";
+/** What every grid's instructions say of its keys. */
+export const CELL_KEYS = "Arrow keys, Page Up, Page Down, Home, and End move between cells.";
+export const HEADER_KEYS =
+  "Enter on a column header sorts by it; Shift and Enter adds it to the sort. On a column header, Shift with Left or Right Arrow moves the column, Alt with Left or Right Arrow resizes it, and Alt and Down Arrow opens its menu";
+const INSTRUCTIONS = `${CELL_KEYS} Space selects a row, Shift with arrow keys selects a range, and Control A selects every row. ${HEADER_KEYS}, which also pins, hides, and shows columns.`;
 const COPY_INSTRUCTIONS = " Control C copies the selected rows, or the focused cell.";
 const GROUP_INSTRUCTIONS =
   " Rows are grouped. Enter on a group expands or collapses it, and Space selects its rows. On a row's first cell, Right Arrow expands a group, Left Arrow collapses it, and Left Arrow on a collapsed group or a group's row goes to the group holding it.";
@@ -367,34 +378,30 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     this.model = options.model;
     this.#options = options;
     this.#extras = extras;
-    this.root = element(document, "herceg-grid");
+    this.root = newDiv(document, "herceg-grid");
     this.#rules.add(GRID_CSS);
     if (extras.css) this.#rules.add(extras.css);
-    this.#scroller = element(document, "hg-scroller");
-    this.#scroller.setAttribute("role", "grid");
+    this.#scroller = newDiv(document, "hg-scroller", "grid");
     this.#scroller.tabIndex = 0;
-    const header = element(document, "hg-header");
-    header.setAttribute("role", "rowgroup");
-    this.#headerRow = element(document);
-    this.#headerRow.setAttribute("role", "row");
+    const header = newDiv(document, "hg-header", "rowgroup");
+    this.#headerRow = newDiv(document, undefined, "row");
     header.append(this.#headerRow);
-    this.#body = element(document, "hg-body");
-    this.#body.setAttribute("role", "rowgroup");
-    this.#footer = element(document, "hg-footer");
+    this.#body = newDiv(document, "hg-body", "rowgroup");
+    this.#footer = newDiv(document, "hg-footer");
     this.#footer.hidden = true;
     this.#totals = this.#newRow();
     this.#totals.element.className = "hg-totals";
     this.#footer.append(this.#totals.element);
     this.#headings = new Headings(document);
     this.#scroller.append(header, this.#body, this.#footer);
-    this.#ariaDescription = element(document);
+    this.#ariaDescription = newDiv(document);
     this.#ariaDescription.id = `herceg-grid-${++nextId}`;
     this.#ariaDescription.style.cssText = HIDDEN_TEXT;
-    const description = element(document);
+    const description = newDiv(document);
     description.id = `${this.#ariaDescription.id}-keys`;
     description.hidden = true;
     this.#description = description;
-    this.#live = element(document);
+    this.#live = newDiv(document);
     this.#live.setAttribute("aria-live", "polite");
     this.#live.setAttribute("aria-atomic", "true");
     this.#live.style.cssText = HIDDEN_TEXT;
@@ -407,7 +414,6 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
         this.#rules.add(rules);
         if (this.#styled) adoptSheet(this.#styled, rules);
       },
-      "grid",
       (cell) => this.#shown(cell as Cell),
       () => this.#active,
     );
@@ -738,9 +744,8 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       const shift = this.#scroll();
       const shown = model.visibleRange(OVERSCAN);
       const focus = model.focus;
-      const root = this.root.getRootNode() as Document | ShadowRoot;
-      if (root !== this.#styled) this.#adopt();
-      const holding = this.#scroller.contains(root.activeElement) || requested;
+      if (this.root.getRootNode() !== this.#styled) this.#adopt();
+      const holding = this.#scroller.contains(focusedIn(this.root)) || requested;
       // While it holds the page's focus, the focused cell stays mounted wherever it is scrolled.
       const keep = holding ? focus : null;
       this.#drawHeader(shown, keep, layout);
@@ -774,7 +779,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       const away =
         page !== null &&
         page !== this.root.ownerDocument.body &&
-        !this.#scroller.contains(root.activeElement);
+        !this.#scroller.contains(focusedIn(this.root));
       this.#placeFocus(focus, requested || (holding && !away));
       this.#extras.drawn?.(this.#scroller, (text) => this.#say(text));
     } finally {
@@ -805,6 +810,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
           (copy ? COPY_INSTRUCTIONS : ""));
     if (this.#description.textContent !== instructions)
       this.#description.textContent = instructions;
+    const shown = (value: string) => (grid ? value : undefined);
     // Rows and row groups belong in a grid. Their elements stay laid out, so
     // the scroll offset is kept for when columns come back.
     for (const [element, role] of [
@@ -813,27 +819,18 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       [this.#body, "rowgroup"],
       [this.#footer, "rowgroup"],
       [this.#totals.element, "row"],
-    ] as const) {
-      if (grid) setAttribute(element, "role", role);
-      else element.removeAttribute("role");
-    }
-    if (grid) setAttribute(this.#headerRow, "aria-rowindex", String(this.#levels));
-    else this.#headerRow.removeAttribute("aria-rowindex");
+    ] as const)
+      setAttribute(element, "role", shown(role));
+    setAttribute(this.#headerRow, "aria-rowindex", shown(String(this.#levels)));
     const known = extras.rowCount ? extras.rowCount() : rows;
-    const totals = this.#footed ? 1 : 0;
+    const last = known === null ? null : known + this.#levels + (this.#footed ? 1 : 0);
     // The totals row comes after the rows: its index is known with their count.
-    const footer = this.#totals.element;
-    if (known === null || !this.#footed) footer.removeAttribute("aria-rowindex");
-    else setAttribute(footer, "aria-rowindex", String(known + this.#levels + 1));
-    for (const [name, value] of [
-      ["aria-rowcount", String(known === null ? -1 : known + this.#levels + totals)],
-      ["aria-colcount", String(columns)],
-      ["aria-multiselectable", "true"],
-      ["aria-readonly", "true"],
-    ] as const) {
-      if (grid) setAttribute(scroller, name, value);
-      else scroller.removeAttribute(name);
-    }
+    const index = this.#footed && last !== null ? String(last) : undefined;
+    setAttribute(this.#totals.element, "aria-rowindex", index);
+    setAttribute(scroller, "aria-rowcount", shown(String(last ?? -1)));
+    setAttribute(scroller, "aria-colcount", shown(String(columns)));
+    setAttribute(scroller, "aria-multiselectable", shown("true"));
+    setAttribute(scroller, "aria-readonly", shown("true"));
   }
 
   /** Sizes the spacer: as tall as the rows, up to the most browsers draw correctly. */
@@ -934,8 +931,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       const mark = order ? `${order === "ascending" ? "▲" : "▼"}${numbered ? at + 1 : ""}` : "";
       setText(cell.sort!, mark);
       // One header at a time carries aria-sort: the first key's.
-      if (at === 0) cell.element.setAttribute("aria-sort", order!);
-      else cell.element.removeAttribute("aria-sort");
+      setAttribute(cell.element, "aria-sort", at === 0 ? order : undefined);
     }
   }
 
@@ -1052,8 +1048,8 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
         row.selected = selected;
         row.header = header;
         // A group's header can be partly selected, which its checkbox says.
-        if (header) row.element.removeAttribute("aria-selected");
-        else row.element.setAttribute("aria-selected", String(selected === "all"));
+        const whole = header ? undefined : String(selected === "all");
+        setAttribute(row.element, "aria-selected", whole);
         row.element.dataset.selection = selected;
       }
       // A row partly selected through lineage (data-selection "some") says
@@ -1066,8 +1062,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
           : undefined);
       if (row.note !== note) {
         row.note = note;
-        if (note) row.element.setAttribute("aria-description", note);
-        else row.element.removeAttribute("aria-description");
+        setAttribute(row.element, "aria-description", note || undefined);
       }
       // A table row's cells keep their text while their columns only move or
       // resize; a group's header's first cell names the group, so its text
@@ -1190,8 +1185,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       setAttribute(cell.element, "aria-label", read.name);
     }
     const element = totals.element;
-    if (row.state === "loading") setAttribute(element, "aria-busy", "true");
-    else element.removeAttribute("aria-busy");
+    setAttribute(element, "aria-busy", row.state === "loading" ? "true" : undefined);
     setAttribute(element, "data-state", row.state === "loaded" ? "" : row.state);
     setAttribute(element, "aria-label", row.name);
   }
@@ -1216,8 +1210,8 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     setAttribute(element, "aria-level", String(entry.level));
     setAttribute(element, "aria-posinset", String(entry.setIndex + 1));
     setAttribute(element, "aria-setsize", String(entry.setSize));
-    if (entry.kind === "group") setAttribute(element, "aria-expanded", String(entry.expanded));
-    else element.removeAttribute("aria-expanded");
+    const expanded = entry.kind === "group" ? String(entry.expanded) : undefined;
+    setAttribute(element, "aria-expanded", expanded);
   }
 
   /**
@@ -1234,10 +1228,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
         const document = this.root.ownerDocument;
         const element = document.createElement("span");
         element.className = "hg-controls";
-        const toggle = document.createElement("span");
-        toggle.className = "hg-toggle";
-        toggle.setAttribute("aria-hidden", "true");
-        if (toggles) element.append(toggle);
+        if (toggles) element.append(newMark(document, "hg-toggle"));
         let check: HTMLSpanElement | null = null;
         if (checks) {
           check = document.createElement("span");
@@ -1280,8 +1271,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       ["--hg-look-ink", inks?.[0]],
       ["--hg-look-ink-selected", inks?.[1]],
     ] as const)
-      if (value === undefined) element.style.removeProperty(name);
-      else element.style.setProperty(name, value);
+      element.style.setProperty(name, value ?? null);
     const kinds = [fill !== undefined && "fill", color !== undefined && "color"].filter(Boolean);
     setAttribute(element, "data-look", kinds.join(" "));
   }
@@ -1324,10 +1314,8 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
   }
 
   #newRow(): Row {
-    const element = this.root.ownerDocument.createElement("div");
-    element.setAttribute("role", "row");
     return {
-      element,
+      element: newDiv(this.root.ownerDocument, undefined, "row"),
       cells: [],
       index: -1,
       ref: null,
@@ -1387,8 +1375,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
 
   #cell(row: Row | null): Cell {
     const document = this.root.ownerDocument;
-    const element = document.createElement("div");
-    element.setAttribute("role", row ? "gridcell" : "columnheader");
+    const element = newDiv(document, undefined, row ? "gridcell" : "columnheader");
     element.tabIndex = -1;
     const text = document.createTextNode("");
     let sort: Text | undefined;
@@ -1401,20 +1388,16 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       // Presentational, and clipped rather than hidden: else Firefox exposes the block as a node of its own.
       title.setAttribute("role", "none");
       title.append(text);
-      element.append(title);
-      const mark = document.createElement("span");
-      mark.className = "hg-sort";
-      mark.setAttribute("aria-hidden", "true");
+      const mark = newMark(document, "hg-sort");
       sort = document.createTextNode("");
       mark.append(sort);
-      // For pointers: the keys and the context menu do what these do.
-      const button = document.createElement("span");
-      button.className = "hg-menu-button";
-      button.setAttribute("aria-hidden", "true");
-      const edge = document.createElement("span");
-      edge.className = "hg-resize";
-      edge.setAttribute("aria-hidden", "true");
-      element.append(mark, button, edge);
+      // The last two for pointers: the keys and the context menu do what these do.
+      element.append(
+        title,
+        mark,
+        newMark(document, "hg-menu-button"),
+        newMark(document, "hg-resize"),
+      );
     }
     const cell: Cell = {
       held: null,
@@ -1453,8 +1436,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
 
   /** The child of `parent` holding the page's focus, which must not move: moving it would drop the focus. */
   #holder(parent: HTMLElement): Element | null {
-    const active = (this.root.getRootNode() as Document | ShadowRoot).activeElement;
-    let at: Element | null = active;
+    let at = focusedIn(this.root);
     while (at && at.parentElement !== parent) at = at.parentElement;
     return at;
   }
@@ -1468,6 +1450,17 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     return this.root.parentElement?.closest(".herceg-grid") ? -1 : 0;
   }
 
+  /** Gives `target` the grid's tab stop (null: the grid itself has it). */
+  #stopAt(target: HTMLElement | null) {
+    const before = this.#active;
+    if (before && before !== target && before.tabIndex !== -1) before.tabIndex = -1;
+    this.#active = target;
+    const stop = this.#tabStop();
+    // A renderer's update may have taken its control out of the tab order.
+    if (target && target.tabIndex !== stop) target.tabIndex = stop;
+    this.#scroller.tabIndex = target ? -1 : stop;
+  }
+
   /**
    * Gives the focused cell the tab stop, and the page's focus when the grid
    * holds it: its element, or what in it takes the focus (a link, a control).
@@ -1475,18 +1468,9 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
   #placeFocus(focus: GridFocus | null, holding: boolean) {
     const cell = focus ? this.#cellAt(focus) : null;
     const target = cell ? this.#host.target(cell) : null;
-    if (target !== this.#active) {
-      this.#active?.setAttribute("tabindex", "-1");
-      this.#active = target;
-    }
-    const stop = this.#tabStop();
-    // A renderer's update may have taken its control out of the tab order.
-    if (target && target.tabIndex !== stop) target.tabIndex = stop;
-    // Without a mounted focused cell, the grid itself is the tab stop.
-    this.#scroller.tabIndex = target ? -1 : stop;
+    this.#stopAt(target);
     if (!holding) return;
-    const root = this.root.getRootNode() as Document | ShadowRoot;
-    const active = root.activeElement;
+    const active = focusedIn(this.root);
     // A composite cell's controls keep the focus they were given.
     if (
       target &&
@@ -1494,7 +1478,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       (active === cell!.element || !cell!.element.contains(active))
     )
       target.focus({ preventScroll: true });
-    else if (!target && !this.#scroller.contains(root.activeElement))
+    else if (!target && !this.#scroller.contains(active))
       this.#scroller.focus({ preventScroll: true });
   }
 
@@ -1511,8 +1495,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     if (!focus || this.#cellAt(focus) !== cell) return;
     const target = this.#host.target(cell);
     const before = this.#active;
-    const root = this.root.getRootNode() as Document | ShadowRoot;
-    const active = root.activeElement;
+    const active = focusedIn(this.root);
     // No focusout says the focus left the grid: what held it went, or is
     // hidden and about to lose it.
     const away = active === null || active === cell.element.ownerDocument.body;
@@ -1521,12 +1504,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       [before, this.#lastFocused].some(
         (one) => one !== null && (one === active || away) && !canFocus(one),
       );
-    if (before !== target) {
-      if (before?.isConnected && before.tabIndex !== -1) before.tabIndex = -1;
-      this.#active = target;
-    }
-    const stop = this.#tabStop();
-    if (target.tabIndex !== stop) target.tabIndex = stop;
+    this.#stopAt(target);
     if ((active === cell.element || lost) && active !== target)
       target.focus({ preventScroll: true });
   }
@@ -1551,27 +1529,20 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
   }
 
   #listen() {
+    // Detached elements can outlive the grid (browsers remember where the focus was).
+    const listening = new AbortController();
+    this.#stops.push(() => listening.abort());
+    const options = { signal: listening.signal };
     const scroller = this.#scroller;
-    const listeners = [
-      ["scroll", this.#onScroll],
-      ["keydown", this.#onKeyDown],
-      ["mousedown", this.#onMouseDown],
-      ["click", this.#onClick],
-      ["focusin", this.#onFocusIn],
-      ["focusout", this.#onFocusOut],
-    ] as const;
-    for (const [type, listener] of listeners)
-      scroller.addEventListener(type, listener as EventListener, { passive: type === "scroll" });
+    scroller.addEventListener("scroll", this.#onScroll, { ...options, passive: true });
+    scroller.addEventListener("keydown", this.#onKeyDown, options);
+    scroller.addEventListener("mousedown", this.#onMouseDown, options);
+    scroller.addEventListener("click", this.#onClick, options);
+    scroller.addEventListener("focusin", this.#onFocusIn, options);
+    scroller.addEventListener("focusout", this.#onFocusOut, options);
     // Copy goes to the page's body in Firefox when nothing is selected, so
     // the document hears it, and passes it to the grid holding the focus.
-    const document = scroller.ownerDocument;
-    document.addEventListener("copy", this.#onCopy);
-    // Detached elements can outlive the grid (browsers remember where the focus was).
-    this.#stops.push(() => {
-      for (const [type, listener] of listeners)
-        scroller.removeEventListener(type, listener as EventListener);
-      document.removeEventListener("copy", this.#onCopy);
-    });
+    scroller.ownerDocument.addEventListener("copy", this.#onCopy, options);
   }
 
   #onScroll = () => {
@@ -1643,25 +1614,21 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       this.#sort(focus.column, event.shiftKey);
     } else if ((key === " " || key === "Enter") && focus.rowIndex >= model.rowCount) {
       // The totals row neither selects nor is clicked.
-    } else if (key === "Enter" && this.#groupAt(focus.rowIndex)) {
-      const { key: groupKey, expanded } = this.#groupAt(focus.rowIndex)!;
-      const expansion = this.#expansion(focus.rowIndex);
-      model.setExpanded(groupKey, !expanded);
-      expansion(false);
     } else if (key === "Enter") {
-      // Enter on a row's cell is a click on it, without selecting (Space selects).
-      this.#clicked(
-        model.row(focus.rowIndex).ref,
-        focus.column,
-        "keyboard",
-        model[CONTENTS].get(focus.column)?.pivot,
-      );
+      const group = this.#groupAt(focus.rowIndex);
+      if (group) this.#toggle(focus.rowIndex, group);
+      // On a row's cell it is a click on it, without selecting (Space selects).
+      else
+        this.#clicked(
+          model.row(focus.rowIndex).ref,
+          focus.column,
+          "keyboard",
+          model[CONTENTS].get(focus.column)?.pivot,
+        );
     } else if (key === " ") {
-      asInput(model, this, "keyboard", () => model.select(focus.rowIndex, "toggle"));
-      this.#announceSelection();
+      this.#select("keyboard", () => model.select(focus.rowIndex, "toggle"));
     } else if (command && key.toLowerCase() === "a") {
-      asInput(model, this, "keyboard", () => model.selectAll());
-      this.#announceSelection();
+      this.#select("keyboard", () => model.selectAll());
     } else if (key === "Escape" && asInput(model, this, "keyboard", () => model.clearSelection())) {
       this.#announceSelection();
     } else return;
@@ -1679,7 +1646,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     if (selection && !selection.isCollapsed) return;
     // The grid nearest the element holding the focus copies; a cell's controls copy as their own.
     // Read in the grid's own root, which a page cannot see into when it is a closed shadow root.
-    let active = (this.#scroller.getRootNode() as Document | ShadowRoot).activeElement;
+    let active = focusedIn(this.#scroller);
     while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
     if (active?.closest(".hg-scroller") !== this.#scroller) return;
     const owner = this.#holding(active)?.owner;
@@ -1730,22 +1697,18 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     } else if (rowIndex >= model.rowCount) {
       // The totals row is focused, never selected or clicked.
     } else if (group && clicked.closest(".hg-toggle")) {
-      const expansion = this.#expansion(rowIndex);
-      model.setExpanded(group.key, !group.expanded);
-      expansion(false);
+      this.#toggle(rowIndex, group);
     } else if (clicked.closest(".hg-check")) {
-      asInput(model, this, "pointer", () => model.select(rowIndex, "toggle"));
-      this.#announceSelection();
+      this.#select("pointer", () => model.select(rowIndex, "toggle"));
     } else {
       // Selection listeners may move the row or change the generated columns.
       const { ref } = model.row(rowIndex);
       const pivot = model[CONTENTS].get(column)?.pivot;
       const command = event.ctrlKey || event.metaKey;
       const mode = command ? (event.shiftKey ? "addRange" : "toggle") : "range";
-      asInput(model, this, "pointer", () =>
+      this.#select("pointer", () =>
         !command && !event.shiftKey ? model.click(rowIndex) : model.select(rowIndex, mode),
       );
-      this.#announceSelection();
       this.#focusRequested = true;
       this.render();
       this.#clicked(ref, column, "pointer", pivot);
@@ -1841,6 +1804,19 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     };
   }
 
+  /** Expands or collapses the group at `rowIndex`, saying which. */
+  #toggle(rowIndex: number, group: ShownRow & { kind: "group" }) {
+    const expansion = this.#expansion(rowIndex);
+    this.model.setExpanded(group.key, !group.expanded);
+    expansion(false);
+  }
+
+  /** Runs a selection command of the user's, and says what is selected now. */
+  #select(cause: GridInputEvent["cause"], command: () => void) {
+    asInput(this.model, this, cause, command);
+    this.#announceSelection();
+  }
+
   #sort(column: string, additive: boolean) {
     const model = this.model;
     if (model.sortMode === "manual")
@@ -1895,12 +1871,6 @@ export function createGrid<S extends Schema, R extends Schema = S>(
   options: GridOptions<S, GridModel<S, R>>,
 ): Grid<S, GridModel<S, R>> {
   return new Grid(container, options);
-}
-
-function element(document: Document, className?: string): HTMLDivElement {
-  const div = document.createElement("div");
-  if (className) div.className = className;
-  return div;
 }
 
 /**

@@ -11,7 +11,7 @@
 // own headers are named with their headings ("Latency, p99").
 
 import { fullTitle, type PlacedColumn } from "../grid/columns.ts";
-import { arrange, placeCell, setAttribute, setText } from "./grid-place.ts";
+import { arrange, newDiv, placeCell, setAttribute, setText } from "./grid-place.ts";
 
 /** A header mounted over a run of shown columns: a heading's, or a blank over columns held at an edge. */
 interface Header {
@@ -67,10 +67,7 @@ export class Headings {
     const levels = this.#levels;
     while (levels.length > count) levels.pop()!.row.remove();
     while (levels.length < count) {
-      const row = this.#document.createElement("div");
-      row.className = "hg-band";
-      row.setAttribute("role", "row");
-      levels.push({ row, headers: new Map() });
+      levels.push({ row: newDiv(this.#document, "hg-band", "row"), headers: new Map() });
     }
     // Written only when it changes: the grid draws every frame it scrolls.
     const { style } = header.closest<HTMLElement>(".herceg-grid")!;
@@ -142,7 +139,7 @@ export class Headings {
   }
 
   #header(): Header {
-    const element = this.#document.createElement("div");
+    const element = newDiv(this.#document);
     const text = this.#document.createTextNode("");
     element.append(text);
     return { element, text };

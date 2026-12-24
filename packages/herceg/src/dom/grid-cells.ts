@@ -17,6 +17,7 @@ import type { FieldName, ReadValue, Schema } from "../data/table.ts";
 import type { BaseGridModel, GridCellRead, SelectionState, ShownRow } from "../grid/base.ts";
 import type { CellKind, CellPaint, CellView } from "../grid/cells.ts";
 import { columnId, type GridColumnLayout, type PlacedColumn } from "../grid/columns.ts";
+import { focusedIn, newDiv, setAttribute, setText } from "./grid-place.ts";
 import { report } from "./scheduler.ts";
 
 /** What a custom renderer is told of the cell it draws, for one update. */
@@ -220,7 +221,6 @@ const SUPERSEDED = new DOMException("The cell's update was superseded", "AbortEr
 export class CellHost {
   /** Adopts style rules with the grid's (see `Grid`). */
   readonly #style: (rules: string) => void;
-  readonly #surface: string;
   /** Called as a framework's content of a cell is in its host. */
   readonly #shown: (cell: HostedCell) => void;
   /** The grid's tab stop, which stays one as hosts' other controls leave the tab order. */
@@ -242,12 +242,10 @@ export class CellHost {
 
   constructor(
     style: (rules: string) => void,
-    surface: string,
     shown: (cell: HostedCell) => void,
     stop: () => Element | null,
   ) {
     this.#style = style;
-    this.#surface = surface;
     this.#shown = shown;
     this.#stop = stop;
   }
@@ -410,25 +408,22 @@ export class CellHost {
       return;
     }
     const read = model.cellAt(rowIndex, columnIndex);
-    if (cell.text.data !== read.text) cell.text.data = read.text;
+    setText(cell.text, read.text);
     if (held.type === "link") {
       paint.look(cell, read.look, true);
       const url = read.link?.url;
-      const anchor = held.anchor;
-      if (url === undefined) {
-        if (anchor.hasAttribute("href")) {
-          // The focus stays on the cell when its link goes.
-          if (focused(anchor) === anchor) cell.element.focus({ preventScroll: true });
-          anchor.removeAttribute("href");
-        }
-      } else if (anchor.getAttribute("href") !== url) anchor.setAttribute("href", url);
+      const { anchor } = held;
+      // The focus stays on the cell when its link goes.
+      if (url === undefined && anchor.hasAttribute("href") && focusedIn(anchor) === anchor)
+        cell.element.focus({ preventScroll: true });
+      setAttribute(anchor, "href", url);
       return;
     }
     // A kind's color is its own paint (a bar's, a chip's), not the text's.
     paint.look(cell, read.look, false);
     if (held.kind.sized) held.read = read;
     held.view.write(read, paint, column, model.rowHeight);
-    if (!held.kind.text) setLabel(cell.element, read.text);
+    if (!held.kind.text) setAttribute(cell.element, "aria-label", read.text);
   }
 
   /** Takes what a cell element holds out of it, its text back in, destroying a custom view. */
@@ -440,7 +435,7 @@ export class CellHost {
     const { element, text } = cell;
     if (held.type !== "kind") delete element.dataset.held;
     if (held.type === "link") {
-      if (focused(held.anchor) === held.anchor) element.focus({ preventScroll: true });
+      if (focusedIn(held.anchor) === held.anchor) element.focus({ preventScroll: true });
       held.anchor.replaceWith(text);
     } else if (held.type === "kind") {
       held.view.remove();
@@ -457,7 +452,7 @@ export class CellHost {
         batch.released.push(held.host);
       }
       this.#destroy(held);
-      if (held.host.contains(focused(element))) element.focus({ preventScroll: true });
+      if (held.host.contains(focusedIn(element))) element.focus({ preventScroll: true });
       held.host.remove();
       element.append(text);
       element.removeAttribute("aria-label");
@@ -471,14 +466,7 @@ export class CellHost {
   target(cell: HostedCell): HTMLElement {
     const held = cell.held;
     if (held?.type === "link") return held.anchor.hasAttribute("href") ? held.anchor : cell.element;
-    if (
-      held?.type === "custom" &&
-      !held.failed &&
-      held.shown &&
-      held.renderer.interaction === "control"
-    )
-      return firstControl(held.host, true) ?? cell.element;
-    return cell.element;
+    return (interacts(held, "control") && firstControl(held.host, true)) || cell.element;
   }
 
   /**
@@ -492,24 +480,14 @@ export class CellHost {
     // A cell whose link went writes text, whose presses are the grid's.
     if (held.type === "link")
       return held.anchor.hasAttribute("href") && held.anchor.contains(element) ? "link" : null;
-    if (held.type !== "custom") return null;
-    const interaction = held.renderer.interaction;
-    return interaction !== undefined && interaction !== "text" && held.host.contains(element)
-      ? interaction
-      : null;
+    if (held.type !== "custom" || !held.host.contains(element)) return null;
+    return controlsOf(held.renderer);
   }
 
   /** Moves the focus into a composite cell's first control (Enter or F2 on the cell); whether it did. */
   enter(cell: HostedCell): boolean {
-    const held = cell.held;
-    if (
-      held?.type !== "custom" ||
-      held.failed ||
-      !held.shown ||
-      held.renderer.interaction !== "composite"
-    )
-      return false;
-    const control = firstControl(held.host, false);
+    const { held } = cell;
+    const control = interacts(held, "composite") ? firstControl(held.host, false) : null;
     control?.focus({ preventScroll: true });
     return control !== null;
   }
@@ -555,11 +533,9 @@ export class CellHost {
   }
 
   #custom(cell: HostedCell, renderer: Renderer, column: string): Custom {
-    const host = cell.element.ownerDocument.createElement("div");
-    host.className = "hg-host";
-    const interactive = renderer.interaction === "control" || renderer.interaction === "composite";
+    const host = newDiv(cell.element.ownerDocument, "hg-host");
     // Presentation, which neither takes the focus nor is read: the cell's text names it.
-    if (!interactive) host.inert = true;
+    if (!controlsOf(renderer)) host.inert = true;
     this.#style(HOST_CSS);
     cell.element.dataset.held = "";
     cell.element.append(host);
@@ -615,11 +591,9 @@ export class CellHost {
       held.host.hidden = false;
       cell.text.remove();
     }
-    const interaction = held.renderer.interaction;
-    if (interaction === "control" || interaction === "composite") {
-      cell.element.removeAttribute("aria-label");
-      quiet(held.host, this.#stop());
-    } else setLabel(cell.element, cell.text.data);
+    const interactive = controlsOf(held.renderer) !== null;
+    setAttribute(cell.element, "aria-label", interactive ? undefined : cell.text.data);
+    if (interactive) quiet(held.host, this.#stop());
     this.#shown(cell);
   }
 
@@ -640,19 +614,17 @@ export class CellHost {
     const before = held.drawn;
     const fresh = before?.scope !== row.ref.scope || before?.id !== row.ref.id;
     held.drawn = { scope: row.ref.scope, id: row.ref.id, index: rowIndex, selected };
-    if (cell.text.data !== read.text) cell.text.data = read.text;
+    setText(cell.text, read.text);
     const framework = "framework" in held.renderer ? held.renderer.framework : null;
     if (held.failed || !(held.view || framework)) return;
-    const interactive =
-      held.renderer.interaction === "control" || held.renderer.interaction === "composite";
+    const interactive = controlsOf(held.renderer) !== null;
     if (framework && fresh && held.shown) {
       // Never another row's content: the text shows until the framework draws this row's.
       held.shown = false;
       held.host.hidden = true;
       cell.element.append(cell.text);
     }
-    if (interactive || !held.shown) cell.element.removeAttribute("aria-label");
-    else setLabel(cell.element, read.text);
+    setAttribute(cell.element, "aria-label", interactive || !held.shown ? undefined : read.text);
     // The update before is superseded: its reads stop, its acknowledgement
     // is stale, and what they held goes.
     held.reader.row = null;
@@ -674,6 +646,7 @@ export class CellHost {
     };
     held.controller = controller;
     held.reader = reader;
+    const at = `grid cells.${column.id}`;
     const context: GridCellContext = {
       ...read,
       row: { ...row, ref: { scope: row.ref.scope, id: row.ref.id } },
@@ -681,11 +654,16 @@ export class CellHost {
       column: layoutOf(column),
       selected,
       signal: controller.signal,
-      read: reading(reader, `${this.#surface} cells.${column.id}`, fields, false),
-      readDigits: reading(reader, `${this.#surface} cells.${column.id}`, fields, true),
+      read: reading(reader, at, fields, false),
+      readDigits: reading(reader, at, fields, true),
     };
     if (framework) {
-      this.#hand(framework, held, context);
+      this.#batch(framework).cells.push({
+        host: held.host,
+        context,
+        renderer: held.renderer as GridFrameworkRenderer,
+        drawn: acknowledge(held.ack, held.handed),
+      });
       return;
     }
     try {
@@ -694,15 +672,6 @@ export class CellHost {
       this.#failed(cell, held, error);
     }
     if (interactive) quiet(held.host, this.#stop());
-  }
-
-  #hand(framework: FrameworkCells, held: Custom, context: GridCellContext) {
-    this.#batch(framework).cells.push({
-      host: held.host,
-      context,
-      renderer: held.renderer as GridFrameworkRenderer,
-      drawn: acknowledge(held.ack, held.handed),
-    });
   }
 
   /** A renderer threw: its view goes, the error is reported once, and the cell writes its text. */
@@ -777,14 +746,19 @@ function layoutOf(column: PlacedColumn): GridColumnLayout {
   return layout;
 }
 
-/** The focused element of `node`'s document or shadow root. */
-function focused(node: Node): Element | null {
-  return (node.getRootNode() as Document | ShadowRoot).activeElement;
+/** How a renderer's controls take the keys and the focus; null where it draws none. */
+function controlsOf({ interaction }: Renderer): "control" | "composite" | null {
+  return interaction === undefined || interaction === "text" ? null : interaction;
 }
 
-/** Names a cell for assistive technology by its text, where what it shows does not. */
-function setLabel(element: HTMLElement, text: string) {
-  if (element.getAttribute("aria-label") !== text) element.setAttribute("aria-label", text);
+/** Whether a cell shows a custom renderer's controls, which interact as `interaction`. */
+function interacts(held: Held | null, interaction: "control" | "composite"): held is Custom {
+  return (
+    held?.type === "custom" &&
+    !held.failed &&
+    held.shown &&
+    held.renderer.interaction === interaction
+  );
 }
 
 const FOCUSABLE =
