@@ -120,7 +120,7 @@ What stays incremental as rows arrive and leave a rolling window:
   the first one a merge moved.
 
 A million-point rolling window takes about 1.2 ms per 10,000-point tick in
-Chrome, and a 15-series, 3,000-point line chart about 1.1 ms per tick (see
+Chrome, and a 15-series, 3,000-point line chart about 0.8 ms per tick (see
 [Streaming results](../comparison.md#streaming)).
 
 Areas stacked by a series field keep an edge for every layer at every x any

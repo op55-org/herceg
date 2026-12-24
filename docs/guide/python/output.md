@@ -180,14 +180,14 @@ web.fragment(requests_chart(), id="requests", data_url="/charts/requests.bin")
   `Cache-Control: public, max-age=31536000, immutable`. Ten fragments of a
   200-point line are about 49 KB of HTML; ten `to_html(full_page=False)`
   outputs are 17 MB.
-- **What a page downloads.** The engine once: 182 KiB gzipped in two files,
+- **What a page downloads.** The engine once: 218 KiB gzipped in two files,
   with the series and annotation marks. Other marks, and features such as
   facets and row selections, load by family with the first chart that
   needs them, once per page
   ([which marks load together](../export.md#payloads-and-page-fragments)):
-  17 KiB for segments, 25 KiB for matrices (heatmaps, contours,
-  dendrograms), 30 KiB for distributions, 33 KiB for networks or 3D, and
-  43 KiB for layouts (pie to Sankey), with the code they share. The
+  18 KiB for segments, 28 KiB for matrices (heatmaps, contours,
+  dendrograms), 41 KiB for distributions, 34 KiB for networks or 3D, and
+  47 KiB for layouts (pie to Sankey), with the code they share. The
   interaction controller follows each page's first frame. Serve every file
   `web.manifest().files` lists: a missing one fails the charts that need
   it, naming their mark.

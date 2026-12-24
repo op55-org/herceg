@@ -42,6 +42,7 @@ const ENTRY_PACKAGES: Record<string, string> = {
   "herceg-grid-memory": "herceg",
   "herceg-grid-sparklines": "herceg",
   "herceg-grid-export": "herceg",
+  "herceg-grid-presentation": "herceg",
   "herceg-bar": "herceg",
   "herceg-area": "herceg",
   "herceg-scatter": "herceg",

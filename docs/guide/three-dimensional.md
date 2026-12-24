@@ -145,8 +145,9 @@ every mark can be (opaque points, lines, and surfaces without a wireframe)
 and the CPU would draw at least 20,000 faces (20,000 points, 10,000 surface
 cells, 20,000 line segments, or a mix). Whatever is nearer shows, crossings
 included. Lines are ribbons of constant screen width. Turning the camera
-uploads nothing; a 1001 × 1001 surface (a million cells) turns in under
-half a millisecond of JavaScript a frame. Edges are not antialiased.
+uploads nothing. For a 1001 × 1001 surface (a million cells), a turn takes
+about [0.4 ms to the frame and 1.9 ms through WebGL drawing](../comparison.md#3d-charts)
+in Chrome. Edges are not antialiased.
 
 **CPU** (SVG, Canvas, PDF, PNG, and every export) draws back to front:
 
@@ -159,7 +160,7 @@ half a millisecond of JavaScript a frame. Edges are not antialiased.
 - several surfaces by their cells' depth, which can be wrong where they
   come close or cross.
 
-A 317 × 317 surface (100,000 cells) takes about 86 ms a turn on the CPU.
+A 317 × 317 surface (100,000 cells) takes about 85 ms a turn on the CPU.
 Exports show the starting camera of a standalone chart, or the current one
 of a mounted chart.
 

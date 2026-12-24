@@ -136,6 +136,28 @@ plan up to it. A scenario's extra passes (the WebGL-done run, first
 mounts, page loads) run right after its main run, in the same place of
 the order.
 
+The main Chrome, WebKit and Firefox suites and the 3D and React runs
+at `8d0b63e9` grouped up to eight scenarios per chunk, with all libraries
+for each scenario together. Before each chunk the runs waited up to ten
+minutes for a minute with other processes using less than 60% CPU in
+total on the shared machine. WebKit, Firefox, 3D and
+React ran during hours when other users had no heavy jobs running.
+WebKit's web content, GPU and network services counted as part of the
+benchmark even though they ran outside its process tree.
+
+Other processes' CPU use was sampled every 15 seconds. A peak of at least
+200% or a mean of at least 100% during a scenario triggered a retry of
+that scenario alone, with all its libraries. In the main Chrome suite a
+scenario ran up to six times (five retries), the first retry with the
+same wait as an initial chunk, and some kept attempts ran up to nine
+hours after the first. Later retries, and all three allowed retries in
+the other timed suites, waited up to three minutes for ten seconds
+below 60%. Each scenario kept the
+attempt with the least outside load. In these files `order.chunks` records
+each chunk's seed, planned order, peak and mean outside CPU use by scenario
+(`outsideCpu`) and the scenarios retained (`kept`). The file's date is
+the first chunk's. The bundle sizes come from a separate build.
+
 ### Input
 
 Pointer moves, presses, drags, wheel turns, and keys are the browser's own
@@ -379,10 +401,10 @@ framebuffer, which blocks until its earlier commands have run, restoring
 the library's framebuffer and pixel-pack state. The run fails ("error")
 when it creates a different number of contexts than the first or a context
 is lost. It is a separate run because waiting for the GPU after each
-operation changes how the next one overlaps with it; without waiting,
-Plotly's 10M-point zoom steps queued about 12 ms of GPU work each while
-taking 0.7 ms to their frames, so its display fell behind with no sign in
-the frame timings.
+operation changes how the next one overlaps with it. For example, in
+Chrome a zoom step on Plotly's 10M-point line took about 0.9 ms to the
+frame and about 13 ms through WebGL completion. The frame timing alone
+can hide a growing queue of GPU work.
 
 Rasterizing 2D canvases, DOM, and SVG, and compositing, are still counted
 for no library: presentation times are quantized to the display's refresh,
@@ -737,18 +759,16 @@ box being shown (a `MutationObserver`), `frame` to the animation frame
 after it, and `shown` to the end of the first frame whose pre-paint check
 saw the tooltip write series a's value under the pointer. Frames are
 checked from when the chart's `loading` settles (its interaction
-controller among what it loads), since no frame shows the tooltip before:
-checking every frame from the move would draw frames back to back while
-the controller's code loads, which delays it (by 13-19 ms at 0 ms, cold or
-slow). A sample in which a frame showed the tooltip before the checks
-began fails the run. `frame` is a scheduling diagnostic rather than a
-latency: after a frame that a trusted move started, Chrome often waits a
-display refresh before the next one (about 20 ms after `drawn`), which it
-does not after a synthetic event; `shown` is the figure to compare. A
-trusted move costs more than a synthetic event dispatched in the page
-would: with one chart at 0 ms, while the controller still loads, the
-tooltip comes about 13 ms later (cold and warm caches). Caches are
-`cold` (HTTP cache off), `warm` (chunks cached), and `slow` (cold, with
+controller among what it loads), since no frame shows the tooltip before.
+In a separate check, drawing frames back to back from the move delayed
+loading by 13–19 ms at 0 ms, cold or slow. A sample in which a frame
+showed the tooltip before the checks began fails the run. `frame` is a
+scheduling diagnostic. After a frame that a trusted move started, Chrome
+often waits a display refresh before the next one (about 20 ms after
+`drawn`). Compare `shown` instead. At `8d0b63e9`, with one chart and a
+0 ms delay, its median was 19.7 ms cold and 20.7 ms warm, with the warm
+samples ranging from 3.0 to 22.2 ms. Caches are `cold` (HTTP cache off),
+`warm` (chunks cached), and `slow` (cold, with
 100 ms of latency per request and no bandwidth limit, Chrome's network
 emulation). `--baseline DIR` builds another herceg source tree into the
 same page for comparison; cases, and builds within each, run in a seeded
@@ -894,15 +914,19 @@ every fixture in one and all but the cross-filter (1.09 and 1.05) in the
 other, so a cost that small is at the gate's edge there. The gate's
 millisecond test compares the two builds' medians, not paired blocks: the
 crosshair's latency, 1.13 by its paired blocks, was 0.04 ms slower by its
-medians and not flagged (its work was). `results/interaction.json` is a
-session of the engine at 3616e131 against the 0.1 release candidate
-(7ecbea3c) while other processes kept about 2.2 cores busy on average:
-sustained 0.94-1.10, quiet 0.92-1.09 but for the label pan's work (1.57,
-its blocks 0.73-4.67), and nothing flagged; the rule drag's work was
-1.06-1.11 in every sustained block. A session of one engine in both builds
-under similar load stayed within 0.94-1.08 sustained and 0.84-1.22 quiet.
-Another session under similar load flagged one comparison
-(the view-label pan's latency, 1.11 and 0.11 ms slower), so run the gate
+medians and not flagged (its work was).
+
+`results/interaction.json` compares `8d0b63e9` with `3616e131` in the same
+session. Ratios of candidate to baseline across the 30 sustained
+comparisons range from 0.87 to 1.05. None tripped the gate. Rule-drag
+work ratios were 0.80–0.99 across the six sustained blocks. In quiet
+mode the 30 ratios range from 0.88 to 1.01, though individual blocks
+range from 0.17 to 5.06. The gate applies only to sustained input.
+
+With other processes keeping about two cores busy, one engine measured
+against itself stays within 0.94–1.08 sustained and 0.84–1.22 quiet.
+A run under similar load flagged one comparison (the
+view-label pan's latency, 1.11 and 0.11 ms slower), so run the gate
 on a quiet machine. Against the engine at f316bdff, the crosshair and
 cross-filter measured within 0.94-1.03, and the hover listener's change,
 which there drew 22 ms after the move, draws in the move's frame (1.4 ms).

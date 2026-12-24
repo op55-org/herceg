@@ -126,8 +126,10 @@ chart.line(data=months, x="month", y="rate", axis="rate")
 
 Each group's resampling draws indices as Seaborn's `bootstrap` does, so a
 seed gives Seaborn's intervals exactly. Groups of one value have no
-interval. Resampling, densities, and fits work in chunks of about 8 MiB,
-so 1,000 resamples of 100,000 values peak at about 3 MiB.
+interval. Resampling, densities, and fits work in chunks of about 8 MiB.
+In the [benchmarks](../../comparison.md#statistical-charts), 1,000
+resamples of 100,000 values peak at 3.1 MiB of Python memory for means
+and 4.6 MiB for medians.
 
 ## Lines by size and style
 

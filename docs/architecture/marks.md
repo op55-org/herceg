@@ -1087,9 +1087,10 @@ Canvas, PDF, and export need no 3D code), or as batches for a GPU painter.
   A matrix's ascending coordinates are used as they are, with no index from
   grid points to rows. Each chart keeps each grid point's exact height (8
   bytes), since points on the surface and cells cut at the walls are
-  decided by it: a 1001 × 1001 surface keeps about 8.7 MB beside its 8 MB of
-  values. Cells past the box are cut triangle by triangle
-  (Sutherland–Hodgman). Shading is flat per cell in 16 steps.
+  decided by it. On repeated mounts a 1001 × 1001 surface retains about
+  8.5 MB of heap beside its 8 MB of values. Cells past the box are cut
+  triangle by triangle (Sutherland–Hodgman). Shading is flat per cell in
+  16 steps.
 - **Picking** (`FaceIndex`): a uniform grid of 6–24 px cells; items are keyed
   by row identity, so keys survive a stream's drops.
 - **Subplots** use CPU faces only. Each `Plot3D` caches its latest CPU
@@ -1101,10 +1102,12 @@ Canvas, PDF, and export need no 3D code), or as batches for a GPU painter.
 A chart is drawn by the GPU when every layer gives a batch
 (`Layer3D.batch`: opaque points, opaque lines, opaque surfaces without
 wireframes in grid order) and the CPU would draw at least 20,000 faces
-(`GPU_FACES_3D`; a cell counts two). The threshold was measured: turning a
-50 × 50 surface costs 2.6 ms on the CPU and 0.5 ms on the GPU, 200 × 200
-29 ms against 0.2 ms; below 10,000 cells the CPU frame is under about 7 ms
-and stays vector and antialiased.
+(`GPU_FACES_3D`, two faces per cell). Below 10,000 cells, CPU rendering
+keeps the surface vector and antialiased and took under about 7 ms per
+frame in the threshold measurements. In the [3D benchmarks](../comparison.md#3d-charts),
+turning a 50 × 50 surface takes 2.2 ms on the CPU. At 200 × 200 it takes
+23 ms on the CPU against 0.3 ms to the frame on the GPU and 3.0 ms
+through WebGL drawing.
 
 - The painter (`render/webgl3d.ts`) loads only for a 3D chart's first
   batch, through the page's shared context (`render/webgl.ts`). Every batch

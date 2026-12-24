@@ -727,10 +727,11 @@ most blocks hold gaps skips the index; the output is identical either way.
 - Bands are not indexed; long stacks have their own (see
   [Series rows and stacks](#series-rows-and-stacks)).
 
-Zooming into ten million points takes about 1.5 ms. Streaming 10,000 points
+In Chrome, a [zoom step](../comparison.md#interaction) over ten million
+points takes about 1.4 ms. In Node on an Apple M6, streaming 10,000 points
 per tick into a million-point window takes a median of about 1.5 ms (whole
-columns) or 2.1 ms (five long-format series), with ticks that move the
-window's storage rebuilding the index (up to about 5 ms) (Node, Apple M6).
+columns) or 2.1 ms (five long-format series). Ticks that move the window's
+storage rebuild the index and take up to about 5 ms.
 
 ### Summaries that bound their own output
 
