@@ -17,7 +17,6 @@ import {
   type GridSchema,
   groupField,
   resultKinds,
-  windowKinds,
 } from "./query.ts";
 import { later, ownColumns } from "./remote-requests.ts";
 import {
@@ -25,6 +24,7 @@ import {
   groupTexts,
   leafText,
   totalsOf as remoteTotals,
+  windowKinds,
   windowValue,
 } from "./remote-windows.ts";
 import {

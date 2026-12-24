@@ -209,20 +209,21 @@ export class Settling {
 
 /**
  * Which of the blocks kept outside the view go, farthest from it first
- * (then those used longest ago), so that no more than `blocks` are kept
- * and their bytes are within `bytes`.
+ * (then those used longest ago), so that those kept are within the
+ * cache's limits.
  */
-export function evicted<B extends { readonly used: number; readonly bytes: number }>(
-  kept: { block: B; distance: number }[],
-  { blocks, bytes }: { blocks: number; bytes: number },
-): B[] {
+export function evicted(
+  kept: { block: RemoteBlock; distance: number }[],
+  { cachedBlocks, cacheBytes }: Required<BlockOptions>,
+): RemoteBlock[] {
   let held = kept.length;
   let total = kept.reduce((sum, { block }) => sum + block.bytes, 0);
-  if (held <= blocks && total <= bytes) return [];
+  const fits = () => held <= cachedBlocks && total <= cacheBytes;
+  if (fits()) return [];
   kept.sort((a, b) => b.distance - a.distance || a.block.used - b.block.used);
-  const going: B[] = [];
+  const going: RemoteBlock[] = [];
   for (const { block } of kept) {
-    if (held <= blocks && total <= bytes) break;
+    if (fits()) break;
     going.push(block);
     held--;
     total -= block.bytes;

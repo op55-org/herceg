@@ -35,8 +35,8 @@ import {
   type GridRecordQuery,
   type GridSchema,
   groupField,
-  windowKinds,
 } from "./query.ts";
+import { windowKinds } from "./remote-windows.ts";
 import {
   checkLocate,
   checkTotals,

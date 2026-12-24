@@ -81,13 +81,11 @@ import {
   type GridRecordQueryOf,
   type GridSchema,
   groupField,
-  kindsOf,
   type RowKey,
   resultKinds,
   sameAggregate,
   schemaFields,
   validateRecordQuery,
-  windowKinds,
 } from "./query.ts";
 import { groupingOf, RemoteModel } from "./remote-base.ts";
 import {
@@ -131,7 +129,15 @@ import type {
 import { bytesOf, later, ownColumns, ownTotals } from "./remote-requests.ts";
 import { keySet, rowSelected, selectionMeets } from "./remote-selection.ts";
 import type { Block, GroupsWindow, List, RemoteSelection, Revision } from "./remote-types.ts";
-import { groupCell, groupTexts, leafText, totalsOf, windowValue } from "./remote-windows.ts";
+import {
+  groupCell,
+  groupTexts,
+  kindsOf,
+  leafText,
+  totalsOf,
+  windowKinds,
+  windowValue,
+} from "./remote-windows.ts";
 import {
   checkLocate,
   checkTotals,

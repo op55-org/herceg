@@ -92,8 +92,8 @@ export abstract class RemoteModel<
   /** The blocks of the rows the DOM grid renders, as the last plan saw them: refused ones are asked again as they come back. */
   #rendered: ReadonlySet<string> = new Set();
   #scope: Scope | null = null;
-  /** The scope the selection being published is to have, taken when the store says it changed. */
-  #pending: (Omit<Scope, "selection"> & { readonly version: number }) | null = null;
+  /** The scope the selection being published is to have, and the channel's version it then is. */
+  #pending: { readonly scope: Omit<Scope, "selection">; readonly version: number } | null = null;
 
   constructor(options: RemoteOptions<S>, surface: string) {
     // Field displays' rules naming tables match a remote grid's source by its name.
@@ -530,10 +530,7 @@ export abstract class RemoteModel<
       const distance = start >= last ? start - last : Math.max(0, first - start - size);
       kept.push({ block, distance });
     }
-    const going = evicted(kept, {
-      blocks: this.#limits.cachedBlocks,
-      bytes: this.#limits.cacheBytes,
-    });
+    const going = evicted(kept, this.#limits);
     for (const { list, index } of going) list.blocks.delete(index);
     return going.length > 0;
   }
@@ -574,18 +571,16 @@ export abstract class RemoteModel<
     this.publish(matchingSelection(query, levelsOf(query), path), path);
   }
 
-  /** What a scope made of the query as it stands holds for: its filter and grouping. */
-  #standing(): Pick<Scope, "filter" | "by"> {
+  /** The records and grouping of the query as it stands, which a scope made of it holds for. */
+  #standing(): string {
     const { query } = this.active;
-    return { filter: JSON.stringify(query.filter ?? null), by: groupingOf(query) };
+    return JSON.stringify([query.filter ?? null, groupingOf(query)]);
   }
 
   /** The scope of a selection the model made of its query as it stands. */
   protected ownScope(selection: RemoteSelection): Scope | null {
     const scope = this.scopeNow();
-    if (scope?.selection !== selection) return null;
-    const { filter, by } = this.#standing();
-    return scope.filter === filter && scope.by === by ? scope : null;
+    return scope?.selection === selection && scope.query === this.#standing() ? scope : null;
   }
 
   /**
@@ -595,15 +590,11 @@ export abstract class RemoteModel<
    * the one installed, while its selection is the channel's.
    */
   protected scopeNow(): Scope | null {
-    const current = this.selectionStore.get(this.channel);
+    const { selectionStore: store, channel } = this;
+    const current = store.get(channel);
     const pending = this.#pending;
-    if (
-      pending?.version === this.selectionStore.version(this.channel) &&
-      current?.kind === "matching"
-    ) {
-      const { path, filter, by } = pending;
-      return { selection: current, path, filter, by };
-    }
+    if (pending?.version === store.version(channel) && current?.kind === "matching")
+      return { ...pending.scope, selection: current };
     return this.#scope?.selection === current ? this.#scope : null;
   }
 
@@ -614,18 +605,13 @@ export abstract class RemoteModel<
    */
   protected publish(selection: RemoteSelection, path?: GroupKey | null): void {
     const { selectionStore: store, channel } = this;
-    const scope = path === undefined ? this.scopeNow() : { path, ...this.#standing() };
+    const scope = path === undefined ? this.scopeNow() : { path, query: this.#standing() };
     // A listener's publication within this one's has its own scope, then this one's again.
     const outer = this.#pending;
     // The scope is of this publication alone: the channel's next version.
     this.#pending =
       scope && selection.kind === "matching"
-        ? {
-            path: scope.path,
-            filter: scope.filter,
-            by: scope.by,
-            version: store.version(channel) + 1,
-          }
+        ? { scope, version: store.version(channel) + 1 }
         : null;
     try {
       this.writeSelection(store, channel, selection);

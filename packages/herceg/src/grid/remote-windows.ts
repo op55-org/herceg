@@ -28,6 +28,8 @@ import {
   type GridFieldKind,
   type GridRecordQuery,
   type GridSchema,
+  groupField,
+  resultKinds,
 } from "./query.ts";
 import { type RowsWindow, valueAt, type WindowRows } from "./source.ts";
 
@@ -58,6 +60,34 @@ export function totalsOf(
       );
     },
   };
+}
+
+/**
+ * The fields of a list's windows and their kinds: of rows, `fields`; of
+ * groups at `depth`, their grouping fields down to it and the query's
+ * aggregates.
+ */
+export function windowKinds(
+  leaf: boolean,
+  depth: number,
+  fields: readonly string[],
+  query: GridRecordQuery,
+  schema: GridSchema,
+): Record<string, string> {
+  if (leaf) return kindsOf(fields, schema);
+  const { by, aggregate } = query.group!;
+  return resultKinds(aggregate, schema, kindsOf(by.slice(0, depth + 1).map(groupField), schema));
+}
+
+/** The kinds of the source's `fields`. */
+export function kindsOf(
+  fields: readonly string[],
+  schema: GridSchema,
+): Record<string, GridFieldKind> {
+  // Without a prototype: a field may be named "__proto__".
+  const kinds: Record<string, GridFieldKind> = Object.create(null);
+  for (const field of fields) kinds[field] = (schema.fields as typeof kinds)[field]!;
+  return kinds;
 }
 
 /**

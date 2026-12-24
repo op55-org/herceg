@@ -144,9 +144,8 @@ export interface Scope {
   readonly selection: RemoteSelection;
   /** The group's key path; null for every row. */
   readonly path: GroupKey | null;
-  /** The query's filter and grouping fields then, as JSON: the scope holds while they do. */
-  readonly filter: string;
-  readonly by: string;
+  /** The query's filter and grouping then, as JSON: the scope holds while they do. */
+  readonly query: string;
 }
 
 /**
