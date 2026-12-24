@@ -144,6 +144,11 @@ export abstract class RemoteModel<
    */
   protected abstract placeOf(rowIndex: number): { list: BlockList; ordinal: number; run: number };
 
+  /** The row whose block is asked for with the focus on `rowIndex`. */
+  protected focusedRow(rowIndex: number): number {
+    return rowIndex;
+  }
+
   /** The row index of place `ordinal` of `list`. */
   protected abstract indexIn(list: BlockList, ordinal: number): number;
 
@@ -355,13 +360,14 @@ export abstract class RemoteModel<
           revision.loading--;
           block.controller = null;
           block.state = "loaded";
-          block.version = ++this.#versions;
           if (first) {
             revision.snapshot = answer.snapshot;
             revision.starting = false;
           }
-          if (take()) this.#evict();
-          else list.blocks.delete(index);
+          if (take()) {
+            block.version = ++this.#versions;
+            this.#evict();
+          } else list.blocks.delete(index);
           this.changed();
         },
         (error) => this.#failed(block, error),
@@ -442,7 +448,10 @@ export abstract class RemoteModel<
     };
     const wanted: Slots = new Map();
     add(wanted, first, last);
-    if (focus >= 0) add(wanted, focus, focus + 1);
+    if (focus >= 0) {
+      const row = this.focusedRow(focus);
+      add(wanted, row, row + 1);
+    }
     // A block ahead, in the direction of scrolling (rows behind were just
     // shown), which holds until the rows in view move; after a jump, below.
     const previousFirst = this.#wantedFirst;

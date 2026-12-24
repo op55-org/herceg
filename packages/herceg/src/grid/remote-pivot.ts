@@ -655,6 +655,11 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
     return { list: this.#revision.list, ordinal: rowIndex, run: Number.POSITIVE_INFINITY };
   }
 
+  /** The first of its block: the totals row, past the last row, is of the last block unless that is full. */
+  protected override focusedRow(rowIndex: number): number {
+    return rowIndex - (rowIndex % this.blockSize);
+  }
+
   protected indexIn(_list: List, ordinal: number): number {
     return ordinal;
   }

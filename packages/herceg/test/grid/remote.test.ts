@@ -702,6 +702,17 @@ describe("remote grids", () => {
     expect(ref.id).toBe("[]0");
   });
 
+  it("count a row's versions by the blocks that held rows", async () => {
+    const m = model(memorySource(requests(1), { key: "id" }), {
+      query: { filter: [">", ["field", "id"], 10] },
+    });
+    await settle();
+    expect(m.rowCount).toBe(0);
+    m.setQuery({});
+    await settle();
+    expect(m.row(0).version).toBe(1);
+  });
+
   it("ask again for windows when a column needs a field they lack", async () => {
     const { source, pending, answerAll } = controlled();
     const m = model(source, { columns: [{ field: "id" }] as never });
