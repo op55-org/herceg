@@ -12,14 +12,17 @@ import type { DataSelection } from "../data/selection.ts";
 import type { Table } from "../data/table.ts";
 import { missingValue } from "../fields/display.ts";
 import { numberFormatter } from "../format/format.ts";
-import type { GridCellRead } from "./base.ts";
+import type { CellFieldKind } from "./cells.ts";
 import {
   aggregateWriter,
+  type CellValue,
+  EMPTY_CELL,
   type FormatSettings,
   keyFormatter,
   type PlacedColumn,
   resultCell,
   resultText,
+  valueCell,
 } from "./columns.ts";
 
 /**
@@ -208,19 +211,13 @@ export function groupCell(
   depth: number,
   column: PlacedColumn,
   label: boolean,
-): Pick<GridCellRead, "state" | "value" | "kind"> {
+): CellValue {
   const by = groups.by as readonly string[];
   const k = label ? depth : column.field === null ? -1 : by.indexOf(column.field);
-  if (k >= 0 && k <= depth) {
-    const value = groups.keyOf(group, depth)[k]!;
-    const kind = table.kind(by[k]!) as "number" | "time" | "category";
-    return missingValue(kind, value)
-      ? { state: "missing", value: null, kind }
-      : { state: "value", value, kind };
-  }
+  if (k >= 0 && k <= depth)
+    return valueCell(groups.keyOf(group, depth)[k]!, table.kind(by[k]!) as CellFieldKind);
   const name = column.content.aggregate;
-  if (name === undefined || !groups.aggregates.some((one) => one.name === name))
-    return { state: "empty", value: undefined, kind: null };
+  if (name === undefined || !groups.aggregates.some((one) => one.name === name)) return EMPTY_CELL;
   const kind = groups.table.kind(name) as "number" | "time" | "category";
   return resultCell(groups.result(group, name, depth), kind);
 }

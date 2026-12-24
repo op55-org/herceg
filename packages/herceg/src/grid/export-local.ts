@@ -6,7 +6,7 @@
 
 import { untold, writesOf } from "../data/table.ts";
 import { cellText, type PlacedColumn } from "./columns.ts";
-import { rawCell, rowsChanged, summariesOf, totalsCells } from "./export-read.ts";
+import { rawCell, rowsChanged, summariesOf, textCell, totalsCells } from "./export-read.ts";
 import type { LocalRows, ReadRequest, RowsRead } from "./export-rows.ts";
 import { groupCell, headerTexts } from "./grouped.ts";
 
@@ -40,19 +40,22 @@ export function readLocal(
   const label = layout[0]?.id;
   const headers = columns.map(
     (column, c) => (cells: string[], plain: Uint8Array, group: number, depth: number) => {
-      if (!raw && !pivot) {
-        cells[c] = texts[c]!(group, depth);
-        plain[c] = 0;
-        return;
-      }
-      const { value, kind } = pivot
-        ? pivot.read(column.id, group)
-        : groupCell(groups!, table, group, depth, column, column.id === label);
-      if (raw) rawCell(cells, plain, c, value, kind);
-      else {
-        cells[c] = column.content.text(pivot!.rows, group);
-        plain[c] = 0;
-      }
+      if (raw)
+        rawCell(
+          cells,
+          plain,
+          c,
+          pivot
+            ? pivot.read(column.id, group)
+            : groupCell(groups!, table, group, depth, column, column.id === label),
+        );
+      else
+        textCell(
+          cells,
+          plain,
+          c,
+          pivot ? column.content.text(pivot.rows, group) : texts[c]!(group, depth),
+        );
     },
   );
   // The state read: appends leave records read to go on, which they neither move nor change.
@@ -121,15 +124,10 @@ function recordWriter(
 ): (cells: string[], plain: Uint8Array, c: number, position: number) => void {
   if (raw && field !== null)
     return (cells, plain, c, position) =>
-      rawCell(
-        cells,
-        plain,
-        c,
-        table.value(field as never, position) as number | string | null,
+      rawCell(cells, plain, c, {
+        value: table.value(field as never, position) as number | string | null,
         kind,
-      );
-  return (cells, plain, c, position) => {
-    cells[c] = cellText(content, table, position);
-    plain[c] = 0;
-  };
+      });
+  return (cells, plain, c, position) =>
+    textCell(cells, plain, c, cellText(content, table, position));
 }

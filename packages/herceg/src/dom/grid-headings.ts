@@ -10,7 +10,7 @@
 // grid scrolls; only the headers over mounted columns are mounted. Columns'
 // own headers are named with their headings ("Latency, p99").
 
-import type { PlacedColumn } from "../grid/columns.ts";
+import { fullTitle, type PlacedColumn } from "../grid/columns.ts";
 import { arrange, placeCell, setAttribute, setText } from "./grid-place.ts";
 
 /** A header mounted over a run of shown columns: a heading's, or a blank over columns held at an edge. */
@@ -56,15 +56,12 @@ export class Headings {
     span: number,
   ): void {
     columns.forEach((column, k) => {
-      const { title, headings } = layout[column]!;
-      const element = cells[k]!.element;
-      if (headings.length > 0)
-        setAttribute(
-          element,
-          "aria-label",
-          [...headings.map((heading) => heading.title), title].join(", "),
-        );
-      else element.removeAttribute("aria-label");
+      const placed = layout[column]!;
+      setAttribute(
+        cells[k]!.element,
+        "aria-label",
+        placed.headings.length > 0 ? fullTitle(placed) : undefined,
+      );
     });
     const count = this.rows(layout);
     const levels = this.#levels;
@@ -127,21 +124,13 @@ export class Headings {
         end,
         width,
       );
+      // Without a heading, a blank over held columns: nothing to read.
       const heading = first.headings[depth];
-      if (heading) {
-        setAttribute(element, "role", "columnheader");
-        element.removeAttribute("aria-hidden");
-        setAttribute(element, "aria-colindex", String(start + 1));
-        setAttribute(element, "aria-colspan", String(end - start));
-        setText(header.text, heading.title);
-      } else {
-        // A blank over held columns without a heading: nothing to read.
-        element.removeAttribute("role");
-        element.removeAttribute("aria-colindex");
-        element.removeAttribute("aria-colspan");
-        setAttribute(element, "aria-hidden", "true");
-        setText(header.text, "");
-      }
+      setAttribute(element, "role", heading && "columnheader");
+      setAttribute(element, "aria-hidden", heading ? undefined : "true");
+      setAttribute(element, "aria-colindex", heading && String(start + 1));
+      setAttribute(element, "aria-colspan", heading && String(end - start));
+      setText(header.text, heading?.title ?? "");
     }
     for (const header of previous.values()) header.element.remove();
     level.headers = headers;

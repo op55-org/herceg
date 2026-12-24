@@ -211,12 +211,12 @@ export class LookChannel {
  * JSON form, other values as they are (numbers that JSON cannot carry
  * included, so the expression compiler refuses them as charts' does).
  */
-export function plain(value: unknown): unknown {
+export function plain<T>(value: T): T {
   if (typeof value !== "object" || value === null) return value;
   const json = (value as { toJSON?: unknown }).toJSON;
   if (typeof json === "function") return plain(json.call(value));
-  if (Array.isArray(value)) return value.map(plain);
-  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, plain(entry)]));
+  if (Array.isArray(value)) return value.map(plain) as T;
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, plain(entry)])) as T;
 }
 
 /**
@@ -344,7 +344,7 @@ export function compileEncodings(
  * `aggregateEncode`, named `path`) compiled against `of`; undefined
  * without one. Throws where it cannot be read there.
  */
-export function compileLook(
+function compileLook(
   given: unknown,
   of: LookTable,
   settings: LookSettings,
@@ -439,7 +439,7 @@ function refuse(entry: unknown, of: LookTable, surface: string, at: string): voi
  * deepest, which lacks the grouping fields below it) reads; undefined
  * where none is left.
  */
-export function within(given: unknown, table: Pick<Fields, "has">): unknown {
+function within(given: unknown, table: Pick<Fields, "has">): unknown {
   if (given === undefined) return undefined;
   const copied = plain(given);
   const reads = (entry: unknown) => entryFields(entry).every((field) => table.has(field));

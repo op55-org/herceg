@@ -278,8 +278,7 @@ ${G} [data-track]>.hg-bar{background:var(--hg-bar-color,var(--hg-accent))}`,
             const next = paint.color(cell?.look?.color);
             if (next !== color) {
               color = next;
-              if (next === undefined) style.removeProperty("--hg-bar-color");
-              else style.setProperty("--hg-bar-color", next);
+              style.setProperty("--hg-bar-color", next ?? null);
             }
           },
           remove() {
@@ -436,8 +435,7 @@ ${G} .hg-chip[data-none]{padding:0;background:none;color:inherit}
             if (next === color && over[0] === inks?.[0] && over[1] === inks?.[1]) return;
             color = next;
             inks = over;
-            if (next === undefined) style.removeProperty("--hg-chip");
-            else style.setProperty("--hg-chip", next);
+            style.setProperty("--hg-chip", next ?? null);
             style.setProperty("--hg-chip-ink", over[0]);
             style.setProperty("--hg-chip-ink-selected", over[1]);
           },
@@ -501,8 +499,7 @@ ${G} [data-cell=symbol] .hg-symbol{margin-inline-end:6px}`,
             const fill = paint.color(cell?.look?.color);
             if (fill !== color) {
               color = fill;
-              if (fill === undefined) svg.style.removeProperty("--hg-symbol-color");
-              else svg.style.setProperty("--hg-symbol-color", fill);
+              svg.style.setProperty("--hg-symbol-color", fill ?? null);
             }
           },
           remove() {

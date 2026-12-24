@@ -1844,7 +1844,10 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
   #sort(column: string, additive: boolean) {
     const model = this.model;
     if (model.sortMode === "manual")
-      this.#emit("sortRequest", model.proposeSort(column, { additive }) as GridSortEvent<M>);
+      this.#emit(
+        "sortRequest",
+        model.proposeSort(column, { additive }) as unknown as GridSortEvent<M>,
+      );
     else model.cycleSort(column, { additive });
   }
 

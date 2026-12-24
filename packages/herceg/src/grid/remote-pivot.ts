@@ -19,22 +19,19 @@ import type { Schema } from "../data/table.ts";
 import {
   BaseGridModel,
   type Column,
-  cycled,
   type GridCellRead,
   type GridDisplay,
   type GridPresentation,
   type GridRef,
   type GridSettings,
-  type GridSortRequest,
   type GridTotalsRow,
-  nextOrder,
   type SelectionState,
   type SelectMode,
   type TotalsSource,
   totalsRow,
 } from "./base.ts";
 import { copyColumns, GeneratedColumns, type PivotGridColumn } from "./column-order.ts";
-import type { ColumnContent, FormatSettings, GridColumn, PlacedColumn } from "./columns.ts";
+import type { ColumnContent, FormatSettings, GridColumn } from "./columns.ts";
 import {
   COPY_ROWS,
   type CopiedRows,
@@ -55,7 +52,6 @@ import {
   type PivotPage,
   type PivotRequest,
   type PivotWindow,
-  sameMeta,
 } from "./pivot-source.ts";
 import type { GridPivotQuery, GridPivotQueryOf, GridPivotSort, GridSchema } from "./query.ts";
 import {
@@ -98,7 +94,7 @@ import {
   remoteSelectionStore,
 } from "./remote-selection.ts";
 import type { Refusable, Scope } from "./remote-types.ts";
-import { type GridSource, GridSourceError } from "./source.ts";
+import type { GridSource } from "./source.ts";
 
 /** @experimental */
 export interface RemotePivotModelOptions<S extends Schema = Schema>
@@ -575,7 +571,7 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
   }
 
   cellsRevision(columnIndex: number): number {
-    this.#column(columnIndex);
+    this.shownColumn(columnIndex);
     return 0;
   }
 
@@ -724,20 +720,6 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
     } as unknown as GridPivotQueryInput<S>);
   }
 
-  /** Proposes a header sort by column ids, without changing the query (see `sortMode`). */
-  proposeSort(column: string, { additive = false }: { additive?: boolean } = {}): GridSortRequest {
-    const { pivot } = this.column(column);
-    const keys = this.sort;
-    const order = nextOrder(keys, column);
-    return Object.freeze({
-      sort: cycled(keys, column, order, additive),
-      column,
-      pivot: pivot!,
-      additive,
-      revision: this.revision,
-    });
-  }
-
   /** Commits a header sort in one query; see `setQuery`. */
   cycleSort(column: string, options?: { additive?: boolean }): void {
     this.setSort(this.proposeSort(column, options).sort);
@@ -831,11 +813,7 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
   }
 
   protected applyClearSelection(): boolean {
-    const store = this.selectionStore;
-    const had = store.get(this.channel) !== null || this.rangeAnchor !== null;
-    this.rangeAnchor = null;
-    if (store.get(this.channel) !== null) this.writeSelection(store, this.channel, null);
-    return had;
+    return this.clearChannel(this.selectionStore, this.channel);
   }
 
   /**
@@ -914,12 +892,6 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
     const placed = this.#placed.place(described, this.columnList, given);
     this.#generated = { writers, meta, targets };
     return placed;
-  }
-
-  #column(columnIndex: number): PlacedColumn {
-    const column = this.columnLayout[columnIndex] as PlacedColumn | undefined;
-    if (!column) throw new RangeError(`Column ${columnIndex} is not shown`);
-    return column;
   }
 
   /** Rows shown: the pivot's, or until the source says, as many as the last query's (a block at least). */
@@ -1179,12 +1151,7 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
     const { revision } = block;
     let checked: { meta: PivotMeta; page: PivotPage };
     try {
-      checked = checkPivotWindow(data, request, this.schema);
-      if (revision.meta && !sameMeta(revision.meta, checked.meta))
-        throw new GridSourceError(
-          "invalid-response",
-          "The pivot's answer says other keys across, totals, or rows than the snapshot's other answers",
-        );
+      checked = checkPivotWindow(data, request, this.schema, revision.meta);
     } catch (error) {
       unread();
       this.#settle(block, error);

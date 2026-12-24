@@ -41,10 +41,13 @@ import {
   type GridTotalsLabel,
   totalLabel,
 } from "./base.ts";
+import type { CellFieldKind } from "./cells.ts";
 import {
+  type AggregateColumn,
   checkLayout,
   type Described,
   GeneratedColumns,
+  generatedColumn,
   type PivotGridColumn,
 } from "./column-order.ts";
 import {
@@ -53,7 +56,9 @@ import {
   type FormatOf,
   type FormatSettings,
   type GridColumn,
+  givesValue,
   keyFormatter,
+  type ResultWriter,
   resultCell,
   resultText,
   valueFormatter,
@@ -273,16 +278,10 @@ interface Written {
   readonly rows: Described;
   /** A pivot value as it heads its columns. */
   readonly heading: (value: string | number | null) => string;
-  /** Each aggregate's values' writer and several text, by name. */
-  readonly aggregates: ReadonlyMap<string, Writer>;
+  /** Each aggregate's columns, by name. */
+  readonly aggregates: ReadonlyMap<string, AggregateColumn>;
   /** What each generated column shows, by id: kept while it is generated, so its cells need no writing again. */
   contents: Map<string, Described["content"]>;
-}
-
-/** What writes an aggregate's values, and its text of several values. */
-interface Writer {
-  readonly write: (value: string | number | null) => string;
-  readonly several: string;
 }
 
 /** The pivot's columns and their layout, as the grid model takes them (see `GridPivot`). */
@@ -562,7 +561,7 @@ class PivotLayout implements GridPivot {
       aggregates: new Map(
         pivot.aggregates.map((aggregate) => [
           aggregate.name,
-          this.#writer(aggregate, this.#options.aggregates[aggregate.name] ?? {}, settings),
+          this.#aggregate(aggregate, this.#options.aggregates[aggregate.name] ?? {}, settings),
         ]),
       ),
       contents: new Map(),
@@ -577,30 +576,24 @@ class PivotLayout implements GridPivot {
   #describe(settings: FormatSettings): Map<string, Described> {
     const pivot = this.#pivot;
     const crosstab = pivot.read();
-    const several = pivot.aggregates.length > 1;
-    const options = (name: string) => this.#options.aggregates[name] ?? {};
+    const alone = pivot.aggregates.length === 1;
     const written = this.#writtenFor(settings);
     const described = new Map<string, Described>([[pivot.rows, written.rows]]);
     for (const column of crosstab.columns) {
-      const { name } = column.aggregate;
-      const own = options(name);
-      const aggregate = own.title ?? name;
-      const value =
-        column.kind === "total"
-          ? totalLabel(settings, true)
-          : written.heading(column.value as string | number | null);
-      const content =
-        written.contents.get(column.id) ??
-        this.#content(column, own, written.aggregates.get(name)!, {
-          title: several ? aggregate : value,
-          heading: several ? value : undefined,
-        });
-      described.set(column.id, {
-        title: several ? `${value}, ${aggregate}` : value,
-        content,
-        width: own.width,
-        hidden: own.hidden,
-      });
+      const aggregate = written.aggregates.get(column.aggregate.name)!;
+      const across = column.kind === "total" ? null : (column as { value: PivotValue });
+      const heading = across
+        ? {
+            id: JSON.stringify(across.value === null ? null : String(across.value)),
+            title: written.heading(across.value),
+          }
+        : { id: "total", title: totalLabel(settings, true) };
+      // Its aggregate's result in each row, read from the crosstab as it is.
+      const text = (_: unknown, row: number) =>
+        resultText(this.#cell(column, row), aggregate, aggregate.write);
+      const generated = generatedColumn(aggregate, heading, across, alone, text);
+      const content = written.contents.get(column.id) ?? generated.content;
+      described.set(column.id, { ...generated, content });
     }
     this.#written = written;
     this.#staged = null;
@@ -611,13 +604,7 @@ class PivotLayout implements GridPivot {
   #describeRows(settings: FormatSettings): Described {
     const field = this.#pivot.rows;
     const { title, width, align, format, noTotalName } = this.#options.rowColumn;
-    const column = {
-      field,
-      ...(title !== undefined && { title }),
-      ...(align !== undefined && { align }),
-      ...(format !== undefined && { format }),
-      ...(noTotalName !== undefined && { noTotalName }),
-    } as GridColumn;
+    const column = { field, title, align, format, noTotalName } as GridColumn;
     const content = describeColumn(this.rows, column, settings, `${settings.surface} rowColumn`);
     return {
       title: content.title,
@@ -635,25 +622,28 @@ class PivotLayout implements GridPivot {
   }
 
   /**
-   * What writes an aggregate's values: through the display of its name,
+   * An aggregate's columns, its values written through the display of its name,
    * which takes what its rules leave out from the field it reads where it
    * keeps the field's kind (not a count); a value of the field (first,
    * last, only, a category's minimum or maximum) as the field's cells write
    * it, others in its format without mappings. Without displays, plainly.
    * The column's own format comes first.
    */
-  #writer(
+  #aggregate(
     { name, op, field }: NamedAggregate,
     options: PivotColumnOptions,
     settings: FormatSettings,
-  ): Writer {
+  ): AggregateColumn {
     const pivot = this.#pivot;
     const table = pivot.table as unknown as Table;
-    const kind = table.kind(name) as "number" | "time" | "category";
-    const { format } = options;
+    const kind = table.kind(name) as CellFieldKind;
+    const { format, width, hidden } = options;
+    const title = options.title ?? name;
+    const column = { as: name, kind, title, width, hidden, align: options.align ?? "end" };
     const at = `${settings.surface} aggregates${keyPath(name)}.format`;
     const plain = valueFormatter(kind, settings, format, at, name);
-    if (!settings.fields) return { write: plain, several: settings.messages.several ?? SEVERAL };
+    if (!settings.fields)
+      return { ...column, write: plain, several: settings.messages.several ?? SEVERAL };
     const source = pivot.view.source as unknown as Table;
     const keeps = field !== undefined && op !== "count" && source.kind(field) === kind;
     const reads = keeps ? { table: source, field } : undefined;
@@ -664,56 +654,8 @@ class PivotLayout implements GridPivot {
       table,
       settings,
     );
-    const value = kind === "category" || op === "first" || op === "last" || op === "only";
-    return {
-      write: value ? display.format : (display.amount as Writer["write"]),
-      several: display.several,
-    };
-  }
-
-  /** What a generated column shows: its aggregate's result in each row, read from the crosstab as it is. */
-  #content(
-    column: PivotColumn,
-    options: PivotColumnOptions,
-    { write, several }: Writer,
-    { title, heading }: { title: string; heading: string | undefined },
-  ): Described["content"] {
-    const pivot = this.#pivot;
-    const { name } = column.aggregate;
-    const kind = (pivot.table as unknown as Table).kind(name) as "number" | "time" | "category";
-    const value = column.kind === "value" ? column.value : undefined;
-    const content: Described["content"] = {
-      pivot:
-        column.kind === "total"
-          ? { part: "total", aggregate: name }
-          : {
-              part: "cell",
-              aggregate: name,
-              across: Object.freeze({ value: column.value, label: heading ?? title }),
-            },
-      kind,
-      title,
-      align: options.align ?? "end",
-      text: (_, row) => resultText(this.#cell(column, row), content, write),
-      format: write,
-      amount: write,
-      key: write,
-      several,
-      aggregate: name,
-      headings:
-        heading === undefined
-          ? []
-          : [
-              {
-                id:
-                  column.kind === "total"
-                    ? "total"
-                    : JSON.stringify(value === null ? null : String(value)),
-                title: heading,
-              },
-            ],
-    };
-    return content;
+    const write = kind === "category" || givesValue(op) ? display.format : display.amount;
+    return { ...column, write: write as ResultWriter, several: display.several };
   }
 }
 

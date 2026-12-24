@@ -26,16 +26,13 @@ import { missingValue } from "../fields/display.ts";
 import {
   BaseGridModel,
   type Column,
-  cycled,
   type GridCellRead,
   type GridDisplay,
   type GridFocus,
   type GridPresentation,
   type GridRef,
-  type GridSortRequest,
   type GridTotalsRow,
   type LookPresentation,
-  nextOrder,
   type SelectionState,
   type SelectMode,
   type TotalsSource,
@@ -43,12 +40,15 @@ import {
 } from "./base.ts";
 import { type CellBinding, drawsSymbols } from "./cells.ts";
 import {
+  bindCells,
   type ColumnContent,
   columnId,
   describeColumns,
+  EMPTY_CELL,
   type FormatSettings,
   type GridColumn,
   type PlacedColumn,
+  valueCell,
 } from "./columns.ts";
 import {
   COPY_ROWS,
@@ -178,7 +178,6 @@ export type {
   RemoteTotal,
 } from "./remote-model-types.ts";
 
-/** Why copy writes no rows of a selection the grid has not loaded all of. */
 /** Why a remote grid's looks take no rank tests. */
 const RANKS = "a rank reads every row, which a remote grid does not hold; compare with a value";
 
@@ -622,8 +621,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
   textAt(rowIndex: number, columnIndex: number): string {
     const { list, ordinal } = this.#at(rowIndex);
     const layout = this.columnLayout as readonly PlacedColumn[];
-    const column = layout[columnIndex];
-    if (!column) throw new RangeError(`Column ${columnIndex} is not shown`);
+    const column = this.shownColumn(columnIndex);
     const block = list.blocks.get(Math.floor(ordinal / this.blockSize));
     if (block?.state !== "loaded") {
       if (columnIndex > 0) return "";
@@ -631,18 +629,13 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
       return placeholderText(state, this.messages);
     }
     const row = ordinal - block.index * this.blockSize;
-    if (list.leaf) {
-      // A linked cell's text is its link's.
-      const link = column.content.link?.(block.fields!, row);
-      return link ? link.text : leafText(column, block.data!, block.fields!, row, this.settings);
-    }
+    if (list.leaf) return leafText(column, block.data!, block.fields!, row, this.settings);
     return this.#groupTexts(layout)[columnIndex]!(block.data!, row, list.parent);
   }
 
   lookAt(rowIndex: number, columnIndex: number): CellLook | undefined {
     const { list, ordinal } = this.#at(rowIndex);
-    const column = this.columnLayout[columnIndex];
-    if (!column) throw new RangeError(`Column ${columnIndex} is not shown`);
+    const column = this.shownColumn(columnIndex);
     const looks = this.#looks!;
     if (!looks.any) return undefined;
     const block = list.blocks.get(Math.floor(ordinal / this.blockSize));
@@ -661,58 +654,41 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     const text = this.textAt(rowIndex, columnIndex);
     const look = this.lookAt(rowIndex, columnIndex);
     const { list, ordinal } = this.#at(rowIndex);
-    const column = this.columnLayout[columnIndex] as PlacedColumn;
+    const column = this.shownColumn(columnIndex);
     const block = list.blocks.get(Math.floor(ordinal / this.blockSize));
-    const cell = (
-      value: GridCellRead["value"],
-      kind: GridCellRead["kind"],
-      digits?: string | null,
-    ): GridCellRead => {
-      const missing = kind !== null && missingValue(kind, value ?? null);
-      return {
-        state: kind === null ? "empty" : missing ? "missing" : "value",
-        value: kind === null ? undefined : missing ? null : value,
-        ...(digits !== undefined && { digits }),
-        kind,
-        text,
-        look,
-        link: undefined,
-      };
-    };
+    const written = { text, look, link: undefined };
     if (block?.state !== "loaded") {
       const state = placeholderState(block, list.revision.expired !== null);
-      return { ...cell(undefined, null), state };
+      return { ...EMPTY_CELL, state, ...written };
     }
     const row = ordinal - block.index * this.blockSize;
     const fields = block.fields!;
-    if (list.leaf) {
-      // A column without a field has its text alone, and a sparkline's series.
-      if (column.field === null)
-        return {
-          ...cell(undefined, null),
-          ...(column.content.sparkline && {
-            sparkline: column.content.sparkline.read(fields, row),
-          }),
-        };
-      const value = windowValue(fields, column.field, row);
-      const binding = column.content.cell && this.#cells.get(column.id);
+    if (!list.leaf) {
+      const { parent } = list;
+      const label = columnIndex === 0;
       return {
-        ...cell(value, column.kind, fields.digits(column.field)?.[row]),
-        link: column.content.link?.(fields, row),
-        ...(binding && { bar: binding.bar(value as number | null) }),
+        ...groupCell(column, block.data!, fields, row, parent, this.#by(), this.schema, label),
+        ...written,
       };
     }
-    const { value, kind, digits, several } = groupCell(
-      column,
-      block.data!,
-      fields,
-      row,
-      list.parent,
-      this.#by(),
-      this.schema,
-      columnIndex === 0,
-    );
-    return several ? { ...cell(null, kind), state: "several" } : cell(value, kind, digits);
+    const { field, kind, content } = column;
+    // A column without a field has its text alone, and a sparkline's series.
+    if (field === null) {
+      const { sparkline } = content;
+      return {
+        ...EMPTY_CELL,
+        ...written,
+        ...(sparkline && { sparkline: sparkline.read(fields, row) }),
+      };
+    }
+    const value = windowValue(fields, field, row);
+    const binding = content.cell && this.#cells.get(column.id);
+    return {
+      ...valueCell(value, kind!, false, fields.digits(field)?.[row]),
+      ...written,
+      link: content.link?.(fields, row),
+      ...(binding && { bar: binding.bar(value as number | null) }),
+    };
   }
 
   /**
@@ -741,9 +717,8 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
 
   /** Remote bars' ends are given, so only the columns move theirs; sparklines' data moves theirs. */
   cellsRevision(columnIndex: number): number {
-    const column = this.columnLayout[columnIndex] as PlacedColumn | undefined;
-    if (!column) throw new RangeError(`Column ${columnIndex} is not shown`);
-    return column.content.sparkline?.revision ?? this.#cells.get(column.id)?.revision ?? 0;
+    const { id, content } = this.shownColumn(columnIndex);
+    return content.sparkline?.revision ?? this.#cells.get(id)?.revision ?? 0;
   }
 
   askFields(asker: object, fields: readonly (readonly [field: string, at: string])[]): void {
@@ -907,43 +882,17 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
     this.setQuery({ ...this.query, sort: keys });
   }
 
-  /**
-   * Proposes a header sort without changing the query: in grouped
-   * grids the groups sort too, by the column's aggregate, or by key on the
-   * level of the grouping field it shows. Neither sort is committed.
-   */
-  proposeSort(
-    column: string,
-    { additive = false }: { additive?: boolean } = {},
-  ): GridSortRequest<PositionField<S>> {
-    const definition = this.column(column);
-    if (definition.field === undefined)
-      throw new TypeError(
-        `${this.settings.surface} cycleSort: column ${JSON.stringify(column)} has no field to sort by; sort by a field`,
-      );
-    const field = definition.field as PositionField<S>;
-    const keys = this.sort;
-    const order = nextOrder(keys, field);
-    const query = this.query;
-    const group = query.group;
-    let groupSort: readonly SortKey[] | undefined;
-    if (group) {
-      const names = group.aggregate.map(aggregateAs);
-      const aggregate =
-        definition.aggregate !== undefined && names.includes(definition.aggregate)
-          ? definition.aggregate
-          : undefined;
-      const key =
-        aggregate ?? (group.by.some((by) => groupField(by) === field) ? field : undefined);
-      groupSort = cycled(group.sort ?? [], key, order, additive);
-    }
-    return Object.freeze({
-      sort: cycled(keys, field, order, additive),
-      ...(groupSort && { groupSort }),
-      column,
-      additive,
-      revision: this.revision,
-    });
+  protected override groupSorting({ field, aggregate }: Column<S>) {
+    const { group } = this.#revision.query;
+    if (!group) return null;
+    // A column may name an aggregate of the totals alone.
+    const names = group.aggregate.map(aggregateAs);
+    const key = names.includes(aggregate!)
+      ? aggregate
+      : group.by.map(groupField).includes(field!)
+        ? field
+        : undefined;
+    return { sort: group.sort ?? [], key };
   }
 
   /** Commits a header sort in one query, including in manual mode; see `setQuery`. */
@@ -1226,11 +1175,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends BaseGridModel<S>
   }
 
   protected applyClearSelection(): boolean {
-    const store = this.selectionStore;
-    const had = store.get(this.channel) !== null || this.rangeAnchor !== null;
-    this.rangeAnchor = null;
-    if (store.get(this.channel) !== null) this.writeSelection(store, this.channel, null);
-    return had;
+    return this.clearChannel(this.selectionStore, this.channel);
   }
 
   /**
@@ -2490,30 +2435,6 @@ export function createRemoteGridModel<S extends Schema>(
 /** The fields columns' texts and links read besides their own. */
 function readsOf(contents: ReadonlyMap<string, ColumnContent>): string[] {
   return [...contents.values()].flatMap((content) => content.reads ?? []);
-}
-
-/** What `columns`' cell kinds read, bound as `settings` say: remote grids hold no records. */
-function bindCells(
-  columns: readonly GridColumn[],
-  contents: ReadonlyMap<string, ColumnContent>,
-  settings: FormatSettings,
-): Map<string, CellBinding> {
-  const bindings = new Map<string, CellBinding>();
-  columns.forEach((column, i) => {
-    const id = columnId(column);
-    const content = contents.get(id)!;
-    if (content.cell?.bind)
-      bindings.set(
-        id,
-        content.cell.bind(
-          column.field!,
-          content,
-          undefined,
-          `${settings.surface} columns[${i}].cell`,
-        ),
-      );
-  });
-  return bindings;
 }
 
 /** Check before changing the query, columns or presentation, even for results not visible yet. */
