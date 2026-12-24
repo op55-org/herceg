@@ -460,7 +460,7 @@ const GROUP_KEYS = [...ROW_KEYS, "rowCounts", "childCounts", "states"];
  * expected field a column of the right kind and length (codes within its
  * dictionary), counts of at least one for groups, groups keyed as their
  * level keys them (a bucket's or bin's start) and none twice, and no
- * record (by `key`, a string or safe integer) twice. `kinds` are the
+ * record (by the schema's `key`, a string or safe integer) twice. `kinds` are the
  * fields expected and their kinds. Gives the window as the grid reads it
  * (`checked`): of a source without infinities (`infinities: false`), a
  * number that is not finite reads as missing, in a copy of its column (the
@@ -472,11 +472,7 @@ export function checkWindow(
   request: RowsRequest,
   kind: "rows" | "groups",
   kinds: Readonly<Record<string, string>>,
-  {
-    key = null,
-    infinities = true,
-    fields,
-  }: { fields?: GridSchema["fields"]; key?: string | null; infinities?: boolean | undefined } = {},
+  { key = null, infinities = true, fields }: Partial<GridSchema> = {},
 ): { readonly checked: RowsWindow; readonly keys: Map<RowKey, number> | null } {
   const fail = (problem: string) => {
     throw new GridSourceError("invalid-response", `The answer ${problem}`);

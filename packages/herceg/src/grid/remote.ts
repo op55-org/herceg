@@ -81,11 +81,13 @@ import {
   type GridRecordQueryOf,
   type GridSchema,
   groupField,
+  kindsOf,
   type RowKey,
   resultKinds,
   sameAggregate,
   schemaFields,
   validateRecordQuery,
+  windowKinds,
 } from "./query.ts";
 import { groupingOf, RemoteModel } from "./remote-base.ts";
 import {
@@ -129,15 +131,7 @@ import type {
 import { bytesOf, later, ownColumns, ownTotals } from "./remote-requests.ts";
 import { keySet, rowSelected, selectionMeets } from "./remote-selection.ts";
 import type { Block, GroupsWindow, List, RemoteSelection, Revision } from "./remote-types.ts";
-import {
-  groupCell,
-  groupTexts,
-  kindsOf,
-  leafText,
-  totalsOf,
-  windowKinds,
-  windowValue,
-} from "./remote-windows.ts";
+import { groupCell, groupTexts, leafText, totalsOf, windowValue } from "./remote-windows.ts";
 import {
   checkLocate,
   checkTotals,
@@ -1365,11 +1359,8 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
       (signal) => this.source.rows(request, signal),
       (data) => {
         const kinds = this.#kinds(list);
-        const { checked, keys } = checkWindow(data, request, leaf ? "rows" : "groups", kinds, {
-          fields: this.schema.fields,
-          key: leaf ? this.schema.key : null,
-          infinities: this.schema.infinities,
-        });
+        const kind = leaf ? "rows" : "groups";
+        const { checked, keys } = checkWindow(data, request, kind, kinds, this.schema);
         if (!leaf) this.#siblings(list, checked);
         checkLength(list, data);
         // Only the fields asked for are kept, in arrays of the block's own.

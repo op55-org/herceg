@@ -17,6 +17,7 @@ import {
   type GridSchema,
   groupField,
   resultKinds,
+  windowKinds,
 } from "./query.ts";
 import { later, ownColumns } from "./remote-requests.ts";
 import {
@@ -24,7 +25,6 @@ import {
   groupTexts,
   leafText,
   totalsOf as remoteTotals,
-  windowKinds,
   windowValue,
 } from "./remote-windows.ts";
 import {
@@ -197,11 +197,8 @@ export function readRemote(read: RemoteRead): RowsRead {
         snapshot = started;
         own = true;
       }
-      const { checked } = checkWindow(data, request, list.leaf ? "rows" : "groups", kinds, {
-        fields: schema.fields,
-        key: list.leaf ? schema.key : null,
-        infinities: schema.infinities,
-      });
+      const kind = list.leaf ? "rows" : "groups";
+      const { checked } = checkWindow(data, request, kind, kinds, schema);
       if (started !== null) askTotals();
       // One list's answers agree: one total, which no answer holds rows past.
       if (data.length > 0) list.seen = Math.max(list.seen, request.offset + data.length);
