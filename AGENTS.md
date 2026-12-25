@@ -163,7 +163,7 @@ codex exec -m gpt-6.1-sol -c model_reasoning_effort="xhigh" \
 recommendations before building (`-m gpt-6.3-astra -c
 model_reasoning_effort="high"`, otherwise the same command). Reviews go to
 Sol, except for work that a Claude Opus agent implemented: a separate Astra
-agent with xhigh reasoning effort reviews that, with the same scope as a Sol
+agent with medium reasoning effort reviews that, with the same scope as a Sol
 review.
 
 Close stdin (`< /dev/null`); otherwise `codex exec` waits for more input.
