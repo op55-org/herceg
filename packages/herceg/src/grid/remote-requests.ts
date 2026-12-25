@@ -77,7 +77,7 @@ export function ownTotals(
     const label = valueAt(answer, name, 0);
     columns[name] =
       column instanceof Float64Array
-        ? column.slice(0, 1)
+        ? Float64Array.of(column[0]!)
         : label === null
           ? { codes: Int32Array.of(-1), dictionary: [] }
           : { codes: Int32Array.of(0), dictionary: [label as string] };

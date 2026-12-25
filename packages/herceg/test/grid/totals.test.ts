@@ -847,6 +847,32 @@ describe("a remote grid's totals row", () => {
     grid.dispose();
   });
 
+  it("copies a total out of an array whose class takes only a buffer", async () => {
+    class Single extends Float64Array {
+      constructor(buffer: ArrayBuffer) {
+        if (!(buffer instanceof ArrayBuffer)) throw new TypeError("Expected a buffer");
+        super(buffer, 0, 1);
+      }
+    }
+    const { source } = remote({ now: true });
+    const ms = new Single(new ArrayBuffer(1024));
+    ms[0] = 2;
+    const grid = model({
+      ...source,
+      totals: async (request, signal) => {
+        const answer = await source.totals!(request, signal);
+        return { ...answer, columns: { ...answer.columns, ms } };
+      },
+    });
+    await settle();
+    expect(grid.totalsRow!.state).toBe("loaded");
+    expect(texts(grid)).toEqual(["Total", "2", "300"]);
+    ms[0] = 777;
+    grid.update({ encode: undefined });
+    expect(texts(grid)).toEqual(["Total", "2", "300"]);
+    grid.dispose();
+  });
+
   it("keeps its totals through other updates while their array changes", async () => {
     const { source, asked } = remote();
     const totals: { op: string; field?: string; as: string }[] = [...TOTALS];
