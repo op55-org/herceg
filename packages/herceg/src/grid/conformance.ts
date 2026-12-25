@@ -35,8 +35,9 @@ import {
   type GridRecordQuery,
   type GridSchema,
   groupField,
+  resultKinds,
 } from "./query.ts";
-import { windowKinds } from "./remote-windows.ts";
+import { kindsOf, windowKinds } from "./remote-windows.ts";
 import {
   checkLocate,
   checkTotals,
@@ -1912,10 +1913,17 @@ async function checkStep(checking: Checking, step: FixtureRequest): Promise<stri
   const asked = await askStep(checking, request, step, (signal) => source.rows(request, signal));
   if (!("answer" in asked)) return asked.problem;
   let { answer } = asked;
+  // The fixture's own levels and aggregates, every one, outside the check of
+  // the answer: a malformed fixture throws, neither passing nor failing the source.
+  const keys = (query.group?.by ?? []).map(groupField).slice(0, depth + 1);
+  const aggregates = kind === "groups" ? query.group!.aggregate : [];
+  const kinds =
+    kind === "groups"
+      ? resultKinds(aggregates, schema, kindsOf(keys, schema))
+      : kindsOf(request.fields, schema);
   try {
     // What the grid checks of every answer, first; and as it reads it: of a
     // source without infinities, they read as missing.
-    const kinds = windowKinds(kind === "rows", depth, request.fields, query, schema);
     answer = checkWindow(answer, request, kind, kinds, schema).checked;
   } catch (error) {
     return (error as Error).message;
@@ -1934,12 +1942,8 @@ async function checkStep(checking: Checking, step: FixtureRequest): Promise<stri
   const ends = step.offset + answer.length >= total;
   if (answer.total !== null ? answer.total !== total : ends && answer.length < step.limit)
     return `reports a total of ${answer.total}, expected ${total}`;
-  const group = kind === "groups" ? query.group! : null;
-  const aggregates = group?.aggregate ?? [];
   const columns: WindowColumn[] = [];
-  const names = group
-    ? [...group.by.slice(0, depth + 1).map(groupField), ...aggregates.map(aggregateAs)]
-    : shown;
+  const names = kind === "groups" ? [...keys, ...aggregates.map(aggregateAs)] : shown;
   for (const name of names) {
     const column = answer.columns[name];
     if (!column) return `lacks "${name}"`;

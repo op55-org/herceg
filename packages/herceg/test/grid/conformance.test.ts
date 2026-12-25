@@ -859,6 +859,55 @@ describe("grid source conformance", () => {
     expect(asked).toBe(4);
   });
 
+  it.each([
+    ["a later level that is no level", { by: ["id", null], aggregate: [] }, ["id"], [[1, 1, 1]]],
+    ["an aggregate that is none", { by: ["id"], aggregate: [null] }, ["id"], [[1, 1, 1]]],
+    ["levels that are no list", { by: 3, aggregate: [] }, null, [[1]]],
+  ])(
+    "throws where a step expecting rows has a group with %s, however it is answered",
+    async (_, group, by, expected) => {
+      const step = { offset: 0, limit: 1 };
+      const fixture = {
+        name: "malformed group",
+        columns: { id: { kind: "number", values: [1] } },
+        key: "id",
+        steps: [
+          { query: { group }, ...step, expect: { rows: expected, total: 1 } },
+          { query: {}, ...step, expect: { rows: [[1]], total: 1 } },
+        ],
+      } as unknown as SourceFixture;
+      const answered: string[] = [];
+      const released: string[] = [];
+      const driver: ConformanceDriver = {
+        ...memory,
+        // Answers with what the step expects, as if its group were well formed.
+        async install(given) {
+          const source = (await memory.install(given)) as MemorySource;
+          return {
+            schema: source.schema,
+            rows: async (request, signal) => {
+              const query = { version: 1, source: request.query.source } as const;
+              const answer = await source.rows(
+                { ...request, query: by ? { ...query, group: { by, aggregate: [] } } : query },
+                signal,
+              );
+              answered.push(answer.snapshot);
+              return answer;
+            },
+            release: (snapshot) => {
+              released.push(snapshot);
+            },
+          };
+        },
+        remove: () => {},
+      };
+      await expect(checkGridSource(driver, [fixture])).rejects.toThrow(TypeError);
+      // The step after it is never asked, and the snapshot it started is released.
+      expect(answered).toHaveLength(1);
+      expect(released).toEqual(answered);
+    },
+  );
+
   it("checks pivots: their values, order, totals, and keys across", async () => {
     const pivotSteps = GRID_SOURCE_FIXTURES.flatMap(({ steps }) =>
       steps.filter((step) => "query" in step && "pivot" in step.query),
