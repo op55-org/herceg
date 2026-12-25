@@ -37,11 +37,10 @@ import {
   groupField,
   resultKinds,
 } from "./query.ts";
+import { checkTotals, checkWindow } from "./remote-checks.ts";
 import { kindsOf, windowKinds } from "./remote-windows.ts";
 import {
   checkLocate,
-  checkTotals,
-  checkWindow,
   type GridSource,
   type GridSourceErrorCode,
   type GroupPath,

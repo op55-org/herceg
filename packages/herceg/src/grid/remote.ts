@@ -97,6 +97,7 @@ import {
   placeholderText,
   placeholderVersion,
 } from "./remote-blocks.ts";
+import { checkTotals, checkWindow, sameKeys } from "./remote-checks.ts";
 import type { RemoteRead } from "./remote-export.ts";
 import {
   at,
@@ -141,15 +142,12 @@ import {
 } from "./remote-windows.ts";
 import {
   checkLocate,
-  checkTotals,
-  checkWindow,
   encodeGroupPath,
   GridSourceError,
   type LocateRequest,
   type LocateResult,
   type RowsRequest,
   type RowsWindow,
-  sameKeys,
   type TotalsRequest,
   valueAt,
   type WindowRows,

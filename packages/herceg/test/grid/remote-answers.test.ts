@@ -6,10 +6,9 @@ import {
   sameMeta,
 } from "../../src/grid/pivot-source.ts";
 import { type GridRecordQuery, validateRecordQuery } from "../../src/grid/query.ts";
+import { checkTotals, checkWindow } from "../../src/grid/remote-checks.ts";
 import {
   checkLocate,
-  checkTotals,
-  checkWindow,
   type RowsRequest,
   type RowsWindow,
   type TotalsAnswer,

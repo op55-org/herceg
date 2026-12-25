@@ -18,6 +18,7 @@ import {
   groupField,
   resultKinds,
 } from "./query.ts";
+import { checkTotals, checkWindow } from "./remote-checks.ts";
 import { later, ownColumns } from "./remote-requests.ts";
 import {
   groupCell,
@@ -28,8 +29,6 @@ import {
   windowValue,
 } from "./remote-windows.ts";
 import {
-  checkTotals,
-  checkWindow,
   encodeGroupPath,
   type GridSource,
   GridSourceError,
