@@ -92,10 +92,10 @@ import {
   abort,
   blockOf,
   DROPPED,
+  failureOf,
   placeholderState,
   placeholderText,
   placeholderVersion,
-  sourceError,
 } from "./remote-blocks.ts";
 import type { RemoteRead } from "./remote-export.ts";
 import {
@@ -1139,10 +1139,11 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
       })
       .catch((error) => {
         if (this.#totalsAsked !== read) return;
+        const { failure, code } = failureOf(error);
+        if (this.#totalsAsked !== read) return;
         read.state = "failed";
-        const failure = sourceError(error);
         // An expired snapshot is the rows' failure too, kept until a refresh.
-        if (failure.code === "snapshot-expired") revision.expired ??= failure;
+        if (code === "snapshot-expired") revision.expired ??= failure;
         else this.error = this.#totalsError = failure;
         this.changed();
       });
@@ -1535,7 +1536,9 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
             const path = checkLocate(result, request, this.schema);
             if (path) target = this.#reach(result, path, key);
           } catch (error) {
-            this.error = this.rowsError = sourceError(error);
+            const { failure } = failureOf(error);
+            if (!asked()) return;
+            this.error = this.rowsError = failure;
             this.notify();
             if (!asked()) return;
           }

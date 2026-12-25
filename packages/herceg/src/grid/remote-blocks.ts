@@ -6,7 +6,7 @@
 import type { GridMessages } from "./messages.ts";
 import { later } from "./remote-requests.ts";
 import type { BlockList, RemoteBlock, RemoteRevision } from "./remote-types.ts";
-import { GridSourceError } from "./source.ts";
+import { GridSourceError, type GridSourceErrorCode } from "./source.ts";
 
 /** What a request dropped before it asked the source fails with; its handlers find it no longer wanted. */
 export const DROPPED = new Error("Dropped before it was asked");
@@ -248,12 +248,24 @@ export function evicted(
   return going;
 }
 
-/** A failure as a `GridSourceError`: the source's own, or "unavailable". */
-export function sourceError(error: unknown): GridSourceError {
-  return error instanceof GridSourceError
-    ? error
-    : new GridSourceError(
-        "unavailable",
-        error instanceof Error ? error.message : `The source failed: ${String(error)}`,
-      );
+/**
+ * A failure as a `GridSourceError` (the source's own, or "unavailable"),
+ * and its code. Reading it runs the source's code (getters), which may
+ * throw, or change the model: callers read it before they change anything.
+ */
+export function failureOf(error: unknown): {
+  readonly failure: GridSourceError;
+  readonly code: GridSourceErrorCode;
+} {
+  let words = "The source failed";
+  try {
+    const said =
+      error instanceof Error ? String(error.message ?? "") : `${words}: ${String(error)}`;
+    if (error instanceof GridSourceError) return { failure: error, code: error.code };
+    words = said;
+  } catch {
+    // It cannot be read: a plain failure stands in for it.
+  }
+  const code = "unavailable";
+  return { failure: new GridSourceError(code, words), code };
 }

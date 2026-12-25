@@ -9,7 +9,7 @@ import { memorySource } from "../../src/grid/memory.ts";
 import type { PivotWindow } from "../../src/grid/pivot-source.ts";
 import { createRemoteGridModel } from "../../src/grid/remote.ts";
 import { createRemotePivotModel } from "../../src/grid/remote-pivot.ts";
-import type { GridSource, RowsWindow } from "../../src/grid/source.ts";
+import { type GridSource, GridSourceError, type RowsWindow } from "../../src/grid/source.ts";
 
 type Answer = RowsWindow | PivotWindow;
 
@@ -181,5 +181,55 @@ describe.each(["records", "pivot"] as const)("remote %s", (kind) => {
         await settled(made);
       }
     });
+
+    it.each([
+      ["an error thrown by an answer", "message", () => new Error()],
+      ["an error the source refuses with", "message", () => new Error()],
+      ["a source's own error", "code", () => new GridSourceError("snapshot-expired", "gone")],
+      ["a source's own error's words", "message", () => new GridSourceError("unavailable", "")],
+    ])("say nothing of %s", async (where, name, make) => {
+      let acted = false;
+      const made = remote((answer, at) => {
+        if (at > 0) return answer;
+        const fail = () => {
+          throw getting(make(), name, () => {
+            if (!acted) {
+              acted = true;
+              act(made);
+            }
+            return name === "code" ? "snapshot-expired" : "inner";
+          });
+        };
+        return where === "an error thrown by an answer" ? getting(answer, HELD, fail) : fail();
+      });
+      await settle();
+      expect(acted).toBe(true);
+      // One refused outright opened a snapshot the grid never heard of.
+      if (where !== "an error thrown by an answer") made.released.push(made.opened[0]!);
+      await settled(made);
+    });
+  });
+
+  it.each([
+    ["message", () => new Error()],
+    ["message", () => new GridSourceError("unavailable", "")],
+    ["code", () => new GridSourceError("unavailable", "")],
+  ])("fail plainly where an error's %s cannot be read", async (name, make) => {
+    const { model } = remote((answer, at) => {
+      if (at > 0) return answer;
+      throw getting(make(), name, () => {
+        throw new Error("no words");
+      });
+    });
+    await settle();
+    expect(model.status).toMatchObject({ loading: 0, failed: 1, starting: false });
+    expect(model.status.error).toMatchObject({
+      code: "unavailable",
+      message: "The source failed",
+    });
+    model.retry();
+    await settle();
+    expect(model.status).toMatchObject({ loading: 0, failed: 0, blocks: 2, error: null });
+    model.dispose();
   });
 });

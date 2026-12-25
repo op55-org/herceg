@@ -24,12 +24,12 @@ import {
   blockLimits,
   DROPPED,
   evicted,
+  failureOf,
   JUMP,
   MOUNTED,
   refusedReturning,
   rowsInView,
   Settling,
-  sourceError,
 } from "./remote-blocks.ts";
 import type { RemoteGridMessage, RemoteGridStatus } from "./remote-model-types.ts";
 import { later } from "./remote-requests.ts";
@@ -394,12 +394,14 @@ export abstract class RemoteModel<
   /** A request failed: its block shows as failed, and the grid says why. */
   #failed(block: RemoteBlock, error: unknown) {
     if (!this.#wanted(block)) return;
+    const { failure, code } = failureOf(error);
+    // Reading the error may have dropped the block, as reading an answer may.
+    if (!this.#wanted(block)) return;
     const { list, index } = block;
     const { revision } = list;
     revision.loading--;
     block.controller = null;
-    const failure = sourceError(error);
-    if (failure.code === "window-refused") {
+    if (code === "window-refused") {
       // That window alone: its rows show as not loaded, and the rest of the list reads on.
       block.state = "refused";
       block.refusal = failure;
@@ -407,7 +409,7 @@ export abstract class RemoteModel<
       this.touch(block);
     } else {
       block.state = "failed";
-      if (failure.code === "snapshot-expired") revision.expired ??= failure;
+      if (code === "snapshot-expired") revision.expired ??= failure;
       else this.error = this.rowsError = failure;
     }
     if (revision.snapshot === null) revision.starting = false;
