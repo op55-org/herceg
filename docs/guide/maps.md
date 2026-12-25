@@ -331,6 +331,10 @@ hg.Chart(countries, zoom=True, brush="lasso",
   toolbar does all of it. `pan: true` pans without zooming. Zoom runs from
   the opening fit (the whole world for the lower limit of a street map)
   to 256 times the opening scale.
+- **On phones**, a finger dragged over the map pans it, or draws a lasso
+  where the chart has one, as above, and the page stays where it is. To
+  scroll the page instead, and zoom with the buttons, see
+  [Swipes over maps and networks](interaction.md#swipes-over-maps-and-networks).
 - **The view** is the chart's viewport: x and y ranges of the projection's
   plane (Earth radii, x east, y north). A box shows whole, centered; a
   range along one axis keeps the other's middle; null fits the map.

@@ -46,6 +46,11 @@ in the [guides](README.md).
 
 The long-term target covers the major chart families. Not yet available:
 
+- **Trees drawn as branches:** a `tree` mark, the first new mark after
+  0.1. It draws the data treemaps and sunbursts take, of any shape, as
+  nodes joined by branches, growing right, left, down, or up, with their
+  drilling and selections
+  ([what draws trees today](guide/hierarchy-and-flow.md#trees-drawn-as-branches)).
 - **Cartesian:** drawing tools for financial charts (trend lines and the
   like); waterfalls on log axes and across time breaks.
 - **Crowded stacks:** stacked bars on a number or time axis drawn in

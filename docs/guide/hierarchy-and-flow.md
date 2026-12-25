@@ -213,6 +213,33 @@ hg.Chart(classes, zoom=True, toolbar=False).sunburst(
     labels=hg.SunburstLabels(rotation="radial", min_angle=1.72))
 ```
 
+### Trees drawn as branches
+
+Treemaps and sunbursts draw a tree as areas. A `tree` mark that draws the
+same data as nodes joined by branches is [planned](../roadmap.md#charts).
+Until then:
+
+| For | Use |
+| --- | --- |
+| A tree of any shape: any number of children, leaves at any depth, amounts on inner nodes | `treemap` or `sunburst`, from `path` or from `node` and `parent`. |
+| Its nodes and links | A [network](#networks) in layers, from a row per node and its parent (below). It does not compute subtree totals and takes no `path`. |
+| A clustering | [`dendrogram`](statistical-charts.md#dendrograms). It takes a binary linkage only, each merge joining two clusters at a height, so it draws no other tree. |
+
+```ts
+graph(org, { source: "parentTeam", target: "team", layout: { type: "layered", direction: "right" } });
+```
+
+```python
+hg.graph(org, "parent_team", "team", layout={"type": "layered", "direction": "right"})
+```
+
+A top-level node without children is in no link. To draw it too, pass the
+same table as `nodes`, with `node: "team"` (Python `nodes=org` and
+`node="team"`). Where no node has a parent, the parent column holds no
+names to tell its type by, so name it: `parentTeam: category([null])`, or
+in Python a string or categorical column, such as
+`pd.Series([None], dtype="string")`.
+
 ## Gauges
 
 ```ts
@@ -369,7 +396,7 @@ graph(messages, {
   nodes: people, // a table with a row per node
   node: "name",
   color: "team", // colors and the legend
-  size: "followers", // node areas
+  size: "followers", // node areas, and which nodes are named first
 });
 graph(reports, { source: "manager", target: "report", layout: "layered" }); // a tree, in layers
 graph(friendships, { source: "a", target: "b", layout: { type: "circular", sort: "name" } });
@@ -396,8 +423,11 @@ hg.graph(reports, "manager", "employee", layout={"type": "layered", "direction":
   a category take its color, and the legend toggles categories; nodes
   whose row misses it are muted, or a group of their own where its display
   includes the missing category ([Missing categories](fields.md#missing-categories)).
-- Names stand beside the most connected nodes (all of up to 50), never
-  covering another node or name (`labels: false` turns them off).
+- Names stand beside the most connected nodes, or with `size`, the
+  largest: at most 50 of them, and fewer in larger networks (46 of 60, 35
+  of 100, 11 of 1,000). Of these, a name that would cover a node or another
+  name is left out; the tooltip names every node. `labels: false` turns the
+  names off.
 
 **Layouts**
 
@@ -442,6 +472,10 @@ hg.Chart(talks, zoom=True, drag=True).graph("from", "to", directed=True, link_la
 | `interaction.drag: true` | Dragging moves a node; in a force layout, nearby nodes settle around it once dropped (about 0.3 s). Escape puts it back. Shift+arrows moves the node read (Alt+Shift+arrows with zoom on); 0 or the toolbar puts every node back. |
 | `interaction.brush: "lasso"` | Selects nodes at their centers through a `rowSelection` bound to the nodes table. With zoom, Shift-drag pans. |
 
+- With any of these, a finger dragged over the network does what a mouse
+  does, and the page stays where it is. To scroll the page instead, and
+  zoom with the buttons, see
+  [Swipes over maps and networks](interaction.md#swipes-over-maps-and-networks).
 - Moves are kept in layout units, so they follow resizes and zoom, and last
   while their node remains. `getItemPositions` and `itemMove` report only
   nodes moved, never those that settled.
@@ -467,10 +501,12 @@ aggregate larger networks first. Networks of 50,000 work units or more (a
 node counts one, a link a twentieth) draw with WebGL2: a settled pan of
 50,000 nodes and 200,000 links takes about 12 ms of main-thread work on an
 otherwise idle machine (17 on Canvas, which draws them without WebGL2) and
-about 2–2.5 ms while other work keeps cores busy ([Networks](../comparison.md#networks)). Labels go
-to at most the 50 most connected nodes, hovering a node does not highlight
-its neighbors, links of a pair named differently have no label, and
-settling after a move reaches at most 1,000 nodes.
+about 2–2.5 ms while other work keeps cores busy ([Networks](../comparison.md#networks)). Names go
+to at most 50 nodes, chosen from the whole network rather than the part in
+view: zooming in makes room for names left out among them, and names no
+other nodes. Hovering a node does not highlight its neighbors, links of a
+pair named differently have no label, and settling after a move reaches at
+most 1,000 nodes.
 
 ## Marks beside layout marks
 
