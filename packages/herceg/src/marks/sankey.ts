@@ -770,7 +770,7 @@ export class SankeyMark implements LayoutMark {
         return at === undefined ? -1 : nodeCount + at;
       },
       // A link's rows, or a node's: those of the links into and out of it.
-      rowsOf: (key, table) => {
+      rowsOf: (key, table, hold) => {
         const found = table === this.table ? find(key) : undefined;
         if (!found) return undefined;
         const { node, link } = found;
@@ -778,8 +778,9 @@ export class SankeyMark implements LayoutMark {
         this.#eachFlow(flows, frame.rows, (row, at) => {
           // Of links drawn: those closing cycles are left out.
           if (status[at] !== DRAWN) return;
-          if (link !== undefined ? at === link : source[at] === node || target[at] === node)
-            rows.push(row);
+          if (link !== undefined ? at !== link : source[at] !== node && target[at] !== node) return;
+          hold?.(1);
+          rows.push(row);
         });
         return rows;
       },

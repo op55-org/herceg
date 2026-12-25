@@ -1095,18 +1095,18 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
     frame: Frame,
   ): (a: number, b: number) => boolean;
   /**
-   * For marks whose points summarize rows (histogram bins, box plot
-   * groups): whether a table row is one of those the point at `position`
-   * of `series` summarizes, so that selecting the point selects them. Rows
-   * of other facet panels are the caller's to leave out.
+   * For summaries whose points may share rows (a histogram's bins, where
+   * cumulative): whether a table row is one of those the point at
+   * `position` of `series` summarizes, so that selecting the point selects
+   * them. Rows of other facet panels are the caller's to leave out.
    */
   summarized?(series: Series, position: number): (row: number) => boolean;
   /**
    * For summaries whose points split their rows (a histogram's bins, a 2D
-   * histogram's cells): the position in `series` of the point counting a
-   * table row, as `summarized` says; -1 for none. Reads every point's rows
-   * in one pass; without it, or where it gives none (points sharing rows,
-   * a cumulative histogram's), `summarized` reads them point by point.
+   * histogram's cells, box plots' groups): the position in `series` of the
+   * point counting a table row; -1 for none. Reads every point's rows in
+   * one pass; without it, or where it gives none (a cumulative
+   * histogram's), `summarized` reads them point by point.
    */
   summaries?(series: Series): ((row: number) => number) | undefined;
   /**
@@ -1146,6 +1146,15 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
    * where it drew none. Anchors read it (dom/anchor-items.ts `boxesOf`).
    */
   itemBox?(geometry: Geometry, row: number, s: Series): Rect | undefined;
+  /**
+   * For marks with `itemBox`: the subpaths shape `index` of `geometry` is
+   * drawn along, each by its points and curves' control points (x, y in
+   * turn), or its text's box by its corners; undefined for geometry that
+   * drew no items. Exports' items (render/items.ts) tell from them what a
+   * clip shows; the mark's own, so that only charts holding such marks load
+   * what reads paths.
+   */
+  outlines?(geometry: Geometry, index: number): number[][] | undefined;
   /**
    * Picked by what it draws, shape by shape as marks without lookups are,
    * its lookup (`pickItem`) naming the item a shape stands for: marks whose

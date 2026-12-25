@@ -34,6 +34,7 @@ import type { Frozen, GraphLayout, GraphSpec } from "../spec/spec.ts";
 import type { Halo } from "../spec/style.ts";
 import { surface } from "../theme.ts";
 import {
+  type HoldRows,
   type ItemSources,
   insidePolygon,
   type LayoutControls,
@@ -1565,13 +1566,13 @@ export class GraphMark implements LayoutMark {
       },
       summary: () => this.#summary(written, nodes, links, degree, places, amount, valueLabel),
       // A node stands for its rows of the nodes table, a link for those of the links table.
-      rowsOf: (key, table) => {
+      rowsOf: (key, table, hold) => {
         const parts = keyParts(key);
         if (!parts) return undefined;
         if (parts.length === 2) {
           const node = network.nodeOf.get(parts[1] as string);
           // A node only links name stands for no row.
-          const rows = node === undefined || table !== this.nodes ? [] : this.#nodeRows(node);
+          const rows = node === undefined || table !== this.nodes ? [] : this.#nodeRows(node, hold);
           return rows.length > 0 ? rows : undefined;
         }
         const link = linkOfKey(parts);
@@ -1579,7 +1580,10 @@ export class GraphMark implements LayoutMark {
         // In a facet panel, its rows only.
         const out: number[] = [];
         for (const row of rows ?? network.linkOfRow.keys())
-          if (network.linkOfRow[row] === link) out.push(row);
+          if (network.linkOfRow[row] === link) {
+            hold?.(1);
+            out.push(row);
+          }
         return out;
       },
       // A node's one row of the nodes table, a link's of the links table.
@@ -1659,13 +1663,16 @@ export class GraphMark implements LayoutMark {
   }
 
   /** The rows of the nodes table naming node `node`. */
-  #nodeRows(node: number): number[] {
+  #nodeRows(node: number, hold?: HoldRows): number[] {
     const nodes = this.nodes!;
     const { codes, dictionary } = nodes.categories(this.spec.node!);
     const name = this.#network!.names[node];
     const rows: number[] = [];
     for (let row = 0; row < codes.length; row++)
-      if (codes[row]! >= 0 && dictionary[codes[row]!] === name) rows.push(row);
+      if (codes[row]! >= 0 && dictionary[codes[row]!] === name) {
+        hold?.(1);
+        rows.push(row);
+      }
     return rows;
   }
 

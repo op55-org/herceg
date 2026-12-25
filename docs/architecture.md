@@ -151,9 +151,10 @@ error bars, rugs, segments, histograms, box, boxen, and violin plots) are
 read from picking's drawn records (`render/item-targets.ts`), each
 primitive's item named by `partOf`, its pieces joined into one target per
 item unless paint between them overlaps. 3D marks and custom marks are
-refused. An SVG's `report: "items"` reads picking's drawn records to list item keys,
-rows and boxes, and names panel/marks it cannot list in `unlisted`, with
-a reason; only listed items spend its item and row-reference budgets.
+refused. An SVG's `report: "items"` reads picking's drawn records to list
+the key, rows, and box of each item a click can name, and names panel/marks
+it cannot list, or that pass its item and row-reference budgets, in
+`unlisted`, with a reason.
 
 ## Spec and API
 

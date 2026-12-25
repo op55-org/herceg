@@ -6,10 +6,21 @@
 // once (render/items.ts), alike. It imports no code, so the picking chunk
 // takes it without sharing a module with charts' first chunks.
 
+import type { HoldRows } from "../marks/layout-mark.ts";
 import type { Mark } from "../marks/mark.ts";
 import type { Series } from "../marks/series.ts";
 import { facetsOf } from "./item-conditions.ts";
 import type { ChartModel, DrawnPanel } from "./model.ts";
+
+/** Whether a row of `mark`'s table is of panel `panel`: of its facet values, where the facet splits the mark. */
+export function inPanel(model: ChartModel, panel: string, mark: Mark): (row: number) => boolean {
+  const facets = facetsOf(model, panel, mark).map(({ field, ...group }) => {
+    const { codes, dictionary } = mark.table!.categories(field as never);
+    const code = dictionary.indexOf((group as { value: string }).value);
+    return (row: number) => codes[row] === code;
+  });
+  return (row) => facets.every((holds) => holds(row));
+}
 
 /** The positions of the rows of `mark`'s table that point `position` of `series`, drawn in `panel`, stands for. */
 export function pointRows(
@@ -27,8 +38,7 @@ export function pointRows(
  * in one pass over the series or the mark's rows where the mark can say
  * where a row counts (a heatmap's cells, by where rows stand; summaries
  * whose points split their rows, `Mark.summaries`), else point by point.
- * With `limit`, refuses through `over` as soon as they hold more rows in
- * all, before reading the rest.
+ * `hold` counts them all as they are read.
  */
 export function pointRowsOf(
   model: ChartModel,
@@ -36,17 +46,11 @@ export function pointRowsOf(
   series: Series,
   positions: readonly number[],
   panel: DrawnPanel,
-  limit = Number.POSITIVE_INFINITY,
-  over?: () => never,
+  hold: HoldRows = () => {},
 ): Map<number, Uint32Array> {
   const table = mark.table!;
   const at = (k: number) => (series.rows === undefined ? k : series.rows[k]!);
   const out = new Map<number, Uint32Array>();
-  let held = 0;
-  const hold = (count: number) => {
-    held += count;
-    if (held > limit) over!();
-  };
   if (!mark.summarizes && mark.tooltip !== "cell") {
     for (const position of positions) {
       hold(1);
@@ -92,19 +96,14 @@ export function pointRowsOf(
       out.set(position, Uint32Array.from(found.get(first)!));
     }
   } else {
-    // Of its panel's facet values, where the facet splits the mark.
-    const facets = facetsOf(model, panel.key, mark).map(({ field, ...group }) => {
-      const { codes, dictionary } = table.categories(field as never);
-      const code = dictionary.indexOf((group as { value: string }).value);
-      return (row: number) => codes[row] === code;
-    });
+    const held = inPanel(model, panel.key, mark);
     // The rows the mark reads: a view's, or every row of its table.
     const read = mark.rows?.().positions;
     const length = read ? read.length : table.length;
     const each = (visit: (row: number) => void) => {
       for (let k = 0; k < length; k++) {
         const row = read ? read[k]! : k;
-        if (facets.every((holds) => holds(row))) visit(row);
+        if (held(row)) visit(row);
       }
     };
     const summaryOf = mark.members ? undefined : mark.summaries?.(series);

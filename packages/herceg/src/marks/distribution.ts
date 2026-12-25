@@ -809,6 +809,26 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
   }
 
   /**
+   * The group of `summary` counting each table row: that of its category
+   * and series value, where its value is finite; -1 for none.
+   */
+  #groupOf(summary: Summary<G>): (row: number) => number {
+    const { category, series, width } = this.groupCodes(summary.keep);
+    const values = this.table.numbers(this.value as never);
+    const groups = new Map<number, number>();
+    summary.first.forEach((row, g) => {
+      groups.set(category(row) * width + series(row), g);
+    });
+    return (row) => {
+      const c = category(row);
+      const s = series(row);
+      return c < 0 || s < 0 || !Number.isFinite(values[row]!)
+        ? -1
+        : (groups.get(c * width + s) ?? -1);
+    };
+  }
+
+  /**
    * A summary's rows with values, group by group, each group's ascending by
    * value: made once per summary (a sort of its rows), so the summaries of
    * selections of them read their values in order.
@@ -817,21 +837,8 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
     const known = this.#orders.get(summary);
     if (known) return known;
     const source = this.table;
-    const codes = this.groupCodes(summary.keep);
-    const { width } = codes;
     const values = source.numbers(this.value as never);
-    // Each group's summary row, by its category and series codes.
-    const groupOf = new Map<number, number>();
-    summary.first.forEach((row, g) => {
-      groupOf.set(codes.category(row) * width + codes.series(row), g);
-    });
-    const group = (row: number) => {
-      const c = codes.category(row);
-      const s = codes.series(row);
-      return c < 0 || s < 0 || !Number.isFinite(values[row]!)
-        ? -1
-        : (groupOf.get(c * width + s) ?? -1);
-    };
+    const group = this.#groupOf(summary);
     const { rows: shown } = summary;
     const length = shown ? shown.length : source.length;
     const starts = new Int32Array(summary.first.length + 1);
@@ -1252,30 +1259,16 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
   }
 
   /**
-   * Whether a row is one of a group's values: of its category and series
-   * value, with a value the statistics count. (A precomputed box plot's box
-   * is its one row: see `BoxPlotMark`.)
+   * The position of the shape counting each row (see `Mark.summaries`):
+   * its group's. (A precomputed box plot's box is its one row: see
+   * `BoxPlotMark`.)
    */
-  summarized(series: Series, position: number): (row: number) => boolean {
+  summaries(series: Series): (row: number) => number {
     const summary = this.summaryOf(series);
-    const row = rowOf(series, position);
-    // A group's code in the source's dictionary of `field`: -1, rows missing
-    // a value, for the group of a missing value (named null).
-    const codeIn = (source: { dictionary: readonly string[] }, field: string) => {
-      const { codes, dictionary } = summary.table.categories(field as never);
-      const code = codes[row]!;
-      return code < 0 ? -1 : source.dictionary.indexOf(dictionary[code]!);
-    };
-    const source = this.table;
-    const categories = source.categories(this.category as never);
-    const category = codeIn(categories, "category");
-    const field = this.spec.series;
-    const groups = field === undefined ? undefined : source.categories(field as never);
-    const group = groups && codeIn(groups, "group");
-    return (at) =>
-      categories.codes[at] === category &&
-      (!groups || groups.codes[at] === group) &&
-      this.acceptsRow(at);
+    const groupOf = this.#groupOf(summary);
+    const positions = new Map<number, number>();
+    for (let k = 0; k < series.length; k++) positions.set(rowOf(series, k), k);
+    return (row) => positions.get(groupOf(row)) ?? -1;
   }
 
   /** Inspection skips categories without values. */

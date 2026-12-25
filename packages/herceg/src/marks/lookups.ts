@@ -148,8 +148,7 @@ export function lookups(kit: LookupKit) {
       const merges = (s: Series, frame: Frame) => {
         let joins = merged.get(s);
         if (joins === undefined) {
-          const columns = Math.max(1, Math.ceil(frame.plot.width));
-          joins = mark.inView(s.whole ?? s, frame, columns) > columns;
+          joins = candlesMerge(mark, s, frame);
           merged.set(s, joins);
         }
         return joins;
@@ -326,20 +325,11 @@ export function lookups(kit: LookupKit) {
           for (const layer of mark.layers(s, frame)) {
             const extent = mark.extent(layer, row, frame, mark.placement(layer, frame));
             const box = extent && shapeBox(mark, extent, layer, row, frame);
-            const kept = box && cut(box, clipBox(mark.spec.clip, frame));
-            if (kept) bounds = bounds ? union(bounds, kept) : kept;
+            bounds = union(bounds, box && cut(box, clipBox(mark.spec.clip, frame)));
           }
           return bounds;
         },
-        group: (s, position) => {
-          const { table } = mark.summaryOf(s);
-          const row = rowOf(s, position);
-          const name = (field: string) => table.value(field as never, row) as string;
-          return {
-            parts: mark.spec.series === undefined ? [] : [name("group")],
-            names: [name("category")],
-          };
-        },
+        group: (s, position) => groupNames(mark, s, rowOf(s, position)),
         lookup: (series, px, py, frame) =>
           (shape = nearestShape(
             mark,
@@ -392,8 +382,8 @@ export function lookups(kit: LookupKit) {
           const box = clipBox(mark.spec.clip, frame);
           let bounds: Rect | undefined;
           for (const [u1, v1, u2, v2] of mark.pieces(p, a, b, stroke)) {
-            const piece = cut(horizontal ? boxOf(v1, u1, v2, u2) : boxOf(u1, v1, u2, v2), box);
-            if (piece) bounds = bounds ? union(bounds, piece) : piece;
+            const piece = horizontal ? boxOf(v1, u1, v2, u2) : boxOf(u1, v1, u2, v2);
+            bounds = union(bounds, cut(piece, box));
           }
           return bounds;
         },
@@ -629,16 +619,7 @@ export function lookups(kit: LookupKit) {
           }
           return best;
         },
-        bounds: (s, position, frame) => {
-          const shape = kept(s, position, frame);
-          if (shape.length < 6) return undefined;
-          let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-          for (let m = 0; m < shape.length; m += 2) {
-            [x0, x1] = [Math.min(x0, shape[m]!), Math.max(x1, shape[m]!)];
-            [y0, y1] = [Math.min(y0, shape[m + 1]!), Math.max(y1, shape[m + 1]!)];
-          }
-          return boxOf(x0, y0, x1, y1);
-        },
+        bounds: (s, position, frame) => clippedBox(mark.corners(s, position, frame), box),
         fills: true,
         group: (s, position) => {
           const named = mark.cellName(s, position);
@@ -942,7 +923,23 @@ export function lookups(kit: LookupKit) {
 }
 
 /** Box plots, boxen plots, and violins. */
-type Distribution = DistributionMark<BoxPlotSpec | BoxenSpec | ViolinSpec, unknown>;
+export type Distribution = DistributionMark<BoxPlotSpec | BoxenSpec | ViolinSpec, unknown>;
+
+/** What names a distribution's group, row `row` of its series' summaries, in its key (see `groupKey`). */
+export function groupNames(mark: Distribution, s: Series, row: number) {
+  const { table } = mark.summaryOf(s);
+  const name = (field: string) => table.value(field as never, row) as string;
+  return {
+    parts: mark.spec.series === undefined ? [] : [name("group")],
+    names: [name("category")],
+  };
+}
+
+/** Whether the candles of `s` merge into pixel columns, more of them in view than the plot has columns. */
+export function candlesMerge(mark: CandlestickMark, s: Series, frame: Frame): boolean {
+  const columns = Math.max(1, Math.ceil(frame.plot.width));
+  return mark.inView(s.whole ?? s, frame, columns) > columns;
+}
 
 /** Lookups of marks with their own, as the picker hands them in (`PickQuery.lookups`). */
 export type Lookups = ReturnType<typeof lookups>;
@@ -975,8 +972,9 @@ function shapeBox(
     : boxOf(center - wide, from, center + wide, to);
 }
 
-/** The box around two boxes. */
-function union(a: Readonly<Rect>, b: Readonly<Rect>): Rect {
+/** The box around two boxes, where there are two. */
+export function union(a: Rect | undefined, b: Rect | undefined): Rect | undefined {
+  if (!a || !b) return a ?? b;
   return boxOf(
     Math.min(a.x, b.x),
     Math.min(a.y, b.y),
@@ -1001,11 +999,6 @@ function cellsCover(drawn: DrawnMark, clip: Clip | undefined): Rect[] | undefine
     const kept = cut({ x, y, width, height }, box);
     if (kept) rasters.push(kept);
   }
-  const within = (r: Rect, image: Rect) =>
-    r.x >= image.x &&
-    r.y >= image.y &&
-    r.x + r.width <= image.x + image.width &&
-    r.y + r.height <= image.y + image.height;
   for (const g of drawn.geometry) {
     if (g.kind !== "rect") continue;
     const { rects, count } = g as RectGeometry;
@@ -1045,10 +1038,7 @@ function distanceToCover(
 /** What `cover` holds of `rect`, bounded: undefined for nothing. */
 function coverOf(rect: Readonly<Rect>, cover: readonly Rect[]): Rect | undefined {
   let bounds: Rect | undefined;
-  for (const r of cover) {
-    const kept = cut(rect, r);
-    if (kept) bounds = bounds ? union(bounds, kept) : kept;
-  }
+  for (const r of cover) bounds = union(bounds, cut(rect, r));
   return bounds;
 }
 
@@ -1077,13 +1067,47 @@ export function inside(box: Readonly<Rect>, x: number, y: number): boolean {
   return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
 }
 
-/** The part of `rect` inside `box`; undefined where none of it is (or only an edge). */
-export function cut(rect: Readonly<Rect>, box: Readonly<Rect>): Rect | undefined {
-  const x0 = Math.max(rect.x, box.x);
-  const y0 = Math.max(rect.y, box.y);
-  const x1 = Math.min(rect.x + rect.width, box.x + box.width);
-  const y1 = Math.min(rect.y + rect.height, box.y + box.height);
+/** Whether a box is wholly in another. */
+export function within(rect: Readonly<Rect>, box: Readonly<Rect>): boolean {
+  return (
+    rect.x >= box.x &&
+    rect.y >= box.y &&
+    rect.x + rect.width <= box.x + box.width &&
+    rect.y + rect.height <= box.y + box.height
+  );
+}
+
+/**
+ * A box by its left, top, right, and bottom edges: where one is far off, the
+ * other still says exactly where it is, as an origin and a width would not.
+ */
+export type Edges = [left: number, top: number, right: number, bottom: number];
+
+/** The edges of the box around points (x, y in turn). */
+export function edgesOf(points: ArrayLike<number>): Edges {
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let m = 0; m < points.length; m += 2) {
+    [x0, x1] = [Math.min(x0, points[m]!), Math.max(x1, points[m]!)];
+    [y0, y1] = [Math.min(y0, points[m + 1]!), Math.max(y1, points[m + 1]!)];
+  }
+  return [x0, y0, x1, y1];
+}
+
+/** The part inside `box` of the box these edges bound; undefined where none of it is (or only an edge). */
+export function cutEdges([left, top, right, bottom]: Edges, box: Readonly<Rect>): Rect | undefined {
+  const x0 = Math.max(left, box.x);
+  const y0 = Math.max(top, box.y);
+  const x1 = Math.min(right, box.x + box.width);
+  const y1 = Math.min(bottom, box.y + box.height);
   return x0 < x1 && y0 < y1 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : undefined;
+}
+
+/** The part of `rect` inside `box`; undefined where none of it is (or only an edge). */
+export function cut(
+  { x, y, width, height }: Readonly<Rect>,
+  box: Readonly<Rect>,
+): Rect | undefined {
+  return cutEdges([x, y, x + width, y + height], box);
 }
 
 /** The bounds of a disk's part inside `shown`; undefined where none of it is. */
@@ -1119,30 +1143,38 @@ export function distanceToCut(
  */
 export function clipConvex(points: ArrayLike<number>, box: Readonly<Rect>): number[] {
   let out = Array.from(points);
-  const sides = [
-    (x: number) => x - box.x,
-    (x: number) => box.x + box.width - x,
-    (_: number, y: number) => y - box.y,
-    (_: number, y: number) => box.y + box.height - y,
-  ];
-  for (const side of sides) {
+  // Each side: the axis it is across, where, and the way in from it.
+  for (const [axis, at, way] of [
+    [0, box.x, 1],
+    [0, box.x + box.width, -1],
+    [1, box.y, 1],
+    [1, box.y + box.height, -1],
+  ] as const) {
     const from = out;
     out = [];
     for (let m = 0; m < from.length; m += 2) {
       const p = (m + from.length - 2) % from.length;
-      const [px, py, cx, cy] = [from[p]!, from[p + 1]!, from[m]!, from[m + 1]!];
-      const [before, now] = [side(px, py), side(cx, cy)];
-      const cross = () => {
-        const t = before / (before - now);
-        out.push(px + t * (cx - px), py + t * (cy - py));
-      };
-      if (now >= 0) {
-        if (before < 0) cross();
-        out.push(cx, cy);
-      } else if (before >= 0) cross();
+      const [before, now] = [(from[p + axis]! - at) * way, (from[m + axis]! - at) * way];
+      if (before >= 0 !== now >= 0) {
+        // On the side, and along it from the nearer end, so that a far one moves neither.
+        const [near, far] = Math.abs(before) < Math.abs(now) ? [p, m] : [m, p];
+        const share = Math.min(Math.abs(before), Math.abs(now)) / Math.abs(before - now);
+        const along = from[near + 1 - axis]!;
+        const crossing = along + share * (from[far + 1 - axis]! - along);
+        out.push(...(axis ? [crossing, at] : [at, crossing]));
+      }
+      if (now >= 0) out.push(from[m]!, from[m + 1]!);
     }
   }
   return out;
+}
+
+/**
+ * The bounds of the part of a convex polygon (x, y in turn) inside `box`;
+ * undefined where none of it is (or only an edge).
+ */
+export function clippedBox(points: ArrayLike<number>, box: Readonly<Rect>): Rect | undefined {
+  return cutEdges(edgesOf(clipConvex(points, box)), box);
 }
 
 /** How far a point is from the segment between two others. */

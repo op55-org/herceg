@@ -18,6 +18,7 @@ import type { MeasureText } from "../layout/text.ts";
 import type { CandlestickMark } from "../marks/candlestick.ts";
 import type { DrawnMark } from "../marks/drawn.ts";
 import { partReader } from "../marks/drawn-parts.ts";
+import { candlesMerge } from "../marks/lookups.ts";
 import type { Mark } from "../marks/mark.ts";
 import { placeAt, rowOf, type Series, visibleRange } from "../marks/series.ts";
 import { tooltipWriters } from "../marks/tooltip-writers.ts";
@@ -363,12 +364,9 @@ function inspectAlone(inspector: Inspector, s: Series, axis: "x" | "y", k: numbe
  */
 function refuseMerged(mark: Mark, index: number, drawn: DrawnMark, shown: readonly Series[]): void {
   if (mark.spec.type !== "candlestick" || !drawn.frame) return;
-  const frame = drawn.frame;
-  const candles = mark as unknown as CandlestickMark;
-  const columns = Math.max(1, Math.ceil(frame.plot.width));
   const keys = new Set(shown.map((s) => s.key));
   for (const s of drawn.series)
-    if (keys.has(s.key) && candles.inView(s.whole ?? s, frame, columns) > columns)
+    if (keys.has(s.key) && candlesMerge(mark as unknown as CandlestickMark, s, drawn.frame))
       throw new ChartError({
         code: "unsupported",
         path: "tooltip",

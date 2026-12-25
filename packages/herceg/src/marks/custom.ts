@@ -50,7 +50,7 @@ import type { ColorChannels, ItemKeyed, RowChannels } from "./encoding.ts";
 import type { DrawChannel } from "./features/encoded.ts";
 import { copiesOf, type ItemInfo } from "./layout-mark.ts";
 import { definedFields } from "./line.ts";
-import { clipBox } from "./lookups.ts";
+import { clipBox, union } from "./lookups.ts";
 import {
   type AxisFormat,
   type BandContext,
@@ -1086,7 +1086,8 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
    * that its shapes put at the query (see `ShapeIndex.find`), with their
    * drawn boxes; for a mark of
    * points that drew no items, its series' nearest point within a few
-   * pixels. Ranges are picked by their items only, as they are read.
+   * pixels, or the one the query names (`owner`). Ranges are picked by
+   * their items only, as they are read.
    */
   pickItem(drawn: DrawnMark, query: PickQuery): PickResult | undefined {
     const { frame } = drawn;
@@ -1167,6 +1168,10 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
     return items && position >= 0 ? this.#boxOf(items, series, position) : undefined;
   }
 
+  outlines(geometry: Geometry, index: number): number[][] | undefined {
+    return drawnItems.get(geometry as ShapesGeometry)?.shapes.outlines(index);
+  }
+
   /** Where row `row`'s item of `series` is in `frame`'s plot: its drawn box's middle, inside the plot. */
   #placeOf(series: Series, row: number, frame: Frame): readonly [number, number] | undefined {
     const geometry = byPlot.get(frame.plot)?.get(this);
@@ -1209,47 +1214,40 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
         const byPosition = calls.get(s) ?? new Map<number, number[]>();
         calls.set(s, byPosition);
         const at = items.positions[call]!;
-        byPosition.set(at, [...(byPosition.get(at) ?? []), call]);
+        const drawing = byPosition.get(at);
+        if (drawing) drawing.push(call);
+        else byPosition.set(at, [call]);
       });
       items.calls = calls;
     }
     let box: Rect | undefined;
-    for (const call of items.calls.get(series)?.get(position) ?? []) {
-      const own = items.shapes.box(call);
-      if (!own) continue;
-      if (!box) box = { ...own };
-      else {
-        const x1 = Math.max(box.x + box.width, own.x + own.width);
-        const y1 = Math.max(box.y + box.height, own.y + own.height);
-        box.x = Math.min(box.x, own.x);
-        box.y = Math.min(box.y, own.y);
-        box.width = x1 - box.x;
-        box.height = y1 - box.y;
-      }
-    }
+    for (const call of items.calls.get(series)?.get(position) ?? [])
+      box = union(box, items.shapes.box(call));
     return box;
   }
 
-  /** For marks drawing no items: their series' point nearest the query within reach, the later on ties. */
+  /** For marks drawing no items: the point the query names, else their series' nearest it within reach, the later on ties. */
   #pickPoint(
     drawn: DrawnMark,
     query: PickQuery,
     wanted: (s: Series) => boolean,
   ): PickedItem | undefined {
     const frame = drawn.frame!;
+    const { owner } = query;
     let best:
       | { series: Series; position: number; x: number; y: number; distance: number }
       | undefined;
-    for (const series of drawn.series) {
+    for (const series of owner ? [owner.series] : drawn.series) {
       if (!wanted(series)) continue;
-      for (let position = 0; position < series.length; position++) {
+      const end = owner ? owner.position + 1 : series.length;
+      for (let position = owner?.position ?? 0; position < end; position++) {
         const row = rowOf(series, position);
         const x = frame.x.map(placeAt(series, "x", row));
         const y = frame.y.map(placeAt(series, "y", row));
         const distance = Math.max(0, Math.hypot(x - query.x, y - query.y) - POINT_REACH);
         if (
           Number.isFinite(distance) &&
-          distance <= query.slop &&
+          (owner || distance <= query.slop) &&
           !(best && best.distance < distance)
         )
           best = { series, position, x, y, distance };

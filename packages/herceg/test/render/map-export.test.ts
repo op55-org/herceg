@@ -72,7 +72,7 @@ function draw(config: ChartConfig, viewport?: Viewport) {
     "",
   );
   expect(removed).toBe(plain);
-  return { model, titled, items: drawnItems("renderToSVG", model).items };
+  return { model, scene, titled, items: drawnItems(model, scene).items };
 }
 
 describe("maps in SVG exports", () => {
@@ -475,7 +475,7 @@ describe("maps in SVG exports", () => {
 
   it("clips projected bounds after zoom and keeps only visible shapes", () => {
     const marks = [geoshape(regions, { color: "value" })];
-    const { model, items } = draw(
+    const { model, scene, items } = draw(
       {
         marks,
         locale: "en-US",
@@ -488,9 +488,10 @@ describe("maps in SVG exports", () => {
     expect(items[0]!.box).toEqual(plot);
     expect(result.itemAt(plot.x + 1, plot.y + plot.height / 2)).toBeDefined();
     expect(() => titlesOf(model, estimateText, { budget: 0 })).toThrow(/at most 0 items/);
-    expect(() => drawnItems("renderToSVG", model, { items: 0, rows: 50_000 })).toThrow(
-      /at most 0 items/,
-    );
+    expect(drawnItems(model, scene, { items: 0, rows: 50_000 })).toMatchObject({
+      items: [],
+      unlisted: [{ type: "geoshape", reason: "budget-exceeded" }],
+    });
     const hole = draw(
       {
         marks,

@@ -1,34 +1,60 @@
 // The items an SVG export drew (`report: "items"`): each bar, point, line
-// or area observation, sector, stage, tree node, cell, bin, and hexagon of
-// the scene the SVG writes, with what a click on it carries (its key, its
-// series' key and reference, the rows it stands for) and its box. Read from
-// the drawn-mark records picking reads (marks/drawn.ts), and named by the
-// code that names what a click picks (marks/drawn-parts.ts and the marks'
-// own lookups, model/items.ts, model/provenance.ts), never from the SVG.
-// Only exports asking for items load it.
+// or area observation, sector, node, cell, box, candle, segment, and other
+// thing a click can name in the scene the SVG writes, with what a click on
+// it carries (its key, its series' key and reference, the rows it stands
+// for) and its box. Read from the drawn-mark records picking reads
+// (marks/drawn.ts), and named by the code that names what a click picks
+// (marks/drawn-parts.ts and the marks' own lookups, model/items.ts,
+// model/provenance.ts), never from the SVG. Only exports asking for items
+// load it.
 
 import type { Table } from "../data/table.ts";
 import type { Box } from "../dom/events.ts";
+import type { CandlestickMark } from "../marks/candlestick.ts";
 import {
   type DrawnMark,
   type DrawnPart,
   type DrawnRow,
   madeIn,
+  type PickedItem,
   rowsOfDrawn,
 } from "../marks/drawn.ts";
-import { partReader } from "../marks/drawn-parts.ts";
+import { ascends, type PartOf, type PartReader, partReader } from "../marks/drawn-parts.ts";
 import type { HeatmapMark } from "../marks/heatmap.ts";
+import type { HexbinMark } from "../marks/hexbin.ts";
 import type { Histogram2DMark } from "../marks/histogram2d.ts";
-import { clipBox, cut, glyphBox, lookups } from "../marks/lookups.ts";
+import type { HoldRows } from "../marks/layout-mark.ts";
+import {
+  candlesMerge,
+  cut,
+  type Distribution,
+  type Edges,
+  groupNames,
+  type Lookups,
+  lookups,
+  union,
+  within,
+} from "../marks/lookups.ts";
 import { type Frame, type Mark, referenceOf } from "../marks/mark.ts";
 import { placeAt, rowOf, type Series, visibleRange } from "../marks/series.ts";
-import { type ItemResolver, itemResolver } from "../model/items.ts";
+import { groupKey, type ItemResolver, itemResolver } from "../model/items.ts";
 import type { ChartModel } from "../model/model.ts";
-import { pointRowsOf } from "../model/point-rows.ts";
+import { eachNamed, type Test, testsOf } from "../model/named-rows.ts";
+import { inPanel, pointRowsOf } from "../model/point-rows.ts";
 import { itemPositions } from "../model/provenance.ts";
-import type { Geometry, PointGeometry, Rect, RectGeometry } from "../scene/scene.ts";
-import { ChartError } from "../spec/errors.ts";
+import {
+  clipOf,
+  type Geometry,
+  type Panel,
+  type PointGeometry,
+  plotCuts,
+  type Rect,
+  type RectGeometry,
+  type Scene,
+  type ShapesGeometry,
+} from "../scene/scene.ts";
 import type { SeriesReference } from "../spec/state.ts";
+import { diskShown, eachShown, polygonShown, shapeShown, shownOf } from "./item-boxes.ts";
 
 /** What a drawn item is. */
 export type DrawnItemKind =
@@ -43,11 +69,17 @@ export type DrawnItemKind =
   | "hexagon"
   | "node"
   | "link"
-  | "box";
+  | "box"
+  | "violin"
+  | "candle"
+  | "interval"
+  | "rug"
+  | "segment";
 
 /**
  * One item an export drew, as a click on it would name it. Items are
- * listed by panel, then by mark, then as the mark draws or reads them.
+ * listed by panel, then by mark: its shapes then by series and position in
+ * it; sectors, nodes, cells, and lines' observations as the mark reads them.
  */
 export interface DrawnItem {
   /** The mark's index in the chart's `marks`, and its `id` where it has one. */
@@ -70,21 +102,22 @@ export interface DrawnItem {
    * The rows it stands for, as a click on it selects them: positions in
    * that table at export time, ascending (its row; every row sharing its
    * `itemKey` value, or its bar's position in its series; a bin's, cell's,
-   * sector's, or node's rows).
+   * box's, violin's, sector's, or node's rows).
    */
   readonly rows: readonly number[];
   /**
-   * Where it is drawn, in the SVG's viewBox units, as far as its clip
-   * shows it; a line's or area's observation, its point.
+   * Where it is drawn, in the SVG's viewBox units, as far as its clip and
+   * any inset over it show it; a line's or area's observation, its point.
    */
   readonly box: Box;
 }
 
 /** Why a drawn mark has no item list in this panel. */
 export type UnlistedMarkReason =
-  | "crowded-bars"
+  | "crowded"
   | "pixel-sampled"
   | "gpu-points"
+  | "budget-exceeded"
   | "unsupported-mark"
   | "unsupported-element";
 
@@ -112,7 +145,11 @@ export interface ItemBudget {
 /** What `report: "items"` lists at most: as many items as native titles go on, and rows. */
 export const ITEM_BUDGET: ItemBudget = { items: 5000, rows: 50_000 };
 
-/** The kind of item each mark type listed draws. */
+/**
+ * The kind of item each mark type draws. Custom marks draw shapes; Sankey
+ * diagrams, networks, and maps say each item's kind themselves
+ * (`LayoutResult.itemBounds`).
+ */
 const KINDS: Readonly<Record<string, DrawnItemKind>> = {
   bar: "bar",
   waterfall: "bar",
@@ -123,15 +160,33 @@ const KINDS: Readonly<Record<string, DrawnItemKind>> = {
   funnel: "stage",
   treemap: "node",
   sunburst: "node",
-  sankey: "node",
-  graph: "node",
   heatmap: "cell",
   histogram: "bin",
   hexbin: "hexagon",
   boxplot: "box",
-  geopoint: "point",
-  geoshape: "shape",
+  boxen: "box",
+  violin: "violin",
+  candlestick: "candle",
+  errorbar: "interval",
+  rug: "rug",
+  segment: "segment",
 };
+
+/**
+ * Marks whose items are not listed: what they draw does not say what each
+ * item is, or where it shows. The regions of a contour's level share its
+ * key, a dendrogram's lines are joined by merge, and radars, gauges, and 3D
+ * marks publish no bounds (a 3D point may be behind another).
+ */
+const UNSUPPORTED: ReadonlySet<string> = /* @__PURE__ */ new Set([
+  "contour",
+  "radar",
+  "gauge",
+  "dendrogram",
+  "point3d",
+  "line3d",
+  "surface",
+]);
 
 /** Annotations, which explain the data rather than hold it: they draw no items. */
 const ANNOTATIONS: ReadonlySet<string> = /* @__PURE__ */ new Set(["rule", "region", "text"]);
@@ -139,36 +194,90 @@ const ANNOTATIONS: ReadonlySet<string> = /* @__PURE__ */ new Set(["rule", "regio
 /** What an item is a part of: a row (a series' observation), or a group (an aggregate, a layout item). */
 type ItemPart = Exclude<DrawnPart, { kind: "trace" }>;
 
+/** A mark as one panel drew it: of layers drawn as one (a map's, a 3D box's), each, sharing their record. */
+interface MarkDrawn {
+  readonly mark: Mark;
+  readonly index: number;
+  readonly drawn: DrawnMark;
+  /** Of a layout drawing several layers, which of its items are the mark's: from the first up to the second. */
+  readonly range?: readonly [from: number, to: number] | undefined;
+}
+
+/** An item found, its key and rows not yet read. */
+interface Found {
+  readonly kind: DrawnItemKind;
+  readonly part: ItemPart;
+  readonly box: Box;
+}
+
+/** Takes an item a mark drew, of the mark's kind unless given one. */
+type Add = (part: ItemPart, box: Box, kind?: DrawnItemKind) => void;
+
+/** What draws an item, while a mark's primitives are read: where it is in its series, and what shows of it. */
+interface Owner {
+  position: number;
+  /** What it is, where its primitives say so; those recording rows (`drawingRows`) say only which. */
+  readonly part: ItemPart | undefined;
+  box: Box;
+}
+
+/** Thrown to stop reading a mark once its items, or their rows, pass what is left of the budget. */
+class PastBudget extends Error {}
+
 /**
- * What `model`'s last scene drew, item by item (see `DrawnItem`), for
- * export `where`, naming marks it cannot list in `unlisted`. Refuses the
- * whole export when the listed items exceed `budget`.
+ * What `scene`, the last `model` drew, holds, item by item (see
+ * `DrawnItem`), and the marks it cannot list. Each mark is listed whole in a panel or not at all:
+ * one that does not fit in what those before it left of `budget` spends
+ * nothing.
  */
 export function drawnItems(
-  where: string,
   model: ChartModel,
+  scene: Scene,
   budget: ItemBudget = ITEM_BUDGET,
 ): ItemAccount {
+  const reader = new ItemReader(model, scene);
+  const items: DrawnItem[] = [];
+  const unlisted: UnlistedMark[] = [];
+  let left = budget;
+  for (const entry of marksDrawn(model)) {
+    const { mark, index, drawn } = entry;
+    const reason = unlistedReason(mark, drawn);
+    const listed = reason ? undefined : reader.read(entry, left);
+    if (listed) {
+      items.push(...listed);
+      const rows = listed.reduce((count, item) => count + item.rows.length, 0);
+      left = { items: left.items - listed.length, rows: left.rows - rows };
+      continue;
+    }
+    const { id, type } = mark.spec;
+    unlisted.push({
+      panel: drawn.panel,
+      mark: index,
+      ...(id !== undefined && { markId: id }),
+      type,
+      reason: reason ?? "budget-exceeded",
+    });
+  }
+  return { items, unlisted };
+}
+
+/** The marks holding data the last scene drew, by panel, then in the marks' order. */
+function marksDrawn(model: ChartModel): MarkDrawn[] {
   const marks = model.config.marks as readonly Mark[];
-  const unlisted = new Map<number, UnlistedMark>();
-  const list = new ItemList(where, model, marks, budget);
-  const { partOf } = partReader({ rowOf, placeAt });
-  const found = lookups({ rowOf, placeAt });
-  const panels = new Map(model.allPanels().map(({ key }, i) => [key, i]));
+  const out: MarkDrawn[] = [];
   for (const drawn of model.drawnMarks()) {
-    const indexOf = (key: DrawnMark["mark"]) =>
-      typeof key === "number" ? key : marks.findIndex(({ spec }) => spec.id === key);
-    // Joined map/3D layers share a record, but each drawn layer is its own
-    // mark in the account. Their layout items name the originating layer.
+    if (drawn.geometry.length === 0) continue;
+    const add = (index: number, range?: MarkDrawn["range"]) => {
+      const mark = marks[index];
+      if (mark && !ANNOTATIONS.has(mark.spec.type)) out.push({ mark, index, drawn, range });
+    };
+    const { mark: key, layout } = drawn;
     const { layers, indices } = drawn.layoutMark ?? {};
-    const indicesOf: number[] = [];
-    if (layers && drawn.layout) {
+    if (layers && layout) {
       // Joined layouts enumerate one layer after another. Find each run's
       // end without visiting every row just to name an unsupported layer.
-      const { layout } = drawn;
       for (let start = 0; start < layout.count; ) {
         const layer = layout.item(start).layer ?? 0;
-        indicesOf.push(indices![layer]!);
         let low = start + 1;
         let high = layout.count;
         while (low < high) {
@@ -176,94 +285,31 @@ export function drawnItems(
           if ((layout.item(middle).layer ?? 0) === layer) low = middle + 1;
           else high = middle;
         }
+        add(indices![layer]!, [start, low]);
         start = low;
       }
-    } else indicesOf.push(indexOf(drawn.mark));
-    for (const index of indicesOf) {
-      const mark = marks[index];
-      if (!mark || ANNOTATIONS.has(mark.spec.type) || drawn.geometry.length === 0) continue;
-      // In panel order, then the marks' order, then as each draws them.
-      const order = (panels.get(drawn.panel) ?? 0) * marks.length + index;
-      const reason = unlistedReason(mark, drawn);
-      if (reason) {
-        const { id, type } = mark.spec;
-        unlisted.set(order, {
-          panel: drawn.panel,
-          mark: index,
-          ...(id !== undefined && { markId: id }),
-          type,
-          reason,
-        });
-        continue;
-      }
-      const kind = KINDS[mark.spec.type]!;
-      const add = (part: ItemPart, box: Box) =>
-        list.add(order, index, mark, drawn, kind, part, box);
-      const { frame, layout } = drawn;
-      if (layout) {
-        const published = layout.items?.();
-        if (published && published.length > list.room) list.tooMany();
-        if (published)
-          for (const { key, box } of published) add({ kind: "group", key }, { ...box });
-        // Nodes and links, which publish no geometry, by their bounds.
-        else
-          for (let i = 0; i < layout.count; i++) {
-            const item = layout.item(i);
-            if (layers && indices![item.layer ?? 0] !== index) continue;
-            const bounds = layout.itemBounds?.(i);
-            if (bounds)
-              list.add(
-                order,
-                index,
-                mark,
-                drawn,
-                bounds.kind,
-                (mark.spec.type === "geopoint" || mark.spec.type === "geoshape") &&
-                  item.row !== undefined
-                  ? { kind: "row", table: mark.table!, position: item.row }
-                  : { kind: "group", key: item.key },
-                bounds.box,
-              );
-          }
-      } else if (!frame || !mark.table) continue;
-      else if (kind === "observation") {
-        const { table } = mark;
-        observationsOf(mark, frame, drawn, partOf, (series, position, box) =>
-          add(
-            { kind: "row", table, position: rowOf(series, position), series: { series, position } },
-            box,
-          ),
-        );
-      } else if (mark.pickItem)
-        cellsOf(mark, frame, drawn.series, (cell) => {
-          // Named as a click on it is: by the mark's own lookup, asked for this cell or box.
-          const picked = mark.pickItem!(drawn, {
-            x: 0,
-            y: 0,
-            slop: 0,
-            lookups: found,
-            owner: { ...cell, selected: false },
-          });
-          const item = picked?.fill ?? picked?.candidate;
-          if (item) add(item.part, item.box);
-        });
-      else shapesOf(mark, frame, drawn, partOf, add);
-    }
+    } else add(typeof key === "number" ? key : marks.findIndex(({ spec }) => spec.id === key));
   }
-  return {
-    items: list.items(),
-    unlisted: [...unlisted].sort(([a], [b]) => a - b).map(([, mark]) => mark),
-  };
+  const panels = new Map(model.allPanels().map(({ key }, i) => [key, i]));
+  const place = ({ drawn, index }: MarkDrawn) =>
+    (panels.get(drawn.panel) ?? 0) * marks.length + index;
+  return out.sort((a, b) => place(a) - place(b));
 }
 
-/** Classifies the whole panel/mark before any of its items spend the budget. */
+/** Why a mark's items cannot be listed as `drawn`, before any is read; undefined where they can. */
 function unlistedReason(mark: Mark, drawn: DrawnMark): UnlistedMarkReason | undefined {
   const { type } = mark.spec;
-  if (!(type in KINDS)) return "unsupported-mark";
+  if (UNSUPPORTED.has(type)) return "unsupported-mark";
   const element = (mark.spec as { element?: string }).element;
   if (element !== undefined && element !== "bars") return "unsupported-element";
   if (type === "point" && (mark.spec as { sampling?: string }).sampling === "pixel")
     return "pixel-sampled";
+  // Columns of pixels standing for several candles, each a shape of its own.
+  if (type === "candlestick") {
+    const [candles, frame] = [mark as unknown as CandlestickMark, drawn.frame!];
+    if (drawn.series.some((s) => !frame.hidden.has(s.key) && candlesMerge(candles, s, frame)))
+      return "crowded";
+  }
   for (const geometry of drawn.geometry) {
     if (geometry.kind === "point" && (geometry as PointGeometry).cloud) return "gpu-points";
     // A column has no per-row geometry: picking distinguishes its rows by
@@ -274,235 +320,351 @@ function unlistedReason(mark: Mark, drawn: DrawnMark): UnlistedMarkReason | unde
       (geometry as RectGeometry).count > 0 &&
       !rowsOfDrawn(madeIn(geometry, 0)[0])
     )
-      return "crowded-bars";
+      return "crowded";
   }
   return undefined;
 }
 
-/** An item listed, its rows not yet read. */
-interface Listed {
-  readonly order: number;
-  readonly index: number;
-  readonly mark: Mark;
-  readonly drawn: DrawnMark;
-  readonly kind: DrawnItemKind;
-  readonly key: string;
-  readonly row: number | undefined;
-  /** The point of a series an aggregate (a cell, a bin, a box) is, whose rows `pointRows` reads. */
-  readonly point: { readonly series: Series; readonly position: number } | undefined;
-  readonly series: Series | undefined;
-  readonly box: Box;
-}
-
-/**
- * The items listed, counted against the budget as they are; then their
- * rows, an aggregate series' in one pass, others once per panel and key.
- */
-class ItemList {
-  readonly #where: string;
+/** Reads the items marks drew, as clicks name them. */
+class ItemReader {
   readonly #model: ChartModel;
   readonly #marks: readonly Mark[];
-  readonly #budget: ItemBudget;
+  readonly #reader: PartReader;
+  readonly #lookups: Lookups;
   readonly #resolver: ItemResolver;
-  readonly #listed: Listed[] = [];
+  /** The scene's panels, by key, and the whole of it, which the SVG shows. */
+  readonly #panels: ReadonlyMap<string, Panel>;
+  readonly #view: Readonly<Rect>;
 
-  constructor(where: string, model: ChartModel, marks: readonly Mark[], budget: ItemBudget) {
-    this.#where = where;
+  constructor(model: ChartModel, scene: Scene) {
     this.#model = model;
-    this.#marks = marks;
-    this.#budget = budget;
-    this.#resolver = itemResolver(
-      marks.map((mark, i) => ({ mark, key: mark.spec.id ?? i })),
-      true,
-    );
+    this.#panels = new Map(scene.panels.map((panel) => [panel.key, panel]));
+    this.#view = { x: 0, y: 0, width: scene.width, height: scene.height };
+    this.#marks = model.config.marks as readonly Mark[];
+    this.#reader = partReader({ rowOf, placeAt });
+    this.#lookups = lookups({ rowOf, placeAt });
+    this.#resolver = itemResolver(this.#marks.map((mark, i) => ({ mark, key: mark.spec.id ?? i })));
   }
 
-  /** How many more items the budget allows. */
-  get room(): number {
-    return this.#budget.items - this.#listed.length;
-  }
-
-  /** Refuses the export: it draws more items than the budget allows. */
-  tooMany(): never {
-    return refuse(
-      this.#where,
-      `"items" lists at most ${this.#budget.items} items, and this chart draws more; draw fewer, or export without report: "items"`,
-    );
+  /** The items of a mark in a panel, as drawn; undefined once they, or their rows, pass `left`. */
+  read(entry: MarkDrawn, left: ItemBudget): DrawnItem[] | undefined {
+    const found: Found[] = [];
+    const add: Add = (part, box, kind = KINDS[entry.mark.spec.type] ?? "shape") => {
+      if (found.length >= left.items) throw new PastBudget();
+      found.push({ kind, part, box });
+    };
+    try {
+      this.#find(entry, add, left.items);
+      return this.#named(entry, found, left.rows);
+    } catch (error) {
+      if (error instanceof PastBudget) return undefined;
+      throw error;
+    }
   }
 
   /**
-   * The item `part` names, drawn at `box` by `mark` (its record `drawn`):
-   * keyed, and of its series, as a click on it names them
-   * (dom/interaction.ts `#itemTarget`).
+   * Hands `add` each item a mark drew, at most `room`, read by the first of
+   * these it has: its layout's items; its series' observations; for a
+   * custom mark whose shapes stand for no rows, its series' points; its
+   * lookup, asked for each cell it drew; else its geometry, by what each
+   * primitive draws.
    */
-  add(
-    order: number,
-    index: number,
-    mark: Mark,
-    drawn: DrawnMark,
-    kind: DrawnItemKind,
-    part: ItemPart,
-    box: Box,
-  ): void {
-    if (this.room <= 0) this.tooMany();
-    const row = part.kind === "row" ? part : undefined;
-    const point = part.kind === "group" ? part.point : undefined;
-    const series = row ? row.series?.series : point?.series;
-    const key = row
-      ? this.#resolver.keyOfRow(mark.spec.id ?? index, {
-          table: row.table,
-          position: row.position,
-          series,
-        })
-      : (part as { key: string }).key;
-    this.#listed.push({
-      order,
-      index,
-      mark,
-      drawn,
-      kind,
-      key,
-      row: row?.position,
-      point,
-      series,
-      box,
-    });
+  #find(entry: MarkDrawn, add: Add, room: number): void {
+    const { mark, drawn } = entry;
+    const { frame, layout, series } = drawn;
+    const clips = this.#clipsOf(drawn, drawn.geometry[0]!);
+    if (layout) layoutItems(entry, clips, add);
+    // A custom mark without a table names nothing a click carries.
+    else if (!frame || !mark.table) return;
+    else if (KINDS[mark.spec.type] === "observation")
+      observationsOf(mark, frame, drawn, clips, this.#reader.partOf, add);
+    else if (mark.outlines && !mark.outlines(drawn.geometry[0]!, 0))
+      this.#points(entry, clips, add);
+    else if (mark.tooltip === "cell")
+      cellsOf(mark, frame, series, (at) => {
+        const item = this.#picked(mark, drawn, at);
+        const hexagons = mark.spec.type === "hexbin" && (mark as unknown as HexbinMark);
+        const box = hexagons
+          ? polygonShown(hexagons.corners(at.series, at.position, frame), clips)
+          : item && shownOf(edges(item.box), clips);
+        if (item && box) add(item.part, box);
+      });
+    else this.#owners(entry, frame, add, room);
   }
 
   /**
-   * The items, by panel, then mark, then as each was drawn, with the rows
-   * a click on each selects (dom/interaction.ts `#provenanced`).
+   * The rectangles of the SVG a mark's drawing of `geometry` shows in, as
+   * its clip paths cut it (render/svg.ts): its panel's plot, or for one not
+   * cut to it, the whole, each without the insets drawn over the panel.
    */
-  items(): DrawnItem[] {
-    const { rows: budget } = this.#budget;
-    let counted = 0;
-    const tooManyRows = (): never =>
-      refuse(
-        this.#where,
-        `"items" lists at most ${budget} rows of items, and this chart's items stand for more; draw fewer rows, or export without report: "items"`,
-      );
-    // An aggregate's rows are its point's, read a series at a time.
-    const seriesOf = ({ drawn, index, point }: Listed) =>
-      `${drawn.panel}\n${index}\n${point!.series.key}`;
-    const points = new Map<string, { item: Listed; positions: number[] }>();
-    for (const item of this.#listed) {
-      if (!item.point) continue;
-      const at = seriesOf(item);
-      const of = points.get(at) ?? { item, positions: [] };
-      points.set(at, of);
-      of.positions.push(item.point.position);
-    }
-    const ofPoints = new Map<string, Map<number, Uint32Array>>();
-    for (const [at, { item, positions }] of points) {
-      const panel = this.#model.panels().find(({ key }) => key === item.drawn.panel);
-      if (!panel) continue;
-      const read = pointRowsOf(
-        this.#model,
-        item.mark,
-        item.point!.series,
-        positions,
-        panel,
-        budget - counted,
-        tooManyRows,
-      );
-      for (const rows of read.values()) counted += rows.length;
-      ofPoints.set(at, read);
-    }
-    // Others' (a row's, its key's; a layout item's, its group's), once per panel and key.
-    const ofKeys = new Map<string, { table: Table; rows: number[] }>();
-    counted = 0;
-    const listed = this.#listed.sort((a, b) => a.order - b.order);
-    return listed.map((item) => {
-      const { index, mark, drawn, kind, key, row, point, series: s, box } = item;
-      const at = `${drawn.panel}\n${key}`;
-      let rows = ofKeys.get(at);
-      if (!rows) {
-        const positions = point && ofPoints.get(seriesOf(item))?.get(point.position);
-        const found = positions
-          ? { table: mark.table!, positions }
-          : itemPositions(
-              this.#model,
-              this.#resolver,
-              mark,
-              key,
-              drawn.panel,
-              row === undefined ? "group" : undefined,
-            );
-        if (counted + (found?.positions.length ?? 0) > budget) tooManyRows();
-        rows = {
-          table: found?.table ?? mark.table!,
-          rows: Array.from(found?.positions ?? []).sort((a, b) => a - b),
-        };
-        ofKeys.set(at, rows);
+  #clipsOf({ panel: key }: DrawnMark, geometry: Geometry): Rect[] {
+    const panel = this.#panels.get(key)!;
+    const clips = clipOf(geometry) === "plot" ? plotCuts(panel) : (panel.keep ?? [this.#view]);
+    return clips.flatMap((clip) => cut(clip, this.#view) ?? []);
+  }
+
+  /** The series' points of a custom mark that drew shapes in no `item` calls, where clicks find them. */
+  #points({ mark, drawn }: MarkDrawn, clips: readonly Rect[], add: Add): void {
+    if ((drawn.geometry[0] as ShapesGeometry).shapes.length === 0) return;
+    for (const series of drawn.series)
+      for (let position = 0; position < series.length; position++) {
+        const item = this.#picked(mark, drawn, { series, position });
+        if (!item) continue;
+        const { x, y, width } = item.box;
+        const box = diskShown(x + width / 2, y + width / 2, width / 2, clips);
+        if (box) add(item.part, box);
       }
-      counted += rows.rows.length;
-      if (counted > budget) tooManyRows();
-      const { id } = mark.spec;
+  }
+
+  /**
+   * The items a mark's geometry draws, each once however many primitives
+   * draw it (a candle's wick and body, a highlight's copies, the parts of a
+   * bin), boxed by what the scene shows of them, in order of series, then
+   * position. An item none of whose primitives show is none.
+   */
+  #owners({ mark, drawn }: MarkDrawn, frame: Frame, add: Add, room: number): void {
+    const { partOf, seriesOf } = this.#reader;
+    const segment = mark.spec.type === "segment";
+    // By series, then by the row a primitive records, or its part's position.
+    const owners = new Map<Series | undefined, Map<number, Owner>>();
+    let count = 0;
+    drawn.geometry.forEach((geometry, g) => {
+      const clips = this.#clipsOf(drawn, geometry);
+      // The rows its primitives record, where they do, of the series it draws.
+      const [source] = madeIn(geometry, 0);
+      const rows = rowsOfDrawn(source);
+      const own = rows && seriesOf(drawn, source);
+      const rowAt = (i: number) => rows?.[madeIn(geometry, i)[1]];
+      const disk = (i: number): readonly [number, number, number] => {
+        const { coords, radius, radii } = geometry as PointGeometry;
+        const row = rowAt(i);
+        // A mark's points as clicks place and reach them (a symbol's and outline's reach).
+        return own && row !== undefined && mark.reach
+          ? [...placed(mark, frame, own, row), mark.reach(row, own)]
+          : [coords[i * 2]!, coords[i * 2 + 1]!, radii?.[i] ?? radius];
+      };
+      const shape = (i: number) => {
+        const { shapes } = geometry as ShapesGeometry;
+        return shapeShown(shapes[i]!, mark.outlines!(geometry, i)!, segment, clips);
+      };
+      eachShown(geometry, clips, disk, shape, (i, box) => {
+        const row = rowAt(i);
+        const part = row === undefined ? partOf(mark, drawn, g, i) : undefined;
+        if (part?.kind === "trace" || (!part && row === undefined)) return;
+        const at = part?.kind === "row" ? part.series : part?.point;
+        const s = part ? at?.series : own;
+        const id = row ?? at?.position ?? -1;
+        const owned = owners.get(s) ?? new Map<number, Owner>();
+        owners.set(s, owned);
+        const owner = owned.get(id);
+        if (owner) owner.box = union(owner.box, box)!;
+        else {
+          if (++count > room) throw new PastBudget();
+          owned.set(id, { position: id, part, box });
+        }
+      });
+    });
+    // Those of no series, then each series' as drawn.
+    for (const s of [undefined, ...drawn.series]) {
+      const owned = owners.get(s);
+      if (!owned) continue;
+      if (s) this.#place(s, owned);
+      const ordered = [...owned].sort(([, a], [, b]) => a.position - b.position);
+      for (const [row, { position, part, box }] of ordered) {
+        const at = s && position >= 0 ? { series: s, position } : undefined;
+        add(part ?? this.#recorded(mark, drawn, row, at), box);
+      }
+    }
+  }
+
+  /** Finds where in `s` the rows its primitives recorded are, -1 for those not in it. */
+  #place(s: Series, owned: ReadonlyMap<number, Owner>): void {
+    const { rows } = s;
+    // Rows in an order of their own (a view's, a rug's) are read once for all.
+    const inOrder = !rows || ascends(rows, s.length);
+    for (const [row, owner] of owned)
+      if (!owner.part) owner.position = inOrder ? this.#reader.positionOf(s, row) : -1;
+    if (inOrder) return;
+    for (let k = 0; k < s.length; k++) {
+      const owner = owned.get(rows[k]!);
+      if (owner && !owner.part) owner.position = k;
+    }
+  }
+
+  /** What a primitive recording `row` draws: that row, or for marks drawing summaries, the group it is. */
+  #recorded(mark: Mark, drawn: DrawnMark, row: number, at: DrawnRow | undefined): ItemPart {
+    const kind = KINDS[mark.spec.type];
+    if (!at || (kind !== "box" && kind !== "violin"))
+      return { kind: "row", table: mark.table!, position: row, series: at };
+    const { parts, names } = groupNames(mark as unknown as Distribution, at.series, row);
+    return { kind: "group", key: groupKey(drawn.mark, parts, names), point: at };
+  }
+
+  /** The item a mark drew at a position, named as a click on it is: by the mark's own lookup, asked for it. */
+  #picked(mark: Mark, drawn: DrawnMark, at: DrawnRow): PickedItem | undefined {
+    const picked = mark.pickItem!(drawn, {
+      x: 0,
+      y: 0,
+      slop: 0,
+      lookups: this.#lookups,
+      owner: { ...at, selected: false },
+    });
+    return picked?.fill ?? picked?.candidate;
+  }
+
+  /**
+   * Items found, keyed and of their series as clicks on them name them
+   * (dom/interaction.ts `#itemTarget`), with the rows a click on each
+   * selects (`#provenanced`): at most `limit` in all, none read past it.
+   */
+  #named(entry: MarkDrawn, found: readonly Found[], limit: number): DrawnItem[] {
+    const { mark, index, drawn } = entry;
+    const model = this.#model;
+    const { id, pick } = mark.spec;
+    let read = 0;
+    const hold = (count: number) => {
+      read += count;
+      if (read > limit) throw new PastBudget();
+    };
+    const keys = found.map(({ part }) =>
+      part.kind === "group"
+        ? part.key
+        : this.#resolver.keyOfRow(id ?? index, { ...part, series: part.series?.series }),
+    );
+    // An aggregate's rows are its point's, read a series at a time.
+    const positions = new Map<Series, number[]>();
+    for (const { part } of found) {
+      if (part.kind !== "group" || !part.point) continue;
+      const { series, position } = part.point;
+      const of = positions.get(series) ?? [];
+      positions.set(series, of);
+      of.push(position);
+    }
+    const panel = model.panels().find(({ key }) => key === drawn.panel);
+    const ofPoints = new Map<Series, Map<number, Uint32Array>>();
+    if (panel)
+      for (const [series, at] of positions)
+        ofPoints.set(series, pointRowsOf(model, mark, series, at, panel, hold));
+    const ofKeys = this.#rowsNamed(entry, found, keys, hold);
+    return found.map(({ kind, part, box }, i) => {
+      const row = part.kind === "row" ? part : undefined;
+      const point = part.kind === "group" ? part.point : undefined;
+      const s = row ? row.series?.series : point?.series;
+      const key = keys[i]!;
+      let table: Table | undefined;
+      let rows: ArrayLike<number> | undefined = row
+        ? ofKeys.get(key)
+        : point && ofPoints.get(point.series)?.get(point.position);
+      if (!rows) {
+        // A layout item's: those its layout gives, in whichever of its mark's tables.
+        const before = read;
+        const of = itemPositions(model, this.#resolver, mark, key, drawn.panel, "group", hold);
+        table = of?.table;
+        rows = of?.positions ?? [];
+        hold(before + rows.length - read);
+      }
       const series = s && referenceOf("series", s.key, this.#marks);
       return {
         mark: index,
         ...(id !== undefined && { markId: id }),
         panel: drawn.panel,
         kind,
-        key: mark.spec.pick === false ? null : key,
+        key: pick === false ? null : key,
         ...(s && { seriesKey: s.key }),
         ...(series && { series }),
-        ...(row !== undefined && { row }),
-        rowTable: rows.table === mark.table ? "data" : "nodes",
-        rows: rows.rows,
+        ...(row && { row: row.position }),
+        rowTable: (table ?? mark.table) === mark.table ? "data" : "nodes",
+        rows: Array.from(rows).sort((a, b) => a - b),
         box,
       };
     });
   }
+
+  /**
+   * The rows of its mark's table that each row item found stands for, by
+   * its key: every row the mark draws in the panel of the name it has (its
+   * `itemKey` value, or its bar's position in its series), found for all of
+   * them in one pass; else its own. `hold` counts them for each item.
+   */
+  #rowsNamed(
+    { mark, drawn }: MarkDrawn,
+    found: readonly Found[],
+    keys: readonly string[],
+    hold: HoldRows,
+  ): Map<string, number[]> {
+    const table = mark.table!;
+    const rows = new Map<string, number[]>();
+    const items = new Map<string, number>();
+    const tests = new Map<string, Test[]>();
+    found.forEach(({ part }, i) => {
+      if (part.kind !== "row") return;
+      const key = keys[i]!;
+      items.set(key, (items.get(key) ?? 0) + 1);
+      if (!rows.has(key)) {
+        const of = testsOf(mark, key, table);
+        if (of) tests.set(key, of);
+        rows.set(key, of ? [] : [part.position]);
+      }
+      if (!tests.has(key)) hold(1);
+    });
+    if (tests.size === 0) return rows;
+    const shown = mark.rows?.().positions;
+    const held = inPanel(this.#model, drawn.panel, mark);
+    eachNamed(tests, (shown ?? table).length, shown ? (k) => shown[k]! : (k) => k, (key, row) => {
+      if (!held(row)) return;
+      hold(items.get(key)!);
+      rows.get(key)!.push(row);
+    });
+    return rows;
+  }
 }
 
-/** What reads a drawn primitive's part (`PartReader.partOf`). */
-type PartOf = ReturnType<typeof partReader>["partOf"];
+/** The edges of `box`. */
+const edges = ({ x, y, width, height }: Readonly<Rect>): Edges => [x, y, x + width, y + height];
 
 /**
- * The bars, points, and bins `mark` drew (`drawn`), each once however many
- * copies of it a highlight paints, with its box cut to its clip: a bar's
- * or bin's rectangle, a point's glyph about its place.
+ * A mark's items in its layout: those it publishes with their boxes; else
+ * nodes, links, and a map's points and regions, by their bounds.
  */
-function shapesOf(
-  mark: Mark,
-  frame: Frame,
-  drawn: DrawnMark,
-  partOf: PartOf,
-  add: (part: ItemPart, box: Box) => void,
+function layoutItems(
+  { mark, drawn: { layout }, range = [0, layout!.count] }: MarkDrawn,
+  clips: readonly Rect[],
+  add: Add,
 ): void {
-  const seen = new Map<Geometry, Set<number>>();
-  drawn.geometry.forEach((geometry, g) => {
-    if (geometry.kind !== "rect" && geometry.kind !== "point") return;
-    const shown = clipBox(geometry.clip ?? geometry.draw.defaultClip ?? "plot", frame);
-    const { count } = geometry as PointGeometry | RectGeometry;
-    for (let i = 0; i < count; i++) {
-      const [source, at] = madeIn(geometry, i);
-      const done = seen.get(source) ?? new Set<number>();
-      seen.set(source, done);
-      if (done.has(at)) continue;
-      const part = partOf(mark, drawn, g, i);
-      if (!part || part.kind === "trace") continue;
-      const s = part.kind === "row" ? part.series?.series : undefined;
-      const box =
-        geometry.kind === "rect"
-          ? cut(rectAt(geometry as RectGeometry, i), shown)
-          : part.kind === "row"
-            ? pointBox(geometry as PointGeometry, i, mark, frame, part.position, s, shown)
-            : undefined;
-      if (!box) continue;
-      done.add(at);
-      add(part, box);
-    }
-  });
+  const list = (part: ItemPart, whole: Readonly<Rect>, kind?: DrawnItemKind) => {
+    // One of no area (a value of 0) is listed where it is.
+    const box = clips.some((clip) => within(whole, clip))
+      ? { ...whole }
+      : shownOf(edges(whole), clips);
+    if (box) add(part, box, kind);
+  };
+  const published = layout!.items?.();
+  if (published) {
+    for (const { key, box } of published) list({ kind: "group", key }, box);
+    return;
+  }
+  for (let i = range[0]; i < range[1]; i++) {
+    const { row, key } = layout!.item(i);
+    const bounds = layout!.itemBounds?.(i);
+    if (!bounds) continue;
+    // A map's point or region is its row.
+    const mapped = bounds.kind === "point" || bounds.kind === "shape";
+    list(
+      mapped && row !== undefined
+        ? { kind: "row", table: mark.table!, position: row }
+        : { kind: "group", key },
+      bounds.box,
+      bounds.kind,
+    );
+  }
 }
 
 /**
- * The cells and boxes `mark` draws of its series shown, which its own
- * lookup names (`Mark.pickItem`): a heatmap's as its cell index holds them
- * (a cell of several rows once, at the position whose value it shows); a
- * 2D histogram's, a hexagonal binning's, or a box plot's, a position each
- * (a cell, or a group's summary), where painted. Hands each to `visit`.
+ * The cells `mark` draws of its series shown, which its own lookup names
+ * (`Mark.pickItem`): a heatmap's as its cell index holds them (a cell of
+ * several rows once, at the position whose value it shows); a 2D
+ * histogram's, where painted; a hexagonal binning's, a position each. Hands
+ * each to `visit`.
  */
 function cellsOf(
   mark: Mark,
@@ -520,14 +682,12 @@ function cellsOf(
       cells.index.forEachCell((_c, _r, position) => {
         if (heatmap.drawsCell(cells, position)) visit({ series: s, position });
       });
-    } else if (mark.spec.type === "histogram" && mark.tooltip === "cell") {
+    } else if (mark.spec.type === "histogram") {
       const histogram = mark as unknown as Histogram2DMark;
       histogram.cellsOf(s)?.index.forEachCell((_c, _r, position) => {
         if (histogram.drawsCell(s, position)) visit({ series: s, position });
       });
-    } else
-      for (let position = 0; position < s.length; position++)
-        if (mark.shows?.(s, position, frame.y, frame.x) ?? true) visit({ series: s, position });
+    } else for (let position = 0; position < s.length; position++) visit({ series: s, position });
   }
 }
 
@@ -535,15 +695,16 @@ function cellsOf(
  * The observations a line or area draws within its clip, by series and
  * position: each series' once, of its traced paths (whatever markers and
  * highlighted copies draw besides), that its path can draw, at their place.
- * Hands each to `visit`.
  */
 function observationsOf(
   mark: Mark,
   frame: Frame,
   drawn: DrawnMark,
+  clips: readonly Rect[],
   partOf: PartOf,
-  visit: (series: Series, position: number, box: Box) => void,
+  add: Add,
 ): void {
+  const table = mark.table!;
   const done = new Set<string>();
   const axis = mark.tooltip === "y" ? "y" : "x";
   drawn.geometry.forEach((g, k) => {
@@ -553,48 +714,19 @@ function observationsOf(
     const s = trace.series;
     if (done.has(s.key) || frame.hidden.has(s.key)) return;
     done.add(s.key);
-    const shown = clipBox(g.clip ?? g.draw.defaultClip ?? "plot", frame);
     const domain = frame[axis].domain;
     const [start, end] = visibleRange(s, domain[0]!, domain[1]!);
     for (let position = start; position < end; position++) {
       const row = rowOf(s, position);
       if (!trace.eligible(row)) continue;
       const [x, y] = observedAt(mark, frame, s, row);
-      if (Number.isFinite(x) && Number.isFinite(y) && within(shown, x, y))
-        visit(s, position, { x, y, width: 0, height: 0 });
+      if (Number.isFinite(x) && Number.isFinite(y) && clips.some((clip) => holds(clip, x, y)))
+        add(
+          { kind: "row", table, position: row, series: { series: s, position } },
+          { x, y, width: 0, height: 0 },
+        );
     }
   });
-}
-
-/** Bar `i`'s rectangle. */
-function rectAt({ rects }: RectGeometry, i: number): Rect {
-  return {
-    x: rects[i * 4]!,
-    y: rects[i * 4 + 1]!,
-    width: rects[i * 4 + 2]!,
-    height: rects[i * 4 + 3]!,
-  };
-}
-
-/**
- * Point `i`'s glyph, row `row` of `s`: its center, placed as clicks place
- * it, and its reach (its symbol's and outline's) around it, as picking
- * reaches it, cut to its clip: the box of the part of that disk the clip
- * shows; undefined where it shows none. A glyph whose center the clip cuts
- * away is still clicked where it shows.
- */
-function pointBox(
-  { coords, radius, radii }: PointGeometry,
-  i: number,
-  mark: Mark,
-  frame: Frame,
-  row: number,
-  s: Series | undefined,
-  shown: Readonly<Rect>,
-): Box | undefined {
-  const [x, y] = s ? placed(mark, frame, s, row) : [coords[i * 2]!, coords[i * 2 + 1]!];
-  const r = (s && mark.reach?.(row, s)) ?? radii?.[i] ?? radius;
-  return glyphBox(x, y, r, shown);
 }
 
 /**
@@ -620,7 +752,7 @@ function placed(mark: Mark, frame: Frame, s: Series, row: number): [number, numb
 }
 
 /** Whether a pixel is in `box`, edges included, to within what scale arithmetic leaves. */
-function within(box: Readonly<Rect>, x: number, y: number): boolean {
+function holds(box: Readonly<Rect>, x: number, y: number): boolean {
   const epsilon = 1e-9;
   return (
     x >= box.x - epsilon &&
@@ -628,13 +760,4 @@ function within(box: Readonly<Rect>, x: number, y: number): boolean {
     y >= box.y - epsilon &&
     y <= box.y + box.height + epsilon
   );
-}
-
-/** Refuses `report: "items"` of export `where`. */
-function refuse(where: string, problem: string): never {
-  throw new ChartError({
-    code: "unsupported",
-    path: "report",
-    message: `${where} report: ${problem}`,
-  });
 }

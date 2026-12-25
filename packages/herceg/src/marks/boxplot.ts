@@ -202,11 +202,13 @@ export class BoxPlotMark extends DistributionMark<BoxPlotSpec, readonly number[]
     return STATS.flatMap((stat) => (stat === "count" ? [] : [spec[stat]! as string]));
   }
 
-  /** A precomputed box is the row of its statistics; a raw one, its group's rows. */
-  override summarized(series: Series, position: number): (row: number) => boolean {
-    if (this.spec.median === undefined) return super.summarized(series, position);
-    const row = this.summaryOf(series).first[rowOf(series, position)]!;
-    return (at) => at === row;
+  /** A precomputed box counts the row of its statistics; a raw one, its group's rows. */
+  override summaries(series: Series): (row: number) => number {
+    if (this.spec.median === undefined) return super.summaries(series);
+    const { first } = this.summaryOf(series);
+    const positions = new Map<number, number>();
+    for (let k = 0; k < series.length; k++) positions.set(first[rowOf(series, k)]!, k);
+    return (row) => positions.get(row) ?? -1;
   }
 
   protected override summarizeRows(keep: Keeps, rows?: Uint32Array): Summary<readonly number[]> {

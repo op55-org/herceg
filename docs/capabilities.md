@@ -14,7 +14,7 @@ between TypeScript, Python, and the adapters, and why.
 - ✗1 refused: asking for it fails with note 1's message, which names an alternative tested to work.
 - ·2 not applicable, for note 2's reason.
 
-Of 2424 cells: 1834 proved to work, 0 supported but not yet proved, 369 refused, and 221 not applicable.
+Of 2424 cells: 1841 proved to work, 0 supported but not yet proved, 369 refused, and 214 not applicable.
 
 [By mark](#by-mark) · [Placement](#placement) · [Selection](#selection) · [Events](#events) · [Legends](#legends) · [Reading](#reading) · [Rendering](#rendering) · [Lifecycle](#lifecycle) · [Export](#export) · [Integration](#integration) · [Express recipes](#express-recipes) · [Interaction in panels](#interaction-in-panels) · [GPU paths](#gpu-paths)
 
@@ -33,11 +33,11 @@ Of 2424 cells: 1834 proved to work, 0 supported but not yet proved, 369 refused,
 | 2D histogram | 46 | 0 | 4 | 4 |
 | hexbin | 45 | 0 | 5 | 4 |
 | boxplot | 45 | 0 | 8 | 1 |
-| boxen | 44 | 0 | 8 | 2 |
-| violin | 44 | 0 | 8 | 2 |
-| rug | 46 | 0 | 6 | 2 |
-| errorbar | 49 | 0 | 3 | 2 |
-| candlestick | 48 | 0 | 2 | 4 |
+| boxen | 45 | 0 | 8 | 1 |
+| violin | 45 | 0 | 8 | 1 |
+| rug | 47 | 0 | 6 | 1 |
+| errorbar | 50 | 0 | 3 | 1 |
+| candlestick | 49 | 0 | 2 | 3 |
 | waterfall | 47 | 0 | 2 | 5 |
 | waterfall along y | 47 | 0 | 2 | 5 |
 | heatmap | 48 | 0 | 2 | 4 |
@@ -50,8 +50,8 @@ Of 2424 cells: 1834 proved to work, 0 supported but not yet proved, 369 refused,
 | regions of a table | 33 | 0 | 9 | 12 |
 | text (constant) | 32 | 0 | 2 | 20 |
 | text of a table | 33 | 0 | 9 | 12 |
-| segment | 49 | 0 | 3 | 2 |
-| custom | 45 | 0 | 3 | 6 |
+| segment | 50 | 0 | 3 | 1 |
+| custom | 46 | 0 | 3 | 5 |
 | pie | 35 | 0 | 17 | 2 |
 | treemap | 35 | 0 | 17 | 2 |
 | sunburst | 36 | 0 | 16 | 2 |
@@ -572,11 +572,11 @@ Of 2424 cells: 1834 proved to work, 0 supported but not yet proved, 369 refused,
 | 2D histogram | ✓ | ✓ | ✓ | ✓ | ✓ |
 | hexbin | ✓ | ✓ | ✓ | ✓ | ✓ |
 | boxplot | ✓ | ✓ | ✓ | ✓ | ✓ |
-| boxen | ✓ | ✓ | ·94 | ✓ | ✓ |
-| violin | ✓ | ✓ | ·94 | ✓ | ✓ |
-| rug | ✓ | ✓ | ·94 | ✓ | ✓ |
-| errorbar | ✓ | ✓ | ·94 | ✓ | ✓ |
-| candlestick | ✓ | ✓ | ·94 | ✓ | ✓ |
+| boxen | ✓ | ✓ | ✓ | ✓ | ✓ |
+| violin | ✓ | ✓ | ✓ | ✓ | ✓ |
+| rug | ✓ | ✓ | ✓ | ✓ | ✓ |
+| errorbar | ✓ | ✓ | ✓ | ✓ | ✓ |
+| candlestick | ✓ | ✓ | ✓ | ✓ | ✓ |
 | waterfall | ✓ | ✓ | ✓ | ✓ | ✓ |
 | waterfall along y | ✓ | ✓ | ✓ | ✓ | ✓ |
 | heatmap | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -589,8 +589,8 @@ Of 2424 cells: 1834 proved to work, 0 supported but not yet proved, 369 refused,
 | regions of a table | ✓ | ✓ | ·96 | ·95 | ✓ |
 | text (constant) | ✓ | ✓ | ·96 | ·95 | ✓ |
 | text of a table | ✓ | ✓ | ·96 | ·95 | ✓ |
-| segment | ✓ | ✓ | ·94 | ✓ | ✓ |
-| custom | ✓ | ✓ | ·94 | ✗97 | ✓ |
+| segment | ✓ | ✓ | ✓ | ✓ | ✓ |
+| custom | ✓ | ✓ | ✓ | ✗97 | ✓ |
 | pie | ✓ | ✓ | ✓ | ✓ | ✓ |
 | treemap | ✓ | ✓ | ✓ | ✓ | ✓ |
 | sunburst | ✓ | ✓ | ✓ | ✓ | ✓ |

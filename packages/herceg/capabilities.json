@@ -1793,10 +1793,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
-        "export.items": {
-          "state": "na",
-          "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
-        },
+        "export.items": { "state": "works" },
         "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
@@ -1939,10 +1936,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
-        "export.items": {
-          "state": "na",
-          "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
-        },
+        "export.items": { "state": "works" },
         "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
@@ -2069,10 +2063,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
-        "export.items": {
-          "state": "na",
-          "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
-        },
+        "export.items": { "state": "works" },
         "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
@@ -2176,10 +2167,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
-        "export.items": {
-          "state": "na",
-          "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
-        },
+        "export.items": { "state": "works" },
         "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
@@ -2281,10 +2269,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
-        "export.items": {
-          "state": "na",
-          "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
-        },
+        "export.items": { "state": "works" },
         "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
@@ -4163,10 +4148,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
-        "export.items": {
-          "state": "na",
-          "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
-        },
+        "export.items": { "state": "works" },
         "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
@@ -4265,10 +4247,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
-        "export.items": {
-          "state": "na",
-          "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
-        },
+        "export.items": { "state": "works" },
         "export.titles": {
           "state": "refused",
           "error": {

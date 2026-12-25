@@ -4,13 +4,19 @@
 import "./interactive.ts";
 import { describe, expect, it } from "vitest";
 import { fromGeoJSON } from "../../src/data/geojson.ts";
+import { RowSet } from "../../src/data/row-set.ts";
+import { selectionStore, selectRows } from "../../src/data/selection.ts";
 import { table } from "../../src/data/table.ts";
 import type { Chart, ChartOptions } from "../../src/dom/chart.ts";
 import type { ItemTarget } from "../../src/dom/events.ts";
 import { measurer } from "../../src/dom/measurers.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
+import { boxen } from "../../src/marks/boxen.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
+import { candlestick } from "../../src/marks/candlestick.ts";
+import { custom } from "../../src/marks/custom.ts";
+import { errorbar } from "../../src/marks/errorbar.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
 import { geoshape } from "../../src/marks/geoshape.ts";
 import { graph } from "../../src/marks/graph.ts";
@@ -19,8 +25,13 @@ import { hexbin } from "../../src/marks/hexbin.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
+import { rug } from "../../src/marks/rug.ts";
 import { sankey } from "../../src/marks/sankey.ts";
+import { segment } from "../../src/marks/segment.ts";
 import { treemap } from "../../src/marks/treemap.ts";
+import { violin } from "../../src/marks/violin.ts";
+import { facet } from "../../src/model/facet.ts";
+import { rowSelection } from "../../src/model/row-selection.ts";
 import type { DrawnItem } from "../../src/render/items.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { contractTest } from "../helpers/contracts.ts";
@@ -43,12 +54,20 @@ async function clickAt(chart: Chart, x: number, y: number): Promise<ItemTarget> 
   return target as ItemTarget;
 }
 
+/** The middle of an item's box. */
+const middle = ({ box }: DrawnItem) => [box.x + box.width / 2, box.y + box.height / 2] as const;
+
 /**
  * Each item of `options` as exported, statically and from the mounted
- * chart, against what a click at its middle reports. With `clipped`, items
- * may be cut by their clip, which cuts the export's box and not a click's.
+ * chart, against what a click on it reports: at its box's middle, or at
+ * `on`, a point it paints. With `clipped`, items may be cut by their clip,
+ * which cuts the export's box and not a click's.
  */
-async function clickEach(options: ChartOptions, clipped = false) {
+async function clickEach(
+  options: ChartOptions,
+  clipped = false,
+  on: (item: DrawnItem) => readonly [number, number] = middle,
+) {
   const chart = await mount(options, host(WIDTH, HEIGHT));
   const mounted = renderToSVG(chart, { report: "items" }).items;
   const fromOptions = renderToSVG(
@@ -64,7 +83,7 @@ async function clickEach(options: ChartOptions, clipped = false) {
   });
   for (const item of mounted) {
     const { box } = item;
-    const target = await clickAt(chart, box.x + box.width / 2, box.y + box.height / 2);
+    const target = await clickAt(chart, ...on(item));
     expect(target.item).toBe(item.key);
     expect(target.series).toBe(item.seriesKey);
     expect(target.mark).toBe(item.mark);
@@ -72,15 +91,18 @@ async function clickEach(options: ChartOptions, clipped = false) {
     expect(target.panel).toBe(item.panel);
     expect(target.row).toBe(item.row);
     // A layout item's target is at its point; its item, its whole box.
-    if (item.kind !== "node" && item.kind !== "link" && !clipped)
-      expect(target.box).toEqual(item.box);
-    else if (item.kind !== "node" && item.kind !== "link") {
-      const whole = target.box!;
-      expect(box.x).toBeGreaterThanOrEqual(whole.x - 1e-6);
-      expect(box.y).toBeGreaterThanOrEqual(whole.y - 1e-6);
-      expect(box.x + box.width).toBeLessThanOrEqual(whole.x + whole.width + 1e-6);
-      expect(box.y + box.height).toBeLessThanOrEqual(whole.y + whole.height + 1e-6);
-    }
+    const whole = target.box!;
+    const [across, down] = [box.x + box.width, box.y + box.height];
+    const layout = item.kind === "node" || item.kind === "link";
+    // A click's box holds what is drawn of a candle or a group; an item's is that.
+    if (!layout && (clipped || ["candle", "box", "violin"].includes(item.kind))) {
+      expect(box.x).toBeGreaterThanOrEqual(whole.x - 1e-3);
+      expect(box.y).toBeGreaterThanOrEqual(whole.y - 1e-3);
+      expect(across).toBeLessThanOrEqual(whole.x + whole.width + 1e-3);
+      expect(down).toBeLessThanOrEqual(whole.y + whole.height + 1e-3);
+    } else if (!layout)
+      for (const side of ["x", "y", "width", "height"] as const)
+        expect(box[side]).toBeCloseTo(whole[side], 3);
     expect([...target.rows!().positions]).toEqual(item.rows);
     if (target.series !== undefined)
       expect(chart.referenceOf("series", target.series)).toEqual(item.series);
@@ -233,7 +255,7 @@ describe("an SVG export's items", () => {
       { report: "items", measureText: measurer(document) },
     );
     expect(mounted.unlisted).toEqual([
-      { panel: "", mark: 0, markId: "bars", type: "bar", reason: "crowded-bars" },
+      { panel: "", mark: 0, markId: "bars", type: "bar", reason: "crowded" },
     ]);
     expect(staticOutput.unlisted).toEqual(mounted.unlisted);
     expect(staticOutput.items).toEqual(mounted.items);
@@ -298,15 +320,16 @@ describe("an SVG export's items", () => {
     await clickEach({ marks: [hexbin(xy, { x: "x", y: "y", bins: 3 })] });
   });
 
-  it("leaves clicks on a hexagon unlimited when export refuses its rows", async () => {
+  it("leaves clicks on a hexagon unlimited when its rows pass the export's budget", async () => {
     const many = table({
       x: new Float64Array(50_001).fill(1),
       y: new Float64Array(50_001).fill(1),
     });
     const chart = await mount({ marks: [hexbin(many, { x: "x", y: "y", bins: 1 })] });
-    expect(() => renderToSVG(chart, { report: "items" })).toThrow(
-      '"items" lists at most 50000 rows of items',
-    );
+    expect(renderToSVG(chart, { report: "items" })).toMatchObject({
+      items: [],
+      unlisted: [{ panel: "", mark: 0, type: "hexbin", reason: "budget-exceeded" }],
+    });
     const target = await clickAt(
       chart,
       chart.toPixel(1, { axis: "x" })!,
@@ -397,5 +420,126 @@ describe("an SVG export's items", () => {
       true,
     );
     expect(items.map(({ row }) => row)).toEqual([0, 1, 2, 3]);
+  });
+
+  // Two series interleaved, so that a row is not its place in its series.
+  const readings = () =>
+    table({
+      at: [1, 2, 3, 4, 5, 6],
+      region: ["N", "N", "S", "S", "S", "N"],
+      kind: ["x", "y", "x", "y", "x", "x"],
+      low: [0, 1, 2, 3, 8, 4],
+      open: [1, 2, 3, 4, 9, 5],
+      close: [2, 1, 4, 3, 10, 4.5],
+      high: [3, 4, 5, 6, 12, 7],
+    });
+
+  it("are what clicks on violins and boxen plots carry", async () => {
+    for (const make of [violin, boxen]) {
+      const options = { x: "region", y: "open", series: "kind", id: "m" } as const;
+      const items = await clickEach({ marks: [make(readings(), options)] });
+      expect(items.map(({ key, rows }) => [key, rows])).toEqual([
+        ['["m","x","N"]', [0, 5]],
+        ['["m","x","S"]', [2, 4]],
+        ['["m","y","N"]', [1]],
+        ['["m","y","S"]', [3]],
+      ]);
+    }
+  });
+
+  it("are what clicks on error bars, rugs, and candles carry", async () => {
+    const data = readings();
+    const series = { series: "kind", id: "m" } as const;
+    for (const mark of [
+      errorbar(data, { x: "at", y1: "low", y2: "high", ...series }),
+      errorbar(data, { y: "at", x1: "low", x2: "high", ...series }),
+      rug(data, { x: "at", ...series }),
+    ]) {
+      const items = await clickEach({ marks: [mark], x: { padding: 0.1 } });
+      expect(items.map(({ row }) => row)).toEqual([0, 2, 4, 5, 1, 3]);
+    }
+    // A rising candle is hollow: its wick, under its high, is painted.
+    const prices = { open: "open", high: "high", low: "low", close: "close" } as const;
+    const candles = await clickEach(
+      { marks: [candlestick(data, { x: "at", ...prices, id: "m" })], x: { padding: 0.1 } },
+      false,
+      ({ box }) => [box.x + box.width / 2, box.y + 1],
+    );
+    expect(candles.map(({ kind, row }) => [kind, row])).toEqual(
+      [0, 1, 2, 3, 4, 5].map((row) => ["candle", row]),
+    );
+  });
+
+  it("are what clicks on segments carry, those sharing an itemKey too", async () => {
+    const shifts = table({
+      person: ["Ana", "Ben", "Ana", "Ben"],
+      from: [1, 2, 6, 7],
+      to: [4, 5, 9, 9],
+      shift: ["a", "b", "a", "c"],
+    });
+    const items = await clickEach({
+      marks: [
+        segment(shifts, {
+          x: ["from", "to"],
+          y: "person",
+          width: 6,
+          caps: { from: "dot", to: "arrow" },
+          itemKey: "shift",
+          id: "s",
+        }),
+      ],
+      x: { domain: [0, 10] },
+    });
+    expect(items.map(({ key, row, rows }) => [key, row, rows])).toEqual([
+      ['["s","a"]', 0, [0, 2]],
+      ['["s","b"]', 1, [1]],
+      ['["s","a"]', 2, [0, 2]],
+      ['["s","c"]', 3, [3]],
+    ]);
+  });
+
+  it("are what clicks on custom marks carry, whether or not they draw items", async () => {
+    for (const drawn of [true, false]) {
+      const mark = custom(readings(), {
+        x: "at",
+        y: "open",
+        series: "kind",
+        id: "own",
+        draw({ series, x, y, item, circle }) {
+          for (const s of series)
+            for (let k = 0; k < s.length; k++) {
+              const row = s.rowAt(k);
+              const dot = () => circle(x(s.x[row]!), y(s.y[row]!), 5);
+              if (drawn) item(s, row, dot);
+              else dot();
+            }
+        },
+      });
+      const items = await clickEach({
+        marks: [mark],
+        x: { domain: [0, 7] },
+        y: { domain: [0, 12] },
+      });
+      expect(items.map(({ kind, row }) => [kind, row])).toEqual(
+        [0, 2, 4, 5, 1, 3].map((row) => ["shape", row]),
+      );
+    }
+  });
+
+  it("are what clicks in each facet panel carry, beside what a selection lights", async () => {
+    const data = readings();
+    const store = selectionStore(data);
+    store.set("picked", selectRows(new RowSet(data).add(0).add(4)));
+    const items = await clickEach({
+      marks: [violin(data, { x: "region", y: "open", id: "v" })],
+      facet: facet("kind"),
+      rowSelection: rowSelection({ store, channel: "picked", events: [] }),
+    });
+    expect(items.map(({ panel, key, rows }) => [panel, key, rows])).toEqual([
+      ["x", '["v","N"]', [0, 5]],
+      ["x", '["v","S"]', [2, 4]],
+      ["y", '["v","N"]', [1]],
+      ["y", '["v","S"]', [3]],
+    ]);
   });
 });

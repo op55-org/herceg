@@ -33,6 +33,7 @@ import { type Omission, Tally } from "../model/omissions.ts";
 import type { Rect, TextGeometry } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
 import {
+  type HoldRows,
   heldText,
   type LayoutControls,
   type LayoutFrame,
@@ -774,8 +775,9 @@ export class TreeData {
   /**
    * The rows of the node of `view` keyed `key` stands for: its own and every
    * node's under it, of the view's rows; undefined for a key of no node.
+   * `hold` counts them as they are read.
    */
-  rowsOf(id: string | number, view: TreeView, key: string): number[] | undefined {
+  rowsOf(id: string | number, view: TreeView, key: string, hold?: HoldRows): number[] | undefined {
     const node = this.nodeOf(id, view, key);
     if (node < 0) return undefined;
     const whole = this.view(undefined, view.keep);
@@ -783,7 +785,9 @@ export class TreeData {
     const { nodeOfRow } = whole.tree;
     const rows: number[] = [];
     eachRow(view, nodeOfRow.length, (row) => {
-      if (nodeOfRow[row]! >= 0 && under[nodeOfRow[row]!]) rows.push(row);
+      if (nodeOfRow[row]! < 0 || !under[nodeOfRow[row]!]) return;
+      hold?.(1);
+      rows.push(row);
     });
     return rows;
   }

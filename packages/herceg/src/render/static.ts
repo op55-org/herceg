@@ -96,11 +96,11 @@ export interface SvgSettings extends SvgSizing {
   /**
    * `true` returns `{ output, reports }`: the SVG, and what the chart's
    * marks left out. "items" returns `{ output, reports, items, unlisted }`:
-   * each item the SVG can list with what a click on it carries (`DrawnItem`):
-   * of bars, waterfalls, points, lines, areas, pies, donuts, funnels,
-   * trees, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins,
-   * and box plots, at most 5,000 items standing for at most 50,000 rows. Marks
-   * whose items cannot be listed are named in `unlisted`, with a reason.
+   * each item the SVG draws with what a click on it carries (`DrawnItem`),
+   * and the marks whose items it cannot list, with a reason: contours,
+   * radars, gauges, dendrograms, and 3D marks; bars and candles crowded into
+   * columns of pixels; and marks past the 5,000 items, standing for 50,000
+   * rows, it lists at most.
    */
   report?: boolean | "items" | undefined;
 }
@@ -491,7 +491,7 @@ export function svgFor(
     if (settings.report) report = reportOf(model, revision);
     const titled = tooltip ? titledScene(where, model, measure, page) : undefined;
     // Of the scene written: titles draw it again.
-    if (settings.report === "items") account = drawnItems(where, model);
+    if (settings.report === "items") account = drawnItems(model, titled?.scene ?? scene);
     return renderSvg(titled?.scene ?? scene, {
       sizing,
       preserveAspectRatio,

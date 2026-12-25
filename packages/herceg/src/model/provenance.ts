@@ -10,12 +10,13 @@
 import type { Expression } from "../data/expression.ts";
 import { type SourceCondition, sourceOf } from "../data/lineage.ts";
 import type { Table } from "../data/table.ts";
+import type { HoldRows } from "../marks/layout-mark.ts";
 import type { Mark } from "../marks/mark.ts";
 import type { Series } from "../marks/series.ts";
 import { facetsOf, groupsOf, itemCondition } from "./item-conditions.ts";
 import type { ItemResolver, ProvenanceGroup } from "./items.ts";
 import type { ChartModel } from "./model.ts";
-import { pointRows } from "./point-rows.ts";
+import { inPanel, pointRows } from "./point-rows.ts";
 
 export type { SourceCondition } from "../data/lineage.ts";
 export type { ProvenanceGroup } from "./items.ts";
@@ -110,7 +111,7 @@ export function rowsOfItem(
 /**
  * The positions now of the rows `rowsOfItem` keeps, and of which of the
  * mark's tables: for a click to keep by identity, and for an export's
- * items to copy.
+ * items to copy, which a layout's items count by `hold` as they are read.
  */
 export function itemPositions(
   model: ChartModel,
@@ -119,6 +120,7 @@ export function itemPositions(
   key: string,
   panel: string,
   picked?: { readonly series: Series; readonly position: number } | "group",
+  hold?: HoldRows,
 ): { readonly table: Table; readonly positions: ArrayLike<number> } | undefined {
   const table = mark.table;
   if (!table) return undefined;
@@ -127,7 +129,7 @@ export function itemPositions(
     if (model.drawnMarks().some((d) => d.layout && d.mark === owner && d.panel === panel)) {
       const others = (mark as { otherTables?: readonly Table[] }).otherTables ?? [];
       for (const of of [table, ...others]) {
-        const positions = model.items?.rowsAt(key, of, panel);
+        const positions = model.items?.rowsAt(key, of, panel, hold);
         if (positions) return { table: of, positions };
       }
       return { table, positions: [] };
@@ -138,13 +140,7 @@ export function itemPositions(
     const { series, position } = picked as { series: Series; position: number };
     return { table, positions: pointRows(model, mark, series, position, drawn) };
   }
-  const facets = facetsOf(model, panel, mark);
-  return {
-    table,
-    positions: items
-      .rowsOf(key, table)
-      .filter((row) => facets.every((f) => "value" in f && table.value(f.field, row) === f.value)),
-  };
+  return { table, positions: items.rowsOf(key, table).filter(inPanel(model, panel, mark)) };
 }
 
 /**

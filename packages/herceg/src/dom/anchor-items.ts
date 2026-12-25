@@ -11,6 +11,7 @@ import type { ItemInfo } from "../marks/layout-mark.ts";
 import type { Frame, Mark, MarkKey } from "../marks/mark.ts";
 import type { ItemResolver, KeyPart } from "../model/items.ts";
 import type { ChartModel } from "../model/model.ts";
+import { eachNamed, type Test, testsOf } from "../model/named-rows.ts";
 import type { PickKit } from "../model/pick.ts";
 import type {
   Geometry,
@@ -499,12 +500,9 @@ interface TableRows {
 
 /**
  * The rows from `from` on of `table` that each of `keys` names, of its
- * mark (`markOf`): for keys naming rows by fields' values, as the item
- * resolver reads them (model/items.ts `rowsNamed`: an item key's value, or
- * a bar's position in a series), those holding them, categories compared
- * as codes and only to names, all found in one pass over the rows for
- * each field first tested; others (an identity, an aggregate's groups) as
- * the resolver finds them.
+ * mark (`markOf`): for keys naming rows by fields' values, those holding
+ * them (model/named-rows.ts); others (an identity, an aggregate's groups)
+ * as the resolver finds them.
  */
 export function rowsNamed(
   resolver: ItemResolver,
@@ -515,73 +513,26 @@ export function rowsNamed(
 ): Map<string, Uint32Array> {
   const out = new Map<string, Uint32Array>();
   const found = new Map<string, number[]>();
-  // By the column first tested, its value: the keys holding it, with the rest of their tests.
-  const byColumn = new Map<ArrayLike<number>, Map<number, [string, Test[]][]>>();
+  const tests = new Map<string, Test[]>();
   for (const key of keys) {
-    const tests = testsOf(markOf(key), key, table);
-    if (!tests) {
+    const of = testsOf(markOf(key), key, table);
+    if (of) {
+      tests.set(key, of);
+      found.set(key, []);
+    } else
       out.set(
         key,
         resolver.rowsOf(key, table).filter((row) => row >= from),
       );
-      continue;
-    }
-    found.set(key, []);
-    const [[column, value], ...rest] = tests as [Test, ...Test[]];
-    const values = byColumn.get(column) ?? new Map<number, [string, Test[]][]>();
-    byColumn.set(column, values);
-    values.set(value, [...(values.get(value) ?? []), [key, rest]]);
   }
-  for (const [column, values] of byColumn)
-    for (let row = from; row < table.length; row++)
-      for (const [key, rest] of values.get(column[row]!) ?? [])
-        if (rest.every(([other, value]) => other[row] === value)) found.get(key)!.push(row);
+  eachNamed(
+    tests,
+    table.length - from,
+    (k) => from + k,
+    (key, row) => found.get(key)!.push(row),
+  );
   for (const [key, rows] of found) out.set(key, Uint32Array.from(rows));
   return out;
-}
-
-/** A column of numbers or category codes, and the value rows hold there (NaN: none). */
-type Test = [values: ArrayLike<number>, value: number];
-
-/** The fields' values `key` names rows of `mark` by, as tests of `table`'s columns; undefined for other keys. */
-function testsOf(mark: Mark, key: string, table: Table): Test[] | undefined {
-  const parts = JSON.parse(key) as KeyPart[];
-  const { identity } = mark;
-  const wide = mark.wide === true;
-  const field = (mark.spec as { itemKey?: string }).itemKey;
-  // A pair's items name its value field and series value before their names.
-  const paired = identity?.pairs !== undefined;
-  const named = paired ? 4 : wide ? 3 : 2;
-  const ofPair: [string, KeyPart][] = paired ? [[identity!.field!, parts[2]!]] : [];
-  // What each pair of a field and a value says, where the key names rows by them.
-  let held: [string, KeyPart][] | undefined;
-  if ((wide && !identity?.values.includes(parts[1] as string)) || mark.groupsOf?.(key))
-    held = undefined;
-  else if (field !== undefined)
-    held = parts.length === named ? [[field, parts[named - 1]!], ...ofPair] : undefined;
-  else if (paired)
-    held =
-      mark.itemPosition !== undefined && parts.length === 4
-        ? [[mark.itemPosition, parts[3]!], ...ofPair]
-        : undefined;
-  else if (mark.itemPosition !== undefined && parts.length === 3) {
-    const split = identity?.field;
-    // Its series is a value field the mark draws now, or a series field's value.
-    if (split !== undefined)
-      held = [
-        [mark.itemPosition, parts[2]!],
-        [split, parts[1]!],
-      ];
-    else if (identity?.values.includes(parts[1] as string)) held = [[mark.itemPosition, parts[2]!]];
-  }
-  return held?.map(([name, value]): Test => {
-    if (!table.has(name)) return [[], Number.NaN];
-    if (table.kind(name) !== "category")
-      return [table.numbers(name as never), typeof value === "number" ? value : Number.NaN];
-    const { codes, dictionary } = table.categories(name as never);
-    const code = typeof value === "string" ? dictionary.indexOf(value) : -1;
-    return [codes, code < 0 && value !== null ? Number.NaN : code];
-  });
 }
 
 const NONE = /* @__PURE__ */ new Uint32Array(0);

@@ -1947,12 +1947,14 @@ Python built it. Python saves all three by file
 extension (`chart.save("latency.png", dpi=192)`, 5 lines), as Plotly Python does
 through Kaleido (`fig.write_image`, 5 lines).
 
-Herceg's SVG `report: "items"` returns listed items (a waterfall's steps
-as bars) with the keys, rows, and boxes a browser click carries. Crowded
-bars and other unsupported representations are named per panel/mark in
-`unlisted`, with a reason, while the other marks remain listed. The 5,000-item and 50,000-row-reference
-limits still refuse the export. Equivalent item-account reports from the
-comparison libraries have not been measured here.
+Herceg's SVG `report: "items"` returns each item a click can name (a
+waterfall's steps as bars, a violin's or box plot's groups, a custom mark's
+rows) with the keys, rows, and boxes a browser click carries. Crowded bars
+and candles, contours, radars, gauges, dendrograms, 3D marks, and marks past
+its limits of 5,000 items and 50,000 row references are named per
+panel/mark in `unlisted`, with a reason, while the other marks remain
+listed. Equivalent item-account reports from the comparison libraries have
+not been measured here.
 
 ### 11. A Python notebook chart
 

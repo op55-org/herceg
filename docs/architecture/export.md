@@ -111,30 +111,69 @@ the model to a writer.
   fixture). Python's `Chart.omissions()` calls it through the embedded
   engine (`hercegStatic.omissions`).
 - `report: "items"` lists what the written scene drew (`render/items.ts`),
-  read from the drawn-mark records picking reads, never from the SVG:
-  shapes' parts through `partReader` (bars, points, histograms' bins),
-  observations along each series' trace, cells and box plots' groups
-  through their marks' own lookups asked for each item (`PickQuery.owner`),
-  and layout items through `LayoutResult.items` or, for Sankey diagrams
-  and networks, `itemBounds`. Keys come from the item resolver and rows
-  from `itemPositions` (`model/provenance.ts`), which clicks keep by
-  identity, so an item is named as a click on it is. The resolver reads
-  rows by name through an index built once per field (`indexed`), and the
-  budgets (5,000 items, 50,000 row references) refuse the whole export.
-  Each drawn panel/mark is classified before adding any items: crowded
-  bars (including mixed crowded and separated runs in that panel),
-  pixel-sampled points, GPU point clouds, unsupported histogram elements,
-  and unsupported mark types are named in `unlisted` instead. Its entries
-  carry `panel`, `mark`, optional `markId`, `type`, and a distinct reason
-  (`crowded-bars`, `pixel-sampled`, `gpu-points`, `unsupported-element`, or
-  `unsupported-mark`). Joined map and 3D records name each drawn layer.
-  Other panels and marks remain listed; 2D histogram cells and hexbins
-  retain their aggregate identities and contributor rows. Unlisted marks
-  spend neither budget; hidden marks and annotations have no entry.
-  `SvgItemOutput` always has `unlisted`, empty for a complete account;
-  data omissions stay in `reports`. Python decodes it as a tuple of
-  `UnlistedMark` with `mark_id`. This reader loads with the SVG writer,
-  never with mounted charts, and adds no mounted per-row index.
+  read from the drawn-mark records picking reads, never from the SVG. It
+  lists what a click can name, each record read by the first of these its
+  mark has:
+  1. its layout's items, in the boxes they publish (`LayoutResult.items`,
+     or `itemBounds` for Sankey diagrams, networks, and maps);
+  2. its series' observations, along each trace (lines, areas);
+  3. its lookup (`Mark.pickItem`), asked for each cell it drew
+     (`PickQuery.owner`: heatmaps, 2D histograms, hexbins), and for each
+     point of a custom mark that makes no `item` calls;
+  4. its geometry, primitive by primitive (`render/item-boxes.ts`), each
+     named by the row it records (`drawingRows`) or by `partOf`: bars,
+     points, histograms' bins, box plots, boxen, violins, candles, error
+     bars, rugs, segments, and custom marks' shapes. An item is listed once,
+     boxed by the union of what shows of its primitives, so what is between
+     them (a box and its outlier) counts for nothing; nor do rectangles'
+     and areas' fills of no opacity, as for native titles. Rectangles with
+     their outlines, dots, strokes, violins, and segments (by their
+     outlines, `Mark.outlines`) are cut exactly.
+
+  Layouts' items, observations, and cells are listed in the order those are
+  walked in. Geometry's are by series as drawn, then by position in it,
+  whatever order paints them: a highlight's copies, or a custom mark's
+  calls, move none.
+
+  Boxes are cut to the rectangles the SVG's clip paths have (`plotCuts`, or
+  a panel's `keep` for drawings not cut to the plot), so what an inset
+  covers is not listed, and to the SVG itself. Where measuring what shows
+  would take more code than it is worth, an item whose box meets the view
+  may be listed though its ink does not: a custom mark's shapes are
+  measured by their parts' boxes, so that no path is flattened, a layout's
+  items by the boxes it publishes (a donut's hole counts as its sector's),
+  and a segment too thin to enclose anything, once written to a tenth of a
+  pixel, by its ends.
+
+  Keys come from the item resolver, and rows from what clicks keep by
+  identity, so an item is named as a click on it is: a layout item's from
+  its layout (`itemPositions`, `model/provenance.ts`), an aggregate's a
+  series at a time, in one pass where its points split them
+  (`Mark.summaries`), and those sharing an `itemKey` value or a bar's
+  position for all of a mark's items in one pass (`model/named-rows.ts`).
+- Records are sorted by panel, then mark, each layer of a joined map or 3D
+  record apart, before any is read, and each panel/mark is listed whole or
+  not at all. Those it cannot list are named in `unlisted` with `panel`,
+  `mark`, optional `markId`, `type`, and a reason: crowded bars (including
+  mixed crowded and separated runs in that panel) and candles merged into
+  pixel columns (`crowded`), `pixel-sampled` points, `gpu-points`,
+  histograms drawn as steps or polygons (`unsupported-element`), marks
+  whose drawing does not say what each item is or where it shows
+  (`unsupported-mark`: contours, whose regions of one level share a key,
+  dendrograms, whose lines are joined by merge, and radars, gauges, and 3D
+  marks, which publish no bounds), and marks that do not fit in what is left
+  of 5,000 items and 50,000 row references (`budget-exceeded`). Unlisted
+  marks spend nothing, so no export fails for its report. Geometry read by
+  the rows it records stops at the first item that shows past what is left,
+  and rows are counted as they are found, so that none past it are kept;
+  finding them can still scan a table. Treemaps, sunbursts, pies, and
+  funnels publish their items as a list they build whole, as they do to
+  draw. Hidden marks, annotations, and custom marks
+  without a table have no entry. `SvgItemOutput` always has `unlisted`,
+  empty for a complete account; data omissions stay in `reports`. Python
+  decodes it as a tuple of `UnlistedMark` with `mark_id`. This reader loads
+  with the SVG writer, never with mounted charts, and adds no mounted
+  per-row index.
 - The root has `role="img"`, `<title>`, and `<desc>` with the generated
   summary.
 - Python renders SVG with the same DOM-free renderer in an embedded V8

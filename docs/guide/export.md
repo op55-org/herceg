@@ -126,20 +126,21 @@ drawing](data.md#what-charts-leave-out).
 ### What an SVG export drew
 
 With `report: "items"`, `renderToSVG` and `specToSVG` return `{ output,
-reports, items, unlisted }`: beside the report, the items the SVG can list, with what
-a click on it would carry in a browser. It answers "a click on this bar
-selects exactly these rows" without a browser. Each `DrawnItem` has:
+reports, items, unlisted }`: beside the report, each item the SVG draws that
+a click can name, with what the click would carry in a browser. It answers
+"a click on this bar selects exactly these rows" without a browser. Each
+`DrawnItem` has:
 
 | Field | What it is |
 | --- | --- |
 | `mark`, `markId` | The mark's index in `marks`, and its `id` where it has one. |
 | `panel` | The panel it is drawn in (`""` in a chart of one panel). |
-| `kind` | `"bar"` (a bar or waterfall step), `"point"` (a Cartesian or map point), `"shape"` (a map region), `"observation"` (a line's or area's), `"sector"` (a pie's or donut's), `"stage"` (a funnel's), `"node"` (a treemap's, sunburst's, Sankey diagram's, or network's), `"link"` (a Sankey flow or a network's link), `"cell"` (a heatmap's), `"bin"` (a histogram's, or a 2D histogram's cell), `"hexagon"`, or `"box"` (a box plot's group). |
+| `kind` | What it is: see [kinds](#kinds-of-items). |
 | `key` | Its item key, as a click's `target.item` carries it; null for marks with `pick: false`. |
 | `seriesKey`, `series` | Its series' key, as `target.series` carries it, and that key's `SeriesReference` for marks with an `id`. Layout marks' items (sectors, stages, nodes, links) have no series. |
 | `row` | The row it draws, where it draws one. |
-| `rows`, `rowTable` | The rows a click on it selects, ascending positions at export time in its mark's table (`"data"`) or a network's nodes table (`"nodes"`): its row; every row sharing its `itemKey` value, or its bar's position in its series; every row a cell, bin, hexagon, or box counts, its outliers too; a sector's or tree node's rows; a Sankey node's flows in and out. A network's node only its links name stands for none. |
-| `box` | Where it is drawn in the SVG's viewBox units, as far as its clip shows it: a box plot's group with its whiskers and outliers, a Sankey flow's band, a network link's stroke; an observation's is its point, of no size (a stack's zero on a log axis, at the axis' low end, where it is drawn). Where stacked layers share an edge, a click on it names the layer painted over it. |
+| `rows`, `rowTable` | The rows a click on it selects, ascending positions at export time in its mark's table (`"data"`) or a network's nodes table (`"nodes"`): its row; every row sharing its `itemKey` value, or its bar's position in its series; every row a cell, bin, hexagon, box, or violin counts, its outliers too; a sector's or tree node's rows; a Sankey node's flows in and out. A network's node only its links name stands for none. |
+| `box` | Where it is drawn in the SVG's viewBox units, as far as its clip and any inset over it show it: a box plot's group with its whiskers and outliers, a segment with its caps, a Sankey flow's band, a network link's stroke; an observation's is its point, of no size (a stack's zero on a log axis, at the axis' low end, where it is drawn). Where stacked layers share an edge, a click on it names the layer painted over it. |
 
 ```ts
 const { items } = renderToSVG(
@@ -157,15 +158,62 @@ written = chart.to_svg(report="items")  # hg.SvgItemOutput: .output, .reports, .
 first = written.items[0]  # hg.DrawnItem: .key, .series_key, .series, .rows (a tuple), .box
 ```
 
-Items are listed by panel, then by mark, then as each mark draws them;
-a facet's panels list their own, each with its panel's rows. A bar or
-point a highlight paints twice, and a line's markers, are listed once;
-what the view clips or the legend hides is not listed. Maps list each drawn
-point or region with its rows and projected bounds cut to the plot. Annotations
-(rules, regions, text) draw no items. `renderToSVG(chart, { report:
-"items" })` lists what a mounted chart draws now, the same items a click
-on each reports. `referenceOf(kind, key, marks)`, exported from `herceg`,
-reads a key as `chart.referenceOf` does, without a chart.
+Items are listed by panel, then by mark. Bars, points, and a mark's other
+shapes are then by series as drawn, and by position in it, which a sorted
+view or a rug's values may order otherwise than the table; sectors, nodes,
+cells, and lines' observations are in the order their mark reads them. A
+facet's panels list their own items, each with its panel's rows. An item
+drawn by several shapes is listed once: a candle's wick and body, what a
+highlight paints twice, a line's markers. What the view clips, an inset
+covers, or the legend hides is not listed. `renderToSVG(chart, { report:
+"items" })` lists what a mounted chart draws now, the same items a click on
+each reports. `referenceOf(kind, key, marks)`, exported from `herceg`, reads
+a key as `chart.referenceOf` does, without a chart.
+
+Boxes follow what is painted: a bar's holds its outline, and a bar, bin,
+box, or violin filled with no opacity is listed by its strokes alone. Two
+kinds are measured more simply, so an item whose box meets the view may be
+listed though its ink does not:
+
+- **Custom marks' shapes**, which can be any path, by their parts' boxes,
+  each as far as the clip shows it. A part is a text, or a subpath with its
+  curves' control points and its stroke. A stroke with joins is boxed as far
+  as a miter may reach, four times half its width, so a stroked rectangle's
+  box is a little larger than its ink: by 1.5 pixels a side for a stroke of
+  1. A diagonal passing the view's corner may be listed, or a ring around
+  the view.
+- **Sectors, stages, nodes, links, and map features**, by the box around
+  the whole of each: a donut's sector may be listed where insets leave only
+  its hole to be seen.
+
+A segment too thin to enclose anything in the SVG, which writes tenths of a
+pixel, is listed where it would be.
+
+#### Kinds of items
+
+| `kind` | An item of |
+| --- | --- |
+| `"bar"` | Bars, and a waterfall's steps |
+| `"point"` | Points, and map points |
+| `"observation"` | Lines and areas |
+| `"segment"` | Segments, a row each, however many shapes draw it |
+| `"interval"` | Error bars |
+| `"candle"` | Candlesticks and OHLC bars |
+| `"rug"` | Rugs, a tick each |
+| `"bin"` | Histograms, and the cells of 2D histograms |
+| `"hexagon"` | Hexagonal bins |
+| `"cell"` | Heatmaps |
+| `"box"` | Box plots and boxen plots, a group each |
+| `"violin"` | Violins, a group each |
+| `"sector"` | Pies and donuts |
+| `"stage"` | Funnels |
+| `"node"`, `"link"` | Treemaps and sunbursts (nodes), Sankey diagrams, and networks |
+| `"shape"` | Map regions, and custom marks: the rows their `item` calls draw, or without such calls, their series' points |
+
+Annotations (rules, regions, text) draw no items, nor does a custom mark
+without a table, whose shapes stand for no rows.
+
+#### Marks left unlisted
 
 `unlisted` is always present and is empty when the account is complete.
 Each entry is an `UnlistedMark` with `panel`, `mark`, optional `markId`,
@@ -174,28 +222,35 @@ Entries are ordered by panel, then mark, with these reason codes:
 
 | Reason | What cannot be listed |
 | --- | --- |
-| `"crowded-bars"` | Bars too crowded to stand apart, drawn in columns of pixels on a number or time axis. A click distinguishes their rows by where it lands within the column. |
+| `"crowded"` | Bars or candles too crowded to stand apart, drawn in columns of pixels that each stand for several. A click distinguishes their rows by where it lands within the column. |
 | `"pixel-sampled"` | Points with `sampling: "pixel"`, which share pixels. |
 | `"gpu-points"` | A point cloud whose geometry remains on the GPU. |
+| `"budget-exceeded"` | A mark whose items do not fit in [what the list holds](#how-much-is-listed). |
 | `"unsupported-element"` | A histogram drawn as steps (`element: "step"`) or a frequency polygon (`element: "poly"`), rather than bars. |
-| `"unsupported-mark"` | Other marks whose item representation is not supported: candlesticks, error bars, rugs, segments, violins, boxen plots, contours, radars, gauges, dendrograms, 3D marks, and custom marks. |
+| `"unsupported-mark"` | Contours, radars, gauges, dendrograms, and 3D marks. |
 
-A partly crowded bar mark is left unlisted whole in that panel, including
-its separated bars. It can still be listed in another panel where all its
-bars stand apart. Histograms' 2D cells and hexbins remain listed aggregates.
-Hidden marks and annotations have no `unlisted` entry. This field describes
-item-list coverage; `reports` still describes data omissions.
+A mark is listed whole in a panel or not at all: one partly crowded is
+unlisted with its separated bars too, and may still be listed in another
+panel where all of them stand apart. Hidden marks and marks that draw no
+items have no entry. A later release may add kinds and reasons, and list
+marks that are unlisted now, so code reading them needs a default. This
+field describes item-list coverage; `reports` still describes data
+omissions.
 
 For example, 2,000 daily bars in a 400-pixel chart can return `items: []`
-and `unlisted: [{ panel: "", mark: 0, type: "bar", reason: "crowded-bars" }]`.
+and `unlisted: [{ panel: "", mark: 0, type: "bar", reason: "crowded" }]`.
 Python's `written.unlisted` is a tuple of `hg.UnlistedMark`, with `mark_id`
 in place of `markId` (None when omitted). Adapters pass their engine handle
 to `renderToSVG(handle, { report: "items" })` in the same way.
 
-The answer is bounded: at most 5,000 listed items, standing for at most
-50,000 row references in all, past which the export is refused whole.
-Unlisted marks consume neither budget. Items are SVG export's; images
-and PDF refuse `report: "items"`.
+#### How much is listed
+
+The list holds at most 5,000 items, standing for at most 50,000 row
+references in all. Marks take their room by panel, then in their order. One
+that does not fit in what is left is unlisted (`"budget-exceeded"`), takes
+none, and leaves its room to those after it: beside a violin over 100,000
+rows, a small mark is still listed, and the export succeeds. Items are SVG
+export's; images and PDF refuse `report: "items"`.
 
 ## SVG size and scaling
 

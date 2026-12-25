@@ -131,20 +131,19 @@ for mark in exported.reports[0].marks:
 ```
 
 - `to_svg(report="items")` returns `hg.SvgItemOutput`, adding `.items`:
-  each bar, point, line or area observation, sector, stage, tree, Sankey,
-  or network node and link, heatmap cell, bin, hexagon, and box plot
-  group the SVG draws, as an `hg.DrawnItem` carrying what a click on it
-  carries in a browser: `key`, `series_key` and `series` (an
-  `hg.SeriesReference`, for marks with an `id`), `rows` (a tuple of
-  positions in the mark's data a click selects), and `box`, in the SVG's
-  viewBox units, and `row_table`, which of the mark's tables the rows are
-  of ("nodes" for a network's nodes). `.unlisted` is always a tuple of
+  each item the SVG draws that a click can name (its
+  [`kind`](../export.md#kinds-of-items) says what it is), as an
+  `hg.DrawnItem` carrying what a click on it carries in a browser: `key`,
+  `series_key` and `series` (an `hg.SeriesReference`, for marks with an
+  `id`), `rows` (a tuple of positions in the mark's data a click selects),
+  and `box`, in the SVG's viewBox units, and `row_table`, which of the
+  mark's tables the rows are of ("nodes" for a network's nodes). `.unlisted` is always a tuple of
   `hg.UnlistedMark(panel, mark, mark_id, type, reason)`, empty for a complete
-  account. Crowded bars, pixel-sampled or GPU points, and unsupported marks
-  or histogram elements are named there with a reason; the other marks'
-  items are returned. Annotations and hidden marks have no entry. More
-  than 5,000 listed items or 50,000 row references still refuse the export
-  ([What an SVG export drew](../export.md#what-an-svg-export-drew)).
+  account. Crowded bars and candles, pixel-sampled or GPU points,
+  unsupported marks or histogram elements, and marks that do not fit in
+  5,000 items or 50,000 row references in all are named there with a
+  [reason](../export.md#marks-left-unlisted); the other marks' items are
+  returned. Annotations and hidden marks have no entry.
 
 ```python
 for item in chart.to_svg(report="items").items:

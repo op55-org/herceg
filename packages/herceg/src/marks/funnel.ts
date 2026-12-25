@@ -539,12 +539,14 @@ export class FunnelMark implements LayoutMark {
       count,
       item: itemOf,
       indexOf: (key) => stages.findIndex((stage) => stage.key === key),
-      rowsOf: (key, table) => {
+      rowsOf: (key, table, hold) => {
         const stage = table === this.table ? stages.find((s) => s.key === key) : undefined;
         if (!stage) return undefined;
         const rows: number[] = [];
         this.#eachRow(frame.rows, (row, code) => {
-          if (code === stage.code) rows.push(row);
+          if (code !== stage.code) return;
+          hold?.(1);
+          rows.push(row);
         });
         return rows;
       },

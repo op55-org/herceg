@@ -322,6 +322,12 @@ export interface DrawnItems {
   named(names: readonly (string | null)[]): ItemInfo | undefined;
 }
 
+/**
+ * Counts rows as they are found for an item, before they are kept: it may
+ * throw, so that no more are read (an export's allowance).
+ */
+export type HoldRows = (count: number) => void;
+
 /** What a layout mark drew in one scene. */
 export interface LayoutResult {
   geometry: Geometry[];
@@ -372,9 +378,9 @@ export interface LayoutResult {
   /**
    * The rows of `table` the item keyed `key` stands for (a region's row, a
    * node's subtree's rows), for row selection; undefined when it stands for
-   * none of `table`'s rows.
+   * none of `table`'s rows. `hold` counts them as they are read.
    */
-  rowsOf?(key: string, table: Table): ArrayLike<number> | undefined;
+  rowsOf?(key: string, table: Table, hold?: HoldRows): ArrayLike<number> | undefined;
   /**
    * Whether the item keyed `key` stands for rows of `table`, as `rowsOf`
    * gives them (or, for a sector leaving a drill's frames, the layout

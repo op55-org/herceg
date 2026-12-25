@@ -207,8 +207,9 @@ const at = (x: number, y: number) => `${n(x)} ${n(y)}`;
 
 /** A dot of radius `r` about (cx, cy), wound as the rest of the outline (clockwise on screen). */
 function dot(cx: number, cy: number, r: number): string {
-  const d = n(2 * r);
+  // Across twice the radius as written (see draw/symbols.ts).
   const radius = n(r);
+  const d = n(+radius * 2);
   return `M${at(cx - r, cy)}a${radius} ${radius} 0 1 1 ${d} 0a${radius} ${radius} 0 1 1 -${d} 0Z`;
 }
 

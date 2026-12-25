@@ -1,8 +1,8 @@
 """The items an SVG export drew (``to_svg(report="items")``): each bar, point,
-line or area observation, sector, stage, tree, Sankey, or network node and
-link, heatmap cell, bin, hexagon, and box plot group, with what a click on it
-carries in a browser (its key, its series' key and reference, the rows it
-stands for) and its box. The engine reads them of the scene the SVG writes."""
+line or area observation, sector, node, cell, box, violin, candle, segment, and
+other thing a click can name, with what the click carries in a browser (its key,
+its series' key and reference, the rows it stands for) and its box. The engine
+reads them of the scene the SVG writes."""
 
 from __future__ import annotations
 
@@ -26,6 +26,11 @@ DrawnItemKind = Literal[
     "node",
     "link",
     "box",
+    "violin",
+    "candle",
+    "interval",
+    "rug",
+    "segment",
 ]
 
 
@@ -39,8 +44,8 @@ class DrawnItem:
     an ``id``), the ``row`` it draws where it draws one, and ``rows``, the
     rows it stands for as a click selects them: positions in its mark's data
     (``row_table`` "data") or a network's nodes ("nodes"), ascending. ``box``
-    is where it is drawn in the SVG's viewBox units, as far as its clip shows
-    it; a line's or area's observation, its point."""
+    is where it is drawn in the SVG's viewBox units, as far as its clip and
+    any inset over it show it; a line's or area's observation, its point."""
 
     mark: int
     mark_id: str | None
@@ -55,14 +60,25 @@ class DrawnItem:
     box: Box
 
 
+#: Why a drawn mark has no item list in a panel.
 UnlistedMarkReason = Literal[
-    "crowded-bars", "pixel-sampled", "gpu-points", "unsupported-mark", "unsupported-element"
+    "crowded",
+    "pixel-sampled",
+    "gpu-points",
+    "budget-exceeded",
+    "unsupported-mark",
+    "unsupported-element",
 ]
 
 
 @dataclass(frozen=True)
 class UnlistedMark:
-    """A drawn panel/mark whose items cannot be listed, with its reason."""
+    """A drawn panel/mark whose items are not listed, with its reason: bars or
+    candles ``"crowded"`` into columns of pixels, ``"pixel-sampled"`` points,
+    ``"gpu-points"``, a histogram drawn as steps or a polygon
+    (``"unsupported-element"``), a mark type whose items the report does not
+    tell apart (``"unsupported-mark"``), or a mark that does not fit in the
+    5,000 items or 50,000 rows a report lists (``"budget-exceeded"``)."""
 
     panel: str
     mark: int
@@ -75,9 +91,10 @@ class UnlistedMark:
 class SvgItemOutput:
     """An SVG export with ``report="items"``: the SVG as ``output``, what its
     marks left out as ``reports`` (one ``hg.OmissionReport``), and the items it
-    drew as ``items``, by panel, then by mark, then as each mark draws them.
-    ``unlisted`` names drawn panel/marks whose items cannot be listed, with a
-    reason; an empty tuple means the account is complete."""
+    drew as ``items``, by panel, then by mark: a mark's shapes then by series
+    and position in it; its sectors, nodes, cells, and lines' observations as
+    it reads them. ``unlisted`` names drawn panel/marks whose items are not
+    listed, with a reason; an empty tuple means the account is complete."""
 
     output: str
     reports: tuple[OmissionReport, ...]

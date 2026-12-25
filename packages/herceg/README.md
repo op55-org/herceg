@@ -86,9 +86,10 @@ item of every mark but 3D and custom marks (statistical marks,
 hexbins, contours, trees, Sankey diagrams, networks, gauges, and radars
 too), on the shape it paints, with the keyboard tooltip's text, up to
 5,000 targets. `{ report: "items" }` returns the
-SVG, omission reports, listed items with their click keys, rows and boxes,
-and `unlisted`: marks it cannot list in each panel, with a reason such as
-`"crowded-bars"`. An empty `unlisted` means the account is complete.
+SVG, omission reports, each item a click can name with its key, rows, and
+box, and `unlisted`: marks it cannot list in each panel, with a reason such
+as `"crowded"` or `"budget-exceeded"`. An empty `unlisted` means the account
+is complete.
 `omissions(options)` returns what the marks leave out before a chart
 mounts or exports, the report SVG export gives at the same size, without
 writing the SVG. Its `omittedAxes` names value axes left out for width,

@@ -18,6 +18,7 @@ import type { MovedNodes } from "../marks/graph.ts";
 import {
   copiesOf,
   drawnHidden,
+  type HoldRows,
   hiddenWhole,
   type ItemInfo,
   isLayoutMark,
@@ -629,11 +630,14 @@ export class ItemViews {
   /**
    * The rows of `table` the item keyed `key` drawn in `panel` stands for
    * (`LayoutResult.rowsOf`); while a drill plays, a sector going that its
-   * frames still draw stands for those of the layout before it.
+   * frames still draw stands for those of the layout before it. `hold`
+   * counts them as they are read.
    */
-  rowsAt(key: string, table: Table, panel: string): ArrayLike<number> | undefined {
+  rowsAt(key: string, table: Table, panel: string, hold?: HoldRows): ArrayLike<number> | undefined {
     const result = this.#view(panel)?.result;
-    return result?.rowsOf?.(key, table) ?? this.#leaving(key, panel)?.rowsOf?.(key, table);
+    return (
+      result?.rowsOf?.(key, table, hold) ?? this.#leaving(key, panel)?.rowsOf?.(key, table, hold)
+    );
   }
 
   /**

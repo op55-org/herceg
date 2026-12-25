@@ -426,7 +426,7 @@ export function barPieces(mark: RectGeometry, i: number, hollow = false): Piece[
 }
 
 /** Bars' outline where it paints anything: of some width and opacity. */
-const edgeOf = ({ edge }: RectGeometry) =>
+export const edgeOf = ({ edge }: RectGeometry) =>
   edge && edge.width > 0 && edge.opacity > 0 ? edge : undefined;
 
 /** Point `i`'s symbol, with its ring around it, joined round (see draw/point.ts). */
@@ -480,7 +480,7 @@ function areaPieces(area: AreaGeometry, run: number): Piece[] {
 }
 
 /** What run `run` of an area covers, its outline's half width around it. */
-function areaBox(area: AreaGeometry, run: number): Box {
+export function areaBox(area: AreaGeometry, run: number): Box {
   const { upper, lower, baseline } = area;
   let box = pathBox(upper, upper.starts[run]!, upper.runEnd(run));
   if (lower && run < lower.starts.length)
@@ -537,7 +537,7 @@ function runPath(path: Polyline, run: number): string {
 }
 
 /** What points [start, end) of a polyline cover, their curves' control points too. */
-function pathBox(path: Polyline, start: number, end: number): Box {
+export function pathBox(path: Polyline, start: number, end: number): Box {
   const box: Box = [Infinity, Infinity, -Infinity, -Infinity];
   const take = (x: number, y: number) => {
     box[0] = Math.min(box[0], x);
@@ -555,7 +555,13 @@ function pathBox(path: Polyline, start: number, end: number): Box {
   return box;
 }
 
-const grown = ([x0, y0, x1, y1]: Box, by: number): Box => [x0 - by, y0 - by, x1 + by, y1 + by];
+/** `box`, `by` pixels further out every way. */
+export const grown = ([x0, y0, x1, y1]: Box, by: number): Box => [
+  x0 - by,
+  y0 - by,
+  x1 + by,
+  y1 + by,
+];
 
 const union = (a: Box, b: Box): Box => [
   Math.min(a[0], b[0]),

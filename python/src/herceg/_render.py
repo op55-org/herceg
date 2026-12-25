@@ -373,9 +373,7 @@ def _located(message: str, location: str) -> str:
     if message.startswith("fonts:"):
         return f"{location} {message}"
     # The engine's settings in Python's spelling.
-    return message.replace("specToSVG ", f"{location} ").replace(
-        'without report: "items"', 'without report="items"'
-    )
+    return message.replace("specToSVG ", f"{location} ")
 
 
 def _font_faces(fonts: Fonts | None, location: str) -> list[dict[str, str]]:

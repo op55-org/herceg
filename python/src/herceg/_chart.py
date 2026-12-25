@@ -2379,16 +2379,15 @@ class Chart:
         returns ``hg.ReportedOutput``: the SVG as ``.output``, and as
         ``.reports`` what the chart's marks left out (``hg.OmissionReport``).
         ``report="items"`` returns ``hg.SvgItemOutput``, adding as ``.items``
-        each item the SVG draws (``hg.DrawnItem``) with what a click on it
-        carries in a browser: its key, its series, the rows it stands for, and
-        its box. It lists bars, points, lines, areas, pies, donuts, funnels,
-        trees, Sankey diagrams, networks, heatmaps, histograms, hexagonal bins,
-        and box plots, at most 5,000 items standing for at most 50,000 rows;
-        more are refused. ``.unlisted`` is a tuple of ``hg.UnlistedMark``
-        naming each panel/mark whose items cannot be listed (crowded bars,
-        sampled or GPU points, unsupported marks or histogram elements), with
-        a reason. It is empty for a complete account. Annotations and hidden
-        marks have no entry; unlisted marks consume neither budget.
+        each item the SVG draws that a click can name (``hg.DrawnItem``) with
+        what the click carries in a browser: its key, its series, the rows it
+        stands for, and its box; at most 5,000 items standing for at most
+        50,000 rows. ``.unlisted`` is a tuple of ``hg.UnlistedMark`` naming
+        each panel/mark whose items are not listed, with a reason: crowded
+        bars and candles, sampled or GPU points, contours, radars, gauges,
+        dendrograms, 3D marks, histograms drawn as steps or polygons, and marks
+        that do not fit in what is left of the list. It is empty for a complete
+        account. Annotations and hidden marks have no entry.
         """
         return _render.svg(
             *self.to_spec(),

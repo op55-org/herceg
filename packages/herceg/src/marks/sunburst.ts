@@ -695,7 +695,8 @@ export class SunburstMark implements LayoutMark {
       },
       summary: () => this.#summary(written, shown, percent, amount, fieldText),
       omissions: () => data.omissions(frame.id, frame.hidden, frame.rows, view.keep),
-      rowsOf: (key, of) => (of === this.table ? data.rowsOf(frame.id, view, key) : undefined),
+      rowsOf: (key, of, hold) =>
+        of === this.table ? data.rowsOf(frame.id, view, key, hold) : undefined,
       // In the panel's whole tree: a sector leaving a drill's frames holds its rows too.
       holdsRows: (key, of) =>
         of === this.table && data.nodeOf(frame.id, data.view(frame.rows, view.keep), key) >= 0,

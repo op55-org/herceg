@@ -537,7 +537,8 @@ export class TreemapMark implements LayoutMark {
       indexOf: navigation.indexOf,
       summary: () => this.#summary(written, shown, percent, amount, fieldText),
       omissions: () => data.omissions(frame.id, frame.hidden, frame.rows, view.keep),
-      rowsOf: (key, of) => (of === this.table ? data.rowsOf(frame.id, view, key) : undefined),
+      rowsOf: (key, of, hold) =>
+        of === this.table ? data.rowsOf(frame.id, view, key, hold) : undefined,
       holdsRows: (key, of) => of === this.table && data.nodeOf(frame.id, view, key) >= 0,
       soleRow: (key, of) => (of === this.table ? data.soleRow(frame.id, view, key) : undefined),
       drill: data.drill(frame, root, view, path?.crumbs ?? []),

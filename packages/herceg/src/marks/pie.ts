@@ -530,12 +530,14 @@ export class PieMark implements LayoutMark {
       count: slices.length,
       item: itemOf,
       indexOf: (key) => slices.findIndex((slice) => slice.key === key),
-      rowsOf: (key, table) => {
+      rowsOf: (key, table, hold) => {
         const slice = table === this.table ? slices.find((s) => s.key === key) : undefined;
         if (!slice) return undefined;
         const rows: number[] = [];
         this.#eachRow(frame.rows, (row, at) => {
-          if (at === slice.code) rows.push(row);
+          if (at !== slice.code) return;
+          hold?.(1);
+          rows.push(row);
         });
         return rows;
       },

@@ -45,12 +45,12 @@ the generated [capability matrix](../capabilities.md).
   large networks, and 3D charts also draw with WebGL. Every mark has a React, Vue, and Svelte
   component, and every mark but `custom` (JavaScript only) a Python
   builder.
-- **Items of an SVG export** (`report: "items"`) list lines, areas, bars,
-  points, histograms, 2D histograms, hexbins, box plots, heatmaps, pies,
-  funnels, treemaps, sunbursts, Sankey diagrams, and networks; other marks,
-  bars crowded into columns, pixel-sampled points, and GPU point clouds
-  are named in `unlisted` with a reason while the other marks stay listed.
-  Annotations list none and have no `unlisted` entry. [Export](export.md#what-an-svg-export-drew)
+- **Items of an SVG export** (`report: "items"`) list every mark but
+  contours, radars, gauges, dendrograms, and 3D marks. Those, bars and
+  candles crowded into columns, pixel-sampled points, GPU point clouds, and
+  marks past the list's budget are named in `unlisted` with a reason while
+  the other marks stay listed. Annotations, and custom marks without a
+  table, list none and have no `unlisted` entry. [Export](export.md#what-an-svg-export-drew)
 - **Facets.** Custom marks without series repeat in every panel instead
   of splitting; dendrograms repeat
   (`facet: "repeat"`); 3D facets are refused (use subplots).

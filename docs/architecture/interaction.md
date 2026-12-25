@@ -924,7 +924,7 @@ are never selected by lassos, clicks, or keys.
 | --- | --- |
 | Range brush | Per table, the disjunction over marks in its panels of each mark's condition: its places along the brushed axes in range (category ranges as label lists), joined with a series field's shown series, a row view's filter, and the facet panels covered. Stacks brushed along values select their drawn tops as rows. |
 | Lasso | Each row's anchor tested against the outline in pixels, after its bounding box (bars through `BarMark.placement`). |
-| Click | The picker's topmost item under the pointer among marks of bound tables ([Picking](#picking)): its row, or a summarized point's rows through `Mark.summarized`. |
+| Click | The picker's topmost item under the pointer among marks of bound tables ([Picking](#picking)): its row, or a summarized point's rows through `Mark.summaries` or `Mark.summarized`. |
 | Layout items | The mark's own `rowsOf` (a slice's counted rows, a subtree's rows, a link's rows) and `lassoed`. An item standing for no bound row changes nothing. Whether a click would select rows, which the pointer's cursor shows as it moves, `holdsRows` says without reading them. |
 
 Results are computed for every table before any channel changes.

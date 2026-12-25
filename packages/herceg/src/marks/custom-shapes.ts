@@ -135,28 +135,28 @@ function flatten(d: string, qx: number, qy: number, reach: number): Flat {
   return { points, starts, closed };
 }
 
-/** The box of path data's points and curves' control points, which hold every curve. */
-function pathBox(d: string, pad: number, box: [number, number, number, number]): void {
-  const add = (px: number, py: number) => {
-    box[0] = Math.min(box[0], px - pad);
-    box[1] = Math.min(box[1], py - pad);
-    box[2] = Math.max(box[2], px + pad);
-    box[3] = Math.max(box[3], py + pad);
+/**
+ * Path data's subpaths, each by the points (x, y in turn) it goes through
+ * and its curves' control points, whose hull holds it.
+ */
+function outlinesOf(d: string): number[][] {
+  const out: number[][] = [];
+  const add = (...at: number[]) => {
+    out.at(-1)!.push(...at);
   };
   tracePath(
     d,
     {
-      moveTo: add,
-      lineTo: add,
-      bezierCurveTo(ax, ay, bx, by, px, py) {
-        add(ax, ay);
-        add(bx, by);
-        add(px, py);
+      moveTo(x, y) {
+        out.push([x, y]);
       },
+      lineTo: add,
+      bezierCurveTo: add,
       closePath() {},
     },
     TOLERANCE,
   );
+  return out;
 }
 
 /** Whether (x, y) is inside `flat`'s fill: its subpaths each closed, by the nonzero rule. */
@@ -320,6 +320,15 @@ export class ShapeIndex {
     return this.#groups[group]!.end;
   }
 
+  /** What shape `index` of the geometry goes through: its subpaths' points, or its text's box's corners. */
+  outlines(index: number): number[][] {
+    const shape = this.#shapes[index]!;
+    if (!("text" in shape)) return outlinesOf(shape.d);
+    const { x, y, width, height } = textBox(shape, this.#font, this.#size, this.#measure);
+    const [right, bottom] = [x + width, y + height];
+    return [[x, y, right, y, right, bottom, x, bottom]];
+  }
+
   /** Group `group`'s drawn box: what its shapes paint, strokes included; undefined for nothing. */
   box(group: number): Rect | undefined {
     const boxes = this.#boxesOf();
@@ -423,13 +432,13 @@ export class ShapeIndex {
       const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
       for (let i = start; i < end; i++) {
         const shape = this.#shapes[i]!;
-        if ("text" in shape) {
-          const { x, y, width, height } = textBox(shape, this.#font, this.#size, this.#measure);
-          [box[0], box[1]] = [Math.min(box[0], x), Math.min(box[1], y)];
-          [box[2], box[3]] = [Math.max(box[2], x + width), Math.max(box[3], y + height)];
-          continue;
-        }
-        pathBox(shape.d, shape.stroke !== undefined ? shape.strokeWidth / 2 : 0, box);
+        const pad = "text" in shape || shape.stroke === undefined ? 0 : shape.strokeWidth / 2;
+        for (const points of this.outlines(i))
+          for (let k = 0; k < points.length; k += 2) {
+            const [x, y] = [points[k]!, points[k + 1]!];
+            [box[0], box[1]] = [Math.min(box[0], x - pad), Math.min(box[1], y - pad)];
+            [box[2], box[3]] = [Math.max(box[2], x + pad), Math.max(box[3], y + pad)];
+          }
       }
       const [x0, y0, x1, y1] = box;
       if (x0 > x1) return;

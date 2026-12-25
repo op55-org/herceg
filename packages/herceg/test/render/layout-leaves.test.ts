@@ -32,7 +32,7 @@ const build = (config: ChartConfig, width = 640, height = 360) => {
   const model = new ChartModel(config);
   model.setSize(width, height, 1);
   const scene = model.scene(estimateText);
-  return { model, geometry: scene.panels[0]!.marks };
+  return { model, scene, geometry: scene.panels[0]!.marks };
 };
 
 describe("every admitted layout leaf", () => {
@@ -51,16 +51,17 @@ describe("every admitted layout leaf", () => {
     expect(paths.flatMap(([, d]) => d!.match(/Z/g) ?? [])).toHaveLength(count);
   });
 
-  it("draws 6,000 leaves and refuses to list them with the item-budget message", () => {
+  it("draws 6,000 leaves and leaves them out of the list, past its budget", () => {
     const config = options(6000);
-    const { model, geometry } = build(config);
+    const { model, scene, geometry } = build(config);
     expect(
       geometry.filter((g): g is RectGeometry => g.kind === "rect").reduce((n, g) => n + g.count, 0),
     ).toBe(6000);
-    expect(drawnItems("test", model, { items: 6000, rows: 6000 }).items).toHaveLength(6000);
-    expect(() => renderToSVG(config, { report: "items" })).toThrow(
-      'renderToSVG report: "items" lists at most 5000 items, and this chart draws more; draw fewer, or export without report: "items"',
-    );
+    expect(drawnItems(model, scene, { items: 6000, rows: 6000 }).items).toHaveLength(6000);
+    expect(renderToSVG(config, { report: "items" })).toMatchObject({
+      items: [],
+      unlisted: [{ panel: "", mark: 0, type: "treemap", reason: "budget-exceeded" }],
+    });
   });
 
   it("spends its item budget on drawn groups, rather than input rows", () => {
@@ -76,8 +77,8 @@ describe("every admitted layout leaf", () => {
       padding: 0,
       marks: [treemap(data, { path: ["name"], value: "amount", tile, gap: 8 })],
     };
-    const { model, geometry } = build(config, 100, 60);
-    const { items } = drawnItems("test", model);
+    const { model, scene, geometry } = build(config, 100, 60);
+    const { items } = drawnItems(model, scene);
     const tiny = items.find(({ rows }) => rows[0] === 0)!;
     const { x, y, width, height } = tiny.box;
     expect((width * height) / (100 * 60)).toBeCloseTo(1 / 10001, 12);
@@ -99,8 +100,8 @@ describe("every admitted layout leaf", () => {
       amount: [1, 2, 10000],
     });
     const marks = [treemap(data, { path: ["parent", "name"], value: "amount", levels: 2 })];
-    const { model } = build({ marks, legend: false, padding: 0 }, 60, 100);
-    const { items } = drawnItems("test", model);
+    const { model, scene } = build({ marks, legend: false, padding: 0 }, 60, 100);
+    const { items } = drawnItems(model, scene);
     expect(items).toHaveLength(5);
     for (const item of items.filter(({ key }) => JSON.parse(key!).length === 3)) {
       const { x, y, width, height } = item.box;
@@ -125,8 +126,8 @@ describe("every admitted layout leaf", () => {
         labels: false,
       }),
     ];
-    const { model, geometry } = build({ marks, padding: 0, legend: false }, 100, 100);
-    const { items } = drawnItems("test", model);
+    const { model, scene, geometry } = build({ marks, padding: 0, legend: false }, 100, 100);
+    const { items } = drawnItems(model, scene);
     expect(items).toHaveLength(3);
     const arcs = geometry.filter((g): g is ArcGeometry => g.kind === "arc");
     expect(arcs.reduce((n, g) => n + g.count, 0)).toBe(3);

@@ -1,6 +1,7 @@
 // The shapes marks draw, measured: boxes, what a clip keeps of them, and
 // how far a point is from a segment, a stroke, or a disc as drawn. Marks'
-// lookups (`pick`) and picking (marks/lookups.ts, model/pick.ts) read them.
+// lookups (`pick`), picking (marks/lookups.ts, model/pick.ts), and exports'
+// items (render/item-boxes.ts) read them.
 
 import type { Rect } from "../scene/scene.ts";
 import type { Clip } from "../spec/spec.ts";
@@ -85,6 +86,17 @@ export function clipSegment(
 }
 
 /**
+ * The stroke of the segment from (x0, y0) to (x1, y1), `half` wide either
+ * side, with butt ends: its corners' x and y in turn; NaN for one of no
+ * length.
+ */
+export function strokeOf(x0: number, y0: number, x1: number, y1: number, half: number): number[] {
+  const length = Math.hypot(x1 - x0, y1 - y0);
+  const [nx, ny] = [((y0 - y1) / length) * half, ((x1 - x0) / length) * half];
+  return [x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny];
+}
+
+/**
  * How far a point is from what `box` keeps of the stroke of the segment
  * from (x0, y0) to (x1, y1), `half` wide either side with round ends (as
  * strokes are drawn, round-joined); Infinity where it keeps none.
@@ -108,20 +120,14 @@ export function distanceToStroke(
     Math.max(y0, y1) + half <= box.y + box.height
   )
     return Math.max(0, distanceToSegment(x, y, x0, y0, x1, y1) - half);
-  const length = Math.hypot(x1 - x0, y1 - y0);
-  let distance = Math.min(
+  const distance = Math.min(
     distanceToDisc(x0, y0, half, box, x, y),
     distanceToDisc(x1, y1, half, box, x, y),
   );
-  if (length === 0) return distance;
-  // Across the segment, `half` long: its stroke between the ends.
-  const [nx, ny] = [((y0 - y1) / length) * half, ((x1 - x0) / length) * half];
-  const body = clipPolygon(
-    [x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny],
-    box,
-  );
-  distance = Math.min(distance, distanceToPolygon(body, x, y));
-  return distance;
+  if (x0 === x1 && y0 === y1) return distance;
+  // Its stroke between the ends.
+  const body = clipPolygon(strokeOf(x0, y0, x1, y1, half), box);
+  return Math.min(distance, distanceToPolygon(body, x, y));
 }
 
 /**

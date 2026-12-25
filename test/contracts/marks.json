@@ -1285,6 +1285,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -1397,8 +1398,7 @@
         }
       },
       "na": {
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
-        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
       }
     },
     "violin": {
@@ -1437,6 +1437,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -1549,8 +1550,7 @@
         }
       },
       "na": {
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
-        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
       }
     },
     "rug": {
@@ -1594,6 +1594,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -1684,8 +1685,7 @@
         }
       },
       "na": {
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
-        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
       }
     },
     "errorbar": {
@@ -1731,6 +1731,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -1789,8 +1790,7 @@
         }
       },
       "na": {
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
-        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
       }
     },
     "candlestick": {
@@ -1832,6 +1832,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -1881,8 +1882,7 @@
       "na": {
         "legend.categorical": "Candlesticks color by rise and fall, not by a category.",
         "legend.colorbar": "Candlesticks color by rise and fall (rise, fall), of no field.",
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
-        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
       }
     },
     "waterfall": {
@@ -3394,6 +3394,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -3452,8 +3453,7 @@
         }
       },
       "na": {
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
-        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
       }
     },
     "custom": {
@@ -3501,6 +3501,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -3559,8 +3560,7 @@
         "integration.widget": "It is a TypeScript function: a spec sent from Python cannot hold it.",
         "integration.streamlit": "It is a TypeScript function: a spec sent from Python cannot hold it.",
         "integration.web": "It is a TypeScript function: a spec sent from Python cannot hold it.",
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
-        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
       }
     },
     "pie": {

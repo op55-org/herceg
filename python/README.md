@@ -115,11 +115,11 @@ drops a map's size key.
   `"right"` and `"left"`. `to_svg(tooltip="title")` gives the items of every mark but
   3D and custom marks (statistical marks, hexbins, contours, trees,
   Sankey diagrams, networks, gauges, and radars too) native tooltips, up
-  to 5,000 targets; `to_svg(report="items")` lists the
-  bars, points, map regions, observations, sectors, nodes, cells, bins, and boxes it
-  drew, each with the key, series, rows, and box a click on it carries.
+  to 5,000 targets; `to_svg(report="items")` lists each item it drew that
+  a click can name (bars, points, segments, violins, candles, cells, nodes,
+  ...), with the key, series, rows, and box the click carries.
   Its `.unlisted` tuple of `hg.UnlistedMark` names marks it cannot list in
-  each panel, with a reason (such as `"crowded-bars"`); empty means complete.
+  each panel, with a reason (such as `"crowded"`); empty means complete.
 - **Errors** are `hg.ChartError`, raised as early as Python can check,
   naming the option and what was meant.
 - **Specs** are the portable chart format the TypeScript library loads;

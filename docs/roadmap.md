@@ -116,6 +116,8 @@ The long-term target covers the major chart families. Not yet available:
 ## Export and pages
 
 - Raster images (PNG, JPEG, WebP) from Node without a browser.
+- Contours, radars, gauges, dendrograms, and 3D marks in an SVG export's
+  [items](guide/export.md#what-an-svg-export-drew).
 - Fonts shipped with the package, for Unicode PDF text without supplying
   font files; CFF fonts, bidirectional ordering, and shaping in PDF.
 - Server-rendered charts that lay out before their scripts run in pages
