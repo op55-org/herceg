@@ -191,6 +191,9 @@ describe("grid queries", () => {
     expect(Object.is(path[1], 0)).toBe(true);
     expect(decodeGroupPath(path)).toEqual([Number.POSITIVE_INFINITY, 0, null, "a", -Infinity, 3]);
     expect(() => decodeGroupPath([{ number: "nan" } as never])).toThrow(/Not a group path value/);
+    // A function's tag would not cross JSON.
+    const callable = Object.assign(() => {}, { number: "+infinity" });
+    expect(() => decodeGroupPath([callable as never])).toThrow(/Not a group path value/);
   });
 
   it("turn groups and selections into conditions a server can filter by", () => {

@@ -44,7 +44,8 @@ export function encodeKey(key: Key): GroupValue {
 export function decodeKey(value: unknown): Key | undefined {
   if (value === null || typeof value === "string") return value;
   if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
-  const { number } = (value ?? {}) as { number?: unknown };
+  if (typeof value !== "object") return undefined;
+  const { number } = value as { number?: unknown };
   return number === "+infinity"
     ? Number.POSITIVE_INFINITY
     : number === "-infinity"

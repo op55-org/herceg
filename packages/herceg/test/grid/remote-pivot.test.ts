@@ -168,6 +168,9 @@ describe("the reference source's pivots", () => {
       expect(() => validateGridQuery(sorted(bare), schema)).toThrow(
         'an infinity as { number: "+infinity" }',
       );
+    // A function's tag would not cross it at all.
+    const callable = Object.assign(() => {}, { number: "+infinity" });
+    expect(() => validateGridQuery(sorted(callable), schema)).toThrow("pivot.sort[0].across");
     const spelled = validateGridQuery(sorted({ number: "-infinity" }), schema);
     expect(JSON.parse(JSON.stringify(spelled))).toEqual(spelled);
   });
