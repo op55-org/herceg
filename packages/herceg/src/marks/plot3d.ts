@@ -150,8 +150,12 @@ export interface Layer3D extends LayoutMark {
   axisData(k: number, log: boolean): AxisData;
   /** Continuous color scales for the legend. */
   scales(theme: Theme, locale: string | undefined, paint: PaintReader): [ColorRamp[], GlyphKey[]];
-  /** A surface: what orders the chart's faces when it is the only one (see FaceFrame3D.rank). */
-  ranker?(frame: Frame3D): Ranker;
+  /**
+   * A surface: what orders the chart's faces when it is the only one (see
+   * FaceFrame3D.rank); undefined when it is too large for the CPU to draw
+   * and no GPU painter had it placed.
+   */
+  ranker?(frame: Frame3D): Ranker | undefined;
   /**
    * The layer's items for the frame's view, from caches kept per chart and
    * per planned axes (stable while the data is), so turning the camera

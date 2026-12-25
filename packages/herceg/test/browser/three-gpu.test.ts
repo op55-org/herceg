@@ -8,7 +8,7 @@ import { surface } from "../../src/marks/surface.ts";
 import { cloudPainter } from "../../src/render/webgl.ts";
 import type { FaceGeometry, Rect } from "../../src/scene/scene.ts";
 import { FaceIndex } from "../../src/three/faces.ts";
-import { modelOf } from "./helpers.ts";
+import { collectUntilGone, modelOf, whatHolds } from "./helpers.ts";
 import { hasWebGL2 } from "./webgl.ts";
 
 // The page's WebGL contexts, so a test can lose one.
@@ -382,6 +382,51 @@ describe.skipIf(!hasWebGL2())("3D charts on the GPU", () => {
       await frame();
     }
     expect(uploads).not.toHaveBeenCalled();
+    chart.destroy();
+  });
+
+  it("keep no height per grid point once the GPU has the cells", async () => {
+    const data = field(110, hills);
+    // The storage of the arrays made with a number for every grid point: a
+    // view of one kept anywhere would keep it.
+    const made: WeakRef<object>[] = [];
+    vi.stubGlobal(
+      "Float64Array",
+      new Proxy(Float64Array, {
+        construct(target, args: [number]) {
+          const array = new target(...args);
+          if (array.length === data.length) made.push(new WeakRef(array.buffer));
+          return array;
+        },
+      }),
+    );
+    // Mounted, turned, and read in a function of its own, whose variables go with it.
+    const chart = await (async () => {
+      const mounted = createChart(host, {
+        marks: [surface(data, { x: "x", y: "y", z: "z" })],
+      });
+      await mounted.loading;
+      await frame();
+      const arrays = made.length;
+      expect(arrays).toBeGreaterThan(0);
+      mounted.setCamera({ azimuth: 20 });
+      await frame();
+      const model = modelOf(mounted);
+      expect(model.inspect(320, 260)).toBeDefined();
+      expect(model.inspectItem(model.stepItem(undefined, 1)!)).toBeDefined();
+      expect(model.layoutSummary()).toMatch(/110 by 110 grid points/);
+      // Turning it and reading it made none.
+      expect(made.length).toBe(arrays);
+      return mounted;
+    })().finally(() => vi.unstubAllGlobals());
+    await collectUntilGone(made);
+    // Asked before the check reads the buffers, which would hold them while asking.
+    const holders = await whatHolds(made);
+    expect(
+      made.filter((buffer) => buffer.deref()),
+      holders,
+    ).toEqual([]);
+    expect(chart.root.isConnected).toBe(true);
     chart.destroy();
   });
 

@@ -735,8 +735,11 @@ retained heap after mounting, the median of mounts repeated in one page,
 then a first mount in a fresh page counted in full. Plotly's million-cell
 surface keeps ~1.4 MB of heap on later mounts but 343 MB on the first,
 with ~392 MB of renderer growth and ~353 MB of GPU memory (~304 MB WebGL).
-Herceg's keeps ~8.5 MB on later mounts and ~9.8 MB on the first, with
-~34 MB of renderer growth and ~73 MB of GPU memory (~63 MB WebGL).
+After the first chart was destroyed, about 340 MB remained in the page's
+typed-array pool. Mounting the same chart again added no measurable backing
+storage. In the recorded run (`8d0b63e9`), Herceg's keeps ~8.5 MB on later
+mounts and ~9.8 MB on the first, with ~34 MB of renderer growth and ~73 MB
+of GPU memory (~63 MB WebGL).
 Herceg's benchmark adapter gives surfaces a matrix table (`fromMatrix`), x
 and y once each and z as the grid's heights, as Plotly takes them, so a
 surface keeps no row per grid point. ECharts (through ECharts-GL) is not
@@ -2389,8 +2392,11 @@ fault](#interaction).
 - The median of repeated mounts can hide a first mount's cost. Plotly's
   million-cell surface keeps ~1.4 MB of heap on later mounts in a page
   but 343 MB on the first, with ~392 MB of renderer growth and ~353 MB
-  of GPU memory. Herceg keeps ~8.5 MB on later mounts and ~9.8 MB on the
-  first, with ~34 MB of renderer growth and ~73 MB of GPU memory.
+  of GPU memory. After the first chart was destroyed, about 340 MB remained
+  in the page's typed-array pool. Mounting the same chart again added no
+  measurable backing storage. In the recorded run (`8d0b63e9`), Herceg
+  keeps ~8.5 MB on later mounts and ~9.8 MB on the first, with ~34 MB of
+  renderer growth and ~73 MB of GPU memory.
 - At 1M points, the retained heap for libraries that need one object per
   point is ~3 times the source data size for Chart.js (`{x, y}`), ~15
   times for ECharts (pairs) and ~37 times for TanStack Charts (rows).

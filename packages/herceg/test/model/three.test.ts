@@ -276,6 +276,16 @@ describe("surfaces", () => {
     expect(sizes.sort()).toEqual([3, 4]);
   });
 
+  it("gives a row without an x no grid point, so its cell keeps its hole", () => {
+    // Counted up to from its y alone, the row without an x would be at (1, 0).
+    const data = table({ x: [0, Number.NaN, 0, 1], y: [0, 1, 1, 1], z: [1, 1, 1, 1] });
+    const { model, scene } = build({ marks: [surface(data, { x: "x", y: "y", z: "z" })] });
+    const mark = faces(scene);
+    expect(mark.count).toBe(1);
+    expect(mark.starts[1]).toBe(3);
+    expect(model.layoutSummary()).toMatch(/2 by 2 grid points, 3 with values/);
+  });
+
   it("takes the last row with a value at each grid point", () => {
     const data = table({ x: [0, 1, 0, 1, 0], y: [0, 0, 1, 1, 0], z: [1, 2, 3, 4, 9] });
     const { model } = build({ marks: [surface(data, { x: "x", y: "y", z: "z" })] });

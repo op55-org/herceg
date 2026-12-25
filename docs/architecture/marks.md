@@ -1085,12 +1085,20 @@ Canvas, PDF, and export need no 3D code), or as batches for a GPU painter.
 - **Surfaces.** The grid is built once per table version and refused
   before allocation past 1,048,576 points; the CPU draws at most 250,000.
   A matrix's ascending coordinates are used as they are, with no index from
-  grid points to rows. Each chart keeps each grid point's exact height (8
-  bytes), since points on the surface and cells cut at the walls are
-  decided by it. On repeated mounts a 1001 × 1001 surface retains about
-  8.5 MB of heap beside its 8 MB of values. Cells past the box are cut
-  triangle by triangle (Sutherland–Hodgman). Shading is flat per cell in
-  16 steps.
+  grid points to rows. A grid point's height in the box comes from the
+  table. A chart drawn on the CPU keeps every one (8 bytes each) from frame
+  to frame; one drawn on the GPU lets them go once its cells are uploaded,
+  finds a few again for the pointer and the keyboard, and all of them again
+  for a new WebGL context. A CPU frame of such a chart (an export, of at
+  most 250,000 grid points) also finds them all again, and they stay, 2 MB
+  at most, until the next upload or until the table or an axis changes.
+  On repeated mounts a 1001 × 1001 surface over a complete matrix with
+  ascending coordinates retains about 0.5 MB of heap beside its 8 MB of
+  values. Rows in another order keep an index from grid points to rows
+  (4 bytes a grid point), a grid with missing or left-out points a list of
+  those it reads, and cells cut at the walls the places their outside
+  corners are read at. Cells past the box are cut triangle by triangle
+  (Sutherland–Hodgman). Shading is flat per cell in 16 steps.
 - **Picking** (`FaceIndex`): a uniform grid of 6–24 px cells; items are keyed
   by row identity, so keys survive a stream's drops.
 - **Subplots** use CPU faces only. Each `Plot3D` caches its latest CPU

@@ -149,6 +149,13 @@ uploads nothing. For a 1001 × 1001 surface (a million cells), a turn takes
 about [0.4 ms to the frame and 1.9 ms through WebGL drawing](../comparison.md#3d-charts)
 in Chrome. Edges are not antialiased.
 
+When the browser drops the chart's WebGL context, the CPU draws until a new
+one is ready. A surface of more than 250,000 grid points is left out
+meanwhile, and the points and lines beside it are drawn by depth. Lines are
+still cut at the surface's columns and rows, so where two cross, the nearer
+shows but for a cell or so around the crossing. Points that overlap show
+the nearest.
+
 **CPU** (SVG, Canvas, PDF, PNG, and every export) draws back to front:
 
 - points alone by depth;

@@ -148,18 +148,30 @@ interface Grid {
   held: number;
 }
 
+/** What places a surface's grid points in one chart's box (see `heightAt`). */
+interface Placing {
+  grid: Grid;
+  /** Normalized position of each column and row. */
+  u: Float64Array;
+  v: Float64Array;
+  /** The table's heights by row, and the z axis' place for one. */
+  z: ArrayLike<number>;
+  place: (height: number) => number;
+}
+
 /**
  * Where a surface's grid points lie in one chart's box, and which the
  * keyboard reads: found once per chart for its axes and the table version.
  */
-interface Reading {
+interface Reading extends Placing {
   /** The table version and the axes' key it was found for. */
   key: string;
-  version: number;
-  /** Normalized position of each column and row, and height of each grid point (NaN without a value). */
-  u: Float64Array;
-  v: Float64Array;
-  w: Float64Array;
+  /**
+   * Every grid point's normalized height, for what goes over the whole grid:
+   * read it through `heightsOf`. Let go once a GPU painter has taken the
+   * cells, since the pointer and the keyboard ask for a few (`heightAt`).
+   */
+  heights: Float64Array | undefined;
   /**
    * Grid points read, in grid order: those in the box, and grid points
    * outside it at corners of cut cells drawn; undefined when that is every
@@ -258,7 +270,7 @@ export class SurfaceMark implements Layer3D {
     for (let r = 0; r < table.length; r++) {
       const i = x.index(r);
       const j = y.index(r);
-      own &&= j * nx + i === r;
+      own &&= i >= 0 && j >= 0 && j * nx + i === r;
       if (i < 0 || j < 0 || !Number.isFinite(z[r]!)) continue;
       row[j * nx + i] = r;
     }
@@ -413,9 +425,9 @@ export class SurfaceMark implements Layer3D {
       );
     const u = place(ax, grid.xs, grid.xNames);
     const v = place(ay, grid.ys, grid.yNames);
-    const w = new Float64Array(nx * ny).fill(Number.NaN);
     const z = this.table.numbers(this.spec.z as never);
-    // Grid points the axes give no place (nonpositive values on log axes) are missing: NaN heights.
+    const placing: Placing = { grid, u, v, z, place: az.place };
+    const w = everyHeight(placing);
     // Usually every grid point with a value is in the box: they are read as they are held.
     let readable = present;
     let own = false;
@@ -424,10 +436,7 @@ export class SurfaceMark implements Layer3D {
       const p = pointAt(present, k);
       const i = p % nx;
       const j = (p - i) / nx;
-      const height = az.place(z[rowAt(grid, p)]!);
-      const placed = Number.isFinite(u[i]!) && Number.isFinite(v[j]!) && Number.isFinite(height);
-      if (placed) w[p] = height;
-      if (placed && inBox(u[i]!, v[j]!, height)) {
+      if (inBox(u[i]!, v[j]!, w[p]!)) {
         if (own) readable![inside] = p;
         inside++;
       } else if (!own) {
@@ -440,12 +449,13 @@ export class SurfaceMark implements Layer3D {
     // Corners outside the box of the cells cut at its walls: each triangle
     // of a cell (as drawn whole) cut at the walls, its corners outside read
     // at the kept corner nearest them, from the first cell that keeps any.
+    // With every grid point in the box, there are none.
     const anchors = new Map<number, readonly [number, number, number]>();
     const tones = this.#tones();
     const corners = new Int32Array(4);
     const clipped: number[] = [];
     const drawable = this.spec.colorDomain !== undefined || this.#toneDomain() !== undefined;
-    for (let j = 0; drawable && j + 1 < ny; j++)
+    for (let j = 0; own && drawable && j + 1 < ny; j++)
       for (let i = 0; i + 1 < nx; i++) {
         const a = j * nx + i;
         let m = 0;
@@ -519,11 +529,9 @@ export class SurfaceMark implements Layer3D {
       [read, count] = [kept.subarray(0, n), n];
     }
     return readings.set(frame, {
+      ...placing,
       key,
-      version: grid.version,
-      u,
-      v,
-      w,
+      heights: w,
       readable: read,
       count,
       inside,
@@ -543,9 +551,18 @@ export class SurfaceMark implements Layer3D {
     });
   }
 
-  ranker(frame: Frame3D): Ranker {
-    const { u, v, w } = this.#reading(frame);
+  ranker(frame: Frame3D): Ranker | undefined {
     const grid = this.#build();
+    if (grid.nx * grid.ny > MAX_CPU_GRID_POINTS) {
+      // Left out, it orders nothing, but lines are still cut at its columns
+      // and rows, where a GPU painter had them placed: by depth alone, the
+      // pieces of lines that cross are in order nearly everywhere.
+      const placed = readings.get(frame);
+      return placed && { key: () => 0, columns: placed.u, rows: placed.v };
+    }
+    const reading = this.#reading(frame);
+    const { u, v } = reading;
+    const w = heightsOf(reading);
     const scratch = this.#scratch(frame);
     scratch.traversal = new Traversal(u, v, frame.view);
     const traversal = scratch.traversal;
@@ -579,7 +596,11 @@ export class SurfaceMark implements Layer3D {
       shades: this.#shades(scale, shading),
       levels: shading ? LEVELS : 1,
       behind: BEHIND,
-      arrays: () => this.#mesh(reading, half, scale),
+      arrays: () => {
+        const arrays = this.#mesh(reading, half, scale);
+        reading.heights = undefined;
+        return arrays;
+      },
     };
   }
 
@@ -593,7 +614,7 @@ export class SurfaceMark implements Layer3D {
   ): number {
     const grid = this.#build();
     const { nx, ny } = grid;
-    const { w } = reading;
+    const w = heightsOf(reading);
     const tones = this.#tones();
     const corners = new Int32Array(4);
     let count = 0;
@@ -640,10 +661,11 @@ export class SurfaceMark implements Layer3D {
   #mesh(reading: Reading, half: readonly number[], scale: SequentialScale | undefined) {
     const grid = this.#build();
     // The batch was made for the reading's table version; a scene drawn later would show stale cells.
-    if (grid.version !== reading.version)
+    if (grid.version !== reading.grid.version)
       throw new Error("A surface's cells changed before they were drawn");
     const { nx, ny } = grid;
-    const { u, v, w } = reading;
+    const { u, v } = reading;
+    const w = heightsOf(reading);
     const box = new Float64Array(12);
     const normal = new Float64Array(3);
     // Writes cell's normal (in the box's units, of the corners in `box`) into `normal`.
@@ -772,32 +794,30 @@ export class SurfaceMark implements Layer3D {
     if (!this.#scale(frame.theme, frame.paint)) return undefined;
     const { view } = frame;
     const { nx } = this.#build();
-    const { u, v, w } = reading;
+    const { u, v } = reading;
     const { origin, direction } = view.ray(px, py);
     const span = rayInBox(origin, direction);
     if (!span) return undefined;
     const tones = this.#tones();
     const grid = this.#build();
+    // A cell's corners with values, and where they are in the box.
     const corners = new Int32Array(4);
-    const place = (p: number) => {
-      const i = p % nx;
-      return [u[i]!, v[(p - i) / nx]!, w[p]!];
-    };
+    const places: [number, number, number][] = [];
     let nearest = Number.POSITIVE_INFINITY;
     let cell = -1;
     walkGrid(u, v, origin, direction, span[0], span[1], (i, j) => {
       const a = j * nx + i;
       let m = 0;
-      for (const p of [a, a + 1, a + nx + 1, a + nx]) if (!Number.isNaN(w[p]!)) corners[m++] = p;
+      for (const p of [a, a + 1, a + nx + 1, a + nx]) {
+        const height = heightAt(reading, p);
+        if (Number.isNaN(height)) continue;
+        const column = p % nx;
+        places[m] = [u[column]!, v[(p - column) / nx]!, height];
+        corners[m++] = p;
+      }
       if (m < 3 || !Number.isFinite(this.#cellTone(grid, tones, corners, m))) return false;
       for (const [p, q, r] of m === 4 ? FAN : [[0, 1, 2]]) {
-        const t = crossing(
-          origin,
-          direction,
-          place(corners[p!]!),
-          place(corners[q!]!),
-          place(corners[r!]!),
-        );
+        const t = crossing(origin, direction, places[p!]!, places[q!]!, places[r!]!);
         // Only what lies in the box is drawn.
         if (t >= span[0] - 1e-9 && t <= span[1] + 1e-9 && t < nearest) {
           nearest = t;
@@ -824,7 +844,9 @@ export class SurfaceMark implements Layer3D {
         `surface: ${(grid.nx * grid.ny).toLocaleString("en-US")} grid points draw only on the GPU, in the browser with WebGL2, opaque, without a wireframe, and with marks beside it the GPU draws (opaque, points no larger than it draws); SVG, PDF, and PNG exports, and charts drawn otherwise, draw at most ${MAX_CPU_GRID_POINTS.toLocaleString("en-US")}; bin or aggregate the rows first`,
       );
     }
-    const { u, v, w } = this.#reading(frame);
+    const reading = this.#reading(frame);
+    const { u, v } = reading;
+    const w = heightsOf(reading);
     const scratch = this.#scratch(frame);
     const { nx, ny, present } = grid;
     const { vertexOf, depth } = scratch;
@@ -950,7 +972,7 @@ export class SurfaceMark implements Layer3D {
     const { axes, id, locale, view } = frame;
     const grid = this.#build();
     const reading = this.#reading(frame);
-    const { readable, count, anchors, u, v, w } = reading;
+    const { readable, count, anchors, u, v } = reading;
     const { nx } = grid;
     const z = table.numbers(spec.z as never);
     const tones = spec.color === undefined ? undefined : table.numbers(spec.color as never);
@@ -961,7 +983,7 @@ export class SurfaceMark implements Layer3D {
       const i = p % nx;
       const anchor = anchors.get(p);
       if (anchor) view.project(anchor[0], anchor[1], anchor[2], out, 0);
-      else view.project(u[i]!, v[(p - i) / nx]!, w[p]!, out, 0);
+      else view.project(u[i]!, v[(p - i) / nx]!, heightAt(reading, p), out, 0);
       return [Math.fround(out[0]!), Math.fround(out[1]!)];
     };
     const coordinate = (k: number, p: number): number | string => {
@@ -1021,7 +1043,7 @@ export class SurfaceMark implements Layer3D {
         let drawn = false;
         let nearest = Number.POSITIVE_INFINITY;
         for (const p of [a, a + 1, a + nx + 1, a + nx]) {
-          if (p >= w.length || Number.isNaN(w[p]!)) continue;
+          if (Number.isNaN(heightAt(reading, p))) continue;
           const own = !anchors.has(p);
           if ((own && find(p) < 0) || (drawn && !own)) continue;
           const [x, y] = screen(p);
@@ -1201,6 +1223,37 @@ function ascending(values: ArrayLike<number>): boolean {
   for (let k = 0; k < values.length; k++)
     if (!(Number.isFinite(values[k]!) && (k === 0 || values[k]! > values[k - 1]!))) return false;
   return true;
+}
+
+/**
+ * The normalized height of grid point `p`, in column i and row j: NaN where
+ * it has no value, or the axes give it no place (log axes have none for
+ * nonpositive values).
+ */
+function heightAt(
+  { grid, u, v, z, place }: Placing,
+  p: number,
+  i = p % grid.nx,
+  j = (p - i) / grid.nx,
+): number {
+  const row = rowAt(grid, p);
+  if (row < 0 || !Number.isFinite(u[i]!) || !Number.isFinite(v[j]!)) return Number.NaN;
+  const height = place(z[row]!);
+  return Number.isFinite(height) ? height : Number.NaN;
+}
+
+function everyHeight(placing: Placing): Float64Array {
+  const { nx, ny } = placing.grid;
+  const heights = new Float64Array(nx * ny);
+  for (let j = 0, p = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++, p++) heights[p] = heightAt(placing, p, i, j);
+  return heights;
+}
+
+/** Every grid point's height, found again if a GPU painter has taken the cells since. */
+function heightsOf(reading: Reading): Float64Array {
+  reading.heights ??= everyHeight(reading);
+  return reading.heights;
 }
 
 /** The `k`-th of grid points `points`, in grid order: every grid point's when undefined. */
