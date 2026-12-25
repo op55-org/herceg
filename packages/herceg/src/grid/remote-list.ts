@@ -160,7 +160,10 @@ export function checkLength(list: List, { total, offset, length }: RowsWindow): 
 }
 
 /** Takes what a window of `list` says of its length. The caller then counts its rows again. */
-export function takeLength(list: List, { total, estimate, offset, length }: RowsWindow): void {
+export function takeLength(
+  list: List,
+  { total, estimate, offset, length }: Pick<RowsWindow, "total" | "estimate" | "offset" | "length">,
+): void {
   if (total !== null) {
     list.total = total;
     list.counted = list.estimate = null;

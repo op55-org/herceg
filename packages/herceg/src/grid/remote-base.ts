@@ -349,19 +349,26 @@ export abstract class RemoteModel<
             return;
           }
           let take: () => boolean;
+          let snapshot: string;
           // Everything that can throw on a bad answer happens before the block changes.
           try {
             take = read(answer);
+            snapshot = answer.snapshot;
           } catch (error) {
             unread();
             this.#failed(block, error);
+            return;
+          }
+          // Getters of the answer's may have dropped the block: a new query, a disposal.
+          if (!this.#wanted(block)) {
+            unread();
             return;
           }
           revision.loading--;
           block.controller = null;
           block.state = "loaded";
           if (first) {
-            revision.snapshot = answer.snapshot;
+            revision.snapshot = snapshot;
             revision.starting = false;
           }
           if (take()) {

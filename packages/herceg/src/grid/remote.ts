@@ -1371,6 +1371,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
         const { checked, keys } = checkWindow(data, request, kind, kinds, this.schema);
         if (!leaf) this.#siblings(list, checked);
         checkLength(list, data);
+        const { total, estimate, offset, length } = data;
         // Only the fields asked for are kept, in arrays of the block's own.
         const own = ownColumns(checked, kinds);
         const fields = windowFields(kinds, own.columns, own.digits);
@@ -1380,7 +1381,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
             this.#locate();
             this.#askTotals();
           }
-          takeLength(list, data);
+          takeLength(list, { total, estimate, offset, length });
           block.data = own;
           block.keys = keys;
           block.fields = fields;
@@ -1389,7 +1390,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
           recount(list);
           // The row a refresh keeps at the top is looked for in its list's windows too.
           if (this.#kept?.id === list.id) this.#found(block);
-          return data.length > 0;
+          return length > 0;
         };
       },
     );

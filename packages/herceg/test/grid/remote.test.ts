@@ -1738,6 +1738,42 @@ describe("remote grids changed by listeners and the source's hooks", () => {
     expect(m.row(2)).toMatchObject({ key: ["web"], expanded: true });
   });
 
+  it.each([
+    ["disposes of the model", (m: RemoteGridModel) => m.dispose()],
+    ["sets a query", (m: RemoteGridModel) => m.setQuery({ filter: [">", ["field", "id"], 1] })],
+  ])("release a first answer once whose getter %s", async (_, change) => {
+    for (const name of ["columns", "snapshot", "total", "length"]) {
+      const { memory, source, released } = controlled(3);
+      let changed = false;
+      let first = "";
+      const m = model({
+        ...source,
+        rows: async (request, signal) => {
+          const answer = await memory.rows(request, signal);
+          const value = answer[name as "columns"];
+          return Object.defineProperty({ ...answer }, name, {
+            enumerable: true,
+            get() {
+              if (!changed) {
+                changed = true;
+                first = answer.snapshot;
+                change(m as never);
+              }
+              return value;
+            },
+          });
+        },
+      });
+      await settle();
+      expect(changed).toBe(true);
+      expect(m.status.loading).toBe(0);
+      expect(released.filter((one) => one === first)).toHaveLength(1);
+      m.dispose();
+      await settle();
+      expect(new Set(released).size).toBe(released.length);
+    }
+  });
+
   it("stay whole whatever a source's hooks do when they run", async () => {
     const { source, pending, answerAll } = controlled(10_000);
     const m = model(source, {
