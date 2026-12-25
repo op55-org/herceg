@@ -7,7 +7,14 @@
 
 import type { Schema } from "../data/table.ts";
 import type { RemotePivotModel } from "../grid/remote-pivot.ts";
-import { Grid, type GridEvents, type GridOptions, type GridUpdate } from "./grid.ts";
+import {
+  CELL_KEYS,
+  Grid,
+  type GridEvents,
+  type GridOptions,
+  type GridUpdate,
+  HEADER_KEYS,
+} from "./grid.ts";
 import { LoadingRows } from "./grid-remote.ts";
 
 /** @experimental */
@@ -38,8 +45,7 @@ export type RemotePivotGrid<S extends Schema = Schema> = Omit<
   ): () => void;
 };
 
-const INSTRUCTIONS =
-  "Rows load as they come into view; each stands for the records of its keys. Arrow keys, Page Up, Page Down, Home, and End move between cells. Space selects a row's records, Control A selects every record matching the query, and Escape clears the selection. Enter on a column header sorts by it; Shift and Enter adds it to the sort. On a column header, Shift with Left or Right Arrow moves the column, Alt with Left or Right Arrow resizes it, and Alt and Down Arrow opens its menu.";
+const INSTRUCTIONS = `Rows load as they come into view; each stands for the records of its keys. ${CELL_KEYS} Space selects a row's records, Control A selects every record matching the query, and Escape clears the selection. ${HEADER_KEYS}.`;
 
 /**
  * A remote pivot's grid in `container`, which should have a height; see `Grid`.

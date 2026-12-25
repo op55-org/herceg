@@ -5,6 +5,7 @@ import { act, Profiler, StrictMode, useEffect, useMemo, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
+import { frames } from "../../herceg/test/browser/frames.ts";
 import { Grid } from "../src/grid.tsx";
 
 declare global {
@@ -26,12 +27,6 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
 });
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-const frames = async () => {
-  await frame();
-  await frame();
-};
 
 function requests(rows: number) {
   return table({

@@ -10,6 +10,7 @@ import { rowView } from "../../src/data/row-view.ts";
 import { table } from "../../src/data/table.ts";
 import { createGrid } from "../../src/dom/grid.ts";
 import { createGridModel } from "../../src/grid/model.ts";
+import { frames } from "./frames.ts";
 import { collectGarbage } from "./helpers.ts";
 
 const hosts: HTMLElement[] = [];
@@ -18,12 +19,6 @@ afterEach(() => {
   for (const grid of grids.splice(0)) grid.destroy();
   for (const host of hosts.splice(0)) host.remove();
 });
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-const frames = async () => {
-  await frame();
-  await frame();
-};
 
 const HOSTS = ["web", "api", "db", "cache"];
 /** Each request's latency: about 33 for web, 13 for api, 43 for db, and 23 for cache. */

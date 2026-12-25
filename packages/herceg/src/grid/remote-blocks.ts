@@ -1,10 +1,12 @@
-// What remote grid models share of loading blocks of rows (remote.ts's
-// record and group lists, remote-pivot.ts's pivot rows): the cache's
-// limits as options, the wait for a jump's scrolling to settle, the blocks
-// a view wants, and how a source's failure reads.
+// Loading blocks of rows, apart from the models that do (remote-base.ts):
+// the cache's limits as options, the wait for a jump's scrolling to settle,
+// which blocks go past the limits, and how rows not loaded and a source's
+// failure read.
 
 import type { GridMessages } from "./messages.ts";
-import { GridSourceError } from "./source.ts";
+import { later } from "./remote-requests.ts";
+import type { BlockList, RemoteBlock, RemoteRevision } from "./remote-types.ts";
+import { GridSourceError, type GridSourceErrorCode } from "./source.ts";
 
 /** What a request dropped before it asked the source fails with; its handlers find it no longer wanted. */
 export const DROPPED = new Error("Dropped before it was asked");
@@ -13,20 +15,70 @@ export const JUMP = 2;
 /** Rows the DOM grid mounts past the view on each side. */
 export const MOUNTED = 10;
 
-/** What a row not loaded shows: its block's state, or failed where rows of an expired snapshot will not load. */
+/** A new revision of a model's query, before its first answer; the model adds its lists. */
+export function newRevision<Q extends RemoteRevision["query"]>(number: number, query: Q) {
+  return {
+    number,
+    token: Object.freeze({ revision: number }),
+    query,
+    snapshot: null,
+    starting: false,
+    loading: 0,
+    expired: null,
+    holds: 0,
+    ended: false,
+  };
+}
+
+/** Block `index` of `list`, to be asked for. */
+export function blockOf<L extends BlockList>(list: L, index: number) {
+  return {
+    list,
+    index,
+    state: "loading" as const,
+    controller: null,
+    version: 0,
+    used: 0,
+    bytes: 0,
+    refusal: null,
+    away: false,
+  };
+}
+
+/** Drops a block being asked for. */
+export function abort(block: RemoteBlock): void {
+  if (block.state !== "loading") return;
+  const { list, index, controller } = block;
+  const { revision } = list;
+  block.state = "aborted";
+  block.controller = null;
+  if (list.blocks.get(index) === block) list.blocks.delete(index);
+  revision.loading--;
+  // The request that was to start the snapshot: the next one starts it.
+  if (revision.snapshot === null) revision.starting = false;
+  // The source's abort listeners may do anything (a new query, another abort).
+  if (controller) later(() => controller.abort());
+}
+
+/** What a row not loaded shows. */
+export type PlaceholderState = "loading" | "failed" | "refused";
+
+/** What a row of `list` not loaded shows: its block's state, or failed where rows of an expired snapshot will not load. */
 export function placeholderState(
-  block: { readonly state: string } | undefined,
-  expired: boolean,
-): "loading" | "failed" | "refused" {
-  if (!block) return expired ? "failed" : "loading";
+  block: RemoteBlock | undefined,
+  { revision }: BlockList,
+): PlaceholderState {
+  if (!block) return revision.expired ? "failed" : "loading";
   return block.state === "failed" || block.state === "refused" ? block.state : "loading";
 }
 
+/** The version of a placeholder row in `state`: below any loaded block's, and each state's own. */
+export function placeholderVersion(state: PlaceholderState): number {
+  return state === "loading" ? 0 : state === "failed" ? -1 : -2;
+}
+
 /** The first cell's text of a row loading, of one that failed, and of one the source refused on its own. */
-export function placeholderText(
-  state: "loading" | "failed" | "refused",
-  words: GridMessages,
-): string {
+export function placeholderText(state: PlaceholderState, words: GridMessages): string {
   return state === "loading"
     ? (words.loading ?? "Loading…")
     : state === "failed"
@@ -35,7 +87,7 @@ export function placeholderText(
 }
 
 /**
- * Refused blocks (`Refusable`) whose rows the grid renders again after
+ * Refused blocks whose rows the grid renders again after
  * they left (`rendered(index)` says which it renders) are dropped, so the
  * plan asks for them again; the others not rendered are marked away, and
  * no longer the grid's refusal (`status.refused`). A refusal is not asked
@@ -43,8 +95,8 @@ export function placeholderText(
  * lies from what it has read, and serves it once the rows before it are
  * read. Whether any was dropped or went away.
  */
-export function refusedReturning<B extends { state: string; refusal: unknown; away: boolean }>(
-  blocks: Map<number, B>,
+export function refusedReturning(
+  blocks: Map<number, RemoteBlock>,
   rendered: (index: number) => boolean,
 ): boolean {
   let changed = false;
@@ -174,20 +226,21 @@ export class Settling {
 
 /**
  * Which of the blocks kept outside the view go, farthest from it first
- * (then those used longest ago), so that no more than `blocks` are kept
- * and their bytes are within `bytes`.
+ * (then those used longest ago), so that those kept are within the
+ * cache's limits.
  */
-export function evicted<B extends { readonly used: number; readonly bytes: number }>(
-  kept: { block: B; distance: number }[],
-  { blocks, bytes }: { blocks: number; bytes: number },
-): B[] {
+export function evicted(
+  kept: { block: RemoteBlock; distance: number }[],
+  { cachedBlocks, cacheBytes }: Required<BlockOptions>,
+): RemoteBlock[] {
   let held = kept.length;
   let total = kept.reduce((sum, { block }) => sum + block.bytes, 0);
-  if (held <= blocks && total <= bytes) return [];
+  const fits = () => held <= cachedBlocks && total <= cacheBytes;
+  if (fits()) return [];
   kept.sort((a, b) => b.distance - a.distance || a.block.used - b.block.used);
-  const going: B[] = [];
+  const going: RemoteBlock[] = [];
   for (const { block } of kept) {
-    if (held <= blocks && total <= bytes) break;
+    if (fits()) break;
     going.push(block);
     held--;
     total -= block.bytes;
@@ -195,12 +248,24 @@ export function evicted<B extends { readonly used: number; readonly bytes: numbe
   return going;
 }
 
-/** A failure as a `GridSourceError`: the source's own, or "unavailable". */
-export function sourceError(error: unknown): GridSourceError {
-  return error instanceof GridSourceError
-    ? error
-    : new GridSourceError(
-        "unavailable",
-        error instanceof Error ? error.message : `The source failed: ${String(error)}`,
-      );
+/**
+ * A failure as a `GridSourceError` (the source's own, or "unavailable"),
+ * and its code. Reading it runs the source's code (getters), which may
+ * throw, or change the model: callers read it before they change anything.
+ */
+export function failureOf(error: unknown): {
+  readonly failure: GridSourceError;
+  readonly code: GridSourceErrorCode;
+} {
+  let words = "The source failed";
+  try {
+    const said =
+      error instanceof Error ? String(error.message ?? "") : `${words}: ${String(error)}`;
+    if (error instanceof GridSourceError) return { failure: error, code: error.code };
+    words = said;
+  } catch {
+    // It cannot be read: a plain failure stands in for it.
+  }
+  const code = "unavailable";
+  return { failure: new GridSourceError(code, words), code };
 }

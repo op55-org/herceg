@@ -8,7 +8,7 @@
 
 import type { GroupKey } from "../data/groups.ts";
 import type { SortKey } from "../data/order.ts";
-import type { Schema, Table } from "../data/table.ts";
+import type { PositionField, Schema, Table } from "../data/table.ts";
 import { compiledFields } from "../fields/compiled.ts";
 import type { CompiledFields } from "../fields/display.ts";
 import type { RowLink } from "../fields/links.ts";
@@ -17,8 +17,11 @@ import { timeFormatter } from "../format/format.ts";
 import type { TimeZone } from "../format/zone.ts";
 import type { PivotColumnDescription } from "./column-order.ts";
 import {
+  type CellValue,
   type ColumnContent,
+  EMPTY_CELL,
   type FormatSettings,
+  fullTitle,
   type GridColumn,
   type GridColumnLayout,
   MIN_COLUMN_WIDTH,
@@ -239,7 +242,7 @@ export interface TotalsSource {
    */
   writer(column: PlacedColumn): ResultWriter | null;
   /** Column `column`'s total, where it shows one: its value and kind (and a remote source's digits), or why it has none. */
-  read(column: PlacedColumn): Pick<GridCellRead, "state" | "value" | "kind" | "digits">;
+  read(column: PlacedColumn): CellValue;
   look(column: PlacedColumn): CellLook | undefined;
 }
 
@@ -280,7 +283,7 @@ export function totalsRow(
     const { layout, texts, label } = writers();
     const column = layout[columnIndex] as PlacedColumn;
     const write = texts[columnIndex];
-    const read = write ? of.read(column) : NO_TOTAL;
+    const read = write ? of.read(column) : EMPTY_CELL;
     const text =
       columnIndex === label
         ? totalLabel(options())
@@ -327,11 +330,6 @@ export const labelColumn = (
       (column === undefined ||
         (typeof column === "string" ? one.id === column : column?.includes(one.id))),
   );
-
-/** A totals row's cell without a total. */
-export const NO_TOTAL: Pick<GridCellRead, "state" | "value" | "kind"> & {
-  readonly digits?: undefined;
-} = { state: "empty", value: undefined, kind: null };
 
 /** How a grid's clicks select its rows. */
 export interface GridSelectionOptions {
@@ -463,6 +461,12 @@ interface Command {
   readonly origin: object | null;
 }
 
+/** What a model writes its selection to: a selection store of its own kind of selections. */
+interface SelectionWriter<T> {
+  readonly revision: number;
+  set(channel: string, selection: T | null): void;
+}
+
 /** A change heard, until reported: its store revision, and the model's once it notified (-1 before). */
 interface Heard {
   readonly selection: unknown;
@@ -533,7 +537,16 @@ interface Focus {
   columnIndex: number;
 }
 
+type Writable<T> = { -readonly [K in keyof T]: T[K] };
+
+const followers = /* @__PURE__ */ new FinalizationRegistry<() => void>((stop) => stop());
+
 const ROW_HEIGHT = 28;
+/**
+ * What `update` takes besides the totals label: any of them may change what
+ * cells show (messages write group keys and aggregates' texts too).
+ */
+const DRAWN = ["fields", "scales", "encode", "totals", "messages"];
 const ENGLISH: GridMessages = Object.freeze({});
 
 /** `given` (named in messages by `surface`) as a model keeps it: a frozen copy, each word text or a function. */
@@ -607,6 +620,7 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
   /** Where Shift ranges start. */
   protected rangeAnchor: GridRef | null = null;
   readonly #listeners = new Set<() => void>();
+  #stop: () => void = () => {};
   #batching = 0;
   #notified = false;
   /** Counts what listeners were told of: what the grid shows changes with it (see `revision`). */
@@ -666,17 +680,15 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
       locale: options.locale,
       timeZone,
       missing: "",
-      totalsLabel: plain(options.totalsLabel) as GridTotalsLabel | undefined,
+      totalsLabel: plain(options.totalsLabel),
       fields: compiledFields(options.fields, surface),
       source,
       messages: messagesOf(options.messages, surface),
     };
     // Copies, so a caller's later changes reach looks only through `update`.
     this.presentation = {
-      scales: plain(options.scales) as GridScales | undefined,
-      encode: plain((options as { encode?: CellEncodings | undefined }).encode) as
-        | CellEncodings
-        | undefined,
+      scales: plain(options.scales),
+      encode: plain((options as { encode?: CellEncodings | undefined }).encode),
       totals: totalsCopied((options as { totals?: unknown }).totals),
     };
   }
@@ -726,57 +738,26 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
     const { surface } = this.settings;
     if (typeof options !== "object" || options === null)
       throw new TypeError(`${surface} update: expected options such as { fields }`);
-    for (const key of Object.keys(options))
-      if (
-        key !== "fields" &&
-        key !== "scales" &&
-        key !== "encode" &&
-        key !== "totals" &&
-        key !== "totalsLabel" &&
-        key !== "messages"
-      )
+    const keys = Object.keys(options);
+    for (const key of keys)
+      if (key !== "totalsLabel" && !DRAWN.includes(key))
         throw new Error(
           `${surface} update.${key}: unknown option; use fields, scales, encode, totalsLabel, messages, or totals`,
         );
-    if (Object.keys(options).length === 0) return;
-    const settings =
+    if (keys.length === 0) return;
+    // The settings stay the same object where nothing given is of them: what they wrote is kept by it.
+    const settings: Writable<FormatSettings> =
       "fields" in options || "totalsLabel" in options || "messages" in options
-        ? {
-            ...this.settings,
-            fields:
-              "fields" in options ? compiledFields(options.fields, surface) : this.settings.fields,
-            totalsLabel:
-              "totalsLabel" in options
-                ? (plain(options.totalsLabel) as GridTotalsLabel | undefined)
-                : this.settings.totalsLabel,
-            messages:
-              "messages" in options
-                ? messagesOf(options.messages, surface)
-                : this.settings.messages,
-          }
+        ? { ...this.settings }
         : this.settings;
-    const presentation: LookPresentation = {
-      scales:
-        "scales" in options
-          ? (plain(options.scales) as GridScales | undefined)
-          : this.presentation.scales,
-      encode:
-        "encode" in options
-          ? (plain(options.encode) as CellEncodings | undefined)
-          : this.presentation.encode,
-      totals:
-        "totals" in options
-          ? totalsCopied((options as { totals?: unknown }).totals)
-          : this.presentation.totals,
-    };
-    // Messages write group keys and aggregates' texts too, as fields do.
-    const labelOnly = !(
-      "fields" in options ||
-      "scales" in options ||
-      "encode" in options ||
-      "totals" in options ||
-      "messages" in options
-    );
+    if ("fields" in options) settings.fields = compiledFields(options.fields, surface);
+    if ("totalsLabel" in options) settings.totalsLabel = plain(options.totalsLabel);
+    if ("messages" in options) settings.messages = messagesOf(options.messages, surface);
+    const presentation: Writable<LookPresentation> = { ...this.presentation };
+    if ("scales" in options) presentation.scales = plain(options.scales);
+    if ("encode" in options) presentation.encode = plain<unknown>(options.encode) as CellEncodings;
+    if ("totals" in options) presentation.totals = totalsCopied(options.totals);
+    const labelOnly = !DRAWN.some((key) => key in options);
     const apply = this.restyle(settings, presentation, labelOnly);
     this.#batch(() => {
       this.settings = settings;
@@ -800,8 +781,7 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
   columnTitle(id: string): string {
     this.generated();
     const content = this.#contents.get(id);
-    if (!content) return id;
-    return [...content.headings.map(({ title }) => title), content.title].join(", ");
+    return content ? fullTitle(content) : id;
   }
 
   /**
@@ -888,6 +868,14 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
 
   /** The selected rows copy writes in `columns` (see `CopiedRows`). */
   abstract [COPY_ROWS](columns: readonly PlacedColumn[], limit: number): CopiedRows;
+
+  /** The shown column `columnIndex`, or an error. */
+  protected shownColumn(columnIndex: number): PlacedColumn {
+    this.generated();
+    const column = this.#layout[columnIndex];
+    if (!column) throw new RangeError(`Column ${columnIndex} is not shown`);
+    return column;
+  }
 
   /** Index of the shown column `id`, or -1. */
   columnIndex(id: string): number {
@@ -980,8 +968,41 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
 
   abstract get sort(): readonly SortKey[];
 
-  /** Proposes a header gesture's leaf and group sorts without committing either. */
-  abstract proposeSort(column: string, options?: { additive?: boolean }): GridSortRequest;
+  /**
+   * Proposes the next header sort of a column (by id) without changing the
+   * order: of the rows by its field, and in grouped grids of the groups
+   * too, by the column's aggregate, or by key on the level of the grouping
+   * field it shows. Neither is committed.
+   */
+  proposeSort(
+    column: string,
+    { additive = false }: { additive?: boolean } = {},
+  ): GridSortRequest<PositionField<S>> {
+    const definition = this.column(column);
+    if (definition.field === undefined)
+      throw new TypeError(
+        `${this.settings.surface} cycleSort: column ${JSON.stringify(column)} has no field to sort by; sort by a field`,
+      );
+    const field = definition.field as PositionField<S>;
+    const keys = this.sort as readonly SortKey<PositionField<S>>[];
+    const order = nextOrder(keys, field);
+    const groups = this.groupSorting(definition);
+    return Object.freeze({
+      sort: cycled(keys, field, order, additive),
+      ...(groups && { groupSort: cycled(groups.sort, groups.key, order, additive) }),
+      ...(definition.pivot && { pivot: definition.pivot }),
+      column,
+      additive,
+      revision: this.revision,
+    });
+  }
+
+  /** In grouped grids, the groups' sort, and what a header sort of `column` sorts them by; none by default. */
+  protected groupSorting(
+    _column: Column<S>,
+  ): { readonly sort: readonly SortKey[]; readonly key: string | undefined } | null {
+    return null;
+  }
 
   /**
    * Commits a column's next sort through the model's setters, even in manual
@@ -1246,6 +1267,18 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
   protected abstract applySelectAll(): void;
   protected abstract applyClearSelection(): boolean;
 
+  /** Clears the model's `channel` of `store` and the range anchor; whether there was anything to clear. */
+  protected clearChannel(
+    store: SelectionWriter<unknown> & { get(channel: string): unknown },
+    channel: string,
+  ): boolean {
+    const selected = store.get(channel) !== null;
+    const had = selected || this.rangeAnchor !== null;
+    this.rangeAnchor = null;
+    if (selected) this.writeSelection(store, channel, null);
+    return had;
+  }
+
   /**
    * Whether the row at `rowIndex` (or a group header's rows) is all that
    * is selected, which a plain click clears with `selection.click` "toggle".
@@ -1281,8 +1314,19 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
     return () => this.#listeners.delete(listener);
   }
 
+  /**
+   * Has `stop` end what the model follows once it is disposed, or, as what
+   * it follows holds it weakly, once no one keeps it.
+   */
+  protected stopWith(stop: () => void): void {
+    this.#stop = stop;
+    followers.register(this, stop, this);
+  }
+
   /** Stops listeners; models stop following what they show too. */
   dispose(): void {
+    this.#stop();
+    followers.unregister(this);
     this.#listeners.clear();
     this.#follow(false);
   }
@@ -1319,7 +1363,7 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
 
   /** Writes the model's channel of `store` as the running command's change. */
   protected writeSelection<T>(
-    store: { readonly revision: number; set(channel: string, selection: T | null): void },
+    store: SelectionWriter<T>,
     channel: string,
     selection: T | null,
   ): void {
@@ -1460,8 +1504,7 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
     }
     // The focus moves to the columns as they are now: catch up with the rows first.
     if (this.#display) this.current();
-    this.#columns = Object.freeze(columns.map((column) => Object.freeze(column) as Column<S>));
-    this.#placeColumns();
+    this.#placeColumns(columns);
     this.#left = this.#clampLeft(this.#left);
     this.#resolveFocus();
     this.notify();
@@ -1487,8 +1530,7 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
           )
         : undefined;
     this.#contents = contents;
-    this.#columns = Object.freeze(columns.map((column) => Object.freeze(column) as Column<S>));
-    this.#placeColumns();
+    this.#placeColumns(columns);
     const moved = anchor && this.#layout.find(({ id }) => id === anchor.id);
     this.#left = this.#clampLeft(moved ? moved.x - anchor.x + left : left);
   }
@@ -1514,8 +1556,10 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
     this.takeColumns(this.#columns.map((other) => (other === column ? next : other)));
   }
 
-  /** Places the shown columns, holding pinned ones at the edges if the viewport leaves room. */
-  #placeColumns() {
+  /** Places the shown columns (of `columns`, taken where given), holding pinned ones at the edges if the viewport leaves room. */
+  #placeColumns(columns?: readonly Column<S>[]) {
+    if (columns)
+      this.#columns = Object.freeze(columns.map((column) => Object.freeze(column) as Column<S>));
     const layout = placeColumns(this.#columns, this.#contents, this.#viewWidth);
     this.#layout = Object.freeze(layout);
     const last = layout.at(-1);
@@ -1647,7 +1691,7 @@ export function cycled<F extends string>(
 }
 
 /** The order a header click on a field sorted `order` goes to: ascending, descending, then none. */
-export function nextOrder(
+function nextOrder(
   keys: readonly SortKey[],
   field: string,
 ): "ascending" | "descending" | undefined {

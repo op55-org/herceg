@@ -10,7 +10,7 @@
 import type { Column } from "./base.ts";
 import type { GeneratedColumns } from "./column-order.ts";
 import { placeColumns } from "./columns.ts";
-import { GridExportError, rawCell, totalsCells } from "./export-read.ts";
+import { rawCell, textCell, totalsCells } from "./export-read.ts";
 import {
   CONTENTS,
   EXPORT_ROWS,
@@ -23,9 +23,9 @@ import {
   type PivotMeta,
   type PivotPage,
   type PivotRequest,
-  sameMeta,
 } from "./pivot-source.ts";
 import type { GridPivotQuery, GridSchema } from "./query.ts";
+import { snapshotExpired, sourceFailure } from "./remote-export.ts";
 import {
   describePivot,
   type PivotTarget,
@@ -34,7 +34,7 @@ import {
   pivotTotalsRow,
 } from "./remote-pivot-columns.ts";
 import { later } from "./remote-requests.ts";
-import { type GridSource, GridSourceError } from "./source.ts";
+import type { GridSource } from "./source.ts";
 
 /** What a remote pivot captured as an export of its rows began, and what the export asked for. */
 export interface RemotePivotRead extends ReadRequest {
@@ -65,7 +65,7 @@ export function readPivot(read: RemotePivotRead): RowsRead {
     throw new Error(
       `${at} rows: a remote pivot exports its rows, not records or a selection; give rows: "shown"`,
     );
-  if (read.expired || read.snapshot === null) throw snapshotExpired(at);
+  if (read.expired || read.snapshot === null) throw snapshotExpired(at, "pivot's");
   const snapshot = read.snapshot;
   const controller = new AbortController();
   const reads = columns.map(({ id }) => targets.get(id) ?? null);
@@ -81,10 +81,7 @@ export function readPivot(read: RemotePivotRead): RowsRead {
   const asked = new Map<number, Promise<PivotPage>>();
 
   function fail(error: unknown): never {
-    failure ??=
-      error instanceof GridSourceError && error.code === "snapshot-expired"
-        ? snapshotExpired(at)
-        : error;
+    failure ??= sourceFailure(error, at, "pivot's");
     controller.abort();
     throw failure;
   }
@@ -105,13 +102,7 @@ export function readPivot(read: RemotePivotRead): RowsRead {
       })
       .then((answer) => {
         if (closed) throw failure ?? new Error(ENDED);
-        const said = checkPivotWindow(answer, request, schema);
-        if (!sameMeta(said.meta, meta))
-          throw new GridSourceError(
-            "invalid-response",
-            "The pivot's answer says other keys across, totals, or rows than the snapshot's other answers",
-          );
-        return said.page;
+        return checkPivotWindow(answer, request, schema, meta).page;
       });
     // Read later, or never (the export ended first): its failure is the read's, not unhandled.
     promise.catch(() => {});
@@ -136,17 +127,9 @@ export function readPivot(read: RemotePivotRead): RowsRead {
     if (page?.index !== index) return load(index).then(() => nextRow(cells, plain));
     const row = next - index * blockSize;
     reads.forEach((target, c) => {
-      if (!target) {
-        cells[c] = "";
-        plain[c] = 0;
-        return;
-      }
-      const cell = pivotCell(writers, target, keys, page!.rows, row);
-      if (raw) rawCell(cells, plain, c, cell.value, cell.kind, cell.digits);
-      else {
-        cells[c] = cell.text;
-        plain[c] = 0;
-      }
+      const cell = target && pivotCell(writers, target, keys, page!.rows, row);
+      if (raw && cell) rawCell(cells, plain, c, cell);
+      else textCell(cells, plain, c, cell ? cell.text : "");
     });
     next++;
     return true;
@@ -213,9 +196,7 @@ export async function preparePivot(preparation: PivotPreparation): Promise<Prepa
   try {
     answer = await source.pivot!(request, controller.signal);
   } catch (error) {
-    throw error instanceof GridSourceError && error.code === "snapshot-expired"
-      ? snapshotExpired(at)
-      : error;
+    throw sourceFailure(error, at, "pivot's");
   } finally {
     signal?.removeEventListener("abort", stop);
   }
@@ -273,12 +254,4 @@ export async function preparePivot(preparation: PivotPreparation): Promise<Prepa
       if (!taken) release();
     },
   };
-}
-
-/** The export failure for a snapshot the source no longer has. */
-function snapshotExpired(at: string): GridExportError {
-  return new GridExportError(
-    "snapshot-expired",
-    `${at}: the source no longer has the pivot's snapshot; export again`,
-  );
 }

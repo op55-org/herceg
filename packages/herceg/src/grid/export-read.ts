@@ -3,8 +3,14 @@
 // apart from the models' accessors (export-rows.ts), so that it loads only
 // with what exports.
 
-import { labelColumn, NO_TOTAL, type TotalsSource, totalLabel } from "./base.ts";
-import { type FormatSettings, type PlacedColumn, resultText } from "./columns.ts";
+import { labelColumn, type TotalsSource, totalLabel } from "./base.ts";
+import {
+  type CellValue,
+  EMPTY_CELL,
+  type FormatSettings,
+  type PlacedColumn,
+  resultText,
+} from "./columns.ts";
 
 /** Why an export failed: its rows changed under it, or a remote source dropped its snapshot. */
 export class GridExportError extends Error {
@@ -23,6 +29,12 @@ export function rowsChanged(at: string): GridExportError {
     "view-changed",
     `${at}: the grid's rows changed while exporting (the table was reset, rows were dropped or written, or the view changed); export again`,
   );
+}
+
+/** Writes text into cell `c`. */
+export function textCell(cells: string[], plain: Uint8Array, c: number, text: string): void {
+  cells[c] = text;
+  plain[c] = 0;
 }
 
 /**
@@ -61,9 +73,7 @@ export function rawCell(
   cells: string[],
   plain: Uint8Array,
   c: number,
-  value: number | string | null | undefined,
-  kind: "number" | "time" | "category" | null,
-  digits?: string | null,
+  { value, kind, digits }: Omit<CellValue, "state">,
 ): void {
   if (digits != null) {
     cells[c] = digits;
@@ -100,9 +110,9 @@ export function totalsCells(
   const label = labelColumn(columns, writers, settings.totalsLabel?.column);
   columns.forEach((column, c) => {
     const write = writers[c];
-    const read = write ? of.read(column) : NO_TOTAL;
+    const read = write ? of.read(column) : EMPTY_CELL;
     if (c === label) cells[c] = totalLabel(settings);
-    else if (raw) rawCell(cells, plain, c, read.value, read.kind, read.digits);
+    else if (raw) rawCell(cells, plain, c, read);
     else cells[c] = write && read.kind ? resultText(read, column.content, write) : "";
   });
   return { cells, plain };

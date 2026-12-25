@@ -8,18 +8,20 @@
 import type { Fields } from "../data/expression.ts";
 import type { AggregateResult } from "../data/groups.ts";
 import type { PivotResult } from "../data/pivot.ts";
+import type { MarkRows } from "../data/row-view.ts";
 import type { PositionField, Schema, Table } from "../data/table.ts";
 import { checkFormat, holds, misfit } from "../fields/check.ts";
 import { KIT } from "../fields/compiled.ts";
 import { type CompiledFields, missingValue, SEVERAL } from "../fields/display.ts";
 import { columnDisplay } from "../fields/grid.ts";
 import type { LinkRows, RowLink } from "../fields/links.ts";
-import { type Formatter, FULL_TIME, numberFormatter, timeFormatter } from "../format/format.ts";
+import { FULL_TIME, numberFormatter, timeFormatter } from "../format/format.ts";
 import { formatWriter } from "../format/patterns.ts";
 import type { TimeZone } from "../format/zone.ts";
 import type { FormatSpec, NumberFormatSpec, TimeFormatSpec } from "../spec/guides.ts";
 import type { GridCellRead, GridTotalsLabel } from "./base.ts";
 import {
+  type CellBinding,
   type CellFieldKind,
   type CellKind,
   type GridCell,
@@ -349,6 +351,27 @@ export function describeColumns(
 }
 
 /**
+ * What the cell kinds of `columns` read of the rows (none for a remote
+ * grid), by column id, bound as `settings` say; throws where one is refused.
+ */
+export function bindCells(
+  columns: readonly GridColumn[],
+  contents: ReadonlyMap<string, ColumnContent>,
+  settings: FormatSettings,
+  rows?: () => MarkRows,
+): Map<string, CellBinding> {
+  const bindings = new Map<string, CellBinding>();
+  columns.forEach((column, i) => {
+    const id = columnId(column);
+    const content = contents.get(id)!;
+    const at = `${settings.surface} columns[${i}].cell`;
+    const binding = content.cell?.bind?.(column.field!, content, rows, at);
+    if (binding) bindings.set(id, binding);
+  });
+  return bindings;
+}
+
+/**
  * Refuses a heading id given two titles at one level (hidden columns'
  * included), naming the later column.
  */
@@ -415,7 +438,7 @@ export function describeColumn(
   if (!table.has(field)) throw new Error(`Unknown grid field "${field}"`);
   const kind = table.kind(field);
   if (kind === "geometry") throw new Error(`Grids cannot show geometry ("${field}")`);
-  checkPlace(column.id ?? field, column);
+  checkPlace(columnId(column), column.pin, widthOf(column));
   const format = valueFormatter(kind, settings, column.format, `${at}.format`, field);
   const cell = column.cell === undefined ? undefined : kindOf(column.cell);
   if (column.cell !== undefined && !cell)
@@ -454,6 +477,11 @@ export function cellText(
   return link ? link.text : content.text(rows, position);
 }
 
+/** A column's title after those of its headings, from the top: "Latency, p99". */
+export function fullTitle({ headings, title }: Pick<ColumnContent, "headings" | "title">): string {
+  return [...headings, { title }].map((one) => one.title).join(", ");
+}
+
 /** A column's id: its own, else its field's (a column without a field has one). */
 export function columnId(column: {
   readonly id?: string | undefined;
@@ -470,7 +498,7 @@ function describeTextColumn(
   at: string,
 ): ColumnContent {
   const { id, text } = column;
-  checkPlace(id, column);
+  checkPlace(id, column.pin, widthOf(column));
   for (const key of ["format", "aggregate", "aggregateEncode"] as const)
     if (column[key] !== undefined)
       throw new TypeError(
@@ -563,14 +591,13 @@ export function placeColumns(
 }
 
 /** Refuses a column's width or pin, naming the column `id`. */
-function checkPlace(id: string, column: ColumnPlacing) {
-  const width = column.width ?? WIDTH;
+export function checkPlace(id: string, pin: PinSide | undefined, width = WIDTH) {
   if (!(Number.isFinite(width) && width >= MIN_COLUMN_WIDTH))
     throw new RangeError(
       `Column "${id}" needs a width of at least ${MIN_COLUMN_WIDTH} pixels, not ${width}`,
     );
-  if (column.pin !== undefined && column.pin !== "left" && column.pin !== "right")
-    throw new TypeError(`Column "${id}" pins to "left" or "right", not "${column.pin}"`);
+  if (pin !== undefined && pin !== "left" && pin !== "right")
+    throw new TypeError(`Column "${id}" pins to "left" or "right", not "${pin}"`);
 }
 
 /** Width of the shown pinned columns together. */
@@ -647,15 +674,38 @@ export function valueFormatter(
  * A cell holding an aggregate's result of `kind`: its value, missing where
  * it holds none (or a time past the ends of dates), several, or absent.
  */
-export function resultCell(
-  result: AggregateResult | PivotResult,
-  kind: "number" | "time" | "category",
-): Pick<GridCellRead, "state" | "value" | "kind"> {
+export function resultCell(result: AggregateResult | PivotResult, kind: CellFieldKind): CellValue {
   const { state } = result;
   if (state === "absent") return { state, value: undefined, kind: null };
-  return state === "one" && !missingValue(kind, result.value)
-    ? { state: "value", value: result.value, kind }
-    : { state: state === "several" ? state : "missing", value: null, kind };
+  return valueCell(state === "one" ? result.value : null, kind, state === "several");
+}
+
+/** What a cell holds, apart from how it is written. */
+export type CellValue = Pick<GridCellRead, "state" | "value" | "kind" | "digits">;
+
+/** A cell with nothing to show: no field, no key, no total. */
+export const EMPTY_CELL: CellValue = { state: "empty", value: undefined, kind: null };
+
+/** A cell holding `value`, with the digits a remote source gives it, or several values; missing as displays read values. */
+export function valueCell(
+  value: number | string | null,
+  kind: CellFieldKind,
+  several = false,
+  digits?: string | null,
+): CellValue {
+  if (several) return { state: "several", value: null, kind };
+  const missing = missingValue(kind, value);
+  return {
+    state: missing ? "missing" : "value",
+    value: missing ? null : value,
+    kind,
+    ...(digits !== undefined && { digits }),
+  };
+}
+
+/** Whether an aggregate gives one of the field's values as it is, written as cells write it. */
+export function givesValue(op: string): boolean {
+  return op === "first" || op === "last" || op === "only";
 }
 
 /** A group's, pivot's or totals row's result, with exact digits where a source gives them. */
@@ -667,7 +717,7 @@ export interface ResultWriter {
 
 /** A result's text, empty for an absent combination. */
 export function resultText(
-  { state, value, digits }: Pick<GridCellRead, "state" | "value" | "digits">,
+  { state, value, digits }: CellValue,
   content: Pick<ColumnContent, "several">,
   write: ResultWriter,
 ): string {
@@ -693,7 +743,7 @@ export function aggregateWriter(
 ): (value: number | string | null) => string {
   if (field !== column.field || kind !== column.kind || op === "count")
     return valueFormatter(kind as "number" | "time" | "category", settings);
-  return kind === "category" || ["first", "last", "only"].includes(op)
+  return kind === "category" || givesValue(op)
     ? column.content.format
     : (column.content.amount as (value: number | string | null) => string);
 }
@@ -766,9 +816,15 @@ function checkKind(
   );
 }
 
-/** Two decimals for most numbers, three significant digits for small ones, as tooltips show them. */
-function readableNumber(locale: string | undefined): Formatter {
+/**
+ * Two decimals for most numbers, three significant digits for small ones,
+ * as tooltips show them: of `value`, or of its exact `digits`.
+ */
+export function readableNumber(
+  locale: string | undefined,
+): (value: number, digits?: number) => string {
   const large = numberFormatter({ maximumFractionDigits: 2 }, locale);
   const small = numberFormatter({ maximumSignificantDigits: 3 }, locale);
-  return (value) => (Math.abs(value) >= 1 || value === 0 ? large(value) : small(value));
+  return (value, digits = value) =>
+    Math.abs(value) >= 1 || value === 0 ? large(digits) : small(digits);
 }

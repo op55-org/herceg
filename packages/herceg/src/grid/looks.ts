@@ -45,6 +45,8 @@ import type {
 } from "../spec/encoding.ts";
 import type { DisplayedKind } from "../spec/fields.ts";
 import { CYCLE, SYMBOLS } from "../spec/symbols.ts";
+import { drawsSymbols } from "./cells.ts";
+import { columnId, type GridColumn } from "./columns.ts";
 import { expressionFields } from "./query.ts";
 
 /**
@@ -211,12 +213,12 @@ export class LookChannel {
  * JSON form, other values as they are (numbers that JSON cannot carry
  * included, so the expression compiler refuses them as charts' does).
  */
-export function plain(value: unknown): unknown {
+export function plain<T>(value: T): T {
   if (typeof value !== "object" || value === null) return value;
   const json = (value as { toJSON?: unknown }).toJSON;
   if (typeof json === "function") return plain(json.call(value));
-  if (Array.isArray(value)) return value.map(plain);
-  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, plain(entry)]));
+  if (Array.isArray(value)) return value.map(plain) as T;
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, plain(entry)])) as T;
 }
 
 /**
@@ -287,9 +289,9 @@ export interface Updating {
 export interface LookSettings {
   readonly surface: string;
   readonly scales: LookScales;
-  readonly fields: CompiledFields | undefined;
+  readonly fields?: CompiledFields | undefined;
   /** What displays' rules naming tables match: the grid's table, or a remote source's name. */
-  readonly source: Table | string | undefined;
+  readonly source?: Table | string | undefined;
   /** The kinds of the grid's own fields, whose displays its tables' fields take. */
   readonly kinds: Pick<Fields, "has" | "kind">;
 }
@@ -340,11 +342,33 @@ export function compileEncodings(
 }
 
 /**
+ * The looks of `columns`, by id: their `encode` compiled against a table of
+ * records, or their `aggregateEncode` against one of aggregates; `partial`
+ * as `compileEncodings` takes it.
+ */
+export function columnLooks(
+  columns: readonly GridColumn[],
+  channels: "encode" | "aggregateEncode",
+  of: LookTable,
+  settings: LookSettings,
+  partial = false,
+): Map<string, Look> {
+  const looks = new Map<string, Look>();
+  columns.forEach((column, i) => {
+    const path = `${settings.surface} columns[${i}].${channels}`;
+    const symbols = channels === "encode" && drawsSymbols(column);
+    const look = compileEncodings(column[channels], of, settings, path, partial, symbols);
+    if (look) looks.set(columnId(column), look);
+  });
+  return looks;
+}
+
+/**
  * The channel `given` (a `fill` or `color` of `encode` or
  * `aggregateEncode`, named `path`) compiled against `of`; undefined
  * without one. Throws where it cannot be read there.
  */
-export function compileLook(
+function compileLook(
   given: unknown,
   of: LookTable,
   settings: LookSettings,
@@ -439,7 +463,7 @@ function refuse(entry: unknown, of: LookTable, surface: string, at: string): voi
  * deepest, which lacks the grouping fields below it) reads; undefined
  * where none is left.
  */
-export function within(given: unknown, table: Pick<Fields, "has">): unknown {
+function within(given: unknown, table: Pick<Fields, "has">): unknown {
   if (given === undefined) return undefined;
   const copied = plain(given);
   const reads = (entry: unknown) => entryFields(entry).every((field) => table.has(field));

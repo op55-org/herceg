@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createRemoteGrid, type RemoteGrid } from "../../src/dom/grid-remote.ts";
 import { createRemoteGridModel, type RemoteGridModel } from "../../src/grid/remote.ts";
 import { type GridSource, GridSourceError, type RowsRequest } from "../../src/grid/source.ts";
+import { frames, until } from "./frames.ts";
 
 const ROW = 28;
 
@@ -42,19 +43,6 @@ function mount(source: GridSource, options: Record<string, unknown> = {}) {
     host.remove();
   });
   return { model, grid, said };
-}
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-const frames = async (count = 2) => {
-  for (let i = 0; i < count; i++) await frame();
-};
-
-async function until(ready: () => boolean, ms = 5000): Promise<void> {
-  const start = performance.now();
-  while (!ready()) {
-    if (performance.now() - start > ms) throw new Error("timed out");
-    await frame();
-  }
 }
 
 const scrollerOf = (grid: RemoteGrid) => grid.root.querySelector<HTMLElement>(".hg-scroller")!;

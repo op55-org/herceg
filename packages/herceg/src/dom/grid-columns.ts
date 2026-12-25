@@ -14,6 +14,7 @@ import {
   type PinSide,
 } from "../grid/columns.ts";
 import { ColumnMenu, type MenuGroup, type MenuItem } from "./grid-menu.ts";
+import { endListening, focusedIn, newDiv } from "./grid-place.ts";
 
 /** What the controls need of their grid. */
 export interface ColumnHost<S extends Schema> {
@@ -89,29 +90,23 @@ export class ColumnControls<S extends Schema> {
     readonly menu: ColumnMenu;
     seen: { columns: readonly GridColumn<S>[]; layout: readonly GridColumnLayout[]; width: number };
   } | null = null;
-  readonly #stop: () => void;
+  /** Ends listening to the headers, and to the page for the gesture under way. */
+  readonly #listening = new AbortController();
+  #pressing: AbortController | null = null;
 
   constructor(host: ColumnHost<S>) {
     this.#host = host;
-    const line = host.root.ownerDocument.createElement("div");
-    line.className = "hg-drop";
+    const line = newDiv(host.root.ownerDocument, "hg-drop");
     line.hidden = true;
     host.root.append(line);
     this.#dropLine = line;
-    const scroller = host.scroller;
-    const listeners = [
-      ["pointerdown", this.#onPointerDown],
-      ["pointermove", this.#onPointerMove],
-      ["lostpointercapture", this.#onLostCapture],
-      ["mousedown", this.#onMouseDown],
-      ["contextmenu", this.#onContextMenu],
-    ] as const;
-    for (const [type, listener] of listeners)
-      scroller.addEventListener(type, listener as EventListener);
-    this.#stop = () => {
-      for (const [type, listener] of listeners)
-        scroller.removeEventListener(type, listener as EventListener);
-    };
+    const { scroller } = host;
+    const options = { signal: this.#listening.signal };
+    scroller.addEventListener("pointerdown", this.#onPointerDown, options);
+    scroller.addEventListener("pointermove", this.#onPointerMove, options);
+    scroller.addEventListener("lostpointercapture", this.#onLostCapture, options);
+    scroller.addEventListener("mousedown", this.#onMouseDown, options);
+    scroller.addEventListener("contextmenu", this.#onContextMenu, options);
   }
 
   /** The column whose header is being dragged to a new place, if any. */
@@ -143,8 +138,7 @@ export class ColumnControls<S extends Schema> {
     if (!open) return false;
     const { root } = this.#host;
     if (model.columnIndex(open.id) < 0) {
-      const active = (root.getRootNode() as Document | ShadowRoot).activeElement;
-      const held = open.menu.element.contains(active);
+      const held = open.menu.element.contains(focusedIn(root));
       open.menu.close(false);
       return held;
     }
@@ -202,7 +196,7 @@ export class ColumnControls<S extends Schema> {
   destroy(): void {
     if (this.#gesture) this.#endGesture(false);
     this.#menu?.menu.close(false);
-    this.#stop();
+    endListening(this.#listening);
     this.#dropLine.remove();
   }
 
@@ -492,10 +486,12 @@ export class ColumnControls<S extends Schema> {
       this.#gesture = { kind: "move", id, pointerId, x, y, columns, started: false, drop: null };
     } else return;
     // The pointer may be let go anywhere, over the grid or not.
+    this.#pressing = new AbortController();
     const document = this.#host.root.ownerDocument;
-    document.addEventListener("keydown", this.#onGestureKey, true);
-    document.addEventListener("pointerup", this.#onPointerUp, true);
-    document.addEventListener("pointercancel", this.#onPointerCancel, true);
+    const options = { capture: true, signal: this.#pressing.signal };
+    document.addEventListener("keydown", this.#onGestureKey, options);
+    document.addEventListener("pointerup", this.#onPointerUp, options);
+    document.addEventListener("pointercancel", this.#onPointerCancel, options);
   };
 
   #onPointerMove = (event: PointerEvent) => {
@@ -558,10 +554,7 @@ export class ColumnControls<S extends Schema> {
     const gesture = this.#gesture!;
     this.#gesture = null;
     const { model, root, scroller } = this.#host;
-    const document = root.ownerDocument;
-    document.removeEventListener("keydown", this.#onGestureKey, true);
-    document.removeEventListener("pointerup", this.#onPointerUp, true);
-    document.removeEventListener("pointercancel", this.#onPointerCancel, true);
+    if (this.#pressing) endListening(this.#pressing);
     if (scroller.hasPointerCapture(gesture.pointerId))
       scroller.releasePointerCapture(gesture.pointerId);
     delete root.dataset.dragging;

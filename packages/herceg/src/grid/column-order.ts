@@ -1,11 +1,19 @@
-// Where a pivot's generated columns go, local (pivot.ts) or remote
-// (remote-pivot.ts): columns are named by ids, which their layout (order,
-// widths, pins, hidden columns) is kept by, so keys coming and going never
-// take another column's width or place, and a column that goes and comes
-// back gets its layout back.
+// A pivot's generated columns, local (pivot.ts) or remote (remote-pivot.ts):
+// what an aggregate's column shows under its heading, and where columns go.
+// Columns are named by ids, which their layout (order, widths, pins, hidden
+// columns) is kept by, so keys coming and going never take another column's
+// width or place, and a column that goes and comes back gets its layout back.
 
 import type { Column } from "./base.ts";
-import { type ColumnContent, columnId, type GridColumn, MIN_COLUMN_WIDTH } from "./columns.ts";
+import type { CellFieldKind } from "./cells.ts";
+import {
+  type ColumnContent,
+  type ColumnHeading,
+  checkPlace,
+  columnId,
+  type GridColumn,
+  type ResultWriter,
+} from "./columns.ts";
 
 /**
  * What a generated column shows, shared by local and remote pivots.
@@ -39,6 +47,62 @@ export interface Described {
   readonly content: ColumnContent & { readonly pivot: PivotColumnDescription };
   readonly width: number | undefined;
   readonly hidden?: boolean | undefined;
+}
+
+/** An aggregate as its generated columns show it, whichever key across they are of. */
+export interface AggregateColumn {
+  /** Its name in the pivot. */
+  readonly as: string;
+  readonly kind: CellFieldKind;
+  readonly title: string;
+  readonly width: number | undefined;
+  readonly hidden: boolean | undefined;
+  readonly align: "start" | "center" | "end";
+  readonly write: ResultWriter;
+  readonly several: string;
+}
+
+/**
+ * The column of `aggregate` under a heading titled `heading`, showing
+ * `content`. A pivot's only aggregate goes without its title: the heading
+ * is its columns' (`alone`).
+ */
+export function generatedColumn(
+  { title, width, hidden }: AggregateColumn,
+  heading: string,
+  alone: boolean,
+  content: Described["content"],
+): Described {
+  return { title: alone ? heading : `${heading}, ${title}`, content, width, hidden };
+}
+
+/** What a column of `aggregate` under `heading` shows: a key across's (`across`), or with null the total. */
+export function generatedContent(
+  { as, kind, title, align, write, several }: AggregateColumn,
+  heading: ColumnHeading,
+  across: { readonly value: string | number | null } | null,
+  alone: boolean,
+  text: ColumnContent["text"],
+): Described["content"] {
+  return {
+    pivot: across
+      ? {
+          part: "cell",
+          aggregate: as,
+          across: Object.freeze({ value: across.value, label: heading.title }),
+        }
+      : { part: "total", aggregate: as },
+    kind,
+    title: alone ? heading.title : title,
+    align,
+    text,
+    format: write,
+    amount: write,
+    key: write,
+    several,
+    aggregate: as,
+    headings: alone ? [] : [heading],
+  };
 }
 
 /** A pivot's columns as generated, and the layout of those that went, to give back. */
@@ -134,12 +198,7 @@ export function checkLayout(id: string, { width, pin, hidden }: Layout) {
     throw new TypeError(
       `Column "${id}".hidden: expected true or false; received ${String(hidden)}`,
     );
-  if (width !== undefined && !(Number.isFinite(width) && width >= MIN_COLUMN_WIDTH))
-    throw new RangeError(
-      `Column "${id}" needs a width of at least ${MIN_COLUMN_WIDTH} pixels, not ${width}`,
-    );
-  if (pin !== undefined && pin !== "left" && pin !== "right")
-    throw new TypeError(`Column "${id}" pins to "left" or "right", not "${pin}"`);
+  checkPlace(id, pin, width);
 }
 
 /**

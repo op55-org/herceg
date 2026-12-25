@@ -175,12 +175,14 @@ const ROW_KEYS = ["key", "cells", "rowTotals", "cellDigits", "rowTotalsDigits"];
  * none twice in the window, a vector of each aggregate's results per
  * observed cell, counts whole and not negative, and the totals the query
  * asks for, no others. Of a source without infinities (`infinities:
- * false`), a number that is not finite reads as missing, keys too.
+ * false`), a number that is not finite reads as missing, keys too. `said`
+ * is what the snapshot's other answers say, where one has come: the same.
  */
 export function checkPivotWindow(
   answer: PivotWindow,
   request: PivotRequest,
   schema: Pick<GridSchema, "fields" | "aggregates" | "textOrder" | "infinities">,
+  said: PivotMeta | null = null,
 ): { meta: PivotMeta; page: PivotPage } {
   const kinds = schema.fields as Readonly<Record<string, string>>;
   const infinities = schema.infinities !== false;
@@ -523,17 +525,20 @@ export function checkPivotWindow(
       grandTotalDigits = grandTotal && some(packed.get(grandTotal)!);
     }
   }
+  const meta: PivotMeta = {
+    total,
+    across,
+    acrossCount: count ?? null,
+    truncated,
+    columnTotals,
+    grandTotal,
+    columnTotalsDigits,
+    grandTotalDigits,
+  };
+  if (said && !sameMeta(said, meta))
+    fail("says other keys across, totals, or rows than the snapshot's other answers");
   return {
-    meta: {
-      total,
-      across,
-      acrossCount: count ?? null,
-      truncated,
-      columnTotals,
-      grandTotal,
-      columnTotalsDigits,
-      grandTotalDigits,
-    },
+    meta,
     page: {
       offset: request.offset,
       length,

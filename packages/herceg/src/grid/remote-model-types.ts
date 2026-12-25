@@ -11,6 +11,7 @@ import type {
   GridRecordQueryOf,
   RowKey,
 } from "./query.ts";
+import type { BlockOptions } from "./remote-blocks.ts";
 import type { RemoteSelectionStore } from "./remote-selection.ts";
 import type { GridSource } from "./source.ts";
 
@@ -41,7 +42,9 @@ export type GridPivotQueryInput<S extends Schema = Schema> = Omit<
 export type RemoteTotal<S extends Schema = Schema> = GridAggregate<NumericField<S>>;
 
 /** @experimental */
-export interface RemoteGridModelOptions<S extends Schema = Schema> extends GridSettings {
+export interface RemoteGridModelOptions<S extends Schema = Schema>
+  extends GridSettings,
+    BlockOptions {
   /** Where the rows are; the application owns it. */
   source: GridSource<S>;
   /** The query; every row in the source's order by default. */
@@ -66,22 +69,8 @@ export interface RemoteGridModelOptions<S extends Schema = Schema> extends GridS
   selectionStore?: RemoteSelectionStore;
   /** The store's channel for the selection; "grid-rows" by default. */
   channel?: string;
-  /** Rows a block holds: what one request asks for. 128 by default. */
-  blockSize?: number;
-  /** Blocks kept besides those the view wants; 16 by default. */
-  cachedBlocks?: number;
-  /** Bytes of blocks kept besides those in view; 8 MiB by default. */
-  cacheBytes?: number;
-  /** Requests in flight at once; 2 by default. */
-  maxRequests?: number;
   /** Groups expanded at once; 256 by default. */
   maxExpanded?: number;
-  /**
-   * Milliseconds a jump (a scrollbar dragged far) waits for the scrolling to
-   * settle before asking for rows, and never more than three times as long
-   * while it goes on; 50 by default, 0 to ask at once.
-   */
-  settleDelay?: number;
 }
 
 /**

@@ -29,6 +29,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
+import { frame, frames, until } from "../../herceg/test/browser/frames.ts";
 import { collectGarbage } from "../../herceg/test/browser/helpers.ts";
 import { PivotGrid } from "../src/grid/pivot.tsx";
 import { RemoteGrid } from "../src/grid/remote.tsx";
@@ -67,16 +68,6 @@ afterEach(() => {
   window.removeEventListener("error", report);
   console.error = quiet;
 });
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-const frames = async () => {
-  await frame();
-  await frame();
-};
-async function until(ready: () => boolean, ms = 3000): Promise<void> {
-  for (const start = performance.now(); !ready(); await frame())
-    if (performance.now() - start > ms) throw new Error("until: timed out");
-}
 
 function services(rows: number) {
   return table({

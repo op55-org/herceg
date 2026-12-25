@@ -194,20 +194,40 @@ export function drawsSymbols(column: { readonly cell?: unknown }): boolean {
   return kindOf(column.cell)?.name === "symbol";
 }
 
-/** A descriptor of `spec` (copied and frozen), carrying `kind`. */
+/** A descriptor of `spec`, frozen, carrying `kind`. */
 function descriptor<K extends CellFieldKind>(spec: GridCellSpec, kind: CellKind): GridCell<K> {
-  const domain = "domain" in spec ? spec.domain : undefined;
-  const copy = Object.freeze({
-    ...spec,
-    ...(domain && { domain: Object.freeze([...domain]) as readonly [number, number] }),
-  });
-  return Object.freeze({ spec: copy, [KIND]: kind });
+  return Object.freeze({ spec: Object.freeze(spec), [KIND]: kind });
 }
 
-/** Refuses an option that is not a boolean, at `at`. */
-function checkFlag(value: unknown, at: string) {
-  if (value !== undefined && typeof value !== "boolean")
-    throw new TypeError(`${at}: expected true or false; received ${JSON.stringify(value)}`);
+/** A domain as given now, copied and frozen: what checks, draws, and serializes it is one array. */
+export function takenEnds<T>(value: T): T {
+  return Array.isArray(value) ? (Object.freeze([...value]) as T) : value;
+}
+
+/**
+ * Refuses a domain, at `at`, that is not two finite numbers, low first;
+ * `whose` ends they are, and how what was given is `shown`, in messages.
+ */
+export function checkEnds(
+  value: unknown,
+  at: string,
+  whose: string,
+  shown: (value: unknown) => string = JSON.stringify,
+): asserts value is readonly [number, number] | undefined {
+  if (value === undefined) return;
+  if (!(Array.isArray(value) && value.length === 2 && value.every(Number.isFinite)))
+    throw new TypeError(`${at}: expected two finite numbers, low first; received ${shown(value)}`);
+  if (!(value[0] < value[1]))
+    throw new RangeError(
+      `${at}: ${value[0]} is not below ${value[1]}; give ${whose} ends, low first`,
+    );
+}
+
+/** A new SVG element for a cell element's page, with class `name`. */
+export function svgNode(element: HTMLElement, tag: "svg" | "path", name = "") {
+  const node = element.ownerDocument.createElementNS("http://www.w3.org/2000/svg", tag);
+  if (name) node.setAttribute("class", name);
+  return node;
 }
 
 const G = ".herceg-grid";
@@ -220,10 +240,7 @@ const G = ".herceg-grid";
  */
 export function barCell(options: BarCellOptions = {}): GridCell<"number"> {
   const { base = 0, track = false, text = true } = options;
-  // Taken as given now: what checks, draws, and serializes it is one array.
-  const domain = Array.isArray(options.domain)
-    ? (Object.freeze([...options.domain]) as unknown as readonly [number, number])
-    : options.domain;
+  const domain = takenEnds(options.domain);
   return descriptor(
     { kind: "bar", ...options, ...(domain && { domain }) },
     {
@@ -236,16 +253,7 @@ export function barCell(options: BarCellOptions = {}): GridCell<"number"> {
           );
         if (!Number.isFinite(base))
           throw new TypeError(`${at}.base: expected a finite number; received ${base}`);
-        if (domain !== undefined) {
-          if (!(Array.isArray(domain) && domain.length === 2 && domain.every(Number.isFinite)))
-            throw new TypeError(
-              `${at}.domain: expected two finite numbers, low first; received ${JSON.stringify(domain)}`,
-            );
-          if (!(domain[0] < domain[1]))
-            throw new RangeError(
-              `${at}.domain: ${domain[0]} is not below ${domain[1]}; give the bar's ends, low first`,
-            );
-        }
+        checkEnds(domain, `${at}.domain`, "the bar's");
       },
       bind: (field, bounds, rows, at) =>
         new BarDomain(field, domain?.[0] ?? bounds.min, domain?.[1] ?? bounds.max, base, rows, at),
@@ -278,8 +286,7 @@ ${G} [data-track]>.hg-bar{background:var(--hg-bar-color,var(--hg-accent))}`,
             const next = paint.color(cell?.look?.color);
             if (next !== color) {
               color = next;
-              if (next === undefined) style.removeProperty("--hg-bar-color");
-              else style.setProperty("--hg-bar-color", next);
+              style.setProperty("--hg-bar-color", next ?? null);
             }
           },
           remove() {
@@ -436,8 +443,7 @@ ${G} .hg-chip[data-none]{padding:0;background:none;color:inherit}
             if (next === color && over[0] === inks?.[0] && over[1] === inks?.[1]) return;
             color = next;
             inks = over;
-            if (next === undefined) style.removeProperty("--hg-chip");
-            else style.setProperty("--hg-chip", next);
+            style.setProperty("--hg-chip", next ?? null);
             style.setProperty("--hg-chip-ink", over[0]);
             style.setProperty("--hg-chip-ink-selected", over[1]);
           },
@@ -470,21 +476,21 @@ export function symbolCell(options: SymbolCellOptions = {}): GridCell<CellFieldK
           throw new TypeError(
             `${at}.size: expected an area above 0 square pixels; received ${size}`,
           );
-        checkFlag(options.text, `${at}.text`);
+        if (typeof text !== "boolean")
+          throw new TypeError(
+            `${at}.text: expected true or false; received ${JSON.stringify(text)}`,
+          );
       },
       css: `${G} .hg-symbol{vertical-align:middle;overflow:visible;fill:var(--hg-symbol-color,var(--hg-accent))}
 ${G} [data-cell=symbol] .hg-symbol{margin-inline-end:6px}`,
       mount(element) {
-        const node = (name: string) =>
-          element.ownerDocument.createElementNS("http://www.w3.org/2000/svg", name);
-        const svg = node("svg");
-        svg.setAttribute("class", "hg-symbol");
+        const svg = svgNode(element, "svg", "hg-symbol");
         svg.setAttribute("aria-hidden", "true");
         const side = String(Math.ceil(radius * 2.5));
         svg.setAttribute("width", side);
         svg.setAttribute("height", side);
         svg.setAttribute("viewBox", `${-radius * 1.25} ${-radius * 1.25} ${side} ${side}`);
-        const path = node("path");
+        const path = svgNode(element, "path");
         svg.append(path);
         element.prepend(svg);
         if (text) element.dataset.cell = "symbol";
@@ -501,8 +507,7 @@ ${G} [data-cell=symbol] .hg-symbol{margin-inline-end:6px}`,
             const fill = paint.color(cell?.look?.color);
             if (fill !== color) {
               color = fill;
-              if (fill === undefined) svg.style.removeProperty("--hg-symbol-color");
-              else svg.style.setProperty("--hg-symbol-color", fill);
+              svg.style.setProperty("--hg-symbol-color", fill ?? null);
             }
           },
           remove() {

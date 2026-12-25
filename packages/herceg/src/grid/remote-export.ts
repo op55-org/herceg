@@ -9,16 +9,16 @@
 import { type GroupKey, groupId } from "../data/groups.ts";
 import type { Schema } from "../data/table.ts";
 import type { FormatSettings, PlacedColumn } from "./columns.ts";
-import { GridExportError, rawCell, summariesOf, totalsCells } from "./export-read.ts";
+import { GridExportError, rawCell, summariesOf, textCell, totalsCells } from "./export-read.ts";
 import type { ReadRequest, RowsRead } from "./export-rows.ts";
 import {
-  aggregateAs,
-  aggregateKind,
   type GridAggregate,
   type GridRecordQuery,
   type GridSchema,
   groupField,
+  resultKinds,
 } from "./query.ts";
+import { checkTotals, checkWindow } from "./remote-checks.ts";
 import { later, ownColumns } from "./remote-requests.ts";
 import {
   groupCell,
@@ -29,8 +29,6 @@ import {
   windowValue,
 } from "./remote-windows.ts";
 import {
-  checkTotals,
-  checkWindow,
   encodeGroupPath,
   type GridSource,
   GridSourceError,
@@ -107,7 +105,7 @@ export function readRemote(read: RemoteRead): RowsRead {
     throw new Error(
       `${at} rows: a remote grid exports the rows it shows, not its records or selection; give rows: "shown"`,
     );
-  if (read.expired) throw snapshotExpired(at);
+  if (read.expired) throw snapshotExpired(at, "rows'");
   const by = (query.group?.by ?? []).map(groupField);
   const label = read.layout[0]?.id;
   const texts =
@@ -147,10 +145,7 @@ export function readRemote(read: RemoteRead): RowsRead {
 
   /** The export's failure: the source's, a snapshot expired as an export's. */
   function fail(error: unknown): never {
-    failure ??=
-      error instanceof GridSourceError && error.code === "snapshot-expired"
-        ? snapshotExpired(at)
-        : error;
+    failure ??= sourceFailure(error, at, "rows'");
     controller.abort();
     throw failure;
   }
@@ -201,11 +196,8 @@ export function readRemote(read: RemoteRead): RowsRead {
         snapshot = started;
         own = true;
       }
-      const { checked } = checkWindow(data, request, list.leaf ? "rows" : "groups", kinds, {
-        fields: schema.fields,
-        key: list.leaf ? schema.key : null,
-        infinities: schema.infinities,
-      });
+      const kind = list.leaf ? "rows" : "groups";
+      const { checked } = checkWindow(data, request, kind, kinds, schema);
       if (started !== null) askTotals();
       // One list's answers agree: one total, which no answer holds rows past.
       if (data.length > 0) list.seen = Math.max(list.seen, request.offset + data.length);
@@ -252,8 +244,7 @@ export function readRemote(read: RemoteRead): RowsRead {
       snapshot,
       aggregate,
     };
-    const kinds: Record<string, string> = Object.create(null);
-    for (const one of aggregate) kinds[aggregateAs(one)] = aggregateKind(one, schema);
+    const kinds = resultKinds(aggregate, schema);
     totalsRead = send(() => source.totals!(request, controller.signal)).then((answer) => {
       const checked = checkTotals(answer, request, schema);
       totals = totalsOf(windowFields(kinds, checked.columns, checked.digits, checked.states));
@@ -269,38 +260,25 @@ export function readRemote(read: RemoteRead): RowsRead {
     plain: Uint8Array,
   ) {
     columns.forEach((column, c) => {
-      if (!list.leaf) {
-        if (!raw) {
-          cells[c] = texts[c]!(data, row, list.parent);
-          plain[c] = 0;
-          return;
-        }
-        const { value, kind, digits } = groupCell(
-          column,
-          data,
-          fields,
-          row,
-          list.parent,
-          by,
-          schema,
-          column.id === label,
-        );
-        rawCell(cells, plain, c, value, kind, digits);
-      } else if (raw && column.field !== null) {
-        const { field } = column;
-        rawCell(
+      if (raw && !list.leaf) {
+        const { parent } = list;
+        const first = column.id === label;
+        rawCell(cells, plain, c, groupCell(column, data, fields, row, parent, by, schema, first));
+      } else if (raw && column.field !== null)
+        rawCell(cells, plain, c, {
+          value: windowValue(fields, column.field, row),
+          kind: column.kind,
+          digits: data.digits?.[column.field]?.[row],
+        });
+      else
+        textCell(
           cells,
           plain,
           c,
-          windowValue(fields, field, row),
-          column.kind,
-          data.digits?.[field]?.[row],
+          list.leaf
+            ? leafText(column, data, fields, row, read.settings)
+            : texts[c]!(data, row, list.parent),
         );
-      } else {
-        const link = column.content.link?.(fields, row);
-        cells[c] = link ? link.text : leafText(column, data, fields, row, read.settings);
-        plain[c] = 0;
-      }
     });
   }
 
@@ -359,10 +337,17 @@ export function readRemote(read: RemoteRead): RowsRead {
   };
 }
 
-/** The export failure for a snapshot the source no longer has. */
-function snapshotExpired(at: string): GridExportError {
+/** `error` as a remote export fails with it: a snapshot (`whose`) the source no longer has as the export's own failure. */
+export function sourceFailure(error: unknown, at: string, whose: "rows'" | "pivot's"): unknown {
+  return error instanceof GridSourceError && error.code === "snapshot-expired"
+    ? snapshotExpired(at, whose)
+    : error;
+}
+
+/** The export failure for a snapshot (`whose`) the source no longer has. */
+export function snapshotExpired(at: string, whose: "rows'" | "pivot's"): GridExportError {
   return new GridExportError(
     "snapshot-expired",
-    `${at}: the source no longer has the rows' snapshot; export again`,
+    `${at}: the source no longer has the ${whose} snapshot; export again`,
   );
 }

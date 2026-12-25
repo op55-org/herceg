@@ -21,15 +21,14 @@ import {
 } from "../../src/grid/pivot-source.ts";
 import type { GridPivotQuery, GridRecordQuery } from "../../src/grid/query.ts";
 import { createRemoteGridModel } from "../../src/grid/remote.ts";
+import { checkTotals, checkWindow } from "../../src/grid/remote-checks.ts";
 import { createRemotePivotModel } from "../../src/grid/remote-pivot.ts";
-import {
-  checkTotals,
-  checkWindow,
-  type GridSource,
-  type RowsRequest,
-  type RowsWindow,
-  type TotalsAnswer,
-  type TotalsRequest,
+import type {
+  GridSource,
+  RowsRequest,
+  RowsWindow,
+  TotalsAnswer,
+  TotalsRequest,
 } from "../../src/grid/source.ts";
 
 const settle = async () => {

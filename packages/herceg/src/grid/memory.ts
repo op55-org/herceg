@@ -205,25 +205,13 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
     this.#stop = table.subscribe(() => this.#expire());
   }
 
-  async rows(request: RowsRequest, signal: AbortSignal): Promise<RowsWindow> {
-    this.stats.requests++;
-    try {
-      await wait(this.#latency(request), signal);
-      const answer = this.#answer(request);
-      this.stats.answered++;
-      return answer;
-    } catch (error) {
-      if (signal.aborted) this.stats.aborted++;
-      else this.stats.failed++;
-      throw error;
-    }
+  rows(request: RowsRequest, signal: AbortSignal): Promise<RowsWindow> {
+    return this.#windowOf(request, signal, () => this.#answer(request));
   }
 
   async locate(request: LocateRequest, signal: AbortSignal): Promise<LocateResult> {
-    await wait(this.#latency(request), signal);
-    if (request.schemaVersion !== this.schema.version)
-      throw new GridSourceError("schema-changed", "The source's fields changed");
-    const snapshot = this.#snapshot(request.snapshot, request.query);
+    await this.#ready(request, signal);
+    const snapshot = this.#records(request.snapshot, request.query);
     const answer = { revision: request.revision, snapshot: snapshot.id };
     const { key } = this.schema;
     if (key === null)
@@ -255,16 +243,9 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
 
   /** The totals of a snapshot's rows, as `rowTotals` computes them over its view. */
   async totals(request: TotalsRequest, signal: AbortSignal): Promise<TotalsAnswer> {
-    await wait(this.#latency(request), signal);
-    if (request.schemaVersion !== this.schema.version)
-      throw new GridSourceError("schema-changed", "The source's fields changed");
-    const snapshot = this.#snapshot(request.snapshot, request.query);
-    let aggregates: GridAggregate[];
-    try {
-      aggregates = aggregatesOf(request.aggregate, this.schema);
-    } catch (error) {
-      throw new GridSourceError("invalid-query", (error as Error).message);
-    }
+    await this.#ready(request, signal);
+    const snapshot = this.#records(request.snapshot, request.query);
+    const aggregates = checked(() => aggregatesOf(request.aggregate, this.schema));
     const ops = opsOf(aggregates);
     // Named aggregates alone need no totals of the table's.
     const totals = Object.keys(ops).length > 0 ? rowTotals(snapshot.view, { ops } as never) : null;
@@ -290,34 +271,15 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
   }
 
   /** A window of a pivot query's rows (see `memory-pivot.ts`). */
-  async pivot(request: PivotRequest, signal: AbortSignal): Promise<PivotWindow> {
-    this.stats.requests++;
-    try {
-      await wait(this.#latency(request), signal);
-      if (request.schemaVersion !== this.schema.version)
-        throw new GridSourceError("schema-changed", "The source's fields changed");
-      const { offset, limit } = request;
-      this.#checkPlace(offset, limit);
-      const snapshot =
+  pivot(request: PivotRequest, signal: AbortSignal): Promise<PivotWindow> {
+    return this.#windowOf(request, signal, () => {
+      const { offset, limit, revision, query } = request;
+      const { id, plan } =
         request.snapshot === null
-          ? this.#createPivot(request.query)
-          : this.#snapshotOf(request.snapshot, request.query);
-      if (!("plan" in snapshot))
-        throw new GridSourceError("invalid-query", `Snapshot "${snapshot.id}" is of another query`);
-      const answer: PivotWindow = {
-        kind: "pivot",
-        revision: request.revision,
-        snapshot: snapshot.id,
-        offset,
-        ...snapshot.plan.answer(offset, limit),
-      };
-      this.stats.answered++;
-      return answer;
-    } catch (error) {
-      if (signal.aborted) this.stats.aborted++;
-      else this.stats.failed++;
-      throw error;
-    }
+          ? this.#createPivot(query)
+          : (this.#snapshotOf(request.snapshot, query, true) as PivotSnapshot);
+      return { kind: "pivot", revision, snapshot: id, offset, ...plan.answer(offset, limit) };
+    });
   }
 
   release(snapshot: string): void {
@@ -331,21 +293,53 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
     this.#expire();
   }
 
-  #answer(request: RowsRequest): RowsWindow {
+  /** Waits as `latency` says, then refuses a request of a schema since changed. */
+  async #ready(
+    request: RowsRequest | LocateRequest | TotalsRequest | PivotRequest,
+    signal: AbortSignal,
+  ) {
+    await wait(this.#latency(request), signal);
     if (request.schemaVersion !== this.schema.version)
       throw new GridSourceError("schema-changed", "The source's fields changed");
+  }
+
+  /** Answers a request for a window with `answer`, once it asks for a place there can be, counting it in `stats`. */
+  async #windowOf<T>(
+    request: RowsRequest | PivotRequest,
+    signal: AbortSignal,
+    answer: () => T,
+  ): Promise<T> {
+    const { stats } = this;
+    stats.requests++;
+    try {
+      await this.#ready(request, signal);
+      const { offset, limit } = request;
+      if (
+        !(Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(limit) && limit > 0)
+      )
+        throw new GridSourceError("invalid-query", "A request needs a whole offset and limit");
+      if (limit > this.#maxLimit)
+        throw new GridSourceError(
+          "unsupported-query",
+          `Windows hold at most ${this.#maxLimit} rows`,
+        );
+      const answered = answer();
+      stats.answered++;
+      return answered;
+    } catch (error) {
+      if (signal.aborted) stats.aborted++;
+      else stats.failed++;
+      throw error;
+    }
+  }
+
+  #answer(request: RowsRequest): RowsWindow {
     const { offset, limit } = request;
-    this.#checkPlace(offset, limit);
     const snapshot =
       request.snapshot === null
         ? this.#create(request.query)
-        : this.#snapshot(request.snapshot, request.query);
-    let parent: GroupKey;
-    try {
-      parent = decodeGroupPath(request.parent);
-    } catch (error) {
-      throw new GridSourceError("invalid-query", (error as Error).message);
-    }
+        : this.#records(request.snapshot, request.query);
+    const parent = checked(() => decodeGroupPath(request.parent));
     const { groups, view, levels, names } = snapshot;
     const depths = levels.length;
     if (parent.length > depths)
@@ -420,14 +414,6 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
     };
   }
 
-  /** Throws unless a request asks for a whole number of rows, from a whole place, within the limit. */
-  #checkPlace(offset: number, limit: number) {
-    if (!(Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(limit) && limit > 0))
-      throw new GridSourceError("invalid-query", "A request needs a whole offset and limit");
-    if (limit > this.#maxLimit)
-      throw new GridSourceError("unsupported-query", `Windows hold at most ${this.#maxLimit} rows`);
-  }
-
   /** Named aggregate `name` over rows of the table, as its `reduce` computes it. */
   #reduce(name: string, rows: Uint32Array): Reduced {
     const { kind, reduce } = this.#reducers.get(name)!;
@@ -483,50 +469,39 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
 
   /** A new snapshot of a pivot query (see `memory-pivot.ts`). */
   #createPivot(query: GridPivotQuery): PivotSnapshot {
-    let checked: GridPivotQuery;
-    try {
-      checked = validatePivotQuery(query, this.schema);
-    } catch (error) {
-      throw new GridSourceError("invalid-query", (error as Error).message);
-    }
     const plan = pivotPlan(
       this.table as unknown as Table,
       Object.keys(this.schema.fields),
       this.schema.key,
-      checked,
+      checked(() => validatePivotQuery(query, this.schema)),
       (name, rows) => this.#reduce(name, rows),
     );
     return this.#kept({ id: `s${++this.#next}`, query: JSON.stringify(query), plan });
   }
 
   /** A new snapshot of a query: a view sorted with ties by key, and its groups. */
-  #create(query: GridRecordQuery): Snapshot {
-    let checked: GridRecordQuery;
-    try {
-      checked = validateRecordQuery(query, this.schema);
-    } catch (error) {
-      throw new GridSourceError("invalid-query", (error as Error).message);
-    }
+  #create(given: GridRecordQuery): Snapshot {
+    const query = checked(() => validateRecordQuery(given, this.schema));
     const { key } = this.schema;
     // Ties go by key; rows keep table order on ties, which is key order when keys ascend.
-    const sort: SortKey[] = [...(checked.sort ?? [])];
+    const sort: SortKey[] = [...(query.sort ?? [])];
     const table = this.table as unknown as Table;
     if (key !== null && (table.kind(key) === "category" || !table.isSorted(key)))
       sort.push({ field: key });
-    const group = checked.group;
-    const levels = group ? groupLevels(group.by, checked) : [];
+    const group = query.group;
+    const levels = group ? groupLevels(group.by, query) : [];
     const keyed = levels.some(({ kind }) => kind !== "values")
       ? keyedTable(
           table,
           Object.keys(this.schema.fields),
-          new Set([...queryFields(checked), ...(key === null ? [] : [key])]),
-          checked.filter,
+          new Set([...queryFields(query), ...(key === null ? [] : [key])]),
+          query.filter,
           levels,
           group!.aggregate.map(aggregateAs),
         )
       : { table, names: levels.map(({ field }) => field) };
     const view = rowView(keyed.table, {
-      ...(checked.filter !== undefined && { filter: checked.filter as Expression }),
+      ...(query.filter !== undefined && { filter: query.filter as Expression }),
       ...(sort.length > 0 && { sort }),
     });
     const groups = group
@@ -537,8 +512,8 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
       : null;
     return this.#kept({
       id: `s${++this.#next}`,
-      query: JSON.stringify(query),
-      checked,
+      query: JSON.stringify(given),
+      checked: query,
       view,
       groups,
       levels,
@@ -557,18 +532,15 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
     return snapshot;
   }
 
-  #snapshotOf(id: string, query: GridRecordQuery | GridPivotQuery): Snapshot | PivotSnapshot {
-    const snapshot = this.#snapshots.get(id);
-    if (!snapshot) throw new GridSourceError("snapshot-expired", `Snapshot "${id}" has expired`);
-    if (snapshot.query !== JSON.stringify(query))
-      throw new GridSourceError("invalid-query", `Snapshot "${id}" is of another query`);
-    return snapshot;
+  /** The snapshot `id` of a query of records. */
+  #records(id: string, query: GridRecordQuery): Snapshot {
+    return this.#snapshotOf(id, query, false) as Snapshot;
   }
 
-  /** A snapshot of a query of records. */
-  #snapshot(id: string, query: GridRecordQuery): Snapshot {
-    const snapshot = this.#snapshotOf(id, query);
-    if ("plan" in snapshot)
+  #snapshotOf(id: string, query: object, pivot: boolean): Snapshot | PivotSnapshot {
+    const snapshot = this.#snapshots.get(id);
+    if (!snapshot) throw new GridSourceError("snapshot-expired", `Snapshot "${id}" has expired`);
+    if (snapshot.query !== JSON.stringify(query) || "plan" in snapshot !== pivot)
       throw new GridSourceError("invalid-query", `Snapshot "${id}" is of another query`);
     return snapshot;
   }
@@ -673,6 +645,15 @@ export function memorySource<S extends Schema>(
   options?: MemorySourceOptions<S>,
 ): MemorySource<S> {
   return new MemorySource(table, options);
+}
+
+/** What `read` makes of a part of a request, its refusal as the source's of the query. */
+function checked<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    throw new GridSourceError("invalid-query", (error as Error).message);
+  }
 }
 
 /** Waits `ms` (a timer even at 0, so answers arrive later as a server's do), unless aborted. */

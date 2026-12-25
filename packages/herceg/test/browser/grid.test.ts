@@ -12,6 +12,7 @@ import { createGridModel, type GridColumn, type GridModel } from "../../src/grid
 import { point } from "../../src/marks/point.ts";
 import { resolveTheme } from "../../src/theme.ts";
 import { brushOf } from "../helpers/selections.ts";
+import { frame, frames } from "./frames.ts";
 import { collectUntilGone, modelOf, whatHolds } from "./helpers.ts";
 
 const hosts: HTMLElement[] = [];
@@ -39,12 +40,7 @@ function mount<S extends Schema>(
   return grid;
 }
 
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 /** A scroll event, then the frame it schedules. */
-const frames = async () => {
-  await frame();
-  await frame();
-};
 
 /** `rows` rows: an id, a latency, a time, and a host. */
 function requests(rows: number, options: { maxRows?: number } = {}) {

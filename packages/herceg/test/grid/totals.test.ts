@@ -482,6 +482,36 @@ describe("a remote grid's totals row", () => {
     refused.dispose();
   });
 
+  it("says nothing of a failure whose getter replaced the query, and plainly fails for one it cannot read", async () => {
+    const { source, memory } = remote({ now: true });
+    let read = () => "inner";
+    let asked = 0;
+    const grid = model({
+      ...source,
+      totals: (request, signal) =>
+        asked++ > 0
+          ? memory.totals(request, signal)
+          : Promise.reject(Object.defineProperty(new Error(), "message", { get: () => read() })),
+    });
+    read = () => {
+      grid.setQuery({ filter: [">", ["field", "id"], 1] });
+      return "inner";
+    };
+    await settle();
+    expect(asked).toBe(2);
+    expect(grid.status).toMatchObject({ loading: 0, error: null });
+    expect(grid.totalsRow!.state).toBe("loaded");
+    asked = 0;
+    read = () => {
+      throw new Error("no words");
+    };
+    grid.refresh();
+    await settle();
+    expect(grid.totalsRow!.state).toBe("failed");
+    expect(grid.status.error!.message).toBe("The source failed");
+    grid.dispose();
+  });
+
   it("forgets a failure of totals replaced or dropped, keeping the rows'", async () => {
     const { source } = remote({ now: true });
     const failing: GridSource = {
@@ -844,6 +874,32 @@ describe("a remote grid's totals row", () => {
     (answered[0]!.columns.ms as Float64Array)[0] = 99;
     grid.update({ encode: undefined });
     expect(texts(grid)).toEqual(["Total", "4.5", "300"]);
+    grid.dispose();
+  });
+
+  it("copies a total out of an array whose class takes only a buffer", async () => {
+    class Single extends Float64Array {
+      constructor(buffer: ArrayBuffer) {
+        if (!(buffer instanceof ArrayBuffer)) throw new TypeError("Expected a buffer");
+        super(buffer, 0, 1);
+      }
+    }
+    const { source } = remote({ now: true });
+    const ms = new Single(new ArrayBuffer(1024));
+    ms[0] = 2;
+    const grid = model({
+      ...source,
+      totals: async (request, signal) => {
+        const answer = await source.totals!(request, signal);
+        return { ...answer, columns: { ...answer.columns, ms } };
+      },
+    });
+    await settle();
+    expect(grid.totalsRow!.state).toBe("loaded");
+    expect(texts(grid)).toEqual(["Total", "2", "300"]);
+    ms[0] = 777;
+    grid.update({ encode: undefined });
+    expect(texts(grid)).toEqual(["Total", "2", "300"]);
     grid.dispose();
   });
 

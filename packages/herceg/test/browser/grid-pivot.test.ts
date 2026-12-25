@@ -12,6 +12,7 @@ import { rowView } from "../../src/data/row-view.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import { createPivotGrid } from "../../src/dom/grid-pivot.ts";
 import { createPivotGridModel } from "../../src/grid/pivot.ts";
+import { frame } from "./frames.ts";
 import { collectGarbage, whatHolds } from "./helpers.ts";
 
 const hosts: HTMLElement[] = [];
@@ -20,8 +21,6 @@ afterEach(() => {
   for (const grid of grids.splice(0)) grid.destroy();
   for (const host of hosts.splice(0)) host.remove();
 });
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 const OPS = { n: count(), avg: mean("ms") };
 const N = { name: "n", op: "count", field: undefined } as const;

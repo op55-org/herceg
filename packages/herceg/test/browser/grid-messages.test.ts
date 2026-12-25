@@ -36,6 +36,7 @@ import {
   type RowsRequest,
   type RowsWindow,
 } from "../../src/grid/source.ts";
+import { frames, until } from "./frames.ts";
 
 /** Words given as text. */
 const TEXTS = [
@@ -244,20 +245,6 @@ function mount<G extends { root: HTMLElement; destroy(): void }>(
 
 /** What `root` shows and was announced, checked; announcements read once. */
 const checked = (root: HTMLElement) => check(root, announced.splice(0));
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-const frames = async () => {
-  await frame();
-  await frame();
-};
-
-async function until(ready: () => boolean, ms = 3000): Promise<void> {
-  const start = performance.now();
-  while (!ready()) {
-    if (performance.now() - start > ms) throw new Error("timed out");
-    await frame();
-  }
-}
 
 /** What copy says of `model` now, checked. */
 function copySays(model: unknown, options?: Parameters<typeof copySettings>[0]): string {

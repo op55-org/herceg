@@ -14,6 +14,7 @@ import {
   type GridOptions,
   type GridUpdate,
 } from "./grid.ts";
+import { endAbove, newDiv } from "./grid-place.ts";
 
 export interface PivotGridOptions<S extends Schema = Schema>
   extends Omit<GridOptions, "model" | "cells"> {
@@ -58,8 +59,6 @@ class Notice implements GridExtras {
   readonly css = CSS;
   readonly #model: GridModel;
   #notice: HTMLDivElement | null = null;
-  /** The height the notice was last given under the rows, in CSS pixels. */
-  #room = 0;
 
   constructor(model: GridModel) {
     this.#model = model;
@@ -69,9 +68,7 @@ class Notice implements GridExtras {
     const root = scroller.parentElement!;
     let notice = this.#notice;
     if (!notice) {
-      notice = root.ownerDocument.createElement("div");
-      notice.className = "hg-notice";
-      notice.setAttribute("role", "status");
+      notice = newDiv(root.ownerDocument, "hg-notice", "status");
       notice.hidden = true;
       root.append(notice);
       this.#notice = notice;
@@ -87,10 +84,6 @@ class Notice implements GridExtras {
         }) ?? `Not updating: ${failure.message}.`)
       : "";
     if (notice.textContent !== text) notice.textContent = text;
-    // The rows, and the totals row, end above the notice.
-    const height = notice.hidden ? 0 : notice.offsetHeight;
-    if (height === this.#room) return;
-    this.#room = height;
-    scroller.style.bottom = height > 0 ? `${height}px` : "";
+    endAbove(notice, scroller);
   }
 }

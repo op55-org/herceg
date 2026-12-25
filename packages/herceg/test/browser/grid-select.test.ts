@@ -36,6 +36,7 @@ import {
 } from "../../src/grid/remote-selection.ts";
 import { line } from "../../src/marks/line.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
+import { frame, until } from "./frames.ts";
 import { MOUSE } from "./helpers.ts";
 
 const hosts: HTMLElement[] = [];
@@ -568,16 +569,6 @@ describe("a chart brush bound to the grid's channel", () => {
     expect(chart.selection).toBeNull();
   });
 });
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-
-async function until(ready: () => boolean, ms = 3000): Promise<void> {
-  const start = performance.now();
-  while (!ready()) {
-    if (performance.now() - start > ms) throw new Error("timed out");
-    await frame();
-  }
-}
 
 /** Sends pointer event `type` at value `x` on the chart's x axis, halfway up its plot. */
 function at(chart: Chart, type: string, x: number) {

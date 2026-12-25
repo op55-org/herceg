@@ -16,6 +16,7 @@ import { pivotRows } from "herceg/pivot";
 import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
+import { frames } from "../../herceg/test/browser/frames.ts";
 import { Grid } from "../src/grid.js";
 import Acceptance from "./grids/Acceptance.svelte";
 import Plain from "./grids/Plain.svelte";
@@ -38,11 +39,6 @@ afterEach(() => {
 
 const ROW = 28;
 const COMMAND = navigator.platform.startsWith("Mac") ? "Meta" : "Control";
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-const frames = async () => {
-  await frame();
-  await frame();
-};
 
 /** Mounts a component with `initial` as state the tests change, and runs its effects. */
 function render<P extends Record<string, unknown>>(component: Component<P>, initial: P): P {

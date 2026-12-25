@@ -3,7 +3,7 @@
 // them, and `validateGridQuery`, which checks a query of either kind.
 
 import type { Schema } from "../data/table.ts";
-import { groupLevels, holdsKey } from "./group-keys.ts";
+import { decodeKey, fits, groupLevels } from "./group-keys.ts";
 import {
   aggregateAs,
   aggregatesOf,
@@ -119,7 +119,7 @@ export function validatePivotQuery<S extends Schema>(
     if (!Array.isArray(p.sort))
       throw new TypeError(`pivot.sort: expected a list of sort keys; received ${show(p.sort)}`);
     const level = groupLevels([across], base)[0]!;
-    const kind = schema.fields[level.field];
+    const kinds = schema.fields as Readonly<Record<string, string>>;
     sort = Object.freeze(
       (p.sort as unknown[]).map((entry, i) => {
         const at = `pivot.sort[${i}]`;
@@ -151,31 +151,11 @@ export function validatePivotQuery<S extends Schema>(
         if (form === CELL_SORT) {
           const value = key.across;
           // As JSON carries a key: infinities only spelled out, as a bare one would read null.
-          const decoded =
-            value === null ||
-            typeof value === "string" ||
-            (typeof value === "number" && Number.isFinite(value))
-              ? value
-              : typeof value === "object" &&
-                  ((value as { number?: unknown }).number === "+infinity" ||
-                    (value as { number?: unknown }).number === "-infinity") &&
-                  Object.keys(value).length === 1
-                ? (value as { number: string }).number === "+infinity"
-                  ? Number.POSITIVE_INFINITY
-                  : Number.NEGATIVE_INFINITY
-                : undefined;
-          const fits =
-            decoded === null ||
-            (decoded !== undefined &&
-              (kind === "category"
-                ? typeof decoded === "string" && level.kind === "values"
-                : typeof decoded === "number" &&
-                  (level.kind === "values"
-                    ? !Number.isNaN(decoded)
-                    : Number.isFinite(decoded) && holdsKey(level, decoded))));
-          if (!fits)
+          const decoded = decodeKey(value);
+          const alone = !value || typeof value !== "object" || Object.keys(value).length === 1;
+          if (decoded === undefined || !alone || !fits(level, kinds, decoded))
             throw new TypeError(
-              `${at}.across: ${show(value)} is no key across of ${show(level.field)}; give ${level.kind === "bucket" ? `the start of a ${level.unit} in ${level.timeZone}` : level.kind === "bin" ? "a bin's lower edge" : kind === "category" ? "a label" : 'a number (an infinity as { number: "+infinity" })'}, or null for missing`,
+              `${at}.across: ${show(value)} is no key across of ${show(level.field)}; give ${level.kind === "bucket" ? `the start of a ${level.unit} in ${level.timeZone}` : level.kind === "bin" ? "a bin's lower edge" : kinds[level.field] === "category" ? "a label" : 'a number (an infinity as { number: "+infinity" })'}, or null for missing`,
             );
           return Object.freeze({ ...key, across: frozenKey(value) });
         }

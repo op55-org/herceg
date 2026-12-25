@@ -26,6 +26,7 @@ import {
   type ShallowRef,
   shallowRef,
 } from "vue";
+import { frames } from "../../herceg/test/browser/frames.ts";
 import { PivotGrid } from "../src/grid/pivot.ts";
 import { Grid } from "../src/grid.ts";
 
@@ -46,11 +47,6 @@ afterEach(() => {
 
 const ROW = 28;
 const COMMAND = navigator.platform.startsWith("Mac") ? "Meta" : "Control";
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-const frames = async () => {
-  await frame();
-  await frame();
-};
 
 function requests(rows: number) {
   return table({

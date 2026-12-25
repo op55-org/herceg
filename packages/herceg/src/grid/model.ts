@@ -29,27 +29,24 @@ import type { LineageGrid, LineageKit } from "../model/lineage-kit.ts";
 import {
   BaseGridModel,
   type Column,
-  cycled,
   type GridCellRead,
-  type GridCellState,
   type GridDisplay,
   type GridFocus,
   type GridPresentation,
   type GridRef,
   type GridSettings,
-  type GridSortRequest,
   type GridTotalsRow,
   type LookPresentation,
-  nextOrder,
   type SelectionState,
   type SelectMode,
   sortSnapshot,
   type TotalsSource,
   totalsRow,
 } from "./base.ts";
-import { type CellBinding, drawsSymbols } from "./cells.ts";
+import type { CellBinding } from "./cells.ts";
 import {
   aggregateWriter,
+  bindCells,
   type ColumnContent,
   cellText,
   checkKeys,
@@ -88,6 +85,7 @@ import {
 import {
   type CellEncodings,
   type CellLook,
+  columnLooks,
   compileEncodings,
   type Look,
   LookScales,
@@ -162,6 +160,10 @@ export {
   sparklineCell,
 } from "./sparklines.ts";
 
+/** Groups' or totals' table as options take it: any while none is inferred or given (`NoTables`). */
+// biome-ignore lint/suspicious/noExplicitAny: groups and totals of any aggregates, as erased ones are.
+type Given<T extends Schema> = [keyof T] extends [never] ? any : T;
+
 /**
  * A model's options. `G` and `B` are its groups' (their last level's table
  * and grouping fields), inferred from `groups`, and `T` its totals'
@@ -170,10 +172,6 @@ export {
  * `GridModelOptions<S>`), they take groups and totals of any aggregates,
  * and columns name any, which the model checks as groups and totals arrive.
  */
-/** Groups' or totals' table as options take it: any while none is inferred or given (`NoTables`). */
-// biome-ignore lint/suspicious/noExplicitAny: groups and totals of any aggregates, as erased ones are.
-type Given<T extends Schema> = [keyof T] extends [never] ? any : T;
-
 export interface GridModelOptions<
   S extends Schema = Schema,
   G extends Schema = NoTables,
@@ -428,8 +426,6 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     null;
   #count: { selection: unknown; version: number; count: number } | null = null;
 
-  readonly #stop: () => void;
-
   /** `pivot`, from `createPivotGridModel`, shows a pivot's rows. */
   // biome-ignore lint/suspicious/noExplicitAny: groups and totals of any fields, which the columns' types were checked against.
   constructor(options: GridModelOptions<S, any, any, any, R>, pivot?: GridPivot) {
@@ -477,8 +473,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     const stop = () => {
       for (const unsubscribe of stops) unsubscribe();
     };
-    this.#stop = stop;
-    followers.register(this, stop, this);
+    this.stopWith(stop);
   }
 
   // Columns
@@ -512,9 +507,9 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
       this.#groups,
       this.#totals,
     );
-    const cells = this.#bindCells(given, contents, this.settings);
+    const bindings = bindCells(given, contents, this.settings, this.#records);
     this.#looks = looks;
-    this.#cells = cells;
+    this.#cells = { bindings, seen: undefined };
     this.takeColumns(
       given.map((column) => ({
         ...column,
@@ -552,10 +547,10 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     // Group rows write keys of grouping fields no column shows too.
     checkKeys(this.#table, this.#groups?.by ?? [], settings, this.#table);
     const looks = this.#compileLooks(columns, settings, presentation, this.#groups, totals);
-    const cells = this.#bindCells(columns, contents, settings);
+    const bindings = bindCells(columns, contents, settings, this.#records);
     return () => {
       this.#looks = looks;
-      this.#cells = cells;
+      this.#cells = { bindings, seen: undefined };
       if (totals !== this.#totals) {
         this.#totals = totals;
         this.#totalsRow = this.#makeTotalsRow();
@@ -756,7 +751,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
   textAt(rowIndex: number, columnIndex: number): string {
     // Catching up first: a pivot's columns follow its rows.
     const { group, depth, position } = this.#entry(rowIndex);
-    const { content } = this.#column(columnIndex);
+    const { content } = this.shownColumn(columnIndex);
     // A linked cell's text is its link's.
     if (position >= 0) return cellText(content, this.#table, position);
     if (this.#pivot) return content.text(this.#pivot.rows, group);
@@ -765,7 +760,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
 
   lookAt(rowIndex: number, columnIndex: number): CellLook | undefined {
     const { group, depth, position } = this.#entry(rowIndex);
-    const { id } = this.#column(columnIndex);
+    const { id } = this.shownColumn(columnIndex);
     const looks = this.#currentLooks();
     if (!looks.any) return undefined;
     if (looks.pivot) return looks.pivot.lookAt(id, group);
@@ -778,7 +773,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     const { group, depth, position } = this.#entry(rowIndex);
     // PivotGridModel also takes a generated id, even for a hidden column.
     if (this.#pivot || typeof columnIndex === "string") {
-      const id = typeof columnIndex === "string" ? columnIndex : this.#column(columnIndex).id;
+      const id = typeof columnIndex === "string" ? columnIndex : this.shownColumn(columnIndex).id;
       const content = this[CONTENTS].get(id);
       if (!this.#pivot || !content)
         throw new RangeError(`cellAt: no pivot column "${id}"; give an id from model.columns`);
@@ -789,7 +784,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
         link: undefined,
       };
     }
-    const column = this.#column(columnIndex);
+    const column = this.shownColumn(columnIndex);
     const look = this.lookAt(rowIndex, columnIndex);
     if (position >= 0) {
       const { content } = column;
@@ -818,28 +813,12 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
         ...(binding && { bar: binding.bar(missing ? null : (value as number)) }),
       };
     }
-    const text = this.textAt(rowIndex, columnIndex);
-    const cell = (
-      state: GridCellState,
-      value: GridCellRead["value"],
-      kind: GridCellRead["kind"],
-    ) => ({
-      state,
-      value,
-      kind,
-      text,
+    return {
+      ...groupCell(this.#groups!, this.#table, group, depth, column, columnIndex === 0),
+      text: this.textAt(rowIndex, columnIndex),
       look,
       link: undefined,
-    });
-    const { state, value, kind } = groupCell(
-      this.#groups!,
-      this.#table,
-      group,
-      depth,
-      column,
-      columnIndex === 0,
-    );
-    return cell(state, value, kind);
+    };
   }
 
   /**
@@ -871,7 +850,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
   }
 
   cellsRevision(columnIndex: number): number {
-    const { id, content } = this.#column(columnIndex);
+    const { id, content } = this.shownColumn(columnIndex);
     return content.sparkline?.revision ?? this.#currentCells().get(id)?.revision ?? 0;
   }
 
@@ -969,38 +948,14 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     } else this.data.setQuery({ ...this.data.query, sort: keys });
   }
 
-  /**
-   * Proposes the next header sort without changing ordering state. Grouped
-   * grids propose both leaf and group keys; pivots use generated column ids.
-   */
-  proposeSort(
-    column: string,
-    { additive = false }: { additive?: boolean } = {},
-  ): GridSortRequest<PositionField<S>> {
-    const definition = this.column(column);
-    if (definition.field === undefined)
-      throw new TypeError(
-        `${this.settings.surface} cycleSort: column ${JSON.stringify(column)} has no field to sort by; sort by a field`,
-      );
-    const field = definition.field as PositionField<S>;
-    const keys = this.sort;
-    const order = nextOrder(keys, field);
-    const sort = cycled(keys, field, order, additive);
-    let groupSort: readonly SortKey[] | undefined;
-    const groups = this.#groups;
-    if (groups && !this.#pivot) {
-      const by = groups.by as readonly string[];
-      const key = definition.aggregate ?? (by.includes(field) ? field : undefined);
-      groupSort = cycled(this.#groupSort, key, order, additive);
-    }
-    return Object.freeze({
-      sort,
-      ...(groupSort && { groupSort }),
-      ...(definition.pivot && { pivot: definition.pivot }),
-      column,
-      additive,
-      revision: this.revision,
-    });
+  protected override groupSorting({ field, aggregate }: Column<S>) {
+    const { groups } = this;
+    if (!groups) return null;
+    const by = groups.by as readonly string[];
+    return {
+      sort: this.#groupSort,
+      key: aggregate ?? (by.includes(field!) ? field : undefined),
+    };
   }
 
   /**
@@ -1116,17 +1071,11 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
   }
 
   protected applyClearSelection(): boolean {
-    const store = this.#store;
-    const had = store.get(this.channel) !== null || this.rangeAnchor !== null;
-    this.rangeAnchor = null;
-    if (store.get(this.channel) !== null) this.writeSelection(store, this.channel, null);
-    return had;
+    return this.clearChannel(this.#store, this.channel);
   }
 
   /** Stops following the view and the store. They, the groups, and the table stay the application's. */
   override dispose(): void {
-    this.#stop();
-    followers.unregister(this);
     super.dispose();
     this.#condition = null;
     this.#count = null;
@@ -1270,13 +1219,6 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     this.notify();
   }
 
-  /** The shown column `columnIndex`, or an error. */
-  #column(columnIndex: number): PlacedColumn {
-    const column = this.columnLayout[columnIndex] as PlacedColumn | undefined;
-    if (!column) throw new RangeError(`Column ${columnIndex} is not shown`);
-    return column;
-  }
-
   /**
    * The records looks read: the view's rows, or the table's every row where
    * the view shows each of them (in any order), whose extents appends extend.
@@ -1303,41 +1245,28 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     const table = this.#table;
     const { surface } = settings;
     const scales = new LookScales(presentation.scales, surface, false, this.#looks?.scales);
-    const looks: LookSettings = {
-      surface,
-      scales,
-      fields: settings.fields,
-      source: settings.source,
-      kinds: table,
-    };
-    const records = new Map<string, Look>();
-    const levels: Map<string, Look>[] = [];
-    const tables: Table[] = [];
-    const pivot = this.#pivot;
-    if (pivot) {
+    const looks: LookSettings = { ...settings, scales, kinds: table };
+    if (this.#pivot) {
       if (presentation.encode !== undefined)
         throw new TypeError(
           `${surface} encode: a pivot's cells take looks by aggregate (aggregates.<name>.encode); drop encode`,
         );
-      const cells = pivot.looks(looks);
+      const pivot = this.#pivot.looks(looks);
+      const none = new Map<string, Look>();
       return {
         scales,
-        records,
+        records: none,
         rows: undefined,
-        tables,
-        levels,
-        totals: new Map(),
-        pivot: cells,
-        any: cells.any,
+        tables: [],
+        levels: [],
+        totals: none,
+        pivot,
+        any: pivot.any,
         seen: undefined,
       };
     }
     const of: LookTable = { table, rows: this.#records, rank: rankOf(this.#records) };
-    columns.forEach((column, i) => {
-      const at = `${surface} columns[${i}].encode`;
-      const look = compileEncodings(column.encode, of, looks, at, false, drawsSymbols(column));
-      if (look) records.set(columnId(column), look);
-    });
+    const records = columnLooks(columns, "encode", of, looks);
     const rows = compileEncodings(presentation.encode, of, looks, `${surface} encode`);
     // Group rows read their level's table, and the totals row the totals':
     // a table lacking a field an entry reads (a level above the last its
@@ -1356,33 +1285,10 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
       totals &&
       aggregateTable(totals.table as Table, totals.aggregates, "the totals row takes no rank");
     const partial = by.length > 0 && own !== null;
-    if (partial)
-      columns.forEach((column, i) => {
-        compileEncodings(
-          column.aggregateEncode,
-          joined(aggregated.at(-1)!, own),
-          looks,
-          `${surface} columns[${i}].aggregateEncode`,
-        );
-      });
-    const compile = (at: LookTable, partly: boolean) => {
-      const map = new Map<string, Look>();
-      columns.forEach((column, i) => {
-        const look = compileEncodings(
-          column.aggregateEncode,
-          at,
-          looks,
-          `${surface} columns[${i}].aggregateEncode`,
-          partly,
-        );
-        if (look) map.set(columnId(column), look);
-      });
-      return map;
-    };
-    aggregated.forEach((at, depth) => {
-      tables[depth] = at.table as Table;
-      levels[depth] = compile(at, partial || depth < by.length - 1);
-    });
+    const compile = (at: LookTable, partly: boolean) =>
+      columnLooks(columns, "aggregateEncode", at, looks, partly);
+    if (partial) compile(joined(aggregated.at(-1)!, own), false);
+    const levels = aggregated.map((at, depth) => compile(at, partial || depth < by.length - 1));
     // The totals alone take only what their table has: the rest is for groups yet to come.
     const ofTotals = own ? compile(own, true) : new Map<string, Look>();
     const any =
@@ -1394,7 +1300,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
       scales,
       records,
       rows,
-      tables,
+      tables: aggregated.map(({ table }) => table as Table),
       levels,
       totals: ofTotals,
       pivot: undefined,
@@ -1412,30 +1318,6 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
       looks.scales.update();
     }
     return looks;
-  }
-
-  /** What `columns`' cell kinds read of the records, bound as `settings` say; throws where one is refused. */
-  #bindCells(
-    columns: readonly GridColumn[],
-    contents: ReadonlyMap<string, ColumnContent>,
-    settings: FormatSettings,
-  ): { bindings: Map<string, CellBinding>; seen: GridDisplay | undefined } {
-    const bindings = new Map<string, CellBinding>();
-    columns.forEach((column, i) => {
-      const id = columnId(column);
-      const content = contents.get(id)!;
-      if (content.cell?.bind)
-        bindings.set(
-          id,
-          content.cell.bind(
-            column.field!,
-            content,
-            this.#records,
-            `${settings.surface} columns[${i}].cell`,
-          ),
-        );
-    });
-    return { bindings, seen: undefined };
   }
 
   /** Cell kinds' bindings, brought up to date with what the grid shows. */
@@ -1784,8 +1666,6 @@ function addRows<S extends Schema>(
     rows.addRange(indices ? 0 : start, indices ? length : end);
   else rows.addAll(indices.subarray(start, end));
 }
-
-const followers = new FinalizationRegistry<() => void>((stop) => stop());
 
 /** An aggregate as messages write it: `mean("latency")`. */
 const named = ({ op, field }: { op: string; field?: string | undefined }) =>

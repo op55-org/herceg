@@ -26,7 +26,15 @@ import { numberFormatter } from "../format/format.ts";
 import { type Mapping, mapValue } from "../lod/m4.ts";
 import { m4Joined } from "../lod/m4-joined.ts";
 import { Polyline } from "../lod/polyline.ts";
-import { type CellKind, KIND, type UnboundCell } from "./cells.ts";
+import {
+  type CellFieldKind,
+  type CellKind,
+  checkEnds,
+  KIND,
+  svgNode,
+  takenEnds,
+  type UnboundCell,
+} from "./cells.ts";
 import { type FormatSettings, valueFormatter } from "./columns.ts";
 import type { GridMessages } from "./messages.ts";
 import { type IndexedFields, SparklineIndex } from "./sparkline-index.ts";
@@ -117,16 +125,14 @@ export function sparklineCell<D extends Schema>(options: SparklineOptions<D>): U
 export function sparklineCell(options: SparklineOptions): UnboundCell {
   const { data, key, x, y, mark, domain, xDomain } = options;
   // Taken as given now: what checks, draws, and serializes it is one copy.
-  const ends = (value: unknown) =>
-    Array.isArray(value) ? (Object.freeze([...value]) as unknown as [number, number]) : value;
   const given = {
     data,
     key: typeof key === "object" && key !== null ? Object.freeze({ ...key }) : key,
     x,
     y,
     mark,
-    domain: ends(domain),
-    xDomain: ends(xDomain),
+    domain: takenEnds(domain),
+    xDomain: takenEnds(xDomain),
   } as Given;
   const source = tableOf(given.data);
   const spec = Object.freeze({
@@ -164,15 +170,10 @@ ${G} .hg-spark-line{fill:none;stroke:var(--hg-spark-color,var(--hg-accent));stro
 ${G} .hg-spark-area{fill:var(--hg-spark-color,var(--hg-accent));fill-opacity:0.25}
 @media (forced-colors:active){${G} .hg-spark-line{stroke:CanvasText}${G} .hg-spark-area{fill:CanvasText}}`,
     mount(element) {
-      const node = (name: string) =>
-        element.ownerDocument.createElementNS("http://www.w3.org/2000/svg", name);
-      const svg = node("svg");
-      svg.setAttribute("class", "hg-spark");
+      const svg = svgNode(element, "svg", "hg-spark");
       svg.setAttribute("aria-hidden", "true");
-      const fill = area ? node("path") : null;
-      fill?.setAttribute("class", "hg-spark-area");
-      const line = node("path");
-      line.setAttribute("class", "hg-spark-line");
+      const fill = area ? svgNode(element, "path", "hg-spark-area") : null;
+      const line = svgNode(element, "path", "hg-spark-line");
       if (fill) svg.append(fill);
       svg.append(line);
       element.append(svg);
@@ -226,8 +227,7 @@ ${G} .hg-spark-area{fill:var(--hg-spark-color,var(--hg-accent));fill-opacity:0.2
           const next = paint.color(cell?.look?.color);
           if (next !== color) {
             color = next;
-            if (next === undefined) svg.style.removeProperty("--hg-spark-color");
-            else svg.style.setProperty("--hg-spark-color", next);
+            svg.style.setProperty("--hg-spark-color", next ?? null);
           }
         },
         remove() {
@@ -311,7 +311,7 @@ export class Sparkline {
   readonly rowKey: string;
   readonly #table: Table;
   readonly #view: RowView | undefined;
-  readonly #keyKind: "number" | "time" | "category";
+  readonly #keyKind: CellFieldKind;
   readonly #indexed: IndexedFields;
   readonly #area: boolean;
   readonly #low: number | undefined;
@@ -367,7 +367,7 @@ export class Sparkline {
       throw new Error(
         `${rowAt}: no field ${JSON.stringify(row)} in the grid's table; give key: { row, data } naming a field of each`,
       );
-    const kind = grid.kind(row) as "number" | "time" | "category";
+    const kind = grid.kind(row) as CellFieldKind;
     const theirs = this.#field(own, dataAt);
     if (theirs === "geometry")
       throw new TypeError(`${dataAt}: ${JSON.stringify(own)} holds geometry; key by a value field`);
@@ -390,13 +390,15 @@ export class Sparkline {
     if (given.mark !== undefined && given.mark !== "line" && given.mark !== "area")
       throw new TypeError(`${at}.mark: expected "line" or "area"; received ${shown(given.mark)}`);
     this.#area = given.mark === "area";
-    const domain = ends(given.domain, `${at}.domain`, "the line's");
+    const { domain, xDomain } = given;
+    checkEnds(domain, `${at}.domain`, "the line's", shown);
+    checkEnds(xDomain, `${at}.xDomain`, "x's", shown);
     this.#indexed = {
       key: own,
       category: kind === "category",
       x: given.x,
       y: given.y,
-      xDomain: ends(given.xDomain, `${at}.xDomain`, "x's"),
+      xDomain,
     };
     // Values through the y field's display, as aggregates are written (no mappings).
     const display =
@@ -671,8 +673,8 @@ export class Sparkline {
     const start = index.starts[bucket]!;
     const end = start + index.counts[bucket]!;
     const [x0, x1] = xDomain;
-    const from = firstAtOrPast(x, rows, start, end, x0);
-    const to = firstPast(x, rows, from, end, x1);
+    const from = firstPast(x, rows, start, end, x0, true);
+    const to = firstPast(x, rows, from, end, x1, false);
     // Where the line between two neighboring rows crosses `at`, or NaN.
     const cross = (before: number, after: number, at: number) => {
       if (before < start || after >= end) return Number.NaN;
@@ -745,7 +747,7 @@ export class Sparkline {
 function keyOf(
   fields: Fields,
   field: string,
-  kind: "number" | "time" | "category",
+  kind: CellFieldKind,
   position: number,
 ): string | number | null {
   if (kind === "category") {
@@ -757,52 +759,24 @@ function keyOf(
   return Number.isFinite(value) ? value : null;
 }
 
-/** The first of the places [start, end) of `rows`, ascending in x, whose x is at least `value`. */
-function firstAtOrPast(
-  x: NumericArray,
-  rows: Uint32Array,
-  start: number,
-  end: number,
-  value: number,
-): number {
-  let lo = start;
-  let hi = end;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (x[rows[mid]!]! < value) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
-/** The first of the places [start, end) of `rows`, ascending in x, whose x is past `value`. */
+/** The first of the places [start, end) of `rows`, ascending in x, whose x is past `value`, or `at` it. */
 function firstPast(
   x: NumericArray,
   rows: Uint32Array,
   start: number,
   end: number,
   value: number,
+  at: boolean,
 ): number {
   let lo = start;
   let hi = end;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    if (x[rows[mid]!]! <= value) lo = mid + 1;
+    const v = x[rows[mid]!]!;
+    if (v < value || (v === value && !at)) lo = mid + 1;
     else hi = mid;
   }
   return lo;
-}
-
-/** Two finite numbers, low first, at `at` (`what`: whose ends, in messages); undefined when not given. */
-function ends(value: unknown, at: string, what: string): readonly [number, number] | undefined {
-  if (value === undefined) return undefined;
-  if (!(Array.isArray(value) && value.length === 2 && value.every(Number.isFinite)))
-    throw new TypeError(`${at}: expected two finite numbers, low first; received ${shown(value)}`);
-  if (!(value[0] < value[1]))
-    throw new RangeError(
-      `${at}: ${value[0]} is not below ${value[1]}; give ${what} ends, low first`,
-    );
-  return value as unknown as readonly [number, number];
 }
 
 function plural(kind: string): string {

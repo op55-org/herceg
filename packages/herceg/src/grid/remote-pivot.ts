@@ -17,24 +17,20 @@ import { type GroupKey, groupId } from "../data/groups.ts";
 import type { SortKey } from "../data/order.ts";
 import type { Schema } from "../data/table.ts";
 import {
-  BaseGridModel,
   type Column,
-  cycled,
   type GridCellRead,
   type GridDisplay,
   type GridPresentation,
   type GridRef,
   type GridSettings,
-  type GridSortRequest,
   type GridTotalsRow,
-  nextOrder,
   type SelectionState,
   type SelectMode,
   type TotalsSource,
   totalsRow,
 } from "./base.ts";
 import { copyColumns, GeneratedColumns, type PivotGridColumn } from "./column-order.ts";
-import type { ColumnContent, FormatSettings, GridColumn, PlacedColumn } from "./columns.ts";
+import { type ColumnContent, EMPTY_CELL, type FormatSettings, type GridColumn } from "./columns.ts";
 import {
   COPY_ROWS,
   type CopiedRows,
@@ -45,7 +41,6 @@ import {
   type ReadRequest,
   type RowsRead,
 } from "./export-rows.ts";
-import { groupingId } from "./group-keys.ts";
 import { plain } from "./looks.ts";
 import type { PivotColumnOptions, PivotRowColumnOptions } from "./pivot.ts";
 import { MAX_KEYS, validatePivotQuery } from "./pivot-query.ts";
@@ -54,29 +49,18 @@ import {
   type PivotMeta,
   type PivotPage,
   type PivotRequest,
-  type PivotWindow,
-  sameMeta,
 } from "./pivot-source.ts";
-import type { GridPivotQuery, GridPivotQueryOf, GridPivotSort, GridSchema } from "./query.ts";
+import type { GridPivotQuery, GridPivotQueryOf, GridPivotSort } from "./query.ts";
+import { groupingOf, RemoteModel } from "./remote-base.ts";
 import {
   type BlockOptions,
-  blockLimits,
-  DROPPED,
-  evicted,
-  JUMP,
-  MOUNTED,
+  blockOf,
+  newRevision,
   placeholderState,
   placeholderText,
-  refusedReturning,
-  rowsInView,
-  Settling,
-  sourceError,
+  placeholderVersion,
 } from "./remote-blocks.ts";
-import type {
-  GridPivotQueryInput,
-  RemoteGridMessage,
-  RemoteGridStatus,
-} from "./remote-model-types.ts";
+import type { GridPivotQueryInput, RemoteGridStatus } from "./remote-model-types.ts";
 import {
   describePivot,
   type PivotPresentation,
@@ -89,16 +73,10 @@ import {
   sortTarget,
 } from "./remote-pivot-columns.ts";
 import type { PivotPreparation, RemotePivotRead } from "./remote-pivot-export.ts";
-import { digitsBytes, later } from "./remote-requests.ts";
-import {
-  matchingSelection,
-  type RemoteSelection,
-  type RemoteSelectionChange,
-  type RemoteSelectionStore,
-  remoteSelectionStore,
-} from "./remote-selection.ts";
-import type { Refusable, Scope } from "./remote-types.ts";
-import { type GridSource, GridSourceError } from "./source.ts";
+import { digitsBytes } from "./remote-requests.ts";
+import type { RemoteSelectionStore } from "./remote-selection.ts";
+import type { BlockList, RemoteBlock, RemoteRevision } from "./remote-types.ts";
+import type { GridSource } from "./source.ts";
 
 /** @experimental */
 export interface RemotePivotModelOptions<S extends Schema = Schema>
@@ -167,37 +145,23 @@ export interface RemotePivotStatus extends RemoteGridStatus {
   readonly truncated: boolean | null;
 }
 
-/** One query's answer, as the model has read it. */
-interface Revision {
-  readonly number: number;
-  /** Names its rows in refs: light, so a ref kept holds no rows. */
-  readonly token: { readonly revision: number };
+/** One query's answer: one list, of the pivot's rows. */
+interface Revision extends RemoteRevision {
   readonly query: GridPivotQuery;
-  snapshot: string | null;
-  /** The first request is in flight: the others wait for the snapshot it starts. */
-  starting: boolean;
-  /** The source's word that the snapshot expired, until a refresh. */
-  expired: Error | null;
-  /** Exports reading the snapshot, which keep it until the last of them ends. */
-  holds: number;
-  ended: boolean;
+  list: List;
   /** What every window of the snapshot says: null until the first answer. */
   meta: PivotMeta | null;
   /** Rows shown before the first answer: as many as the last query's. */
   readonly provisional: number;
+}
+
+interface List extends BlockList {
+  total: number | null;
   readonly blocks: Map<number, Block>;
 }
 
-/** `blockSize` rows from `index × blockSize`, which one request asks for. */
-interface Block extends Refusable {
-  readonly revision: Revision;
-  readonly index: number;
-  state: "loading" | "loaded" | "failed" | "refused" | "aborted";
-  controller: AbortController | null;
+interface Block extends RemoteBlock {
   page: PivotPage | null;
-  version: number;
-  used: number;
-  bytes: number;
 }
 
 /** The columns as generated: by the writers and the answer's keys across they were made from. */
@@ -215,13 +179,7 @@ const SURFACE = "remote pivot grid";
  * describes what it shows.
  * @experimental
  */
-export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
-  readonly source: GridSource<S>;
-  readonly schema: GridSchema<S>;
-  readonly selectionStore: RemoteSelectionStore;
-  readonly channel: string;
-  readonly blockSize: number;
-  readonly #limits: Required<BlockOptions>;
+export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, Schema> {
   readonly #generatedColumns: number;
   readonly #presentation: PivotPresentation;
   #revision: Revision;
@@ -230,29 +188,6 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
   #writers: PivotWriters;
   #generated: Generated | null = null;
   readonly #placed = new GeneratedColumns();
-  /** Counts changes of what the rows show, compared with the last display. */
-  #arrangement = 0;
-  #seenArrangement = -1;
-  #seenRevision = -1;
-  #versions = 0;
-  #ticks = 0;
-  #loading = 0;
-  #error: Error | null = null;
-  #message: RemoteGridMessage | null = null;
-  #planned = false;
-  #disposed = false;
-  /** The rows last wanted, for telling a jump from scrolling, and the blocks the cache keeps. */
-  #wantedFirst = 0;
-  #wantedLast = 0;
-  #wantedFocus = -2;
-  #wantedDown = true;
-  #working = new Set<number>();
-  /** The blocks of the rows the DOM grid renders, as the last plan saw them: refused ones are asked again as they come back. */
-  #rendered = new Set<number>();
-  readonly #settling: Settling;
-  #scope: Scope | null = null;
-  /** The scope the selection being published is to have. */
-  #pending: (Omit<Scope, "selection"> & { readonly version: number }) | null = null;
   /** The query's sort as column ids, made once per query. */
   #sorted: { query: GridPivotQuery; keys: readonly SortKey[] } | null = null;
   readonly #totalsSource: TotalsSource = {
@@ -269,22 +204,9 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
     look: () => undefined,
   };
   readonly #totalsRow = totalsRow(this, this.#totalsSource, () => this.settings);
-  readonly #stop: () => void;
 
   constructor(options: RemotePivotModelOptions<S>) {
-    super(checkOptions(options), SURFACE, options.source.schema.source);
-    const { source } = options;
-    this.source = source;
-    this.schema = source.schema;
-    const selection = options.selectionStore ?? remoteSelectionStore(this.schema);
-    if (selection.schema.source !== this.schema.source)
-      throw new Error(
-        `${SURFACE} selectionStore: the store is of another source; give a store of the grid's source`,
-      );
-    this.selectionStore = selection;
-    this.channel = options.channel ?? "grid-rows";
-    this.#limits = blockLimits(options, SURFACE);
-    this.blockSize = this.#limits.blockSize;
+    super(checkOptions(options), SURFACE);
     const generated = options.limits?.generatedColumns ?? 1024;
     if (!(Number.isSafeInteger(generated) && generated > 0))
       throw new RangeError(
@@ -301,27 +223,26 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
       rowColumns,
       aggregates: (plain(options.aggregates) ?? {}) as PivotPresentation["aggregates"],
     };
-    // Bound, not an arrow, as the listeners below are.
-    this.#settling = new Settling(this.#limits.settleDelay, this.#plan.bind(this));
     const query = this.#validate(options.query);
     this.#writers = pivotWriters(query, this.schema, this.settings, this.#presentation);
-    this.#revision = revisionOf(++this.#revisions, query, 0);
+    this.#revision = this.#start(query, 0);
     const placed = this.#place(null);
     this.takeColumns(placed.columns, placed.contents);
-    // Rows wanted are asked for once whatever changed has settled. Bound, not
-    // an arrow: the store's listener below must hold the model only weakly.
-    this.subscribe(this.#schedule.bind(this));
-    const ref = new WeakRef(this);
-    const changed = ({ channel, selection, revision }: RemoteSelectionChange) => {
-      const model = ref.deref();
-      if (!model) return stop();
-      if (channel === model.channel) model.heardSelection(selection, revision);
-      model.#selectionChanged();
+    this.connect();
+  }
+
+  /** A new revision of `query`, showing `rows` rows until the source says. */
+  #start(query: GridPivotQuery, rows: number): Revision {
+    const revision: Revision = {
+      ...newRevision(++this.#revisions, query),
+      lists: new Map(),
+      list: undefined as unknown as List,
+      meta: null,
+      provisional: rows,
     };
-    const stop = selection.subscribe(changed);
-    this.#stop = stop;
-    followers.register(this, stop, this);
-    this.#schedule();
+    revision.list = { revision, id: "", total: null, blocks: new Map() };
+    revision.lists.set(revision.list.id, revision.list);
+    return revision;
   }
 
   // Query
@@ -348,62 +269,13 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
     this.#replace(this.#revision.query, this.#writers);
   }
 
-  /** Asks again for the blocks that failed; after a snapshot expired, or a first answer failed, refreshes. */
-  retry(): void {
-    const revision = this.#revision;
-    const states = new Set([...revision.blocks.values()].map((block) => block.state));
-    // Without a snapshot, a failure leaves nothing to read on from: read the
-    // query again. A window refused on its own stays refused while in view,
-    // so beside one the failed windows are asked again in place.
-    if (
-      revision.expired !== null ||
-      (revision.snapshot === null &&
-        !revision.starting &&
-        states.has("failed") &&
-        !states.has("refused"))
-    ) {
-      this.refresh();
-      return;
-    }
-    for (const [index, block] of revision.blocks)
-      if (block.state === "failed") revision.blocks.delete(index);
-    this.#error = null;
-    this.#changed();
-  }
-
   get status(): RemotePivotStatus {
-    const revision = this.#revision;
-    let failed = 0;
-    let blocks = 0;
-    let bytes = 0;
-    let refused: Block | null = null;
-    let refusing = false;
-    for (const block of revision.blocks.values()) {
-      if (block.state === "failed") failed++;
-      if (block.state === "refused") {
-        refusing = true;
-        // The refusal shown is of a window among the rows rendered.
-        if (!block.away && !(refused && refused.used > block.used)) refused = block;
-      }
-      if (block.state === "loaded") {
-        blocks++;
-        bytes += block.bytes;
-      }
-    }
-    const error = revision.expired ?? this.#error;
-    const { meta } = revision;
+    const { meta } = this.#revision;
     return {
-      loading: this.#loading,
-      // Not while the windows asked for were refused, nothing else in flight.
-      starting: revision.snapshot === null && !error && (revision.starting || !refusing),
-      failed,
-      error,
-      refused: refused?.refusal ?? null,
+      ...this.blockStatus(),
       total: meta?.total ?? null,
       // A pivot's windows say how many rows it has: it has no estimate.
       estimate: null,
-      blocks,
-      bytes,
       totals: this.#writers.totals.row ? this.#totalsState() : null,
       truncated: meta?.truncated ?? null,
     };
@@ -417,11 +289,6 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
   /** Null: a pivot's windows say how many rows it has. */
   get estimatedRowCount(): number | null {
     return null;
-  }
-
-  /** What the model last said of a command it refused (a range, a row still loading). */
-  get message(): RemoteGridMessage | null {
-    return this.#message;
   }
 
   /**
@@ -493,30 +360,25 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
   }
 
   row(rowIndex: number): RemotePivotRow {
-    const { block, row, ref } = this.#at(rowIndex);
-    const setSize = this.#revision.meta?.total ?? -1;
-    const state = placeholderState(block, this.#revision.expired !== null);
-    if (block?.state !== "loaded")
-      return {
-        kind: "placeholder",
-        ref,
-        version: state === "loading" ? 0 : state === "failed" ? -1 : -2,
-        state,
-        level: 1,
-        setIndex: rowIndex,
-        setSize,
-        indent: 0,
-      };
-    block.used = ++this.#ticks;
-    return {
-      kind: "row",
-      ref,
-      version: block.version,
-      key: block.page!.keys[row]!,
+    const { list, block, row } = this.#at(rowIndex);
+    const shown = {
+      ref: this.refAt(rowIndex),
       level: 1,
       setIndex: rowIndex,
-      setSize,
+      setSize: list.total ?? -1,
     };
+    if (block?.state !== "loaded") {
+      const state = placeholderState(block, list);
+      return {
+        kind: "placeholder",
+        ...shown,
+        version: placeholderVersion(state),
+        state,
+        indent: 0,
+      };
+    }
+    this.touch(block);
+    return { kind: "row", ...shown, version: block.version, key: block.page!.keys[row]! };
   }
 
   textAt(rowIndex: number, columnIndex: number): string {
@@ -540,25 +402,15 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
     const target = targets.get(id);
     if (!target)
       throw new RangeError(`cellAt: no pivot column "${id}"; give an id from model.columns`);
-    const { block, row } = this.#at(rowIndex);
+    const { list, block, row } = this.#at(rowIndex);
+    const bare = { look: undefined, link: undefined };
     if (block?.state !== "loaded") {
-      const state = placeholderState(block, this.#revision.expired !== null);
-      return {
-        state,
-        value: undefined,
-        kind: null,
-        text: id === layout[0]?.id ? placeholderText(state, this.messages) : "",
-        look: undefined,
-        link: undefined,
-      };
+      const state = placeholderState(block, list);
+      const text = id === layout[0]?.id ? placeholderText(state, this.messages) : "";
+      return { ...EMPTY_CELL, state, text, ...bare };
     }
     const keys = this.#revision.meta!.across.length;
-    // A result's exact digits where the source gives them.
-    return {
-      ...pivotCell(writers, target, keys, block.page!, row),
-      look: undefined,
-      link: undefined,
-    };
+    return { ...pivotCell(writers, target, keys, block.page!, row), ...bare };
   }
 
   /** The totals row, where the query asks for `totals.row`: each key's totals, and every row's. */
@@ -575,7 +427,7 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
   }
 
   cellsRevision(columnIndex: number): number {
-    this.#column(columnIndex);
+    this.shownColumn(columnIndex);
     return 0;
   }
 
@@ -612,14 +464,7 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
   [EXPORT_ROWS](request: ReadRequest): Promise<RowsRead> {
     this.current();
     const revision = this.#revision;
-    const { snapshot } = revision;
-    let held = snapshot !== null;
-    if (held) revision.holds++;
-    const release = () => {
-      if (!held) return;
-      held = false;
-      if (--revision.holds === 0 && revision.ended) later(() => this.source.release?.(snapshot!));
-    };
+    const release = this.holdSnapshot();
     const { writers, targets } = this.#generated!;
     const read: RemotePivotRead = {
       ...request,
@@ -627,7 +472,7 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
       schema: this.schema,
       query: revision.query,
       revision: revision.number,
-      snapshot,
+      snapshot: revision.snapshot,
       expired: revision.expired !== null,
       release,
       blockSize: this.blockSize,
@@ -724,20 +569,6 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
     } as unknown as GridPivotQueryInput<S>);
   }
 
-  /** Proposes a header sort by column ids, without changing the query (see `sortMode`). */
-  proposeSort(column: string, { additive = false }: { additive?: boolean } = {}): GridSortRequest {
-    const { pivot } = this.column(column);
-    const keys = this.sort;
-    const order = nextOrder(keys, column);
-    return Object.freeze({
-      sort: cycled(keys, column, order, additive),
-      column,
-      pivot: pivot!,
-      additive,
-      revision: this.revision,
-    });
-  }
-
   /** Commits a header sort in one query; see `setQuery`. */
   cycleSort(column: string, options?: { additive?: boolean }): void {
     this.setSort(this.proposeSort(column, options).sort);
@@ -759,17 +590,6 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
 
   // Selection
 
-  get selectionRevision(): number {
-    return this.selectionStore.revision;
-  }
-
-  /** Rows selected: keys selected elsewhere, or null for a condition, which only the source can count. */
-  get selectedCount(): number | null {
-    const selection = this.selectionStore.get(this.channel);
-    if (!selection) return 0;
-    return selection.kind === "keys" ? selection.keys.length : null;
-  }
-
   /**
    * Whether the row's records are selected, as far as the model knows: a
    * selection it made of the query as it stands (filter and keys down) of
@@ -781,7 +601,7 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
     if (!selection) return "none";
     const { block, row } = this.#at(rowIndex);
     if (block?.state !== "loaded") return "none";
-    const scope = this.#ownScope(selection);
+    const scope = this.ownScope(selection);
     if (!scope) return "none";
     return scope.path === null || groupId(scope.path) === groupId(block.page!.keys[row]!)
       ? "all"
@@ -796,11 +616,11 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
   protected applySelect(rowIndex: number, mode: SelectMode): void {
     const { block, row } = this.#at(rowIndex);
     if (block?.state !== "loaded") {
-      this.#say(this.messages.selectLoading ?? "Rows still loading cannot be selected");
+      this.say(this.messages.selectLoading ?? "Rows still loading cannot be selected");
       return;
     }
     if (mode === "range" || mode === "addRange") {
-      this.#say(
+      this.say(
         this.messages.selectPivotRow ??
           "A pivot's rows select their records one row at a time; select a row by itself",
       );
@@ -810,19 +630,14 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
       this.writeSelection(this.selectionStore, this.channel, null);
       return;
     }
-    this.#select(block.page!.keys[row]!);
-  }
-
-  /** Selects every record the query's filter keeps. */
-  protected applySelectAll(): void {
-    this.#select(null);
+    this.selectMatching(block.page!.keys[row]!);
   }
 
   protected selectedAlone(rowIndex: number): boolean {
     const current = this.selectionStore.get(this.channel);
     const { block, row } = this.#at(rowIndex);
     if (!current || block?.state !== "loaded") return false;
-    const scope = this.#ownScope(current);
+    const scope = this.ownScope(current);
     return (
       scope !== null &&
       scope.path !== null &&
@@ -830,30 +645,26 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
     );
   }
 
-  protected applyClearSelection(): boolean {
-    const store = this.selectionStore;
-    const had = store.get(this.channel) !== null || this.rangeAnchor !== null;
-    this.rangeAnchor = null;
-    if (store.get(this.channel) !== null) this.writeSelection(store, this.channel, null);
-    return had;
+  // For the shared models (base.ts, remote-base.ts)
+
+  protected get active(): Revision {
+    return this.#revision;
   }
 
-  /**
-   * Stops asking the source for rows, aborts requests in flight, releases
-   * the snapshot (once no export reads it), and drops the rows loaded.
-   */
-  override dispose(): void {
-    if (this.#disposed) return;
-    this.#disposed = true;
-    this.#stop();
-    followers.unregister(this);
-    this.#end(this.#revision);
-    this.#error = null;
-    this.#settling.stop();
-    super.dispose();
+  protected placeOf(rowIndex: number): { list: List; ordinal: number; run: number } {
+    return { list: this.#revision.list, ordinal: rowIndex, run: Number.POSITIVE_INFINITY };
   }
 
-  // For the shared model (base.ts)
+  /** The first of its block: the totals row, past the last row, is of the last block unless that is full. */
+  protected override focusedRow(rowIndex: number): number {
+    return rowIndex - (rowIndex % this.blockSize);
+  }
+
+  protected indexIn(_list: List, ordinal: number): number {
+    return ordinal;
+  }
+
+  protected close(): void {}
 
   protected catchUp(previous: GridDisplay | undefined): GridDisplay {
     const revision = this.#revision;
@@ -866,16 +677,7 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
       const placed = this.#place(null);
       this.regenerate(placed.columns, placed.contents);
     }
-    if (
-      previous &&
-      this.#seenArrangement === this.#arrangement &&
-      this.#seenRevision === revision.number
-    )
-      return previous;
-    const keep = this.#seenRevision === revision.number;
-    this.#seenArrangement = this.#arrangement;
-    this.#seenRevision = revision.number;
-    return { length: this.#length(), keep };
+    return this.display(previous, this.#length());
   }
 
   protected refAt(rowIndex: number): GridRef {
@@ -916,28 +718,20 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
     return placed;
   }
 
-  #column(columnIndex: number): PlacedColumn {
-    const column = this.columnLayout[columnIndex] as PlacedColumn | undefined;
-    if (!column) throw new RangeError(`Column ${columnIndex} is not shown`);
-    return column;
-  }
-
   /** Rows shown: the pivot's, or until the source says, as many as the last query's (a block at least). */
   #length(): number {
     const { meta, provisional } = this.#revision;
     return meta ? meta.total : Math.max(provisional, this.blockSize);
   }
 
-  #at(rowIndex: number): { block: Block | undefined; row: number; ref: GridRef } {
+  /** Where the row at `rowIndex` is loaded: its block, and its row in it. */
+  #at(rowIndex: number): { list: List; block: Block | undefined; row: number } {
     const length = this.current().length;
     if (!(Number.isInteger(rowIndex) && rowIndex >= 0 && rowIndex < length))
       throw new RangeError(`Row ${rowIndex} is not among the grid's ${length} rows`);
+    const { list } = this.#revision;
     const index = Math.floor(rowIndex / this.blockSize);
-    return {
-      block: this.#revision.blocks.get(index),
-      row: rowIndex - index * this.blockSize,
-      ref: this.refAt(rowIndex),
-    };
+    return { list, block: list.blocks.get(index), row: rowIndex - index * this.blockSize };
   }
 
   /** The totals as the source answered them, for the columns as generated from that answer. */
@@ -948,11 +742,7 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
 
   /** Where the totals are: with the first answer, which every window repeats; failed with it. */
   #totalsState(): "loading" | "loaded" | "failed" {
-    const revision = this.#revision;
-    if (revision.meta) return "loaded";
-    return revision.expired !== null || (this.#error !== null && revision.snapshot === null)
-      ? "failed"
-      : "loading";
+    return this.#revision.meta ? "loaded" : this.awaited;
   }
 
   // Requests
@@ -982,22 +772,14 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
     const focus = this.focus;
     // A focus on the totals row stays there.
     const totals = focus !== null && focus.rowIndex === this.rowCount;
-    // A new query is asked for at once, not after a jump that was settling.
-    this.#settling.stop();
-    this.#wantedFirst = -1;
+    this.restart();
     // As many rows as the last query showed, until the source says; none of other keys down.
-    const regrouped =
-      groupingId(old.query.pivot.by, old.query) !== groupingId(query.pivot.by, query);
-    const revision = revisionOf(++this.#revisions, query, regrouped ? 0 : this.#length());
-    this.#revision = revision;
+    const regrouped = groupingOf(old.query) !== groupingOf(query);
+    this.#revision = this.#start(query, regrouped ? 0 : this.#length());
     this.#writers = writers;
-    this.rangeAnchor = null;
-    this.#error = null;
-    this.#arrangement++;
     // The old query's requests are aborted and its snapshot released once the
-    // new one is in place: the source's hooks may start another.
-    this.#end(old);
-    if (this.#revision !== revision) return;
+    // new one is in place.
+    this.end(old);
     if (focus && focus.rowIndex >= 0 && !totals) {
       // Its column's header, or where that column was if the new query has none.
       const layout = this.columnLayout;
@@ -1012,126 +794,9 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
     this.notify();
   }
 
-  /** Aborts a revision's requests and releases its snapshot, once no export reads it. */
-  #end(revision: Revision) {
-    for (const block of revision.blocks.values()) this.#abort(block);
-    revision.blocks.clear();
-    revision.expired = null;
-    revision.ended = true;
-    const { snapshot } = revision;
-    if (snapshot !== null && revision.holds === 0) later(() => this.source.release?.(snapshot));
-  }
-
-  #abort(block: Block) {
-    if (block.state !== "loading") return;
-    // Everything kept in order first: the source's abort listeners run
-    // synchronously, and may do anything.
-    const controller = block.controller;
-    block.state = "aborted";
-    block.controller = null;
-    const { revision } = block;
-    if (revision.blocks.get(block.index) === block) revision.blocks.delete(block.index);
-    this.#loading--;
-    // The request that was to start the snapshot: the next one starts it.
-    if (revision.snapshot === null) revision.starting = false;
-    if (controller) later(() => controller.abort());
-  }
-
-  #schedule() {
-    if (this.#planned || this.#disposed) return;
-    this.#planned = true;
-    queueMicrotask(() => {
-      this.#planned = false;
-      this.#plan();
-    });
-  }
-
-  /**
-   * Asks for the blocks the view needs, as a remote grid does: those in
-   * view, the focused row's, then a block ahead in the direction of
-   * scrolling; requests far from the view are aborted, and after a jump,
-   * requests wait for the scrolling to settle.
-   */
-  #plan() {
-    if (this.#disposed) return;
+  protected request(list: List, index: number): void {
     const revision = this.#revision;
-    const length = this.current().length;
-    const size = this.blockSize;
-    const { first, last } = rowsInView(this.top, this.viewportHeight, this.rowHeight, length);
-    const focus = this.focus?.rowIndex ?? -1;
-    /** Adds the blocks of rows `[from, to)`, in order. */
-    const add = (into: Set<number>, from: number, to: number) => {
-      if (from >= to) return;
-      const end = Math.min(to, length);
-      for (let index = Math.floor(Math.max(0, from) / size); index * size < end; index++)
-        into.add(index);
-    };
-    const wanted = new Set<number>();
-    add(wanted, first, last);
-    if (focus >= 0) add(wanted, focus, focus + 1);
-    const previousFirst = this.#wantedFirst;
-    const previousFocus = this.#wantedFocus;
-    // A new query has no rows wanted before to have jumped from.
-    const far =
-      previousFirst >= 0 &&
-      (first >= this.#wantedLast + JUMP * size || last <= previousFirst - JUMP * size);
-    let down = this.#wantedDown;
-    if (far) down = true;
-    else if (first !== previousFirst) down = first > previousFirst;
-    if (down) add(wanted, last, last + size);
-    else add(wanted, first - size, first);
-    // Requests a little past those wanted go on, so scrolling back and forth reuses them.
-    const kept = new Set(wanted);
-    add(kept, first - 2 * size, last + 2 * size);
-    for (const block of revision.blocks.values())
-      if (block.state === "loading" && !kept.has(block.index)) this.#abort(block);
-    this.#wantedFirst = first;
-    this.#wantedLast = last;
-    this.#wantedFocus = focus;
-    this.#wantedDown = down;
-    // The cache keeps those, and the blocks of rows the DOM grid mounts around the view.
-    const rendered = new Set<number>();
-    add(rendered, first - MOUNTED, last + MOUNTED);
-    this.#rendered = rendered;
-    this.#working = new Set([...wanted, ...rendered]);
-    // Windows the source refused on their own, back in view after leaving it, are asked again.
-    const returned = refusedReturning(revision.blocks, (index) => rendered.has(index));
-    const evicted = this.#evict();
-    try {
-      if (this.#settling.waits(far, first, focus !== previousFocus)) return;
-      if (revision.expired !== null || revision.starting) return;
-      for (const index of wanted) {
-        if (this.#loading >= this.#limits.maxRequests) break;
-        if (revision.blocks.has(index)) continue;
-        if (revision.meta && index * size >= revision.meta.total) continue;
-        this.#request(index);
-        // The first answer starts the snapshot the others are read from.
-        if (revision.snapshot === null) break;
-      }
-    } finally {
-      if (evicted || returned) this.#changed();
-    }
-  }
-
-  #request(index: number) {
-    const revision = this.#revision;
-    if (this.#disposed) return;
-    const controller = new AbortController();
-    const block: Block = {
-      revision,
-      index,
-      state: "loading",
-      controller,
-      page: null,
-      version: 0,
-      used: ++this.#ticks,
-      bytes: 0,
-      refusal: null,
-      away: false,
-    };
-    revision.blocks.set(index, block);
-    this.#loading++;
-    if (revision.snapshot === null) revision.starting = true;
+    const block: Block = { ...blockOf(list, index), page: null };
     const request: PivotRequest = {
       query: revision.query,
       revision: revision.number,
@@ -1140,194 +805,20 @@ export class RemotePivotModel<S extends Schema = Schema> extends BaseGridModel {
       offset: index * this.blockSize,
       limit: this.blockSize,
     };
-    Promise.resolve()
-      .then(() => {
-        // Asked a microtask later: not for a block no longer wanted, nor of a snapshot expired meanwhile.
-        if (!this.#current(block)) throw DROPPED;
-        if (revision.expired) throw revision.expired;
-        return this.source.pivot!(request, controller.signal);
-      })
-      .then(
-        (data) => this.#arrived(block, request, data),
-        (error) => this.#settle(block, error),
-      );
-  }
-
-  /** Whether an answer is still wanted: its block is the one asked for, of the query shown. */
-  #current(block: Block): boolean {
-    const { revision } = block;
-    return (
-      !this.#disposed &&
-      revision === this.#revision &&
-      revision.blocks.get(block.index) === block &&
-      block.state === "loading"
+    this.load(
+      block,
+      (signal) => this.source.pivot!(request, signal),
+      (data) => {
+        const { meta, page } = checkPivotWindow(data, request, this.schema, revision.meta);
+        return () => {
+          revision.meta ??= meta;
+          list.total = meta.total;
+          block.page = page;
+          block.bytes = bytesOf(page);
+          return page.length > 0;
+        };
+      },
     );
-  }
-
-  #arrived(block: Block, request: PivotRequest, data: PivotWindow) {
-    // A first answer started a snapshot of its own, which the grid releases
-    // once it reads none of it: dropped, or refused below.
-    const unread = () => {
-      const snapshot = (data as { snapshot?: unknown } | null)?.snapshot;
-      if (request.snapshot === null && typeof snapshot === "string")
-        later(() => this.source.release?.(snapshot));
-    };
-    if (!this.#current(block)) {
-      unread();
-      return;
-    }
-    const { revision } = block;
-    let checked: { meta: PivotMeta; page: PivotPage };
-    try {
-      checked = checkPivotWindow(data, request, this.schema);
-      if (revision.meta && !sameMeta(revision.meta, checked.meta))
-        throw new GridSourceError(
-          "invalid-response",
-          "The pivot's answer says other keys across, totals, or rows than the snapshot's other answers",
-        );
-    } catch (error) {
-      unread();
-      this.#settle(block, error);
-      return;
-    }
-    this.#loading--;
-    block.controller = null;
-    if (revision.snapshot === null) {
-      revision.snapshot = data.snapshot;
-      revision.starting = false;
-    }
-    revision.meta ??= checked.meta;
-    const { page } = checked;
-    if (page.length === 0) {
-      // Past the end: the pivot is shorter than shown.
-      revision.blocks.delete(block.index);
-      this.#changed();
-      return;
-    }
-    block.page = page;
-    block.bytes = bytesOf(page);
-    block.version = ++this.#versions;
-    block.state = "loaded";
-    this.#evict();
-    this.#changed();
-  }
-
-  /** A request failed: its block shows as failed, and the grid says why. */
-  #settle(block: Block, error: unknown) {
-    if (!this.#current(block)) return;
-    const { revision } = block;
-    this.#loading--;
-    block.controller = null;
-    const failure = sourceError(error);
-    if (failure.code === "window-refused") {
-      // That window alone: its rows show as not loaded, and the rest reads on.
-      block.state = "refused";
-      block.refusal = failure;
-      block.away = !this.#rendered.has(block.index);
-      block.used = ++this.#ticks;
-    } else {
-      block.state = "failed";
-      if (failure.code === "snapshot-expired") revision.expired ??= failure;
-      else this.#error = failure;
-    }
-    if (revision.snapshot === null) revision.starting = false;
-    this.#evict();
-    this.#changed();
-  }
-
-  /**
-   * Drops blocks past the cache's limits, farthest from the view first;
-   * those the view wants stay. Whether it dropped any.
-   */
-  #evict(): boolean {
-    const first = this.#wantedFirst;
-    const last = this.#wantedLast;
-    const size = this.blockSize;
-    const kept: { block: Block; distance: number }[] = [];
-    for (const block of this.#revision.blocks.values()) {
-      if (block.state === "loading" || this.#working.has(block.index)) continue;
-      const start = block.index * size;
-      const distance = start >= last ? start - last : Math.max(0, first - start - size);
-      kept.push({ block, distance });
-    }
-    const going = evicted(kept, {
-      blocks: this.#limits.cachedBlocks,
-      bytes: this.#limits.cacheBytes,
-    });
-    for (const block of going) this.#revision.blocks.delete(block.index);
-    return going.length > 0;
-  }
-
-  #changed() {
-    this.#arrangement++;
-    this.notify();
-  }
-
-  #say(text: string) {
-    this.#message = { text, count: (this.#message?.count ?? 0) + 1 };
-    this.notify();
-  }
-
-  // Selection
-
-  #selectionChanged() {
-    this.#scope = this.#scopeNow();
-    this.notify();
-  }
-
-  /** Selects the records of the row with keys down `path`, or every record of the query (null). */
-  #select(path: GroupKey | null) {
-    const { query } = this.#revision;
-    this.#publish(matchingSelection(query, query.pivot.by, path), path);
-  }
-
-  /** The keys down now, as a selection's scope holds while they do. */
-  #grouping(): string {
-    const { query } = this.#revision;
-    return groupingId(query.pivot.by, query);
-  }
-
-  /** The scope of a selection the model made of its query as it stands (filter and keys down). */
-  #ownScope(selection: RemoteSelection): Scope | null {
-    const scope = this.#scopeNow();
-    return scope?.selection === selection &&
-      scope.filter === JSON.stringify(this.#revision.query.filter ?? null) &&
-      scope.by === this.#grouping()
-      ? scope
-      : null;
-  }
-
-  /**
-   * The scope the channel's selection was published with by the model:
-   * that of the publication under way when the store is at its revision,
-   * or the one installed, while its selection is the channel's.
-   */
-  #scopeNow(): Scope | null {
-    const current = this.selectionStore.get(this.channel);
-    const pending = this.#pending;
-    const version = this.selectionStore.version(this.channel);
-    if (pending && pending.version === version && current?.kind === "matching") {
-      const { version: _, ...scope } = pending;
-      return { ...scope, selection: current };
-    }
-    return this.#scope?.selection === current ? this.#scope : null;
-  }
-
-  /** Puts a row's or every row's records in the channel, which the model then shows selected. */
-  #publish(selection: RemoteSelection, path: GroupKey | null) {
-    const store = this.selectionStore;
-    const outer = this.#pending;
-    this.#pending = {
-      path,
-      filter: JSON.stringify(this.#revision.query.filter ?? null),
-      by: this.#grouping(),
-      version: store.version(this.channel) + 1,
-    };
-    try {
-      this.writeSelection(store, this.channel, selection);
-    } finally {
-      this.#pending = outer;
-    }
   }
 }
 
@@ -1381,22 +872,6 @@ function checkOptions<S extends Schema>(options: RemotePivotModelOptions<S>) {
   return options;
 }
 
-function revisionOf(number: number, query: GridPivotQuery, provisional: number): Revision {
-  return {
-    number,
-    token: Object.freeze({ revision: number }),
-    query,
-    snapshot: null,
-    starting: false,
-    expired: null,
-    holds: 0,
-    ended: false,
-    meta: null,
-    provisional,
-    blocks: new Map(),
-  };
-}
-
 /** Whether two queries' writers generate the same columns across from the same keys: their grouping and aggregates. */
 function sameColumns(a: PivotWriters, b: PivotWriters): boolean {
   return (
@@ -1421,8 +896,6 @@ function bytesOf(page: PivotPage): number {
   }
   return bytes;
 }
-
-const followers = /* @__PURE__ */ new FinalizationRegistry<() => void>((stop) => stop());
 
 /** The numeric slots, optional marker bytes and one entry per distinct label. */
 function resultBytes({ values, several, labels }: PivotPage["cells"]): number {

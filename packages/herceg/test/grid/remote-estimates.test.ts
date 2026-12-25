@@ -4,12 +4,8 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { createRemoteGridModel, type RemoteGridModel } from "../../src/grid/remote.ts";
-import {
-  checkWindow,
-  type GridSource,
-  GridSourceError,
-  type RowsRequest,
-} from "../../src/grid/source.ts";
+import { checkWindow } from "../../src/grid/remote-checks.ts";
+import { type GridSource, GridSourceError, type RowsRequest } from "../../src/grid/source.ts";
 
 const ROW = 28;
 

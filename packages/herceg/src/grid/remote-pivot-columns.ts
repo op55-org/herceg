@@ -12,18 +12,27 @@ import { keyPath } from "../fields/check.ts";
 import { missingValue, SEVERAL } from "../fields/display.ts";
 import { columnDisplay } from "../fields/grid.ts";
 import type { FormatSpec } from "../spec/guides.ts";
-import { type GridCellRead, NO_TOTAL, type TotalsSource, totalLabel } from "./base.ts";
-import { checkLayout, type Described } from "./column-order.ts";
+import { type TotalsSource, totalLabel } from "./base.ts";
 import {
+  type AggregateColumn,
+  checkLayout,
+  type Described,
+  generatedColumn,
+  generatedContent,
+} from "./column-order.ts";
+import {
+  type CellValue,
   describeColumn,
+  EMPTY_CELL,
   type FormatSettings,
+  type GridColumn,
   type ResultWriter,
   valueFormatter,
 } from "./columns.ts";
-import { aggregateDigits, type DigitsWriter, digitsWriter } from "./digits.ts";
-import { groupingId, groupLevels } from "./group-keys.ts";
+import { digitsWriter, remoteResultWriter, writingDigits } from "./digits.ts";
+import { decodeKey, encodeKey, groupingId, groupLevels, type Key } from "./group-keys.ts";
 import { type KeyWriter, keyWriter } from "./group-labels.ts";
-import { declaredAggregate, remoteAggregateWriter } from "./named-aggregates.ts";
+import { declaredAggregate } from "./named-aggregates.ts";
 import type { PivotColumnOptions, PivotRowColumnOptions } from "./pivot.ts";
 import { pivotTotals } from "./pivot-query.ts";
 import type { PivotMeta, PivotPage } from "./pivot-source.ts";
@@ -31,13 +40,11 @@ import {
   aggregateAs,
   aggregateKind,
   type GridAggregate,
-  type GridFieldKind,
   type GridPivotQuery,
   type GridPivotSort,
   type GridSchema,
   schemaFields,
 } from "./query.ts";
-import { decodeGroupPath, encodeGroupPath } from "./source.ts";
 
 /** How a remote pivot's columns show: the model's `rowColumns` and `aggregates`. */
 export interface PivotPresentation {
@@ -51,21 +58,10 @@ export type PivotTarget =
   | { readonly kind: "across"; readonly key: number; readonly aggregate: number }
   | { readonly kind: "total"; readonly aggregate: number };
 
-/** What writes an aggregate's columns. */
-interface AggregateColumns {
-  readonly aggregate: GridAggregate;
-  readonly as: string;
+/** An aggregate's columns. */
+interface AggregateColumns extends AggregateColumn {
   /** What names the aggregate in ids: its operation and field, or the source's name for it, and its name in the query. */
   readonly identity: readonly (string | null)[];
-  readonly kind: GridFieldKind;
-  readonly several: string;
-  readonly title: string;
-  readonly width: number | undefined;
-  readonly hidden: boolean | undefined;
-  readonly align: "start" | "center" | "end";
-  readonly write: ResultWriter;
-  /** Writes a result's exact digits, where the source gives them, as `write` writes its value. */
-  readonly exact: DigitsWriter;
 }
 
 /** What writes a pivot's columns, as of one query and one state of the grid's settings. */
@@ -113,18 +109,8 @@ export function pivotWriters(
     const at = `${surface} rowColumns${keyPath(field)}`;
     const { title, width, align, format, noTotalName } = own;
     if (width !== undefined) checkLayout(field, { width });
-    const content = describeColumn(
-      schemaFields(schema),
-      {
-        field,
-        ...(title !== undefined && { title }),
-        ...(align !== undefined && { align }),
-        ...(format !== undefined && { format }),
-        ...(noTotalName !== undefined && { noTotalName }),
-      },
-      settings,
-      at,
-    );
+    const column = { field, title, align, format, noTotalName } as GridColumn;
+    const content = describeColumn(schemaFields(schema), column, settings, at);
     const shown: Described["content"] = {
       ...content,
       pivot: { part: "down", field },
@@ -143,16 +129,15 @@ export function pivotWriters(
     const as = aggregateAs(aggregate);
     const own = presentation.aggregates[as] ?? {};
     checkLayout(as, own);
-    const writers = aggregateWriter(aggregate, own.format, schema, settings);
+    const write = aggregateWriter(aggregate, own.format, schema, settings);
     return {
-      aggregate,
       as,
       identity:
         aggregate.op === undefined
           ? ["aggregate", aggregate.aggregate, as]
           : [aggregate.op, aggregate.field ?? null, as],
       kind: aggregateKind(aggregate, schema),
-      several: writers.write.several ?? settings.messages.several ?? SEVERAL,
+      several: write.several ?? settings.messages.several ?? SEVERAL,
       // A named aggregate is titled as a field is: by its display's label.
       title:
         own.title ??
@@ -162,7 +147,7 @@ export function pivotWriters(
       width: own.width,
       hidden: own.hidden,
       align: own.align ?? "end",
-      ...writers,
+      write,
     };
   });
   // A field's keys by its label: "region" keys, "all region keys".
@@ -188,8 +173,8 @@ export function pivotWriters(
 }
 
 /**
- * What writes an aggregate's results (`write`, and their digits, `exact`):
- * in its own `format` where given (checked against its kind), through the
+ * What writes an aggregate's results, and their exact digits: in its own
+ * `format` where given (checked against its kind), through the
  * display of the field it reads where it keeps that field's kind (a sum,
  * mean, minimum, or maximum), else through the display of its name; a
  * named one through the display its source declares.
@@ -199,17 +184,14 @@ function aggregateWriter(
   format: FormatSpec | undefined,
   schema: GridSchema,
   settings: FormatSettings,
-): Pick<AggregateColumns, "write" | "exact"> {
+): ResultWriter {
   const as = aggregateAs(aggregate);
   const kind = aggregateKind(aggregate, schema);
   const at = `${settings.surface} aggregates${keyPath(as)}.format`;
   const plain = valueFormatter(kind, settings, format, at, as);
   if (aggregate.op === undefined)
-    return {
-      write: remoteAggregateWriter(null, aggregate, schema, settings, format, plain),
-      exact: aggregateDigits(null, aggregate, schema, settings, format),
-    };
-  if (!settings.fields) return { write: plain, exact: digitsWriter(format, settings.locale) };
+    return remoteResultWriter(null, aggregate, schema, settings, format, plain);
+  if (!settings.fields) return writingDigits(plain, () => digitsWriter(format, settings.locale));
   const { op, field } = aggregate;
   const keeps = field !== undefined && op !== "count" && schema.fields[field] === kind;
   const display = columnDisplay(
@@ -219,10 +201,9 @@ function aggregateWriter(
     settings.source,
     settings,
   );
-  return {
-    write: display.amount as (value: number | string | null) => string,
-    exact: digitsWriter(display.written, settings.locale),
-  };
+  return writingDigits(display.amount as ResultWriter, () =>
+    digitsWriter(display.written, settings.locale),
+  );
 }
 
 /**
@@ -240,57 +221,24 @@ export function describePivot(
     described.set(level.id, level.described);
     targets.set(level.id, { kind: "down", level: k });
   });
-  const several = writers.aggregates.length > 1;
-  const add = (
-    id: string,
-    target: Exclude<PivotTarget, { kind: "down" }>,
-    column: AggregateColumns,
-    heading: { id: string; title: string },
-  ) => {
-    const content: Described["content"] = {
-      pivot:
-        target.kind === "total"
-          ? { part: "total", aggregate: column.as }
-          : {
-              part: "cell",
-              aggregate: column.as,
-              across: Object.freeze({ value: meta!.across[target.key]!, label: heading.title }),
-            },
-      kind: column.kind,
-      title: several ? column.title : heading.title,
-      align: column.align,
-      text: UNREAD,
-      format: column.write,
-      amount: column.write,
-      key: column.write,
-      several: column.several,
-      aggregate: column.as,
-      headings: several ? [heading] : [],
-    };
-    described.set(id, {
-      title: several ? `${heading.title}, ${column.title}` : heading.title,
-      content,
-      width: column.width,
-      hidden: column.hidden,
-    });
-    targets.set(id, target);
-  };
-  meta?.across.forEach((key, j) => {
+  const alone = writers.aggregates.length === 1;
+  meta?.across.forEach((value, key) => {
     // Headings by the key, not its text: two keys written alike head their own columns.
-    const heading = { id: JSON.stringify(encodeGroupPath([key])), title: writers.heading(key) };
-    writers.aggregates.forEach((column, a) => {
-      add(
-        acrossId(writers, key, column),
-        { kind: "across", key: j, aggregate: a },
-        column,
-        heading,
-      );
+    const heading = { id: JSON.stringify([encodeKey(value)]), title: writers.heading(value) };
+    writers.aggregates.forEach((column, aggregate) => {
+      const id = acrossId(writers, value, column);
+      const content = generatedContent(column, heading, { value }, alone, UNREAD);
+      described.set(id, generatedColumn(column, heading.title, alone, content));
+      targets.set(id, { kind: "across", key, aggregate });
     });
   });
   if (writers.totals.columns) {
     const heading = { id: "total", title: totalLabel(writers.settings, true) };
-    writers.aggregates.forEach((column, a) => {
-      add(totalId(column), { kind: "total", aggregate: a }, column, heading);
+    writers.aggregates.forEach((column, aggregate) => {
+      const id = totalId(column);
+      const content = generatedContent(column, heading, null, alone, UNREAD);
+      described.set(id, generatedColumn(column, heading.title, alone, content));
+      targets.set(id, { kind: "total", aggregate });
     });
   }
   return { described, targets };
@@ -300,28 +248,20 @@ export function describePivot(
  * A field's column id down: its name, or where that could be taken for a
  * generated id (it starts with "["), the name in a list of its own.
  */
-export function downId(field: string): string {
+function downId(field: string): string {
   return field.startsWith("[") ? JSON.stringify(["by", field]) : field;
 }
 
 function acrossId(writers: PivotWriters, key: string | number | null, column: AggregateColumns) {
-  return JSON.stringify([
-    "across",
-    writers.grouping,
-    ...encodeGroupPath([key]),
-    ...column.identity,
-  ]);
+  return JSON.stringify(["across", writers.grouping, encodeKey(key), ...column.identity]);
 }
 
 function totalId(column: AggregateColumns): string {
   return JSON.stringify(["total", ...column.identity]);
 }
 
-/** A read cell: its value and kind as cells read them, its text, and the digits it was written from. */
-export type PivotCell = Pick<GridCellRead, "state" | "value" | "kind"> & {
-  readonly text: string;
-  readonly digits?: string | null | undefined;
-};
+/** A read cell: what it holds, and its text. */
+export type PivotCell = CellValue & { readonly text: string };
 
 const ABSENT: PivotCell = { state: "absent", value: undefined, kind: null, text: "" };
 
@@ -346,42 +286,32 @@ export function pivotCell(
   const width = writers.aggregates.length;
   const { aggregate } = target;
   const column = writers.aggregates[aggregate]!;
-  if (target.kind === "total") {
-    const at = row * width + aggregate;
-    return result(column, page.rowTotals!, at, page.rowTotalsDigits?.[at]);
-  }
-  const at = row * keys + target.key;
+  const total = target.kind === "total";
+  const at = total ? row : row * keys + target.key;
   // No record holds the combination: nothing, not a missing result.
-  if (page.present[at] === 0) return ABSENT;
-  return result(column, page.cells, at * width + aggregate, page.digits?.[at * width + aggregate]);
-}
-
-function readResult(block: PivotPage["cells"], index: number, kind: AggregateColumns["kind"]) {
-  const value = block.values[index]!;
-  return kind === "category" && !Number.isNaN(value) ? block.labels![value]! : value;
-}
-
-/** A cell of a result, its digits written where the source gives them. */
-function result(
-  column: AggregateColumns,
-  block: PivotPage["cells"],
-  index: number,
-  digits?: string | null,
-): PivotCell {
+  if (!total && page.present[at] === 0) return ABSENT;
+  const index = at * width + aggregate;
   const { kind, write } = column;
-  if (block.several?.[index]) return { state: "several", value: null, kind, text: column.several };
-  const value = readResult(block, index, kind);
-  return missingValue(kind, value)
-    ? { state: "missing", value: null, kind, text: write(null), digits }
-    : {
-        state: "value",
-        value,
-        kind,
-        text:
-          digits == null || typeof value !== "number" ? write(value) : column.exact(digits, value),
-        digits,
-      };
+  const value = result(kind, total ? page.rowTotals! : page.cells, index);
+  if (value === undefined) return { state: "several", value: null, kind, text: column.several };
+  // Its exact digits where the source gives them.
+  const digits = (total ? page.rowTotalsDigits : page.digits)?.[index];
+  return { state: stateOf(value), value, kind, text: write(value, digits), digits };
 }
+
+/** The result at `index` of a packed block: its value, null where it is missing, or undefined for several values. */
+function result(
+  kind: AggregateColumns["kind"],
+  { values, labels, several }: PivotPage["cells"],
+  index: number,
+): number | string | null | undefined {
+  if (several?.[index]) return undefined;
+  const code = values[index]!;
+  const value = kind === "category" && !Number.isNaN(code) ? labels![code]! : code;
+  return missingValue(kind, value) ? null : value;
+}
+
+const stateOf = (value: number | string | null) => (value === null ? "missing" : "value");
 
 /** The totals row's cells, by the targets of its columns, from what every window of the snapshot says. */
 export function pivotTotalsRow(
@@ -393,29 +323,21 @@ export function pivotTotalsRow(
   return {
     writer: ({ id }) => {
       const target = targets.get(id);
-      if (!target || target.kind === "down") return null;
-      const column = writers.aggregates[target.aggregate]!;
-      return (value, digits) =>
-        digits == null || typeof value !== "number"
-          ? column.write(value)
-          : column.exact(digits, value);
+      return !target || target.kind === "down" ? null : writers.aggregates[target.aggregate]!.write;
     },
     read: ({ id }) => {
       const target = targets.get(id);
-      if (!target || target.kind === "down") return NO_TOTAL;
-      const column = writers.aggregates[target.aggregate]!;
-      const at = target.kind === "total" ? target.aggregate : target.key * width + target.aggregate;
-      const block = target.kind === "total" ? meta.grandTotal : meta.columnTotals;
-      if (!block) return NO_TOTAL;
-      const digits = (target.kind === "total" ? meta.grandTotalDigits : meta.columnTotalsDigits)?.[
-        at
-      ];
-      const { kind } = column;
-      if (block.several?.[at]) return { state: "several", value: null, kind };
-      const value = readResult(block, at, kind);
-      return missingValue(kind, value)
-        ? { state: "missing", value: null, kind, digits }
-        : { state: "value", value, kind, digits };
+      if (!target || target.kind === "down") return EMPTY_CELL;
+      const { aggregate } = target;
+      const { kind } = writers.aggregates[aggregate]!;
+      const total = target.kind === "total";
+      const block = total ? meta.grandTotal : meta.columnTotals;
+      if (!block) return EMPTY_CELL;
+      const index = total ? aggregate : target.key * width + aggregate;
+      const value = result(kind, block, index);
+      if (value === undefined) return { state: "several", value: null, kind };
+      const digits = (total ? meta.grandTotalDigits : meta.columnTotalsDigits)?.[index];
+      return { state: stateOf(value), value, kind, digits };
     },
   };
 }
@@ -426,7 +348,7 @@ export function sortId(writers: PivotWriters, key: GridPivotSort): string {
   const alias = "total" in key ? key.total : key.aggregate;
   const column = writers.aggregates.find(({ as }) => as === alias)!;
   if ("total" in key) return totalId(column);
-  return acrossId(writers, decodeGroupPath([key.across])[0]!, column);
+  return acrossId(writers, decodeKey(key.across) as Key, column);
 }
 
 /** What a column sorts the query by: its field, its key across's aggregate, or its aggregate's total. */
@@ -439,5 +361,5 @@ export function sortTarget(
   const { as } = writers.aggregates[target.aggregate]!;
   return target.kind === "total"
     ? { total: as }
-    : { across: encodeGroupPath([across[target.key]!])[0]!, aggregate: as };
+    : { across: encodeKey(across[target.key]!), aggregate: as };
 }

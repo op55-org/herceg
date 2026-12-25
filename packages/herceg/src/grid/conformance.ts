@@ -35,11 +35,12 @@ import {
   type GridRecordQuery,
   type GridSchema,
   groupField,
+  resultKinds,
 } from "./query.ts";
+import { checkTotals, checkWindow } from "./remote-checks.ts";
+import { kindsOf, windowKinds } from "./remote-windows.ts";
 import {
   checkLocate,
-  checkTotals,
-  checkWindow,
   type GridSource,
   type GridSourceErrorCode,
   type GroupPath,
@@ -1250,8 +1251,8 @@ const pagination: SourceFixture = {
   ],
 };
 
-// Pivots: Novi's orders, six amounts 10 to 60 twenty days apart from 1
-// January 2025 (UTC), north and south in turn.
+// Pivots: six orders of 10 to 60, twenty days apart from 1 January 2025
+// (UTC), north and south in turn.
 const JAN = 1_735_689_600_000;
 const FEB = 1_738_368_000_000;
 const MAR = 1_740_787_200_000;
@@ -1304,7 +1305,7 @@ const orders: SourceFixture = {
     { query: FEBRUARY, offset: 0, limit: 1, expect: { ...FEBRUARY_META, rows: [NORTH] } },
     { query: FEBRUARY, offset: 0, limit: 2, expect: { ...FEBRUARY_META, rows: [NORTH, SOUTH] } },
     { query: FEBRUARY, offset: 5, limit: 2, expect: { ...FEBRUARY_META, rows: [] } },
-    // Novi's pivot: no totals unless asked.
+    // No totals unless asked.
     {
       query: { pivot: { by: ["region"], across: BY_MONTH, aggregate: SALES } },
       offset: 0,
@@ -1774,54 +1775,39 @@ export async function checkGridSource(
   let notApplicable = 0;
   for (const fixture of fixtures) {
     const source = await driver.install(fixture);
-    const snapshots = new Map<string, string>();
-    /** Each list's total in each snapshot, which must not change. */
-    const totals = new Map<string, number>();
-    /** Snapshots the source started, released when the fixture is done. */
-    const opened = new Set<string>();
-    let inserted = false;
+    const checking: Checking = {
+      source,
+      snapshots: new Map(),
+      totals: new Map(),
+      opened: new Set(),
+      inserted: false,
+    };
     try {
       for (const [index, step] of fixture.steps.entries()) {
+        let check: Promise<string | null>;
         if ("insert" in step) {
           if (driver.insert) {
             await driver.insert(source, step.insert);
-            inserted = true;
+            checking.inserted = true;
           } else skipped++;
           continue;
         }
-        if ("labels" in step) {
-          checked++;
-          const problem = await checkLabels(source, fixture, step.labels, snapshots, opened);
-          if (problem) failures.push({ fixture: fixture.name, step: index, problem });
-          continue;
-        }
-        if (!holds(step.assumes, source.schema)) {
+        if ("labels" in step) check = checkLabels(checking, fixture, step.labels);
+        else if (!holds(step.assumes, source.schema)) {
           notApplicable++;
           continue;
-        }
-        const pivot = !("totals" in step) && "pivot" in step.query;
-        if (("totals" in step && !source.totals) || (pivot && !source.pivot)) {
+        } else if ("totals" in step ? !source.totals : isPivot(step) && !source.pivot) {
           skipped++;
           continue;
-        }
+        } else if ("totals" in step) check = checkTotalsStep(checking, step);
+        else if (isPivot(step)) check = checkPivotStep(checking, step);
+        else check = checkStep(checking, step);
         checked++;
-        const problem =
-          "totals" in step
-            ? await checkTotalsStep(source, step, snapshots, inserted)
-            : pivot
-              ? await checkPivotStep(source, step as FixturePivot, snapshots, opened, inserted)
-              : await checkStep(
-                  source,
-                  step as FixtureRequest,
-                  snapshots,
-                  totals,
-                  opened,
-                  inserted,
-                );
+        const problem = await check;
         if (problem) failures.push({ fixture: fixture.name, step: index, problem });
       }
       for (const declared of source.schema.aggregates ?? []) {
-        const problems = await checkNamed(source, fixture, declared, opened);
+        const problems = await checkNamed(checking, fixture, declared);
         checked += problems.checked;
         for (const problem of problems.failures)
           failures.push({
@@ -1831,7 +1817,7 @@ export async function checkGridSource(
           });
       }
     } finally {
-      for (const snapshot of opened) source.release?.(snapshot);
+      for (const snapshot of checking.opened) source.release?.(snapshot);
       await driver.remove?.(source);
     }
   }
@@ -1849,76 +1835,100 @@ function holds(assumes: FixtureAssumptions | undefined, schema: GridSource["sche
   );
 }
 
-async function checkStep(
-  source: GridSource,
-  step: FixtureRequest,
-  snapshots: Map<string, string>,
-  totals: Map<string, number>,
-  opened: Set<string>,
-  inserted: boolean,
-): Promise<string | null> {
-  const query: GridRecordQuery = { ...step.query, version: 1, source: source.schema.source };
+/** A source on one fixture, and what its answers said so far. */
+interface Checking {
+  readonly source: GridSource;
+  /** Each query's snapshot, by its JSON. */
+  readonly snapshots: Map<string, string>;
+  /** Each list's total in each snapshot, which must not change. */
+  readonly totals: Map<string, number>;
+  /** Snapshots the source started, released when the fixture is done. */
+  readonly opened: Set<string>;
+  /** Whether rows were inserted: snapshots from before may be refused as expired. */
+  inserted: boolean;
+}
+
+const isPivot = (step: FixtureRequest | FixturePivot): step is FixturePivot =>
+  "pivot" in step.query;
+
+/** What every request says, for `query` from `snapshot`. */
+const requestOf = <Q, N extends string | null>({ schema }: GridSource, query: Q, snapshot: N) => ({
+  query,
+  revision: 1,
+  schemaVersion: schema.version,
+  snapshot,
+});
+
+const codeOf = (error: unknown) => (error as { code?: GridSourceErrorCode }).code;
+
+/** Asks for a step's answer, noting a snapshot it starts; or what is wrong with it (null for a refusal in place). */
+async function askStep<A extends { readonly snapshot: string }>(
+  { opened, inserted }: Checking,
+  { snapshot }: { readonly snapshot: string | null },
+  { expect }: FixtureRequest | FixturePivot,
+  ask: (signal: AbortSignal) => Promise<A>,
+): Promise<{ readonly answer: A } | { readonly problem: string | null }> {
+  const errors = "error" in expect ? expect.error : null;
+  let answer: A;
+  try {
+    answer = await ask(new AbortController().signal);
+  } catch (error) {
+    const code = codeOf(error);
+    if (errors)
+      return {
+        problem: errors.includes(code!)
+          ? null
+          : `refused with "${code}", expected ${errors.join(" or ")}`,
+      };
+    // A snapshot read after an insert may be refused as expired.
+    if (inserted && code === "snapshot-expired" && snapshot !== null) return { problem: null };
+    return { problem: `refused: ${(error as Error).message}` };
+  }
+  const started = (answer as { snapshot?: unknown } | null)?.snapshot;
+  if (snapshot === null && typeof started === "string") opened.add(started);
+  return errors ? { problem: `answered; expected ${errors.join(" or ")}` } : { answer };
+}
+
+async function checkStep(checking: Checking, step: FixtureRequest): Promise<string | null> {
+  const { source, snapshots, totals, inserted } = checking;
+  const { schema } = source;
+  const query: GridRecordQuery = { ...step.query, version: 1, source: schema.source };
   const id = JSON.stringify(query);
+  const parent = step.parent ?? [];
+  const depth = parent.length;
+  const kind = depth < (query.group?.by.length ?? 0) ? "groups" : "rows";
+  const shown = step.fields ?? Object.keys(schema.fields);
   const request: RowsRequest = {
-    query,
-    revision: 1,
-    schemaVersion: source.schema.version,
-    snapshot: snapshots.get(id) ?? null,
-    parent: step.parent ?? [],
+    ...requestOf(source, query, snapshots.get(id) ?? null),
+    parent,
     offset: step.offset,
     limit: step.limit,
     // The grid always asks rows for the key too, and groups for no fields.
     fields:
-      (step.parent ?? []).length < (step.query.group?.by.length ?? 0)
+      kind === "groups"
         ? []
-        : [
-            ...new Set([
-              ...(step.fields ?? Object.keys(source.schema.fields)),
-              ...(source.schema.key !== null ? [source.schema.key] : []),
-            ]),
-          ],
+        : [...new Set([...shown, ...(schema.key !== null ? [schema.key] : [])])],
   };
-  let answer: RowsWindow;
+  const asked = await askStep(checking, request, step, (signal) => source.rows(request, signal));
+  if (!("answer" in asked)) return asked.problem;
+  let { answer } = asked;
+  // The fixture's own levels and aggregates, every one, outside the check of
+  // the answer: a malformed fixture throws, neither passing nor failing the source.
+  const keys = (query.group?.by ?? []).map(groupField).slice(0, depth + 1);
+  const aggregates = kind === "groups" ? query.group!.aggregate : [];
+  const kinds =
+    kind === "groups"
+      ? resultKinds(aggregates, schema, kindsOf(keys, schema))
+      : kindsOf(request.fields, schema);
   try {
-    answer = await source.rows(request, new AbortController().signal);
-  } catch (error) {
-    const code = (error as { code?: string }).code;
-    if ("error" in step.expect)
-      return step.expect.error.includes(code as GridSourceErrorCode)
-        ? null
-        : `refused with "${code}", expected ${step.expect.error.join(" or ")}`;
-    // A snapshot read after an insert may be refused as expired.
-    if (inserted && code === "snapshot-expired" && request.snapshot !== null) return null;
-    return `refused: ${(error as Error).message}`;
-  }
-  const snapshot = (answer as { snapshot?: unknown } | null)?.snapshot;
-  if (request.snapshot === null && typeof snapshot === "string") opened.add(snapshot);
-  if ("error" in step.expect) return `answered; expected ${step.expect.error.join(" or ")}`;
-  // What the grid checks of every answer, first.
-  const depth = request.parent.length;
-  const by = (step.query.group?.by ?? []).map(groupField);
-  const kind = depth < by.length ? "groups" : "rows";
-  const aggregates = kind === "groups" ? step.query.group!.aggregate : [];
-  const fields = source.schema.fields as Readonly<Record<string, string>>;
-  const kinds: Record<string, string> = Object.create(null);
-  if (kind === "rows") for (const field of request.fields) kinds[field] = fields[field]!;
-  else {
-    for (const field of by.slice(0, depth + 1)) kinds[field] = fields[field]!;
-    for (const aggregate of aggregates)
-      kinds[aggregateAs(aggregate)] = aggregateKind(aggregate, source.schema);
-  }
-  try {
-    // As the grid reads it: of a source without infinities, they read as missing.
-    answer = checkWindow(answer, request, kind, kinds, {
-      fields: source.schema.fields,
-      key: kind === "rows" ? source.schema.key : null,
-      infinities: source.schema.infinities,
-    }).checked;
+    // What the grid checks of every answer, first; and as it reads it: of a
+    // source without infinities, they read as missing.
+    answer = checkWindow(answer, request, kind, kinds, schema).checked;
   } catch (error) {
     return (error as Error).message;
   }
   if (answer.total !== null) {
-    const list = `${answer.snapshot}\u0000${JSON.stringify(request.parent)}`;
+    const list = `${answer.snapshot}\u0000${JSON.stringify(parent)}`;
     const known = totals.get(list);
     if (known !== undefined && known !== answer.total)
       return `reports a total of ${answer.total} where the snapshot had ${known}`;
@@ -1926,23 +1936,20 @@ async function checkStep(
   }
   if (request.snapshot === null) snapshots.set(id, answer.snapshot);
   else if (answer.snapshot !== request.snapshot) return "answered from another snapshot";
-  const { total, rows } = step.expect;
+  const { total, rows } = step.expect as Exclude<FixtureRequest["expect"], { error: unknown }>;
   if (answer.length !== rows.length) return `has ${answer.length} rows, expected ${rows.length}`;
   const ends = step.offset + answer.length >= total;
   if (answer.total !== null ? answer.total !== total : ends && answer.length < step.limit)
     return `reports a total of ${answer.total}, expected ${total}`;
   const columns: WindowColumn[] = [];
-  const names =
-    answer.kind === "groups"
-      ? [...by.slice(0, depth + 1), ...aggregates.map(aggregateAs)]
-      : (step.fields ?? Object.keys(source.schema.fields));
+  const names = kind === "groups" ? [...keys, ...aggregates.map(aggregateAs)] : shown;
   for (const name of names) {
     const column = answer.columns[name];
     if (!column) return `lacks "${name}"`;
     columns.push(column);
   }
   if (answer.kind === "groups") columns.push(answer.rowCounts, answer.childCounts);
-  const read = fixtureReader(source.schema, aggregates, depth + 1);
+  const read = fixtureReader(schema, aggregates, depth + 1);
   for (let row = 0; row < rows.length; row++) {
     const actual = columns.map((column, i) => read(valueAt(column, row), i));
     const expected = rows[row]!.map(read);
@@ -1950,25 +1957,19 @@ async function checkStep(
       return `row ${row} is ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`;
   }
   // Exercise locate on a record whose address the fixture already knows.
-  if (source.locate && source.schema.key !== null && kind === "rows" && rows.length) {
-    const key = valueAt(answer.columns[source.schema.key]!, 0) as string | number;
-    const ask = {
-      query,
-      revision: request.revision,
-      schemaVersion: request.schemaVersion,
-      snapshot: answer.snapshot,
-      key,
-    };
+  if (source.locate && schema.key !== null && kind === "rows" && rows.length) {
+    const key = valueAt(answer.columns[schema.key]!, 0) as string | number;
+    const ask = { ...requestOf(source, query, answer.snapshot), key };
     try {
       const result = await source.locate(ask, new AbortController().signal);
-      const path = checkLocate(result, ask, source.schema);
+      const path = checkLocate(result, ask, schema);
       if (
         result.address?.offset !== request.offset ||
-        !sameJson(path, readPath(request.parent, source.schema.infinities))
+        !sameJson(path, readPath(parent, schema.infinities))
       )
         return `locate returned the wrong address for ${JSON.stringify(key)}`;
     } catch (error) {
-      if (inserted && (error as { code?: string }).code === "snapshot-expired") return null;
+      if (inserted && codeOf(error) === "snapshot-expired") return null;
       return (error as Error).message;
     }
   }
@@ -1976,19 +1977,14 @@ async function checkStep(
 }
 
 async function checkTotalsStep(
-  source: GridSource,
+  { source, snapshots, inserted }: Checking,
   step: FixtureTotals,
-  snapshots: Map<string, string>,
-  inserted: boolean,
 ): Promise<string | null> {
   const query: GridRecordQuery = { ...step.query, version: 1, source: source.schema.source };
   const snapshot = snapshots.get(JSON.stringify(query));
   if (snapshot === undefined) return "the fixture asks totals before the query's rows";
   const request: TotalsRequest = {
-    query,
-    revision: 1,
-    schemaVersion: source.schema.version,
-    snapshot,
+    ...requestOf(source, query, snapshot),
     aggregate: step.totals,
   };
   try {
@@ -2007,43 +2003,23 @@ async function checkTotalsStep(
       : `totals are ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`;
   } catch (error) {
     // A snapshot read after an insert may be refused as expired.
-    if (inserted && (error as { code?: string }).code === "snapshot-expired") return null;
+    if (inserted && codeOf(error) === "snapshot-expired") return null;
     return `refused totals: ${(error as Error).message}`;
   }
 }
 
-async function checkPivotStep(
-  source: GridSource,
-  step: FixturePivot,
-  snapshots: Map<string, string>,
-  opened: Set<string>,
-  inserted: boolean,
-): Promise<string | null> {
+async function checkPivotStep(checking: Checking, step: FixturePivot): Promise<string | null> {
+  const { source, snapshots } = checking;
   const query: GridPivotQuery = { ...step.query, version: 1, source: source.schema.source };
   const id = JSON.stringify(query);
   const request: PivotRequest = {
-    query,
-    revision: 1,
-    schemaVersion: source.schema.version,
-    snapshot: snapshots.get(id) ?? null,
+    ...requestOf(source, query, snapshots.get(id) ?? null),
     offset: step.offset,
     limit: step.limit,
   };
-  let answer: PivotWindow;
-  try {
-    answer = await source.pivot!(request, new AbortController().signal);
-  } catch (error) {
-    const code = (error as { code?: string }).code;
-    if ("error" in step.expect)
-      return step.expect.error.includes(code as GridSourceErrorCode)
-        ? null
-        : `refused with "${code}", expected ${step.expect.error.join(" or ")}`;
-    if (inserted && code === "snapshot-expired" && request.snapshot !== null) return null;
-    return `refused: ${(error as Error).message}`;
-  }
-  const snapshot = (answer as { snapshot?: unknown } | null)?.snapshot;
-  if (request.snapshot === null && typeof snapshot === "string") opened.add(snapshot);
-  if ("error" in step.expect) return `answered; expected ${step.expect.error.join(" or ")}`;
+  const asked = await askStep(checking, request, step, (signal) => source.pivot!(request, signal));
+  if (!("answer" in asked)) return asked.problem;
+  const { answer } = asked;
   try {
     // What the grid checks of every answer, first.
     checkPivotWindow(answer, request, source.schema);
@@ -2051,7 +2027,7 @@ async function checkPivotStep(
     return (error as Error).message;
   }
   if (request.snapshot === null) snapshots.set(id, answer.snapshot);
-  const { expect } = step;
+  const expect = step.expect as Exclude<FixturePivot["expect"], { error: unknown }>;
   if (answer.acrossCount !== undefined && answer.acrossCount !== expect.acrossCount)
     return `counts ${answer.acrossCount} keys across, expected ${expect.acrossCount}`;
   const read = fixtureReader(source.schema, query.pivot.aggregate);
@@ -2079,11 +2055,9 @@ type Labelled = readonly [key: FixtureValue, label: FixtureValue];
 
 /** The labels step (`FixtureLabels`): a source's own text order and equality, held to consistency. */
 async function checkLabels(
-  source: GridSource,
+  { source, snapshots, opened }: Checking,
   fixture: SourceFixture,
   field: string,
-  snapshots: Map<string, string>,
-  opened: Set<string>,
 ): Promise<string | null> {
   const { key } = fixture;
   const size = fixture.columns[key]!.values.length;
@@ -2107,10 +2081,7 @@ async function checkLabels(
     const id = JSON.stringify(query);
     const grouped = query.group !== undefined && parent.length === 0;
     const request: RowsRequest = {
-      query,
-      revision: 1,
-      schemaVersion: source.schema.version,
-      snapshot: snapshots.get(id) ?? null,
+      ...requestOf(source, query, snapshots.get(id) ?? null),
       parent,
       offset,
       limit,
@@ -2122,14 +2093,9 @@ async function checkLabels(
         opened.add(asked.snapshot);
         snapshots.set(id, asked.snapshot);
       }
-      const expected: Record<string, string> = { [field]: kinds[field]! };
-      if (grouped) expected.n = "number";
-      else expected[key] = kinds[key]!;
-      const answer = checkWindow(asked, request, grouped ? "groups" : "rows", expected, {
-        fields: source.schema.fields,
-        key: grouped ? null : source.schema.key,
-        infinities: source.schema.infinities,
-      }).checked;
+      const expected = windowKinds(!grouped, 0, [field, key], query, source.schema);
+      const kind = grouped ? "groups" : "rows";
+      const answer = checkWindow(asked, request, kind, expected, source.schema).checked;
       const columns =
         answer.kind === "groups"
           ? [answer.rowCounts, answer.columns[field]!]
@@ -2313,10 +2279,9 @@ function runsOf(
  * is checked as the grid checks it and asked again to give the same.
  */
 async function checkNamed(
-  source: GridSource,
+  { source, opened }: Checking,
   fixture: SourceFixture,
   declared: { readonly name: string; readonly kind: GridFieldKind },
-  opened: Set<string>,
 ): Promise<{ checked: number; failures: string[] }> {
   const failures: string[] = [];
   let checked = 0;
@@ -2344,9 +2309,7 @@ async function checkNamed(
   const steps = fixture.steps.filter(
     (step): step is FixtureRequest | FixturePivot => "query" in step && !("totals" in step),
   );
-  const grouped = steps.find(
-    (step) => "group" in step.query && step.query.group && !("pivot" in step.query),
-  );
+  const grouped = steps.find((step) => "group" in step.query && step.query.group && !isPivot(step));
   if (grouped) {
     const { group, ...rest } = grouped.query as Omit<GridRecordQuery, "version" | "source">;
     const query: GridRecordQuery = {
@@ -2355,28 +2318,18 @@ async function checkNamed(
       group: { by: group!.by, aggregate: named },
     };
     const request = (snapshot: string | null): RowsRequest => ({
-      query,
-      revision: 1,
-      schemaVersion: source.schema.version,
-      snapshot,
+      ...requestOf(source, query, snapshot),
       parent: [],
       offset: 0,
       limit: 100,
       fields: [],
     });
-    const kinds: Record<string, string> = Object.create(null);
-    const fields = source.schema.fields as Readonly<Record<string, string>>;
-    kinds[groupField(group!.by[0]!)] = fields[groupField(group!.by[0]!)]!;
-    kinds.named = declared.kind;
+    const kinds = windowKinds(false, 0, [], query, source.schema);
     let knownTotal: number | null = null;
     await twice(
       (snapshot) => source.rows(request(snapshot), signal),
       (answer, snapshot) => {
-        const { checked } = checkWindow(answer, request(snapshot), "groups", kinds, {
-          fields: source.schema.fields,
-          key: null,
-          infinities: source.schema.infinities,
-        });
+        const { checked } = checkWindow(answer, request(snapshot), "groups", kinds, source.schema);
         // A full window may give the exact total for the first time on the repeat.
         if (checked.total !== null) {
           if (knownTotal !== null && checked.total !== knownTotal)
@@ -2394,7 +2347,7 @@ async function checkNamed(
       const rows = (snapshot: string | null): RowsRequest => ({
         ...request(snapshot),
         query: records,
-        fields: Object.keys(fields),
+        fields: Object.keys(source.schema.fields),
       });
       await twice(
         async (snapshot) => {
@@ -2403,18 +2356,11 @@ async function checkNamed(
             const request = rows(null);
             const answer = await source.rows(request, signal);
             opened.add(answer.snapshot);
-            checkWindow(answer, request, "rows", fields, {
-              fields: source.schema.fields,
-              key: source.schema.key,
-              infinities: source.schema.infinities,
-            });
+            checkWindow(answer, request, "rows", source.schema.fields, source.schema);
             start = answer.snapshot;
           }
           const asked: TotalsRequest = {
-            query: records,
-            revision: 1,
-            schemaVersion: source.schema.version,
-            snapshot: start,
+            ...requestOf(source, records, start),
             aggregate: named,
           };
           return checkTotals(await source.totals!(asked, signal), asked, source.schema);
@@ -2425,7 +2371,7 @@ async function checkNamed(
     }
   }
   const pivoted = steps.find(
-    (step): step is FixturePivot => "pivot" in step.query && !("error" in step.expect),
+    (step): step is FixturePivot => isPivot(step) && !("error" in step.expect),
   );
   if (pivoted && source.pivot) {
     const { pivot } = pivoted.query;
@@ -2435,10 +2381,7 @@ async function checkNamed(
       pivot: { by: pivot.by, across: pivot.across, aggregate: named, totals: true },
     };
     const request = (snapshot: string | null): PivotRequest => ({
-      query,
-      revision: 1,
-      schemaVersion: source.schema.version,
-      snapshot,
+      ...requestOf(source, query, snapshot),
       offset: 0,
       limit: 100,
     });

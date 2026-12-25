@@ -168,6 +168,9 @@ describe("the reference source's pivots", () => {
       expect(() => validateGridQuery(sorted(bare), schema)).toThrow(
         'an infinity as { number: "+infinity" }',
       );
+    // A function's tag would not cross it at all.
+    const callable = Object.assign(() => {}, { number: "+infinity" });
+    expect(() => validateGridQuery(sorted(callable), schema)).toThrow("pivot.sort[0].across");
     const spelled = validateGridQuery(sorted({ number: "-infinity" }), schema);
     expect(JSON.parse(JSON.stringify(spelled))).toEqual(spelled);
   });
@@ -811,6 +814,33 @@ describe("remote pivot models", () => {
     await settle();
     expect(released).toEqual([snapshot]);
   });
+
+  it.each([
+    [21, [0, 4, 20]],
+    [20, [0, 4]],
+  ])(
+    "read the last block of %i rows with the focus on the totals, unless it is full",
+    async (n, offsets) => {
+      const ids = Array.from({ length: n }, (_, i) => i);
+      const region = category(ids.map(() => "N"));
+      const { source, asked } = recorded(
+        table({ id: ids, placed: time(ids), region, amount: ids }),
+      );
+      const aggregate = [{ op: "count", as: "n" }];
+      const m = model({
+        source,
+        query: { pivot: { by: ["id"], across: "region", aggregate, totals: true } },
+        blockSize: 4,
+        settleDelay: 0,
+      });
+      m.setViewport(400, 28);
+      await settle();
+      m.focusCell(m.rowCount, "id", { reveal: false });
+      await settle();
+      expect(asked.map(({ offset }) => offset)).toEqual(offsets);
+      expect(m.status.blocks).toBe(offsets.length);
+    },
+  );
 
   it("say a snapshot expired, and read a new one on retry", async () => {
     const data = regions();

@@ -29,6 +29,7 @@ import {
   type GridSourceErrorCode,
 } from "../../src/grid/source.ts";
 import { sumCases } from "../helpers/sums.ts";
+import { frame } from "./frames.ts";
 import { collectGarbage } from "./helpers.ts";
 
 const hosts: HTMLElement[] = [];
@@ -37,8 +38,6 @@ afterEach(() => {
   for (const grid of grids.splice(0)) grid.destroy();
   for (const host of hosts.splice(0)) host.remove();
 });
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 /** Requests by service: `rows` of them. */
 const requests = (rows: number) =>

@@ -18,6 +18,7 @@ import {
 } from "../../src/grid/remote-pivot.ts";
 import { remoteSelectionStore } from "../../src/grid/remote-selection.ts";
 import { type GridSource, GridSourceError } from "../../src/grid/source.ts";
+import { frame, until } from "./frames.ts";
 import { collectGarbage } from "./helpers.ts";
 
 const COMMAND = navigator.platform.startsWith("Mac") ? "Meta" : "Control";
@@ -100,16 +101,6 @@ function mount(options: Partial<RemotePivotModelOptions> & { query?: object } = 
   grids.push(grid);
   models.push(model);
   return { grid, model };
-}
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-
-async function until(ready: () => boolean, ms = 3000): Promise<void> {
-  const start = performance.now();
-  while (!ready()) {
-    if (performance.now() - start > ms) throw new Error("timed out");
-    await frame();
-  }
 }
 
 const scrollerOf = (grid: RemotePivotGrid) => grid.root.querySelector<HTMLElement>(".hg-scroller")!;

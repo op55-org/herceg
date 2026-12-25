@@ -109,15 +109,7 @@ export function keyWriter(
       return writers[n]!(value);
     };
   } else edge = writer(digits > 2 ? { maximumFractionDigits: digits } : undefined);
-  const missing = settings.fields
-    ? columnDisplay(
-        settings.fields,
-        { field, format: given },
-        "number",
-        settings.source,
-        settings,
-      ).key(null)
-    : (settings.messages.missing ?? "(missing)");
+  const missing = keyFormatter("number", settings, field, undefined, given)(null);
   const { bins } = level;
   return (key) => {
     if (key === null) return missing;

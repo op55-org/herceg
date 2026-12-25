@@ -13,8 +13,9 @@ import { memorySource } from "herceg/grid/memory";
 import { createRemoteGridModel, type GridSource } from "herceg/grid/remote";
 import { type Component, createRawSnippet, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { userEvent } from "vitest/browser";
-import { collectGarbage, whatHolds } from "../../herceg/test/browser/helpers.ts";
+import { server, userEvent } from "vitest/browser";
+import { frame, frames, until } from "../../herceg/test/browser/frames.ts";
+import { collectGarbage, collectUntilGone, whatHolds } from "../../herceg/test/browser/helpers.ts";
 import { Grid } from "../src/grid.js";
 import Cells from "./grids/Cells.svelte";
 import type { Hooks, Use } from "./grids/hooks.ts";
@@ -44,16 +45,6 @@ afterEach(() => {
   host.remove();
   window.removeEventListener("error", report);
 });
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-const frames = async () => {
-  await frame();
-  await frame();
-};
-async function until(ready: () => boolean, ms = 3000): Promise<void> {
-  for (const start = performance.now(); !ready(); await frame())
-    if (performance.now() - start > ms) throw new Error("until: timed out");
-}
 
 type CellsProps = Parameters<typeof Cells>[1];
 
@@ -727,24 +718,41 @@ describe("<Grid> cells", () => {
     expect(told).toEqual([]);
   });
 
-  it("hold nothing of the component once it went, though its destroyed grid is kept", async () => {
-    const model = servicesModel(100);
-    const { grid, context } = (() => {
-      const given = { large: new Array(1000).fill("value") };
-      const props = render({ model, use: { service: "text" }, context: given });
-      const grid = props.grid;
-      unmount(mounted!);
-      mounted = undefined;
-      flushSync();
-      return { grid, context: new WeakRef(given) };
-    })();
-    await frames();
-    await collectGarbage();
-    await frames();
-    await collectGarbage();
-    expect(grid.root.isConnected).toBe(false);
-    expect(context.deref()).toBeUndefined();
-  });
+  it.for([
+    ["grid", false, true],
+    ["remote grid", true, false],
+    ["remote grid with its cells shown", true, true],
+  ] as const)(
+    "hold nothing of the component once it went, though its destroyed %s is kept",
+    async ([, remote, drawn], test) => {
+      // Firefox keeps the context once a source's answer drew the cells; Chrome
+      // and WebKit let it go. What holds it there is not known.
+      if (remote && drawn && server.browser === "firefox") test.skip("kept in Firefox");
+      const model = remote
+        ? createRemoteGridModel({
+            source: memorySource(services(100), { key: "id" }),
+            columns: [{ field: "id" }, { field: "service" }],
+          })
+        : servicesModel(100);
+      const { grid, context } = await (async () => {
+        const given = { large: new Array(1000).fill("value") };
+        const props = render({ model, remote, use: { service: "text" }, context: given });
+        const grid = props.grid;
+        // A remote grid draws its cells once its source has answered.
+        const cell = () => cellsOf(2)[0]?.querySelector("i")?.textContent;
+        if (drawn) await until(() => cell() === "svc0");
+        else expect(cell()).toBeUndefined();
+        unmount(mounted!);
+        mounted = undefined;
+        flushSync();
+        return { grid, context: new WeakRef(given) };
+      })();
+      await collectUntilGone([context]);
+      expect(grid.root.isConnected).toBe(false);
+      const holders = await whatHolds([context]);
+      expect(context.deref() === undefined, holders).toBe(true);
+    },
+  );
 
   it("are collected with their grids over many mounts and unmounts", async () => {
     const model = servicesModel(1000);

@@ -9,6 +9,7 @@ import { compileExpression, type Expression, type Operator } from "../data/expre
 import type { GroupKey } from "../data/groups.ts";
 import {
   checkJson,
+  frozen,
   type GridCalendar,
   type GridGroupBy,
   type GridSchema,
@@ -118,7 +119,7 @@ export class RemoteSelectionStore {
     return Object.freeze({
       kind: "matching",
       // A copy, frozen: a condition changed later must not change the selection.
-      where: frozenCopy(selection.where),
+      where: frozen(selection.where),
       // Exceptions win over additions.
       include: keys(selection.include.filter((value) => !except.has(value))),
       except: keys(selection.except),
@@ -172,31 +173,16 @@ export function selectionCondition(selection: RemoteSelection, key: string | nul
   return except.length > 0 ? ["and", added, ["not", among(except)]] : added;
 }
 
-function frozenCopy(expression: Expression): Expression {
-  return (
-    Array.isArray(expression) ? Object.freeze(expression.map(frozenCopy)) : expression
-  ) as Expression;
-}
+const keySets = /* @__PURE__ */ new WeakMap<readonly RowKey[], ReadonlySet<RowKey>>();
 
-type Sets = { keys: Set<RowKey>; include: Set<RowKey>; except: Set<RowKey> };
-
-export function selectionSets(
-  cache: WeakMap<RemoteSelection, Sets>,
-  selection: RemoteSelection,
-): Sets {
-  let sets = cache.get(selection);
-  if (!sets) {
-    sets =
-      selection.kind === "keys"
-        ? { keys: new Set(selection.keys), include: new Set(), except: new Set() }
-        : {
-            keys: new Set(),
-            include: new Set(selection.include),
-            except: new Set(selection.except),
-          };
-    cache.set(selection, sets);
+/** Keys a selection held by a store lists, as a set, made once: the store's copy does not change. */
+export function keySet(keys: readonly RowKey[]): ReadonlySet<RowKey> {
+  let set = keySets.get(keys);
+  if (!set) {
+    set = new Set(keys);
+    keySets.set(keys, set);
   }
-  return sets;
+  return set;
 }
 
 /**
@@ -207,17 +193,15 @@ export function selectionSets(
  */
 export function rowSelected(
   selection: RemoteSelection,
-  cache: WeakMap<RemoteSelection, Sets>,
   schema: GridSchema,
   block: Block,
   row: number,
   within?: boolean,
 ): boolean | null {
-  const sets = selectionSets(cache, selection);
   const key = keyOf(block, row, schema.key);
-  if (selection.kind === "keys") return key !== null && sets.keys.has(key);
-  if (key !== null && sets.except.has(key)) return false;
-  if (key !== null && sets.include.has(key)) return true;
+  if (selection.kind === "keys") return key !== null && keySet(selection.keys).has(key);
+  if (key !== null && keySet(selection.except).has(key)) return false;
+  if (key !== null && keySet(selection.include).has(key)) return true;
   return within ?? selectionMeets(selection, schema, block, row);
 }
 

@@ -8,6 +8,7 @@ import { rowView } from "../../src/data/row-view.ts";
 import { table } from "../../src/data/table.ts";
 import { createGrid, type Grid, type GridEvents } from "../../src/dom/grid.ts";
 import { createGridModel, type GridSelectionOptions } from "../../src/grid/model.ts";
+import { frame } from "./frames.ts";
 
 const hosts: HTMLElement[] = [];
 const grids: { destroy(): void }[] = [];
@@ -54,8 +55,6 @@ const cellAt = (grid: Mounted, rowIndex: number, column: number) =>
   grid.root.querySelector<HTMLElement>(
     `.hg-body [aria-rowindex="${rowIndex + 2}"] [aria-colindex="${column + 1}"]`,
   )!;
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 describe("grid clicks", () => {
   it("name the row by its identity, wherever sorting and filtering move it", async () => {

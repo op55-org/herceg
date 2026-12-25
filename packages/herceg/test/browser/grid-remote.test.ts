@@ -18,6 +18,7 @@ import {
   type RowsRequest,
   type RowsWindow,
 } from "../../src/grid/source.ts";
+import { frame, until } from "./frames.ts";
 import { collectGarbage, collectUntilGone, whatHolds } from "./helpers.ts";
 
 const COMMAND = navigator.platform.startsWith("Mac") ? "Meta" : "Control";
@@ -113,17 +114,6 @@ function mount(
   grids.push(grid);
   models.push(model);
   return { grid, model };
-}
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-
-/** Frames until `ready` holds, at most `ms`. */
-async function until(ready: () => boolean, ms = 3000): Promise<void> {
-  const start = performance.now();
-  while (!ready()) {
-    if (performance.now() - start > ms) throw new Error("timed out");
-    await frame();
-  }
 }
 
 const scrollerOf = (grid: RemoteGrid) => grid.root.querySelector<HTMLElement>(".hg-scroller")!;

@@ -5,7 +5,7 @@
 
 import type { Schema } from "../data/table.ts";
 import type { BaseGridModel, Column } from "./base.ts";
-import type { ColumnContent, PlacedColumn } from "./columns.ts";
+import { type ColumnContent, fullTitle, type PlacedColumn, placeColumns } from "./columns.ts";
 import { fieldWriter } from "./delimited.ts";
 import { readLocal } from "./export-local.ts";
 import {
@@ -247,10 +247,7 @@ async function write(
   if (options.headers !== false) {
     // Titles as the columns had them when the export started, as `columnTitle` writes them.
     columns.forEach(({ id, content }, c) => {
-      cells[c] =
-        options.headers === "ids"
-          ? id
-          : [...content.headings.map(({ title }) => title), content.title].join(", ");
+      cells[c] = options.headers === "ids" ? id : fullTitle(content);
     });
     text += line();
   }
@@ -344,22 +341,7 @@ function columnOf(
   const shown = model.columnLayout.find((column) => column.id === id);
   if (shown) return shown as PlacedColumn;
   const column = columns.find((other) => other.id === id);
-  const content = contents.get(id);
-  return (
-    column &&
-    content && {
-      id,
-      field: column.field ?? null,
-      kind: content.kind,
-      title: content.title,
-      headings: content.headings,
-      x: 0,
-      width: column.width ?? 0,
-      align: content.align,
-      pinned: null,
-      content,
-    }
-  );
+  return column && placeColumns([{ id, field: column.field }], contents, 0)[0];
 }
 
 /** Refuses a value that is none of `choices`. */

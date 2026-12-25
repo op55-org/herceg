@@ -11,8 +11,15 @@ import { type Formatter, numberFormatter } from "../format/format.ts";
 import { formOf, intlOptions, NUMBER, PREFIXES } from "../format/patterns.ts";
 import { minusSign } from "../format/units.ts";
 import type { FormatSpec } from "../spec/guides.ts";
-import type { ColumnContent, FormatSettings, PlacedColumn } from "./columns.ts";
-import { namedDisplay } from "./named-aggregates.ts";
+import {
+  type ColumnContent,
+  type FormatSettings,
+  givesValue,
+  type PlacedColumn,
+  type ResultWriter,
+  readableNumber,
+} from "./columns.ts";
+import { namedDisplay, remoteAggregateWriter } from "./named-aggregates.ts";
 import { aggregateKind, type GridAggregate, type GridSchema } from "./query.ts";
 
 /** Writes a value's digits; `value` is their double, which decides what a format decides by size. */
@@ -34,9 +41,8 @@ export function digitsWriter(
   locale: string | undefined,
 ): DigitsWriter {
   if (format === undefined) {
-    const large = numberFormatter({ maximumFractionDigits: 2 }, locale);
-    const small = numberFormatter({ maximumSignificantDigits: 3 }, locale);
-    return (digits, value) => decimal(Math.abs(value) >= 1 || value === 0 ? large : small, digits);
+    const write = readableNumber(locale);
+    return (digits, value) => write(value, digits as unknown as number);
   }
   const form = formOf(format, "");
   if (form === "intl") {
@@ -75,13 +81,25 @@ export function cellDigits(content: Writes, settings: FormatSettings): DigitsWri
   return write;
 }
 
+/** `write`, writing a value's exact digits, where a source gives them, as `exact` makes a writer of them. */
+export function writingDigits(write: ResultWriter, exact: () => DigitsWriter): ResultWriter {
+  let writeDigits: DigitsWriter | undefined;
+  const writer: ResultWriter = (value, digits) => {
+    if (digits == null || typeof value !== "number") return write(value);
+    writeDigits ??= exact();
+    return writeDigits(digits, value);
+  };
+  if (write.several !== undefined) writer.several = write.several;
+  return writer;
+}
+
 /**
  * What writes digits of `aggregate`'s results in `column`, as
  * `remoteAggregateWriter` writes their values: an aggregate of the
  * column's own field in its format (first, last, and only as its cells),
  * others readably, a named one through its declared display.
  */
-export function aggregateDigits(
+function aggregateDigits(
   column: PlacedColumn | null,
   aggregate: GridAggregate,
   schema: GridSchema,
@@ -98,13 +116,32 @@ export function aggregateDigits(
       op === "count"
     )
       return digitsWriter(undefined, locale);
-    return ["first", "last", "only"].includes(op)
+    return givesValue(op)
       ? cellDigits(column.content, settings)
       : digitsWriter(column.content.written, locale);
   }
   if (aggregateKind(aggregate, schema) !== "number") return asGiven;
   const shown = namedDisplay(aggregate, schema, settings, format);
   return shown ? mappedDigits(shown.text, shown.written, locale) : digitsWriter(format, locale);
+}
+
+/**
+ * What writes `aggregate`'s results in `column` (on group rows, the totals
+ * row, or with null a pivot's cells): values as `remoteAggregateWriter`
+ * does, with their exact digits where the source gives them.
+ */
+export function remoteResultWriter(
+  column: PlacedColumn | null,
+  aggregate: GridAggregate,
+  schema: GridSchema,
+  settings: FormatSettings,
+  format?: FormatSpec,
+  plain?: ResultWriter,
+): ResultWriter {
+  return writingDigits(
+    remoteAggregateWriter(column, aggregate, schema, settings, format, plain),
+    () => aggregateDigits(column, aggregate, schema, settings, format),
+  );
 }
 
 /**

@@ -403,13 +403,21 @@ row and a spacer as tall as the rows.
 
 ## Remote grids
 
-The remote model (`grid/remote.ts`, `RemoteGridModel`) and the local one
-subclass one base (`BaseGridModel`) holding what does not depend on where
-rows are: columns, viewport and scroll, focus and range anchor (by ref),
-and listeners. Each model provides rows through a few synchronous methods;
-nothing asynchronous reaches the base or the DOM grid. Loading and failure
-states reach the DOM grid through a small hook (`GridExtras`, from
-`dom/grid-remote.ts`), so `herceg/grid` holds no remote code.
+Remote models and the local one subclass one base (`BaseGridModel`)
+holding what does not depend on where rows are: columns, viewport and
+scroll, focus and range anchor (by ref), and listeners. Each model provides
+rows through a few synchronous methods; nothing asynchronous reaches the
+base or the DOM grid. Loading and failure states reach the DOM grid through
+a small hook (`GridExtras`, from `dom/grid-remote.ts`), so `herceg/grid`
+holds no remote code.
+
+The two remote models, of records and groups (`grid/remote.ts`,
+`RemoteGridModel`) and of pivots (`grid/remote-pivot.ts`,
+`RemotePivotModel`), subclass `RemoteModel` (`grid/remote-base.ts`), which
+owns what both do: revisions and their snapshots, the block plan, the
+cache, requests and their failures, and selections made of the query. Each
+model says which list and place a row is of, what a request asks, and what
+an answer means.
 
 **The query** (`grid/query.ts`) is versioned JSON checked against the
 source's schema. It reuses `Expression`, the groups' aggregate operations,
@@ -433,9 +441,12 @@ windows add row and child counts. Named category results use the same
 dictionary encoding as row fields. Group and total answers can mark a
 named aggregate's missing slot as several in a parallel `states` column.
 The model rejects unknown properties and checks every answer against
-its request (lengths, kinds, codes within the window dictionary, totals
-that never change within a snapshot, unique keys) and keeps only current
-answers; others are dropped and their requests aborted. Key paths cross
+its request (`grid/remote-checks.ts`: lengths, kinds, codes within the
+window dictionary, totals that never change within a snapshot, unique
+keys) and keeps only current answers; others are dropped and their
+requests aborted. An answer is the source's object, whose getters may
+throw or change the model: the model reads it, and an error, before it
+changes a block, and checks again that the block is wanted. Key paths cross
 JSON with infinities spelled out (`encodeGroupPath`). Windows viewing a
 much larger buffer are copied, so the cache cannot hold a source's arrays.
 Numbers' exact digits (`digits`) ride beside the columns as strings, never
@@ -528,10 +539,8 @@ it is given. Looks are checked against the totals' kinds when columns,
 totals, or scales are given, and compile against each answer as group
 rows' compile against each window.
 
-**Remote pivots** (`grid/remote-pivot.ts`, `RemotePivotModel`) share the
-record model's base, block plan, cache bounds, settling, and source
-errors (`grid/remote-blocks.ts`), but hold one flat list: a pivot's rows
-are combinations of keys down, which never expand. An answer
+**Remote pivots** hold one flat list: a pivot's rows are combinations of
+keys down, which never expand. An answer
 (`grid/pivot-source.ts`, `checkPivotWindow`) is checked and packed into
 a vector of results by row, key across and aggregate, with a byte per cell
 for presence. Each result occupies a `Float64Array` slot. Categories use
