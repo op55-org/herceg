@@ -1534,6 +1534,8 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
           let target = null;
           try {
             const path = checkLocate(result, request, this.schema);
+            // Reading it may have changed the query, as reading a window may.
+            if (!asked()) return;
             if (path) target = this.#reach(result, path, key);
           } catch (error) {
             const { failure } = failureOf(error);

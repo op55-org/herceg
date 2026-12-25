@@ -233,3 +233,38 @@ describe.each(["records", "pivot"] as const)("remote %s", (kind) => {
     model.dispose();
   });
 });
+
+it("follow no located record whose getter sets a query", async () => {
+  const ids = Array.from({ length: 40 }, (_, i) => i);
+  const host = category(ids.map((id) => ["a", "b"][id % 2]!));
+  const memory = memorySource(table({ id: ids, host }), { key: "id" });
+  let change = () => {};
+  const model = createRemoteGridModel({
+    source: {
+      schema: memory.schema,
+      rows: (request, signal) => memory.rows(request, signal),
+      locate: async (request, signal) => {
+        const result = await memory.locate(request, signal);
+        const { address } = result;
+        return getting({ ...result }, "address", () => {
+          change();
+          return address;
+        });
+      },
+    },
+    columns: [{ field: "id" }, { field: "host" }],
+  });
+  model.setViewport(400, 200);
+  await settle();
+  model.focusCell(5, "id");
+  change = () => {
+    change = () => {};
+    // The record is not among these rows.
+    model.setQuery({ filter: [">", ["field", "id"], 30] });
+  };
+  model.setQuery({ group: { by: ["host"], aggregate: [] } });
+  await settle();
+  expect(model.rowCount).toBe(9);
+  expect(model.focus!.rowIndex).toBe(-1);
+  model.dispose();
+});
