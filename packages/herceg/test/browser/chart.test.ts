@@ -125,6 +125,20 @@ describe("mounting", () => {
     chart.destroy();
   });
 
+  it("follows its container again after a fixed size, though it resized meanwhile", async () => {
+    const chart = createChart(host, { marks: [line(series(10), { x: "t", y: "s0" })] });
+    await frame();
+    chart.update({ width: 300, height: 200 });
+    host.style.width = "450px";
+    // The container's new size reaches the chart in the frame it is laid out in.
+    await frame();
+    await frame();
+    expect(chart.root.querySelector("svg")!.getAttribute("width")).toBe("300");
+    chart.update({ width: undefined, height: undefined });
+    await expect.poll(() => chart.root.querySelector("svg")!.getAttribute("width")).toBe("450");
+    chart.destroy();
+  });
+
   it("cleans up after repeated mounting", () => {
     const data = series(100);
     for (let i = 0; i < 50; i++) {

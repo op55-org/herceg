@@ -522,14 +522,21 @@ results out, with the reason in `fullCostReason`.
 response bodies the server sent, including any duplicate transfers, plus
 dynamic imports that Resource Timing shows finished by the frame. It
 excludes headers and transfers still in flight. For example, Herceg
-starts a full option check during mount. Its code may arrive before the
-frame locally or still be in flight on Slow 4G. The chart draws without
-waiting for it. Each case keeps its first sample's Resource Timing entries
-in `loads`. Browsers can count headers differently and omit cached
+schedules a full option check during mount and requests its code in a
+microtask, once the synchronous mount has returned. That code may arrive
+before the frame locally or still be in flight on Slow 4G. The chart draws
+without waiting for it. Each case keeps its first sample's Resource Timing
+entries in `loads`. Browsers can count headers differently and omit cached
 entries. Use `npm run bench:size` for the library apart from the page and
 for deferred and optional chunks. `...Evaluated` runs from navigation
 through evaluation, including transfer and compilation. The fixture and
 container come between evaluation and `...CreateToFrame`.
+
+Playwright watches the network of every page it drives. In Chrome that
+records the call stack of each request a script makes, which can include
+parsing the functions on it again. A request made while a chart mounts
+therefore takes longer in these runs than in a browser with no driver or
+DevTools attached, and `...CreateToFrame` includes that time.
 
 To refresh only these tables without replacing the other scenarios, run
 the following from the repository root. For each browser the report

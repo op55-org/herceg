@@ -81,9 +81,10 @@ interface Base {
 }
 
 // The platform's interface font: SF Pro on Apple systems, Segoe UI on
-// Windows, Roboto on Android; nothing to load.
-const FONT =
-  'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+// Windows, Roboto on Android; nothing to load. `ui-sans-serif`, Safari's other
+// name for it, is left out: Chrome looks for a font of that name, which takes
+// about 2 ms of a page's first chart.
+const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 
 // Cool slate neutrals keep the chrome (text, grid, axes) quiet so the data
 // carries the color. Categorical colors come in a fixed order of hues

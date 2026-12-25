@@ -195,7 +195,14 @@ let nextId = 0;
  * once from then on, by name alone before.
  */
 let checkFully: ChartCheck | undefined;
-let importChecks = () => import("../options/check.ts");
+/**
+ * Imports that check from a microtask, off the stack of the chart asking for
+ * it: Chrome records the stack of a request while DevTools or a test driver
+ * watches the network, and parses the functions on it again to say where they
+ * are (about 3 ms under the constructor of a page's first chart).
+ */
+const importCheckModule = () => Promise.resolve().then(() => import("../options/check.ts"));
+let importChecks = importCheckModule;
 
 /** Once loaded, the page's GPU painter can serve a new chart's first frame. */
 let webgl: typeof import("../render/webgl.ts") | undefined;
@@ -330,7 +337,7 @@ export function forgetWriters(load: () => Promise<NonNullable<(typeof compilers)
  * default): for this package's tests of what charts do before it arrives.
  */
 export function forgetChecks(
-  load: () => Promise<typeof import("../options/check.ts")> = () => import("../options/check.ts"),
+  load: () => Promise<typeof import("../options/check.ts")> = importCheckModule,
 ): void {
   checkFully = undefined;
   importChecks = load;
@@ -793,7 +800,8 @@ export class MountedChart implements Chart, ExportsScene {
       if (typeof ResizeObserver !== "undefined") {
         // Observers report once on attach; only real size changes re-render.
         const observer = new ResizeObserver(() => {
-          this.#remember();
+          // Measured again, unless the chart is of a given size.
+          this.#containerSize = undefined;
           const { width, height } = this.#size();
           if (width === this.#model.width && height === this.#model.height) return;
           this.#snapshotMeasure = undefined;

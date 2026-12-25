@@ -256,6 +256,12 @@ ahead of Chart.js (~128 vs ~129 ms, with overlapping spreads). In Chrome
 and Firefox, Herceg's first chart creation takes longer than later ones
 (cold "create to frame" against the warm
 [initial render](#initial-render)). In WebKit both take about one frame.
+On the line chart's page Herceg first uses `Intl` during chart creation, to
+write tick labels in the browser's default locale. uPlot makes its number
+formatter and looks up the local time zone while its script is evaluated.
+Both costs count toward navigation to the first frame. The TanStack example
+uses d3's UTC time labels and TanStack's own numeric labels, and neither
+uses `Intl`.
 Local visits also pay for the first layout and draw, even with cached assets.
 A frame can precede interaction readiness. See the [first hover measurements](../benchmarks/README.md#first-hover)
 for input while code loads and the [page load method](../benchmarks/README.md#page-loads)
