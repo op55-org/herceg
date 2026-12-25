@@ -684,17 +684,18 @@ describe("remote grids", () => {
   ])("are let go of once disposed, though a row's ref of %s is kept", async (_, earlier) => {
     v8.setFlagsFromString("--expose-gc");
     const gc = vm.runInNewContext("gc") as () => void;
-    const { ref, held } = await (async () => {
+    const { ref, id, held } = await (async () => {
       const source = memorySource(table({ id: [1, 2, 3] }), { key: "id" });
       const m = createRemoteGridModel({ source, columns: [{ field: "id" }] });
       m.setViewport(400, 28);
       await settle();
       const { ref } = m.row(0);
+      const { id } = ref;
       if (earlier) m.setQuery({ sort: [{ field: "id", order: "descending" }] });
       await settle();
       expect(m.textAt(0, 0)).toBe(earlier ? "3" : "1");
       m.dispose();
-      return { ref, held: { model: new WeakRef(m), source: new WeakRef(source) } };
+      return { ref, id, held: { model: new WeakRef(m), source: new WeakRef(source) } };
     })();
     const kept = () => Object.values(held).some((one) => one.deref() !== undefined);
     for (let i = 0; i < 20 && kept(); i++) {
@@ -702,7 +703,7 @@ describe("remote grids", () => {
       gc();
     }
     expect(kept()).toBe(false);
-    expect(ref.id).toBe("[]0");
+    expect(ref.id).toBe(id);
   });
 
   it("count a row's versions by the blocks that held rows", async () => {
