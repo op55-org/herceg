@@ -34,15 +34,17 @@ function seriesRows(data: SeriesData): Point[][] {
 type Definition = Parameters<typeof mountChart>[1]["definition"];
 
 function mount(container: HTMLElement, definition: Definition, options: ChartOptions) {
-  /** The mark of the point TanStack focuses (its tooltip's point), where one is. */
-  let focusedMark: string | undefined;
+  /** The points TanStack focuses, which its tooltip reads: one of each series, or the nearest alone. */
+  let focused: readonly { markId: string; datumIndex: number }[] = [];
+  /** The marks were given only the rows a zoom shows. */
+  let filtered = false;
   const hostOptions = {
     definition,
     width: options.width,
     height: options.height,
     ariaLabel: "Benchmark chart",
-    onFocusChange: (point: { markId: string } | null) => {
-      focusedMark = point?.markId;
+    onFocusGroupChange: (points: typeof focused) => {
+      focused = points;
     },
   };
   // Canvas is TanStack's opt-in renderer for dense data.
@@ -51,7 +53,9 @@ function mount(container: HTMLElement, definition: Definition, options: ChartOpt
       ? mountCanvasChart(container, hostOptions)
       : mountChart(container, hostOptions);
   return {
-    update(next: Definition) {
+    /** Draws `next`; `zoomed` where its marks have only the rows a zoom shows. */
+    update(next: Definition, zoomed = false) {
+      filtered = zoomed;
       hostOptions.definition = next;
       host.update(hostOptions);
     },
@@ -61,7 +65,8 @@ function mount(container: HTMLElement, definition: Definition, options: ChartOpt
       host.update(hostOptions);
     },
     scene: () => host.getScene(),
-    focusedMark: () => focusedMark,
+    focused: () => focused,
+    filtered: () => filtered,
     /** Scene coordinates of the point with `index` in the mark's data, per mark in order. */
     point(series: number, index: number) {
       const candidates = host.getScene().points.filter((point) => point.datumIndex === index);
@@ -139,8 +144,10 @@ function seriesInScene(scene: Scene, by: ItemX): SeriesShown | undefined {
  * What a TanStack chart drew: its scene (the renderer's output, new on each
  * render), read before the frame paints, a new scene counting as a draw:
  * size, plot bounds, scale domains, and the first mark's points; the
- * tooltip's text from its element. TanStack gives no index for the point
- * its tooltip reads.
+ * tooltip's text from its element, and the item it reads from series 0's
+ * point among those focused. That point names its row's place among those
+ * its mark was given: the item's in a line or scatter, but not in one
+ * zoomed, whose rows are filtered.
  */
 function observe(container: HTMLElement, host: ReturnType<typeof mount>, by: ItemX): () => Drawn {
   let draws = 0;
@@ -180,6 +187,10 @@ function observe(container: HTMLElement, host: ReturnType<typeof mount>, by: Ite
       tooltip.style.display !== "none" &&
       tooltip.style.opacity !== "0";
     const text = visible ? readoutText(tooltip) : "";
+    const focused = host.focused();
+    const zero = focused.find((point) => point.markId === scene.points[0]?.markId);
+    // A tooltip of one point lists its x and y, the series' name apart from both.
+    const value = zero && focused.length === 1 ? secondRow(tooltip) : undefined;
     return {
       ...last,
       draws,
@@ -189,32 +200,17 @@ function observe(container: HTMLElement, host: ReturnType<typeof mount>, by: Ite
       ...(text && {
         readout: {
           text,
-          ...valueOfSeriesZero(tooltip!, host.focusedMark() === scene.points[0]?.markId),
+          ...(value && { value }),
+          ...(zero && by === "value" && !host.filtered() && { index: zero.datumIndex }),
         },
       }),
     };
   };
 }
 
-const SERIES_ZERO = `rgb(${[1, 3, 5].map((i) => Number.parseInt(PALETTE[0]!.slice(i, i + 2), 16)).join(", ")})`;
-
-/**
- * Series 0's value in a TanStack tooltip, whose rows name no series (the
- * marks have no names to give): in a tooltip of several points, the row
- * whose swatch is in series 0's color; in one of a single point (rows x
- * and y), its y, where the point focused is series 0's (`zeroFocused`).
- */
-function valueOfSeriesZero(tooltip: HTMLElement, zeroFocused: boolean): { value?: string } {
-  const rows = [...tooltip.querySelectorAll<HTMLElement>(".ts-chart-tooltip__row")];
-  for (const row of rows) {
-    const swatch = row.querySelector<HTMLElement>(".ts-chart-tooltip__swatch");
-    const value = row.lastElementChild?.textContent;
-    if (swatch?.style.backgroundColor === SERIES_ZERO && value) return { value };
-  }
-  const single =
-    rows.length === 2 && !rows.some((row) => row.querySelector(".ts-chart-tooltip__swatch"));
-  const value = rows[1]?.lastElementChild?.textContent;
-  return single && zeroFocused && value ? { value } : {};
+/** The value a TanStack tooltip's second row writes. */
+function secondRow(tooltip: HTMLElement | null): string | null | undefined {
+  return tooltip?.querySelectorAll(".ts-chart-tooltip__row")[1]?.lastElementChild?.textContent;
 }
 
 function handle<T>(
@@ -256,17 +252,21 @@ function visibleRows(series: Point[], x0: number, x1: number): Point[] {
 
 function lineDefinition(
   rows: Point[][],
+  names: readonly string[],
   options: ChartOptions,
   fill: boolean,
   window?: [number, number],
 ): Definition {
   const shown = window ? rows.map((series) => visibleRows(series, ...window)) : rows;
   return defineChart({
-    marks: shown.map((series, s) =>
-      !import.meta.loadChart && fill
-        ? areaY(series, { x: "t", y2: "v", y1: 0, fill: color(s), fillOpacity: 0.25 })
-        : lineY(series, { x: "t", y: "v", stroke: color(s), strokeWidth: 1.5 }),
-    ),
+    marks: shown.map((series, s) => {
+      // `z` names the series. Grouped focus keeps one point of each `z`, so
+      // lines without it would get a tooltip of one point between them.
+      const z = () => names[s]!;
+      return !import.meta.loadChart && fill
+        ? areaY(series, { x: "t", y2: "v", y1: 0, z, fill: color(s), fillOpacity: 0.25 })
+        : lineY(series, { x: "t", y: "v", z, stroke: color(s), strokeWidth: 1.5 });
+    }),
     scales: {
       // A zoomed chart's x scale is bound to the window, as in TanStack's zoom guide.
       x: { scale: window ? scaleUtc().domain(window.map((t) => new Date(t))) : scaleUtc },
@@ -287,11 +287,13 @@ function lineKind(fill: boolean) {
       options: ChartOptions,
     ): ChartHandle<SeriesData> {
       let rows = seriesRows(data);
-      const host = mount(container, lineDefinition(rows, options, fill), options);
+      let names = data.names;
+      const host = mount(container, lineDefinition(rows, names, options, fill), options);
       return {
         ...handle<SeriesData>(container, host, (next) => {
           rows = seriesRows(next);
-          return lineDefinition(rows, options, fill);
+          names = next.names;
+          return lineDefinition(rows, names, options, fill);
         }),
         // A new definition per update is TanStack's documented update path.
         append(x, ys, keep) {
@@ -300,9 +302,10 @@ function lineKind(fill: boolean) {
             for (let i = 0; i < x.length; i++) added[i] = { t: new Date(x[i]!), v: y[i]! };
             rollArray(rows[s]!, added, keep);
           });
-          host.update(lineDefinition(rows, options, fill));
+          host.update(lineDefinition(rows, names, options, fill));
         },
-        setViewport: (x0, x1) => host.update(lineDefinition(rows, options, fill, [x0, x1])),
+        setViewport: (x0, x1) =>
+          host.update(lineDefinition(rows, names, options, fill, [x0, x1]), true),
       };
     },
   };
@@ -421,7 +424,7 @@ export const scatterChart: ChartKind<PointData> = {
         rows = scatterRows(next);
         return scatterDefinition(rows, options);
       }),
-      setViewport: (x0, x1) => host.update(scatterDefinition(rows, options, [x0, x1])),
+      setViewport: (x0, x1) => host.update(scatterDefinition(rows, options, [x0, x1]), true),
     };
   },
 };
@@ -442,7 +445,7 @@ export const heatmapChart: ChartKind<GridData> = {
 export const adapter: Adapter = {
   id: "tanstack",
   verification:
-    "the host's scene (the renderer's output, new on each render) read before paint, a new scene counting as a draw: size, plot bounds, scale domains, the first mark's points and their count; the tooltip element's text (TanStack names no point index)",
+    "the host's scene (the renderer's output, new on each render) read before paint, a new scene counting as a draw: size, plot bounds, scale domains, the first mark's points and their count; the tooltip element's text, with series 0's item from its point in the focused group (onFocusGroupChange)",
   renderer: { normal: "svg", large: "canvas (mountCanvasChart)" },
   line: lineChart,
   area: /* @__PURE__ */ lineKind(true),

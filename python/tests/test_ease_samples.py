@@ -40,6 +40,8 @@ def test_plotly_notebook_chart(run):
     pytest.importorskip("plotly", reason="Plotly is not installed in the test environment")
     fig = run("11-notebook/plotly.py")["fig"]
     assert [trace.name for trace in fig.data] == ["api", "web", "db"]
+    # The tooltip reads the nearest x; Plotly's template asks for the closest point.
+    assert fig.layout.hovermode == "x"
 
 
 def test_herceg_export(run, tmp_path):

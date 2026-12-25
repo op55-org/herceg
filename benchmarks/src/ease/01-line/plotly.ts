@@ -7,6 +7,7 @@ export function render(container: HTMLElement) {
     [{ type: "scatter", mode: "lines", name: "p50", x: days, y: p50 }],
     {
       title: { text: "Request latency" },
+      hovermode: "x",
       xaxis: { type: "date" },
       yaxis: { title: { text: "ms" } },
     },

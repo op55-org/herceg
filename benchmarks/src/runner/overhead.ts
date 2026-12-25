@@ -23,7 +23,7 @@ import { SCENARIOS } from "../scenarios/index.ts";
 import { buildPage, serve } from "./build.ts";
 import { LATENCY_ARGS, scaleFactorArg } from "./chrome.ts";
 import { COMPARED, commit, machine } from "./environment.ts";
-import { DEVICE_SCALE_FACTOR, HOVER_SPACING_MS, hoverOnce, VIEWPORT } from "./hover.ts";
+import { DEVICE_SCALE_FACTOR, HOVER_SPACING_MS, hoverOnce, LOCALE, VIEWPORT } from "./hover.ts";
 import { driverFor } from "./input.ts";
 import { orderSeed, schedule, seeded } from "./order.ts";
 
@@ -92,6 +92,7 @@ async function main() {
   const context = await browser.newContext({
     viewport: VIEWPORT,
     deviceScaleFactor: DEVICE_SCALE_FACTOR,
+    locale: LOCALE,
   });
   const rows: Row[] = [];
   // Which of each pair goes first, from a generator of its own.

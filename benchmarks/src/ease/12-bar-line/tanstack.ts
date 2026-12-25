@@ -9,8 +9,8 @@ export function render(container: HTMLElement) {
     ariaLabel: "Revenue",
     definition: defineChart({
       marks: [
-        barY(monthly, { x: "month", y: "revenue" }),
-        lineY(monthly, { x: "month", y: "target", points: true, stroke: "#f97316" }),
+        barY(monthly, { x: "month", y: "revenue", z: () => "revenue" }),
+        lineY(monthly, { x: "month", y: "target", z: () => "target", points: true }),
       ],
       scales: {
         x: { scale: () => scaleBand<string>().padding(0.2) },

@@ -8,6 +8,8 @@ import type { Driver } from "./input.ts";
 
 export const VIEWPORT = { width: 1280, height: 1400 };
 export const DEVICE_SCALE_FACTOR = 2;
+/** The checks read numbers as English writes them; without it a page takes the system's locale. */
+export const LOCALE = "en-US";
 
 /** Moves are spaced out so throttled hover handlers (Plotly: 50 ms) run for every event. */
 export const HOVER_SPACING_MS = 70;

@@ -69,7 +69,7 @@ violin, and layout-mark performance has not been compared.
 | 3D charts | Measured. Points, lines, and height-field surfaces with orthographic or perspective cameras; WebGL from 20,000 points or 10,000 cells, CPU and vector export below. Turning a million-cell surface takes ~0.4 ms to the frame (Plotly ~64 ms). Turning it every frame reaches 60 fps (Plotly 15 fps). No meshes. | Documented. ECharts-GL, a separate package: 3D scatter, bars, lines, surfaces (also parametric), polygons, maps, and globes in WebGL with realistic shading, in several `grid3D` viewports; no vector export of 3D. Not measured. | Not implemented. | Not implemented (no 3D chart types). | Documented. WebGL scenes with a camera per subplot: `scatter3d`, `surface`, `mesh3d`, `cone`, `streamtube`, `isosurface`, `volume`; static export rasterizes them. Measured: as fast as Herceg's GPU path at 100,000 cells turned every frame, slower at a million. |
 | Data preparation | Derived tables in specs, TypeScript, and Python: filter, calculate, bin, aggregate, rolling windows, and sort, computed in the browser and kept current as sources stream (~15 ms to filter 1M rows, ~10 µs to follow a 100-row append). Row views (which every series mark draws, from TypeScript, specs, and Python), groups, and pivots. No joins. | Documented. `dataset.transform` with filter, sort, and registered external transforms (ecStat for regression and clustering). | Data is prepared by the application. | Data is prepared by the application. | Documented. Plotly.js `transforms` (filter, groupby, aggregate, sort) are deprecated; Plotly Express prepares data in pandas. |
 | Data grid | Measured. A virtualized grid over typed columns: 100k × 20 mounts in ~9 ms (TanStack ~86, AG Grid ~75 with row objects), sorts in ~18 ms (~80–89), keeps ~2.7 MB of heap (~55, ~28). Grouped rows, pivots, headings over columns, a totals row that follows appends and rolling windows (100k rows: a 10 Hz append's tick to its frame ~11 ms, AG Grid's ~25 with totals kept by adapter code), pinned columns, remote data, selection events with their cause (pointer, keyboard, API, or another writer of the channel) apart from row and cell click events naming rows by identity; every format form and field displays in the grid; conditional formatting through the encodings charts use (thresholds, gradients, labels' colors, conditions, rank tests; cells, rows, group rows, pivot cells); links, bars, chips, and symbols in cells, sparklines of another table's rows by key (a 1,000-row grid over a million series rows mounts in ~18–19 ms, TanStack Table's ~7.5–8.4; ten appends a second show in ~20–21 ms, its ~17–18; the index 4 bytes a series row), and custom renderers with control and composite keyboard modes; React, Vue, and Svelte components as cells (`@herceg/react/grid`, `@herceg/vue/grid`, `@herceg/svelte/grid`), mounting 3.1–54 times faster than TanStack Table's React cells, vertical scroll steps as fast at 100k rows (6.3–7.9 ms against 7.4, within the spreads) and ~1.8–3.3 ms slower at 1M, diagonal ones as fast; CSV and TSV export of what the grid shows (a million rows of 20 columns in ~3.7 s, in tasks of at most ~9 ms; AG Grid Community's CSV export ~5.4 s in one task) and copy of selected rows. ~72 KiB gzip. | Documented. No data grid; the toolbox's `dataView` shows (and lets users edit) the chart's data as text. | No data grid; TanStack Table and TanStack Virtual are separate libraries, compared in [Grids](#grids). | No data grid. | Documented. `table` trace with cell values, formats, fills, and column order; no sorting or selection documented. |
-| Interaction | Measured (Chrome). Hover takes 0.4–1.8 ms with moves 70 ms apart (uPlot 0.3–0.5 on lines), 2.0 ms in a sweep of moves every 8 ms (uPlot 0.4). Zoom steps take 0.8 ms over 1M line points, 1.4 ms over 10M and 3.4 ms over 1M WebGL points. Pan, zoom, brushes (moved, resized, and cleared, previewed while dragged) and lassos, click selection of items or series with selected and unselected looks, legends that select or hide, tooltips pinned by a click with links and buttons inside, tooltip rows written from styled parts of each point's row (`tooltip.content`, in specs and Python too), a range item's tooltip headed by its own parts (`tooltip.heading`) or rows without a heading, a reading's total of each series mark's points (`tooltip.total`), a tree node's levels as one part (`{ path: true }`), the pointer cursor wherever the chart's click acts or over the items a click listener declares (`interaction.clickable`), rules dragged to a new value (previewed, then kept or refused by the application), gesture bindings, view limits, keyboard navigation and range selection; selection, view, visibility, and drill root as state options with conditional writes. Hover, click, and context-menu events carry the pointer's axis values and the item (a tree's node with its path), axis label, legend entry, or plot under it, picked as drawn; `hover` reports every move, read before the frame draws, so what its listeners change draws with the move (the nearest stroke or point within reach, inside overlapping strokes the one whose centre line is nearest, down to the first fill under the pointer); a clicked item also says what it stands for: what it groups by (a bin, a cell, a slice, a bar's position and series), its rows' condition, that condition on the table its data was derived from, and its rows by identity. Inspection reads each series by a policy (`snap`, `within`). Hover latency with picking not yet measured against the others. | Measured: hover ~4.9–11.7 ms, zoom ~6.5 ms over 1M line points, ~51 ms over 10M. Documented: `dataZoom`, a brush component (rectangles, polygons, ranges) linking series of one chart, and an event API. | Measured: hover ~12–91 ms (over 10 x 5,000 points its readout fails the check); zoom ~63 ms over 1M line points; the tab crashes at 10M. Documented: controls bound to application state (`keyedSelection`, `brushX`, `zoomX`, cursors); linking charts is the application's. | Measured: hover ~2.1–7.0 ms, zoom steps ~1.6 ms over a 1M-point line, ~5.6 ms over 10M points. Documented. `onClick`/`onHover` callbacks; zoom, pan, and drag-to-zoom through `chartjs-plugin-zoom`; no selection of data. | Measured: hover ~3–11 ms, ~440 ms over 1M points. Zoom takes ~0.9 ms to the frame over both 1M and 10M points, with WebGL drawing done ~2.9 and ~13 ms after each step. Documented: box and lasso selection and events; linking is the application's. |
+| Interaction | Measured (Chrome). Hover takes 0.4–1.8 ms with moves 70 ms apart (uPlot 0.3–0.5 on lines), 2.0 ms in a sweep of moves every 8 ms (uPlot 0.4). Zoom steps take 0.8 ms over 1M line points, 1.4 ms over 10M and 3.4 ms over 1M WebGL points. Pan, zoom, brushes (moved, resized, and cleared, previewed while dragged) and lassos, click selection of items or series with selected and unselected looks, legends that select or hide, tooltips pinned by a click with links and buttons inside, tooltip rows written from styled parts of each point's row (`tooltip.content`, in specs and Python too), a range item's tooltip headed by its own parts (`tooltip.heading`) or rows without a heading, a reading's total of each series mark's points (`tooltip.total`), a tree node's levels as one part (`{ path: true }`), the pointer cursor wherever the chart's click acts or over the items a click listener declares (`interaction.clickable`), rules dragged to a new value (previewed, then kept or refused by the application), gesture bindings, view limits, keyboard navigation and range selection; selection, view, visibility, and drill root as state options with conditional writes. Hover, click, and context-menu events carry the pointer's axis values and the item (a tree's node with its path), axis label, legend entry, or plot under it, picked as drawn; `hover` reports every move, read before the frame draws, so what its listeners change draws with the move (the nearest stroke or point within reach, inside overlapping strokes the one whose centre line is nearest, down to the first fill under the pointer); a clicked item also says what it stands for: what it groups by (a bin, a cell, a slice, a bar's position and series), its rows' condition, that condition on the table its data was derived from, and its rows by identity. Inspection reads each series by a policy (`snap`, `within`). Hover latency with picking not yet measured against the others. | Measured: hover ~4.9–11.7 ms, zoom ~6.5 ms over 1M line points, ~51 ms over 10M. Documented: `dataZoom`, a brush component (rectangles, polygons, ranges) linking series of one chart, and an event API. | Measured: hover ~12–91 ms (over 10 x 5,000 points the published results predate [a fix to the benchmark's adapter](#interaction)); zoom ~63 ms over 1M line points; the tab crashes at 10M. Documented: controls bound to application state (`keyedSelection`, `brushX`, `zoomX`, cursors); linking charts is the application's. | Measured: hover ~2.1–7.0 ms, zoom steps ~1.6 ms over a 1M-point line, ~5.6 ms over 10M points. Documented. `onClick`/`onHover` callbacks; zoom, pan, and drag-to-zoom through `chartjs-plugin-zoom`; no selection of data. | Measured: hover ~3–11 ms, ~440 ms over 1M points. Zoom takes ~0.9 ms to the frame over both 1M and 10M points, with WebGL drawing done ~2.9 and ~13 ms after each step. Documented: box and lasso selection and events; linking is the application's. |
 | Embedding in scrolling pages | The vertical wheel scrolls the page; Ctrl/⌘ with the wheel and pinches zoom. Gesture bindings change any of it, alike in every chart family, with `touch-action` following. View limits and `edge` events load history as the reader pans. On one chart, a hover requested as soon as it mounts shows in ~20 ms cold or ~21 ms with cached chunks. | Documented. `dataZoom` of type inside zooms on the wheel by default (`zoomOnMouseWheel`: `true`, `false`, `"shift"`, `"ctrl"`, or `"alt"`), with `moveOnMouseWheel`, `moveOnMouseMove`, and `preventDefaultMouseMove`; spans limited by `minSpan`/`maxSpan` and `minValueSpan`/`maxValueSpan`; `datazoom` events, no edge event. | Documented. `zoomX` takes the wheel only once the plot has the focus by default; `wheelActivation: "modifier"` takes Ctrl or ⌘ with the wheel at once, `"always"` every wheel; an `extent` clamps the domain, and changes are proposals the application applies. | Documented. Through `chartjs-plugin-zoom`: wheel zoom optionally behind a modifier key (`wheel.modifierKey`), pan behind one, and `limits` per scale (`min`, `max`, `minRange`); `onZoom`/`onPan` callbacks, no edge event. | Documented. `scrollZoom` is off for 2D axes by default (on for 3D, geo, and maps); `fixedrange` freezes an axis, `minallowed`/`maxallowed` bound ranges; `plotly_relayout` events, no edge event. |
 | Synced charts | `sync` shares cursor, view, and selection by group and channel; values travel as data (categories by name); snapping for charts at other frequencies; `showCursor` from application code; across separate copies of the engine and sandboxed notebook frames. | Documented. `echarts.connect(group)` links charts' tooltips and axis pointers, data zoom, and legend selections, matched by series and data index. | Documented. A shared `createChartCursor` controller syncs focus cursors by value (`match: "x"` or `"y"`); views and selections are linked through application state. | Documented. None built in; plugins or application code. | Documented. None built in: applications forward `plotly_hover` and `plotly_relayout` events (`Fx.hover`, `relayout`); Dash callbacks in Python. |
 | Animation | Opt-in: axes move to views asked for; with `values`, bars (changing places by key or category, entering past the axis' end), labels (counting), slices, sunbursts (drills too), points (by row or key), lines, areas, lists, cells, and custom marks (their `draw` again over their declared fields' values between) move with their axes, and a change arriving meanwhile moves on from the frame drawn. Three easings, d3's cubic-out (default), linear, and cubic-in-out; no springs or per-mark timing. Streams, large scenes, slow frames, and reduced motion show changes at once. ~0.6–2.8 ms of JavaScript a frame (100 to 2,000 bars). | Documented. On by default: entrances, update transitions (500 ms), and `universalTransition` morphing; series over 2,000 items do not animate. Checked: when values grow the y axis, new ticks show at once while shared labels slide. | Not verified here. | Documented. On by default (1,000 ms): updates animate per property, with modes for show, hide, and resize. Checked: when values grow the y axis, it takes its new ticks at once while bars move over the second, so a bar part way does not read on the axis. | Documented. Off by default: `Plotly.animate` with frames and a `transition` (duration, easing) for data and layout, and `layout.transition` for `Plotly.react` updates. |
@@ -87,7 +87,7 @@ violin, and layout-mark performance has not been compared.
 | Accessibility | Focusable figure with a generated summary of what was drawn, ending with the rows left out and why (also an optional visible caption and `getOmissions()`), arrow-key navigation through every series in screen order announced in a live region (`i` reads every series at the cursor), selections announced alike for clicks and keys, legend buttons, keyboard range selection, SVG `desc`, tagged PDF. axe-core audits and accessibility trees checked in Chrome, Firefox, and WebKit; not yet tried with screen readers. | Documented. `aria` option generates descriptions; decal patterns. | Documented. Required accessible name, keyboard focus navigation. | Canvas only; the application supplies fallback content. | Limited; no keyboard navigation of data. |
 | Export | A mounted chart as shown, or options without a DOM: SVG and PDF anywhere; PNG, JPEG, and WebP at a size and dpi in browsers and Python; supplied fonts for identical layout and Unicode PDF; multi-page PDF reports; each export can return what its charts left out. SVG titles carry live tooltip text for bars, points, line and area observations, heatmap cells, pie sectors, funnel stages, statistical and layout marks, and map points and regions, up to 5,000 targets. Map items are listed with click keys, rows, and projected boxes cut to the plot. No raster images in Node. | Documented. PNG/SVG from the browser, server-side SVG strings; no built-in PDF. | Documented. Static SVG, SSR, browser raster export. | PNG via `toBase64Image`; no built-in PDF. | Documented. PNG/SVG/JPEG/WebP; Kaleido for Python, which also writes PDF. |
 | Server rendering | `renderToSnapshot` writes a chart's SVG without a DOM, deterministically; `hydrateChart` and the adapters adopt it without drawing again; Python `to_snapshot`. Tested with React, Vue, and Svelte hydration, without mismatch warnings. Not benchmarked. | Documented. `ssr: true` with `renderToSVGString()` writes SVG on a server; in the browser a 1.3 KiB gzip client (`echarts/ssr/client`) reports `click`, `mouseover`, and `mouseout` on it with series and data indexes; tooltips and zoom need the chart created again in the browser, which draws anew. | Documented. Its framework adapters render the accessible SVG on the server at `initialWidth` and adopt and reconcile it on mount, with ids kept stable through hydration (`useId`); Canvas marks emit shells that paint after mount. | None: Canvas in the browser only. | None: plotly.js needs a DOM; servers write static images (Kaleido) or HTML that renders in the browser. |
-| Ease of use | Shortest or tied in 11 of 12 [common tasks](#common-tasks); field names checked at compile time; misspelled options refused at run time too, with the name meant; errors name the field and the fix, in one `ChartError` shape on every surface; a chart that cannot draw says so in its place. | Every task through options; `connect` syncs charts in one call; misspelled fields and theme names fail silently. | Typed as strictly as Herceg; zoom windows, visible rows, rolling windows, and annotation extents are application code; no drawn titles. | Simple for standard charts; annotations and zoom need plugins, large data five settings; canvas only. | Shortest tooltips (`hovertemplate`) and Python (Plotly Express); synced charts need event plumbing. |
+| Ease of use | Shortest or tied in 11 of 12 [common tasks](#common-tasks); field names checked at compile time; misspelled options refused at run time too, with the name meant; errors name the field and the fix, in one `ChartError` shape on every surface; a chart that cannot draw says so in its place. | Every task through options; `connect` syncs charts in one call; misspelled fields and theme names fail silently. | Typed as strictly as Herceg; zoom windows, visible rows, rolling windows, and annotation extents are application code; no drawn titles. | Simple for standard charts; annotations and zoom need plugins, large data five settings; canvas only. | Custom tooltips in one string (`hovertemplate`), longer only than Herceg's; the notebook chart as short as Herceg's (Plotly Express); synced charts need event plumbing. |
 
 ## Environment
 
@@ -498,7 +498,15 @@ to show a move is 2.0 ms for Herceg, 0.4 ms for uPlot, 2.2 ms for Chart.js
 and ECharts, and 7.8 ms for Plotly. The p95 is 7.3 ms for both Herceg and
 uPlot and 6.9 ms for Chart.js. Herceg's, uPlot's, and Chart.js's frames
 show the latest move every time, ECharts' 89% of the time and Plotly's 7%.
-TanStack's readout fails the check.
+TanStack Charts has no time there.
+
+TanStack Charts' `incorrect` on the two scenarios that hover 10 x 5,000
+points, in every browser, is the benchmark's fault and says nothing about
+the library. In these results the adapter drew its lines without naming
+their series (`z`), which TanStack's grouped tooltip goes by, so the
+tooltip showed one line's point instead of all ten, at times another
+line's than the one checked. The adapter now names them; the published
+results predate the fix.
 
 Only Herceg's adapter draws contours. The `zoom-contour-*` rows measure
 a 2000 x 2000 field's lines or bands zoomed in eight halvings and back
@@ -1709,12 +1717,18 @@ How to read the tables:
 - **Mistake** is one plausible error and what the library does with it, as
   observed in these samples: a type error, a runtime message, or a silently
   wrong chart.
-- Every chart shows a tooltip at the nearest x, which is Herceg's default;
-  the others need `tooltip: { trigger: "axis" }` (ECharts), `interaction: {
-  mode: "index", intersect: false }` (Chart.js), `hovermode: "x"` with
-  several series (Plotly), and `focus: "group-x"` with the `tooltip`
-  extension (TanStack). TanStack Charts draws no title (the page's heading
-  and the required `ariaLabel` name a chart).
+- The charts are meant to show a tooltip at the nearest x. It is Herceg's
+  default; the others ask for it, for example with `tooltip: { trigger:
+  "axis" }` (ECharts), `interaction: { mode: "index", intersect: false }`
+  (Chart.js), `hovermode: "x"` (Plotly), and `focus: "group-x"` with the
+  `tooltip` extension (TanStack). Plotly's default reads the closest point
+  instead; either way it reads only points within 20 px by default
+  (`hoverdistance`), so sparse or zoomed-in data leaves gaps without one. In
+  [task 5](#5-two-synchronized-charts), TanStack's zoom surface takes the
+  pointer's moves, so its tooltip does not follow them. Task 10 is about
+  exporting: hover is outside it, for every library.
+- TanStack Charts draws no title (the page's heading and the required
+  `ariaLabel` name a chart).
 
 Line counts favor libraries whose idioms are short to write, not those that
 are easiest to get right; the concepts and mistakes columns matter more.
@@ -1730,7 +1744,7 @@ Daily latency over 60 days with a title, a time x axis, and a y axis title.
 | ECharts | 13 | `init` and `setOption`, the option object, `dataset` and `encode`, axis `type: "time"`, the tooltip component | `encode: { y: "latncy" }`: no error or warning; the series falls back to the dataset's first value column, so a typo for another column draws the wrong one. |
 | TanStack Charts | 19; React 18 | `defineChart`, marks (`lineY`), scale factories (d3's `scaleUtc`, with `Date` values), `mountChart` and its required `ariaLabel`, focus strategies, the `tooltip` extension | Compile error (fields are inferred from the rows); in JavaScript, no error and no line. |
 | Chart.js | 15 | a `<canvas>`, `type` with `data.labels` and `datasets`, the time scale and its date adapter, `interaction` | The sample's arrays have no field names. With object rows and `parsing: { yAxisKey: "latncy" }`, as in task 2's sample, nothing is parsed or drawn, without a warning. |
-| Plotly | 12 | traces (`type`, `mode`), layout, axis `type: "date"`, `newPlot` (a promise) | It takes arrays, so the mistake is a property read that TypeScript catches. Leaving out `xaxis.type: "date"` shows epoch milliseconds as "1.77T" without a warning. |
+| Plotly | 13 | traces (`type`, `mode`), layout, axis `type: "date"`, `hovermode`, `newPlot` (a promise) | It takes arrays, so the mistake is a property read that TypeScript catches. Leaving out `xaxis.type: "date"` shows epoch milliseconds as "1.77T" without a warning. |
 
 Herceg and TanStack Charts check field names against the data's type;
 ECharts and Chart.js take field names as plain strings, which a typo leaves
@@ -1751,7 +1765,7 @@ line per service with a legend. [02-multi-series](../benchmarks/src/ease/02-mult
 | ECharts | 20 | the `legend` component; a series per group, grouped by hand (or with `dataset` filter transforms) | Works: groups are built in application code. |
 | TanStack Charts | 20 | the `color` channel groups lines; `colorLegend` | Works: two lines and a legend. |
 | Chart.js | 22 | a dataset per group, grouped by hand; `parsing` keys | Works. |
-| Plotly | 20 | a trace per group, grouped by hand; `hovermode` | Works. |
+| Plotly | 20 | a trace per group, grouped by hand | Works. |
 
 Splitting long data is one option in Herceg and TanStack Charts; the others
 make the application group the rows. Herceg is the strict one about kinds:
@@ -1794,9 +1808,9 @@ A threshold rule labeled "SLO" and a labeled band over an incident window.
 | --- | --- | --- | --- |
 | Herceg | 13; React 12 | `rule` and `region` marks with constant positions; mark order (regions first to shade underneath) | Compile error; in JavaScript, `region x1: "2026-01-21" names a field, and fields need a table; pass the table first, or give a number or Date`. |
 | ECharts | 23 | `markLine` and `markArea` on a series, their data formats (`[{ yAxis }]`, `[[start, end]]`) | Works: ECharts parses date strings on time axes. |
-| TanStack Charts | 44 | `ruleY`, `rect` with explicit y extents (rects span values, not the plot), `text` marks for labels | `TypeError: A temporal scale factory requires Date channel values`. |
+| TanStack Charts | 51 | `ruleY`, `rect` with explicit y extents (rects span values, not the plot), `text` marks for labels, `decorative` around the band and labels, so that the tooltip reads the line alone | `TypeError: A temporal scale factory requires Date channel values`. |
 | Chart.js | 40, without its plugin | a plugin of your own with canvas drawing and `scale.getPixelForValue` (chartjs-plugin-annotation, not installed, takes options instead) | `getPixelForValue` takes parsed numbers: the band is not drawn, without a warning. |
-| Plotly | 37 | `layout.shapes`, `xref`/`yref` (`"paper"` spans the plot), shape `label`s | Works: Plotly takes date strings. |
+| Plotly | 38 | `layout.shapes`, `xref`/`yref` (`"paper"` spans the plot), shape `label`s | Works: Plotly takes date strings. |
 
 Annotations are marks in Herceg, sharing the chart's scales; they leave
 the axis domains to the data unless given `contributeDomain: true`
@@ -1883,7 +1897,7 @@ A lollipop per day: a stem from zero and a dot at the value.
 | ECharts | 31 | a `custom` series, `renderItem` with `api.coord`, `api.value`, and `api.visual`, graphic elements | Value axes include zero by default. |
 | TanStack Charts | 72 | `createMark`: channels (which set the domains), `render` returning keyed scene nodes and the `ChartPoint`s the pointer, keyboard, and tooltip find, the theme's palette | Without `includeZero`, stems run out of the plot, over the axis and the page below. |
 | Chart.js | 35 | dots as a scatter dataset, a plugin drawing stems from the dataset's elements, `interaction` | Without `beginAtZero`, stems run over the x axis. |
-| Plotly | 22 | no custom marks: a `layout.shapes` line per row beside a marker trace, `rangemode: "tozero"`, `hovermode` | Shapes count toward autorange, so they stay in view. |
+| Plotly | 22 | no custom marks: a `layout.shapes` line per row beside a marker trace, `rangemode: "tozero"` | Shapes count toward autorange, so they stay in view. |
 
 Herceg's custom mark gets tooltips, keyboard reading, the legend, and the
 text alternative from its fields; ECharts' custom series takes part in the
@@ -1948,14 +1962,15 @@ Task 2's chart from a pandas DataFrame in a notebook cell.
 | Library | Lines | Concepts | Mistake: a misspelled column |
 | --- | --- | --- | --- |
 | Herceg | 10 | `hg.line(df, x=, y=, series=, title=, y_axis=hg.AxisOptions(title=))`; the chart displays itself | `hg.ChartError` (a `ValueError`): `line y: no column 'latncy'; the data has 'time', 'service', 'latency'` when the chart is built. |
-| Plotly Express | 10 | `px.line(df, x=, y=, color=, title=, labels=)`; the figure displays itself | `ValueError: Value of 'y' is not the name of a column in 'data_frame'. Expected one of ['time', 'service', 'latency'] but received: latncy`. |
+| Plotly Express | 10 | `px.line(df, x=, y=, color=, title=, labels=)`; the figure's layout, `fig.update_layout(hovermode="x")`, for every series at the nearest x; the figure displays itself | `ValueError: Value of 'y' is not the name of a column in 'data_frame'. Expected one of ['time', 'service', 'latency'] but received: latncy`. |
 
-The two are alike: one call over a DataFrame, named columns, and an error
-that lists the columns. Plotly Express names series `color` and relabels
-axes through `labels`; Herceg names them `series`, as its TypeScript does,
-and takes axes as `x_axis`/`y_axis` in one-call helpers, since `x` and `y`
-name columns. ECharts (through the community pyecharts), TanStack Charts,
-and Chart.js have no Python packages.
+The two are alike, at 10 lines each: a call over a DataFrame, named columns,
+and an error that lists the columns. Plotly Express takes a second call, to
+the figure's layout, for a tooltip of every series. It names series `color`
+and relabels axes through `labels`; Herceg names them `series`, as its
+TypeScript does, and takes axes as `x_axis`/`y_axis` in one-call helpers,
+since `x` and `y` name columns. ECharts, TanStack Charts, and Chart.js have
+no first-party Python bindings; ECharts has the community `pyecharts`.
 
 ### 12. Bars and a line over categories
 
@@ -1966,7 +1981,7 @@ Monthly revenue bars with a target line over the same months.
 | --- | --- | --- | --- |
 | Herceg | 9 | `bar` and `line` over one category axis | Categories match by value. |
 | ECharts | 17 | a category axis, series of two types | With `xAxis.data` and value arrays, values pair by position: misaligned without a warning. |
-| TanStack Charts | 21 | `barY` and `lineY` over one band scale | Categories match by value. |
+| TanStack Charts | 21 | `barY` and `lineY` over one band scale; `z` names each mark's series, without which the grouped tooltip shows one of them | Categories match by value. |
 | Chart.js | 20 | a mixed chart (a dataset's own `type`) | `labels` and data pair by position: misaligned without a warning. |
 | Plotly | 11 | a bar trace and a scatter trace on one category axis | Categories match by value. |
 
@@ -1989,8 +2004,10 @@ Monthly revenue bars with a target line over the same months.
 - Chart.js leaves annotations and zoom to plugins (not measured here), and
   needs the most settings for large data; animated charts export their first
   frame.
-- Plotly is the most concise for tooltips and, through Plotly Express, in
-  Python, and needs event plumbing for synced charts and `type: "date"` for
+- Plotly writes a custom tooltip in the fewest lines after Herceg (17
+  against 12), and through Plotly Express its notebook chart takes as many
+  lines as Herceg's (10). It needs event plumbing for synced charts,
+  `hovermode: "x"` for tooltips at the nearest x, and `type: "date"` for
   epoch milliseconds.
 
 ## Other browsers
@@ -2251,8 +2268,9 @@ Chart.js takes ~0.19 s to mount 200,000 scatter points and ~1 s for a
 million. ECharts shows progressive first frames early but completes a
 500 x 500 heatmap after ~16 s. TanStack Charts is slowest on all three
 streaming rows and both dashboard operations and fails on 10M-point
-lines. Its 500 x 500 heatmap and its readout over 10 x 5,000 points are
-recorded incorrect, as in Chrome.
+lines. As in Chrome, its 500 x 500 heatmap is recorded incorrect, and so
+is its hover over 10 x 5,000 points, that one by [the benchmark's
+fault](#interaction).
 
 </details>
 

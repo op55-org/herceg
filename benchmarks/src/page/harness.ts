@@ -23,7 +23,16 @@
 import { continueSeries, type PointData, type SeriesData } from "../datasets.ts";
 import type { Scenario } from "../scenarios/index.ts";
 import type { Adapter, Point } from "./adapter.ts";
-import { type ChartData, hovered, redrawn, resized, seriesOf, turned, zoomed } from "./expect.ts";
+import {
+  type ChartData,
+  hovered,
+  numberFormatProblem,
+  redrawn,
+  resized,
+  seriesOf,
+  turned,
+  zoomed,
+} from "./expect.ts";
 import {
   type AnyHandle,
   clearStage,
@@ -193,6 +202,8 @@ export interface Bench {
   pixelCheck(s: Scenario, screenshot: string): Promise<string | undefined>;
   unmount(): Promise<void>;
   gpu(): string;
+  /** Why the readout checks could not read this browser's numbers, if they could not. */
+  numberFormatProblem(): string | undefined;
   /** Median requestAnimationFrame interval while idle, in milliseconds. */
   refreshInterval(): Promise<number>;
 }
@@ -521,6 +532,7 @@ export function installHarness(adapter: Adapter): void {
         clearStage();
       }),
     gpu: gpuName,
+    numberFormatProblem: () => numberFormatProblem(),
   };
   window.bench = bench;
 }

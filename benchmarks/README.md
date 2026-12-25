@@ -96,6 +96,12 @@ px, device pixel ratio 2, cross-origin isolated pages (COOP/COEP) so
   rasterizes and composites at that ratio as well (emulation alone sizes
   canvases at 2 but rasterizes tiles at the display's own scale).
 
+The suite's runs use the `en-US` locale in every browser, whatever the
+machine's: some libraries write a readout's numbers in the browser's
+format, and the checks read English ones (`-1,234,567.5`) alone. A run
+whose browser writes them otherwise stops before measuring anything, and
+names the locale.
+
 `--browser webkit` runs the suite in Playwright's WebKit build (the engine
 of Safari, not Safari itself) and `--browser firefox` in its Firefox build
 (`npx playwright install webkit firefox`).
@@ -239,15 +245,15 @@ probe to this in Chrome, Firefox, and WebKit. What each operation asks:
 | `zoom` | the library drew after the call, its x domain the range asked within a CSS pixel |
 | `resize` | the library drew after the call, at the new size |
 | `rotate` | the library drew after the call, its camera at the angles asked within 0.5° |
-| `hover` | the readout (tooltip, or uPlot's live legend) writes an item under the pointer, to the decimals it shows: for lines, series 0's value for series 0 (the number right after its name, with only spaces or a colon between, as every library writes them, or the part the adapter tells apart as series 0's value, which must be that number alone: uPlot's legend cell, TanStack's row in series 0's color or its single point's y where that point is series 0's, Plotly's label of series 0's trace; a readout with neither writes nothing for it), of an item within 1.5 px along x; for points, the y of an item within 4 px both ways as the readout's last number (every library's point readout ends with its y); where a library says which item it reads, that item, and where it does not, a readout that has changed since before the move, and for lines that writes every other series it names with the same item's value |
+| `hover` | the readout (tooltip, or uPlot's live legend) writes an item under the pointer, to the decimals it shows: for lines, series 0's value for series 0 (the number right after its name, with only spaces or a colon between, as every library writes them, or the part the adapter tells apart as series 0's value, which must be that number alone: uPlot's legend cell, a single-point TanStack tooltip's y where that point is series 0's, Plotly's label of series 0's trace; a readout with neither writes nothing for it), of an item within 1.5 px along x; for points, the y of an item within 4 px both ways as the readout's last number (every library's point readout ends with its y); where a library says which item it reads, that item, and where it does not, a readout that has changed since before the move; and for lines, unless the adapter tells series 0's value apart, every other series the readout names with the same item's value |
 
 What a library drew is read where it says it has drawn: a snapshot of its
 model's state (data, domains, size, camera) taken at that draw boundary,
 not after the operation's call returns (each adapter's `drawn()`, its
-`verification` recorded with the results). Every library but TanStack
-Charts shows its series under the dataset's names (`series 1`, ...),
-Herceg's fields too; TanStack's marks carry no names, so its adapter finds
-series 0's value by its row's color or the mark its tooltip's point is in:
+`verification` recorded with the results). Every library shows its series
+under the dataset's names (`series 1`, ...), Herceg's fields too. A
+TanStack tooltip of a single point (a one-series chart's) has the name as
+its title, apart from the value, so its adapter tells that value apart:
 
 | Library | Read at |
 | --- | --- |
@@ -255,7 +261,7 @@ series 0's value by its row's color or the mark its tooltip's point is in:
 | ECharts | the `rendered` event after each frame zrender draws: the grid's rectangle, the axes' extents, series 0's raw data; the tooltip element's text before paint, and the item from `updateAxisPointer` and `mouseover` |
 | Chart.js | after each of the chart's draws (its `draw` method, wrapped, which Chart.js calls for every frame it renders): size, chart area, scales, series 0's items, and the tooltip's text and series 0's point as drawn on the canvas (a decimated line's point names an item only where it is one of the items given) |
 | Plotly | at `plotly_afterplot`, or after a call's promise (Plotly has drawn) where that event did not fire during it: the layout's size, plot area, axis ranges, series 0's trace, the 3D camera; the hover layer's text before paint, with series 0's label and the point from `plotly_hover` |
-| TanStack Charts | the host's scene (its renderer's output, new on each render) before paint, a new scene counting as a draw: size, plot bounds, scale domains, the first mark's points and their count; the tooltip element's text, and series 0's row by its swatch's color, or a single point's y where `onFocusChange` says the point is in series 0's mark (TanStack names no point index, so any of series 0's items under the pointer counts) |
+| TanStack Charts | the host's scene (its renderer's output, new on each render) before paint, a new scene counting as a draw: size, plot bounds, scale domains, the first mark's points and their count; the tooltip element's text, with the item from series 0's point in the focused group (`onFocusGroupChange`; the point's place in its mark's rows, so none while a zoom leaves the mark part of them), and that point's y where it is the tooltip's only one |
 | uPlot | the `draw` hook after each redraw: size, scales, series 0's data; the plot's place and the live legend's value for series 0 before paint, with the cursor's index |
 
 A library whose progressive rendering reports completion (ECharts' scatter
@@ -297,13 +303,12 @@ adapter's observers. It is kept small and the same for every library:
   would not. So Herceg's adapter listens to no `hover` event: given a
   listener, a chart picks what the pointer is on and reports it, work a
   tooltip alone does not ask for (0.1-0.35 ms a move, and about 1 KB a
-  chart). Its readout, like TanStack's, is checked by value: changed since
-  before the move, writing series 0's value of an item under the pointer,
-  and for Herceg, which names every series, each other series' value of
-  that same item, which a readout left from another item matches only by
-  chance. And Chart.js's adapter wraps each chart's `draw` rather
-  than registering a plugin, with which every chart resolves options for
-  it (3 KB a chart).
+  chart). Its readout is checked by value: changed since before the move,
+  writing series 0's value of an item under the pointer, and each other
+  series' value of that same item, which a readout left from another item
+  matches only by chance. And Chart.js's adapter wraps
+  each chart's `draw` rather than registering a plugin, with which every
+  chart resolves options for it (3 KB a chart).
 - The frame's observer is the probe observed afresh, which changes no
   size (above); one message ends a frame; and nothing from the runner
   reaches the page while a timed move draws (see "Input").
@@ -339,8 +344,11 @@ is 0.008-0.067 ms in traces of every library and row (single moves up to
 0.1 ms), the medians within about 0.02 ms between libraries traced at
 the same CPU speed (the higher figures are the slow stretches described
 under "Notes"); the reading's median alone is 0.005-0.04 ms.
-TanStack's medium line fails its check: its tooltip shows a single point
-of another series than series 0.
+TanStack's medium line is incorrect here through the benchmark's fault,
+not TanStack's: in these runs its adapter left the lines without the
+series (`z`) that TanStack's grouped focus goes by, so the tooltip showed
+one point, at times another series' than series 0's. The adapter now sets
+it; the published figures predate the fix.
 
 The adapters' observers run inside the library's own work, so they are
 in both timings and not in the difference; timed apart, they take 0.04 ms
@@ -1597,6 +1605,10 @@ a secure context: pages there are not cross-origin isolated, and
 `performance.now()` has Safari's coarser resolution, recorded with the
 results. The pages set no viewport, so the phone lays them out 980 CSS px
 wide, scaled to fit, as it shows desktop pages.
+
+Safari takes its locale from the device, which the runner cannot set: its
+language must write numbers as `en-US` does, or the run stops and names the
+locale (see "Browser").
 
 Set up once, on the Mac:
 

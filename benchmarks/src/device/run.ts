@@ -325,6 +325,8 @@ async function main() {
       throw new Error(
         `bench:device: the session runs on "${platform}", not ${args.desktop ? "this Mac" : "an iPhone"}`,
       );
+    const unreadable = await bench<string | undefined>(session, "numberFormatProblem");
+    if (unreadable) throw new Error(`bench:device: ${unreadable}`);
     environment = {
       ...(await session.execute<Record<string, unknown>>(PAGE_ENVIRONMENT)),
       frameCadence: await bench<number>(session, "refreshInterval"),

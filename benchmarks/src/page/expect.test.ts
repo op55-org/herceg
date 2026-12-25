@@ -8,6 +8,7 @@ import {
   networkReading,
   nodeHovered,
   nodeUnder,
+  numberFormatProblem,
   numbersIn,
   planeMoved,
   planeZoomed,
@@ -23,6 +24,16 @@ describe("readouts", () => {
       { value: -0.25, decimals: 2 },
       { value: 7, decimals: 0 },
     ]);
+  });
+
+  it("refuses a browser that writes numbers unlike English, naming its locale", () => {
+    const problem = (locale: string) => numberFormatProblem(new Intl.NumberFormat(locale));
+    expect(numbersIn("-1,234,567.5")).toEqual([{ value: -1234567.5, decimals: 1 }]);
+    for (const locale of ["en-US", "en-GB"]) expect(problem(locale)).toBeUndefined();
+    expect(problem("de-DE")).toMatch(/locale is de-DE, .* as "-1\.234\.567,5"/);
+    // Decimal points as in English, but other groups, separators, or digits.
+    for (const locale of ["en-IN", "de-CH", "ar-EG"])
+      expect(problem(locale)).toContain(`locale is ${locale}`);
   });
 
   it("takes a value as written to the decimals shown, and no further", () => {
@@ -111,7 +122,7 @@ describe("readouts", () => {
     expect(hovered(named, { ...target, before: "series 1 11.5" })).toBeUndefined();
   });
 
-  it("holds a readout that names no item to one item in every series it writes", () => {
+  it("holds a readout to one item in every series it writes", () => {
     // Items 0 and 1 share series 1's value; series 2 tells them apart.
     const data = {
       x: Float64Array.of(0, 1, 2),
@@ -137,8 +148,11 @@ describe("readouts", () => {
     expect(reading("series 1 12.5 series 2 30.75")).toMatch(/writes none/);
     // A readout writing series 1 alone is held to series 1 alone.
     expect(reading("series 1 11.5")).toBeUndefined();
-    // A library naming the item, or telling series 1's value apart, is held to series 1.
-    expect(reading("series 1 11.5 series 2 20.25", { index: 1 })).toBeUndefined();
+    // A library naming the item is held to that item in every series, too.
+    expect(reading("series 1 11.5 series 2 30.75", { index: 1 })).toBeUndefined();
+    expect(reading("series 1 11.5 series 2 20.25", { index: 1 })).toMatch(/not write item 1/);
+    expect(reading("series 1 11.5 series 2 20.25", { index: 0 })).toMatch(/names item 0/);
+    // One telling series 1's value apart is held to series 1.
     expect(reading("x 1 11.5 series 2 20.25", { value: "11.5" })).toBeUndefined();
   });
 

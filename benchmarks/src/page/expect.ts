@@ -174,6 +174,19 @@ export function numbersIn(text: string): { value: number; decimals: number }[] {
   return found;
 }
 
+/**
+ * What is wrong with the browser's number format, if anything: libraries
+ * may write their readouts in it (TanStack's does), and `numbersIn` reads
+ * English numbers alone ("7,632" is 7632, not German for 7.632).
+ */
+export function numberFormatProblem(format = new Intl.NumberFormat()): string | undefined {
+  const english = "-1,234,567.5";
+  const written = format.format(-1234567.5);
+  if (written === english) return undefined;
+  const { locale } = format.resolvedOptions();
+  return `the browser's locale is ${locale}, which writes ${english} as "${written}"; the readout checks read English numbers, so set its language to English (US)`;
+}
+
 /** Whether a number a readout wrote is `value` to the decimals it shows: within half its last digit. */
 const isWritten = (
   { value: shown, decimals }: { value: number; decimals: number },
@@ -268,10 +281,10 @@ export function eligible(drawn: Drawn, target: HoverTarget): number[] {
 /**
  * Which items the readout writes, the readout read once: for lines, series
  * 0's value for series 0's name (`writtenFor`), and where the readout
- * names no item and tells no value apart, every other series' value it
- * writes by name, all of the same item (a readout left from another item
- * writes that item's values, which the item under the pointer matches in
- * every series only by chance); for points, the point's y as the
+ * tells no value apart, every other series' value it writes by name, all
+ * of the same item (a readout left from another item writes that item's
+ * values, which the item under the pointer matches in every series only by
+ * chance); for points, the point's y as the
  * readout's last number (every library's point readout ends with it:
  * ECharts' writes the value alone, the others x then y).
  */
@@ -283,7 +296,7 @@ function itemsRead(readout: Readout, target: HoverTarget): (i: number) => boolea
       ys,
     });
     const read = [series(data.names[0]!, data.ys[0]!)];
-    if (readout.index === undefined && readout.value === undefined)
+    if (readout.value === undefined)
       for (let s = 1; s < data.names.length; s++) {
         const other = series(data.names[s]!, data.ys[s]!);
         if (other.written.length > 0) read.push(other);
@@ -308,17 +321,16 @@ export function hovered(drawn: Drawn, target: HoverTarget): string | undefined {
   if (!readout || readout.text.trim() === "") return "no readout shown";
   const under = eligible(drawn, target);
   if (under.length === 0) return "no item of series 0 under the pointer by the drawn domains";
-  const reads = itemsRead(readout, target);
   if (readout.index !== undefined) {
     if (!under.includes(readout.index))
       return `the readout names item ${readout.index}, not one under the pointer (${under[0]} to ${under[under.length - 1]})`;
-    if (!reads(readout.index))
+    if (!itemsRead(readout, target)(readout.index))
       return `the readout "${readout.text}" does not write item ${readout.index}`;
     return undefined;
   }
   if (target.before !== undefined && readout.text === target.before)
     return `the readout "${readout.text}" has not changed since before the move`;
-  if (under.some(reads)) return undefined;
+  if (under.some(itemsRead(readout, target))) return undefined;
   return `the readout "${readout.text}" writes none of the items under the pointer`;
 }
 

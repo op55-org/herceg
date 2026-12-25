@@ -87,7 +87,7 @@ export interface Readout {
   text: string;
   /**
    * Series 0's value as it writes it, where the adapter can tell that part
-   * apart: uPlot's legend cell, TanStack's row in series 0's color,
+   * apart: uPlot's legend cell, the y of a TanStack tooltip's only point,
    * Plotly's label of series 0's trace.
    */
   value?: string;

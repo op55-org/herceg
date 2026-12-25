@@ -31,6 +31,7 @@ export default defineConfig({
       "@tanstack/charts/export",
       "@tanstack/charts/interaction/signal",
       "@tanstack/charts/interaction/zoom",
+      "@tanstack/charts/mark/decorative",
       "@tanstack/charts/react",
       "@tanstack/charts/react/tooltip",
       "@tanstack/charts/scales/band",

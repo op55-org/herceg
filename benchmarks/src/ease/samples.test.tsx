@@ -13,7 +13,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { daily, days, p50, p99, requests } from "./data.ts";
+import { daily, days, months, p50, p99, requests, revenue, SLO, target } from "./data.ts";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -138,6 +138,30 @@ function blue(pixels: ImageData, top = 0, bottom = pixels.height): number {
   return found;
 }
 
+/**
+ * Hovers Plotly's plot between two of `days`, nearer the first, along its
+ * top and its bottom, at most one of which is near the line: the tooltip
+ * reads the nearer day's value of `values` at both.
+ */
+async function plotlyReadsNearestDay(element: HTMLElement, values: number[]) {
+  const day = 22;
+  const chart = element.getBoundingClientRect();
+  const plot = element.querySelector(".nsewdrag")!.getBoundingClientRect();
+  // A line's x axis spans its data, from the first day to the last.
+  const x = plot.left - chart.left + (plot.width * (day + 1 / 3)) / (days.length - 1);
+  for (const share of [0.05, 0.95]) {
+    await userEvent.hover(element, {
+      position: { x, y: plot.top - chart.top + plot.height * share },
+    });
+    const texts = () =>
+      [...element.querySelectorAll(".hoverlayer text")].map((text) => text.textContent);
+    await expect.poll(texts).toEqual(expect.arrayContaining(["Jan 23, 2026", `${values[day]}`]));
+    // Away from the plot, so the next hover is not read from this one's tooltip.
+    await userEvent.unhover(element);
+    await expect.poll(texts).toEqual([]);
+  }
+}
+
 // What each library drew.
 
 /** Herceg's text alternative counts the series it drew: "Line chart with 3 series." */
@@ -168,6 +192,14 @@ function plotlyTraces(element: Element): number {
 
 function tanstackLines(element: Element): number {
   return element.querySelectorAll(".ts-chart__line path").length;
+}
+
+/** The rows of TanStack's tooltip, as label and value: x and y for one point, a series each for several. */
+function tanstackRows(element: Element): [label: string, value: string][] {
+  return [...element.querySelectorAll(".ts-chart-tooltip__row")].map((row) => [
+    row.children[1]!.textContent!,
+    row.lastElementChild!.textContent!,
+  ]);
 }
 
 const PLOT = { x: 330, y: 160 };
@@ -234,6 +266,7 @@ describe("01: a basic line chart", () => {
     expect(line.getAttribute("d")!.split("L").length).toBeGreaterThan(50);
     expect(elements[0]!.querySelector(".gtitle")?.textContent).toBe("Request latency");
     expect(elements[0]!.querySelector(".ytitle")?.textContent).toBe("ms");
+    await plotlyReadsNearestDay(elements[0]!, p50);
   });
   for (const library of ["tanstack", "tanstack-react"]) {
     test(library, async () => {
@@ -362,12 +395,36 @@ describe("04: a threshold rule and a labeled band", () => {
     expect(elements[0]!.querySelectorAll(".shapelayer path")).toHaveLength(2);
     expect(elements[0]!.textContent).toContain("SLO");
     expect(elements[0]!.textContent).toContain("Incident");
+    await plotlyReadsNearestDay(elements[0]!, p99);
   });
   test("tanstack", async () => {
     const { elements } = await mount("04-annotation", "tanstack");
     const labels = [...elements[0]!.querySelectorAll("svg text")].map((t) => t.textContent);
     expect(labels).toEqual(expect.arrayContaining(["SLO", "Incident"]));
     expect(elements[0]!.querySelector(".ts-chart__rule, [class*=rule]")).not.toBeNull();
+    // In the band, and just left of it on the day its label is anchored to,
+    // the tooltip reads the day's latency.
+    const chart = elements[0]!.getBoundingClientRect();
+    const band = elements[0]!.querySelector(".ts-chart__marks rect")!.getBoundingClientRect();
+    const y = band.top + band.height / 2 - chart.top;
+    for (const [x, day] of [
+      [band.left + band.width / 2, 22],
+      [band.left - 2, 20],
+    ] as const) {
+      await userEvent.hover(elements[0]!, { position: { x: x - chart.left, y } });
+      await expect
+        .poll(() => tanstackRows(elements[0]!).map(([, value]) => value))
+        .toEqual([new Date(days[day]!).toISOString().slice(0, 10), String(p99[day])]);
+    }
+    // The SLO label is anchored to the last day, where only the keyboard
+    // would find it: the last day's reading is its latency, not the SLO.
+    await userEvent.unhover(elements[0]!);
+    elements[0]!.querySelector("svg")!.focus();
+    await userEvent.keyboard("{End}");
+    expect(p99.at(-1)).not.toBe(SLO);
+    await expect
+      .poll(() => tanstackRows(elements[0]!).map(([, value]) => value))
+      .toEqual([new Date(days.at(-1)!).toISOString().slice(0, 10), String(p99.at(-1))]);
   });
 });
 
@@ -695,6 +752,25 @@ describe("12: bars and a line over categories", () => {
     const { elements } = await mount("12-bar-line", "tanstack");
     expect(tanstackLines(elements[0]!)).toBe(1);
     expect(elements[0]!.querySelectorAll(".ts-chart__marks rect").length).toBeGreaterThanOrEqual(6);
+    // Over March's bar the tooltip shows the bar's value and the line's, in colors apart.
+    const march = months.indexOf("Mar");
+    const chart = elements[0]!.getBoundingClientRect();
+    const bar = elements[0]!
+      .querySelectorAll(".ts-chart__marks rect")
+      [march]!.getBoundingClientRect();
+    await userEvent.hover(elements[0]!, {
+      position: {
+        x: bar.left + bar.width / 2 - chart.left,
+        y: bar.top + bar.height / 2 - chart.top,
+      },
+    });
+    await expect
+      .poll(() => Object.fromEntries(tanstackRows(elements[0]!)))
+      .toEqual({ revenue: String(revenue[march]), target: String(target[march]) });
+    const colors = [...elements[0]!.querySelectorAll(".ts-chart-tooltip__swatch")].map(
+      (swatch) => getComputedStyle(swatch).backgroundColor,
+    );
+    expect(new Set(colors).size).toBe(2);
   });
 });
 

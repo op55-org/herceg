@@ -35,7 +35,7 @@ import {
   scaleFactorArg,
 } from "./chrome.ts";
 import { COMPARED, commit, machine, PACKAGES, packageVersion, RUNTIMES } from "./environment.ts";
-import { DEVICE_SCALE_FACTOR, HOVER_SPACING_MS, hoverOnce, VIEWPORT } from "./hover.ts";
+import { DEVICE_SCALE_FACTOR, HOVER_SPACING_MS, hoverOnce, LOCALE, VIEWPORT } from "./hover.ts";
 import { type Driver, driverFor, type Engine } from "./input.ts";
 import { buildLoadPage, type LoadPage, plotlyBundle, visitLoad } from "./load.ts";
 import { orderSeed, schedule } from "./order.ts";
@@ -79,7 +79,11 @@ const browserName = args.browser as BrowserName;
 /** Heap sizes come from Chrome's DevTools protocol; other browsers skip memory scenarios. */
 const measuresMemory = browserName === "chrome";
 
-const contextOptions = { viewport: VIEWPORT, deviceScaleFactor: DEVICE_SCALE_FACTOR };
+const contextOptions = {
+  viewport: VIEWPORT,
+  deviceScaleFactor: DEVICE_SCALE_FACTOR,
+  locale: LOCALE,
+};
 /**
  * The pause after the check's page has closed, before the timed page opens:
  * that page decoded a screenshot, and the timed run's first samples would
@@ -433,6 +437,8 @@ async function main() {
   const setup = await latency.context.newPage();
   await setup.goto(`${pages.origin}/${libraries[0]}.html`);
   await setup.waitForFunction(() => window.bench !== undefined);
+  const unreadable = await setup.evaluate(() => window.bench.numberFormatProblem());
+  if (unreadable) throw new Error(`bench: ${unreadable}`);
   const gpu = await setup.evaluate(() => window.bench.gpu());
   const userAgent = await setup.evaluate(() => navigator.userAgent);
   /** Idle frame cadence in the latency browser, which bounds what WebKit timings can show. */
