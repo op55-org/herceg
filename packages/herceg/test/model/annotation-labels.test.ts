@@ -78,7 +78,7 @@ describe("rule labels", () => {
     const plot = scene.panels[0]!.plot;
     const width = estimateText(
       "Threshold",
-      '12px ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+      '12px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
     );
     // The plot moves right by the label's track and the chart's edge spacing beside it.
     expect(plot.x - without.panels[0]!.plot.x).toBeCloseTo(Math.ceil(width) + 8, 0);
