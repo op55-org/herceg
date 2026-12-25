@@ -41,7 +41,7 @@ import {
   remoteSelectionStore,
 } from "./remote-selection.ts";
 import type { BlockList, RemoteBlock, RemoteRevision, Scope } from "./remote-types.ts";
-import type { GridSource } from "./source.ts";
+import { type GridSource, GridSourceError } from "./source.ts";
 
 /** The options every remote model takes. */
 interface RemoteOptions<S extends Schema> extends GridSettings, BlockOptions {
@@ -338,29 +338,28 @@ export abstract class RemoteModel<
       })
       .then(
         (answer) => {
+          // Reading the answer runs the source's code (getters), which may throw,
+          // or drop the block (a new query, a disposal): all of it is read
+          // here, before the block changes, and nothing of it after.
+          let started: unknown;
+          let take: (() => boolean) | null = null;
           // A first answer started a snapshot of its own, which the grid releases
           // once it reads none of it: dropped, or refused below.
           const unread = () => {
-            const snapshot = (answer as { snapshot?: unknown } | null)?.snapshot;
-            if (first && typeof snapshot === "string") later(() => this.source.release?.(snapshot));
+            const snapshot = started;
+            if (typeof snapshot === "string") later(() => this.source.release?.(snapshot));
           };
-          if (!this.#wanted(block)) {
-            unread();
-            return;
-          }
-          let take: () => boolean;
-          let snapshot: string;
-          // Everything that can throw on a bad answer happens before the block changes.
           try {
-            take = read(answer);
-            snapshot = answer.snapshot;
+            if (first) started = (answer as { snapshot?: unknown } | null)?.snapshot;
+            if (this.#wanted(block)) take = read(answer);
+            if (take && first && typeof started !== "string")
+              throw new GridSourceError("invalid-response", "The answer names no snapshot");
           } catch (error) {
             unread();
             this.#failed(block, error);
             return;
           }
-          // Getters of the answer's may have dropped the block: a new query, a disposal.
-          if (!this.#wanted(block)) {
+          if (!take || !this.#wanted(block)) {
             unread();
             return;
           }
@@ -368,7 +367,7 @@ export abstract class RemoteModel<
           block.controller = null;
           block.state = "loaded";
           if (first) {
-            revision.snapshot = snapshot;
+            revision.snapshot = started as string;
             revision.starting = false;
           }
           if (take()) {
